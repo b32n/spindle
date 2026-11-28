@@ -176,24 +176,90 @@ describe('column and row default formats through the file', () => {
     }
   });
 
-  it('drops formats of columns and rows past the sheet and reports them; a full-width column format costs no more than the sheet', async () => {
+  it('a whole-sheet column format and rows past the sheet that share one format report nothing: the format is kept within the sheet', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     wb.setCellValue(undefined, 0, 0, 'x');
-    const bytes = await exportToXlsx(wb);
-    const zip = await JSZip.loadAsync(bytes);
-    const styles = await zip.file('xl/styles.xml')!.async('string');
-    zip.file('xl/styles.xml', styles.replace(/<cellXfs count="\d+">/, '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/>').replace(/<fills count="\d+">/, '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FF00FF00"/></patternFill></fill>').replace(/<xf [^>]*\/>(?=<\/cellXfs>)/, '').replace(/<\/cellXfs>[\s\S]*?<\/cellXfs>/, '</cellXfs>'));
-    const sheet = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    zip.file('xl/styles.xml', stylesXml({ fills: 1 }));
     const rows = Array.from({ length: 1500 }, (_, i) => `<row r="${i + 1}" s="1" customFormat="1"/>`).join('');
-    zip.file('xl/worksheets/sheet1.xml', sheet.replace('<sheetData>', '<cols><col min="1" max="16384" width="9" style="1" customWidth="1"/></cols><sheetData>').replace(/<sheetData>[\s\S]*<\/sheetData>/, `<sheetData>${rows}</sheetData>`).replace(/<cols>.*?<\/cols>(?=.*<cols>)/, ''));
+    zip.file('xl/worksheets/sheet1.xml', sheetXml('<cols><col min="1" max="16384" width="9" style="1" customWidth="1"/></cols>', rows));
     const out = new WorkbookImpl('o', 'O');
     const { loss } = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), out);
     const s = out.getSheet(undefined)!;
-    // the 100 default columns and the 1000 default rows (the sheet's extent) keep the format; the rest is reported
-    expect(s.config.colStyles?.size).toBeLessThanOrEqual(16384);
+    // the 100 default columns and the 1000 default rows (the sheet's extent) keep the format
     expect(s.getColFormat(0)).toBeDefined();
+    expect(s.getColFormat(99)).toBeDefined();
+    expect(s.getColFormat(100)).toBeUndefined();
     expect(s.getRowFormat(999)).toBeDefined();
     expect(s.getRowFormat(1000)).toBeUndefined();
-    expect(loss.items.some((i) => i.id === 'xlsx.package.sizeLimit' && i.label.includes('past the last used row or column'))).toBe(true);
+    expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit')).toEqual([]);
+  });
+
+  it('reports the distinct column and row formats that lie wholly past the sheet, once for each, and says the limit is fixed', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    wb.setCellValue(undefined, 0, 0, 'x');
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    zip.file('xl/styles.xml', stylesXml({ fills: 30 }));
+    // columns 101-130 (past the 100 the sheet has) each with their own format, and rows 1001-1010 likewise
+    const cols = Array.from({ length: 30 }, (_, i) => `<col min="${101 + i}" max="${101 + i}" width="9" style="${i + 1}"/>`).join('');
+    const rows = Array.from({ length: 10 }, (_, i) => `<row r="${1001 + i}" s="${i + 1}" customFormat="1"/>`).join('');
+    zip.file('xl/worksheets/sheet1.xml', sheetXml(`<cols>${cols}</cols>`, rows));
+    const out = new WorkbookImpl('o', 'O');
+    const { loss } = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), out);
+    const item = loss.items.find((i) => i.id === 'xlsx.package.sizeLimit');
+    expect(item).toMatchObject({ label: 'column/row default format(s) past the sheet', count: 40 });
+    expect(item?.effect).toMatch(/^lost: .*fixed limit/);
+  });
+
+  it('keeps the first cell formats and number formats up to maxStyles and reports the rest, naming the option', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    wb.setCellValue(undefined, 0, 0, 'x');
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    zip.file('xl/styles.xml', stylesXml({ fills: 6, formats: 5 }));
+    // cells A1:A6 use the six fills, B1:B5 the five number formats
+    const cell = (ref: string, s: number): string => `<c r="${ref}" s="${s}"><v>1</v></c>`;
+    const rows = Array.from({ length: 6 }, (_, i) => `<row r="${i + 1}">${cell(`A${i + 1}`, i + 1)}${i < 5 ? cell(`B${i + 1}`, 7 + i) : ''}</row>`).join('');
+    zip.file('xl/worksheets/sheet1.xml', sheetXml('', rows));
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
+    const out = new WorkbookImpl('o', 'O');
+    const { loss } = await importFromXlsx(bytes, out, { maxStyles: 3 });
+    const items = loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit');
+    const styles = items.find((i) => i.label.includes('cell format'));
+    const formats = items.find((i) => i.label.includes('number format'));
+    // six fills, and the one look of the number-format cells (the file's default font): seven distinct, three kept
+    expect(styles).toMatchObject({ count: 4 });
+    expect(styles?.effect).toMatch(/^lost: .*3 distinct cell formats.*maxStyles option.*importFromXlsx, importWorkbookFile, the maxStyles prop of WorkbookCanvas.*without their formatting/);
+    expect(formats).toMatchObject({ count: 2 });
+    expect(formats?.effect).toMatch(/^approximated: .*maxStyles option.*General/);
+    expect(out.getStylePool().size()).toBeLessThanOrEqual(3);
+    expect(out.getCell(undefined, 5, 0)?.styleId).toBeUndefined();
+    expect(out.getCell(undefined, 0, 0)?.styleId).toBeDefined();
+    // the default limit holds the same file whole
+    const whole = new WorkbookImpl('w', 'W');
+    expect((await importFromXlsx(bytes, whole)).loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit')).toEqual([]);
   });
 });
+
+/** A minimal styles part: `fills` solid fills (cellXfs 1..fills use them) then `formats` custom number formats (cellXfs fills+1.. use them). */
+function stylesXml({ fills, formats = 0 }: { fills: number; formats?: number }): string {
+  const fillXml = Array.from({ length: fills }, (_, i) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${(i + 1).toString(16).padStart(6, '0')}"/></patternFill></fill>`).join('');
+  const numFmts = Array.from({ length: formats }, (_, i) => `<numFmt numFmtId="${200 + i}" formatCode="0.${'0'.repeat(i + 1)}&quot; u${i}&quot;"/>`).join('');
+  const xfs = [
+    '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>',
+    ...Array.from({ length: fills }, (_, i) => `<xf numFmtId="0" fontId="0" fillId="${i + 2}" borderId="0" xfId="0" applyFill="1"/>`),
+    ...Array.from({ length: formats }, (_, i) => `<xf numFmtId="${200 + i}" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/>`),
+  ];
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
+    (formats ? `<numFmts count="${formats}">${numFmts}</numFmts>` : '') +
+    '<fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>' +
+    `<fills count="${fills + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${fillXml}</fills>` +
+    '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>' +
+    '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+    `<cellXfs count="${xfs.length}">${xfs.join('')}</cellXfs></styleSheet>`
+  );
+}
+
+function sheetXml(head: string, rows: string): string {
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${head}<sheetData>${rows}</sheetData></worksheet>`;
+}

@@ -22,6 +22,7 @@ interface WorkbookCanvasProps {
   fileName?: string;           // base name for downloads; default: the workbook name
   importLimits?: Partial<ImportLimits>;  // XLSX reader limits over the defaults (see documentation/import-loss.md)
   maxArrayCells?: number;      // most cells the array formulas of one sheet may cover when an .xlsx opens; default 1,000,000
+  maxStyles?: number;          // most distinct cell formats (and number formats) an .xlsx import keeps; default 65,536
   onFileOpened?: (info: { fileName: string; warnings: string[]; loss: ImportLossReport }) => void;
   onExportWarning?: (message: string) => void;  // what a downloaded .xlsx left out (a spilled array result over the export's caps); the editor shows nothing itself
   onFileError?: (error: Error, action: 'open' | 'download') => void;

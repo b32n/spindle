@@ -356,4 +356,39 @@ describe('exportXlsx: styles (S6)', () => {
     expect(rowStyle(plain.worksheets[0].getRow(3))).toMatchObject({ numFmt: '0%' });
     expect(plain.worksheets[0].getRow(3).height).toBe(15);
   });
+
+  it('writes every part of a default format\'s style: font, fill, alignment and border', async () => {
+    const wb = await readBack({
+      sheets: [
+        sheetOf([], {
+          columnStyles: new Map([[0, { style: { bold: true, underline: true, underlineStyle: 'double', strikethrough: true, fontFamily: 'Arial', fontSize: 14, fontColor: '#112233', horizontalAlign: 'center', verticalAlign: 'top', wrapText: true, indent: 2, border: { top: { style: 'thin', color: '#445566' } } } }]]),
+        }),
+      ],
+    });
+    const col = wb.worksheets[0].getColumn(1).style;
+    expect(col.font).toMatchObject({ bold: true, underline: 'double', strike: true, name: 'Arial', size: 14, color: { argb: 'FF112233' } });
+    expect(col.alignment).toMatchObject({ horizontal: 'center', vertical: 'top', wrapText: true, indent: 2 });
+    expect(col.border).toMatchObject({ top: { style: 'thin', color: { argb: 'FF445566' } } });
+  });
+
+  it.each([
+    ['a zero', 0, 0],
+    ['a negative', -6, -10],
+    ['a huge', 1e9, 1e9],
+    ['a NaN', NaN, NaN],
+    ['an Infinity', Infinity, Infinity],
+    ['one just over the limit', 7 * 255 + 5 + 7, 409.5 / 0.75 + 1],
+  ])('does not write %s default size (Excel would repair the file): the sheet is written without one', async (_name, width, height) => {
+    const wb = await readBack({ sheets: [sheetOf([['0:0', { value: 'x' }]], { defaultColumnWidth: width, defaultRowHeight: height })] });
+    const ws = wb.worksheets[0];
+    expect(ws.properties.defaultColWidth).toBeUndefined();
+    expect(ws.properties.defaultRowHeight).not.toBe(height * 0.75);
+    expect(ws.properties.defaultRowHeight === undefined || (ws.properties.defaultRowHeight > 0 && ws.properties.defaultRowHeight <= 409.5)).toBe(true);
+  });
+
+  it('writes the sizes at Excel\'s limits', async () => {
+    const wb = await readBack({ sheets: [sheetOf([], { defaultColumnWidth: 7 * 255 + 5, defaultRowHeight: 409.5 / 0.75 })] });
+    expect(wb.worksheets[0].properties.defaultColWidth).toBeCloseTo(255, 1);
+    expect(wb.worksheets[0].properties.defaultRowHeight).toBe(409.5);
+  });
 });

@@ -1268,6 +1268,79 @@ describe('readSheet: column and row default formats and default sizes', () => {
     expect(read(wide).sheet.defaultRowHeight).toBeUndefined();
   });
 
+  describe.each([
+    ['defaultRowHeight', '0'],
+    ['defaultRowHeight', '-5'],
+    ['defaultRowHeight', '1e9'],
+    ['defaultRowHeight', '1e12'],
+    ['defaultRowHeight', '409.51'],
+    ['defaultRowHeight', 'NaN'],
+    ['defaultRowHeight', 'Infinity'],
+    ['defaultColWidth', '0'],
+    ['defaultColWidth', '-5'],
+    ['defaultColWidth', '1e12'],
+    ['defaultColWidth', '255.5'],
+    ['defaultColWidth', 'NaN'],
+    ['defaultColWidth', '-Infinity'],
+    ['baseColWidth', '-1'],
+    ['baseColWidth', '1e9'],
+  ])('a sheetFormatPr %s of %s', (name, value) => {
+    it('is ignored: the editor default stays, with one warning, and nothing out of range is kept', () => {
+      const { sheet, warnings } = read(wide, { head: `<sheetFormatPr ${name}="${value}"/>` });
+      expect(sheet.defaultColumnWidth).toBeUndefined();
+      expect(sheet.defaultRowHeight).toBeUndefined();
+      expect(sheet.details?.format?.[name as 'defaultRowHeight']).toBeUndefined();
+      const mine = warnings.filter((w) => w.includes('sheetFormatPr'));
+      // (a value that is not a number at all is not an "out of range" one: it is simply not read)
+      expect(mine).toHaveLength(Number.isNaN(Number(value)) || !Number.isFinite(Number(value)) ? 0 : 1);
+    });
+  });
+
+  it('keeps sizes at Excel\'s limits and a tiny positive one, and a zero baseColWidth', () => {
+    const { sheet, warnings } = read(wide, { head: '<sheetFormatPr defaultRowHeight="409.5" defaultColWidth="255" baseColWidth="0"/>' });
+    expect(sheet.defaultRowHeight).toBe(409.5 / 0.75);
+    expect(sheet.defaultColumnWidth).toBe(Math.round(255 * 7) + 5);
+    expect(sheet.details?.format?.baseColWidth).toBe(0);
+    expect(warnings).toEqual([]);
+    const tiny = read(wide, { head: '<sheetFormatPr defaultRowHeight="0.01"/>' }).sheet;
+    expect(tiny.defaultRowHeight).toBeCloseTo(0.01 / 0.75);
+  });
+
+  it('names every ignored attribute in one warning per sheet and keeps the sane ones', () => {
+    const { sheet, warnings } = read(wide, { head: '<sheetFormatPr defaultRowHeight="0" defaultColWidth="1e12" baseColWidth="8"/>' });
+    expect(sheet.details?.format).toEqual({ baseColWidth: 8 });
+    const mine = warnings.filter((w) => w.includes('sheetFormatPr'));
+    expect(mine).toHaveLength(1);
+    expect(mine[0]).toContain('defaultRowHeight="0"');
+    expect(mine[0]).toContain('defaultColWidth="1e12"');
+  });
+
+  it('reports rows hidden by default (zeroHeight) once for the sheet and still ignores it', () => {
+    const { sheet, warnings } = read(wide, { head: '<sheetFormatPr defaultRowHeight="15" zeroHeight="1"/>' });
+    expect(sheet.defaultRowHeight).toBe(20);
+    expect(sheet.hiddenRows?.size).toBe(0);
+    expect(warnings.filter((w) => w.includes('zeroHeight'))).toHaveLength(1);
+    expect(read(wide, { head: '<sheetFormatPr zeroHeight="0"/>' }).warnings).toEqual([]);
+  });
+
+  it('warns once about overlapping <col> ranges and not about adjacent or nested-free ones', () => {
+    const cols = (...c: string[]): string => `<cols>${c.join('')}</cols>`;
+    const col = (min: number, max: number): string => `<col min="${min}" max="${max}" width="10" customWidth="1"/>`;
+    const overlap = read(wide, { head: cols(col(1, 3), col(2, 5), col(4, 4)) }).warnings.filter((w) => w.includes('overlap'));
+    expect(overlap).toHaveLength(1);
+    expect(overlap[0]).toContain('2 <col> range(s)');
+    expect(read(wide, { head: cols(col(1, 3), col(4, 5), col(7, 7)) }).warnings.filter((w) => w.includes('overlap'))).toEqual([]);
+    expect(read(wide, { head: cols(col(1, 1)) }).warnings.filter((w) => w.includes('overlap'))).toEqual([]);
+  });
+
+  it('shares one default format object between the columns and rows of one look', () => {
+    const { sheet } = read('<row r="1" s="1" customFormat="1"><c r="A1"/></row>', { head: '<cols><col min="1" max="40" style="1"/></cols>' });
+    const objects = new Set(sheet.columnStyles?.values());
+    expect(sheet.columnStyles?.size).toBe(40);
+    expect(objects.size).toBe(1);
+    expect(sheet.rowStyles?.get(0)).toBe([...objects][0]);
+  });
+
   it('draws the formats of columns past the last cell on the column budget and reports the ones it has no room for', () => {
     const budget = budgetOf({ maxColumns: 10 });
     const a = read(wide, { head: '<cols><col min="1" max="40" style="1"/></cols>', budget });

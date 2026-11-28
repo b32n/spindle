@@ -187,7 +187,7 @@ describe('hostile packages: <cols>', () => {
     expect(sheet.hiddenCols?.size).toBe(16_384);
     expect(sheet.columnWidths?.size).toBe(16_384);
     expect(sheet.details?.columns).toHaveLength(16_384);
-    expect(result.warnings).toEqual([expect.stringMatching(/^S: 3616 column range\(s\) were left out \(the limit is 16384 per sheet and maxColumns, 1048576, for the workbook\)/)]);
+    expect(result.warnings).toEqual([expect.stringMatching(/^S: 16383 <col> range\(s\) overlap/), expect.stringMatching(/^S: 3616 column range\(s\) were left out \(the limit is 16384 per sheet and maxColumns, 1048576, for the workbook\)/)]);
   }, 60_000);
 
   it('overlapping ranges: the last one that names an attribute wins, as when each is applied in turn', async () => {

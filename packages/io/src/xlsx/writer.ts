@@ -75,8 +75,12 @@ function writeSheet(worksheet: ExcelJS.Worksheet, sheet: SpreadsheetSheet): Set<
     if (cell.formula && cell.dynamicArray && cell.arrayRef !== undefined && ARRAY_REF.test(cell.arrayRef)) dynamicCells.add(excelCell.address);
   }
 
-  if (sheet.defaultColumnWidth !== undefined) worksheet.properties.defaultColWidth = pxToExcelColumnWidth(sheet.defaultColumnWidth);
-  if (sheet.defaultRowHeight !== undefined) worksheet.properties.defaultRowHeight = pxToPoints(sheet.defaultRowHeight);
+  // a default size outside Excel's range (a column up to 255 characters, a row up to 409.5 points) is not written: Excel would repair the file
+  const defaultWidth = sheet.defaultColumnWidth !== undefined ? pxToExcelColumnWidth(sheet.defaultColumnWidth) : undefined;
+  // (a 255-character width rounds to 255.01 on the way back from pixels: that is still the limit)
+  if (defaultWidth !== undefined && defaultWidth > 0 && defaultWidth <= MAX_COL_WIDTH_CHARS + 0.01) worksheet.properties.defaultColWidth = Math.min(defaultWidth, MAX_COL_WIDTH_CHARS);
+  const defaultHeight = sheet.defaultRowHeight !== undefined ? pxToPoints(sheet.defaultRowHeight) : undefined;
+  if (defaultHeight !== undefined && defaultHeight > 0 && defaultHeight <= MAX_ROW_HEIGHT_PT) worksheet.properties.defaultRowHeight = defaultHeight;
   sheet.columnWidths?.forEach((px, col) => {
     worksheet.getColumn(col + 1).width = pxToExcelColumnWidth(px);
   });
@@ -150,6 +154,16 @@ function writeCell(excelCell: ExcelJS.Cell, cell: SpreadsheetCell): void {
 }
 
 function applyStyle(excelCell: ExcelJS.Cell, style: SpreadsheetCellStyle): void {
+  const { font, fill, alignment, border } = toExcelStyle(style);
+  if (font) excelCell.font = font;
+  if (fill) excelCell.fill = fill;
+  if (alignment) excelCell.alignment = alignment;
+  if (border) excelCell.border = border;
+}
+
+/** The font, fill, alignment and border exceljs takes for a cell style (a part the style does not set is left out). */
+function toExcelStyle(style: SpreadsheetCellStyle): Partial<ExcelJS.Style> {
+  const out: Partial<ExcelJS.Style> = {};
   const font: Partial<ExcelJS.Font> = {};
   if (style.bold != null) font.bold = style.bold;
   if (style.italic != null) font.italic = style.italic;
@@ -158,16 +172,14 @@ function applyStyle(excelCell: ExcelJS.Cell, style: SpreadsheetCellStyle): void 
   if (style.fontFamily != null) font.name = style.fontFamily;
   if (style.fontSize != null) font.size = style.fontSize;
   if (style.fontColor != null) font.color = { argb: toArgb(style.fontColor) };
-  if (Object.keys(font).length > 0) excelCell.font = font;
-
+  if (Object.keys(font).length > 0) out.font = font;
   const fill = toExcelFill(style);
-  if (fill) excelCell.fill = fill;
-
+  if (fill) out.fill = fill;
   const alignment = toExcelAlignment(style);
-  if (alignment) excelCell.alignment = alignment;
-
+  if (alignment) out.alignment = alignment;
   const border = toExcelBorders(style);
-  if (border) excelCell.border = border;
+  if (border) out.border = border;
+  return out;
 }
 
 function toExcelFill(style: SpreadsheetCellStyle): ExcelJS.Fill | undefined {
@@ -202,27 +214,7 @@ function toExcelBorders(style: SpreadsheetCellStyle): Partial<ExcelJS.Borders> |
 
 /** The style parts of a column's or a row's default format, as exceljs takes them (`column.style`, `row.style`). */
 function toExcelDefaultStyle(format: SpreadsheetDefaultFormat): Partial<ExcelJS.Style> {
-  const out: Partial<ExcelJS.Style> = {};
-  const style = format.style;
-  if (style) {
-    const probe: Partial<ExcelJS.Style> = {};
-    const font: Partial<ExcelJS.Font> = {};
-    if (style.bold != null) font.bold = style.bold;
-    if (style.italic != null) font.italic = style.italic;
-    if (style.underline != null) font.underline = style.underline && style.underlineStyle ? style.underlineStyle : style.underline;
-    if (style.strikethrough != null) font.strike = style.strikethrough;
-    if (style.fontFamily != null) font.name = style.fontFamily;
-    if (style.fontSize != null) font.size = style.fontSize;
-    if (style.fontColor != null) font.color = { argb: toArgb(style.fontColor) };
-    if (Object.keys(font).length > 0) probe.font = font;
-    const fill = toExcelFill(style);
-    if (fill) probe.fill = fill;
-    const alignment = toExcelAlignment(style);
-    if (alignment) probe.alignment = alignment;
-    const border = toExcelBorders(style);
-    if (border) probe.border = border;
-    Object.assign(out, probe);
-  }
+  const out = format.style ? toExcelStyle(format.style) : {};
   if (format.numberFormat) out.numFmt = format.numberFormat.code;
   return out;
 }
@@ -245,6 +237,10 @@ const EXCEL_MAX_DIGIT_WIDTH = 7;
 function pxToExcelColumnWidth(px: number): number {
   return Math.round((((px - 5) / EXCEL_MAX_DIGIT_WIDTH) * 100 + 0.5)) / 100;
 }
+
+/** Excel's largest column width (characters) and row height (points). */
+const MAX_COL_WIDTH_CHARS = 255;
+const MAX_ROW_HEIGHT_PT = 409.5;
 
 /** The editor's default row height in pixels, for a row that has a format and nothing else. */
 const DEFAULT_ROW_HEIGHT_PX = 20;

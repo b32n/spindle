@@ -40,6 +40,13 @@ describe('column and row default formats', () => {
     sheet.setRowFormat(2, { styleId: s1 });
     sheet.setRowFormat(2, undefined);
     sheet.setRowFormat(30, undefined);
+    // a row and a column that have an id (a height, a width) but no format map yet
+    sheet.setRowHeight(7, 30);
+    sheet.setRowFormat(7, undefined);
+    sheet.setColWidth(7, 90);
+    sheet.setColFormat(7, undefined);
+    expect(sheet.getRowFormat(7)).toBeUndefined();
+    expect(sheet.getColFormat(7)).toBeUndefined();
     expect(sheet.getRowFormat(2)).toBeUndefined();
     expect(sheet.getColFormat(400)).toBeUndefined();
     expect(sheet.getRowFormat(400)).toBeUndefined();

@@ -130,6 +130,9 @@ describe('text style', () => {
     expect(sizeIn({ fontSize: 20, shrinkToFit: true }, 60)).toBeLessThan(20);
     expect(sizeIn({ fontSize: 20, shrinkToFit: true }, 1000)).toBe(20);
     expect(sizeIn({ fontSize: 20, shrinkToFit: true }, 8)).toBeGreaterThanOrEqual(1);
+    // a cell with no room (a zero or negative width, the indent taking all of it) keeps its size
+    expect(sizeIn({ fontSize: 20, shrinkToFit: true }, 0)).toBe(20);
+    expect(sizeIn({ fontSize: 20, shrinkToFit: true }, -5)).toBe(20);
     expect(sizeIn({ fontSize: 20, shrinkToFit: true, textRotation: 30 }, 60)).toBe(20);
   });
 

@@ -41,6 +41,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   const sheets: SpreadsheetSheet[] = [];
   // warnings about single sheets (a repeated part, a repeated name) are given for the first few, then counted
   const sheetWarnings = new CappedWarnings((m) => warnings.push(m), 'sheet warnings');
+  const formatWarnings = new CappedWarnings((m) => warnings.push(m), 'sheet column and size warnings');
   const names = new Names();
   // what the whole package may still spend, shared by all its sheets, and the parts read so far (a part is read once)
   const budget = readBudget(limits, pkg.loss);
@@ -80,6 +81,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
         maxSheetFormulaChars: limits.maxSheetFormulaChars,
         budget,
         warn: (message) => warnings.push(message),
+        warnSheet: (message) => formatWarnings.add(message),
       }
     );
     if (spent && budget.cuts > cuts) {
@@ -90,6 +92,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
     sheets.push(sheet);
   }
   sheetWarnings.close();
+  formatWarnings.close();
   // the package's own warnings (damaged parts, unresolvable relationships) come first, in the order they were met
   return {
     sheets,

@@ -75,6 +75,15 @@ describe('WorkbookCanvas importLimits', () => {
     spy.mockRestore();
   });
 
+  it('hands maxStyles to the import (the default unless the host sets it)', async () => {
+    const spy = jest.spyOn(fileIo, 'importWorkbookFile');
+    await render({ maxStyles: 7 })(csv());
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxStyles: 7 });
+    await render({})(csv());
+    expect(spy.mock.lastCall?.[2]?.maxStyles).toBeUndefined();
+    spy.mockRestore();
+  });
+
   it('hands what an xlsx download cut to onExportWarning, and still downloads the file', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     const warnings: string[] = [];

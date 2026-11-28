@@ -279,6 +279,12 @@ export type ImportFromXlsxOptions = ImportXlsxOptions & {
    * reported as `xlsx.package.sizeLimit` (`array formula(s) kept as saved values`).
    */
   maxArrayCells?: number;
+  /**
+   * The most distinct cell formats (styles), and as many distinct number formats, an import puts in the workbook's pools (default
+   * 65,536, `MAX_IMPORTED_STYLES`; Excel itself stops at 64,000 cell formats). A file with more keeps the first ones: the cells and the
+   * column and row defaults of the others are imported without that formatting (lost), reported as `xlsx.package.sizeLimit`.
+   */
+  maxStyles?: number;
 };
 
 /**
@@ -301,7 +307,7 @@ export async function importFromXlsx(
   options: ImportFromXlsxOptions = {}
 ): Promise<{ warnings: string[]; loss: ImportLossReport }> {
   const io = await loadIo();
-  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, ...readerOptions } = options;
+  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles = MAX_IMPORTED_STYLES, ...readerOptions } = options;
   // the importer is the one that refuses unsafe files (an `ImportError`), so it goes first: no point scanning what is refused
   const result = await io.importXlsx(bytes, readerOptions);
   const detected = await io.detectXlsxLoss(bytes, lossOptions(io));
@@ -313,12 +319,12 @@ export async function importFromXlsx(
   const warnings = [...result.warnings];
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy } = toWorkbookData(result, workbook, io, maxArrayCells, (message) => {
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
     if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
   });
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
   if (spanBudgetCut > 0) loss.items.push(spanBudgetItem(spanBudgetCut, maxArrayCells));
-  loss.items.push(...styleCutItems(styleCuts));
+  loss.items.push(...styleCutItems(styleCuts, maxStyles));
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
   workbook.setData(data, { keepCachedValues: recalculateOnLoad !== true });
   // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
@@ -373,11 +379,12 @@ function toWorkbookData(
   workbook: WorkbookImpl,
   io: IoXlsx,
   maxArrayCells: number,
+  maxStyles: number,
   warn: (message: string) => void
 ): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }> } {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
-  const styles = new StyleImport(stylePool, formatPool);
+  const styles = new StyleImport(stylePool, formatPool, maxStyles);
   const sheetIds = result.sheets.map(() => generateId());
   let spanBudgetCut = 0;
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
@@ -549,14 +556,20 @@ function toSheetData(
 function lineFormats(formats: Map<number, SpreadsheetDefaultFormat> | undefined, extent: number, styles: StyleImport): Array<[number, LineFormat]> | undefined {
   if (!formats) return undefined;
   const out: Array<[number, LineFormat]> = [];
+  // a whole-sheet column format (`<col min=1 max=16384 style=..>`) is one format over many columns: what is counted is each distinct format
+  // that appears nowhere within the sheet, not each column past it
+  const within = new Set<SpreadsheetDefaultFormat>();
+  const beyond = new Set<SpreadsheetDefaultFormat>();
   for (const [index, format] of formats) {
     if (index >= extent) {
-      styles.cut.lines++;
+      beyond.add(format);
       continue;
     }
+    within.add(format);
     const line = styles.line(format);
     if (line) out.push([index, line]);
   }
+  for (const format of beyond) if (!within.has(format)) styles.cut.lines++;
   return out.length > 0 ? out : undefined;
 }
 
@@ -620,28 +633,29 @@ function addCachedOnly(loss: ImportLossReport, count: number, where: string[]): 
 }
 
 /** The loss items for what the pools and the sheet's extent left out of the cell, column and row formats (`xlsx.package.sizeLimit`). */
-function styleCutItems(cut: StyleImport['cut']): ImportLossItem[] {
+function styleCutItems(cut: StyleImport['cut'], maxStyles: number): ImportLossItem[] {
   const items: ImportLossItem[] = [];
+  const raise = `the maxStyles option of the import raises it: importFromXlsx, importWorkbookFile, the maxStyles prop of WorkbookCanvas`;
   if (cut.styles > 0)
     items.push({
       id: 'xlsx.package.sizeLimit',
       label: 'cell format(s) past the style limit',
       count: cut.styles,
-      effect: `approximated: the file has more than ${MAX_IMPORTED_STYLES} distinct cell formats (Excel allows 64,000); the cells and the column and row defaults of the others are imported without formatting`,
+      effect: `lost: the file has more than ${maxStyles} distinct cell formats (the limit of the editor's style list; ${raise}); the cells and the column and row defaults that use the others are imported without their formatting`,
     });
   if (cut.formats > 0)
     items.push({
       id: 'xlsx.package.sizeLimit',
       label: 'number format(s) past the format limit',
       count: cut.formats,
-      effect: `approximated: the file has more than ${MAX_IMPORTED_STYLES} distinct number formats; the cells that use the others are shown in General`,
+      effect: `approximated: the file has more than ${maxStyles} distinct number formats (${raise}); the cells that use the others show their value in General`,
     });
   if (cut.lines > 0)
     items.push({
       id: 'xlsx.package.sizeLimit',
-      label: 'column/row default format(s) past the last used row or column',
+      label: 'column/row default format(s) past the sheet',
       count: cut.lines,
-      effect: 'approximated: the formats of columns and rows past the sheet (the last cell, or the first 100 columns and 1000 rows) are not kept; the cells in the sheet keep theirs',
+      effect: 'lost: the default format of columns and rows past the sheet (past its last cell, or its first 100 columns and 1000 rows) is not kept, as the editor\'s sheet ends there (a fixed limit, no option); the cells in the sheet keep their formats',
     });
   return items;
 }
