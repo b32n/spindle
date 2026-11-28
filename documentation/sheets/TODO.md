@@ -120,6 +120,17 @@ statistical, date/time, information, financial, reference and array categories
       comparison and arithmetic included) and on export the same bare-range rule only at the top level. The repros are `known divergence` tests in
       `xlsx-implicit-intersection.test.ts`. Named ranges and structured references are not intersected either.
 
+- [ ] **Alignment values the editor has no model for, and rows past the last cell** (found in the S6 review; pre-existing and out of scope of S6; unowned:
+      no later plan entry covers them, so they need a new follow-up entry). (1) The reader silently drops valid `<alignment>` values: horizontal `fill`,
+      `justify`, `centerContinuous` and `distributed`, vertical `justify` and `distributed`, and `textRotation="255"` (vertical text); there is no loss item
+      for them, and they are not written back. Repro: a cell whose xf has `<alignment horizontal="justify" vertical="distributed"/>` opens with no
+      `horizontalAlign` and `verticalAlign` (`read/cell-style.ts`, the `HORIZONTAL` and `VERTICAL` tables). Fix: model them (or the nearest of left/center/right)
+      and report the rest as approximated. (2) The reader keeps the height and the hidden state only of the rows up to the last cell (`r > maxRow` in
+      `read/sheet.ts`), while a row's format is kept for every row, so a format-only row below the data keeps its format and loses its height and hidden
+      state. Repro: `<sheetData><row r="1"><c r="A1"><v>1</v></c></row><row r="10" ht="40" customHeight="1" hidden="1" s="1" customFormat="1"/></sheetData>`
+      opens with `rowStyles` for row 10 and no `rowHeights` or `hiddenRows` entry for it. Fix: apply the same bound to both, or neither (a bound by the import
+      limit `maxRows`, as for the formats).
+
 - [x] **Textual reference shifting for cached-only formulas** (found in the S4 review; done in S4b). Inserting or deleting rows or columns now rewrites
       the references in a cached-only formula's text (`formula-parser/ref-shift.ts`, on the lenient tokenizer), by the same rule as a normal formula.
       Repro that failed: `B1 = _xlfn.LET(_xlpm.x,A1,_xlpm.x*2)`, insert a row above row 1: B2 now reads `A2`. The review of S4b also fixed the engine's
