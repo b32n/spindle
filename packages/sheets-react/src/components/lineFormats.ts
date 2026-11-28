@@ -1,25 +1,34 @@
 import type { CellFormat, CellStyle, LineFormat } from '@b32nio/spindle-sheets-core';
 
+/** A half-open range of line (row or column) indexes: `[start, end)`. */
+export type IndexRange = readonly [start: number, end: number];
+
 /**
- * The default formats of a sheet's columns (or rows) as the canvas draws them, by index: an empty cell there shows their fill and borders.
- * `lines` holds them by stable id, `indexOf` gives an id's current index (`undefined` for a line that is gone, which is left out), and the
- * style and number format they name are looked up in the pools (an id the pool no longer holds gives none). `undefined` when there are none.
+ * The default formats of a sheet's columns (or rows) as the canvas draws them, by index, for the indexes in `ranges` (the visible ones and the
+ * frozen ones): an empty cell there shows their fill and borders. `lines` holds the formats by stable id, `idAt` gives the id of the line at an
+ * index (`undefined` when it has none), and the style and number format they name are looked up in the pools (an id the pool no longer holds
+ * gives none). The work is one lookup per index in `ranges`, whatever the number of formatted lines of the sheet: a sheet with a million
+ * formatted rows costs a redraw no more than one with a few. A line without a format is left out; `undefined` when there are none at all.
  */
-export function lineFormatsByIndex(
+export function lineFormatsInRanges(
   lines: Map<string, LineFormat> | undefined,
-  indexOf: (id: string) => number | undefined,
+  idAt: (index: number) => string | undefined,
+  ranges: readonly IndexRange[],
   styles: { get(id: string): CellStyle | undefined },
   formats: { get(id: string): CellFormat | undefined }
 ): Map<number, { style?: CellStyle; format?: CellFormat }> | undefined {
   if (!lines || lines.size === 0) return undefined;
   const out = new Map<number, { style?: CellStyle; format?: CellFormat }>();
-  for (const [id, line] of lines) {
-    const index = indexOf(id);
-    if (index === undefined) continue;
-    out.set(index, {
-      style: line.styleId ? styles.get(line.styleId) : undefined,
-      format: line.formatId ? formats.get(line.formatId) : undefined,
-    });
+  for (const [start, end] of ranges) {
+    for (let index = start; index < end; index++) {
+      const id = idAt(index);
+      const line = id === undefined ? undefined : lines.get(id);
+      if (line === undefined) continue;
+      out.set(index, {
+        style: line.styleId ? styles.get(line.styleId) : undefined,
+        format: line.formatId ? formats.get(line.formatId) : undefined,
+      });
+    }
   }
   return out;
 }

@@ -10,7 +10,7 @@ import {
 } from '@b32nio/spindle-sheets-core';
 import type { Selection, Range, Cell, CellValue } from '@b32nio/spindle-sheets-core';
 import { formatSelectionLabel } from './selectionLabel';
-import { lineFormatsByIndex } from './lineFormats';
+import { lineFormatsInRanges } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
 import { encodeTsv, parseTsv } from './tsv';
@@ -343,11 +343,11 @@ export const CanvasGrid = memo(function CanvasGrid({
       if (r !== undefined && c !== undefined) commentedCells.add(`${r}:${c}`);
     }
 
-    // default formats of columns and rows, by index: an empty cell there shows their fill and borders
+    // default formats of the visible and frozen columns and rows, by index: an empty cell there shows their fill and borders
     const formatPool = workbook.getFormatPool();
     const renderState: RenderState = {
-      colFormats: lineFormatsByIndex(sheet.config.colStyles, (id) => sheet.getColIndex(id), styles, formatPool),
-      rowFormats: lineFormatsByIndex(sheet.config.rowStyles, (id) => sheet.getRowIndex(id), styles, formatPool),
+      colFormats: lineFormatsInRanges(sheet.config.colStyles, (col) => sheet.getColId(col), [[startCol, endCol], [0, frozenCols]], styles, formatPool),
+      rowFormats: lineFormatsInRanges(sheet.config.rowStyles, (row) => sheet.getRowId(row), [[startRow, endRow], [0, frozenRows]], styles, formatPool),
       cells,
       styles: styles.getAllStyles(),
       formats: workbook.getFormatPool().getAllFormats(),
