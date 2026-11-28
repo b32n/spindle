@@ -41,8 +41,11 @@ describe('lookOf', () => {
     expect(look('<xf/>', fill('<patternFill patternType="darkGrid"><fgColor rgb="FF112233"/><bgColor rgb="FFEEDDCC"/></patternFill>')).style).toEqual({
       fillPattern: 'darkGrid', patternColor: '#112233', backgroundColor: '#eeddcc',
     });
-    // a pattern without a colour has nothing to draw, and "none" is no fill
-    expect(look('<xf/>', fill('<patternFill patternType="lightGray"/>')).style).toBeUndefined();
+    // a pattern without a foreground colour is drawn in the automatic colour (black), and "none" is no fill
+    expect(look('<xf/>', fill('<patternFill patternType="lightGray"/>')).style).toEqual({ fillPattern: 'lightGray', patternColor: '#000000' });
+    expect(look('<xf/>', fill('<patternFill patternType="gray0625"><bgColor rgb="FFEEDDCC"/></patternFill>')).style).toEqual({
+      fillPattern: 'gray0625', patternColor: '#000000', backgroundColor: '#eeddcc',
+    });
     expect(look('<xf/>', fill('<patternFill patternType="none"><fgColor rgb="FF112233"/></patternFill>')).style).toBeUndefined();
     // a gradient is its stop with the lowest position, whatever the order they are written in
     expect(look('<xf/>', fill('<gradientFill><stop position="0"><color rgb="FF112233"/></stop></gradientFill>')).style).toEqual({ backgroundColor: '#112233' });

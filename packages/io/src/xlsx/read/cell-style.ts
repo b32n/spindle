@@ -124,6 +124,9 @@ export class LookCache {
   }
 }
 
+/** The ink of a pattern fill that names no foreground colour (Excel's automatic colour). */
+const AUTOMATIC_PATTERN_COLOR = '#000000';
+
 export function lookOf(xf: XlsxCellFormat, styles: XlsxStyles, isDefault: boolean, cache: LookCache = new LookCache(styles)): CellLook {
   const style: SpreadsheetCellStyle = {};
   const font = styles.fonts[xf.fontId];
@@ -148,13 +151,11 @@ export function lookOf(xf: XlsxCellFormat, styles: XlsxStyles, isDefault: boolea
     if (color !== undefined) style.backgroundColor = color;
   } else if (fill?.type === 'pattern' && fill.pattern !== 'none') {
     // a pattern: its two colours and its name (the editor draws it as one flat colour, the file keeps the pattern)
-    const color = colorOf(fill.fg);
+    // (a pattern with no foreground colour is drawn in Excel's automatic colour, black)
     const behind = colorOf(fill.bg);
-    if (color !== undefined) {
-      style.fillPattern = fill.pattern;
-      style.patternColor = color;
-      if (behind !== undefined) style.backgroundColor = behind;
-    }
+    style.fillPattern = fill.pattern;
+    style.patternColor = colorOf(fill.fg) ?? AUTOMATIC_PATTERN_COLOR;
+    if (behind !== undefined) style.backgroundColor = behind;
   } else if (fill?.type === 'gradient') {
     // a gradient is drawn as its first stop
     let first: XlsxGradientStop | undefined;

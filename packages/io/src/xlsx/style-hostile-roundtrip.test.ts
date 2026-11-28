@@ -51,4 +51,20 @@ describe('open then save of a hostile styles part', () => {
     expect([...again.sheets[0].cells.values()].map((c) => c.style)).toEqual([...opened.sheets[0].cells.values()].map((c) => c.style));
     expect(again.sheets[0].columnStyles).toEqual(opened.sheets[0].columnStyles);
   });
+
+  it('keeps a pattern fill that names no foreground colour (the automatic colour) through open, save and open', async () => {
+    const styles =
+      `<styleSheet ${MAIN_NS}><fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>` +
+      '<fill><patternFill patternType="darkUp"><bgColor rgb="FFEEDDCC"/></patternFill></fill></fills><cellXfs><xf/><xf fillId="2"/></cellXfs></styleSheet>';
+    const bytes = await workbookZip(
+      '<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>',
+      [['rId1', 'worksheet', 'worksheets/sheet1.xml'], ['rId2', 'styles', 'styles.xml']],
+      { 'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS}><sheetData><row r="1"><c r="A1" s="1"><v>1</v></c></row></sheetData></worksheet>`, 'xl/styles.xml': styles }
+    );
+    const opened = await importXlsx(bytes);
+    const expected = { fillPattern: 'darkUp', patternColor: '#000000', backgroundColor: '#eeddcc' };
+    expect(opened.sheets[0].cells.get('0:0')?.style).toEqual(expected);
+    const again = await importXlsx(await exportXlsx({ sheets: opened.sheets }));
+    expect(again.sheets[0].cells.get('0:0')?.style).toMatchObject(expected);
+  });
 });
