@@ -229,7 +229,7 @@ function readFormat(el: XmlElement | undefined, ignored: string[]): XlsxSheetFor
   const inRange = (name: string, value: number | undefined, max: number, allowZero = false): number | undefined => {
     if (value === undefined) return undefined;
     if ((value > 0 || (allowZero && value === 0)) && value <= max) return value;
-    ignored.push(`${name}="${abbreviate(a[name] ?? '')}"`);
+    ignored.push(`${name}="${abbreviate(a[name] as string)}"`);
     return undefined;
   };
   put(format, 'defaultColWidth', inRange('defaultColWidth', numAttr(a.defaultColWidth), MAX_COL_WIDTH_CHARS));
@@ -341,8 +341,7 @@ function columnFormats(columns: readonly XlsxColumnInfo[], span: number, formats
   for (let i = 0; i < span; i++) {
     const index = styles[i];
     const look = index === undefined || index < 1 ? undefined : formats.get(index);
-    const format = look && lineFormatOf(look, shared);
-    if (format) out.set(i, format);
+    if (look?.style || look?.numberFormat) out.set(i, lineFormatOf(look, shared));
   }
   return out;
 }
@@ -350,8 +349,7 @@ function columnFormats(columns: readonly XlsxColumnInfo[], span: number, formats
 /** The default formats made so far in one sheet, by the look they come from: columns and rows of one format share one object (a consumer counts them by identity). */
 type SharedFormats = Map<object, SpreadsheetDefaultFormat>;
 
-function lineFormatOf(look: CellLook, shared: SharedFormats): SpreadsheetDefaultFormat | undefined {
-  if (!look.style && !look.numberFormat) return undefined;
+function lineFormatOf(look: CellLook, shared: SharedFormats): SpreadsheetDefaultFormat {
   let format = shared.get(look);
   if (!format) {
     format = { style: look.style, numberFormat: look.numberFormat };
@@ -780,8 +778,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   const rowStyles = new Map<number, SpreadsheetDefaultFormat>();
   for (const [r, info] of rowInfo) {
     const look = info.customFormat && info.style !== undefined && info.style >= 1 ? formats.get(info.style) : undefined;
-    const format = look && lineFormatOf(look, sharedFormats);
-    if (format) rowStyles.set(r, format);
+    if (look?.style || look?.numberFormat) rowStyles.set(r, lineFormatOf(look, sharedFormats));
   }
   const rowHeights = new Map<number, number>();
   const hiddenRows = new Set<number>();
