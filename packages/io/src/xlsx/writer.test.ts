@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { exportXlsx } from './writer';
 import type { SpreadsheetExportInput } from '@b32nio/spindle-shared/export/xlsx';
 
@@ -294,10 +295,10 @@ describe('exportXlsx', () => {
 /** exceljs keeps a row's format in `style` (its typings leave it out). */
 const rowStyle = (row: ExcelJS.Row): Partial<ExcelJS.Style> => (row as unknown as { style: Partial<ExcelJS.Style> }).style;
 
-describe('exportXlsx: styles (S6)', () => {
-  const sheetOf = (cells: Array<[string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]>, extra: Partial<import('@b32nio/spindle-shared/export/xlsx').SpreadsheetSheet> = {}) =>
-    ({ name: 'S', cells: new Map(cells), ...extra });
+const sheetOf = (cells: Array<[string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]>, extra: Partial<import('@b32nio/spindle-shared/export/xlsx').SpreadsheetSheet> = {}) =>
+  ({ name: 'S', cells: new Map(cells), ...extra });
 
+describe('exportXlsx: styles (S6)', () => {
   it('writes every border style per side with its colour', async () => {
     const styles = ['thin', 'hair', 'dotted', 'dashed', 'dashDot', 'dashDotDot', 'double', 'medium', 'mediumDashed', 'mediumDashDot', 'mediumDashDotDot', 'slantDashDot', 'thick'] as const;
     const wb = await readBack({
@@ -334,7 +335,7 @@ describe('exportXlsx: styles (S6)', () => {
     expect(ws.getCell('A6').alignment).toMatchObject({ indent: 3, shrinkToFit: true, horizontal: 'left' });
   });
 
-  it('writes column and row default formats (a row with nothing else gets the default height) and the default sizes', async () => {
+  it('writes column and row default formats (a row with nothing else is written without a height) and the default sizes', async () => {
     const wb = await readBack({
       sheets: [
         sheetOf([['0:0', { value: 'x' }]], {
@@ -348,13 +349,13 @@ describe('exportXlsx: styles (S6)', () => {
     const ws = wb.worksheets[0];
     expect(ws.getColumn(3).style).toMatchObject({ font: { bold: true }, numFmt: '0.00', fill: { fgColor: { argb: 'FFFFEECC' } } });
     expect(rowStyle(ws.getRow(7))).toMatchObject({ font: { italic: true }, border: { bottom: { style: 'dashDot' } } });
-    expect(ws.getRow(7).height).toBe(22.5);
+    expect(ws.getRow(7).height).toBeUndefined();
     expect(ws.properties.defaultColWidth).toBeCloseTo(8.43, 1);
     expect(ws.properties.defaultRowHeight).toBe(22.5);
     // the row's format without a height of its own, and a default format with no style
     const plain = await readBack({ sheets: [sheetOf([], { rowStyles: new Map([[2, { numberFormat: { code: '0%' } }]]) })] });
     expect(rowStyle(plain.worksheets[0].getRow(3))).toMatchObject({ numFmt: '0%' });
-    expect(plain.worksheets[0].getRow(3).height).toBe(15);
+    expect(plain.worksheets[0].getRow(3).height).toBeUndefined();
   });
 
   it('writes every part of a default format\'s style: font, fill, alignment and border', async () => {
@@ -390,5 +391,118 @@ describe('exportXlsx: styles (S6)', () => {
     const wb = await readBack({ sheets: [sheetOf([], { defaultColumnWidth: 7 * 255 + 5, defaultRowHeight: 409.5 / 0.75 })] });
     expect(wb.worksheets[0].properties.defaultColWidth).toBeCloseTo(255, 1);
     expect(wb.worksheets[0].properties.defaultRowHeight).toBe(409.5);
+  });
+
+  it('keeps the height of a row that has one and strips only the placeholder of a row that has none', async () => {
+    const wb = await readBack({
+      sheets: [
+        sheetOf([['3:0', { value: 'x' }]], {
+          rowHeights: new Map([[1, 40]]),
+          rowStyles: new Map([[1, { numberFormat: { code: '0%' } }], [2, { numberFormat: { code: '0%' } }], [3, { numberFormat: { code: '0%' } }]]),
+        }),
+      ],
+    });
+    const ws = wb.worksheets[0];
+    expect(ws.getRow(2).height).toBe(30);
+    expect(ws.getRow(3).height).toBeUndefined();
+    expect(ws.getRow(4).height).toBeUndefined();
+    expect(ws.getCell('A4').value).toBe('x');
+  });
+
+  it('writes a format-only row and a dynamic array in one workbook', async () => {
+    const wb = await readBack({
+      sheets: [
+        sheetOf([['0:0', { value: 1, formula: 'SEQUENCE(2)', dynamicArray: true, arrayRef: 'A1:A2' }]], { rowStyles: new Map([[5, { numberFormat: { code: '0%' } }]]) }),
+      ],
+    });
+    expect(wb.worksheets[0].getRow(6).height).toBeUndefined();
+  });
+});
+
+describe('exportXlsx: a style is written only with values the file format allows', () => {
+  const HOSTILE = ['bogus"<x', '', 'SOLID', '__proto__', 'darkGrid" x="1', 'constructor'];
+
+  async function stylesXml(input: SpreadsheetExportInput): Promise<string> {
+    const zip = await JSZip.loadAsync(await exportXlsx(input));
+    return zip.file('xl/styles.xml')!.async('string');
+  }
+
+  it.each(HOSTILE)('never writes the pattern name %j, the fill is the solid background or none', async (pattern) => {
+    const xml = await stylesXml({ sheets: [sheetOf([['0:0', { value: 1, style: { fillPattern: pattern, patternColor: '#112233', backgroundColor: '#445566' } }]])] });
+    expect(xml).not.toContain('bogus');
+    expect(xml).not.toContain('SOLID');
+    expect([...xml.matchAll(/patternType="([^"]*)"/g)].every((m) => ['none', 'gray125', 'solid'].includes(m[1]))).toBe(true);
+    expect(xml).toContain('FF445566');
+  });
+
+  it.each([
+    'mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis',
+    'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray125', 'gray0625',
+  ])('writes the pattern %s', async (pattern) => {
+    const xml = await stylesXml({ sheets: [sheetOf([['0:0', { value: 1, style: { fillPattern: pattern, patternColor: '#112233' } }]])] });
+    expect(xml).toContain(`patternType="${pattern}"`);
+  });
+
+  it.each([
+    [1e9, 250], [251, 250], [250, 250], [3, 3], [2.9, 2], [-4, 0], [NaN, 0], [Infinity, 0],
+  ])('writes the indent %p as %p', async (indent, written) => {
+    const xml = await stylesXml({ sheets: [sheetOf([['0:0', { value: 1, style: { indent, horizontalAlign: 'left' } }]])] });
+    const found = /indent="(\d+)"/.exec(xml);
+    if (written === 0) expect(found === null || found[1] === '0').toBe(true);
+    else expect(found![1]).toBe(String(written));
+  });
+
+  it.each([[0], [-1], [409.5], [1e9], [NaN], [Infinity]])('leaves out the font size %p', async (size) => {
+    const xml = await stylesXml({ sheets: [sheetOf([['0:0', { value: 1, style: { fontSize: size, bold: true } }]])] });
+    expect(xml).not.toMatch(/<sz val="(0|-1|409\.5|1000000000|NaN|Infinity)"/);
+  });
+
+  it('writes a font size at the limits', async () => {
+    const xml = await stylesXml({ sheets: [sheetOf([['0:0', { value: 1, style: { fontSize: 1 } }], ['0:1', { value: 1, style: { fontSize: 409 } }]])] });
+    expect(xml).toContain('<sz val="1"/>');
+    expect(xml).toContain('<sz val="409"/>');
+  });
+
+  it.each([['bogus"<x'], ['#12'], ['#12345'], ['red'], [''], ['#gggggg'], ['#1234567']])('leaves out the colour %j (font, fill, pattern and border)', async (color) => {
+    const xml = await stylesXml({
+      sheets: [
+        sheetOf([['0:0', { value: 1, style: { fontColor: color, backgroundColor: color, fillPattern: 'darkGrid', patternColor: color, border: { top: { style: 'thin', color } } } }]]),
+      ],
+    });
+    expect(xml).not.toContain('bogus');
+    expect(xml).not.toMatch(/rgb="[^"]*[^0-9A-F"][^"]*"/);
+    expect(xml).toMatch(/<top style="thin"\/>/);
+  });
+
+  it('writes #rgb and #aarrggbb colours', async () => {
+    const xml = await stylesXml({ sheets: [sheetOf([['0:0', { value: 1, style: { fontColor: '#abc', backgroundColor: '80112233' } }]])] });
+    expect(xml).toContain('rgb="FFAABBCC"');
+    expect(xml).toContain('rgb="80112233"');
+  });
+
+  it('writes a border of an unknown kind as thin, and an unknown underline kind as a single one', async () => {
+    const xml = await stylesXml({
+      sheets: [sheetOf([['0:0', { value: 1, style: { underline: true, underlineStyle: 'wavy' as never, border: { left: { style: 'zigzag' as never } } } }]])],
+    });
+    expect(xml).toContain('<left style="thin"');
+    expect(xml).toContain('<u/>');
+    expect(xml).not.toContain('zigzag');
+  });
+
+  it('leaves out an alignment that is not one of the file format\'s, and a rotation that is no number or out of range', async () => {
+    const xml = await stylesXml({
+      sheets: [
+        sheetOf([
+          ['0:0', { value: 1, style: { horizontalAlign: 'justify' as never, verticalAlign: 'baseline' as never, textRotation: NaN } }],
+          ['0:1', { value: 1, style: { textRotation: 1e9 } }],
+          ['0:2', { value: 1, style: { textRotation: -1e9 } }],
+          ['0:3', { value: 1, style: { textRotation: 30.4 } }],
+        ]),
+      ],
+    });
+    expect(xml).not.toContain('justify');
+    expect(xml).not.toContain('baseline');
+    expect(xml).not.toContain('NaN');
+    expect([...xml.matchAll(/textRotation="(-?\d+)"/g)].map((m) => m[1]).sort()).toEqual(['180', '30', '90']);
   });
 });

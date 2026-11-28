@@ -280,3 +280,49 @@ describe('LookCache: a format is read once however many cells and sheets use it'
     expect(builtin.numberFormat(999)).toEqual({ isDate: false, code: undefined, opaque: false });
   });
 });
+
+describe('lookOf: values outside what the file format allows are not kept', () => {
+  const fill = (inner: string) => `<fills><fill>${inner}</fill></fills>`;
+
+  it.each(['bogus"<x', 'SOLID', '__proto__', 'constructor', ''])('a pattern named %j is no pattern: the fill is none', (name) => {
+    const l = look('<xf/>', fill(`<patternFill patternType="${name.replace(/"/g, '&quot;').replace(/</g, '&lt;')}"><fgColor rgb="FF112233"/><bgColor rgb="FF445566"/></patternFill>`));
+    expect(l.style).toBeUndefined();
+  });
+
+  it.each(['mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis', 'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray125', 'gray0625'])(
+    'the pattern %s is kept',
+    (name) => {
+      expect(look('<xf/>', fill(`<patternFill patternType="${name}"><fgColor rgb="FF112233"/></patternFill>`)).style).toEqual({ fillPattern: name, patternColor: '#112233' });
+    }
+  );
+
+  it.each([[1, 1], [15, 15], [250, 250], [251, 250], [1e9, 250], [2147483647, 250]])('an indent of %p is kept as %p', (indent, kept) => {
+    expect(look(`<xf><alignment indent="${indent}"/></xf>`).style?.indent).toBe(kept);
+  });
+
+  it.each(['0', '-3', '1.5', 'NaN', 'Infinity', '1e999', 'x&quot;&lt;y', ''])('an indent of %j is no indent', (indent) => {
+    expect(look(`<xf><alignment indent="${indent}"/></xf>`).style?.indent).toBeUndefined();
+  });
+
+  it.each([['0.5'], ['0'], ['-1'], ['410'], ['1e9'], ['NaN'], ['1e999'], ['x']])('a font size of %s is not kept', (size) => {
+    expect(look('<xf fontId="1"/>', `<fonts><font/><font><b/><sz val="${size}"/></font></fonts>`).style).toEqual({ bold: true });
+  });
+
+  it.each([['1', 1], ['11.5', 11.5], ['409', 409]])('a font size of %s is kept', (size, kept) => {
+    expect(look('<xf fontId="1"/>', `<fonts><font/><font><sz val="${size}"/></font></fonts>`).style).toEqual({ fontSize: kept });
+  });
+
+  it.each([['255'], ['181'], ['-91'], ['1e9'], ['NaN'], ['x']])('a text rotation of %s is not kept', (rotation) => {
+    expect(look(`<xf><alignment textRotation="${rotation}"/></xf>`).style?.textRotation).toBeUndefined();
+  });
+
+  it('a colour that is no colour is not kept (rgb of the wrong shape, a theme and an index out of the tables)', () => {
+    const fonts = (color: string) => `<fonts><font><b/><color ${color}/></font></fonts>`;
+    for (const c of ['rgb="bogus&quot;&lt;x"', 'rgb="FF12"', 'rgb="GGGGGGGG"', 'theme="99"', 'indexed="999"', 'rgb=""']) expect(look('<xf/>', fonts(c)).style).toEqual({ bold: true });
+  });
+
+  it('a border of a kind the file format does not have is read as thin, and an underline of one is no underline', () => {
+    const l = look('<xf fontId="1" borderId="1"/>', '<fonts><font/><font><u val="wavy"/></font></fonts><borders><border/><border><left style="zigzag"/></border></borders>');
+    expect(l.style).toEqual({ border: { left: { style: 'thin' }, top: undefined, right: undefined, bottom: undefined } });
+  });
+});

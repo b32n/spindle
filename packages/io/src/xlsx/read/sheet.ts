@@ -215,10 +215,12 @@ function readViews(root: XmlElement | undefined): XlsxSheetView[] {
 
 /** Excel's largest row height (points) and column width (characters): a `sheetFormatPr` value outside 0 < value <= the maximum is not a size the editor can use. */
 const MAX_ROW_HEIGHT_PT = 409.5;
+/** Smallest default row height (points) that is read: a default under one point (rows a fraction of a pixel tall) is not a size anyone chose. */
+const MIN_ROW_HEIGHT_PT = 1;
 const MAX_COL_WIDTH_CHARS = 255;
 
 /**
- * The sheet's `sheetFormatPr`. A default size outside Excel's range (`defaultRowHeight` 0 < h <= 409.5 points, `defaultColWidth` and
+ * The sheet's `sheetFormatPr`. A default size outside Excel's range (`defaultRowHeight` 1 <= h <= 409.5 points, `defaultColWidth` and
  * `baseColWidth` 0 < w <= 255 characters; `baseColWidth` may also be 0) is ignored: the editor's own default stays, and `ignored` is told which
  * attribute it was (the sheet gets one warning for all of them). `zeroHeight` (rows hidden by default) is read, but the editor has no such default.
  */
@@ -226,15 +228,15 @@ function readFormat(el: XmlElement | undefined, ignored: string[]): XlsxSheetFor
   const format: XlsxSheetFormat = {};
   if (!el) return format;
   const a = el.attrs;
-  const inRange = (name: string, value: number | undefined, max: number, allowZero = false): number | undefined => {
+  const inRange = (name: string, value: number | undefined, max: number, allowZero = false, min = 0): number | undefined => {
     if (value === undefined) return undefined;
-    if ((value > 0 || (allowZero && value === 0)) && value <= max) return value;
+    if ((value > min || (allowZero && value === 0) || (min > 0 && value === min)) && value <= max) return value;
     ignored.push(`${name}="${abbreviate(a[name] as string)}"`);
     return undefined;
   };
   put(format, 'defaultColWidth', inRange('defaultColWidth', numAttr(a.defaultColWidth), MAX_COL_WIDTH_CHARS));
   put(format, 'baseColWidth', inRange('baseColWidth', numAttr(a.baseColWidth), MAX_COL_WIDTH_CHARS, true));
-  put(format, 'defaultRowHeight', inRange('defaultRowHeight', numAttr(a.defaultRowHeight), MAX_ROW_HEIGHT_PT));
+  put(format, 'defaultRowHeight', inRange('defaultRowHeight', numAttr(a.defaultRowHeight), MAX_ROW_HEIGHT_PT, false, MIN_ROW_HEIGHT_PT));
   put(format, 'customHeight', boolAttr(a.customHeight));
   put(format, 'zeroHeight', boolAttr(a.zeroHeight));
   put(format, 'outlineLevelRow', intAttr(a.outlineLevelRow));

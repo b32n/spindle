@@ -13,6 +13,7 @@ import { kid, kids, type XmlElement } from '../xml';
 import { builtinNumberFormat } from '../styles-scan';
 import { DEFAULT_INDEXED_COLORS, parseRgb, readColor, type ColorContext } from './colors';
 import { readFont } from './font';
+import { FILL_PATTERNS } from '../style-values';
 import { boolAttr, intAttr, numAttr, put } from './values';
 
 // ---------------------------------------------------------------------------
@@ -47,7 +48,9 @@ function readPatternOrGradient(el: XmlElement | undefined, ctx: ColorContext): X
     return out;
   }
   const pattern = kid(el, 'patternFill');
-  const out: XlsxFill = { type: 'pattern', pattern: pattern?.attrs.patternType ?? 'none' };
+  // a name outside ST_PatternType is no pattern the file format has: the fill is read as none (a pattern the editor cannot name is never kept or written back)
+  const name = pattern?.attrs.patternType;
+  const out: XlsxFill = { type: 'pattern', pattern: name !== undefined && FILL_PATTERNS.has(name) ? name : 'none' };
   put(out, 'fg', readColor(kid(pattern, 'fgColor'), ctx));
   put(out, 'bg', readColor(kid(pattern, 'bgColor'), ctx));
   return out;

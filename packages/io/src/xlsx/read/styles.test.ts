@@ -174,3 +174,13 @@ describe('parseStyles: absent parts', () => {
     expect(parse('')).toEqual(empty);
   });
 });
+
+describe('parseStyles: pattern names', () => {
+  const fillsOf = (names: string[]) => parseStyles(el(`<styleSheet ${MAIN_NS}><fills>${names.map((n) => `<fill><patternFill patternType="${n}"/></fill>`).join('')}</fills></styleSheet>`), DEFAULT_THEME_COLORS).fills;
+
+  it('keeps the 19 names of ST_PatternType and reads any other as none', () => {
+    const valid = ['none', 'solid', 'mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis', 'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray125', 'gray0625'];
+    expect(fillsOf(valid).map((f) => (f as { pattern: string }).pattern)).toEqual(valid);
+    expect(fillsOf(['bogus&quot;&lt;x', 'Solid', '__proto__', 'toString', '']).map((f) => (f as { pattern: string }).pattern)).toEqual(['none', 'none', 'none', 'none', 'none']);
+  });
+});

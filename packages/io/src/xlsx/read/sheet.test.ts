@@ -1271,6 +1271,8 @@ describe('readSheet: column and row default formats and default sizes', () => {
   describe.each([
     ['defaultRowHeight', '0'],
     ['defaultRowHeight', '-5'],
+    ['defaultRowHeight', '0.01'],
+    ['defaultRowHeight', '0.99'],
     ['defaultRowHeight', '1e9'],
     ['defaultRowHeight', '1e12'],
     ['defaultRowHeight', '409.51'],
@@ -1296,14 +1298,15 @@ describe('readSheet: column and row default formats and default sizes', () => {
     });
   });
 
-  it('keeps sizes at Excel\'s limits and a tiny positive one, and a zero baseColWidth', () => {
+  it('keeps sizes at Excel\'s limits and a default row height of one point, and a zero baseColWidth', () => {
     const { sheet, warnings } = read(wide, { head: '<sheetFormatPr defaultRowHeight="409.5" defaultColWidth="255" baseColWidth="0"/>' });
     expect(sheet.defaultRowHeight).toBe(409.5 / 0.75);
     expect(sheet.defaultColumnWidth).toBe(Math.round(255 * 7) + 5);
     expect(sheet.details?.format?.baseColWidth).toBe(0);
     expect(warnings).toEqual([]);
-    const tiny = read(wide, { head: '<sheetFormatPr defaultRowHeight="0.01"/>' }).sheet;
-    expect(tiny.defaultRowHeight).toBeCloseTo(0.01 / 0.75);
+    const tiny = read(wide, { head: '<sheetFormatPr defaultRowHeight="1"/>' });
+    expect(tiny.sheet.defaultRowHeight).toBeCloseTo(1 / 0.75);
+    expect(tiny.warnings).toEqual([]);
   });
 
   it('names every ignored attribute in one warning per sheet and keeps the sane ones', () => {
