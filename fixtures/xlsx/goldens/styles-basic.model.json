@@ -85,7 +85,8 @@
             }
           },
           "colWidths": {
-            "A": 131
+            "A": 131,
+            "G": 89
           },
           "filters": {},
           "frozenCols": 0,

@@ -44,6 +44,8 @@ import { exportXlsx } from './writer';
 //   textLayout              an underline variant (`underlineStyle`), an indent or shrink-to-fit the old reader dropped
 //   lineFormats             a sheet's column and row default formats and its default column width and row height (the old
 //                           reader had no such fields)
+//   sizePastLastCell        a column's width or hidden state, or a row's height or hidden state, past the last cell: the old reader dropped
+//                           them (it stopped at the last cell), the own reader keeps them as it keeps the default formats of the same columns and rows
 //   newWarning              a warning the old reader did not have, of one of the kinds listed in NEW_WARNINGS (a missing
 //                           relationship, a duplicate sheet name, a damaged sheet, a cell that is not a number or a date); any
 //                           other new warning is a difference that fails the test
@@ -75,6 +77,7 @@ type Category =
   | 'borderStyle'
   | 'textLayout'
   | 'lineFormats'
+  | 'sizePastLastCell'
   | 'escapeKept'
   | 'escapedLetterNotDate'
   | 'upperCaseDate'
@@ -284,8 +287,28 @@ function compare(o: SpreadsheetImportResult, n: SpreadsheetImportResult): { unex
     // (the 15 points / 20 pixels every file spells out is the editor's own default, not a difference)
     if (ns.columnStyles || ns.rowStyles || ns.defaultColumnWidth !== undefined || (ns.defaultRowHeight !== undefined && ns.defaultRowHeight !== 20)) seen.push('lineFormats');
     const asJson = (v: unknown) => JSON.stringify(v, (_k, x) => (x instanceof Map ? [...x] : x instanceof Set ? [...x] : x));
+    // the last cell (both readers have the same cells here: a difference in them is reported above)
+    let lastRow = -1;
+    let lastCol = -1;
+    for (const key of ns.cells.keys()) {
+      const [r, c] = key.split(':').map(Number);
+      lastRow = Math.max(lastRow, r);
+      lastCol = Math.max(lastCol, c);
+    }
+    const pastLastCell: Record<string, { last: number; index: (e: unknown) => number }> = {
+      columnWidths: { last: lastCol, index: (e) => (e as [number, number])[0] },
+      rowHeights: { last: lastRow, index: (e) => (e as [number, number])[0] },
+      hiddenCols: { last: lastCol, index: (e) => e as number },
+      hiddenRows: { last: lastRow, index: (e) => e as number },
+    };
     for (const field of ['columnWidths', 'rowHeights', 'hiddenCols', 'hiddenRows', 'frozenRows', 'frozenCols', 'mergedRanges'] as const) {
-      if (asJson(os[field] ?? null) !== asJson(ns[field] ?? null)) unexplained.push(`${os.name}.${field} ${asJson(os[field])} vs ${asJson(ns[field])}`);
+      if (asJson(os[field] ?? null) === asJson(ns[field] ?? null)) continue;
+      // a size or a hidden state past the last cell: what the old reader has is what the new one has up to the last cell, and the new one has more past it
+      const rule = pastLastCell[field];
+      const oldEntries = rule ? [...((os[field] ?? []) as Iterable<unknown>)] : [];
+      const newEntries = rule ? [...((ns[field] ?? []) as Iterable<unknown>)] : [];
+      if (rule && asJson(newEntries.filter((e) => rule.index(e) <= rule.last)) === asJson(oldEntries) && newEntries.some((e) => rule.index(e) > rule.last)) seen.push('sizePastLastCell');
+      else unexplained.push(`${os.name}.${field} ${asJson(os[field])} vs ${asJson(ns[field])}`);
     }
   });
   // warnings: those of the old reader that are still true remain; the shared-formula ones go with the formulas they were about
@@ -378,7 +401,7 @@ describe('differential: own reader against the exceljs reader, over the corpus',
     // (falsyResult was 7 until the xlsxwriter-rich SORT probe saved its real result "N" instead of xlsxwriter's placeholder 0)
     // (S6: the styles-theme and styles-basic files carry the pattern fills, border styles, indent and shrink-to-fit the old reader dropped; a pattern
     // or gradient fill's colours count as resolved colours too)
-    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, falsyResult: 6, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, textLayout: 2 });
+    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, falsyResult: 6, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, sizePastLastCell: 2, textLayout: 2 });
   });
 
   it('lists the files the old reader could not read: the own reader reads them or refuses them with an ImportError', async () => {
@@ -649,6 +672,24 @@ describe('differential: the named improvements are no wider than their names', (
     expect(compare(result({ value: 1 }, {}, [], false), result({ value: 1, styleIndex: 1, numberFormat: { code: 'm/d/yyyy' } }, {}, [], false)).unexplained).toHaveLength(1);
   });
 
+  it('sizePastLastCell: only entries past the last cell, with everything up to it equal', () => {
+    const sized = (extra: Partial<SpreadsheetSheet>) => compare(result({ value: 1 }, {}, [], false), result({ value: 1 }, extra));
+    const none = result({ value: 1 }, {}, [], false);
+    const withOld = (old: Partial<SpreadsheetSheet>, extra: Partial<SpreadsheetSheet>) => compare({ ...none, sheets: [{ ...none.sheets[0], ...old }] }, result({ value: 1 }, extra));
+    // the last cell is A1: a width, a height and a hidden state past it
+    expect(sized({ columnWidths: new Map([[3, 90]]) })).toEqual({ unexplained: [], seen: ['sizePastLastCell'] });
+    expect(sized({ rowHeights: new Map([[5, 30]]), hiddenRows: new Set([5]), hiddenCols: new Set([2]) }).seen).toEqual(['sizePastLastCell', 'sizePastLastCell', 'sizePastLastCell']);
+    // one the old reader had, kept; a change of it, or an entry of it dropped, is a difference; so is one within the sheet that only the new reader has
+    expect(withOld({ columnWidths: new Map([[0, 80]]) }, { columnWidths: new Map([[0, 80], [4, 90]]) }).seen).toEqual(['sizePastLastCell']);
+    expect(withOld({ columnWidths: new Map([[0, 80]]) }, { columnWidths: new Map([[0, 85], [4, 90]]) }).unexplained).toHaveLength(1);
+    expect(withOld({ columnWidths: new Map([[0, 80]]) }, { columnWidths: new Map([[4, 90]]) }).unexplained).toHaveLength(1);
+    expect(sized({ columnWidths: new Map([[0, 90]]) }).unexplained).toHaveLength(1);
+    expect(sized({ hiddenRows: new Set([0]) }).unexplained).toHaveLength(1);
+    // the same sizes on both sides, or other fields, are not named by it
+    expect(withOld({ columnWidths: new Map([[0, 80]]) }, { columnWidths: new Map([[0, 80]]) }).seen).toEqual([]);
+    expect(sized({ frozenRows: 3 }).unexplained).toHaveLength(1);
+  });
+
   it('newWarning: only the listed kinds', () => {
     const kinds = [
       'The workbook has more than one sheet named "A"; one was renamed "A (2)".',
@@ -766,6 +807,6 @@ describe('differential: own reader against the exceljs reader, over generated wo
 
   it('only ever needs the named improvements', () => {
     // a falsy cached result and dates whose serial the old reader moved through a Date are what generated workbooks can show
-    expect(Object.keys(tally(seen)).sort()).toEqual(['dateFloat', 'falsyResult']);
+    expect(Object.keys(tally(seen)).sort()).toEqual(['dateFloat', 'falsyResult', 'sizePastLastCell']);
   });
 });

@@ -154,6 +154,19 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     rowHeights.set(row, sheet.getRowHeight(row));
     if (sheet.isRowHidden(row)) hiddenRows.add(row);
   }
+  // the columns and rows past the last cell that have a width, a height or are hidden are written too (the sheet's own tables are what is walked)
+  for (const id of [...(sheet.config.colWidths?.keys() ?? []), ...(sheet.config.hiddenCols ?? [])]) {
+    const col = sheet.getColIndex(id);
+    if (col === undefined || col <= maxCol) continue;
+    columnWidths.set(col, sheet.getColWidth(col));
+    if (sheet.isColHidden(col)) hiddenCols.add(col);
+  }
+  for (const id of [...(sheet.config.rowHeights?.keys() ?? []), ...(sheet.config.hiddenRows ?? [])]) {
+    const row = sheet.getRowIndex(id);
+    if (row === undefined || row <= maxRow) continue;
+    rowHeights.set(row, sheet.getRowHeight(row));
+    if (sheet.isRowHidden(row)) hiddenRows.add(row);
+  }
 
   const mergedRanges: SpreadsheetMergedRange[] = sheet.getMergedRegions().map((r) => ({
     startRow: r.startRow,
@@ -530,10 +543,14 @@ function toSheetData(
   const rowStyles = lineFormats(sheet.rowStyles, rowCount, styles);
   if (colStyles) config.colStyles = colStyles;
   if (rowStyles) config.rowStyles = rowStyles;
-  if (sheet.rowHeights?.size) config.rowHeights = Array.from(sheet.rowHeights.entries());
-  if (sheet.columnWidths?.size) config.colWidths = Array.from(sheet.columnWidths.entries());
-  if (sheet.hiddenRows?.size) config.hiddenRows = Array.from(sheet.hiddenRows);
-  if (sheet.hiddenCols?.size) config.hiddenCols = Array.from(sheet.hiddenCols);
+  const rowHeights = withinExtent(sheet.rowHeights, rowCount, styles);
+  const colWidths = withinExtent(sheet.columnWidths, colCount, styles);
+  const hiddenRows = withinExtent(sheet.hiddenRows, rowCount, styles);
+  const hiddenCols = withinExtent(sheet.hiddenCols, colCount, styles);
+  if (rowHeights.length) config.rowHeights = rowHeights as Array<[number, number]>;
+  if (colWidths.length) config.colWidths = colWidths as Array<[number, number]>;
+  if (hiddenRows.length) config.hiddenRows = hiddenRows as number[];
+  if (hiddenCols.length) config.hiddenCols = hiddenCols as number[];
 
   return {
     data: {
@@ -573,6 +590,25 @@ function lineFormats(formats: Map<number, SpreadsheetDefaultFormat> | undefined,
   }
   for (const format of beyond) if (!within.has(format)) styles.cut.lines++;
   return out.length > 0 ? out : undefined;
+}
+
+/**
+ * The sizes (`[index, size]`) or hidden indices of columns or rows within the sheet's extent, as the editor draws no more. What lies beyond it
+ * is counted in `styles.cut.lines`: a size once for each distinct value that appears nowhere within the sheet (a whole-sheet `<col>` is one
+ * width over many columns); hidden columns or rows are one value, so they count once, when none within the sheet is hidden.
+ */
+function withinExtent<T extends [number, number] | number>(entries: Map<number, number> | Set<number> | undefined, extent: number, styles: StyleImport): T[] {
+  const out: T[] = [];
+  if (!entries) return out;
+  const within = new Set<number>();
+  const beyond = new Set<number>();
+  for (const entry of entries) {
+    const [index, value] = typeof entry === 'number' ? [entry, 0] : entry;
+    (index < extent ? within : beyond).add(value);
+    if (index < extent) out.push((typeof entry === 'number' ? entry : [index, value]) as T);
+  }
+  for (const value of beyond) if (!within.has(value)) styles.cut.lines++;
+  return out;
 }
 
 /** The effect the detector words for `xlsx.formulas.cachedOnly` (the same text, for the formulas the import keeps as saved by itself: a test holds the two together). */
@@ -655,9 +691,9 @@ function styleCutItems(cut: StyleImport['cut'], maxStyles: number): ImportLossIt
   if (cut.lines > 0)
     items.push({
       id: 'xlsx.package.sizeLimit',
-      label: 'column/row default format(s) past the sheet',
+      label: 'column/row setting(s) past the sheet',
       count: cut.lines,
-      effect: 'lost: the default format of columns and rows past the sheet (past its last cell, or its first 100 columns and 1000 rows) is not kept, as the editor\'s sheet ends there (a fixed limit, no option); the cells in the sheet keep their formats',
+      effect: 'lost: the default format, width, height or hidden state of columns and rows past the sheet (its first 100 columns and 1000 rows, or more where it has cells) is not kept, as the editor\'s sheet ends there (a fixed limit, no option); the cells in the sheet keep their formats',
     });
   return items;
 }

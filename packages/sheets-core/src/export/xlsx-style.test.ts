@@ -207,6 +207,25 @@ describe('column and row default formats through the file', () => {
     expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit')).toEqual([]);
   });
 
+  it('writes and reads back the width, hidden state and height of the columns and rows past the last cell', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    wb.setCellValue(undefined, 0, 0, 'x');
+    const sheet = wb.getSheet(undefined)!;
+    sheet.setColWidth(5, 150);
+    sheet.setColWidth(9, 60);
+    sheet.hideCol(9);
+    sheet.hideCol(11);
+    sheet.setRowHeight(7, 50);
+    sheet.hideRow(20);
+    const out = new WorkbookImpl('o', 'O');
+    await importFromXlsx(await exportToXlsx(wb), out);
+    const s = out.getSheet(undefined)!;
+    expect([5, 9].map((c) => s.getColWidth(c))).toEqual([150, 60]);
+    expect([5, 9, 11].map((c) => s.isColHidden(c))).toEqual([false, true, true]);
+    expect([s.getRowHeight(7), s.getRowHeight(8)]).toEqual([50, 20]);
+    expect([7, 20].map((r) => s.isRowHidden(r))).toEqual([false, true]);
+  });
+
   it('reports the distinct column and row formats that lie wholly past the sheet, once for each, and says the limit is fixed', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     wb.setCellValue(undefined, 0, 0, 'x');
@@ -219,8 +238,33 @@ describe('column and row default formats through the file', () => {
     const out = new WorkbookImpl('o', 'O');
     const { loss } = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), out);
     const item = loss.items.find((i) => i.id === 'xlsx.package.sizeLimit');
-    expect(item).toMatchObject({ label: 'column/row default format(s) past the sheet', count: 40 });
+    // 40 distinct formats, and the one width (9) their columns share
+    expect(item).toMatchObject({ label: 'column/row setting(s) past the sheet', count: 41 });
     expect(item?.effect).toMatch(/^lost: .*fixed limit/);
+  });
+
+  it('keeps the widths, heights and hidden state within the sheet and counts what lies past it: a width or height once for each distinct value that is not within', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    wb.setCellValue(undefined, 0, 0, 'x');
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    zip.file('xl/styles.xml', stylesXml({ fills: 1 }));
+    // columns C and E carry a width (within the 100 the sheet has, no cell there), 101-103 widths and a hidden one past it; rows 2 and 1001-1003 likewise
+    const cols =
+      '<col min="3" max="3" width="20" customWidth="1"/><col min="5" max="5" width="20" customWidth="1" hidden="1"/>' +
+      '<col min="101" max="101" width="30" customWidth="1"/><col min="102" max="102" width="30" customWidth="1" hidden="1"/><col min="103" max="103" width="40" customWidth="1" hidden="1"/>';
+    const rows = '<row r="2" ht="30" customHeight="1" hidden="1"/><row r="1001" ht="45" customHeight="1" hidden="1"/><row r="1002" ht="45" customHeight="1"/><row r="1003" ht="60" customHeight="1"/>';
+    zip.file('xl/worksheets/sheet1.xml', sheetXml(`<cols>${cols}</cols>`, rows));
+    const out = new WorkbookImpl('o', 'O');
+    const { loss } = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), out);
+    const s = out.getSheet(undefined)!;
+    expect(s.getColWidth(2)).toBe(145);
+    expect(s.getColWidth(4)).toBe(145);
+    expect(s.isColHidden(4)).toBe(true);
+    expect(s.isColHidden(2)).toBe(false);
+    expect(s.getRowHeight(1)).toBe(40);
+    expect(s.isRowHidden(1)).toBe(true);
+    // widths 30 and 40 and heights 45 and 60 are not within; the hidden columns and rows past the sheet are no new kind (some within are hidden), as for the formats
+    expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit')).toMatchObject([{ label: 'column/row setting(s) past the sheet', count: 2 + 2 }]);
   });
 
   it.each([

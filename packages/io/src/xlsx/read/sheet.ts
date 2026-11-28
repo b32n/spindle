@@ -766,15 +766,18 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   if (columns.length > 0) {
     columnCount = Math.max(Math.min(maxCol + 1, budget.columns), 0);
     budget.columns -= columnCount;
-    if (columnCount < maxCol + 1 && budget.loss.add('columns', name, maxCol + 1 - columnCount)) ctx.warn(`${label}: the widths and hidden state of ${maxCol + 1 - columnCount} column(s) were left out (the import limit maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
+    if (columnCount < maxCol + 1 && budget.loss.add('columns', name, maxCol + 1 - columnCount)) ctx.warn(`${label}: the widths, hidden state and default formats of ${maxCol + 1 - columnCount} column(s) were left out (the import limit maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
   }
-  const { columnWidths, hiddenCols } = applyColumns(columns, columnCount - 1);
-  // the columns that carry a default format, past the last cell too (a formatted column is mostly empty): they draw on the same budget
-  let styleSpan = 0;
-  for (const c of columns) if (c.style !== undefined && c.style >= 1) styleSpan = Math.max(styleSpan, Math.min(c.max, MAX_COL));
-  const extra = Math.min(Math.max(styleSpan - columnCount, 0), Math.max(budget.columns, 0));
+  // the columns that carry a width, a hidden state or a default format, past the last cell too (a column is a column of the sheet whether or
+  // not a cell is in it, and a formatted one is mostly empty): they draw on the same budget
+  let lineSpan = 0;
+  for (const c of columns) if (c.width !== undefined || c.hidden || (c.style !== undefined && c.style >= 1)) lineSpan = Math.max(lineSpan, Math.min(c.max, MAX_COL));
+  const extra = Math.min(Math.max(lineSpan - columnCount, 0), Math.max(budget.columns, 0));
   budget.columns -= extra;
-  if (columnCount + extra < styleSpan && budget.loss.add('columns', name, styleSpan - columnCount - extra)) ctx.warn(`${label}: the default formats of ${styleSpan - columnCount - extra} column(s) were left out (the import limit maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
+  // (the columns up to the last cell that had no room are counted above)
+  const lineLeftOut = lineSpan - Math.max(columnCount + extra, maxCol + 1);
+  if (lineLeftOut > 0 && budget.loss.add('columns', name, lineLeftOut)) ctx.warn(`${label}: the widths, hidden state and default formats of ${lineLeftOut} column(s) past the last cell were left out (the import limit maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
+  const { columnWidths, hiddenCols } = applyColumns(columns, columnCount + extra - 1);
   const sharedFormats: SharedFormats = new Map();
   const columnStyles = columnFormats(columns, columnCount + extra, formats, sharedFormats);
   const rowStyles = new Map<number, SpreadsheetDefaultFormat>();
@@ -784,8 +787,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   }
   const rowHeights = new Map<number, number>();
   const hiddenRows = new Set<number>();
+  // (rows too: a row that sets a height or is hidden is kept past the last cell; the rows are budgeted as they are read)
   for (const [r, info] of rowInfo) {
-    if (r > maxRow) continue;
     if (info.height !== undefined) rowHeights.set(r, pointsToPx(info.height));
     if (info.hidden) hiddenRows.add(r);
   }

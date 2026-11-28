@@ -426,13 +426,13 @@ describe('readSheet: merges', () => {
     expect(sheet.mergedRanges).toHaveLength(1);
   });
 
-  it('recomputes the extent from what is left: widths past the last kept cell are not read', () => {
+  it('recomputes the extent from what is left: the cells a merge covers go, the widths of the columns the file sets stay', () => {
     const { sheet } = read(row(1, '<c r="A1"><v>1</v></c><c r="Z1"><v>2</v></c>'), {
       head: '<cols><col min="1" max="30" width="10"/></cols>',
       tail: '<mergeCells><mergeCell ref="A1:Z1"/><mergeCell ref="A1:B1"/></mergeCells>',
     });
     expect([...sheet.cells.keys()]).toEqual(['0:0']);
-    expect([...(sheet.columnWidths as Map<number, number>).keys()]).toEqual([0]);
+    expect([...(sheet.columnWidths as Map<number, number>).keys()]).toEqual(Array.from({ length: 30 }, (_, i) => i));
   });
 
   it('has no mergedRanges without merges', () => {
@@ -490,15 +490,32 @@ describe('readSheet: hyperlinks', () => {
 });
 
 describe('readSheet: columns and rows', () => {
-  it('reads widths and hidden columns, clipped to the last column with a cell', () => {
+  it('reads widths and hidden columns, past the last column with a cell too', () => {
     const { sheet } = read(row(1, '<c r="A1"><v>1</v></c><c r="D1"><v>1</v></c>'), {
       head:
         '<cols><col min="1" max="2" width="10"/><col min="3" max="3" hidden="1" width="20" customWidth="1"/><col min="2" max="2" hidden="0"/>' +
         '<col min="4" max="16384" width="30" hidden="true"/><col min="0" max="1" width="5"/><col min="5" max="3" width="5"/><col min="x" max="3"/><col max="3"/></cols>',
     });
-    expect([...(sheet.columnWidths as Map<number, number>)]).toEqual([[0, 75], [1, 75], [2, 145], [3, 215]]);
-    expect([...(sheet.hiddenCols as Set<number>)]).toEqual([2, 3]);
+    const widths = sheet.columnWidths as Map<number, number>;
+    expect([...widths].slice(0, 5)).toEqual([[0, 75], [1, 75], [2, 145], [3, 215], [4, 215]]);
+    expect(widths.size).toBe(16384);
+    expect(widths.get(16383)).toBe(215);
+    const hidden = sheet.hiddenCols as Set<number>;
+    expect(hidden.size).toBe(16382);
+    expect(hidden.has(1)).toBe(false);
+    expect(hidden.has(2) && hidden.has(3) && hidden.has(16383)).toBe(true);
     expect(sheet.details?.columns).toHaveLength(4);
+  });
+
+  it('keeps the width, hidden state and format of the columns past the last cell, as it keeps those of the rows (one rule)', () => {
+    const { sheet, warnings } = read(row(1, '<c r="A1"><v>1</v></c>') + row(10, '', ' ht="30" customHeight="1" hidden="1"'), {
+      head: '<cols><col min="3" max="3" width="9" customWidth="1" style="1"/><col min="5" max="5" width="9" customWidth="1" style="1"/><col min="7" max="7" hidden="1"/></cols>',
+    });
+    expect([...(sheet.columnWidths as Map<number, number>)]).toEqual([[2, 68], [4, 68]]);
+    expect([...(sheet.hiddenCols as Set<number>)]).toEqual([6]);
+    expect([...(sheet.rowHeights as Map<number, number>)]).toEqual([[9, 40]]);
+    expect([...(sheet.hiddenRows as Set<number>)]).toEqual([9]);
+    expect(warnings).toEqual([]);
   });
 
   it('un-hides a column a later entry shows', () => {
@@ -514,7 +531,7 @@ describe('readSheet: columns and rows', () => {
     ]);
   });
 
-  it('reads row heights (points to px) and hidden rows up to the last row with a cell, and every row attribute into details', () => {
+  it('reads row heights (points to px) and hidden rows, past the last row with a cell too, and every row attribute into details', () => {
     const { sheet } = read(
       row(1, '<c r="A1"><v>1</v></c>', ' ht="15" customHeight="1" hidden="1" s="2" customFormat="1" outlineLevel="1" collapsed="0" spans="1:1"') +
         row(2, '<c r="A2"><v>1</v></c>', ' ht="30"') +
@@ -523,8 +540,8 @@ describe('readSheet: columns and rows', () => {
         row(5, '<c r="A5"><v>1</v></c>') +
         row(9, '', ' ht="60" hidden="1"')
     );
-    expect([...(sheet.rowHeights as Map<number, number>)]).toEqual([[0, 20], [1, 40], [3, 60]]);
-    expect([...(sheet.hiddenRows as Set<number>)]).toEqual([0, 2]);
+    expect([...(sheet.rowHeights as Map<number, number>)]).toEqual([[0, 20], [1, 40], [3, 60], [8, 80]]);
+    expect([...(sheet.hiddenRows as Set<number>)]).toEqual([0, 2, 8]);
     expect(sheet.details?.rows).toEqual([
       { row: 0, height: 15, hidden: true, customHeight: true, style: 2, customFormat: true, outlineLevel: 1, collapsed: false },
       { row: 1, height: 30 },
@@ -1159,15 +1176,15 @@ describe('readSheet: the package budgets and what they cut', () => {
     const wide = row(1, '<c r="F1"><v>1</v></c>');
     const budget = budgetOf({ maxColumns: 7 });
     const a = read(wide, { head: cols, budget });
-    // 3 ranges cost 3, the 6 columns up to F would cost 6: 4 are set
+    // 3 ranges cost 3, the 6 columns up to F would cost 6: 4 are set, and the 6 more the ranges set (G to L) have no room
     expect(a.sheet.columnWidths?.size).toBe(4);
     expect(budget.columns).toBe(0);
-    expect(a.warnings).toEqual(['S: the widths and hidden state of 2 column(s) were left out (the import limit maxColumns, 7, for the workbook); the other sheets that lose some are counted in the import report.']);
+    expect(a.warnings).toEqual(['S: the widths, hidden state and default formats of 2 column(s) were left out (the import limit maxColumns, 7, for the workbook); the other sheets that lose some are counted in the import report.']);
     const b = read(wide, { head: cols, budget, name: 'T' });
     expect(b.sheet.details?.columns).toEqual([]);
     expect(b.sheet.columnWidths?.size).toBe(0);
     expect(b.warnings).toEqual([]);
-    expect(budget.loss.items()).toMatchObject([{ label: 'column setting(s) left out', count: 2 + 3, where: ['S', 'T'] }]);
+    expect(budget.loss.items()).toMatchObject([{ label: 'column setting(s) left out', count: 2 + 6 + 3, where: ['S', 'T'] }]);
     // a sheet with no ranges costs no column
     const none = budgetOf({ maxColumns: 7 });
     read(wide, { budget: none });
@@ -1350,7 +1367,7 @@ describe('readSheet: column and row default formats and default sizes', () => {
     // the range costs 1, the 3 columns up to C 3, and 6 more of the 40 fit
     expect(a.sheet.columnStyles?.size).toBe(9);
     expect(budget.columns).toBe(0);
-    expect(a.warnings).toEqual(['S: the default formats of 31 column(s) were left out (the import limit maxColumns, 10, for the workbook); the other sheets that lose some are counted in the import report.']);
+    expect(a.warnings).toEqual(['S: the widths, hidden state and default formats of 31 column(s) past the last cell were left out (the import limit maxColumns, 10, for the workbook); the other sheets that lose some are counted in the import report.']);
     expect(budget.loss.items()).toMatchObject([{ id: 'xlsx.package.sizeLimit', label: 'column setting(s) left out', count: 31 }]);
   });
 
