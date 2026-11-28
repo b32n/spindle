@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import ExcelJS from 'exceljs';
-import { SheetsPage, HEADER_W, HEADER_H, COL_W, ROW_H } from '../support/sheets';
+import { SheetsPage, HEADER_W, HEADER_H } from '../support/sheets';
 import { collectAlerts, collectPageErrors, openViaChooser } from '../support/file-io';
 
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -13,7 +13,9 @@ const BLUE: Rgb = [0, 0, 255];
 /**
  * A workbook whose formatting is all in the default formats of columns and rows: column C (index 2) is red, row 6 (index 5) is green, column E
  * (index 4) has a thick blue right edge and row 9 (index 8) a thick blue bottom edge. The only cell with a value is A1, so every cell checked
- * below is empty and can only be drawn from the format of its column or row.
+ * below is empty and can only be drawn from the format of its column or row. Every formatted column and row has an explicit size (100 px wide,
+ * 20 px tall: the width of an unformatted column and the height of an unformatted row in the editor), and the positions the spec reads are
+ * taken from the sizes the model holds, so it does not depend on what the importer does with the sizes of columns and rows past the last cell.
  */
 async function formattedColumnsAndRows(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook();
@@ -25,13 +27,17 @@ async function formattedColumnsAndRows(): Promise<Buffer> {
     fgColor: { argb },
   });
   const blue = { argb: 'FF0000FF' };
+  // 100 px: Excel's width in characters is (px - 5) / 7
+  ws.getColumn(3).width = 95 / 7;
+  ws.getColumn(5).width = 95 / 7;
   ws.getColumn(3).fill = solid('FFFF0000');
   ws.getColumn(5).border = { right: { style: 'thick', color: blue } };
+  // 15 points is 20 px
   const row = ws.getRow(6);
-  row.height = 20;
+  row.height = 15;
   row.fill = solid('FF00FF00');
   const edge = ws.getRow(9);
-  edge.height = 20;
+  edge.height = 15;
   edge.border = { bottom: { style: 'thick', color: blue } };
   return Buffer.from(await wb.xlsx.writeBuffer());
 }
@@ -56,6 +62,16 @@ const pixels = (sheet: SheetsPage, x: number, y: number, w: number, h: number) =
   );
 
 const near = (a: Rgb, b: Rgb) => a.every((v, i) => Math.abs(v - b[i]) <= 8);
+
+/** The model's column widths and row heights (px) of the first 12 columns and 14 rows, as the canvas lays them out. */
+const sizesOf = (page: Page) =>
+  page.evaluate(() => {
+    const sheet = (window as any).__spindle.workbook.getSheet(undefined);
+    return {
+      cols: Array.from({ length: 12 }, (_, c) => sheet.getColWidth(c) as number),
+      rows: Array.from({ length: 14 }, (_, r) => sheet.getRowHeight(r) as number),
+    };
+  });
 
 test.describe('sheets: the canvas draws the formats of columns and rows (pixels read back from the canvas)', () => {
   let sheet: SheetsPage;
@@ -86,10 +102,24 @@ test.describe('sheets: the canvas draws the formats of columns and rows (pixels 
     expect(alerts, 'unexpected alert dialogs').toEqual([]);
   });
 
+  /** The left edge of a column and the top edge of a row, from the sizes in the model. */
+  const edges = async (page: Page) => {
+    const { cols, rows } = await sizesOf(page);
+    const sum = (sizes: number[], n: number, origin: number) =>
+      sizes.slice(0, n).reduce((a, b) => a + b, origin);
+    return {
+      left: (col: number) => sum(cols, col, HEADER_W),
+      top: (row: number) => sum(rows, row, HEADER_H),
+      cols,
+      rows,
+    };
+  };
+
   /** The colour at the centre of a cell (a 3 x 3 patch, all of one colour: no text or line crosses it). */
   const centre = async (page: Page, row: number, col: number) => {
-    const x = HEADER_W + col * COL_W + COL_W / 2;
-    const y = HEADER_H + row * ROW_H + ROW_H / 2;
+    const e = await edges(page);
+    const x = e.left(col) + e.cols[col] / 2;
+    const y = e.top(row) + e.rows[row] / 2;
     return pixels(sheet, x - 1, y - 1, 3, 3);
   };
   const expectFill = (page: Page, row: number, col: number, colour: Rgb) =>
@@ -120,15 +150,16 @@ test.describe('sheets: the canvas draws the formats of columns and rows (pixels 
   test('S-FMT-22 a border on the edge of a column and of a row draws a line there', async ({
     page,
   }) => {
-    // the right edge of column E is x = HEADER_W + 5 * COL_W; the bottom edge of row 9 is y = HEADER_H + 9 * ROW_H. A thick line is
+    // the right edge of column E is the left edge of column F; the bottom edge of row 9 is the top edge of row 10 (both from the model's sizes). A thick line is
     // centred on the edge and several pixels wide: some pixel of a strip across it is blue, and none of the strip's cells away from it is
-    const edgeX = HEADER_W + 5 * COL_W;
+    const e = await edges(page);
+    const edgeX = e.left(5);
     const blueIn = async (x: number, y: number, w: number, h: number) =>
       (await pixels(sheet, x, y, w, h)).some((p) => near(p, BLUE));
-    await expect.poll(() => blueIn(edgeX - 3, HEADER_H + 2 * ROW_H + 8, 6, 4)).toBe(true);
-    expect(await blueIn(edgeX - 40, HEADER_H + 2 * ROW_H + 8, 6, 4)).toBe(false);
-    const edgeY = HEADER_H + 9 * ROW_H;
-    await expect.poll(() => blueIn(HEADER_W + 7 * COL_W + 40, edgeY - 3, 4, 6)).toBe(true);
-    expect(await blueIn(HEADER_W + 7 * COL_W + 40, edgeY - 12, 4, 6)).toBe(false);
+    await expect.poll(() => blueIn(edgeX - 3, e.top(2) + 8, 6, 4)).toBe(true);
+    expect(await blueIn(edgeX - 40, e.top(2) + 8, 6, 4)).toBe(false);
+    const edgeY = e.top(9);
+    await expect.poll(() => blueIn(e.left(7) + 40, edgeY - 3, 4, 6)).toBe(true);
+    expect(await blueIn(e.left(7) + 40, edgeY - 12, 4, 6)).toBe(false);
   });
 });
