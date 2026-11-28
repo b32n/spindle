@@ -31,8 +31,8 @@ async function importedWorkbook(): Promise<WorkbookImpl> {
 describe('formula marks in the Y layout (schema version 2)', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('is at version 2 or later, stamped on a hydrated room (S6 raised it to 3)', async () => {
-    expect(COLLAB_SCHEMA_VERSION).toBeGreaterThanOrEqual(2);
+  it('is at the current version (3: S6 raised it from 2), stamped on a hydrated room', async () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(3);
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, (await importedWorkbook()).getData());
     expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);

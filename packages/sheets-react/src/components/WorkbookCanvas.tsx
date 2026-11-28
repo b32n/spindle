@@ -7,6 +7,7 @@ import { FormulaSignatureHint } from './FormulaSignatureHint';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 import { FormulaBar } from './FormulaBar';
 import { Toolbar } from './Toolbar';
+import { isStruck, isUnderlined, toggleStrikethrough, toggleUnderline, withBackgroundColor } from './styleToggles';
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
@@ -933,10 +934,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           case 'u':
             // Ctrl+U to toggle underline
             e.preventDefault();
-            applyStyleToSelection((s: CellStyle) => ({
-              ...s,
-              textDecoration: s?.textDecoration === 'underline' ? 'none' : 'underline',
-            }));
+            applyStyleToSelection(toggleUnderline);
             break;
             
           case 'f':
@@ -1087,22 +1085,12 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         commentsActive={showComments}
         onBold={() => applyStyleToSelection((s) => ({ ...s, bold: !s?.bold }))}
         onItalic={() => applyStyleToSelection((s) => ({ ...s, italic: !s?.italic }))}
-        onUnderline={() =>
-          applyStyleToSelection((s) => ({
-            ...s,
-            textDecoration: s?.textDecoration === 'underline' ? 'none' : 'underline',
-          }))
-        }
-        onStrikethrough={() =>
-          applyStyleToSelection((s) => ({
-            ...s,
-            textDecoration: s?.textDecoration === 'line-through' ? 'none' : 'line-through',
-          }))
-        }
+        onUnderline={() => applyStyleToSelection(toggleUnderline)}
+        onStrikethrough={() => applyStyleToSelection(toggleStrikethrough)}
         onFontFamily={(fontFamily) => applyStyleToSelection((s) => ({ ...s, fontFamily }))}
         onFontSize={(fontSize) => applyStyleToSelection((s) => ({ ...s, fontSize }))}
         onFontColor={(fontColor) => applyStyleToSelection((s) => ({ ...s, fontColor }))}
-        onBackgroundColor={(backgroundColor) => applyStyleToSelection((s) => ({ ...s, backgroundColor }))}
+        onBackgroundColor={(backgroundColor) => applyStyleToSelection((s) => withBackgroundColor(s, backgroundColor))}
         onBorder={(border) => {
           applyStyleToSelection((s) => {
             const newStyle: CellStyle = { ...s };
@@ -1185,8 +1173,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
                 return {
                   bold: style?.bold,
                   italic: style?.italic,
-                  underline: style?.textDecoration === 'underline',
-                  strikethrough: style?.textDecoration === 'line-through',
+                  underline: isUnderlined(style),
+                  strikethrough: isStruck(style),
                   fontFamily: style?.fontFamily,
                   fontSize: style?.fontSize,
                   fontColor: style?.fontColor,

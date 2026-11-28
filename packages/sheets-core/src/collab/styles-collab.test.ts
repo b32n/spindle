@@ -5,17 +5,18 @@ import {
   COLLAB_SCHEMA_VERSION,
   CollabSchemaVersionError,
   assertSchemaVersion,
-  ensureLineStyleMaps,
   getSheetYTypes,
+  readLineFormats,
+  stampSchemaVersion,
+  syncLineFormats,
   getWorkbookYTypes,
   hydrateYDocFromData,
   readSchemaVersion,
   serializeYDocToData,
-  createSheetYMap,
 } from './y-schema';
 import { getCollabBlockers } from './blockers';
 
-// S6 added per-sheet colStyles / rowStyles (Y maps) and style fields, so the layout is at version 3.
+// S6 added the column / row default formats (flat keys of the sheet's meta map) and style fields, so the layout is at version 3.
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 
@@ -65,15 +66,13 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     expect(sheet.getColFormat(1)).toBeUndefined();
   });
 
-  it('an old room (schema 2, sheets without the maps) loads, edits, and gets the maps when a format is set', async () => {
+  it('an old room (schema 2, sheets without the maps) loads, edits, and takes a format', async () => {
     const a = new WorkbookImpl('room', 'WB');
     a.setCellValue(undefined, 0, 0, 'hello');
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'old' });
     ha.ydoc.getMap('meta').set('schemaVersion', 2);
     const sheetMap = getWorkbookYTypes(ha.ydoc).sheets.get(a.getSheet(undefined)!.id)!;
-    sheetMap.delete('colStyles');
-    sheetMap.delete('rowStyles');
-    expect(getSheetYTypes(sheetMap).colStyles).toBeUndefined();
+    expect(readLineFormats(getSheetYTypes(sheetMap).meta, 'col')).toEqual([]);
 
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'old' });
@@ -83,7 +82,7 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     // setting a format on the old sheet adds the maps and reaches the other client
     const style = b.getStylePool().getOrCreate({ bold: true });
     b.getSheet(undefined)!.setColFormat(3, { styleId: style });
-    expect(getSheetYTypes(getWorkbookYTypes(hb.ydoc).sheets.get(b.getSheet(undefined)!.id)!).colStyles?.size).toBe(1);
+    expect(readLineFormats(getSheetYTypes(getWorkbookYTypes(hb.ydoc).sheets.get(b.getSheet(undefined)!.id)!).meta, 'col')).toHaveLength(1);
     expect(a.getSheet(undefined)!.getColFormat(3)?.styleId).toBe(style);
     expect(a.getStylePool().get(style)).toMatchObject({ bold: true });
     ha.detach();
@@ -119,16 +118,148 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     hb.detach();
   });
 
-  it('ensureLineStyleMaps adds only what is missing and createSheetYMap carries both maps', () => {
-    const doc = new Y.Doc();
-    const root = doc.getMap<Y.Map<unknown>>('sheets');
-    const m = createSheetYMap();
-    root.set('s', m);
-    expect(m.get('colStyles')).toBeInstanceOf(Y.Map);
-    const col = m.get('colStyles');
-    m.delete('rowStyles');
-    ensureLineStyleMaps(m);
-    expect(m.get('colStyles')).toBe(col);
-    expect(m.get('rowStyles')).toBeInstanceOf(Y.Map);
+  it('keeps the formats as flat keys of the sheet meta map: no nested map is ever created', () => {
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, formatted().getData());
+    const sheetMap = [...getWorkbookYTypes(ydoc).sheets.values()][0]!;
+    expect(sheetMap.has('colStyles')).toBe(false);
+    expect(sheetMap.has('rowStyles')).toBe(false);
+    const meta = getSheetYTypes(sheetMap).meta;
+    expect([...meta.keys()].filter((k) => k.startsWith('colFormat:') || k.startsWith('rowFormat:'))).toHaveLength(2);
+    expect(readLineFormats(meta, 'col')).toHaveLength(1);
+    expect(readLineFormats(meta, 'row')).toHaveLength(1);
+  });
+
+  it('readLineFormats ignores unsafe ids and non-objects; syncLineFormats writes only what differs and removes the rest', () => {
+    const meta = new Y.Doc().getMap<unknown>('m');
+    meta.set('colFormat:__proto__', { styleId: 'x' });
+    meta.set('colFormat:', { styleId: 'x' });
+    meta.set('colFormat:c1', 'nope');
+    meta.set('colFormat:c2', { styleId: 's' });
+    meta.set('name', 'unrelated');
+    expect(readLineFormats(meta, 'col')).toEqual([['c2', { styleId: 's' }]]);
+    syncLineFormats(meta, 'col', new Map([['c2', { styleId: 's' }], ['c3', { formatId: 'f' }]]));
+    expect(readLineFormats(meta, 'col').sort()).toEqual([['c2', { styleId: 's' }], ['c3', { formatId: 'f' }]]);
+    syncLineFormats(meta, 'col', undefined);
+    expect(readLineFormats(meta, 'col')).toEqual([]);
+    expect(meta.get('name')).toBe('unrelated');
+  });
+
+  it('stampSchemaVersion raises 1 and 2 to 3, is idempotent and never lowers a newer version', () => {
+    const ydoc = new Y.Doc();
+    stampSchemaVersion(ydoc);
+    expect(readSchemaVersion(ydoc)).toBe(3);
+    ydoc.getMap('meta').set('schemaVersion', 2);
+    stampSchemaVersion(ydoc);
+    expect(readSchemaVersion(ydoc)).toBe(3);
+    ydoc.getMap('meta').set('schemaVersion', 9);
+    stampSchemaVersion(ydoc);
+    expect(readSchemaVersion(ydoc)).toBe(9);
+  });
+
+  it('a v3 client stamps a version 2 room on attach: a version 2 client is then refused, an old state still loads, a newer room is refused', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    a.setCellValue(undefined, 0, 0, 'hello');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'v2' });
+    ha.ydoc.getMap('meta').set('schemaVersion', 2);
+    expect(readSchemaVersion(ha.ydoc)).toBe(2);
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'v2' });
+    expect(b.getCell(undefined, 0, 0)?.value).toBe('hello');
+    expect(readSchemaVersion(hb.ydoc)).toBe(3);
+    expect(readSchemaVersion(ha.ydoc)).toBe(3);
+    expect(() => assertSchemaVersion(hb.ydoc, 2)).toThrow(CollabSchemaVersionError);
+    expect(getCollabBlockers(b.getData())).toEqual([]);
+    const c = new WorkbookImpl('c', 'C');
+    ha.ydoc.getMap('meta').set('schemaVersion', COLLAB_SCHEMA_VERSION + 1);
+    await expect(c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'v2' })).rejects.toThrow(CollabSchemaVersionError);
+    ha.detach();
+    hb.detach();
+  });
+
+  it('the first format written into a room still at version 2 stamps it (before any attach-time stamp could)', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    a.setCellValue(undefined, 0, 0, 'x');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'first' });
+    ha.ydoc.getMap('meta').set('schemaVersion', 2);
+    a.getSheet(undefined)!.setColFormat(1, { styleId: a.getStylePool().getOrCreate({ bold: true }) });
+    expect(readSchemaVersion(ha.ydoc)).toBe(3);
+    ha.detach();
+  });
+});
+
+// Two peers write the first column / row formats of a room written before schema 3 while neither has seen the other's write.
+// The formats are flat keys of an existing map, so every write survives (a lazily created nested map kept only one peer's).
+class GatedProvider extends InMemoryProvider {
+  private held: Array<['doc' | 'awareness', Uint8Array]> = [];
+  private open = true;
+  send(channel: 'doc' | 'awareness', payload: Uint8Array): void {
+    if (this.open) super.send(channel, payload);
+    else this.held.push([channel, payload]);
+  }
+  gate(): void {
+    this.open = false;
+  }
+  release(): void {
+    this.open = true;
+    for (const [channel, payload] of this.held.splice(0)) super.send(channel, payload);
+  }
+}
+
+describe.each([['B then C'], ['C then B']])('concurrent first writes into a pre-v3 room (released %s)', (order) => {
+  afterEach(() => __resetInMemoryRooms());
+
+  it('keeps every column and row format; same-column writes are last-writer-wins and converge', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    a.setCellValue(undefined, 0, 0, 'seed');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'race' });
+    ha.ydoc.getMap('meta').set('schemaVersion', 2);
+
+    const pb = new GatedProvider();
+    const pc = new GatedProvider();
+    const b = new WorkbookImpl('b', 'B');
+    const c = new WorkbookImpl('c', 'C');
+    const hb = await b.attachCollab(pb, identity('B'), { roomId: 'race' });
+    const hc = await c.attachCollab(pc, identity('C'), { roomId: 'race' });
+    pb.gate();
+    pc.gate();
+
+    const sb = b.getSheet(undefined)!;
+    const sc = c.getSheet(undefined)!;
+    const bold = b.getStylePool().getOrCreate({ bold: true });
+    // (pool ids are allocated per client: give the two peers different ids so the test is about the formats, not about id clashes)
+    c.getStylePool().getOrCreate({ fontSize: 99 });
+    const italic = c.getStylePool().getOrCreate({ italic: true });
+    expect(italic).not.toBe(bold);
+    sb.setColFormat(1, { styleId: bold });
+    sc.setColFormat(2, { styleId: italic });
+    sb.setRowFormat(4, { styleId: bold });
+    sc.setRowFormat(6, { styleId: italic });
+    sb.setColFormat(3, { styleId: bold });
+    sc.setColFormat(3, { styleId: italic });
+
+    const first = order === 'B then C' ? pb : pc;
+    const second = order === 'B then C' ? pc : pb;
+    first.release();
+    second.release();
+
+    const wbs = [a, b, c];
+    for (const wb of wbs) {
+      const s = wb.getSheet(undefined)!;
+      expect(s.getColFormat(1)?.styleId).toBe(bold);
+      expect(s.getColFormat(2)?.styleId).toBe(italic);
+      expect(s.getRowFormat(4)?.styleId).toBe(bold);
+      expect(s.getRowFormat(6)?.styleId).toBe(italic);
+      expect([bold, italic]).toContain(s.getColFormat(3)?.styleId);
+      expect(wb.getStylePool().get(bold)).toMatchObject({ bold: true });
+      expect(wb.getStylePool().get(italic)).toMatchObject({ italic: true });
+    }
+    const winner = a.getSheet(undefined)!.getColFormat(3)?.styleId;
+    expect(b.getSheet(undefined)!.getColFormat(3)?.styleId).toBe(winner);
+    expect(c.getSheet(undefined)!.getColFormat(3)?.styleId).toBe(winner);
+    expect(readSchemaVersion(ha.ydoc)).toBe(3);
+    ha.detach();
+    hb.detach();
+    hc.detach();
   });
 });

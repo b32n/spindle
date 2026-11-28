@@ -20,7 +20,8 @@ import {
   getWorkbookYTypes,
   getSheetYTypes,
   ensureSheetYMap,
-  ensureLineStyleMaps,
+  stampSchemaVersion,
+  syncLineFormats,
   threadKey,
   mergedRegionKey,
 } from './collab/y-schema';
@@ -2336,11 +2337,12 @@ export class WorkbookImpl implements Workbook {
       // Dimension maps + hidden sets + filters: rebuild from sheet config.
       syncMapToY(t.rowHeights, sheet.config.rowHeights);
       syncMapToY(t.colWidths, sheet.config.colWidths);
-      // default formats of columns and rows: a sheet from before schema 3 gets its maps only when there is something to put in them
-      const lines = t.colStyles && t.rowStyles ? t : sheet.config.colStyles?.size || sheet.config.rowStyles?.size ? ensureLineStyleMaps(ySheetMap) : undefined;
-      if (lines?.colStyles) syncMapToY(lines.colStyles, sheet.config.colStyles);
-      if (lines?.rowStyles) syncMapToY(lines.rowStyles, sheet.config.rowStyles);
-      // the styles and formats they name must be in the shared pools too (a cell write does the same for its own)
+      // default formats of columns and rows: flat keys of the sheet's meta map (see y-schema). The styles and formats they name
+      // must be in the shared pools too (a cell write does the same for its own).
+      const hasLineFormats = Boolean(sheet.config.colStyles?.size || sheet.config.rowStyles?.size);
+      if (hasLineFormats) stampSchemaVersion(ydoc);
+      syncLineFormats(t.meta, 'col', sheet.config.colStyles);
+      syncLineFormats(t.meta, 'row', sheet.config.rowStyles);
       for (const format of [...(sheet.config.colStyles?.values() ?? []), ...(sheet.config.rowStyles?.values() ?? [])]) {
         const style = format.styleId ? this.stylePool.get(format.styleId) : undefined;
         if (format.styleId && style && !yTypes.stylePool.has(format.styleId)) yTypes.stylePool.set(format.styleId, { ...style });
