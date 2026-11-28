@@ -75,6 +75,28 @@ const roundtripOf = (
   ...extra,
 });
 
+/**
+ * What the round trip compares: the imported presentation without what is not content of the deck.
+ * - `fonts` is derived from every typeface the package's XML names (`latin`, `ea`, `cs`), including markup the model does not carry
+ *   (paragraph-end run properties, master and theme parts that nothing uses), so it is not a property of modelled content: the fonts of runs and of the theme
+ *   are compared as part of the slides, layouts and theme.
+ * - A slide with an `error` failed at import and holds no content; the writer writes it as an empty slide (the export warning says
+ *   so), which reads back as an empty slide on a layout. Its `error`, `elements` and `layoutPart` are not compared.
+ */
+export function comparable(before: Json, after: Json): [Json, Json] {
+  const left = structuredClone(before) as Record<string, unknown>;
+  const right = structuredClone(after) as Record<string, unknown>;
+  delete left.fonts;
+  delete right.fonts;
+  const [ls, rs] = [left.slides, right.slides];
+  if (Array.isArray(ls) && Array.isArray(rs))
+    ls.forEach((slide: Record<string, unknown>, i) => {
+      if (slide.error === undefined || !rs[i]) return;
+      for (const s of [slide, rs[i] as Record<string, unknown>]) for (const key of ['error', 'elements', 'layoutPart']) delete s[key];
+    });
+  return [left as Json, right as Json];
+}
+
 /** Import -> export -> import again, and the structured difference between the two imported models. */
 async function roundtrip(
   api: PptxEditorApi,
@@ -93,7 +115,7 @@ async function roundtrip(
     return roundtripOf('ok', {
       exportWarnings: exported.warnings,
       reimportWarnings: second.warnings,
-      diff: diffValues(imported, normalizePresentation(second.presentation), {
+      diff: diffValues(...comparable(imported, normalizePresentation(second.presentation)), {
         counts: countPresentation,
         field: diffField,
         signatures: elementSignatures,

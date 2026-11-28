@@ -4,7 +4,7 @@ import { isTrue, kid, type XmlElement } from '../xlsx/xml';
 import { readConnector } from './connectors';
 import { parseFill } from './fill';
 import { frameOf } from './levels';
-import { mediaClip, opaqueFrameKind, readInk, readMedia, readOpaqueFrame, type OpaqueElementContext } from './opaque';
+import { isKeptPicture, mediaClip, opaqueFrameKind, readInk, readKeptPicture, readMedia, readOpaqueFrame, type OpaqueElementContext } from './opaque';
 import { readPicture } from './pictures';
 import { readShape, treeChildren, type ShapeContext } from './shapes';
 import { readTable, tableOf, type TableContext } from './tables';
@@ -56,7 +56,11 @@ export async function readElements(tree: XmlElement | undefined, ctx: ElementCon
     if (c.name === 'sp') out.push(place(readShape(c, ctx)));
     else if (c.name === 'pic') {
       const clip = mediaClip(c);
-      out.push(place(clip ? await readMedia(c, clip, ctx) : await readPicture(c, ctx)));
+      if (clip) out.push(place(await readMedia(c, clip, ctx)));
+      else {
+        const pic = await readPicture(c, ctx);
+        out.push(place(isKeptPicture(pic) ? await readKeptPicture(c, pic, ctx) : pic));
+      }
     } else if (c.name === 'contentPart') out.push(place(await readInk(c, ctx)));
     else if (c.name === 'cxnSp') out.push(place(readConnector(c, ctx)));
     else if (c.name === 'grpSp') {

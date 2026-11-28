@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describeOutcome, runHarness } from '../../../../scripts/fidelity-core/harness';
-import { PPTX_KINDS, pptxAdapter, runPptxFixture } from '../../../../scripts/pptx-fidelity/run';
+import { PPTX_KINDS, comparable, pptxAdapter, runPptxFixture } from '../../../../scripts/pptx-fidelity/run';
 import { toPptxReport } from '../../../../scripts/pptx-fidelity/report';
 import {
   PPTX_FIXTURES_DIR,
@@ -124,9 +124,13 @@ describe('PPTX fidelity corpus (io source)', () => {
     type Element = { kind: string; dataUrl?: { dataUrl: string; bytes: number }; unsupported?: string; crop?: unknown; rows?: { cells: { gridSpan?: number; fill?: unknown }[] }[] };
     const elements = (id: string) => (run.fixtures.find((f) => f.entry.id === id)?.result.model.presentation as unknown as { slides: { elements?: Element[] }[] }).slides.flatMap((s) => s.elements ?? []);
     const pictures = elements('images').filter((e) => e.kind === 'picture');
-    // embedded images are digested in the golden; the metafiles and the linked picture are placeholders
+    // embedded images are digested in the golden; the metafiles and the linked picture are opaque content (the metafile bytes in the store, the address inert)
     expect(pictures.filter((p) => p.dataUrl).map((p) => p.dataUrl?.dataUrl)).toEqual(expect.arrayContaining(['image/png', 'image/jpeg', 'image/gif']));
-    expect(pictures.filter((p) => p.unsupported).map((p) => p.unsupported).sort()).toEqual(['emf', 'linked', 'wmf']);
+    expect(pictures.filter((p) => p.unsupported)).toEqual([]);
+    const kept = elements('images').filter((e) => e.kind === 'opaque') as unknown as { opaqueKind: string; parts: unknown[]; props: Record<string, string> }[];
+    expect(kept.map((k) => k.props.picture).sort()).toEqual(['emf', 'linked', 'wmf']);
+    expect(kept.filter((k) => k.props.picture !== 'linked').every((k) => k.opaqueKind === 'ole' && k.parts.length === 1)).toBe(true);
+    expect(kept.find((k) => k.props.picture === 'linked')?.props.linkedTarget).toMatch(/^https?:\/\//);
     expect(pictures.some((p) => p.crop)).toBe(true);
     const tables = elements('tables').filter((e) => e.kind === 'table');
     expect(tables.length).toBeGreaterThan(2);
@@ -172,5 +176,28 @@ describe('PPTX fidelity corpus (io source)', () => {
       const b = await runPptxFixture(sourceApi, bytes);
       expect(b).toEqual(a);
     }
+  });
+
+  it('compares a round trip without the derived font list and without the slides that failed at import', () => {
+    const before = { fonts: { used: ['Arial'] }, slides: [{ error: 'damaged', pptxId: '1' }, { pptxId: '2', elements: [1] }] };
+    const after = { fonts: { used: [] }, slides: [{ pptxId: '1', layoutPart: 'l', elements: [] }, { pptxId: '2', elements: [1] }] };
+    expect(comparable(before as never, after as never)).toEqual([{ slides: [{ pptxId: '1' }, { pptxId: '2', elements: [1] }] }, { slides: [{ pptxId: '1' }, { pptxId: '2', elements: [1] }] }]);
+    // a failed slide the round trip lost altogether, and a deck without slides, are left to the diff
+    expect(comparable({ slides: [{ error: 'x' }] }, { slides: [] })).toEqual([{ slides: [{ error: 'x' }] }, { slides: [] }]);
+    expect(comparable({ a: 1 }, { a: 1 })).toEqual([{ a: 1 }, { a: 1 }]);
+  });
+
+  it('leaves only the accepted differences in the round trips: modern comments written as legacy (3) and macro actions dropped (2)', () => {
+    const left = run.fixtures.flatMap((o) => {
+      const diff = o.result.roundtrip.diff;
+      return (diff?.entries ?? []).map((e) => `${o.entry.id}: ${e.path.replace(/\[\d+\]/g, '[]')}`);
+    });
+    expect(left.sort()).toEqual([
+      'comments-modern: slides[].threads[].format',
+      'comments-modern: slides[].threads[].id',
+      'comments-modern: slides[].threads[].position',
+      'macro-enabled: slides[].elements[].link',
+      'wordart-ink-ole-equations: slides[].elements[].link',
+    ]);
   });
 });

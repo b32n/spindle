@@ -28,12 +28,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "pptx.images.unsupportedFormat"
-      ],
       "name": "ppt/media/picture.emf",
-      "rule": "vectorPicture",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "ppt/media/picture.gif",
@@ -51,12 +48,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "pptx.images.unsupportedFormat"
-      ],
       "name": "ppt/media/picture.wmf",
-      "rule": "vectorPicture",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "ppt/media/vector-fallback.png",
@@ -195,9 +189,9 @@
     }
   ],
   "totals": {
-    "dropped": 2,
+    "dropped": 0,
     "mapped": 35,
-    "opaque": 0,
+    "opaque": 2,
     "total": 37,
     "unaccounted": 0
   }

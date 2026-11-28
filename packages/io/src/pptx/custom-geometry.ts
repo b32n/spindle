@@ -1,10 +1,11 @@
 import type { PptxCustomPath, PptxPathCommand } from '@b32nio/spindle-shared/export/pptx';
-import { isTrue, kid, kids, type XmlElement } from '../xlsx/xml';
+import { isTrue, kid, kids, parseXml, type XmlElement } from '../xlsx/xml';
+import { attrs, esc, NS_A } from './writer-xml';
 
 // Custom geometry (`a:custGeom`, plan K10b): the paths of the shape, moveTo, lnTo, cubicBezTo, quadBezTo, arcTo and close, in the
 // path's own coordinate space. Guide formulas (`a:gdLst`) are not evaluated: a coordinate may be a number or one of the
 // built-in guides that the box fixes (`l t r b w h hc vc wd2 hd2 ...`); anything else makes the geometry unreadable and the
-// shape keeps its frame, fill and text without its outline. This is the same reading as slides-core's `parseCustGeom`
+// shape keeps the geometry as the source XML (`keepCustomGeometry`), so it is written back as it was. This is the same reading as slides-core's `parseCustGeom`
 // (the same cases are tested on both sides), kept here because the io package does not depend on slides-core.
 
 /** Limits that keep a hostile file from building an unbounded path. */
@@ -123,4 +124,35 @@ export function readCustomGeometry(geom: XmlElement, box: { w: number; h: number
     paths.push(path);
   }
   return paths;
+}
+
+/** The DrawingML namespaces (transitional and strict) whose elements `a:custGeom` is made of. */
+// network-allow: XML namespace identifier of the ISO strict variant, never requested
+const DRAWINGML = new Set([NS_A, 'http://purl.oclc.org/ooxml/drawingml/main']);
+const NAME = /^[A-Za-z][A-Za-z0-9]*$/;
+/** The longest `a:custGeom` text kept as source XML. */
+export const MAX_GEOMETRY_XML = 1024 * 1024;
+
+/** An element and its DrawingML descendants as `a:` markup; elements of other namespaces (extension content) and anything that is not a plain name are left out. */
+function serialize(e: XmlElement): string {
+  const body = e.children.filter((c) => DRAWINGML.has(c.ns) && NAME.test(c.name)).map(serialize).join('') + esc(e.text.trim());
+  const a = attrs(Object.fromEntries(Object.entries(e.attrs).filter(([k]) => NAME.test(k))));
+  return body === '' ? `<a:${e.name}${a}/>` : `<a:${e.name}${a}>${body}</a:${e.name}>`;
+}
+
+/**
+ * `a:custGeom` as a self-contained fragment (`a:` declared on it), rebuilt from the parsed element so it holds nothing but
+ * DrawingML markup; `undefined` when it is not an `a:custGeom`, has no `a:pathLst` (the schema requires one), or is larger than `MAX_GEOMETRY_XML`.
+ */
+export function keepCustomGeometry(geom: XmlElement): string | undefined {
+  if (geom.name !== 'custGeom' || !DRAWINGML.has(geom.ns)) return undefined;
+  if (!geom.children.some((c) => c.name === 'pathLst' && DRAWINGML.has(c.ns))) return undefined;
+  const text = serialize(geom).replace('<a:custGeom', `<a:custGeom xmlns:a="${NS_A}"`);
+  return text.length > MAX_GEOMETRY_XML ? undefined : text;
+}
+
+/** The fragment a model carries (`PptxGeometry.xml`) checked and rebuilt the way `keepCustomGeometry` does, or `undefined` when it is unusable. */
+export function sanitizeCustomGeometry(xml: string): string | undefined {
+  const root = parseXml(xml);
+  return root ? keepCustomGeometry(root) : undefined;
 }

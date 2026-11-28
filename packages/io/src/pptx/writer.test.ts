@@ -244,7 +244,7 @@ describe('exportPptx: what is not exported yet', () => {
       '1 slide could not be read at import and is written empty.',
       'Changed on export: modern comments written as legacy comments on the slide (status and the shape a comment was anchored to are not kept) (1).',
       'Changed on export: charts, diagrams, objects, media and ink left out because the parts they are made of are missing (2).',
-      'Changed on export: picture fills left out (the image of a fill is not kept) (1).',
+      'Changed on export: picture fills left out (no embedded image PowerPoint can show, or an outline, which has no picture fill) (1).',
     ]);
     const two = await exportPptx(deck({ slides: [slide({ error: 'e' }), slide({ pptxId: '257', error: 'e' })], layouts: [layout({ elements: [shape, shape] })] }));
     expect(two.warnings).toEqual(['2 slides could not be read at import and are written empty.']);
@@ -252,10 +252,52 @@ describe('exportPptx: what is not exported yet', () => {
 });
 
 describe('exportPptx: several masters', () => {
-  it('says that the masters were merged', async () => {
-    const { warnings } = await exportPptx(deck({ layouts: [layout({ masterPart: 'ppt/slideMasters/slideMaster1.xml' }), layout({ partName: 'ppt/slideLayouts/slideLayout2.xml', masterPart: 'ppt/slideMasters/slideMaster2.xml' })] }));
-    expect(warnings).toEqual(['2 slide masters were merged into one (their layouts keep their placeholders).']);
-    expect((await exportPptx(deck())).warnings).toEqual([]);
+  const two = () =>
+    deck({
+      slides: [slide(), slide({ pptxId: '257', partName: 'ppt/slides/slide2.xml', layoutPart: 'ppt/slideLayouts/slideLayout2.xml' })],
+      layouts: [
+        layout({ masterName: 'First master', placeholders: [placeholder({ prompt: 'one' })] }),
+        layout({ partName: 'ppt/slideLayouts/slideLayout2.xml', name: 'Second', masterPart: 'ppt/slideMasters/slideMaster2.xml', masterName: 'Second master' }),
+        layout({ partName: 'ppt/slideLayouts/slideLayout3.xml', name: 'Third', masterPart: 'ppt/slideMasters/slideMaster2.xml', masterName: 'Second master' }),
+      ],
+    });
+
+  it('writes every master with its own layouts, theme, name and ids, and the reader gets the same masters back', async () => {
+    const { bytes, warnings } = await exportPptx(two());
+    expect(warnings).toEqual([]);
+    expect(await lintPptxPackage(bytes)).toEqual([]);
+    const { zip, text } = await read(bytes);
+    expect(Object.keys(zip.files).filter((n) => /^ppt\/(slideMasters|theme)\/[^/]+$/.test(n))).toEqual(['ppt/theme/theme1.xml', 'ppt/slideMasters/slideMaster1.xml', 'ppt/theme/theme2.xml', 'ppt/slideMasters/slideMaster2.xml']);
+    expect(await text('ppt/slideMasters/slideMaster2.xml')).toContain('<p:cSld name="Second master">');
+    const ids = [...(await text('ppt/presentation.xml')).matchAll(/<p:sldMasterId id="(\d+)"/g)].map((m) => m[1]);
+    expect(ids).toEqual(['2147483648', '2147483650']);
+    expect([...(await text('ppt/slideMasters/slideMaster1.xml')).matchAll(/<p:sldLayoutId id="(\d+)"/g)].map((m) => m[1])).toEqual(['2147483649']);
+    expect([...(await text('ppt/slideMasters/slideMaster2.xml')).matchAll(/<p:sldLayoutId id="(\d+)"/g)].map((m) => m[1])).toEqual(['2147483651', '2147483652']);
+    expect(await text('ppt/slideLayouts/_rels/slideLayout3.xml.rels')).toContain('../slideMasters/slideMaster2.xml');
+    const back = await importPptx(bytes);
+    expect(back.layouts.map((l) => [l.name, l.masterPart, l.masterName])).toEqual([
+      ['Title', 'ppt/slideMasters/slideMaster1.xml', 'First master'],
+      ['Second', 'ppt/slideMasters/slideMaster2.xml', 'Second master'],
+      ['Third', 'ppt/slideMasters/slideMaster2.xml', 'Second master'],
+    ]);
+    expect(back.slides.map((s) => s.layoutPart)).toEqual(['ppt/slideLayouts/slideLayout1.xml', 'ppt/slideLayouts/slideLayout2.xml']);
+  });
+
+  it('keeps the master part names that are usual and unique, and numbers the others, and puts the notes theme after the masters', async () => {
+    const odd = deck({
+      slides: [slide({ notes: { props: {}, paragraphs: [] } })],
+      layouts: [
+        layout({ masterPart: 'ppt/slideMasters/slideMaster7.xml' }),
+        layout({ partName: 'ppt/slideLayouts/slideLayout2.xml', masterPart: 'weird/master.xml' }),
+        layout({ partName: 'ppt/slideLayouts/slideLayout3.xml', masterPart: '' }),
+      ],
+    });
+    const { bytes, warnings } = await exportPptx(odd);
+    expect(warnings).toEqual([]);
+    expect(await lintPptxPackage(bytes)).toEqual([]);
+    const { zip } = await read(bytes);
+    expect(Object.keys(zip.files).filter((n) => /^ppt\/slideMasters\/[^/]+\.xml$/.test(n))).toEqual(['ppt/slideMasters/slideMaster7.xml', 'ppt/slideMasters/slideMaster1.xml', 'ppt/slideMasters/slideMaster2.xml']);
+    expect(zip.file('ppt/theme/theme4.xml')).not.toBeNull();
   });
 });
 
@@ -273,7 +315,7 @@ describe('exportPptx over the corpus', () => {
     expect(second.theme).toEqual(first.theme);
     expect(second.colorMap).toEqual(first.colorMap);
     expect(second.sections).toEqual(first.sections?.map((s) => ({ ...s, slideIds: s.slideIds.map((id) => second.slides[first.slides.findIndex((x) => x.pptxId === id)].pptxId) })));
-    // every layout comes back with the same placeholders (the master of origin is the one thing a single-master deck loses)
+    // every layout comes back with the same placeholders
     expect(second.layouts.map((l) => l.placeholders.map((p) => ({ ...p, name: p.name })))).toEqual(first.layouts.map((l) => l.placeholders));
   });
 

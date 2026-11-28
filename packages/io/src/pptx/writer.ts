@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import { relsPart } from '../common/ooxml-package';
 import { baseName } from './parts';
-import type { PptxLayout, PptxSlide, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
+import type { PptxSlide, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
 import { BLANK_LAYOUT, layoutXml, MASTER_ID, masterXml } from './writer-layouts';
 import { BUILT_IN_TABLE_STYLES } from './table-styles';
 import { LOSSY, PartRels, type LossyKey, type WriteContext } from './writer-context';
@@ -49,6 +49,7 @@ const SECTION_EXT = '{521415D9-36F7-43E2-AB2F-B90AF26B5E84}';
 const ZIP_DATE = new Date(Date.UTC(1980, 0, 1));
 const MAX_SLIDE_ID = 2147483647;
 const LAYOUT_PART = /^ppt\/slideLayouts\/slideLayout\d+\.xml$/;
+const MASTER_PART = /^ppt\/slideMasters\/slideMaster\d+\.xml$/;
 
 export interface PptxExportMetadata {
   title?: string;
@@ -108,19 +109,19 @@ function allocateSlideIds(slides: PptxSlide[]): string[] {
   });
 }
 
-/** The layout part names: a layout keeps its own (`slideLayoutN.xml`) when that is unique, else the next free number. */
-function allocateLayoutParts(layouts: PptxLayout[]): string[] {
+/** Part names: a part keeps its own (`<dir>/<stem>N.xml`) when that is unique, else the next free number. */
+function allocateParts(given: string[], pattern: RegExp, dir: string, stem: string): string[] {
   const taken = new Set<string>();
-  const kept = layouts.map((l) => {
-    if (!LAYOUT_PART.test(l.partName) || taken.has(l.partName)) return undefined;
-    taken.add(l.partName);
-    return l.partName;
+  const kept = given.map((name) => {
+    if (!pattern.test(name) || taken.has(name)) return undefined;
+    taken.add(name);
+    return name;
   });
   let n = 0;
   return kept.map((part) => {
     if (part !== undefined) return part;
     let name: string;
-    do name = `ppt/slideLayouts/slideLayout${++n}.xml`;
+    do name = `${dir}/${stem}${++n}.xml`;
     while (taken.has(name));
     taken.add(name);
     return name;
@@ -134,12 +135,10 @@ function notExported(p: PresentationImportResult): string[] {
   const out: string[] = [];
   const failed = p.slides.filter((s) => s.error !== undefined).length;
   if (failed > 0) out.push(`${plural(failed, 'slide')} could not be read at import and ${failed === 1 ? 'is' : 'are'} written empty.`);
-  const masters = new Set(p.layouts.map((l) => l.masterPart)).size;
-  if (masters > 1) out.unshift(`${masters} slide masters were merged into one (their layouts keep their placeholders).`);
   return out;
 }
 
-function presentationXml(p: PresentationImportResult, slideIds: string[], slideRels: string[], masterRel: string, notesMasterRel: string | undefined): string {
+function presentationXml(p: PresentationImportResult, slideIds: string[], slideRels: string[], masters: { id: number; rel: string }[], notesMasterRel: string | undefined): string {
   const ids = slideIds.map((id, i) => `<p:sldId id="${id}" r:id="${slideRels[i]}"/>`).join('');
   // a repeated source id (malformed deck) keeps its first slide
   const byOld = new Map<string, string>();
@@ -150,7 +149,7 @@ function presentationXml(p: PresentationImportResult, slideIds: string[], slideR
   });
   const ext = sections.length === 0 ? '' : `<p:extLst><p:ext uri="${SECTION_EXT}"><p14:sectionLst xmlns:p14="${NS_P14}">${sections.join('')}</p14:sectionLst></p:ext></p:extLst>`;
   return (
-    `${XML_DECLARATION}<p:presentation ${ROOT_NS} saveSubsetFonts="1"><p:sldMasterIdLst><p:sldMasterId id="${MASTER_ID}" r:id="${masterRel}"/></p:sldMasterIdLst>` +
+    `${XML_DECLARATION}<p:presentation ${ROOT_NS} saveSubsetFonts="1"><p:sldMasterIdLst>${masters.map((m) => `<p:sldMasterId id="${m.id}" r:id="${m.rel}"/>`).join('')}</p:sldMasterIdLst>` +
     `${notesMasterRel !== undefined ? `<p:notesMasterIdLst><p:notesMasterId r:id="${notesMasterRel}"/></p:notesMasterIdLst>` : ''}<p:sldIdLst>${ids}</p:sldIdLst><p:sldSz cx="${emu(p.slideSize.w)}" cy="${emu(p.slideSize.h)}"/><p:notesSz cx="6858000" cy="9144000"/>${ext}</p:presentation>`
   );
 }
@@ -186,7 +185,7 @@ function corePropertiesXml(m: PptxExportMetadata | undefined): string {
 export async function exportPptx(presentation: PresentationImportResult, options: PptxExportOptions = {}): Promise<PptxExportResult> {
   const warnings = notExported(presentation);
   const layouts = presentation.layouts.length > 0 ? presentation.layouts : [BLANK_LAYOUT];
-  const layoutParts = allocateLayoutParts(layouts);
+  const layoutParts = allocateParts(layouts.map((l) => l.partName), LAYOUT_PART, 'ppt/slideLayouts', 'slideLayout');
   const slideIds = allocateSlideIds(presentation.slides);
   const entries: Entry[] = [];
   const lossy = new Map<LossyKey, number>();
@@ -238,10 +237,21 @@ export async function exportPptx(presentation: PresentationImportResult, options
   const slideTarget = (prefix: string) => (part: string): string | undefined => (slideParts.has(part) ? `${prefix}slide${slideParts.get(part)}.xml` : undefined);
   const add = (name: string, data: string, type?: string) => entries.push({ name, data, type });
 
-  const presentationRels: RelEntry[] = [{ id: 'rId1', type: 'slideMaster', target: 'slideMasters/slideMaster1.xml' }];
-  const slideRels = presentation.slides.map((_, i) => `rId${i + 2}`);
+  // every master with its own layouts (a master keeps its part name and name), theme part and ids; the layouts of a master follow its id
+  const masterKeys = [...new Set(layouts.map((l) => l.masterPart))];
+  const masterParts = allocateParts(masterKeys, MASTER_PART, 'ppt/slideMasters', 'slideMaster');
+  let nextId = MASTER_ID;
+  const masters = masterKeys.map((key, m) => {
+    const own = layouts.flatMap((l, i) => (l.masterPart === key ? [i] : []));
+    const id = nextId++;
+    const refs = own.map((_, j) => ({ id: nextId + j, rel: `rId${j + 1}` }));
+    nextId += own.length;
+    return { key, part: masterParts[m], theme: `ppt/theme/theme${m + 1}.xml`, rel: `rId${m + 1}`, id, own, refs };
+  });
+  const presentationRels: RelEntry[] = masters.map((m) => ({ id: m.rel, type: 'slideMaster', target: m.part.replace(/^ppt\//, '') }));
+  const slideRels = presentation.slides.map((_, i) => `rId${masters.length + i + 1}`);
   presentation.slides.forEach((_, i) => presentationRels.push({ id: slideRels[i], type: 'slide', target: `slides/slide${i + 1}.xml` }));
-  let n = presentation.slides.length + 2;
+  let n = presentation.slides.length + masters.length + 1;
   const extra: [string, string][] = [['theme', 'theme/theme1.xml'], ['presProps', 'presProps.xml'], ['viewProps', 'viewProps.xml'], ['tableStyles', 'tableStyles.xml']];
   for (const [type, target] of extra) presentationRels.push({ id: `rId${n++}`, type, target });
   const hasNotes = presentation.slides.some((s) => s.notes);
@@ -256,26 +266,27 @@ export async function exportPptx(presentation: PresentationImportResult, options
     { id: 'rId2', type: 'extended-properties', target: 'docProps/app.xml' },
     { id: 'rId3', type: 'core-properties', target: 'docProps/core.xml', typeUri: `${NS_PKG_REL}/metadata/core-properties` },
   ]));
-  add('ppt/presentation.xml', presentationXml(presentation, slideIds, slideRels, 'rId1', notesMasterRel), TYPE.presentation);
+  add('ppt/presentation.xml', presentationXml(presentation, slideIds, slideRels, masters, notesMasterRel), TYPE.presentation);
   add('ppt/_rels/presentation.xml.rels', relsXml(presentationRels));
   add('ppt/presProps.xml', `${XML_DECLARATION}<p:presentationPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="${NS_P}"/>`, TYPE.presProps);
   add('ppt/viewProps.xml', `${XML_DECLARATION}<p:viewPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="${NS_P}"/>`, TYPE.viewProps);
   // the table styles the slides name are listed once all slides are written (their parts are not kept: each cell states its own formatting)
   const tableStylesEntry: Entry = { name: 'ppt/tableStyles.xml', data: '', type: TYPE.tableStyles };
   entries.push(tableStylesEntry);
-  add('ppt/theme/theme1.xml', themeXml(presentation.theme), TYPE.theme);
-
-  const layoutRelIds = layouts.map((_, i) => `rId${i + 1}`);
-  add('ppt/slideMasters/slideMaster1.xml', masterXml(presentation.slideSize, presentation.colorMap, layoutRelIds, layouts.find((l) => l.masterName)?.masterName), TYPE.master);
-  add('ppt/slideMasters/_rels/slideMaster1.xml.rels', relsXml([
-    ...layouts.map((_, i): RelEntry => ({ id: layoutRelIds[i], type: 'slideLayout', target: `../slideLayouts/${baseName(layoutParts[i])}` })),
-    { id: `rId${layouts.length + 1}`, type: 'theme', target: '../theme/theme1.xml' },
-  ]));
-  layouts.forEach((layout, i) => {
-    const rels = new PartRels({ id: 'rId1', type: 'slideMaster', target: '../slideMasters/slideMaster1.xml' });
-    add(layoutParts[i], layoutXml(layout, context(rels, slideTarget('../slides/'))), TYPE.layout);
-    add(relsPart(layoutParts[i]), relsXml(rels.entries));
-  });
+  for (const m of masters) {
+    const name = m.own.map((i) => layouts[i].masterName).find((x) => x);
+    add(m.theme, themeXml(presentation.theme), TYPE.theme);
+    add(m.part, masterXml(presentation.slideSize, presentation.colorMap, m.refs, name), TYPE.master);
+    add(relsPart(m.part), relsXml([
+      ...m.own.map((i, j): RelEntry => ({ id: m.refs[j].rel, type: 'slideLayout', target: `../slideLayouts/${baseName(layoutParts[i])}` })),
+      { id: `rId${m.own.length + 1}`, type: 'theme', target: `../theme/${baseName(m.theme)}` },
+    ]));
+    for (const i of m.own) {
+      const rels = new PartRels({ id: 'rId1', type: 'slideMaster', target: `../slideMasters/${baseName(m.part)}` });
+      add(layoutParts[i], layoutXml(layouts[i], context(rels, slideTarget('../slides/'))), TYPE.layout);
+      add(relsPart(layoutParts[i]), relsXml(rels.entries));
+    }
+  }
 
   // a repeated layout part name (malformed deck) keeps its first layout
   const byPart = new Map<string, string>();
@@ -303,8 +314,8 @@ export async function exportPptx(presentation: PresentationImportResult, options
   });
   if (hasNotes) {
     add('ppt/notesMasters/notesMaster1.xml', notesMasterXml(presentation.colorMap), TYPE.notesMaster);
-    add('ppt/notesMasters/_rels/notesMaster1.xml.rels', relsXml([{ id: 'rId1', type: 'theme', target: '../theme/theme2.xml' }]));
-    add('ppt/theme/theme2.xml', themeXml(presentation.theme), TYPE.theme);
+    add('ppt/notesMasters/_rels/notesMaster1.xml.rels', relsXml([{ id: 'rId1', type: 'theme', target: `../theme/theme${masters.length + 1}.xml` }]));
+    add(`ppt/theme/theme${masters.length + 1}.xml`, themeXml(presentation.theme), TYPE.theme);
   }
   if (authorsRel) add('ppt/commentAuthors.xml', authors.xml(), TYPE.commentAuthors);
   const defs = [...tableStyles].filter(([id]) => !BUILT_IN_TABLE_STYLES.has(id.toUpperCase())).map(([id, name]) => `<a:tblStyle${attrs({ styleId: id, styleName: name ?? '' })}/>`).join('');

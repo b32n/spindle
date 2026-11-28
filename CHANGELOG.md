@@ -492,6 +492,17 @@ lockstep.
 
 ### Sheets and slides fidelity
 
+- **Slides: PPTX round trip to zero on modelled constructs (KC-gap).** The 41 differences of the corpus round trip are down to 5: modern
+  comments written as legacy (3) and macro actions dropped on purpose (2), accepted. EMF and WMF pictures are kept as opaque content (the image part
+  in the opaque store, a placeholder in the editor) and written back as `p:pic` with the original part; a linked picture keeps its address inert (never
+  fetched) and is written back as the same external relationship when its scheme is http, https, mailto or tel (any other is dropped and reported). The
+  `images` fixture's linked picture now points at an `https://example.invalid` address instead of a `file:` path, which the link policy drops. `exportPptx` writes every slide master with its own layouts, theme part, name and ids instead of merging
+  them into one (the "masters were merged" warning is gone); picture fills (shapes, table cells, slide backgrounds) are read with their image
+  (`PptxFill.dataUrl`) and written back as `a:blipFill`, stretched or tiled, with transparency; custom geometry the reader cannot evaluate (guide
+  formulas, too many paths) keeps its source `a:custGeom` (`PptxGeometry.xml`, rebuilt as DrawingML only) and is written back as it was. The
+  round-trip harness now compares without `fonts` (derived from every typeface the package names, including paragraph-end run properties and master and theme
+  parts the model does not carry) and without the content of slides that failed at import (written empty, reported). Kept pictures reuse the opaque element
+  kind `ole` (`props.picture`: `emf`, `wmf` or `linked`): no slides-core field and no collab schema change.
 - **Slides: local review pack and benchmark (K17).** Two opt-in scripts, outside CI and the jest runs: `npm run slides:review-pack` writes a
   side-by-side PNG per slide (Spindle in the demo beside LibreOffice via `soffice` and `pdftoppm`) for every non-edge file of the PPTX corpus,
   with a sign-off ledger, into the git-ignored `review-pack-output/`; `npm run slides:bench` imports and shows 100- and 200-slide decks

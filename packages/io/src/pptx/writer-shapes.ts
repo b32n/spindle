@@ -1,6 +1,7 @@
 import type { PptxElement, PptxFill, PptxGeometry, PptxGroup, PptxLine, PptxLineEnd, PptxShadow, PptxShape } from '@b32nio/spindle-shared/export/pptx';
 import { hlinkXml, type WriteContext } from './writer-context';
 import { txBodyXml } from './writer-body';
+import { sanitizeCustomGeometry } from './custom-geometry';
 import { customGeometryXml } from './writer-custom-geometry';
 import { angle, attrs, colorXml, pct, solidFillXml, xfrmXml } from './writer-xml';
 
@@ -48,7 +49,7 @@ export function allocateElementIds(elements: PptxElement[], reserved = 1): Map<P
   return out;
 }
 
-/** A fill as the element that holds it states it; pictures need a media part (K13), so they are left out. */
+/** A fill as the element that holds it states it; a picture fill goes through a media part and is left out when it has no embedded image. */
 export function fillXml(fill: PptxFill | undefined, ctx: WriteContext): string {
   switch (fill?.kind) {
     case undefined:
@@ -64,13 +65,27 @@ export function fillXml(fill: PptxFill | undefined, ctx: WriteContext): string {
     }
     case 'pattern':
       return `<a:pattFill${attrs({ prst: fill.prst })}>${fill.fg ? `<a:fgClr>${colorXml(fill.fg)}</a:fgClr>` : ''}${fill.bg ? `<a:bgClr>${colorXml(fill.bg)}</a:bgClr>` : ''}</a:pattFill>`;
-    case 'picture':
-      ctx.lossy('pictureFill');
-      return '';
+    case 'picture': {
+      const target = fill.dataUrl !== undefined ? ctx.image(fill.dataUrl, fill.part) : undefined;
+      if (target === undefined) {
+        ctx.lossy('pictureFill');
+        return '';
+      }
+      const alpha = fill.alpha !== undefined ? `<a:alphaModFix amt="${Math.round(Math.min(1, Math.max(0, fill.alpha)) * 100000)}"/>` : '';
+      const mode = fill.tile ? '<a:tile tx="0" ty="0" sx="100000" sy="100000" flip="none" algn="tl"/>' : '<a:stretch><a:fillRect/></a:stretch>';
+      return `<a:blipFill><a:blip r:embed="${ctx.rels.add('image', target)}">${alpha}</a:blip>${mode}</a:blipFill>`;
+    }
   }
 }
 
 const lineEndXml = (tag: string, end: PptxLineEnd | undefined): string => (end ? `<a:${tag}${attrs({ type: end.type, w: end.w, len: end.len })}/>` : '');
+
+/** An outline's fill: `a:ln` has no picture fill (`CT_LineProperties`), so one is left out and counted. */
+const lineFillXml = (fill: PptxFill | undefined, ctx: WriteContext): string => {
+  if (fill?.kind !== 'picture') return fillXml(fill, ctx);
+  ctx.lossy('pictureFill');
+  return '';
+};
 
 /** `a:ln` (or the cell border `a:lnL` and its kin, `tag`): width, fill, dash, cap, join and the line ends, in the order of `CT_LineProperties`. */
 export function lineXml(line: PptxLine | undefined, ctx: WriteContext, tag = 'a:ln'): string {
@@ -78,7 +93,7 @@ export function lineXml(line: PptxLine | undefined, ctx: WriteContext, tag = 'a:
   const a = attrs({ w: line.width !== undefined ? Math.round(line.width * 9525) : undefined, cap: line.cap ? CAPS[line.cap] : undefined });
   if (line.dash === 'custom') ctx.lossy('customDash');
   const body =
-    fillXml(line.fill, ctx) +
+    lineFillXml(line.fill, ctx) +
     (line.dash !== undefined && line.dash !== 'custom' ? `<a:prstDash${attrs({ val: line.dash })}/>` : '') +
     (line.join ? `<a:${line.join}/>` : '') +
     lineEndXml('headEnd', line.head) +
@@ -99,11 +114,13 @@ export function shadowXml(shadow: PptxShadow | undefined): string {
   return `<a:effectLst><a:outerShdw${a}>${colorXml(shadow.color)}</a:outerShdw></a:effectLst>`;
 }
 
-/** `a:prstGeom` with its adjustments. A name that is not an identifier (the editor's `unknown:` prefix is dropped) is written as a rectangle; custom geometry is written as its paths, or not at all when the reader could not keep them. */
+/** `a:prstGeom` with its adjustments. A name that is not an identifier (the editor's `unknown:` prefix is dropped) is written as a rectangle; custom geometry is written as its paths, or as the source XML the reader kept when it could not read them; not at all when it kept neither. */
 export function geometryXml(geometry: PptxGeometry | undefined, ctx: WriteContext): string {
   if (!geometry) return '';
   if (geometry.kind === 'custom') {
     if (geometry.paths) return customGeometryXml(geometry.paths);
+    const kept = geometry.xml === undefined ? undefined : sanitizeCustomGeometry(geometry.xml);
+    if (kept !== undefined) return kept;
     ctx.lossy('customGeometry');
     return '';
   }

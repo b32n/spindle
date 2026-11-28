@@ -5,6 +5,7 @@ import { ImportError, toImportError } from '../common/import-error';
 import { openSafeZip, type ImportLimits } from '../common/safe-zip';
 import { descendants, isOn, kid, kids, type XmlElement } from '../xlsx/xml';
 import { DEFAULT_COLOR_MAP, parseColorMap } from './color';
+import { embedFillImages } from './fill-images';
 import { isAvailableFont } from './fonts';
 import { readAuthors } from './comments';
 import { readLayouts } from './layouts';
@@ -92,6 +93,7 @@ async function readPptx(zip: JSZip, options: ImportPptxOptions): Promise<Present
   const store = createOpaqueStore(options.opaqueLimits);
   const opaque = { pkg, store, types: readContentTypes(await pkg.xml('[Content_Types].xml')), stored: new Map() };
   await readSlideContent(pkg, slides, layouts, defaultStyle, warn, fonts, await readAuthors(pkg, [...rels.values()]), opaque, [...rels.values()].find((r) => r.type === 'tableStyles' && !r.external)?.target);
+  await embedFillImages({ slides, layouts }, pkg);
   const sections = readSections(presentation, slides);
   for (const part of pkg.skipped) warn(`${part} was too large to read and was skipped.`);
   return {

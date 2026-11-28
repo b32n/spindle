@@ -16,4 +16,10 @@ describe('opaqueLabel', () => {
     expect(opaqueLabel({ kind: 'media', props: { clip: 'other' } })).toBe('Media clip (kept, not editable)');
     expect(opaqueLabel({ kind: 'media' })).toBe('Media clip (kept, not editable)');
   });
+
+  it('names a picture kept as opaque content by its format, or as linked', () => {
+    expect(opaqueLabel({ kind: 'ole', props: { picture: 'emf' } })).toBe('Picture (EMF) (kept, not editable)');
+    expect(opaqueLabel({ kind: 'ole', props: { picture: 'wmf', progId: 'x' } })).toBe('Picture (WMF) (kept, not editable)');
+    expect(opaqueLabel({ kind: 'ole', props: { picture: 'linked', linkedTarget: 'https://example.com/a.png' } })).toBe('Linked picture (kept, not editable)');
+  });
 });

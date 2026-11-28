@@ -2,6 +2,7 @@ import { XMLValidator } from 'fast-xml-parser';
 import type { OpaquePart, OpaqueRef } from '@b32nio/spindle-shared/opaque';
 import type { PptxElement, PptxFrame, PptxOpaque, PptxSlideOpaque } from '@b32nio/spindle-shared/export/pptx';
 import { relsPart, resolveTarget } from '../common/ooxml-package';
+import { LINK_SCHEMES, schemeOf } from './links';
 import type { LossyKey, PartRels, WriteContext } from './writer-context';
 import { attrs, esc, NS_R, xfrmXml } from './writer-xml';
 
@@ -177,6 +178,13 @@ export class OpaqueParts {
   }
 
   private placeElement(e: PptxOpaque, owner: string, lossy: (key: LossyKey) => void): PlacedOpaque | undefined {
+    if (e.props?.picture === 'linked') {
+      // a linked picture is only an address: written back as the external relationship when the scheme is one a link may have, else left out
+      const scheme = schemeOf(e.props.linkedTarget ?? '');
+      if (scheme !== undefined && LINK_SCHEMES.has(scheme)) return { roots: [] };
+      lossy('opaqueLinked');
+      return undefined;
+    }
     const refused = e.props?.linkedTarget !== undefined ? 'opaqueLinked' : e.props?.control === 'true' ? 'opaqueControl' : undefined;
     if (refused) {
       lossy(refused);
@@ -202,7 +210,7 @@ export class OpaqueParts {
     const placed: PlacedRoot[] = roots.map(({ ref }) => ({ role: ref.role, target: relativeTarget(owner, this.nameOf(ref)) }));
     const has = (role: string): boolean => placed.some((r) => r.role === role);
     const ok =
-      e.opaqueKind === 'chart' ? has('chart') : e.opaqueKind === 'smartArt' ? has('diagramData') : e.opaqueKind === 'ink' ? placed.length > 0 : placed.some((r) => r.role !== 'image');
+      e.props?.picture !== undefined ? has('image') : e.opaqueKind === 'chart' ? has('chart') : e.opaqueKind === 'smartArt' ? has('diagramData') : e.opaqueKind === 'ink' ? placed.length > 0 : placed.some((r) => r.role !== 'image');
     if (!ok) {
       lossy(e.opaqueKind === 'chart' && has('chartEx') ? 'opaqueChartEx' : 'opaque');
       return undefined;
@@ -243,8 +251,8 @@ function graphicFrame(e: PptxOpaque, frame: PptxFrame | undefined, id: number, u
   );
 }
 
-/** `p:blipFill` of a picture of the image part related as `rId`, a stretch of the whole picture. */
-const blipFill = (rId: string | undefined): string => `<p:blipFill><a:blip${attrs({ 'r:embed': rId })}/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`;
+/** `p:blipFill` of a picture of the image part related as `rId` (`r:embed`, or `r:link` for an external one), a stretch of the whole picture. */
+const blipFill = (rId: string | undefined, external = false): string => `<p:blipFill><a:blip${attrs({ [external ? 'r:link' : 'r:embed']: rId })}/><a:stretch><a:fillRect/></a:stretch></p:blipFill>`;
 const rect = (frame: PptxFrame | undefined): string => `<p:spPr>${xfrmXml(frame ?? ZERO)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr>`;
 
 /**
@@ -262,8 +270,13 @@ export function opaqueXml(e: PptxOpaque, frame: PptxFrame | undefined, id: numbe
     const r = placed.roots.find((x) => x.role === role);
     return r ? ctx.rels.add(relType(role), r.target, false, wanted) : undefined;
   };
-  const main = placed.roots.find((r) => r.role !== 'image') as PlacedRoot;
   const image = placed.roots.find((r) => r.role === 'image');
+  if (e.props?.picture !== undefined) {
+    const linked = e.props.picture === 'linked';
+    const blip = linked ? blipFill(ctx.rels.add('image', e.props.linkedTarget as string, true), true) : blipFill(ctx.rels.add('image', (image as PlacedRoot).target));
+    return `<p:pic><p:nvPicPr>${cNvPrXml(e, id)}<p:cNvPicPr><a:picLocks noChangeAspect="1"/></p:cNvPicPr><p:nvPr/></p:nvPicPr>${blip}${rect(frame)}</p:pic>`;
+  }
+  const main = placed.roots.find((r) => r.role !== 'image') as PlacedRoot;
   switch (e.opaqueKind) {
     case 'chart':
       return graphicFrame(e, frame, id, URI.chart, `<c:chart${attrs({ 'xmlns:c': NS_C, 'r:id': rel('chart') })}/>`);

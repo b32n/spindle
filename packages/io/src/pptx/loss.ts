@@ -187,7 +187,7 @@ async function detect(bytes: Uint8Array, options: DetectPptxLossOptions, items: 
   addTally('pptx.notes', 'slide(s) whose speaker notes carry formatting (bold, italic, underline, bullets or numbering)', t.notes, 'approximated: the notes text and its paragraph and character formatting are kept in the notes; the fonts and styles of the notes master apply only where the notes do not state their own, and the editor may draw a style slightly differently');
   add('pptx.fonts.unavailable', 'font(s) the editor may not have', unavailable.length, 'approximated: font names are kept as written, but text in these fonts will show in a substitute unless the host provides them', unavailable);
   addTally('pptx.shapes.unsupportedGeometry', 'shape(s) with a geometry the editor lacks (custom geometry, or a preset outside its library; those are kept under their name and drawn approximately)', t.geometry, 'approximated: a preset outside the library is kept under its name and drawn approximately; custom geometry keeps its path unless it needs guide formulas');
-  addTally('pptx.images.unsupportedFormat', 'picture(s) in a format browsers cannot show (EMF, WMF)', t.unsupportedImages, 'approximated: shown as a labelled placeholder with the picture\'s frame and alternative text; the image data itself is not kept');
+  addTally('pptx.images.unsupportedFormat', 'picture(s) in a format browsers cannot show (EMF, WMF)', t.unsupportedImages, 'kept: the image part is stored unchanged, kept for saving back; the editor shows a labelled placeholder with the picture\'s frame and alternative text (crop and outline are not kept)');
   add('pptx.sizeLimit', 'package part(s) over the size limit', pkg.skipped.length, 'lost: not scanned, so their content is not reported', pkg.skipped);
 
   if (!full) return;
@@ -228,7 +228,7 @@ async function detect(bytes: Uint8Array, options: DetectPptxLossOptions, items: 
   // ---- images and tables --------------------------------------------------
   addTally('pptx.images.crop', 'cropped picture(s)', t.crop, 'kept: the crop is stored as the percent trimmed from each edge', true);
   addTally('pptx.images.recolor', 'recoloured picture(s)', t.recolor, NOT_IMPORTED, true);
-  addTally('pptx.images.linked', 'linked (not embedded) picture(s)', t.linked, 'lost: the picture is not in the file, so it becomes a labelled placeholder; linked files are never fetched', true);
+  addTally('pptx.images.linked', 'linked (not embedded) picture(s)', t.linked, 'approximated: an http, https, mailto or tel address is kept inert and written back as the same external link; an address with any other scheme is dropped and the picture is written without it; never fetched; the editor shows a labelled placeholder', true);
   addTally('pptx.images.svg', 'SVG picture(s)', t.svg, 'approximated: the PNG fallback stored beside the SVG is used', true);
   addTally('pptx.tables.merge', 'merged table cell(s)', t.merge, 'kept: spans are stored on the origin cell and the cells it covers are marked', true);
   addTally('pptx.tables.styles', 'table(s) with a table style', t.tableStyles, 'approximated: the style is resolved into each cell (fill, borders, bold, colour) and its name kept; corner-cell rules are not applied, and a built-in style the file does not define is not resolved', true);

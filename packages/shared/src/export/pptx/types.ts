@@ -237,8 +237,11 @@ export type PptxFill =
       stops: { pos: number; color: PptxColor }[];
     }
   | { kind: 'pattern'; prst: string; fg?: PptxColor; bg?: PptxColor }
-  /** `a:blipFill`: `part` is the image part it points at (the bytes arrive with the picture reader, K10). */
-  | { kind: 'picture'; part?: string; tile?: boolean; alpha?: number };
+  /**
+   * `a:blipFill`: `part` is the image part it points at and `dataUrl` the embedded image (absent when the image is linked, missing or in a format
+   * browsers cannot show: EMF, WMF; an SVG `dataUrl` is shown only through an `<img>`, as `PptxPicture.dataUrl`). `tile` is `a:tile` (else the image is stretched).
+   */
+  | { kind: 'picture'; part?: string; dataUrl?: string; tile?: boolean; alpha?: number };
 
 /** A line end decoration (`a:headEnd`, `a:tailEnd`) as written. */
 export interface PptxLineEnd {
@@ -297,11 +300,13 @@ export interface PptxCustomPath {
  * A shape's geometry (plan K5): a preset by its OOXML `prst` name with its adjustments (`known` is false for a preset
  * the editor's library lacks, which the editor keeps under that name and draws approximately), or custom geometry (plan K10b).
  * `paths` of custom geometry is absent when the geometry cannot be kept faithfully (a coordinate that is a guide formula, a
- * malformed command, no path, too large): the shape then keeps its frame, fill and text without its outline.
+ * malformed command, no path, too large): the shape then keeps its frame, fill and text without its outline. `xml` is then the
+ * `a:custGeom` element as written (namespaces declared on it), kept so the shape can be written back as it was; it is present
+ * exactly when `paths` is absent.
  */
 export type PptxGeometry =
   | { kind: 'preset'; prst: string; adjustments?: Record<string, number>; known: boolean }
-  | { kind: 'custom'; paths?: PptxCustomPath[] };
+  | { kind: 'custom'; paths?: PptxCustomPath[]; xml?: string };
 
 /** A run's attributes (`a:rPr`) beyond what its paragraph's level style gives; only what the run states. */
 export interface PptxRun {
@@ -505,6 +510,9 @@ export type PptxOpaqueKind = 'chart' | 'smartArt' | 'ole' | 'media' | 'ink';
  * The relationship part of every stored part is stored too (role `rels`) so an exporter can rewrite its targets.
  * A part the store refused (over the size cap) is not listed; the importer warns. `props` holds what is needed to write the frame
  * again (`progId` and `name` of an OLE object, the `c:chart` / `dgm:relIds` / `p:oleObj` / media wrapper kind).
+ * A picture with no browser renderer (EMF, WMF) or linked from outside the file is an opaque element of kind `ole` with
+ * `props.picture` (`emf`, `wmf` or `linked`): the first keeps its image part (role `image`), the other its address inert in
+ * `props.linkedTarget` (never fetched). The writer re-emits them as `p:pic`.
  */
 export interface PptxOpaque {
   kind: 'opaque';

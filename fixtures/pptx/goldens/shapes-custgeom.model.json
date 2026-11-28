@@ -4165,7 +4165,8 @@
               "y": 157.48031496062993
             },
             "geometry": {
-              "kind": "custom"
+              "kind": "custom",
+              "xml": "<a:custGeom xmlns:a=\"http://schemas.openxmlformats.org/drawingml/2006/main\"><a:avLst><a:gd name=\"adj\" fmla=\"val 25000\"/></a:avLst><a:gdLst><a:gd name=\"x1\" fmla=\"*/ w adj 100000\"/><a:gd name=\"y1\" fmla=\"*/ h 1 2\"/></a:gdLst><a:ahLst/><a:cxnLst><a:cxn ang=\"0\"><a:pos x=\"x1\" y=\"y1\"/></a:cxn><a:cxn ang=\"5400000\"><a:pos x=\"hc\" y=\"b\"/></a:cxn></a:cxnLst><a:rect l=\"x1\" t=\"t\" r=\"r\" b=\"b\"/><a:pathLst><a:path><a:moveTo><a:pt x=\"x1\" y=\"t\"/></a:moveTo><a:lnTo><a:pt x=\"r\" y=\"t\"/></a:lnTo><a:lnTo><a:pt x=\"r\" y=\"b\"/></a:lnTo><a:lnTo><a:pt x=\"l\" y=\"y1\"/></a:lnTo><a:close/></a:path></a:pathLst></a:custGeom>"
             },
             "kind": "shape",
             "name": "Guides and connection sites",

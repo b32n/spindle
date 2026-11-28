@@ -331,6 +331,25 @@ describe('exportToPptx', () => {
     expect(plain.opts).toEqual({ metadata: { title: 'My deck' } });
   });
 
+  it('maps a picture kept as opaque content (EMF, WMF, linked) to an opaque element and back, with its props', async () => {
+    const hash = 'a'.repeat(64);
+    const { data } = await importOf(
+      base([
+        slide([
+          { kind: 'opaque', opaqueKind: 'ole', pptxId: '7', name: 'Logo', altText: 'logo', parts: [{ hash, partName: 'ppt/media/image1.emf', role: 'image' }], props: { picture: 'emf' }, frame: frame() },
+          { kind: 'opaque', opaqueKind: 'ole', pptxId: '8', name: 'Remote', parts: [], props: { picture: 'linked', linkedTarget: 'https://example.com/a.png' }, frame: frame() },
+        ]),
+      ])
+    );
+    const e = els(data);
+    expect(e[0]).toMatchObject({ type: 'opaque', kind: 'ole', alt: 'logo', pptxId: '7', props: { picture: 'emf' }, partRefs: [{ hash, role: 'image' }] });
+    expect(e[1]).toMatchObject({ type: 'opaque', kind: 'ole', props: { picture: 'linked', linkedTarget: 'https://example.com/a.png' }, partRefs: [] });
+    const { p } = await captured(deckOf(e.map((x) => el(x as never))));
+    expect(p.slides[0].elements).toMatchObject([
+      { kind: 'opaque', opaqueKind: 'ole', pptxId: '7', props: { picture: 'emf' }, parts: [{ hash, role: 'image' }] },
+      { kind: 'opaque', opaqueKind: 'ole', pptxId: '8', props: { picture: 'linked', linkedTarget: 'https://example.com/a.png' }, parts: [] },
+    ]);
+  });
   it('writes shapes, text, images, tables and opaque content', async () => {
     const rich = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hi' }] }] };
     const deck = deckOf([

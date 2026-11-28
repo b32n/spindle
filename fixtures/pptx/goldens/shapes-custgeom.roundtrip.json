@@ -9,24 +9,14 @@
       "elements": 6,
       "slides": 1
     },
-    "byField": {
-      "removed slides[].elements[].geometry": 1
-    },
+    "byField": {},
     "changed": 0,
-    "entries": [
-      {
-        "before": "{\"kind\":\"custom\"}",
-        "kind": "removed",
-        "path": "slides[0].elements[4].geometry"
-      }
-    ],
-    "removed": 1,
-    "total": 1,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
     "truncated": false
   },
-  "exportWarnings": [
-    "Changed on export: shapes with custom geometry the editor could not keep written without their outline (1)."
-  ],
+  "exportWarnings": [],
   "reimportWarnings": [],
   "status": "ok"
 }

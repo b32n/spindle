@@ -18,8 +18,7 @@ const LAYOUT_TYPES = new Set([
   'twoObjAndObj', 'cust', 'secHead', 'twoTxTwoObj', 'objTx', 'picTx',
 ]);
 
-/** The master's first layout id: `p:sldMasterId` takes 2147483648 and the layouts follow it, as ids of both lists are unique together. */
-export const FIRST_LAYOUT_ID = 2147483649;
+/** The first master id; each master takes the next unused id and its layouts follow it, as the ids of both lists are unique together. */
 export const MASTER_ID = 2147483648;
 
 export const COLOR_MAP_ROLES: (keyof PptxColorMap)[] = ['bg1', 'tx1', 'bg2', 'tx2', 'accent1', 'accent2', 'accent3', 'accent4', 'accent5', 'accent6', 'hlink', 'folHlink'];
@@ -85,10 +84,16 @@ function masterPlaceholders(size: { w: number; h: number }): string {
   return shapes.map(placeholderXml).join('');
 }
 
-/** `ppt/slideMasters/slideMaster1.xml`: placeholders, the colour map, the list of layouts (`rIds` in order) and empty text styles. */
-export function masterXml(size: { w: number; h: number }, colorMap: PptxColorMap, layoutRelIds: string[], name?: string): string {
+/** A master's layouts as the master lists them: `p:sldLayoutId` id and relationship id, in order. */
+export interface LayoutRef {
+  id: number;
+  rel: string;
+}
+
+/** A slide master part: placeholders, the colour map, the list of layouts and empty text styles. */
+export function masterXml(size: { w: number; h: number }, colorMap: PptxColorMap, layoutRefs: LayoutRef[], name?: string): string {
   const map = attrs(Object.fromEntries(COLOR_MAP_ROLES.map((r) => [r, colorMap[r]])));
-  const ids = layoutRelIds.map((rid, i) => `<p:sldLayoutId id="${FIRST_LAYOUT_ID + i}" r:id="${rid}"/>`).join('');
+  const ids = layoutRefs.map((l) => `<p:sldLayoutId id="${l.id}" r:id="${l.rel}"/>`).join('');
   return (
     `${XML_DECLARATION}<p:sldMaster ${ROOT_NS}><p:cSld${attrs({ name })}><p:spTree>${TREE_HEADER}${masterPlaceholders(size)}</p:spTree></p:cSld>` +
     `<p:clrMap${map}/><p:sldLayoutIdLst>${ids}</p:sldLayoutIdLst>` +

@@ -12,7 +12,7 @@
     },
     {
       "count": 1,
-      "effect": "lost: the picture is not in the file, so it becomes a labelled placeholder; linked files are never fetched",
+      "effect": "approximated: an http, https, mailto or tel address is kept inert and written back as the same external link; an address with any other scheme is dropped and the picture is written without it; never fetched; the editor shows a labelled placeholder",
       "id": "pptx.images.linked",
       "label": "linked (not embedded) picture(s)",
       "where": [
@@ -39,7 +39,7 @@
     },
     {
       "count": 2,
-      "effect": "approximated: shown as a labelled placeholder with the picture's frame and alternative text; the image data itself is not kept",
+      "effect": "kept: the image part is stored unchanged, kept for saving back; the editor shows a labelled placeholder with the picture's frame and alternative text (crop and outline are not kept)",
       "id": "pptx.images.unsupportedFormat",
       "label": "picture(s) in a format browsers cannot show (EMF, WMF)",
       "where": [

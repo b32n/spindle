@@ -1,6 +1,6 @@
 {
   "diff": {
-    "added": 2,
+    "added": 0,
     "after": {
       "elements": 4,
       "slides": 3
@@ -9,31 +9,11 @@
       "elements": 4,
       "slides": 3
     },
-    "byField": {
-      "added slides[].elements": 1,
-      "added slides[].layoutPart": 1,
-      "removed slides[].error": 1
-    },
+    "byField": {},
     "changed": 0,
-    "entries": [
-      {
-        "after": "[]",
-        "kind": "added",
-        "path": "slides[1].elements"
-      },
-      {
-        "before": "\"the part is damaged\"",
-        "kind": "removed",
-        "path": "slides[1].error"
-      },
-      {
-        "after": "\"ppt/slideLayouts/slideLayout1.xml\"",
-        "kind": "added",
-        "path": "slides[1].layoutPart"
-      }
-    ],
-    "removed": 1,
-    "total": 3,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
     "truncated": false
   },
   "exportWarnings": [

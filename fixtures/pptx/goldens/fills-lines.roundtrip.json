@@ -9,35 +9,14 @@
       "elements": 50,
       "slides": 5
     },
-    "byField": {
-      "removed slides[].background": 1,
-      "removed slides[].elements[].fill": 2
-    },
+    "byField": {},
     "changed": 0,
-    "entries": [
-      {
-        "before": "{\"kind\":\"picture\",\"part\":\"ppt/media/tile.png\"}",
-        "kind": "removed",
-        "path": "slides[0].elements[10].fill"
-      },
-      {
-        "before": "{\"kind\":\"picture\",\"part\":\"ppt/media/tile.png\",\"tile\":true}",
-        "kind": "removed",
-        "path": "slides[0].elements[11].fill"
-      },
-      {
-        "before": "{\"kind\":\"picture\",\"part\":\"ppt/media/background.png\",\"tile\":true}",
-        "kind": "removed",
-        "path": "slides[3].background"
-      }
-    ],
-    "removed": 3,
-    "total": 3,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
     "truncated": false
   },
-  "exportWarnings": [
-    "Changed on export: picture fills left out (the image of a fill is not kept) (3)."
-  ],
+  "exportWarnings": [],
   "reimportWarnings": [],
   "status": "ok"
 }

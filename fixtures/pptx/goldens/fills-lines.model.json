@@ -4588,6 +4588,11 @@
           },
           {
             "fill": {
+              "dataUrl": {
+                "bytes": 183,
+                "dataUrl": "image/png",
+                "sha256": "0ac7328ea0f6e646d97dff164d2e60fcbe3e433ce6a6de7f09eb2e0935c9fb81"
+              },
               "kind": "picture",
               "part": "ppt/media/tile.png"
             },
@@ -4645,6 +4650,11 @@
           },
           {
             "fill": {
+              "dataUrl": {
+                "bytes": 183,
+                "dataUrl": "image/png",
+                "sha256": "0ac7328ea0f6e646d97dff164d2e60fcbe3e433ce6a6de7f09eb2e0935c9fb81"
+              },
               "kind": "picture",
               "part": "ppt/media/tile.png",
               "tile": true
@@ -5964,6 +5974,11 @@
       },
       {
         "background": {
+          "dataUrl": {
+            "bytes": 232,
+            "dataUrl": "image/png",
+            "sha256": "a0bdbe620cb7df02392bc7db9841fd6491beb1e26d8088827fe5dc2e21556c68"
+          },
           "kind": "picture",
           "part": "ppt/media/background.png",
           "tile": true
