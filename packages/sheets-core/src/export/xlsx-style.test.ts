@@ -1,7 +1,7 @@
 import JSZip from 'jszip';
 import type { SpreadsheetCellStyle } from '@b32nio/spindle-shared/export/xlsx';
 import { exportToXlsx, importFromXlsx } from './xlsx';
-import { MAX_IMPORTED_STYLES, StyleImport, fromSpreadsheetStyle, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
+import { MAX_IMPORTED_STYLES, StyleImport, resolveMaxStyles, fromSpreadsheetStyle, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { WorkbookImpl } from '../workbook';
@@ -221,6 +221,22 @@ describe('column and row default formats through the file', () => {
     const item = loss.items.find((i) => i.id === 'xlsx.package.sizeLimit');
     expect(item).toMatchObject({ label: 'column/row default format(s) past the sheet', count: 40 });
     expect(item?.effect).toMatch(/^lost: .*fixed limit/);
+  });
+
+  it.each([
+    [3, 3], [3.9, 3], [0, 0], [-1, 0], [NaN, MAX_IMPORTED_STYLES], [Infinity, MAX_IMPORTED_STYLES], [-Infinity, MAX_IMPORTED_STYLES],
+    ['5', MAX_IMPORTED_STYLES], [undefined, MAX_IMPORTED_STYLES], [null, MAX_IMPORTED_STYLES],
+  ])('the maxStyles option %p means %p', (option, meant) => {
+    expect(resolveMaxStyles(option)).toBe(meant);
+  });
+
+  it('a negative or non-finite maxStyles never removes the cap, and a zero or negative one keeps no style', () => {
+    const none = new StyleImport(new StylePool(), new FormatPool(), -5);
+    expect(none.style({ fontSize: 1 })).toBeUndefined();
+    expect(none.format({ code: '0.0' })).toBeUndefined();
+    expect(none.cut).toMatchObject({ styles: 1, formats: 1 });
+    const unbounded = new StyleImport(new StylePool(), new FormatPool(), NaN);
+    expect(unbounded.style({ fontSize: 1 })).toBeDefined();
   });
 
   it('keeps the first cell formats and number formats up to maxStyles and reports the rest, naming the option', async () => {

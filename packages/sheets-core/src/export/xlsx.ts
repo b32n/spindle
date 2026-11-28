@@ -18,7 +18,7 @@ import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
 import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-number-format';
 import { isFaithfulFormatCode } from '../number-format';
-import { MAX_IMPORTED_STYLES, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
+import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { isFormulaEvaluable, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -282,7 +282,8 @@ export type ImportFromXlsxOptions = ImportXlsxOptions & {
   /**
    * The most distinct cell formats (styles), and as many distinct number formats, an import puts in the workbook's pools (default
    * 65,536, `MAX_IMPORTED_STYLES`; Excel itself stops at 64,000 cell formats). A file with more keeps the first ones: the cells and the
-   * column and row defaults of the others are imported without that formatting (lost), reported as `xlsx.package.sizeLimit`.
+   * column and row defaults of the others are imported without that formatting (lost), reported as `xlsx.package.sizeLimit`. A fraction is
+   * cut down, a negative number is 0, and a value that is no finite number (NaN, Infinity) leaves the default (`resolveMaxStyles`).
    */
   maxStyles?: number;
 };
@@ -307,7 +308,8 @@ export async function importFromXlsx(
   options: ImportFromXlsxOptions = {}
 ): Promise<{ warnings: string[]; loss: ImportLossReport }> {
   const io = await loadIo();
-  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles = MAX_IMPORTED_STYLES, ...readerOptions } = options;
+  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, ...readerOptions } = options;
+  const maxStyles = resolveMaxStyles(maxStylesOption);
   // the importer is the one that refuses unsafe files (an `ImportError`), so it goes first: no point scanning what is refused
   const result = await io.importXlsx(bytes, readerOptions);
   const detected = await io.detectXlsxLoss(bytes, lossOptions(io));

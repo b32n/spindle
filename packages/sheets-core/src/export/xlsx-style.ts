@@ -109,12 +109,15 @@ export class StyleImport {
   private readonly formatIds = new Map<object, string | undefined>();
   /** Distinct styles and number formats the import has refused (the pools are full), and row/column formats past the sheet's extent. */
   cut = { styles: 0, formats: 0, lines: 0 };
+  private readonly limit: number;
 
   constructor(
     readonly styles: StylePool,
     readonly formats: FormatPool,
-    private readonly limit: number = MAX_IMPORTED_STYLES
-  ) {}
+    maxStyles: number = MAX_IMPORTED_STYLES
+  ) {
+    this.limit = resolveMaxStyles(maxStyles);
+  }
 
   style(style: SpreadsheetCellStyle): string | undefined {
     if (this.styleIds.has(style)) return this.styleIds.get(style);
@@ -148,6 +151,15 @@ export class StyleImport {
 
 /** Most distinct styles, and as many number formats, one import puts in the pools (Excel's own limit is 64,000 cell formats). */
 export const MAX_IMPORTED_STYLES = 65_536;
+
+/**
+ * The `maxStyles` an import option means: a whole number of styles, 0 or more. A fraction is cut down and a negative number is 0 (no
+ * style is kept); what is no finite number (NaN, Infinity, a string) is no limit anyone chose, and the default applies: the pools are
+ * never left unbounded by an option.
+ */
+export function resolveMaxStyles(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, Math.floor(value)) : MAX_IMPORTED_STYLES;
+}
 
 /** The default format of a column or row as the interchange format (a file writer takes it); `undefined` when it names nothing that exists. */
 export function toDefaultFormat(format: LineFormat, styles: StylePool, formats: FormatPool): SpreadsheetDefaultFormat | undefined {

@@ -318,8 +318,9 @@ edits, and the inverse operations broadcast to peers like any other edit.
   imported it; a client that joins the room recalculates the formulas the engine can evaluate (cached-only cells are the same
   everywhere). Version 3 (S6) added the default format of a column or row (`{ styleId?, formatId? }`, so a cell typed there starts with it) as flat keys of the
   sheet's existing `meta` Y map, `colFormat:<colId>` and `rowFormat:<rowId>`, and the style fields `underlineKind`, `strikethrough`, `indent`,
-  `shrinkToFit`, `fillPattern`, `patternColor` and `border*Kind`. A v2 client would not see the column and row formats and would drop them on its
-  next structural write, so a v3 client raises `meta.schemaVersion` to 3 when it joins a room and before it writes its first format, and a v2 client
+  `shrinkToFit`, `fillPattern`, `patternColor` and `border*Kind`. A v2 client is blind to the column and row formats (it only sets individual `meta` keys, so it neither
+  reads nor removes the `colFormat:`/`rowFormat:` ones: they are not dropped, but its users would never see or keep them, and a cell typed in a formatted column would start without the format, so two clients would disagree on what a new cell looks like), and
+  it has no code for the new style fields either. The schema gate refuses it for that reason (silently diverging looks, not lost data): a v3 client raises `meta.schemaVersion` to 3 when it joins a room and before it writes its first format, and a v2 client
   is refused from then on (a v2 client already in the room keeps editing: it is refused when it next joins). The formats are flat keys of a map every
   sheet already has (no nested map is created lazily, which would lose one of two first writes made at the same time), so two clients setting
   formats on a room written before version 3 at the same time both keep theirs; two writes of the same column's format are last writer wins per
