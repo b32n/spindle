@@ -7,7 +7,7 @@ import { FormulaSignatureHint } from './FormulaSignatureHint';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 import { FormulaBar } from './FormulaBar';
 import { Toolbar } from './Toolbar';
-import { isStruck, isUnderlined, toggleStrikethrough, toggleUnderline, withBackgroundColor } from './styleToggles';
+import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, withBackgroundColor } from './styleToggles';
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
@@ -17,7 +17,7 @@ import { HeaderContextMenu } from './HeaderContextMenu';
 import { FilterModal } from './FilterModal';
 import { FormatCellsModal } from './FormatCellsModal';
 import { FindReplaceModal, type FindReplaceState } from './FindReplaceModal';
-import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder, FormatType } from '@b32nio/spindle-sheets-core';
+import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder } from '@b32nio/spindle-sheets-core';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import { parseDateString } from '@b32nio/spindle-sheets-core';
 import { findMatches, computeReplacement } from '@b32nio/spindle-sheets-core';
@@ -923,21 +923,11 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             break;
             
           case 'b':
-            // Ctrl+B to toggle bold
-            e.preventDefault();
-            applyStyleToSelection((s: CellStyle) => ({ ...s, bold: !s?.bold }));
-            break;
-            
           case 'i':
-            // Ctrl+I to toggle italic
-            e.preventDefault();
-            applyStyleToSelection((s: CellStyle) => ({ ...s, italic: !s?.italic }));
-            break;
-            
           case 'u':
-            // Ctrl+U to toggle underline
+            // Ctrl+B, Ctrl+I, Ctrl+U to toggle bold, italic, underline
             e.preventDefault();
-            applyStyleToSelection(toggleUnderline);
+            applyStyleToSelection(styleShortcut(key)!);
             break;
             
           case 'f':
@@ -1167,29 +1157,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         }}
         selectedFormat={
           activeCell
-            ? (() => {
-                const cell = workbook.getCell(undefined, activeCell.row, activeCell.col);
-                const stylePool = workbook.getStylePool();
-                const formatPool = workbook.getFormatPool();
-                const style = cell?.styleId ? stylePool.get(cell.styleId) : {};
-                const format = cell?.formatId ? formatPool.get(cell.formatId) : { type: 'text' as FormatType };
-                return {
-                  bold: style?.bold,
-                  italic: style?.italic,
-                  underline: isUnderlined(style),
-                  strikethrough: isStruck(style),
-                  fontFamily: style?.fontFamily,
-                  fontSize: style?.fontSize,
-                  fontColor: style?.fontColor,
-                  backgroundColor: style?.backgroundColor,
-                  align: style?.textAlign,
-                  verticalAlign: style?.verticalAlign,
-                  textWrap: style?.textWrap,
-                  textRotation: style?.textRotation,
-                  format: format?.type,
-                  hyperlink: cell?.hyperlink,
-                };
-              })()
+            ? selectedFormatOf(workbook.getCell(undefined, activeCell.row, activeCell.col), workbook.getStylePool(), workbook.getFormatPool())
             : undefined
         }
       />}
