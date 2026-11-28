@@ -597,7 +597,7 @@ function lineFormats(formats: Map<number, SpreadsheetDefaultFormat> | undefined,
  * is counted in `styles.cut.lines`: a size once for each distinct value that appears nowhere within the sheet (a whole-sheet `<col>` is one
  * width over many columns); hidden columns or rows are one value, so they count once, when none within the sheet is hidden.
  */
-function withinExtent<T extends [number, number] | number>(entries: Map<number, number> | Set<number> | undefined, extent: number, styles: StyleImport): T[] {
+export function withinExtent<T extends [number, number] | number>(entries: Map<number, number> | Set<number> | undefined, extent: number, styles: StyleImport): T[] {
   const out: T[] = [];
   if (!entries) return out;
   const within = new Set<number>();

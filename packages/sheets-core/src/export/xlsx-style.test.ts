@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import type { SpreadsheetCellStyle } from '@b32nio/spindle-shared/export/xlsx';
-import { exportToXlsx, importFromXlsx } from './xlsx';
+import { exportToXlsx, importFromXlsx, withinExtent } from './xlsx';
 import { MAX_IMPORTED_STYLES, StyleImport, resolveMaxStyles, fromSpreadsheetStyle, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
@@ -205,6 +205,22 @@ describe('column and row default formats through the file', () => {
     expect(s.getRowFormat(999)).toBeDefined();
     expect(s.getRowFormat(1000)).toBeUndefined();
     expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit')).toEqual([]);
+  });
+
+  it('withinExtent: nothing for no entries, the entries within the extent, and the distinct values past it counted once', () => {
+    const styles = new StyleImport(new StylePool(), new FormatPool());
+    expect(withinExtent(undefined, 10, styles)).toEqual([]);
+    expect(styles.cut.lines).toBe(0);
+    // a size within the extent, and sizes past it: 30 twice (counted once) and 40
+    expect(withinExtent(new Map([[5, 20], [12, 30], [13, 30], [14, 40]]), 10, styles)).toEqual([[5, 20]]);
+    expect(styles.cut.lines).toBe(2);
+    // a value that is also within the extent is not counted
+    expect(withinExtent(new Map([[5, 20], [12, 20]]), 10, styles)).toEqual([[5, 20]]);
+    expect(styles.cut.lines).toBe(2);
+    // hidden indices: one count when some lie past the extent and none within it
+    expect(withinExtent(new Set([3, 4]), 10, styles)).toEqual([3, 4]);
+    expect(withinExtent(new Set([11, 12]), 10, styles)).toEqual([]);
+    expect(styles.cut.lines).toBe(3);
   });
 
   it('writes and reads back the width, hidden state and height of the columns and rows past the last cell', async () => {
