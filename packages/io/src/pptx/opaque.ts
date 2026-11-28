@@ -1,8 +1,9 @@
 import type { OpaqueRef, OpaqueStore } from '@b32nio/spindle-shared/opaque';
-import type { PptxFrame, PptxOpaque, PptxOpaqueKind } from '@b32nio/spindle-shared/export/pptx';
+import type { PptxFrame, PptxOpaque, PptxOpaqueKind, PptxPicture } from '@b32nio/spindle-shared/export/pptx';
 import { relsPart, type OoxmlPackage } from '../common/ooxml-package';
 import { descendants, isTrue, kid, kids, type XmlElement } from '../xlsx/xml';
 import { frameOf } from './levels';
+import { LINK_SCHEMES, schemeOf } from './links';
 import { imageDataUrl, readPicture, type PictureContext } from './pictures';
 
 // Content the editor neither edits nor draws (plan K11, decision D5): charts, SmartArt, OLE objects and controls, audio and video, ink.
@@ -221,4 +222,27 @@ export async function readControl(e: XmlElement, ctx: OpaqueElementContext): Pro
     ctx,
     { poster: preview ? await imageDataUrl(preview.part, ctx) : undefined }
   );
+}
+
+/** Whether a picture the reader could not show is kept as opaque content: a format with no browser renderer (EMF, WMF) or one linked from outside the file. */
+export const isKeptPicture = (pic: PptxPicture): boolean => pic.unsupported === 'emf' || pic.unsupported === 'wmf' || pic.unsupported === 'linked';
+
+/**
+ * A picture with no browser renderer or linked from outside the file (plan KC-gap): an opaque element of kind `ole` whose `props.picture` says
+ * which (`emf`, `wmf`, `linked`), so no kind is added to the model. An EMF or WMF keeps its image part (role `image`) byte for byte; a linked
+ * picture keeps its address inert in `props.linkedTarget` (never fetched) when the scheme is one a link may have, else the address is dropped (and reported).
+ */
+export async function readKeptPicture(e: XmlElement, pic: PptxPicture, ctx: OpaqueElementContext): Promise<PptxOpaque> {
+  const kind = pic.unsupported as string;
+  const props: Record<string, string> = { picture: kind };
+  const roots: Array<{ part: string; role: string }> = [];
+  if (kind === 'linked') {
+    const blip = kid(kid(e, 'blipFill'), 'blip') as XmlElement;
+    const rel = ctx.rels.get(blip.rattrs?.link ?? '') ?? ctx.rels.get(blip.rattrs?.embed ?? '');
+    const scheme = rel?.external ? schemeOf(rel.raw) : undefined;
+    if (scheme !== undefined && LINK_SCHEMES.has(scheme)) props.linkedTarget = rel?.raw as string;
+    else ctx.warn(scheme === undefined ? 'A linked picture with a relative or missing address keeps no address.' : `A linked picture with a "${scheme.slice(0, 20)}:" address keeps no address; only http, https, mailto and tel addresses are kept.`);
+  } else roots.push({ part: pic.part as string, role: 'image' });
+  const { pptxId, name, altText, hidden, frame } = pic;
+  return finish({ kind: 'opaque', opaqueKind: 'ole', pptxId, name, ...(altText ? { altText } : {}), ...(hidden ? { hidden } : {}) }, frame, roots, props, ctx, {});
 }

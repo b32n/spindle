@@ -324,7 +324,7 @@
         "shapes.flip",
         "shapes.rotation"
       ],
-      "notes": "PNG, JPEG and GIF pictures, an SVG picture with a PNG fallback (the asvg:svgBlip extension), an empty EMF and an empty WMF, a cropped picture, a rotated one, horizontal and vertical flips, a bordered rounded one, duotone, brightness and contrast, greyscale, colour change and transparency, alternative text on every picture, and a linked picture whose target is a local path that does not exist (stored, never fetched).",
+      "notes": "PNG, JPEG and GIF pictures, an SVG picture with a PNG fallback (the asvg:svgBlip extension), an empty EMF and an empty WMF, a cropped picture, a rotated one, horizontal and vertical flips, a bordered rounded one, duotone, brightness and contrast, greyscale, colour change and transparency, alternative text on every picture, and a linked picture whose target is an address that does not resolve (kept inert, never fetched).",
       "generator": "generators/build_images.py"
     },
     {

@@ -75,6 +75,16 @@ describe('slide shapes', () => {
     expect(warnings).toEqual(['Changed on export: shapes with custom geometry the editor could not keep written without their outline (1).']);
   });
 
+  it('writes the source XML of custom geometry the reader could not read, rebuilt, and drops one that is unusable', async () => {
+    const xml = '<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:gdLst><a:gd name="x1" fmla="*/ w 1 2"/></a:gdLst><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="x1" y="0"/></a:moveTo></a:path></a:pathLst></a:custGeom>';
+    const kept = await write([shape({ geometry: { kind: 'custom', xml } })]);
+    expect(kept.warnings).toEqual([]);
+    expect(kept.shapes[0].geometry).toEqual({ kind: 'custom', xml });
+    const bad = await write([shape({ geometry: { kind: 'custom', xml: '<p:sp><a:evil/></p:sp>' } })]);
+    expect(bad.xml).not.toContain('evil');
+    expect(bad.warnings).toEqual(['Changed on export: shapes with custom geometry the editor could not keep written without their outline (1).']);
+  });
+
   it('writes text boxes, hidden shapes and placeholders', async () => {
     const lay = layout({ placeholders: [{ type: 'title', idx: undefined, frame: { x: 1, y: 2, w: 3, h: 4 }, levels: [{ fontSize: 40 }, {}, {}, {}, {}, {}, {}, {}, {}] }, { type: 'body', idx: 1, frame: { x: 5, y: 6, w: 7, h: 8 }, levels: [{ fontSize: 20 }, {}, {}, {}, {}, {}, {}, {}, {}] }] });
     const { shapes, xml } = await write(
@@ -125,7 +135,30 @@ describe('fills and outlines', () => {
     const pic: PptxFill = { kind: 'picture' };
     const { shapes, warnings } = await write([shape({ fill: { kind: 'gradient', shape: 'linear', stops }, line: { fill: pic, dash: 'custom' } })]);
     expect(shapes[0].fill).toEqual({ kind: 'gradient', shape: 'linear', angle: 0, stops });
-    expect(warnings).toEqual(['Changed on export: custom dash patterns written as solid lines (1).', 'Changed on export: picture fills left out (the image of a fill is not kept) (1).']);
+    expect(warnings).toEqual(['Changed on export: custom dash patterns written as solid lines (1).', 'Changed on export: picture fills left out (no embedded image PowerPoint can show, or an outline, which has no picture fill) (1).']);
+  });
+
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+
+  it.each([
+    ['stretched', { kind: 'picture', dataUrl: png, part: 'ppt/media/fill.png' }, '<a:stretch>'],
+    ['tiled with transparency', { kind: 'picture', dataUrl: png, tile: true, alpha: 0.4 }, '<a:tile '],
+  ] as [string, PptxFill, string][])('writes a %s picture fill of a shape, a table cell and the slide background through one media part, and reads it back', async (_n, fill, marker) => {
+    const table: PptxElement = { kind: 'table', pptxId: '5', name: 't', frame: { x: 0, y: 0, w: 100, h: 20 }, columns: [100], rows: [{ height: 20, cells: [{ text: { props: {}, paragraphs: [] }, fill }] }] };
+    const { shapes, back, xml, warnings, part } = await write([shape({ fill }), table], { background: fill }, [layout({ elements: [shape({ fill })] })]);
+    expect(warnings).toEqual([]);
+    expect(xml).toContain(marker);
+    expect(xml.match(/<a:blipFill>/g)).toHaveLength(3);
+    expect(shapes[0].fill).toMatchObject({ kind: 'picture', dataUrl: png, ...(fill.kind === 'picture' && fill.tile ? { tile: true, alpha: 0.4 } : {}) });
+    expect(back.slides[0].background).toMatchObject({ kind: 'picture', dataUrl: png });
+    expect(back.layouts[0].elements[0]).toMatchObject({ fill: { kind: 'picture', dataUrl: png } });
+    expect(await part('ppt/media/' + (fill.kind === 'picture' && fill.part ? 'fill.png' : 'image1.png'))).toBeDefined();
+  });
+
+  it('leaves out the picture fill of an outline, and one with no embedded image, and says so', async () => {
+    const withImage: PptxFill = { kind: 'picture', dataUrl: png };
+    const { warnings } = await write([shape({ fill: { kind: 'picture', part: 'ppt/media/gone.emf' }, line: { fill: withImage, width: 1 } })]);
+    expect(warnings).toEqual(['Changed on export: picture fills left out (no embedded image PowerPoint can show, or an outline, which has no picture fill) (2).']);
   });
 
   it('leaves picture fills out and says so once per use', async () => {
@@ -133,7 +166,7 @@ describe('fills and outlines', () => {
     const { shapes, warnings, xml } = await write([shape({ fill: pic, line: { fill: pic, width: 1 } })], { background: pic });
     expect(shapes[0].fill).toBeUndefined();
     expect(xml).not.toContain('<p:bg>');
-    expect(warnings).toEqual(['Changed on export: picture fills left out (the image of a fill is not kept) (3).']);
+    expect(warnings).toEqual(['Changed on export: picture fills left out (no embedded image PowerPoint can show, or an outline, which has no picture fill) (3).']);
   });
 
   it('writes an empty outline and a custom dash as a solid line, with a warning', async () => {

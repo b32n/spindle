@@ -103,6 +103,7 @@ describe('p:sp: geometry (K5)', () => {
     });
     expect(await g('<a:prstGeom prst="mathDivide"/>')).toEqual({ kind: 'preset', prst: 'mathDivide', known: false });
     expect(await g('<a:custGeom/>')).toEqual({ kind: 'custom' });
+    expect(await g('<a:custGeom><a:pathLst/></a:custGeom>')).toEqual({ kind: 'custom', xml: '<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:pathLst/></a:custGeom>' });
     expect(await g('<a:prstGeom/>')).toBeUndefined();
     expect(await g('')).toBeUndefined();
   });

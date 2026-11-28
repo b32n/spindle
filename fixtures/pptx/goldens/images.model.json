@@ -3900,7 +3900,24 @@
         "staticShapes": 0
       }
     ],
-    "opaqueParts": [],
+    "opaqueParts": [
+      {
+        "bytes": {
+          "bytes": 108,
+          "sha256": "71a0030ca3e842e3d71fda17a13262f90a339badfa60c50864ad70688f71f84a"
+        },
+        "contentType": "image/x-emf",
+        "hash": "71a0030ca3e842e3d71fda17a13262f90a339badfa60c50864ad70688f71f84a"
+      },
+      {
+        "bytes": {
+          "bytes": 46,
+          "sha256": "6fc82fbb4ed44cae0f62b0cd11b6caa8c1abb061f108ab15671f5a59297d9c40"
+        },
+        "contentType": "image/x-wmf",
+        "hash": "6fc82fbb4ed44cae0f62b0cd11b6caa8c1abb061f108ab15671f5a59297d9c40"
+      }
+    ],
     "slideSize": {
       "h": 720,
       "w": 1280
@@ -4286,16 +4303,20 @@
               "x": 461.9422572178478,
               "y": 157.48031496062993
             },
-            "geometry": {
-              "kind": "preset",
-              "known": true,
-              "prst": "rect"
-            },
-            "kind": "picture",
+            "kind": "opaque",
             "name": "EMF picture",
-            "part": "ppt/media/picture.emf",
+            "opaqueKind": "ole",
+            "parts": [
+              {
+                "hash": "71a0030ca3e842e3d71fda17a13262f90a339badfa60c50864ad70688f71f84a",
+                "partName": "ppt/media/picture.emf",
+                "role": "image"
+              }
+            ],
             "pptxId": "4",
-            "unsupported": "emf"
+            "props": {
+              "picture": "emf"
+            }
           },
           {
             "altText": "An empty Windows metafile",
@@ -4305,16 +4326,20 @@
               "x": 850.3937007874016,
               "y": 157.48031496062993
             },
-            "geometry": {
-              "kind": "preset",
-              "known": true,
-              "prst": "rect"
-            },
-            "kind": "picture",
+            "kind": "opaque",
             "name": "WMF picture",
-            "part": "ppt/media/picture.wmf",
+            "opaqueKind": "ole",
+            "parts": [
+              {
+                "hash": "6fc82fbb4ed44cae0f62b0cd11b6caa8c1abb061f108ab15671f5a59297d9c40",
+                "partName": "ppt/media/picture.wmf",
+                "role": "image"
+              }
+            ],
             "pptxId": "5",
-            "unsupported": "wmf"
+            "props": {
+              "picture": "wmf"
+            }
           },
           {
             "fill": {
@@ -4856,15 +4881,15 @@
               "x": 73.49081364829397,
               "y": 157.48031496062993
             },
-            "geometry": {
-              "kind": "preset",
-              "known": true,
-              "prst": "rect"
-            },
-            "kind": "picture",
+            "kind": "opaque",
             "name": "Linked picture",
+            "opaqueKind": "ole",
+            "parts": [],
             "pptxId": "3",
-            "unsupported": "linked"
+            "props": {
+              "linkedTarget": "https://example.invalid/spindle-fixture-linked.png",
+              "picture": "linked"
+            }
           },
           {
             "fill": {
@@ -4892,7 +4917,7 @@
                     {
                       "kind": "text",
                       "lang": "en-US",
-                      "text": "The picture above is stored as an external link to a local path that does not exist."
+                      "text": "The picture above is stored as an external link to an address that does not resolve."
                     }
                   ],
                   "style": {

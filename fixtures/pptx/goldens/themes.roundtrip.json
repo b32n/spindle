@@ -9,80 +9,14 @@
       "elements": 26,
       "slides": 3
     },
-    "byField": {
-      "changed layouts[].masterName": 5,
-      "changed layouts[].masterPart": 5
-    },
-    "changed": 10,
-    "entries": [
-      {
-        "after": "\"Light master\"",
-        "before": "\"Dark master\"",
-        "kind": "changed",
-        "path": "layouts[5].masterName"
-      },
-      {
-        "after": "\"ppt/slideMasters/slideMaster1.xml\"",
-        "before": "\"ppt/slideMasters/slideMaster2.xml\"",
-        "kind": "changed",
-        "path": "layouts[5].masterPart"
-      },
-      {
-        "after": "\"Light master\"",
-        "before": "\"Dark master\"",
-        "kind": "changed",
-        "path": "layouts[6].masterName"
-      },
-      {
-        "after": "\"ppt/slideMasters/slideMaster1.xml\"",
-        "before": "\"ppt/slideMasters/slideMaster2.xml\"",
-        "kind": "changed",
-        "path": "layouts[6].masterPart"
-      },
-      {
-        "after": "\"Light master\"",
-        "before": "\"Dark master\"",
-        "kind": "changed",
-        "path": "layouts[7].masterName"
-      },
-      {
-        "after": "\"ppt/slideMasters/slideMaster1.xml\"",
-        "before": "\"ppt/slideMasters/slideMaster2.xml\"",
-        "kind": "changed",
-        "path": "layouts[7].masterPart"
-      },
-      {
-        "after": "\"Light master\"",
-        "before": "\"Dark master\"",
-        "kind": "changed",
-        "path": "layouts[8].masterName"
-      },
-      {
-        "after": "\"ppt/slideMasters/slideMaster1.xml\"",
-        "before": "\"ppt/slideMasters/slideMaster2.xml\"",
-        "kind": "changed",
-        "path": "layouts[8].masterPart"
-      },
-      {
-        "after": "\"Light master\"",
-        "before": "\"Dark master\"",
-        "kind": "changed",
-        "path": "layouts[9].masterName"
-      },
-      {
-        "after": "\"ppt/slideMasters/slideMaster1.xml\"",
-        "before": "\"ppt/slideMasters/slideMaster2.xml\"",
-        "kind": "changed",
-        "path": "layouts[9].masterPart"
-      }
-    ],
+    "byField": {},
+    "changed": 0,
+    "entries": [],
     "removed": 0,
-    "total": 10,
+    "total": 0,
     "truncated": false
   },
-  "exportWarnings": [
-    "2 slide masters were merged into one (their layouts keep their placeholders)."
-  ],
+  "exportWarnings": [],
   "reimportWarnings": [],
   "status": "ok"
 }

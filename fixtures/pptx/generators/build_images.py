@@ -41,9 +41,9 @@ def images(path):
     s.add(pic(12, "Transparency", rid, 9300000, 3600000, 1800000, 1400000, blip_children='<a:alphaModFix amt="50000"/>'))
     s = d.slide(3)
     s.add(title(2, "Linked picture"))
-    link = s.rels.add("image", "file:///nonexistent/spindle-fixture-linked.png", external=True)
+    link = s.rels.add("image", "https://example.invalid/spindle-fixture-linked.png", external=True)
     s.add(pic(3, "Linked picture", None, 700000, 1500000, W, H, link_rid=link, descr="A picture that is linked, not embedded: the target is never fetched"))
-    s.add(textbox(4, "Note", 3400000, 1500000, 6000000, 800000, para("The picture above is stored as an external link to a local path that does not exist.")))
+    s.add(textbox(4, "Note", 3400000, 1500000, 6000000, 800000, para("The picture above is stored as an external link to an address that does not resolve.")))
     d.write(path)
 
 

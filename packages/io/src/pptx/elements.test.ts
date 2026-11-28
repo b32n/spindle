@@ -1,9 +1,10 @@
 import JSZip from 'jszip';
-import type { PptxConnector, PptxElement, PptxGroup, PptxLink, PptxPicture, PptxShape, PptxTable, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
+import type { PptxConnector, PptxElement, PptxGroup, PptxLink, PptxOpaque, PptxPicture, PptxShape, PptxTable, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
 import { importPptx } from './reader';
 import { sniffImage } from './pictures';
 import { schemeOf } from './links';
-import { MAX_GEOMETRY_PATHS, MAX_PATH_COMMANDS } from './custom-geometry';
+import { keepCustomGeometry, MAX_GEOMETRY_PATHS, MAX_PATH_COMMANDS, sanitizeCustomGeometry } from './custom-geometry';
+import { parseXml, type XmlElement } from '../xlsx/xml';
 import { MAX_GROUP_DEPTH } from './elements';
 
 // Pictures, tables and hyperlinks (plan K10a), groups, connectors and custom geometry (K10b), read from synthetic decks that are real zips.
@@ -138,16 +139,20 @@ describe('p:pic', () => {
   });
 
   it.each([
-    ['emf', '../media/a.emf', 'emf', /EMF or WMF/],
-    ['emz', '../media/a.emz', 'emf', /EMF or WMF/],
-    ['wmf', '../media/a.wmf', 'wmf', /EMF or WMF/],
-    ['wmz', '../media/a.WMZ', 'wmf', /EMF or WMF/],
-  ])('keeps a %s picture as a placeholder without reading it', async (_n, target, unsupported, message) => {
-    const result = await read({ tree: pic({ cNvPr: ' descr="chart"' }), slideRels: [image(target)], extra: { [`ppt/media/${target.slice(9)}`]: PNG } });
-    const [p] = result.slides[0].elements as [PptxPicture];
-    expect(p).toMatchObject({ kind: 'picture', altText: 'chart', unsupported, part: `ppt/media/${target.slice(9)}`, });
-    expect(p.dataUrl).toBeUndefined();
-    expect(result.warnings.some((w) => message.test(w))).toBe(true);
+    ['emf', '../media/a.emf', 'emf'],
+    ['emz', '../media/a.emz', 'emf'],
+    ['wmf', '../media/a.wmf', 'wmf'],
+    ['wmz', '../media/a.WMZ', 'wmf'],
+  ])('keeps a %s picture as opaque content: the image part in the store, a placeholder in the editor', async (_n, target, picture) => {
+    const part = `ppt/media/${target.slice(9)}`;
+    const result = await read({ tree: pic({ cNvPr: ' descr="chart"' }), slideRels: [image(target)], extra: { [part]: PNG } });
+    const [p] = result.slides[0].elements as [PptxOpaque];
+    expect(p).toMatchObject({ kind: 'opaque', opaqueKind: 'ole', altText: 'chart', pptxId: '3', props: { picture } });
+    expect(p.parts).toHaveLength(1);
+    expect(p.parts[0]).toMatchObject({ partName: part, role: 'image' });
+    expect(result.opaqueParts.map((o) => o.bytes)).toEqual([PNG]);
+    expect(p.props?.linkedTarget).toBeUndefined();
+    expect(result.warnings.some((w) => /EMF or WMF/.test(w))).toBe(true);
   });
 
   it('keeps an image in a format browsers cannot show as a placeholder', async () => {
@@ -168,16 +173,30 @@ describe('p:pic', () => {
     expect((noBlip.slides[0].elements as PptxPicture[])[0].unsupported).toBe('missing');
   });
 
-  it('never fetches a linked picture: it is a placeholder', async () => {
-    const result = await read({ tree: pic({ blip: '<a:blip r:link="rLink"/>' }), slideRels: [rel('rLink', 'image', 'https://example.com/a.png', true)] });
-    const [p] = result.slides[0].elements as [PptxPicture];
-    expect(p).toMatchObject({ unsupported: 'linked' });
-    expect(p.part).toBeUndefined();
+  it('never fetches a linked picture: it keeps its address inert as opaque content', async () => {
+    const result = await read({ tree: pic({ blip: '<a:blip r:link="rLink"/>', cNvPr: ' hidden="1"' }), slideRels: [rel('rLink', 'image', 'https://example.com/a.png', true)] });
+    const [p] = result.slides[0].elements as [PptxOpaque];
+    expect(p).toMatchObject({ kind: 'opaque', opaqueKind: 'ole', hidden: true, parts: [], props: { picture: 'linked', linkedTarget: 'https://example.com/a.png' } });
+    expect(result.opaqueParts).toEqual([]);
     expect(result.warnings).toContain('A picture is linked from outside the file, which is never fetched; it is kept as a placeholder.');
     // an embed that points at an external target is not read either
-    const external = await read({ tree: pic(), slideRels: [rel('rImg', 'image', 'https://example.com/a.png', true)] });
-    expect((external.slides[0].elements as PptxPicture[])[0]).toMatchObject({ unsupported: 'linked' });
-    expect((external.slides[0].elements as PptxPicture[])[0].dataUrl).toBeUndefined();
+    const external = await read({ tree: pic(), slideRels: [rel('rImg', 'image', 'mailto:a@b.c', true)] });
+    expect((external.slides[0].elements as PptxOpaque[])[0].props).toEqual({ picture: 'linked', linkedTarget: 'mailto:a@b.c' });
+  });
+
+  it('drops the address of a linked picture whose scheme a link may not have, and says so', async () => {
+    const file = await read({ tree: pic({ blip: '<a:blip r:link="rLink"/>' }), slideRels: [rel('rLink', 'image', 'file:///C:/secret/a.png', true)] });
+    expect((file.slides[0].elements as PptxOpaque[])[0].props).toEqual({ picture: 'linked' });
+    expect(file.warnings).toContain('A linked picture with a "file:" address keeps no address; only http, https, mailto and tel addresses are kept.');
+    expect(file.warnings.join()).not.toContain('secret');
+    const relative = await read({ tree: pic({ blip: '<a:blip r:link="rLink"/>' }), slideRels: [rel('rLink', 'image', 'a.png', true)] });
+    expect((relative.slides[0].elements as PptxOpaque[])[0].props).toEqual({ picture: 'linked' });
+    expect(relative.warnings).toContain('A linked picture with a relative or missing address keeps no address.');
+    // the link names a relationship that is absent, or an internal one: nothing to keep
+    const absent = await read({ tree: pic({ blip: '<a:blip r:link="rNone"/>' }) });
+    expect((absent.slides[0].elements as PptxOpaque[])[0].props).toEqual({ picture: 'linked' });
+    const internal = await read({ tree: pic({ blip: '<a:blip r:link="rLink" r:embed="rNope"/>' }), slideRels: [rel('rLink', 'image', '../media/x.png')] });
+    expect((internal.slides[0].elements as PptxOpaque[])[0].props).toEqual({ picture: 'linked' });
   });
 
   it('reads the crop in percent, clamps an outset and ignores a crop that trims nothing', async () => {
@@ -801,22 +820,49 @@ describe('custom geometry (K10b)', () => {
     ['a coordinate beyond the number range', `<a:path w="10" h="10"><a:moveTo>${pt('9'.repeat(400), 0)}</a:moveTo></a:path>`],
     ['no path list', ''],
   ])('reads %s as geometry without paths', async (_n, paths) => {
-    expect(await geomOf(custom(paths))).toEqual({ kind: 'custom' });
+    expect(await geomOf(custom(paths))).toEqual({ kind: 'custom', xml: expect.stringMatching(/^<a:custGeom xmlns:a="[^"]+"/) });
   });
 
   it('reads a path with a missing, zero or invalid size as geometry without paths when the shape has no box either', async () => {
     const noBox = '<a:custGeom><a:pathLst><a:path><a:close/></a:path></a:pathLst></a:custGeom>';
-    expect(await geomOf(noBox)).toEqual({ kind: 'custom' });
-    expect(await geomOf(`${xfrm(0, 0, 0, 5)}<a:custGeom><a:pathLst><a:path w="0" h="x"><a:close/></a:path></a:pathLst></a:custGeom>`)).toEqual({ kind: 'custom' });
+    expect(await geomOf(noBox)).toMatchObject({ kind: 'custom', xml: expect.any(String) });
+    expect(await geomOf(`${xfrm(0, 0, 0, 5)}<a:custGeom><a:pathLst><a:path w="0" h="x"><a:close/></a:path></a:pathLst></a:custGeom>`)).toMatchObject({ kind: 'custom', xml: expect.any(String) });
   });
 
   it('limits the number of paths and commands', async () => {
     const many = '<a:path w="1" h="1"/>'.repeat(MAX_GEOMETRY_PATHS + 1);
-    expect(await geomOf(custom(many))).toEqual({ kind: 'custom' });
+    expect(await geomOf(custom(many))).toMatchObject({ kind: 'custom', xml: expect.any(String) });
     expect(((await geomOf(custom('<a:path w="1" h="1"/>'.repeat(MAX_GEOMETRY_PATHS)))) as { paths: unknown[] }).paths).toHaveLength(MAX_GEOMETRY_PATHS);
     const close = '<a:close/>'.repeat(MAX_PATH_COMMANDS);
     expect(((await geomOf(custom(`<a:path w="1" h="1">${close}</a:path>`))) as { paths: { commands: unknown[] }[] }).paths[0].commands).toHaveLength(MAX_PATH_COMMANDS);
-    expect(await geomOf(custom(`<a:path w="1" h="1">${close}<a:close/></a:path>`))).toEqual({ kind: 'custom' });
+    expect(await geomOf(custom(`<a:path w="1" h="1">${close}<a:close/></a:path>`))).toMatchObject({ kind: 'custom', xml: expect.any(String) });
+  });
+
+  it('keeps the source XML of geometry it cannot read, as DrawingML only, and nothing for geometry it reads', async () => {
+    const g = (await geomOf(custom(`<a:path w="10" h="10"><a:moveTo>${pt('x1', 0)}</a:moveTo></a:path>`))) as { paths?: unknown; xml?: string };
+    expect(g.paths).toBeUndefined();
+    expect(g.xml).toBe('<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:avLst/><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="x1" y="0"/></a:moveTo></a:path></a:pathLst></a:custGeom>');
+    const guides = '<a:gdLst><a:gd name="x1" fmla="*/ w 1 2"/></a:gdLst><a:extLst><a:ext uri="q"><z:y xmlns:z="urn:z" k="1"/></a:ext></a:extLst>';
+    const kept = (await geomOf(`<a:custGeom>${guides}<a:pathLst><a:path w="10" h="10"><a:lnTo>${pt('x1', 'x1')}</a:lnTo></a:path></a:pathLst></a:custGeom>`)) as { xml: string };
+    expect(kept.xml).toContain('<a:gd name="x1" fmla="*/ w 1 2"/>');
+    expect(kept.xml).not.toContain('z:y');
+    expect(kept.xml).toContain('<a:ext uri="q"/>');
+    expect(await geomOf(custom(`<a:path w="1" h="1"><a:close/></a:path>`))).not.toHaveProperty('xml');
+  });
+
+  it('keeps no XML for geometry larger than the limit, and for an element that is not a DrawingML custGeom', () => {
+    const big = parseXml(`<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:pathLst>${'<a:path w="1" h="1"/>'.repeat(60000)}</a:pathLst></a:custGeom>`);
+    expect(big).not.toBeNull();
+    expect(keepCustomGeometry(big as XmlElement)).toBeUndefined();
+    expect(keepCustomGeometry(parseXml('<a:other xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"/>') as XmlElement)).toBeUndefined();
+    expect(keepCustomGeometry(parseXml('<a:custGeom xmlns:a="urn:other"/>') as XmlElement)).toBeUndefined();
+    // the schema requires a:pathLst: without one (or with one of another namespace) the geometry is not kept as XML
+    expect(keepCustomGeometry(parseXml('<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:avLst/></a:custGeom>') as XmlElement)).toBeUndefined();
+    expect(keepCustomGeometry(parseXml('<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:o="urn:other"><o:pathLst/></a:custGeom>') as XmlElement)).toBeUndefined();
+    expect(sanitizeCustomGeometry('<not xml')).toBeUndefined();
+    expect(sanitizeCustomGeometry('<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:pathLst><a:t>x &amp; y</a:t><a:ok b-c="1" d="q&quot;"/></a:pathLst></a:custGeom>')).toBe(
+      '<a:custGeom xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:pathLst><a:t>x &amp; y</a:t><a:ok d="q&quot;"/></a:pathLst></a:custGeom>'
+    );
   });
 
   it('reads the custom geometry of a picture and of a connector', async () => {

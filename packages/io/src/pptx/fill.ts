@@ -2,7 +2,7 @@ import type { PptxColor, PptxColorMap, PptxFill, PptxGeometry, PptxLine } from '
 import type { Rel } from '../common/ooxml-package';
 import { kid, kids, type XmlElement } from '../xlsx/xml';
 import { colorElement, parseColor } from './color';
-import { readCustomGeometry } from './custom-geometry';
+import { keepCustomGeometry, readCustomGeometry } from './custom-geometry';
 import { SUPPORTED_PRESETS } from './slide-scan';
 import { emuToPx, num, pct } from './units';
 
@@ -100,7 +100,8 @@ export function parseGeometry(spPr: XmlElement | undefined): PptxGeometry | unde
     const ext = kid(kid(spPr, 'xfrm'), 'ext');
     const [w, h] = [num(ext?.attrs.cx), num(ext?.attrs.cy)];
     const paths = readCustomGeometry(custom, w !== undefined && h !== undefined ? { w, h } : undefined);
-    return { kind: 'custom', ...(paths ? { paths } : {}) };
+    const xml = paths ? undefined : keepCustomGeometry(custom);
+    return { kind: 'custom', ...(paths ? { paths } : {}), ...(xml !== undefined ? { xml } : {}) };
   }
   const geom = kid(spPr, 'prstGeom');
   const prst = geom?.attrs.prst;

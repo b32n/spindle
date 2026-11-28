@@ -225,7 +225,7 @@ describe('elements that cannot be written', () => {
     expect(out.slideRels).not.toContain('file:');
     expect(out.warnings).toEqual([
       'Changed on export: ActiveX controls left out (their binary parts are not written) (1).',
-      'Changed on export: media and objects linked from outside the file left out (no link to them is written on the slide) (1).',
+      'Changed on export: media, objects and pictures linked from outside the file left out (no link to them is written on the slide; a picture\'s address needs a scheme a link may have) (1).',
     ]);
   });
 
@@ -419,5 +419,57 @@ describe('transitions and timing', () => {
     const out = await write([slide([opaque({ opaqueKind: 'chart' }, CHART.refs)], { opaque: { timing: timing('4') } })], []);
     expect(out.slideXml).not.toContain('p:timing');
     expect(out.warnings).toEqual(expect.arrayContaining([expect.stringContaining('animation timelines left out')]));
+  });
+});
+
+describe('pictures kept as opaque content (EMF, WMF, linked)', () => {
+  const EMF = new Uint8Array([1, 0, 0, 0, 0x20, 0x45, 0x4d, 0x46]);
+  const emf = parts([['image', 'ppt/media/image3.emf', EMF, 'image/x-emf']]);
+  const picture = (props: Record<string, string>, refs: OpaqueRef[] = [], over: Partial<PptxOpaque> = {}): PptxOpaque => opaque({ opaqueKind: 'ole', altText: 'logo', props, ...over }, refs);
+
+  it('writes an EMF as a p:pic with the original part and an embed relationship, and reads back the same element', async () => {
+    const out = await write([slide([picture({ picture: 'emf' }, emf.refs)])], emf.store);
+    expect(out.lint).toEqual([]);
+    expect(out.warnings).toEqual([]);
+    expect(out.slideXml).toContain('<p:cNvPr id="4" name="Opaque 3" descr="logo"/>');
+    expect(out.slideXml).toMatch(/<p:pic>.*<a:blip r:embed="rId2"\/>.*<a:off x="\d+" y="\d+"\/>/);
+    expect(out.slideRels).toContain(`Id="rId2" Type="${R}/image" Target="../media/image3.emf"`);
+    expect(await bytesOf(out.zip, 'ppt/media/image3.emf')).toEqual(EMF);
+    expect(out.types).toContain('<Override PartName="/ppt/media/image3.emf" ContentType="image/x-emf"/>');
+    const back = await importPptx(out.bytes);
+    const [el] = back.slides[0].elements as [PptxOpaque];
+    expect(el).toMatchObject({ kind: 'opaque', opaqueKind: 'ole', altText: 'logo', pptxId: '4', props: { picture: 'emf' }, frame: { x: 100, y: 50, w: 400, h: 300 } });
+    expect(el.parts.map((p) => [p.partName, p.role])).toEqual([['ppt/media/image3.emf', 'image']]);
+    expect(back.opaqueParts.map((p) => p.bytes)).toEqual([EMF]);
+  });
+
+  it('leaves an EMF out, and counts it, when its image part is missing', async () => {
+    const out = await write([slide([picture({ picture: 'wmf' }, emf.refs)])], []);
+    expect(out.slideXml).not.toContain('<p:pic>');
+    expect(out.warnings.join()).toContain('left out because the parts they are made of are missing');
+  });
+
+  it('writes a linked picture as the same external relationship with r:link, and reads back the same address', async () => {
+    const out = await write([slide([picture({ picture: 'linked', linkedTarget: 'https://example.com/a&b.png' })])], []);
+    expect(out.lint).toEqual([]);
+    expect(out.warnings).toEqual([]);
+    expect(out.slideXml).toMatch(/<a:blip r:link="rId2"\/>/);
+    expect(out.slideXml).not.toContain('r:embed');
+    expect(out.slideRels).toContain(`Id="rId2" Type="${R}/image" Target="https://example.com/a&amp;b.png" TargetMode="External"`);
+    const back = await importPptx(out.bytes);
+    expect((back.slides[0].elements as PptxOpaque[])[0].props).toEqual({ picture: 'linked', linkedTarget: 'https://example.com/a&b.png' });
+  });
+
+  it.each([['file:///C:/x.png'], ['javascript:alert(1)'], ['a.png'], ['']])('leaves a linked picture whose address is %j out and says so', async (target) => {
+    const out = await write([slide([picture({ picture: 'linked', linkedTarget: target })])], []);
+    expect(out.slideXml).not.toContain('<p:pic>');
+    expect(out.slideRels).not.toContain('TargetMode="External"');
+    expect(out.warnings.join()).toContain('linked from outside the file left out');
+  });
+
+  it('leaves a linked picture with no address out', async () => {
+    const out = await write([slide([picture({ picture: 'linked' })])], []);
+    expect(out.slideXml).not.toContain('<p:pic>');
+    expect(out.warnings.join()).toContain('linked from outside the file left out');
   });
 });

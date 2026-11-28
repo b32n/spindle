@@ -917,6 +917,8 @@ describe('images and tables', () => {
     );
     expect(countOf(r, 'pptx.images.recolor')).toBe(2);
     expect(countOf(r, 'pptx.images.linked')).toBe(1);
+    // the address is only kept for an allowed scheme, so the headline is not "kept"
+    expect(item(r, 'pptx.images.linked')?.effect).toMatch(/^approximated:/);
     expect(countOf(r, 'pptx.images.svg')).toBe(1);
   });
 

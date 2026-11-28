@@ -50,7 +50,7 @@ function base64(bytes: Uint8Array): string {
   return btoa(out);
 }
 
-async function readImage(part: string, ctx: PictureContext): Promise<{ mime: string; dataUrl: string } | { unsupported: Unsupported }> {
+async function readImage(part: string, ctx: Pick<PictureContext, 'pkg' | 'images'>): Promise<{ mime: string; dataUrl: string } | { unsupported: Unsupported }> {
   const cached = ctx.images.get(part);
   if (cached) return cached;
   let result: { mime: string; dataUrl: string } | { unsupported: Unsupported };
@@ -65,7 +65,7 @@ async function readImage(part: string, ctx: PictureContext): Promise<{ mime: str
 }
 
 /** An embedded image as a data URL, or `undefined` when it is missing, in a format browsers cannot show or has no renderer (cached per part, like pictures). */
-export async function imageDataUrl(part: string, ctx: PictureContext): Promise<string | undefined> {
+export async function imageDataUrl(part: string, ctx: Pick<PictureContext, 'pkg' | 'images'>): Promise<string | undefined> {
   const image = await readImage(part, ctx);
   return 'dataUrl' in image ? image.dataUrl : undefined;
 }
