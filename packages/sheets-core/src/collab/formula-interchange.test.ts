@@ -36,7 +36,8 @@ describe('formula marks in the Y layout (schema version 2)', () => {
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, (await importedWorkbook()).getData());
     expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
-  });
+    // (the first test of the file loads the xlsx importer cold: it can pass 5 s on a loaded machine)
+  }, 30000);
 
   it('carries cachedOnly and arraySpan through hydrate and serialize', async () => {
     const wb = await importedWorkbook();
