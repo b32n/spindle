@@ -25,6 +25,7 @@ import {
   threadKey,
   mergedRegionKey,
 } from './collab/y-schema';
+import { isLineId, sanitizeLineFormat } from './line-format';
 import type { CommentStore, CommentMutationEvent, SheetCommentThread } from './comments';
 import {
   toStableAst,
@@ -1628,15 +1629,17 @@ export class WorkbookImpl implements Workbook {
       if (sheetData.config.colStyles) {
         sheet.config.colStyles = new Map();
         for (const [key, format] of sheetData.config.colStyles) {
-          const colId = useStable ? (key as string) : sheet.ensureColId(key as number);
-          sheet.config.colStyles.set(colId, format);
+          const clean = sanitizeLineFormat(format);
+          if (!clean || (useStable && !isLineId(key))) continue;
+          sheet.config.colStyles.set(useStable ? (key as string) : sheet.ensureColId(key as number), clean);
         }
       }
       if (sheetData.config.rowStyles) {
         sheet.config.rowStyles = new Map();
         for (const [key, format] of sheetData.config.rowStyles) {
-          const rowId = useStable ? (key as string) : sheet.ensureRowId(key as number);
-          sheet.config.rowStyles.set(rowId, format);
+          const clean = sanitizeLineFormat(format);
+          if (!clean || (useStable && !isLineId(key))) continue;
+          sheet.config.rowStyles.set(useStable ? (key as string) : sheet.ensureRowId(key as number), clean);
         }
       }
       if (sheetData.config.hiddenRows) {

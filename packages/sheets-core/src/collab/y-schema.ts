@@ -29,6 +29,7 @@
 // cell-field Y.Map) is a future option.
 
 import * as Y from 'yjs';
+import { isLineId, sanitizeLineFormat } from '../line-format';
 import type {
   Cell,
   CellFormat,
@@ -224,9 +225,10 @@ export function readLineFormats(meta: Y.Map<unknown>, kind: 'col' | 'row'): Arra
   const prefix = kind === 'col' ? COL_FORMAT_PREFIX : ROW_FORMAT_PREFIX;
   const out: Array<[string, LineFormat]> = [];
   for (const [k, v] of meta.entries()) {
-    if (!k.startsWith(prefix) || typeof v !== 'object' || v === null) continue;
+    if (!k.startsWith(prefix)) continue;
     const id = k.slice(prefix.length);
-    if (id && !isUnsafeKey(id)) out.push([id, v as LineFormat]);
+    const format = sanitizeLineFormat(v);
+    if (isLineId(id) && format) out.push([id, format]);
   }
   return out;
 }
@@ -239,8 +241,10 @@ export function syncLineFormats(meta: Y.Map<unknown>, kind: 'col' | 'row', forma
   }
   if (!formats) return;
   for (const [id, f] of formats) {
+    const clean = sanitizeLineFormat(f);
+    if (!isLineId(id) || !clean) continue;
     const cur = meta.get(prefix + id) as LineFormat | undefined;
-    if (!cur || cur.styleId !== f.styleId || cur.formatId !== f.formatId) meta.set(prefix + id, { ...f });
+    if (!cur || cur.styleId !== clean.styleId || cur.formatId !== clean.formatId || Object.keys(cur).length !== Object.keys(clean).length) meta.set(prefix + id, clean);
   }
 }
 
@@ -383,12 +387,14 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   }
   if (data.config.colStyles) {
     for (const [key, format] of data.config.colStyles) {
-      if (typeof key === 'string') t.meta.set(COL_FORMAT_PREFIX + key, format);
+      const clean = sanitizeLineFormat(format);
+      if (isLineId(key) && clean) t.meta.set(COL_FORMAT_PREFIX + key, clean);
     }
   }
   if (data.config.rowStyles) {
     for (const [key, format] of data.config.rowStyles) {
-      if (typeof key === 'string') t.meta.set(ROW_FORMAT_PREFIX + key, format);
+      const clean = sanitizeLineFormat(format);
+      if (isLineId(key) && clean) t.meta.set(ROW_FORMAT_PREFIX + key, clean);
     }
   }
 }
