@@ -340,3 +340,47 @@ describe('hostile packages: merges and hyperlinks (the shapes of the S2b review)
     }, 600_000);
   });
 });
+
+describeHeavy('hostile packages: formats (heavy)', () => {
+  /** A styles part with `n` distinct solid fills, so cell formats 1..n are all different. */
+  const stylesOf = (n: number) =>
+    `<styleSheet ${MAIN_NS}><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
+    `<fills count="${n + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${Array.from({ length: n }, (_, i) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${(i + 1).toString(16).padStart(6, '0')}"/></patternFill></fill>`).join('')}</fills>` +
+    `<borders count="1"><border/></borders><cellXfs count="${n + 1}"><xf/>${Array.from({ length: n }, (_, i) => `<xf fillId="${i + 2}" applyFill="1"/>`).join('')}</cellXfs></styleSheet>`;
+
+  it('1,000,000 styled cells over 5,000 distinct formats: imported in a bounded heap, every cell kept', async () => {
+    const rows = Array.from({ length: 100_000 }, (_, r) => `<row r="${r + 1}">${Array.from({ length: 10 }, (_, c) => `<c r="${String.fromCharCode(65 + c)}${r + 1}" s="${((r * 10 + c) % 5_000) + 1}"><v>${c}</v></c>`).join('')}</row>`).join('');
+    const bytes = await workbookZip('<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], {
+      'xl/worksheets/sheet1.xml': sheetXml(rows),
+      'xl/styles.xml': stylesOf(5_000),
+    });
+    const run = importInChild(bytes, { heapMb: 1536, timeoutMs: 240_000 });
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.sheets[0].cells).toBe(1_000_000);
+    expect(run.probe.limitLoss ?? []).toEqual([]);
+  }, 400_000);
+
+  it('1,000 sheets that each have 16,384 full-width <col> elements with different formats: the column budget holds, the cut is reported, in a bounded heap', async () => {
+    // seven different parts shared by the 1,000 sheets (the zip is deflated: a file of this shape is a few MB, the parts are 850 MB of text)
+    const variants = Array.from({ length: 7 }, (_, v) =>
+      sheetXml(ONE_CELL, `<cols>${Array.from({ length: 16_384 }, (_, i) => `<col min="1" max="16384" width="${9 + v}" style="${(i % 200) + 1}"/>`).join('')}</cols>`)
+    );
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+    zip.file('_rels/.rels', relsXml([['rId1', 'officeDocument', 'xl/workbook.xml']]));
+    zip.file('xl/workbook.xml', `<workbook ${MAIN_NS} ${REL_NS}>${sheetsOf(1_000, (i) => `S${i}`)}</workbook>`);
+    zip.file('xl/_rels/workbook.xml.rels', relsXml(relsOf(1_000, (i) => i + 1)));
+    zip.file('xl/styles.xml', stylesOf(200));
+    for (let i = 1; i <= 1_000; i++) zip.file(`xl/worksheets/sheet${i}.xml`, variants[i % 7]);
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 1 } });
+    expect(bytes.length).toBeLessThan(100 * 1024 * 1024);
+    const run = importInChild(bytes, { heapMb: 1536, timeoutMs: 300_000 });
+    expect(survived(run)).toEqual(SURVIVED);
+    // 1,048,576 columns of budget: the first 64 sheets have all of theirs, the rest none
+    expect(run.probe.sheets).toHaveLength(1_000);
+    expect(run.probe.sheets[0].columns).toBe(16_384);
+    expect(run.probe.sheets[999].columns).toBe(0);
+    expect(run.probe.warnings).toBeLessThan(100);
+    expect(run.probe.limitLoss?.some((l) => l.label === 'column setting(s) left out')).toBe(true);
+  }, 600_000);
+});
