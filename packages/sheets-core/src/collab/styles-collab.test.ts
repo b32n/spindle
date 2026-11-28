@@ -118,6 +118,26 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     hb.detach();
   });
 
+  it('puts only the styles and number formats a format names, and that exist, into the shared pools', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    a.setCellValue(undefined, 0, 0, 'x');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'pools' });
+    const sheet = a.getSheet(undefined)!;
+    const format = a.getFormatPool().getOrCreate({ type: 'percentage', decimalPlaces: 2 });
+    const style = a.getStylePool().getOrCreate({ bold: true });
+    const pools = getWorkbookYTypes(ha.ydoc);
+    // a number format alone; a style and a format the pools do not have (nothing to share); then the ones that are there, twice
+    sheet.setColFormat(1, { formatId: format });
+    expect(pools.formatPool.has(format)).toBe(true);
+    sheet.setColFormat(2, { styleId: 'style_ghost', formatId: 'format_ghost' });
+    expect(pools.stylePool.has('style_ghost')).toBe(false);
+    expect(pools.formatPool.has('format_ghost')).toBe(false);
+    sheet.setRowFormat(3, { styleId: style, formatId: format });
+    sheet.setRowFormat(4, { styleId: style, formatId: format });
+    expect(pools.stylePool.get(style)).toMatchObject({ bold: true });
+    ha.detach();
+  });
+
   it('keeps the formats as flat keys of the sheet meta map: no nested map is ever created', () => {
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, formatted().getData());

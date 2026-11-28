@@ -151,6 +151,18 @@ describe('column and row default formats through the file', () => {
     expect(back.getCell(undefined, 8, 2)?.styleId).toBe(col.styleId);
   });
 
+  it('does not write a column or row format whose id is no longer a column or row, or that names nothing in the pools', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    wb.setCellValue(undefined, 0, 0, 'x');
+    const sheet = wb.getSheet(undefined)!;
+    sheet.config.colStyles = new Map([['no-such-column', { styleId: wb.getStylePool().getOrCreate({ bold: true }) }], [sheet.ensureColId(0), { styleId: 'style_gone' }]]);
+    sheet.config.rowStyles = new Map([['no-such-row', { formatId: 'format_gone' }]]);
+    const back = await roundTrip(wb);
+    expect(back.getSheet(undefined)!.getColFormat(0)).toBeUndefined();
+    expect(back.getSheet(undefined)!.config.colStyles?.size ?? 0).toBe(0);
+    expect(back.getSheet(undefined)!.config.rowStyles?.size ?? 0).toBe(0);
+  });
+
   it('writes a default width and height that are not the editor\'s, and none that are', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     wb.setCellValue(undefined, 0, 0, 'x');
