@@ -11,6 +11,9 @@ export interface DumpedCell {
   /** Number-format descriptor from the workbook format pool. */
   format?: Record<string, unknown>;
 }
+/** The default format of a column or a row: its style (fill pattern, border styles and colours, ...) and number format, `undefined` when it has none (S6). */
+export type DumpedLineFormat =
+  { style?: Record<string, unknown>; format?: Record<string, unknown> } | undefined;
 export interface DumpedSheet {
   name: string;
   /** A1-keyed cells that have a value, formula, style or format. */
@@ -19,6 +22,11 @@ export interface DumpedSheet {
   merges: Array<[number, number, number, number]>;
   frozen: { rows: number; cols: number };
   colWidths: number[];
+  /** The sheet's own default column width and row height; `undefined` when it uses the editor's (S6). */
+  defaults: { colWidth?: number; rowHeight?: number };
+  /** Default formats of the first `cols` columns and `rows` rows (S6). */
+  colFormats: DumpedLineFormat[];
+  rowFormats: DumpedLineFormat[];
 }
 
 /** Read every sheet of the demo's workbook (model, not pixels) for the first `rows` x `cols` cells. */
@@ -28,6 +36,11 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const wb = (window as any).__spindle.workbook;
       const label = (c: number) => String.fromCharCode(65 + c);
+      const lineOf = (line: { styleId?: string; formatId?: string } | undefined) =>
+        line && {
+          style: line.styleId ? wb.getStylePool().get(line.styleId) : undefined,
+          format: line.formatId ? wb.getFormatPool().get(line.formatId) : undefined,
+        };
       return wb.getData().sheets.map((sd: { id: string; name: string }) => {
         const sheet = wb.getSheet(sd.id);
         const cells: Record<string, DumpedCell> = {};
@@ -60,6 +73,12 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
             ]),
           frozen: { rows: sheet.getFrozenRows(), cols: sheet.getFrozenCols() },
           colWidths: Array.from({ length: C }, (_, c) => sheet.getColWidth(c)),
+          defaults: {
+            colWidth: sheet.config.defaultColWidth,
+            rowHeight: sheet.config.defaultRowHeight,
+          },
+          colFormats: Array.from({ length: C }, (_, c) => lineOf(sheet.getColFormat(c))),
+          rowFormats: Array.from({ length: R }, (_, r) => lineOf(sheet.getRowFormat(r))),
         };
       });
     },
