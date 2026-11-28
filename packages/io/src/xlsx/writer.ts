@@ -103,7 +103,13 @@ function writeSheet(worksheet: ExcelJS.Worksheet, sheet: SpreadsheetSheet): { ad
   sheet.rowHeights?.forEach((px, row) => {
     worksheet.getRow(row + 1).height = pxToPoints(px);
   });
-  sheet.columnStyles?.forEach((format, col) => Object.assign(worksheet.getColumn(col + 1), { style: toExcelDefaultStyle(format) }));
+  // exceljs writes a column with no width as 9 characters and customWidth: a column that has a format and no width gets the sheet's default width instead
+  const unsizedWidth = pxToExcelColumnWidth(sheet.defaultColumnWidth ?? DEFAULT_COLUMN_WIDTH_PX);
+  sheet.columnStyles?.forEach((format, col) => {
+    const column = worksheet.getColumn(col + 1);
+    Object.assign(column, { style: toExcelDefaultStyle(format) });
+    if (column.width === undefined) column.width = Math.min(unsizedWidth, MAX_COL_WIDTH_CHARS);
+  });
   sheet.rowStyles?.forEach((format, row) => {
     const excelRow = worksheet.getRow(row + 1);
     Object.assign(excelRow, { style: toExcelDefaultStyle(format) });
@@ -264,6 +270,9 @@ function pxToExcelColumnWidth(px: number): number {
 /** Excel's largest column width (characters) and row height (points). */
 const MAX_COL_WIDTH_CHARS = 255;
 const MAX_ROW_HEIGHT_PT = 409.5;
+
+/** The editor's default column width in pixels (Excel's 8.43 characters), for a column that has a format and no width. */
+const DEFAULT_COLUMN_WIDTH_PX = 64;
 
 /** The editor's default row height in pixels, for a row that has a format and nothing else. */
 const DEFAULT_ROW_HEIGHT_PX = 20;

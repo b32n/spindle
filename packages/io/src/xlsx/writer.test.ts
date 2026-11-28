@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { exportXlsx } from './writer';
+import { importXlsx } from './reader';
 import type { SpreadsheetExportInput } from '@b32nio/spindle-shared/export/xlsx';
 
 async function readBack(input: SpreadsheetExportInput): Promise<ExcelJS.Workbook> {
@@ -356,6 +357,15 @@ describe('exportXlsx: styles (S6)', () => {
     const plain = await readBack({ sheets: [sheetOf([], { rowStyles: new Map([[2, { numberFormat: { code: '0%' } }]]) })] });
     expect(rowStyle(plain.worksheets[0].getRow(3))).toMatchObject({ numFmt: '0%' });
     expect(plain.worksheets[0].getRow(3).height).toBeUndefined();
+  });
+
+  it.each([[100], [120], [undefined]])('writes the sheet default width (%s px) for a column that has a format and no width', async (defaultWidth) => {
+    const bytes = await exportXlsx({
+      sheets: [sheetOf([['0:2', { value: 'x' }]], { columnStyles: new Map([[2, { style: { bold: true } }]]), defaultColumnWidth: defaultWidth })],
+    });
+    const again = (await importXlsx(bytes)).sheets[0];
+    expect(again.columnWidths?.get(2)).toBe(defaultWidth ?? 64);
+    expect(again.columnStyles?.get(2)?.style?.bold).toBe(true);
   });
 
   it('writes every part of a default format\'s style: font, fill, alignment and border', async () => {
