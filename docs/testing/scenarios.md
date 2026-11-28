@@ -11,6 +11,9 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 | ID | Scenario | Status | Smoke | Notes | Spec |
 |---|---|---|---|---|---|
+| S-FMT-20 | an empty cell in a column with a fill draws the fill, and a neighbour without one does not | covered |  |  | `e2e/sheets/canvas-formats.spec.ts` |
+| S-FMT-21 | an empty cell in a row with a fill draws the fill, and the row wins over the column where they cross | covered |  |  | `e2e/sheets/canvas-formats.spec.ts` |
+| S-FMT-22 | a border on the edge of a column and of a row draws a line there | covered |  |  | `e2e/sheets/canvas-formats.spec.ts` |
 | S-CLP-01 | copy and paste a cell | covered | yes |  | `e2e/sheets/clipboard.spec.ts` |
 | S-CLP-02 | cut moves content | covered |  |  | `e2e/sheets/clipboard.spec.ts` |
 | S-CLP-03 | copy and paste a range keeps its shape | covered |  |  | `e2e/sheets/clipboard.spec.ts` |
@@ -513,7 +516,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 449
+- covered: 452
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5
