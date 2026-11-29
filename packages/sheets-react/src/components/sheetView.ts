@@ -88,14 +88,18 @@ export function canvasPixelRatio(factor: number, devicePixelRatio: number = type
   return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
 }
 
-/** The most pixels a canvas backing store gets (Safari and iOS stop drawing past 16.7 million) and the longest side (browsers stop at 16384 and more). */
-export const MAX_CANVAS_PIXELS = 8_000_000;
+/**
+ * The most pixels a canvas backing store gets (Safari and iOS stop drawing past 16.7 million: this is the platform limit, so a large high-DPI
+ * display keeps its full device ratio, a 2560 x 1250 area at a ratio of 2 is 12.8 million) and the longest side (browsers stop at 16384 and more).
+ */
+export const MAX_CANVAS_PIXELS = 16_000_000;
 export const MAX_CANVAS_SIDE = 16_384;
 
 /**
- * The pixel ratio to draw a canvas laid out at `width` x `height` with: `ratio`, or less when the backing store (the layout size times the ratio)
- * would pass `MAX_CANVAS_PIXELS` or `MAX_CANVAS_SIDE`: it is then drawn at a lower resolution, so the whole area stays drawn (a canvas past the
- * limits is not drawn at all).
+ * The pixel ratio to draw a canvas laid out at `width` x `height` with: `ratio`, or less only when the backing store (the layout size times the
+ * ratio) would pass `MAX_CANVAS_PIXELS` or `MAX_CANVAS_SIDE`: it is then drawn at a lower resolution, so the whole area stays drawn (a canvas past
+ * the limits is not drawn at all). The backing store of a grid is the size of its area on screen times the device ratio at every zoom (the layout
+ * is `area / zoom` and the ratio `device ratio x zoom`), so the ratio is cut back at a zoom only when the area is too big at 100% as well.
  */
 export function fittedPixelRatio(width: number, height: number, ratio: number): number {
   if (!(width > 0 && height > 0 && ratio > 0)) return ratio;

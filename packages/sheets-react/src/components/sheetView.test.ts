@@ -159,7 +159,7 @@ describe('the size of the canvas at low zooms and on big areas', () => {
       expect(Math.abs(b.width - 1400 * dpr)).toBeLessThanOrEqual(Math.ceil(dpr / zoomFactor(percent)) + 1);
       expect(Math.abs(b.height - 800 * dpr)).toBeLessThanOrEqual(Math.ceil(dpr / zoomFactor(percent)) + 1);
     }
-    // (at a device ratio of 3 the area on screen is 10 Mpx: drawn at a lower resolution, under the limit)
+    // (at a device ratio of 3 the area on screen is 10 Mpx: under the limit, drawn at the full ratio)
     expect(backing({ width: 1400, height: 800 }, percent, 3).pixels).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * (1 + 1e-9));
   });
 
@@ -178,11 +178,36 @@ describe('the size of the canvas at low zooms and on big areas', () => {
 
   it('lowers the resolution only past a limit, by the area and by the longest side', () => {
     expect(fittedPixelRatio(1000, 1000, 2)).toBe(2);
-    expect(fittedPixelRatio(4000, 2000, 1)).toBe(1); // 8 Mpx exactly
-    expect(fittedPixelRatio(4000, 4000, 1)).toBeCloseTo(Math.sqrt(8_000_000 / 16_000_000), 12);
+    expect(fittedPixelRatio(4000, 4000, 1)).toBe(1); // 16 Mpx exactly
+    expect(fittedPixelRatio(4000, 8000, 1)).toBeCloseTo(Math.sqrt(16_000_000 / 32_000_000), 12);
+    expect(fittedPixelRatio(5000, 5000, 1)).toBeCloseTo(0.8, 12); // 25 Mpx: capped at the platform limit
+    expect(fittedPixelRatio(2560, 1250, 2)).toBe(2); // a large high-DPI display (12.8 Mpx) keeps its full ratio
     expect(fittedPixelRatio(40_000, 10, 1)).toBeCloseTo(16_384 / 40_000, 12);
     expect(fittedPixelRatio(10, 40_000, 1)).toBeCloseTo(16_384 / 40_000, 12);
-    expect(fittedPixelRatio(14_000, 8_000, 1)).toBeLessThan(0.3); // the 112 Mpx grid of 10% on a 1400 x 800 area, drawn at 1 pixel per layout pixel
+    expect(fittedPixelRatio(14_000, 8_000, 1)).toBeLessThan(0.4); // the 112 Mpx grid of 10% on a 1400 x 800 area, drawn at 1 pixel per layout pixel
+  });
+
+  it('never takes the ratio below what 100% needs unless the platform limit is passed (every zoom, large areas)', () => {
+    for (const area of [{ width: 2560, height: 1250 }, { width: 3840, height: 2160 }, { width: 1920, height: 1080 }]) {
+      for (const dpr of [1, 1.5, 2]) {
+        const needed = fittedPixelRatio(area.width, area.height, canvasPixelRatio(1, dpr));
+        const within = area.width * area.height * dpr * dpr <= MAX_CANVAS_PIXELS && Math.max(area.width, area.height) * dpr <= MAX_CANVAS_SIDE;
+        // within the limits at 100%: the ratio is the device ratio itself
+        if (within) expect(needed).toBe(dpr);
+        for (const percent of [10, 25, 50, 75, 150, 400]) {
+          const b = backing(area, percent, dpr);
+          // at a zoom the ratio is the device ratio times the factor (the full ratio needed there) wherever 100% needs no cut
+          if (within) expect(b.ratio).toBeCloseTo(canvasPixelRatio(zoomFactor(percent), dpr), 12);
+          expect(b.pixels).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * (1 + 1e-9));
+        }
+      }
+    }
+    // a 2560 x 1250 area at a ratio of 2 and zoom 100%: the canvas is drawn at ratio 2
+    expect(backing({ width: 2560, height: 1250 }, 100, 2).ratio).toBe(2);
+    // above the platform limit it is cut back, and not below what fits
+    const big = backing({ width: 4000, height: 3000 }, 100, 2);
+    expect(big.pixels).toBeCloseTo(MAX_CANVAS_PIXELS, -3);
+    expect(big.ratio).toBeLessThan(2);
   });
 
   it('leaves a size that is not one alone', () => {

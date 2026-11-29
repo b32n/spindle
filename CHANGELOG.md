@@ -550,7 +550,7 @@ lockstep.
   system and calculation settings (`calcPr`: mode, iteration, precision, reference style, calculate on save and on load) are imported, kept in the model (`SheetConfig.visibility`,
   `tabColor`, `zoom`, `rtl`; `WorkbookImpl.date1904`, `calcSettings`) and written back. Hidden sheets have no tab (a very hidden one is never listed); the tab context menu has Hide and
   Unhide (it lists hidden sheets only), the tab colour is drawn on the tab, a zoom control sits at the end of the tab strip and the grid is scaled to the sheet's zoom (the canvas is drawn at the
-  zoomed pixel ratio, so text stays sharp), and turned-off grid lines are not drawn. `WorkbookImpl.setSheetVisibility`, `getVisibleSheetIds`, `getHiddenSheetIds`, `setDate1904` and `setCalcSettings`
+  zoomed pixel ratio, so text stays sharp; the ratio is cut back only past 16 million canvas pixels or 16384 on a side, so a 2560 x 1250 area on a display with a device ratio of 2 keeps its ratio), and turned-off grid lines are not drawn. `WorkbookImpl.setSheetVisibility`, `getVisibleSheetIds`, `getHiddenSheetIds`, `setDate1904` and `setCalcSettings`
   are new; the last sheet with a tab cannot be hidden or deleted, an active sheet that is hidden falls to the next one with a tab, and a file that hides every worksheet shows the first (reported as
   `xlsx.hiddenSheets`). The 1904 system is faithful: the reader no longer moves 1904 serials by 1462 days, the engine's date functions (`DATE`, `YEAR`, `WEEKDAY`, `EDATE`, `EOMONTH`, `DATEDIF`,
   `NETWORKDAYS`, `WORKDAY` and their `.INTL` forms, `DATEVALUE`, `TODAY`, `NOW`, `TEXT`, `XNPV`, ...), the number formats, typed dates, the date picker and date autofill work in it (serial 0 is
@@ -561,7 +561,8 @@ lockstep.
   a negative or NaN `iterateDelta` are left out), and so are the values a collaborator writes. Collaboration schema version 4: the properties are flat keys of the existing sheet and workbook `meta` Y maps; a version 3
   client refuses a version 4 room. Behaviour change: a workbook with `date1904` now shows the file's serials as they are in the 1904 system (the dates are the same, the numbers differ by 1462 from what 0.4 showed).
   The date functions refuse a date outside the range with `#NUM!` as Excel does, in both systems (`EDATE(0,-1)` in the 1904 system was -31; `YEAR(-1)`, `WEEKDAY(-1)`, `WORKDAY`, `NETWORKDAYS`,
-  `DATEDIF`, `DATE(10000,1,1)` and the like), and a text date the system has no serial for is `#VALUE!`; an ISO date (`t="d"`) of a 1904 workbook is read as a serial of that system. The tab strip and
+  `DATEDIF`, `DATE(10000,1,1)` and the like), and a text date the system has no serial for is `#VALUE!`; `HOUR`, `MINUTE` and `SECOND` of a negative serial are `#NUM!` too (they took the clock part of it before: `HOUR(-0.5)` was 12; Excel returns `#NUM!`), `TIME` cuts its arguments to whole numbers and refuses
+  one above 32767, and `TIMEVALUE` ignores the date of a text that has one (the oracle in `date-range-oracle.test.ts` is from Microsoft's documentation, not measured in Excel); an ISO date (`t="d"`) of a 1904 workbook is read as a serial of that system. The tab strip and
   the tab and zoom menus work from the keyboard (arrows, Home, End, Enter, Space, Shift+F10 or the Context Menu key, Escape, Tab). Known limit: cells copied between two workbooks with different date
   systems keep their serial, not their date (`documentation/sheets/TODO.md`).
 
