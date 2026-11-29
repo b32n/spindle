@@ -342,6 +342,6 @@ describe('what the markup promises (a source guard next to the behaviour tests)'
     expect(source).toContain('tabIndex={sheet.id === stopId ? 0 : -1}');
     // focus moves into each menu as it opens
     expect(source).toContain('useEffect(() => focusInitial(ref.current), []);');
-    expect(source).toContain('useEffect(() => focusInitial(menu.current), [anchor !== null]);');
+    expect(source).toContain('useEffect(() => (open ? focusInitial(menu.current) : undefined), [open]);');
   });
 });

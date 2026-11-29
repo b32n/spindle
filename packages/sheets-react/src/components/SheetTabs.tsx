@@ -415,8 +415,9 @@ function ZoomControl({ readOnly }: { readOnly: boolean }) {
     setAnchor(null);
     if (restoreFocus) button.current?.focus();
   }, []);
-  useDismiss(anchor !== null, [button, menu], close);
-  useEffect(() => focusInitial(menu.current), [anchor !== null]);
+  const open = anchor !== null;
+  useDismiss(open, [button, menu], close);
+  useEffect(() => (open ? focusInitial(menu.current) : undefined), [open]);
   return (
     <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
       <button
