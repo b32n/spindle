@@ -25,7 +25,7 @@ describe('parseChartXml', () => {
   });
   it('defaults: column without barDir, series names, category numbering, ragged series', () => {
     const r = parseChartXml(chart(`<c:barChart><c:ser><c:val><c:numLit><c:ptCount val="2"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser><c:ser><c:cat><c:strLit><c:pt idx="2"><c:v>z</c:v></c:pt></c:strLit></c:cat><c:val>${numCache(['1'])}</c:val></c:ser></c:barChart>`));
-    expect(r).toEqual({ ok: true, data: { kind: 'column', title: 'T', categories: ['', '', 'z'], legend: false, series: [{ name: 'Series 1', values: [1, null, null] }, { name: 'Series 2', values: [1, null, null] }] } });
+    expect(r).toEqual({ ok: true, data: { kind: 'column', title: 'T', categories: ['', '', 'z'], legend: false, series: [{ name: 'Series1', values: [1, null, null] }, { name: 'Series2', values: [1, null, null] }] } });
   });
   it('numbers the categories when there are none; mixed and non-numeric values become null', () => {
     const r = parseChartXml(chart(`<c:lineChart>${ser('A', ['1', 'abc', '', '4'])}</c:lineChart>`));
@@ -117,12 +117,29 @@ describe('parseChartXml', () => {
     };
     expect(title(`<c:tx>${strCache(['Linked'])}</c:tx>`)).toBe('Linked');
     expect(title('<c:tx><c:rich><a:p><a:r><a:t>One</a:t></a:r></a:p><a:p><a:r><a:t>Two</a:t></a:r></a:p></c:rich></c:tx>')).toBe('One Two');
-    expect(title('<c:overlay val="0"/>')).toBeUndefined();
+    expect(title('<c:overlay val="0"/>')).toBe('A'); // automatic title: the single series' name
     expect(title('<c:tx><c:rich><a:p/></c:rich></c:tx>')).toBeUndefined();
+  });
+  it('an automatic title needs exactly one named series', () => {
+    const two = parseChartXml(`<?xml version="1.0"?><c:chartSpace ${NS}><c:chart><c:title/><c:plotArea><c:barChart>${ser('A', ['1'])}${ser('B', ['1'])}</c:barChart></c:plotArea></c:chart></c:chartSpace>`);
+    expect(two.ok && two.data.title).toBeUndefined();
+    const none = parseChartXml(`<?xml version="1.0"?><c:chartSpace ${NS}><c:chart><c:plotArea><c:barChart>${ser('A', ['1'])}</c:barChart></c:plotArea></c:chart></c:chartSpace>`);
+    expect(none.ok && none.data.title).toBeUndefined();
+  });
+  it('reads dispBlanksAs for lines: span and zero are kept, gap and other kinds are not', () => {
+    const blanks = (kind: string, v: string): unknown => {
+      const r = parseChartXml(chart(`<c:${kind}>${ser('A', ['1'])}</c:${kind}>`, `<c:dispBlanksAs val="${v}"/>`));
+      return r.ok ? r.data.blanksAs : 'FAIL';
+    };
+    expect(blanks('lineChart', 'span')).toBe('span');
+    expect(blanks('lineChart', 'zero')).toBe('zero');
+    expect(blanks('lineChart', 'gap')).toBeUndefined();
+    expect(blanks('lineChart', 'bogus')).toBeUndefined();
+    expect(blanks('barChart', 'zero')).toBeUndefined();
   });
   it('a series name given as c:tx/c:v', () => {
     const r = parseChartXml(chart(`<c:barChart><c:ser><c:tx><c:v> Literal </c:v></c:tx><c:val>${numCache(['1'])}</c:val></c:ser><c:ser><c:tx><c:v/></c:tx><c:val>${numCache(['1'])}</c:val></c:ser></c:barChart>`));
-    expect(r.ok && r.data.series.map((x) => x.name)).toEqual(['Literal', 'Series 2']);
+    expect(r.ok && r.data.series.map((x) => x.name)).toEqual(['Literal', 'Series2']);
   });
   it('a multi-series pie is reported, a one-series pie is drawn', () => {
     expect(parseChartXml(chart(`<c:pieChart>${ser('A', ['1'])}${ser('B', ['2'])}</c:pieChart>`))).toEqual({ ok: false, reason: 'multi-series-pie' });

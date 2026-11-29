@@ -97,6 +97,27 @@ describe('renderChartSvg', () => {
     expect(lines([1, 2, null, 3, 4, 5])).toBe(2);
     expect(lines([1, 2, 3])).toBe(1);
   });
+  it('dispBlanksAs: span bridges a missing value, zero plots it as 0 and widens the axis', () => {
+    const line = (blanksAs: 'gap' | 'span' | 'zero', values: (number | null)[]): string => renderChartSvg({ kind: 'line', blanksAs, categories: values.map((_, i) => `c${i}`), series: [{ name: 'A', values }], legend: false });
+    expect(line('span', [1, null, 3]).match(/<polyline /g)?.length).toBe(1);
+    expect(line('span', [1, null, 3]).match(/<circle /g)?.length).toBe(2);
+    expect(line('gap', [1, null, 3])).not.toContain('<polyline');
+    const zero = line('zero', [100, null, 110]);
+    expect(zero.match(/<polyline /g)?.length).toBe(1);
+    expect(zero.match(/<circle /g)?.length).toBe(3);
+    expect(zero).toContain('>0</text>'); // the 0 plotted for the gap puts zero on the axis
+    expect(line('zero', [null, null])).toContain('<polyline');
+  });
+  it('line axis reaches zero for all-negative data unless it spans under a sixth of the magnitude', () => {
+    const axis = (values: number[]): string => renderChartSvg(base({ kind: 'line', series: [{ name: 'A', values }], categories: values.map((_, i) => `c${i}`) }));
+    expect(axis([-5, -3, -4])).toContain('>0</text>');
+    expect(axis([-110, -100])).not.toContain('>0</text>');
+  });
+  it('a tiny canvas with a title and legend keeps the plot height non-negative', () => {
+    const svg = renderChartSvg({ kind: 'column', title: 'T', categories: ['a'], series: [{ name: 'A', values: [5] }], legend: true }, { width: 80, height: 80 });
+    for (const m of svg.matchAll(/<rect[^>]* height="([^"]+)"/g)) expect(Number(m[1])).toBeGreaterThanOrEqual(0);
+    expect(svg).not.toContain('NaN');
+  });
   it('ignores line values beyond the categories', () => {
     const svg = renderChartSvg({ kind: 'line', categories: ['a', 'b'], series: [{ name: 'A', values: [1, 2, 3, null, 5] }], legend: false });
     expect(svg.match(/<circle /g)?.length).toBe(2);

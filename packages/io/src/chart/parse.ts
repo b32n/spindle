@@ -36,11 +36,12 @@ function cachePoints(container: XmlElement | undefined): { count: number; pts: M
 // Known limitation: a numeric category cache (dates with a `c:formatCode`) shows the raw serial numbers as labels.
 
 /**
- * The chart title: rich text (paragraphs joined by a space) or a cell-linked `c:strRef` cache. A chart with no
- * `c:title` has none, even where Excel would show an automatic single-series title (`c:autoTitleDeleted` is not read).
+ * The chart title: rich text (paragraphs joined by a space) or a cell-linked `c:strRef` cache. A `c:title` without
+ * `c:tx` is Excel's automatic title, which is the series name of a single-series chart (`auto`); none otherwise.
  */
-function titleText(el: XmlElement | undefined): string | undefined {
+function titleText(el: XmlElement | undefined, auto: string): string | undefined {
   const tx = kid(el, 'tx');
+  if (el && !tx) return auto === '' ? undefined : auto;
   const paragraphs = descendants(tx, 'p').map((p) => descendants(p, 't').map((x) => x.text).join(''));
   const t = clean(paragraphs.length > 0 ? paragraphs.join(' ') : (cachePoints(tx)?.pts.get(0) ?? ''));
   return t === '' ? undefined : t;
@@ -120,7 +121,7 @@ export function parseChartXml(xml: string): ChartParseResult {
     if (cats && cats.count > categories.length) categories = Array.from({ length: cats.count }, (_, i) => cats.pts.get(i) ?? '');
     const color = seriesColor(ser, kind);
     series.push({
-      name: seriesName(kid(ser, 'tx')) || `Series ${series.length + 1}`,
+      name: seriesName(kid(ser, 'tx')) || `Series${series.length + 1}`,
       ...(color ? { color } : {}),
       values: Array.from({ length: values?.count ?? 0 }, (_, i) => toNumber(values?.pts.get(i))),
     });
@@ -134,7 +135,9 @@ export function parseChartXml(xml: string): ChartParseResult {
   if (kid(scaling, 'logBase') !== undefined || kid(scaling, 'orientation')?.attrs.val === 'maxMin') return { ok: false, reason: 'value-axis' };
   const valueMin = axisBound(kid(scaling, 'min'));
   const valueMax = axisBound(kid(scaling, 'max'));
-  const title = titleText(kid(chart, 'title'));
+  const title = titleText(kid(chart, 'title'), series.length === 1 ? series[0].name : '');
+  const blanks = kid(chart, 'dispBlanksAs')?.attrs.val;
+  const blanksAs = kind === 'line' && (blanks === 'span' || blanks === 'zero') ? blanks : undefined;
   const reverse = kid(kid(kid(plot, 'catAx'), 'scaling'), 'orientation')?.attrs.val === 'maxMin';
-  return { ok: true, data: { kind, ...(reverse ? { reverseCategories: true } : {}), ...(valueMin !== null ? { valueMin } : {}), ...(valueMax !== null ? { valueMax } : {}), ...(title ? { title } : {}), categories, series, legend: kid(chart, 'legend') !== undefined } };
+  return { ok: true, data: { kind, ...(reverse ? { reverseCategories: true } : {}), ...(valueMin !== null ? { valueMin } : {}), ...(valueMax !== null ? { valueMax } : {}), ...(title ? { title } : {}), ...(blanksAs ? { blanksAs } : {}), categories, series, legend: kid(chart, 'legend') !== undefined } };
 }

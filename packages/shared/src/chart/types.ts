@@ -23,6 +23,8 @@ export interface ChartData {
   /** Fixed value-axis bounds (`c:scaling/c:min`, `c:max`); the axis auto-scales where absent. */
   valueMin?: number;
   valueMax?: number;
+  /** How a line treats a missing value (`c:dispBlanksAs`): `gap` (the default when absent), `span` bridges it, `zero` plots 0. */
+  blanksAs?: 'gap' | 'span' | 'zero';
 }
 
 /** Why a chart is not drawn (the placeholder stays). */

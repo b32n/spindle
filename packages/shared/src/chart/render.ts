@@ -121,8 +121,11 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const horizontal = d.kind === 'bar';
   let min = Infinity;
   let max = -Infinity;
+  // `dispBlanksAs=zero` plots a missing line value as 0, so it takes part in the axis range too
+  const zeroFill = d.kind === 'line' && d.blanksAs === 'zero';
   for (const s of d.series) {
-    for (const v of s.values) {
+    for (const raw of s.values) {
+      const v = zeroFill && !usable(raw) ? 0 : raw;
       if (!usable(v)) continue;
       if (v < min) min = v;
       if (v > max) max = v;
@@ -131,11 +134,13 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const any = max >= min;
   let lo = any ? Math.min(0, min) : 0;
   let hi = any ? Math.max(0, max) : 0;
-  // a line need not include zero; like Excel, the axis starts at zero unless the data spans under a sixth of its maximum
+  // a line need not include zero; like Excel, the axis reaches zero unless the data spans under a sixth of its largest
+  // magnitude (bars and columns always include zero here: Excel's rule for them is undocumented, so that is an approximation)
   if (d.kind === 'line' && any) {
     lo = min;
     hi = max;
     if (lo > 0 && hi - lo > hi / 6) lo = 0;
+    if (hi < 0 && hi - lo > -lo / 6) hi = 0;
   }
   const fixedMin = d.valueMin !== undefined && usable(d.valueMin) ? d.valueMin : undefined;
   const fixedMax = d.valueMax !== undefined && usable(d.valueMax) ? d.valueMax : undefined;
@@ -153,7 +158,7 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const plotL = left;
   const plotR = width - 14;
   const plotT = top;
-  const plotB = height - bottom - 22;
+  const plotB = Math.max(plotT + 1, height - bottom - 22); // a tiny canvas keeps a sliver of plot, never a negative height
   const span = scale.max - scale.min;
   // a value outside a fixed axis range is pinned to the plot edge
   const frac = (v: number): number => Math.min(1, Math.max(0, (v - scale.min) / span));
@@ -183,7 +188,7 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   if (d.kind === 'line') {
     d.series.forEach((s) => {
       const color = s.color as string; // resolved by renderChartSvg
-      // a missing value breaks the line (Excel's default `dispBlanksAs=gap`; `span`/`zero` are not read)
+      // a missing value breaks the line (`dispBlanksAs` gap, the default here), is bridged (`span`) or plotted as 0 (`zero`)
       let run: string[] = [];
       let dots = '';
       let lines = '';
@@ -193,10 +198,11 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
       };
       s.values.forEach((v, i) => {
         if (i >= n) return;
-        if (!usable(v)) return flush();
+        if (!usable(v) && d.blanksAs === 'span') return;
+        if (!usable(v) && !zeroFill) return flush();
         if (!drawn(i)) return;
         const x = plotL + band * (slot(i) + 0.5);
-        const y = val(v);
+        const y = val(usable(v) ? v : 0);
         run.push(`${num(x)},${num(y)}`);
         dots += `<circle cx="${num(x)}" cy="${num(y)}" r="3" fill="${color}"/>`;
       });
