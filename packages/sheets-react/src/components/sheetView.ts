@@ -111,3 +111,28 @@ export function dateSystemOf(workbook: Pick<WorkbookImpl, 'date1904'>): 1900 | 1
 export function zoomTransform(factor: number): string | undefined {
   return factor === 1 ? undefined : `scale(${factor})`;
 }
+
+/** A point above and at the left edge of a button (screen coordinates): where a menu that opens upwards from it is anchored. */
+export function anchorOf(rect: { left: number; top: number }): { x: number; y: number } {
+  return { x: rect.left, y: rect.top };
+}
+
+/**
+ * The style of a popup menu opened at a screen point, drawn above the point (the tab strip is at the bottom of the page). It is fixed to the
+ * page: the menu is rendered into `document.body`, outside the strip, which clips its content and filters what is behind it (a filtered
+ * ancestor becomes the containing block of a fixed element in some browsers, which put the menu off screen).
+ */
+export function popupStyle(x: number, y: number): Record<string, string | number> {
+  return {
+    position: 'fixed',
+    left: x,
+    top: y,
+    transform: 'translateY(-100%)',
+    backgroundColor: '#fff',
+    border: '1px solid #ccc',
+    borderRadius: '4px',
+    boxShadow: '0 2px 8px rgba(0,0,0,0.15)',
+    zIndex: 1000,
+    padding: '4px 0',
+  };
+}

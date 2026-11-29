@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  canvasPixelRatio, dateSystemOf, zoomTransform, hideTab, layoutSize, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  anchorOf, canvasPixelRatio, dateSystemOf, popupStyle, zoomTransform, hideTab, layoutSize, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -124,5 +124,12 @@ describe('zoomTransform', () => {
     expect(zoomTransform(1)).toBeUndefined();
     expect(zoomTransform(1.5)).toBe('scale(1.5)');
     expect(zoomTransform(0.5)).toBe('scale(0.5)');
+  });
+});
+
+describe('menu placement', () => {
+  it('anchors above the left edge of a button', () => expect(anchorOf({ left: 10, top: 700 })).toEqual({ x: 10, y: 700 }));
+  it('is fixed to the page, drawn above its point', () => {
+    expect(popupStyle(10, 700)).toMatchObject({ position: 'fixed', left: 10, top: 700, transform: 'translateY(-100%)', zIndex: 1000 });
   });
 });

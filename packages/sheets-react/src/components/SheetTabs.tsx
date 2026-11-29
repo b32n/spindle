@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useWorkbook } from '../context/WorkbookContext';
-import { hideTab, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomOptions } from './sheetView';
+import { anchorOf, hideTab, popupStyle, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomOptions } from './sheetView';
 
 interface SheetTabsProps {
   onSheetSelect?: (sheetId: string) => void;
@@ -270,7 +271,7 @@ export const SheetTabs = memo(function SheetTabs({
           </div>
         );
       })}
-      {menu && <TabContextMenu menu={menu} onHide={handleHide} onUnhide={handleUnhide} onClose={closeMenu} />}
+      {menu && createPortal(<TabContextMenu menu={menu} onHide={handleHide} onUnhide={handleUnhide} onClose={closeMenu} />, document.body)}
       <ZoomControl readOnly={readOnly} />
       {!readOnly && <button
         onClick={handleAddSheet}
@@ -324,7 +325,7 @@ export function TabContextMenu({
   const { canHide, hidden } = tabMenu(workbook);
   const ref = React.useRef<HTMLDivElement>(null);
 
-  useDismiss(true, ref, onClose);
+  useDismiss(true, [ref], onClose);
 
   const item = (label: string, onClick: () => void, disabled = false) => (
     <div
@@ -347,7 +348,7 @@ export function TabContextMenu({
       role="menu"
       aria-label="Sheet tab menu"
       data-testid="sheet-tab-menu"
-      style={{ position: 'fixed', left: menu.x, top: menu.y, transform: 'translateY(-100%)', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.15)', zIndex: 1000, minWidth: '150px', padding: '4px 0' }}
+      style={{ ...popupStyle(menu.x, menu.y), minWidth: '150px' }}
       onClick={(e) => e.stopPropagation()}
     >
       {item('Hide', () => onHide(menu.sheetId), !canHide)}
@@ -357,56 +358,60 @@ export function TabContextMenu({
   );
 }
 
-/** The zoom of the active sheet (10 to 400 percent): a button at the end of the tab strip that opens a menu of zoom steps. */
+/** The zoom of the active sheet (10 to 400 percent): a button at the end of the tab strip that opens a menu of zoom steps (drawn in the page body: the strip clips and filters what is inside it). */
 function ZoomControl({ readOnly }: { readOnly: boolean }) {
   const { workbook, updateWorkbook } = useWorkbook();
-  const [open, setOpen] = useState(false);
-  const ref = React.useRef<HTMLDivElement>(null);
+  const [anchor, setAnchor] = useState<{ x: number; y: number } | null>(null);
+  const button = React.useRef<HTMLButtonElement>(null);
+  const menu = React.useRef<HTMLDivElement>(null);
   const current = workbook.getSheet().getZoom();
-  const close = useCallback(() => setOpen(false), []);
-  useDismiss(open, ref, close);
+  const close = useCallback(() => setAnchor(null), []);
+  useDismiss(anchor !== null, [button, menu], close);
   return (
-    <div ref={ref} style={{ marginLeft: 'auto', position: 'relative', flexShrink: 0 }}>
+    <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
       <button
+        ref={button}
         type="button"
-        aria-label="Zoom"
+        aria-label={`Zoom ${current}%`}
         aria-haspopup="menu"
-        aria-expanded={open}
+        aria-expanded={anchor !== null}
         data-testid="sheet-zoom"
         disabled={readOnly}
-        onClick={() => setOpen(!open)}
+        onClick={(e) => setAnchor(anchor === null ? anchorOf(e.currentTarget.getBoundingClientRect()) : null)}
         style={{ fontSize: '12px', color: '#64748b', border: '1px solid rgba(15,23,42,0.1)', borderRadius: '6px', background: 'transparent', padding: '2px 8px', cursor: readOnly ? 'default' : 'pointer' }}
       >
         {current}%
       </button>
-      {open && (
-        <div role="menu" aria-label="Zoom levels" style={{ position: 'absolute', right: 0, bottom: '100%', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.15)', zIndex: 1000, padding: '4px 0', minWidth: '80px' }}>
-          {zoomOptions(current).map((z) => (
-            <div
-              key={z}
-              role="menuitemradio"
-              aria-checked={z === current}
-              onClick={() => {
-                updateWorkbook((wb) => wb.getSheet().setZoom(z));
-                setOpen(false);
-              }}
-              style={{ padding: '4px 12px', fontSize: '12px', cursor: 'pointer', fontWeight: z === current ? 600 : 400, userSelect: 'none' }}
-            >
-              {z}%
-            </div>
-          ))}
-        </div>
-      )}
+      {anchor !== null &&
+        createPortal(
+          <div ref={menu} role="menu" aria-label="Zoom levels" style={{ ...popupStyle(anchor.x, anchor.y), minWidth: '80px' }}>
+            {zoomOptions(current).map((z) => (
+              <div
+                key={z}
+                role="menuitemradio"
+                aria-checked={z === current}
+                onClick={() => {
+                  updateWorkbook((wb) => wb.getSheet().setZoom(z));
+                  setAnchor(null);
+                }}
+                style={{ padding: '4px 12px', fontSize: '12px', cursor: 'pointer', fontWeight: z === current ? 600 : 400, userSelect: 'none' }}
+              >
+                {z}%
+              </div>
+            ))}
+          </div>,
+          document.body
+        )}
     </div>
   );
 }
 
-/** Close a popup (`open`) on a press outside `ref` or on Escape. */
-function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, onClose: () => void): void {
+/** Close a popup (`open`) on a press outside all of `refs` or on Escape. */
+function useDismiss(open: boolean, refs: Array<React.RefObject<HTMLElement | null>>, onClose: () => void): void {
   useEffect(() => {
     if (!open) return undefined;
     const outside = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      if (!refs.some((r) => r.current?.contains(e.target as Node))) onClose();
     };
     const escape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -417,5 +422,5 @@ function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, onC
       document.removeEventListener('mousedown', outside, true);
       document.removeEventListener('keydown', escape, true);
     };
-  }, [open, ref, onClose]);
+  }, [open, refs, onClose]);
 }

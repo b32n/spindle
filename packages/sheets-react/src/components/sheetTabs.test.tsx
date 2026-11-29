@@ -44,9 +44,9 @@ describe('SheetTabs (static markup)', () => {
     const { wb } = wbWith();
     wb.getSheet().setZoom(90);
     const out = html(<SheetTabs />, wb);
-    expect(out).toMatch(/<button[^>]*aria-label="Zoom"[^>]*>90%<\/button>/);
+    expect(out).toMatch(/<button[^>]*aria-label="Zoom 90%"[^>]*>90%<\/button>/);
     expect(out).not.toContain('<select');
-    expect(html(<SheetTabs readOnly />, wb)).toMatch(/<button[^>]*aria-label="Zoom"[^>]*disabled/);
+    expect(html(<SheetTabs readOnly />, wb)).toMatch(/<button[^>]*aria-label="Zoom 90%"[^>]*disabled/);
   });
 
   it('a read-only strip has no add button', () => {
