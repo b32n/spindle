@@ -6,7 +6,7 @@ import type { SpreadsheetBorder, SpreadsheetCellStyle, SpreadsheetDefaultFormat,
 import type { BorderKind, CellStyle, LineFormat } from '../types';
 import type { FormatPool } from '../format-pool';
 import type { StylePool } from '../style-pool';
-import { CSS_OF_KIND, keptBorderKind, resolveBorderKind } from '../border-kinds';
+import { CSS_OF_KIND, isBorderKind, keptBorderKind, resolveBorderKind } from '../border-kinds';
 import { fromExcelNumberFormatCode, toExcelNumberFormatCode } from './xlsx-number-format';
 
 // CellStyle's border fields are CSS shorthand strings, e.g. "1px solid #000000".
@@ -22,7 +22,10 @@ function toBorder(value: string | undefined, kind: BorderKind | undefined): Spre
 }
 
 /** The shorthand of an imported side. */
-const toCssBorder = (border: SpreadsheetBorder): string => `${CSS_OF_KIND[border.style].width}px ${CSS_OF_KIND[border.style].style} ${border.color ?? '#000000'}`;
+function toCssBorder(border: SpreadsheetBorder): string {
+  const css = CSS_OF_KIND[isBorderKind(border.style) ? border.style : 'thin'];
+  return `${css.width}px ${css.style} ${border.color ?? '#000000'}`;
+}
 
 /** A pooled style as the interchange style (what a file writer takes). */
 export function toSpreadsheetStyle(style: CellStyle): SpreadsheetCellStyle {
@@ -91,7 +94,7 @@ export function fromSpreadsheetStyle(style: SpreadsheetCellStyle): CellStyle {
     for (const [name, side] of sides) {
       if (!side) continue;
       out[`border${name}`] = toCssBorder(side);
-      const kind = keptBorderKind(side.style);
+      const kind = isBorderKind(side.style) ? keptBorderKind(side.style) : undefined;
       if (kind) out[`border${name}Kind`] = kind;
     }
   }

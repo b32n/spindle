@@ -2,7 +2,7 @@
 // canvas), so what is drawn for a style is unit-tested without one.
 
 import type { BorderKind, CellStyle } from '../types';
-import { resolveBorderKind } from '../border-kinds';
+import { isBorderKind, resolveBorderKind } from '../border-kinds';
 
 /** How one border side is stroked: line width in pixels, dash pattern (empty: solid) and whether it is two thin lines. */
 export interface BorderPaint {
@@ -28,6 +28,11 @@ export const BORDER_PAINT: Readonly<Record<BorderKind, BorderPaint>> = {
   thick: { width: 3, dash: [], double: false },
 };
 
+/** The stroke of a kind, `undefined` for what is not one of the thirteen (a peer or a saved document may name anything). */
+export function borderPaintOf(kind: string | undefined): BorderPaint | undefined {
+  return isBorderKind(kind) ? BORDER_PAINT[kind] : undefined;
+}
+
 /** The kind drawn for a border shorthand (`2px dashed #000`) and the kind stored next to it (ignored when the shorthand was edited since). */
 export function borderKindOf(border: string | undefined, kind: BorderKind | undefined): BorderKind | undefined {
   if (!border || border === 'none') return undefined;
@@ -37,12 +42,12 @@ export function borderKindOf(border: string | undefined, kind: BorderKind | unde
   return resolveBorderKind(width, parts[1], kind);
 }
 
-/** Share of the pattern colour in the flat colour a pattern fill is drawn as (the pattern's average ink coverage). */
-const PATTERN_COVERAGE: Readonly<Record<string, number>> = {
+/** Share of the pattern colour in the flat colour a pattern fill is drawn as (the pattern's average ink coverage), by the pattern's name. */
+const PATTERN_COVERAGE: ReadonlyMap<string, number> = new Map(Object.entries({
   gray0625: 0.0625, gray125: 0.125, lightGray: 0.25, mediumGray: 0.5, darkGray: 0.75,
   lightHorizontal: 0.25, lightVertical: 0.25, lightDown: 0.25, lightUp: 0.25, lightGrid: 0.35, lightTrellis: 0.35,
   darkHorizontal: 0.5, darkVertical: 0.5, darkDown: 0.5, darkUp: 0.5, darkGrid: 0.65, darkTrellis: 0.65,
-};
+}));
 
 function rgb(color: string): [number, number, number] | undefined {
   const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(color);
@@ -58,10 +63,12 @@ function rgb(color: string): [number, number, number] | undefined {
 export function fillColorOf(style: CellStyle | undefined, behind = '#ffffff'): string | undefined {
   if (!style) return undefined;
   if (style.fillPattern === undefined || style.patternColor === undefined) return style.backgroundColor;
+  // a pattern the table does not know (a peer or a saved document may name anything) is drawn as no pattern: the colour behind it
+  const t = PATTERN_COVERAGE.get(style.fillPattern);
+  if (t === undefined) return style.backgroundColor;
   const ink = rgb(style.patternColor);
   const paper = rgb(style.backgroundColor ?? behind);
   if (!ink || !paper) return style.patternColor;
-  const t = PATTERN_COVERAGE[style.fillPattern] ?? 0.5;
   const mixed = ink.map((c, i) => Math.round(c * t + paper[i] * (1 - t)));
   return `#${mixed.map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }

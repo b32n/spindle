@@ -351,3 +351,11 @@ function stylesXml({ fills, formats = 0 }: { fills: number; formats?: number }):
 function sheetXml(head: string, rows: string): string {
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${head}<sheetData>${rows}</sheetData></worksheet>`;
 }
+
+describe('hostile border and pattern names from an interchange style', () => {
+  it.each(['__proto__', 'constructor', 'toString'])('reads the border style %s as a thin line with no kept kind', (name) => {
+    const out = fromSpreadsheetStyle({ border: { top: { style: name as never, color: '#112233' } } });
+    expect(out.borderTop).toBe('1px solid #112233');
+    expect(out.borderTopKind).toBeUndefined();
+  });
+});

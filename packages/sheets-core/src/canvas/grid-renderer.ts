@@ -2,7 +2,7 @@
 
 import type { CanvasTheme, Viewport, BorderStyle, CellBorders, Rect } from './types';
 import type { BorderKind } from '../types';
-import { BORDER_PAINT, borderKindOf } from './style-paint';
+import { borderKindOf, borderPaintOf } from './style-paint';
 
 /**
  * Renders grid lines and cell borders
@@ -159,7 +159,7 @@ export class GridRenderer {
     ctx.strokeStyle = style.color;
 
     // The stroke of the exact line style when the file had one, else of the CSS style
-    const paint = style.kind ? BORDER_PAINT[style.kind] : undefined;
+    const paint = borderPaintOf(style.kind);
     const width = paint ? paint.width : style.width;
     ctx.setLineDash(paint ? [...paint.dash] : style.style === 'dashed' ? [4, 2] : style.style === 'dotted' ? [1, 1] : []);
 

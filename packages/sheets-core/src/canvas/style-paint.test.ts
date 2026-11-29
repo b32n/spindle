@@ -1,4 +1,4 @@
-import { BORDER_PAINT, INDENT_PX, borderKindOf, fillColorOf } from './style-paint';
+import { BORDER_PAINT, INDENT_PX, borderKindOf, borderPaintOf, fillColorOf } from './style-paint';
 import { GridRenderer } from './grid-renderer';
 import { CellRenderer } from './cell-renderer';
 import { TextRenderer } from './text-renderer';
@@ -82,7 +82,8 @@ describe('pattern fills', () => {
     expect(fillColorOf({ fillPattern: 'mediumGray', patternColor: '#000000' })).toBe('#808080');
     expect(fillColorOf({ fillPattern: 'darkGray', patternColor: '#000000', backgroundColor: '#ffffff' })).toBe('#404040');
     expect(fillColorOf({ fillPattern: 'gray125', patternColor: '#ff0000', backgroundColor: '#000' })).toBe('#200000');
-    expect(fillColorOf({ fillPattern: 'unknownPattern', patternColor: '#000000' })).toBe('#808080');
+    expect(fillColorOf({ fillPattern: 'unknownPattern', patternColor: '#000000' })).toBeUndefined();
+    expect(fillColorOf({ fillPattern: 'unknownPattern', patternColor: '#000000', backgroundColor: '#123456' })).toBe('#123456');
     expect(fillColorOf({ fillPattern: 'lightGray', patternColor: '#fff' }, '#000000')).toBe('#404040');
   });
 
@@ -169,5 +170,28 @@ describe('cells', () => {
     expect(named('fillText')).toHaveLength(1);
     cr.renderHyperlinkCell(ctx, { value: 'abc' }, { x: 0, y: 0, width: 100, height: 20 }, { borderBottom: '1px solid #000' }, undefined);
     expect(named('stroke').length).toBeGreaterThan(2);
+  });
+});
+
+// A peer or a saved document can put any string in a style (the allow-lists of the file reader do not stand between a collaborator and the
+// canvas): a name that is a property of every object must not be taken for a table entry.
+describe('hostile names in a style', () => {
+  const hostile = ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'valueOf', 'prototype'];
+
+  it.each(hostile)('draws the pattern %s as no pattern, never a NaN colour', (name) => {
+    expect(fillColorOf({ fillPattern: name, patternColor: '#000000' })).toBeUndefined();
+    expect(fillColorOf({ fillPattern: name, patternColor: '#000000', backgroundColor: '#abcdef' })).toBe('#abcdef');
+    expect(fillColorOf({ fillPattern: name, patternColor: '#102030', backgroundColor: '#abcdef' })).not.toMatch(/NaN/);
+  });
+
+  it.each(hostile)('draws the border kind %s with the stroke of the shorthand, not of a kind', (name) => {
+    expect(borderPaintOf(name)).toBeUndefined();
+    expect(borderKindOf('2px dashed #000', name as never)).toBe('dashed');
+    expect(borderKindOf('1px solid #000', name as never)).toBe('thin');
+  });
+
+  it('knows the thirteen kinds and nothing else', () => {
+    expect(borderPaintOf('dashDot')).toBe(BORDER_PAINT.dashDot);
+    expect(borderPaintOf(undefined)).toBeUndefined();
   });
 });
