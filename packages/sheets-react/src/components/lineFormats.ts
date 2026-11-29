@@ -32,3 +32,24 @@ export function lineFormatsInRanges(
   }
   return out;
 }
+
+/** What the canvas needs to find the lines of a sheet and their formats: the sheet's formats by id and the id of the line at an index. */
+export interface LineFormatSource {
+  config: { colStyles?: Map<string, LineFormat>; rowStyles?: Map<string, LineFormat> };
+  getColId(col: number): string | undefined;
+  getRowId(row: number): string | undefined;
+}
+
+/** The columns' and the rows' default formats the canvas draws (see `lineFormatsInRanges`): the visible and the frozen columns and rows. */
+export function canvasLineFormats(
+  sheet: LineFormatSource,
+  visible: { startRow: number; endRow: number; startCol: number; endCol: number },
+  frozen: { rows: number; cols: number },
+  styles: { get(id: string): CellStyle | undefined },
+  formats: { get(id: string): CellFormat | undefined }
+) {
+  return {
+    colFormats: lineFormatsInRanges(sheet.config.colStyles, (col) => sheet.getColId(col), [[visible.startCol, visible.endCol], [0, frozen.cols]], styles, formats),
+    rowFormats: lineFormatsInRanges(sheet.config.rowStyles, (row) => sheet.getRowId(row), [[visible.startRow, visible.endRow], [0, frozen.rows]], styles, formats),
+  };
+}

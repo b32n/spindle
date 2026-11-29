@@ -1,6 +1,6 @@
 import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
-import { lineFormatsInRanges } from './lineFormats';
+import { canvasLineFormats, lineFormatsInRanges } from './lineFormats';
 
 const styles = { get: (id: string) => (id === 's1' ? { bold: true } : undefined) };
 const formats = { get: (id: string) => (id === 'f1' ? { type: 'currency' as const } : undefined) };
@@ -114,5 +114,62 @@ describe('lineFormatsInRanges follows the sheet (nothing is kept between draws)'
     expect(rowsOf(a)).toBeUndefined();
     ha.detach();
     hb.detach();
+  });
+});
+
+// What CanvasGrid hands the renderer. At a crossing the row's format wins over the column's: that is the renderer's choice
+// (`state.rowFormats?.get(row) ?? state.colFormats?.get(col)`, tested in sheets-core canvas/renderer-line-formats.test.ts), so here the two
+// maps only have to be the right way round, each holding its own lines.
+describe('canvasLineFormats (what the canvas is given)', () => {
+  const wb = () => {
+    const w = new WorkbookImpl('wb', 'WB');
+    w.setCellValue(undefined, 0, 0, 'x');
+    return w;
+  };
+  const style = (w: WorkbookImpl, s: { backgroundColor?: string; bold?: boolean; italic?: boolean }) => ({ styleId: w.getStylePool().getOrCreate(s) });
+  const colAt = (w: WorkbookImpl, i: number, s: { backgroundColor?: string; bold?: boolean }) => w.getSheet(undefined).setColFormat(i, style(w, s));
+  const rowAt = (w: WorkbookImpl, i: number, s: { backgroundColor?: string; italic?: boolean }) => w.getSheet(undefined).setRowFormat(i, style(w, s));
+  afterEach(() => __resetInMemoryRooms());
+  const call = (w: WorkbookImpl, visible: [number, number, number, number], frozen: [number, number]) =>
+    canvasLineFormats(w.getSheet(undefined), { startRow: visible[0], endRow: visible[1], startCol: visible[2], endCol: visible[3] }, { rows: frozen[0], cols: frozen[1] }, w.getStylePool(), w.getFormatPool());
+
+  it('keeps the columns and the rows apart (not swapped), each by its own index', () => {
+    const w = wb();
+    colAt(w, 2, { backgroundColor: '#ff0000' });
+    rowAt(w, 5, { backgroundColor: '#0000ff' });
+    const out = call(w, [0, 10, 0, 10], [0, 0]);
+    expect([...out.colFormats!.keys()]).toEqual([2]);
+    expect(out.colFormats!.get(2)?.style?.backgroundColor).toBe('#ff0000');
+    expect([...out.rowFormats!.keys()]).toEqual([5]);
+    expect(out.rowFormats!.get(5)?.style?.backgroundColor).toBe('#0000ff');
+  });
+
+  it('gives a crossing both formats, the row one in rowFormats and the column one in colFormats', () => {
+    const w = wb();
+    colAt(w, 1, { backgroundColor: '#ff0000' });
+    rowAt(w, 1, { backgroundColor: '#0000ff' });
+    const out = call(w, [1, 2, 1, 2], [0, 0]);
+    expect(out.rowFormats!.get(1)?.style?.backgroundColor).toBe('#0000ff');
+    expect(out.colFormats!.get(1)?.style?.backgroundColor).toBe('#ff0000');
+  });
+
+  it('reads the visible window of each axis with its own bounds, and the frozen lines of each axis', () => {
+    const w = wb();
+    for (let i = 0; i < 12; i++) {
+      colAt(w, i, { bold: true });
+      rowAt(w, i, { italic: true });
+    }
+    const out = call(w, [6, 8, 3, 5], [2, 1]);
+    expect([...out.rowFormats!.keys()].sort((a, b) => a - b)).toEqual([0, 1, 6, 7]);
+    expect([...out.colFormats!.keys()].sort((a, b) => a - b)).toEqual([0, 3, 4]);
+  });
+
+  it('is nothing for a sheet without formats of a kind, and includes hidden lines (the renderer skips them)', () => {
+    const w = wb();
+    colAt(w, 1, { bold: true });
+    w.getSheet(undefined).hideCol(1);
+    const out = call(w, [0, 5, 0, 5], [0, 0]);
+    expect(out.rowFormats).toBeUndefined();
+    expect([...out.colFormats!.keys()]).toEqual([1]);
   });
 });
