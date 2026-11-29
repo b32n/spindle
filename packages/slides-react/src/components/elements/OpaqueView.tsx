@@ -24,7 +24,9 @@ export function OpaqueView({ el, part }: { el: OpaqueElement; part?: OpaqueStore
         style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', userSelect: 'none' }}
       >
         <div style={{ width: '100%', height: '100%' }} dangerouslySetInnerHTML={{ __html: chart.svg }} />
-        {el.alt ? <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>{el.alt}</span> : null}
+        <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>
+          {el.alt ? `${label}. ${el.alt}` : label}
+        </span>
       </div>
     );
   }

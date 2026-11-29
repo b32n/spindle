@@ -360,7 +360,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | SL-ADJ-02 | a callout shows a handle for its tail and a plain rectangle shows none | covered |  |  | `e2e/slides/adjustment-handles.spec.ts` |
 | SL-CHT-01 | the charts deck draws its bar, line and pie charts as svg with their series and points, and keeps the scatter placeholder | covered | yes |  | `e2e/slides/charts.spec.ts` |
 | SL-CHT-02 | a chart is drawn in the stage, the filmstrip thumbnails and present mode, and still reads as kept, not editable | covered |  |  | `e2e/slides/charts.spec.ts` |
-| SL-CHT-03 | a drawn chart selects and deletes like any element | covered |  |  | `e2e/slides/charts.spec.ts` |
+| SL-CHT-03 | a drawn chart selects, moves, resizes, undoes and deletes like any element | covered |  |  | `e2e/slides/charts.spec.ts` |
 | SL-CHT-04 | Download then Open keeps every chart part byte for byte and the drawn charts | covered |  |  | `e2e/slides/charts.spec.ts` |
 | SL-COL-01 | an element moved by one client moves for the other | covered | yes |  | `e2e/slides/collab.spec.ts` |
 | SL-COL-02 | inserted elements and deletions propagate | covered |  |  | `e2e/slides/collab.spec.ts` |

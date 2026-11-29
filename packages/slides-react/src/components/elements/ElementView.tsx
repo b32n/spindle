@@ -42,8 +42,8 @@ export function subscribeOpaqueParts(deck: DeckImpl | undefined, onChange: () =>
   });
 }
 
-/** An opaque element; a chart redraws when its part arrives after the element (the part is the snapshot, so nothing else re-renders). */
-function OpaqueElementView({ el, deck }: { el: OpaqueElement; deck: DeckImpl | undefined }): React.ReactElement {
+/** A chart element; it redraws when its part arrives after the element (the part is the snapshot, so nothing else re-renders). */
+function ChartElementView({ el, deck }: { el: OpaqueElement; deck: DeckImpl | undefined }): React.ReactElement {
   const subscribe = useCallback((onChange: () => void) => subscribeOpaqueParts(deck, onChange), [deck]);
   const read = (): OpaqueStorePart | undefined => chartPart(el, deck);
   const part = useSyncExternalStore(subscribe, read, read);
@@ -63,7 +63,8 @@ function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, inter
     case 'table':
       return <TableView el={el} theme={theme} interactive={interactive} />;
     case 'opaque':
-      return <OpaqueElementView el={el} deck={deck} />;
+      // Only a chart reads a part, so only a chart subscribes to the deck's part changes.
+      return el.kind === 'chart' ? <ChartElementView el={el} deck={deck} /> : <OpaqueView el={el} />;
   }
 }
 

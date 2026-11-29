@@ -8,10 +8,11 @@ const xml =
 const part = { hash: `sha256-${'9'.repeat(64)}`, contentType: 'application/xml', bytes: new TextEncoder().encode(xml) };
 let current: OpaqueElement | undefined;
 let stored = true;
+let deckOn: jest.Mock = jest.fn();
 
 jest.mock('../hooks', () => ({ useElement: () => current, useTheme: () => ({}) }));
 jest.mock('../context/DeckContext', () => ({
-  useDeckContext: () => ({ deck: { getOpaquePart: (h: string) => (h === part.hash && stored ? part : undefined), on: jest.fn() }, nodes: { register: jest.fn(), unregister: jest.fn() }, transient: {} }),
+  useDeckContext: () => ({ deck: { getOpaquePart: (h: string) => (h === part.hash && stored ? part : undefined), on: (...a: unknown[]) => deckOn(...a) }, nodes: { register: jest.fn(), unregister: jest.fn() }, transient: {} }),
 }));
 
 import { ElementView, subscribeOpaqueParts } from './elements/ElementView';
@@ -40,6 +41,21 @@ describe('ElementView drawing a chart from the deck\'s opaque store', () => {
     expect(draw()).toContain('Chart (kept, not editable)');
     stored = true;
     expect(draw()).toContain('<svg');
+  });
+
+  it('subscribes to part changes for a chart only, not for other opaque kinds', () => {
+    const on = jest.fn();
+    deckOn = on;
+    // The server renderer never subscribes, so run the subscription the way a client render would.
+    const spy = jest.spyOn(React, 'useSyncExternalStore').mockImplementation((subscribe, read) => (subscribe(() => undefined), read()));
+    current = { ...base, partRefs: [{ hash: part.hash, role: 'chart' }] };
+    draw();
+    expect(on).toHaveBeenCalled();
+    on.mockClear();
+    current = { ...base, kind: 'smartArt', partRefs: [] };
+    draw();
+    expect(on).not.toHaveBeenCalled();
+    spy.mockRestore();
   });
 
   it('renders nothing for a missing element', () => {

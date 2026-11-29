@@ -41,14 +41,17 @@ describe('OpaqueView drawing a cached chart', () => {
     expect(h.match(/role="img"/g)).toHaveLength(1); // the svg alone names the chart
     expect(h).toContain('data-opaque-kind="chart"');
     expect(h).toContain('data-opaque-note="Chart (kept, not editable)"');
-    expect(h).not.toContain('>Chart (kept, not editable)<');
+    expect(h).not.toContain('dashed');
   });
 
   it('carries the alternative text as hidden text next to the svg, not as a second image name', () => {
     const h = renderToStaticMarkup(<OpaqueView el={chart({ alt: 'Revenue' })} part={part} />);
-    expect(h).toMatch(/<\/div><span[^>]*>Revenue<\/span>/);
+    expect(h).toMatch(/<\/div><span[^>]*>Chart \(kept, not editable\)\. Revenue<\/span>/);
     expect(h.match(/role="img"/g)).toHaveLength(1);
-    expect(renderToStaticMarkup(<OpaqueView el={chart()} part={part} />)).not.toContain('<span');
+  });
+
+  it('announces "kept, not editable" to assistive technology through hidden text, with or without alt text', () => {
+    expect(renderToStaticMarkup(<OpaqueView el={chart()} part={part} />)).toMatch(/<\/div><span[^>]*>Chart \(kept, not editable\)<\/span>/);
   });
 
   it('keeps the placeholder without a part, for a part that is not drawable and for other kinds', () => {
