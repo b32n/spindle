@@ -38,7 +38,7 @@
     },
     {
       "count": 12,
-      "effect": "approximated: drawn as one flat colour (the pattern's average); the pattern and its colours are kept and saved back",
+      "effect": "approximated: drawn as one flat colour, the pattern colour mixed into the colour behind it by the pattern's average ink coverage (every pattern but solid, the 6.25% and 12.5% grays included); the pattern and its colours are kept and saved back",
       "id": "xlsx.styles.patternFill",
       "label": "cell format(s) with a pattern fill",
       "state": "approximated"
