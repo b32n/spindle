@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  anchorOf, canvasPixelRatio, dateSystemOf, popupStyle, zoomTransform, hideTab, layoutSize, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  anchorOf, canvasPixelRatio, dateSystemOf, fittedPixelRatio, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -72,18 +72,25 @@ describe('zoom', () => {
     expect(pointerInCanvas({ clientX: 110, clientY: 120 }, canvas)).toEqual({ x: 50, y: 50 });
   });
 
-  it('draws the canvas at the device ratio times the zoom, at least one pixel per pixel', () => {
+  it('draws the canvas at the device ratio times the zoom (as sharp as the screen, and no larger)', () => {
     expect(canvasPixelRatio(1.5, 2)).toBe(3);
-    expect(canvasPixelRatio(0.1, 1)).toBe(1);
+    expect(canvasPixelRatio(0.1, 1)).toBeCloseTo(0.1, 12);
     expect(canvasPixelRatio(NaN, 2)).toBe(2);
     expect(canvasPixelRatio(-1, 2)).toBe(2);
     expect(canvasPixelRatio(2)).toBe(2);
+    expect(canvasPixelRatio(1, NaN)).toBe(1);
+    expect(canvasPixelRatio(Infinity, 2)).toBe(2);
   });
 
   it('offers the steps and the sheet\'s own zoom when it is none of them', () => {
     expect(zoomOptions(100)).toEqual([...ZOOM_STEPS]);
     expect(zoomOptions(90)).toEqual([50, 75, 90, 100, 125, 150, 200, 300, 400]);
     expect(zoomOptions(10)[0]).toBe(10);
+    expect(zoomOptions(400)).toEqual([...ZOOM_STEPS]);
+  });
+
+  it('adds nothing that is not a whole zoom in Excel\'s range (a hostile value never reaches the menu)', () => {
+    for (const bad of [NaN, Infinity, -Infinity, 0, 9, 401, -50, 90.5, 1e9]) expect(zoomOptions(bad)).toEqual([...ZOOM_STEPS]);
   });
 });
 
@@ -131,5 +138,104 @@ describe('menu placement', () => {
   it('anchors above the left edge of a button', () => expect(anchorOf({ left: 10, top: 700 })).toEqual({ x: 10, y: 700 }));
   it('is fixed to the page, drawn above its point', () => {
     expect(popupStyle(10, 700)).toMatchObject({ position: 'fixed', left: 10, top: 700, transform: 'translateY(-100%)', zIndex: 1000 });
+  });
+});
+
+// The backing store of the canvas: the layout size times the pixel ratio, in both directions.
+describe('the size of the canvas at low zooms and on big areas', () => {
+  const backing = (area: { width: number; height: number }, percent: number, dpr: number) => {
+    const factor = zoomFactor(percent);
+    const width = layoutSize(area.width, factor);
+    const height = layoutSize(area.height, factor);
+    const ratio = fittedPixelRatio(width, height, canvasPixelRatio(factor, dpr));
+    return { width: Math.round(width * ratio), height: Math.round(height * ratio), pixels: width * ratio * height * ratio, ratio };
+  };
+
+  it.each([[10], [25], [50], [100], [150], [400]])('at %i%% the backing store is the size of the area on screen', (percent) => {
+    for (const dpr of [1, 2]) {
+      const b = backing({ width: 1400, height: 800 }, percent, dpr);
+      expect(b.pixels).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * (1 + 1e-9));
+      // (rounding of the layout size to whole pixels moves it by less than a layout pixel)
+      expect(Math.abs(b.width - 1400 * dpr)).toBeLessThanOrEqual(Math.ceil(dpr / zoomFactor(percent)) + 1);
+      expect(Math.abs(b.height - 800 * dpr)).toBeLessThanOrEqual(Math.ceil(dpr / zoomFactor(percent)) + 1);
+    }
+    // (at a device ratio of 3 the area on screen is 10 Mpx: drawn at a lower resolution, under the limit)
+    expect(backing({ width: 1400, height: 800 }, percent, 3).pixels).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * (1 + 1e-9));
+  });
+
+  it('a 4K and an 8K area stay under the limits at every zoom and device ratio, and keep the whole area drawn', () => {
+    for (const area of [{ width: 3840, height: 2160 }, { width: 7680, height: 4320 }, { width: 16000, height: 16000 }]) {
+      for (const percent of [10, 25, 100, 400]) {
+        for (const dpr of [1, 2, 3]) {
+          const b = backing(area, percent, dpr);
+          expect(b.pixels).toBeLessThanOrEqual(MAX_CANVAS_PIXELS * 1.001);
+          expect(Math.max(b.width, b.height)).toBeLessThanOrEqual(MAX_CANVAS_SIDE);
+          expect(b.ratio).toBeGreaterThan(0);
+        }
+      }
+    }
+  });
+
+  it('lowers the resolution only past a limit, by the area and by the longest side', () => {
+    expect(fittedPixelRatio(1000, 1000, 2)).toBe(2);
+    expect(fittedPixelRatio(4000, 2000, 1)).toBe(1); // 8 Mpx exactly
+    expect(fittedPixelRatio(4000, 4000, 1)).toBeCloseTo(Math.sqrt(8_000_000 / 16_000_000), 12);
+    expect(fittedPixelRatio(40_000, 10, 1)).toBeCloseTo(16_384 / 40_000, 12);
+    expect(fittedPixelRatio(10, 40_000, 1)).toBeCloseTo(16_384 / 40_000, 12);
+    expect(fittedPixelRatio(14_000, 8_000, 1)).toBeLessThan(0.3); // the 112 Mpx grid of 10% on a 1400 x 800 area, drawn at 1 pixel per layout pixel
+  });
+
+  it('leaves a size that is not one alone', () => {
+    expect(fittedPixelRatio(0, 100, 2)).toBe(2);
+    expect(fittedPixelRatio(100, NaN, 2)).toBe(2);
+    expect(fittedPixelRatio(100, 100, 0)).toBe(0);
+  });
+
+  it('CanvasGrid fits the ratio it sets (source guard: the grid component is not instrumented)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const source: string = require('fs').readFileSync(require('path').join(__dirname, 'CanvasGrid.tsx'), 'utf8');
+    expect(source).toContain('setPixelRatio(fittedPixelRatio(width, height, canvasPixelRatio(zoom)))');
+  });
+});
+
+describe('the floating formula input at a zoom (it is outside the zoom layer, the cell is in grid pixels)', () => {
+  const cell = { x: 200, y: 100, width: 80, height: 20 };
+  const area = { width: 1200, height: 700 };
+
+  it('is below the cell at 100%, 4px under it', () => {
+    expect(floatingInputStart(cell, 1, area)).toEqual({ x: 200, y: 124 });
+  });
+
+  it('follows the cell on screen at other zooms (the corner is scaled, the gap and the size are not)', () => {
+    expect(floatingInputStart(cell, 1.5, area)).toEqual({ x: 300, y: 100 * 1.5 + 20 * 1.5 + 4 });
+    expect(floatingInputStart(cell, 0.5, area)).toEqual({ x: 100, y: 50 + 10 + 4 });
+    // the screen position of the cell's bottom left corner is the same point the input hangs from, at every zoom
+    for (const f of [0.1, 0.5, 1, 1.5, 4]) {
+      const p = floatingInputStart(cell, f, { width: 100_000, height: 100_000 });
+      expect(p.x).toBeCloseTo(cell.x * f, 9);
+      expect(p.y).toBeCloseTo((cell.y + cell.height) * f + 4, 9);
+    }
+  });
+
+  it('is kept inside the area: left of the right edge, above the cell when there is no room below', () => {
+    expect(floatingInputStart({ x: 1100, y: 100, width: 80, height: 20 }, 1, area).x).toBe(1200 - 280 - 8);
+    expect(floatingInputStart({ x: 1100, y: 100, width: 80, height: 20 }, 1.5, area).x).toBe(1200 - 280 - 8);
+    expect(floatingInputStart({ x: 10, y: 640, width: 80, height: 20 }, 1, area)).toEqual({ x: 10, y: 640 - 80 - 4 });
+    expect(floatingInputStart({ x: 10, y: 640, width: 80, height: 20 }, 1.5, area)).toEqual({ x: 15, y: 640 * 1.5 - 84 });
+    expect(floatingInputStart({ x: 10, y: 5, width: 80, height: 20 }, 1, { width: 1200, height: 60 })).toEqual({ x: 10, y: 8 });
+    expect(floatingInputStart({ x: 0, y: 0, width: 80, height: 20 }, 1, { width: 100, height: 700 }).x).toBe(8);
+  });
+
+  it('is the top left corner without a cell, and treats a zoom that is not one as 100%', () => {
+    expect(floatingInputStart(null, 2, area)).toEqual({ x: 8, y: 8 });
+    expect(floatingInputStart(cell, NaN, area)).toEqual(floatingInputStart(cell, 1, area));
+    expect(floatingInputStart(cell, -2, area)).toEqual(floatingInputStart(cell, 1, area));
+    expect(floatingInputStart(cell, 0, area)).toEqual(floatingInputStart(cell, 1, area));
+  });
+
+  it('WorkbookCanvas places it with this function (source guard: the component is not instrumented)', () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const source: string = require('fs').readFileSync(require('path').join(__dirname, 'WorkbookCanvas.tsx'), 'utf8');
+    expect(source).toContain('floatingInputStart(editingCellPosRef.current, zoom, { width: canvasAreaWidth, height: canvasAreaHeight })');
   });
 });

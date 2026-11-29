@@ -41,7 +41,9 @@ export function tabMenu(workbook: WorkbookImpl): TabMenu {
 export const ZOOM_STEPS: readonly number[] = [50, 75, 100, 125, 150, 200, 300, 400];
 
 export function zoomOptions(current: number): number[] {
-  return ZOOM_STEPS.includes(current) ? [...ZOOM_STEPS] : [...ZOOM_STEPS, current].sort((a, b) => a - b);
+  // (only a whole zoom in Excel's range, 10 to 400, is a step of its own: anything else would put a nonsense entry in the menu)
+  const usable = Number.isInteger(current) && current >= 10 && current <= 400;
+  return !usable || ZOOM_STEPS.includes(current) ? [...ZOOM_STEPS] : [...ZOOM_STEPS, current].sort((a, b) => a - b);
 }
 
 /** The scale factor of a zoom in percent (1 for anything that is not a usable zoom). */
@@ -75,9 +77,30 @@ export function pointerInCanvas(e: { clientX: number; clientY: number }, canvas:
   };
 }
 
-/** Canvas pixels per CSS pixel for a grid shown at `factor` on a device with `devicePixelRatio` (the page scales the canvas by `factor`, so it is drawn at that many more pixels). */
+/**
+ * Canvas pixels per layout pixel for a grid shown at `factor` on a device with `devicePixelRatio`. The page scales the canvas by `factor`, so
+ * the canvas needs `devicePixelRatio x factor` pixels per layout pixel to be as sharp as the screen: its backing store is then the size of the
+ * area on screen whatever the zoom is (a grid laid out at 10 times the area at 10% is drawn at a tenth of a pixel per layout pixel, not at one).
+ */
 export function canvasPixelRatio(factor: number, devicePixelRatio: number = typeof window === 'undefined' ? 1 : window.devicePixelRatio || 1): number {
-  return Math.max(devicePixelRatio * (Number.isFinite(factor) && factor > 0 ? factor : 1), 1);
+  const ratio = devicePixelRatio * (Number.isFinite(factor) && factor > 0 ? factor : 1);
+  return Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+}
+
+/** The most pixels a canvas backing store gets (Safari and iOS stop drawing past 16.7 million) and the longest side (browsers stop at 16384 and more). */
+export const MAX_CANVAS_PIXELS = 8_000_000;
+export const MAX_CANVAS_SIDE = 16_384;
+
+/**
+ * The pixel ratio to draw a canvas laid out at `width` x `height` with: `ratio`, or less when the backing store (the layout size times the ratio)
+ * would pass `MAX_CANVAS_PIXELS` or `MAX_CANVAS_SIDE`: it is then drawn at a lower resolution, so the whole area stays drawn (a canvas past the
+ * limits is not drawn at all).
+ */
+export function fittedPixelRatio(width: number, height: number, ratio: number): number {
+  if (!(width > 0 && height > 0 && ratio > 0)) return ratio;
+  const byArea = Math.sqrt(MAX_CANVAS_PIXELS / (width * height));
+  const bySide = MAX_CANVAS_SIDE / Math.max(width, height);
+  return Math.min(ratio, byArea, bySide);
 }
 
 /** The part of the renderer's state that comes from the sheet's and the workbook's properties: grid lines off, and the date system. Only what is not the default is set. */
@@ -100,6 +123,24 @@ export function unhideTab(workbook: WorkbookImpl, sheetId: string): boolean {
   if (!workbook.getHiddenSheetIds().includes(sheetId)) return false;
   workbook.setSheetVisibility(sheetId, 'visible');
   return true;
+}
+
+/** A rectangle in the grid's own pixels (what the grid is laid out in, before the page scales it by the zoom). */
+export interface GridRect { x: number; y: number; width: number; height: number }
+
+/**
+ * Where the floating formula input (shown while a formula is edited on another sheet) starts, in the pixels of the area it sits in. It is outside
+ * the zoom layer, so the cell it is placed by (grid pixels) is scaled by the zoom factor first; it goes 4px below the cell, kept 8px inside the
+ * area, and above the cell when there is no room below. No cell: the top left corner.
+ */
+export function floatingInputStart(cell: GridRect | null, factor: number, area: { width: number; height: number }, size = { width: 280, height: 80 }): { x: number; y: number } {
+  if (cell === null) return { x: 8, y: 8 };
+  const scale = Number.isFinite(factor) && factor > 0 ? factor : 1;
+  const left = cell.x * scale;
+  const top = cell.y * scale;
+  const x = left + size.width > area.width - 8 ? Math.max(8, area.width - size.width - 8) : left;
+  const below = top + cell.height * scale + 4;
+  return { x, y: below + size.height > area.height - 8 ? Math.max(8, top - size.height - 4) : below };
 }
 
 /** The date system of a workbook as the date helpers take it. */

@@ -11,7 +11,7 @@ import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, 
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
-import { dateSystemOf, layoutSize, zoomFactor, zoomTransform } from './sheetView';
+import { dateSystemOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
 import { ContextMenu } from './ContextMenu';
 import { HeaderContextMenu } from './HeaderContextMenu';
@@ -220,29 +220,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           }
         }, 50);
         
-        // Calculate initial position below the editing cell (if not already set)
-        if (!floatingInputPos && editingCellPosRef.current) {
-          const cellPos = editingCellPosRef.current;
-          // Position below the cell, with some padding
-          const floatingWidth = 280;
-          let x = cellPos.x;
-          let y = cellPos.y + cellPos.height + 4; // 4px below the cell
-          
-          // Make sure it doesn't go off the right edge
-          if (x + floatingWidth > canvasAreaWidth - 8) {
-            x = Math.max(8, canvasAreaWidth - floatingWidth - 8);
-          }
-          
-          // Make sure it doesn't go off the bottom edge (leave room for ~80px height)
-          if (y + 80 > canvasAreaHeight - 8) {
-            // Position above the cell instead
-            y = Math.max(8, cellPos.y - 80 - 4);
-          }
-          
-          setFloatingInputPos({ x, y });
-        } else if (!floatingInputPos) {
-          // Fallback to top-left if no cell position stored
-          setFloatingInputPos({ x: 8, y: 8 });
+        // Calculate initial position below the editing cell (if not already set): the cell is in grid pixels, this input is outside the zoom layer
+        if (!floatingInputPos) {
+          setFloatingInputPos(floatingInputStart(editingCellPosRef.current, zoom, { width: canvasAreaWidth, height: canvasAreaHeight }));
         }
       } else {
         // Focus EditOverlay when back on original sheet
@@ -253,7 +233,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         }, 50);
       }
     }
-  }, [dimensionVersion, isOnDifferentSheet, isEditingFormula, editValue.length, floatingInputPos, canvasAreaWidth, canvasAreaHeight]);
+  }, [dimensionVersion, isOnDifferentSheet, isEditingFormula, editValue.length, floatingInputPos, canvasAreaWidth, canvasAreaHeight, zoom]);
   
   // Reset floating input position when editing ends
   useEffect(() => {

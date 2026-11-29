@@ -13,7 +13,7 @@ import { formatSelectionLabel } from './selectionLabel';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
-import { canvasPixelRatio, dateSystemOf, pointerInCanvas, sheetViewState } from './sheetView';
+import { canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
 import { FilterManager } from '@b32nio/spindle-sheets-core';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
@@ -216,7 +216,7 @@ export const CanvasGrid = memo(function CanvasGrid({
   useEffect(() => {
     if (rendererRef.current) {
       // a zoomed sheet is scaled by the page: the canvas is drawn at that many more pixels so the text stays sharp
-      rendererRef.current.setPixelRatio(canvasPixelRatio(zoom));
+      rendererRef.current.setPixelRatio(fittedPixelRatio(width, height, canvasPixelRatio(zoom)));
       rendererRef.current.resize(width, height);
     }
   }, [width, height, zoom]);
