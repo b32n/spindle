@@ -25,8 +25,8 @@ function cachePoints(container: XmlElement | undefined): { count: number; pts: M
   // a multi-level cache keeps its points per `c:lvl`; the first level is the innermost (the labels next to the data)
   const source = cache.name === 'multiLvlStrCache' ? (kid(cache, 'lvl') ?? cache) : cache;
   for (const pt of kids(source, 'pt')) {
-    const idx = Number(pt.attrs.idx);
-    if (Number.isInteger(idx) && idx >= 0 && idx < CHART_LIMITS.maxPoints) pts.set(idx, clean(kid(pt, 'v')?.text ?? ''));
+    const idx = /^\d+$/.test(pt.attrs.idx ?? '') ? Number(pt.attrs.idx) : -1;
+    if (idx >= 0 && idx < CHART_LIMITS.maxPoints) pts.set(idx, clean(kid(pt, 'v')?.text ?? ''));
   }
   const declared = Number(kid(cache, 'ptCount')?.attrs.val);
   const max = pts.size > 0 ? Math.max(...pts.keys()) + 1 : 0;
@@ -94,7 +94,15 @@ export function parseChartXml(xml: string): ChartParseResult {
   const el = types[0];
   const kind = kindOf(el);
   if (typeof kind !== 'string') return kind;
-  const sers = kids(el, 'ser');
+  // Excel plots and lists series by `c:order`, not document order (stable for ties and missing orders)
+  const orderOf = (e: XmlElement): number => {
+    const o = kid(e, 'order')?.attrs.val ?? '';
+    return /^\d+$/.test(o) ? Number(o) : Infinity;
+  };
+  const sers = kids(el, 'ser')
+    .map((e, i) => ({ e, i }))
+    .sort((a, b) => orderOf(a.e) - orderOf(b.e) || a.i - b.i)
+    .map((x) => x.e);
   if (sers.length === 0) return { ok: false, reason: 'empty' };
   // a pie draws one series; hiding the rest silently would misreport the chart
   if (kind === 'pie' && sers.length > 1) return { ok: false, reason: 'multi-series-pie' };

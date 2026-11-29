@@ -145,4 +145,14 @@ describe('parseChartXml', () => {
     const fwd = parseChartXml(chart(plot('minMax')));
     expect(fwd.ok && 'reverseCategories' in fwd.data).toBe(false);
   });
+  it('orders series by c:order (stable, unordered ones last)', () => {
+    const o = (name: string, order: string | null): string => ser(name, ['1']).replace('<c:ser>', `<c:ser>${order === null ? '' : `<c:order val="${order}"/>`}`);
+    const r = parseChartXml(chart(`<c:barChart>${o('B', '1')}${o('A', '0')}${o('N', null)}${o('M', 'x')}${o('C', '1')}</c:barChart>`));
+    expect(r.ok && r.data.series.map((s) => s.name)).toEqual(['A', 'B', 'C', 'N', 'M']);
+  });
+  it('ignores a point whose idx is empty or not a plain integer', () => {
+    const pt = (idx: string, v: string): string => `<c:pt idx="${idx}"><c:v>${v}</c:v></c:pt>`;
+    const r = parseChartXml(chart(`<c:lineChart><c:ser><c:val><c:numLit><c:ptCount val="2"/>${pt('', '9')}${pt(' 1', '8')}${pt('1.5', '7')}${pt('1', '5')}<c:pt><c:v>4</c:v></c:pt></c:numLit></c:val></c:ser></c:lineChart>`));
+    expect(r.ok && r.data.series[0].values).toEqual([null, 5]);
+  });
 });

@@ -93,7 +93,7 @@ function legend(items: { name: string; color: string }[], width: number, top: nu
 
 function pie(d: ChartData, width: number, height: number, top: number, bottom: number): string {
   if (d.series.length === 0) return text(width / 2, top + (height - top - bottom) / 2, 'No data', 'middle', 12);
-  const values = d.series[0].values.map((v) => (usable(v) && v > 0 ? v : 0));
+  const values = d.series[0].values.map((v) => (usable(v) ? Math.abs(v) : 0)); // Excel plots a negative slice as its magnitude
   const total = values.reduce((a, b) => a + b, 0);
   const cx = width / 2;
   const cy = top + (height - top - bottom) / 2;
@@ -131,11 +131,11 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const any = max >= min;
   let lo = any ? Math.min(0, min) : 0;
   let hi = any ? Math.max(0, max) : 0;
-  // a line need not include zero unless the data sits near it
+  // a line need not include zero; like Excel, the axis starts at zero unless the data spans under a sixth of its maximum
   if (d.kind === 'line' && any) {
     lo = min;
     hi = max;
-    if (lo > 0 && lo < hi * 0.5) lo = 0;
+    if (lo > 0 && hi - lo > hi / 6) lo = 0;
   }
   const fixedMin = d.valueMin !== undefined && usable(d.valueMin) ? d.valueMin : undefined;
   const fixedMax = d.valueMax !== undefined && usable(d.valueMax) ? d.valueMax : undefined;
@@ -183,16 +183,25 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   if (d.kind === 'line') {
     d.series.forEach((s) => {
       const color = s.color as string; // resolved by renderChartSvg
-      const pts: string[] = [];
+      // a missing value breaks the line (Excel's default `dispBlanksAs=gap`; `span`/`zero` are not read)
+      let run: string[] = [];
       let dots = '';
+      let lines = '';
+      const flush = (): void => {
+        if (run.length > 1) lines += `<polyline points="${run.join(' ')}" fill="none" stroke="${color}" stroke-width="2"/>`;
+        run = [];
+      };
       s.values.forEach((v, i) => {
-        if (!usable(v) || !drawn(i)) return;
+        if (i >= n) return;
+        if (!usable(v)) return flush();
+        if (!drawn(i)) return;
         const x = plotL + band * (slot(i) + 0.5);
         const y = val(v);
-        pts.push(`${num(x)},${num(y)}`);
+        run.push(`${num(x)},${num(y)}`);
         dots += `<circle cx="${num(x)}" cy="${num(y)}" r="3" fill="${color}"/>`;
       });
-      out += `<polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="2"/>${dots}`;
+      flush();
+      out += `${lines}${dots}`;
     });
   } else {
     const inner = band * 0.8;

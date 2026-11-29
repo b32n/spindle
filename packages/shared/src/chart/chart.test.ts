@@ -88,18 +88,37 @@ describe('renderChartSvg', () => {
   });
   it('draws lines, skipping missing points', () => {
     const svg = renderChartSvg(base({ kind: 'line' }));
-    expect(svg.match(/<polyline /g)?.length).toBe(2);
+    expect(svg.match(/<polyline /g)?.length).toBe(1); // B has a gap, so it is two lone dots
     expect(svg.match(/<circle /g)?.length).toBe(5);
+  });
+  it('breaks a line at a missing value and joins the runs either side', () => {
+    const lines = (values: (number | null)[]): number => renderChartSvg({ kind: 'line', categories: values.map((_, i) => `c${i}`), series: [{ name: 'A', values }], legend: false }).match(/<polyline /g)?.length ?? 0;
+    expect(lines([1, null, 3])).toBe(0);
+    expect(lines([1, 2, null, 3, 4, 5])).toBe(2);
+    expect(lines([1, 2, 3])).toBe(1);
+  });
+  it('ignores line values beyond the categories', () => {
+    const svg = renderChartSvg({ kind: 'line', categories: ['a', 'b'], series: [{ name: 'A', values: [1, 2, 3, null, 5] }], legend: false });
+    expect(svg.match(/<circle /g)?.length).toBe(2);
+  });
+  it('draws a negative pie value as its magnitude', () => {
+    const pie = (values: number[]): string => renderChartSvg({ kind: 'pie', categories: values.map((_, i) => `c${i}`), series: [{ name: 'S', values }], legend: false });
+    expect(pie([-3, 1]).match(/<path /g)?.length).toBe(2);
+    expect(pie([-3, 1])).toBe(pie([3, 1]));
+    expect(pie([-3])).toContain('<circle');
   });
   it('line axis can start above zero, or at zero when the data is near it', () => {
     expect(renderChartSvg(base({ kind: 'line', series: [{ name: 'A', values: [100, 110] }] }))).toContain('>100</text>');
     expect(renderChartSvg(base({ kind: 'line', series: [{ name: 'A', values: [1, 110] }] }))).toContain('>0</text>');
-    expect(renderChartSvg(base({ kind: 'line', series: [{ name: 'A', values: [null] }], categories: ['x'] }))).toContain('<polyline points=""');
+    // Excel's rule: zero-based unless the data spans under a sixth of its maximum
+    expect(renderChartSvg(base({ kind: 'line', series: [{ name: 'A', values: [60, 100] }] }))).toContain('>0</text>');
+    expect(renderChartSvg(base({ kind: 'line', series: [{ name: 'A', values: [90, 100] }] }))).not.toContain('>0</text>');
+    expect(renderChartSvg(base({ kind: 'line', series: [{ name: 'A', values: [null] }], categories: ['x'] }))).not.toContain('<polyline');
   });
   it('draws pies: slices, one slice, zero data', () => {
     const pieData = (values: (number | null)[]): ChartData => ({ kind: 'pie', categories: values.map((_, i) => `c${i}`), series: [{ name: 'S', values }], legend: true });
     const svg = renderChartSvg(pieData([1, 2, null, -1, 3]));
-    expect(svg.match(/<path /g)?.length).toBe(3);
+    expect(svg.match(/<path /g)?.length).toBe(4);
     expect(renderChartSvg(pieData([5, 0]))).toContain('<circle');
     expect(renderChartSvg(pieData([0, null]))).toContain('No data');
     expect(renderChartSvg(pieData([9, 1]))).toContain('A');
