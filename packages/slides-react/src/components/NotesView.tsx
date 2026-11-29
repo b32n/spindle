@@ -37,7 +37,7 @@ export function NotesView({ doc }: { doc: RichTextDoc }): React.ReactElement {
         return (
           <div key={i} style={{ display: 'flex', gap: 8, minHeight: '1.5em', paddingLeft: marker ? 4 : 0 }}>
             {marker && <span aria-hidden="true" style={{ flex: 'none' }}>{marker}</span>}
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: 1, minWidth: 0, whiteSpace: 'pre-wrap' }}>
               {runs(p.content).map((r, j) => {
                 const has = (t: string) => r.marks?.some((m) => m.type === t);
                 return (

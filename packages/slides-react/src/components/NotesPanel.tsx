@@ -3,20 +3,17 @@
 // below). A small ProseMirror view on the shared slides schema: edits commit to `Slide.notes` after a short pause, on
 // blur and on slide switch, as one engine history entry, and the field already syncs in collaboration rooms (the whole
 // notes document, last writer wins), so there is no extra collaboration key. The format buttons show while the notes
-// have focus and keep it (mousedown does not move focus).
+// have focus and keep it (mousedown does not move focus); lists also have Mod-Shift-7 (numbered) and Mod-Shift-8 (bulleted).
 
 import React, { useEffect, useRef, useState } from 'react';
-import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
-import { keymap } from 'prosemirror-keymap';
-import { baseKeymap, splitBlockAs, toggleMark } from 'prosemirror-commands';
-import { history, undo, redo } from 'prosemirror-history';
+import { toggleMark } from 'prosemirror-commands';
 import { Bold, Italic, Underline, List, ListOrdered } from 'lucide-react';
 import { slidesSchema, emptyRichText, type RichTextDoc } from '@b32nio/spindle-slides-core';
 import { useDeck, useActiveSlideId, useSlide } from '../hooks';
 import { useDeckContext } from '../context/DeckContext';
 import { ensureEditorStyles } from './RichTextEditor';
-import { createNotesCommitter, externalNotes, isEmptyDoc, toggleList } from './notes-edit';
+import { applyNotesTransaction, createNotesCommitter, createNotesState, isEmptyDoc, syncNotes, toggleList } from './notes-edit';
 
 const COMMIT_DELAY_MS = 500;
 const PLACEHOLDER = 'Add notes for the presenter…';
@@ -43,37 +40,18 @@ export function NotesPanel(): React.ReactElement {
     const mount = mountRef.current;
     if (!mount) return;
     const stored = (): RichTextDoc | undefined => deck.getSlide(slideId)?.notes;
-    const marks = slidesSchema.marks;
-    const keepList = splitBlockAs((node) => ({ type: node.type, attrs: node.attrs }));
     const { commit, schedule } = createNotesCommitter({
       getStored: stored,
       getDoc: () => view.state.doc.toJSON() as RichTextDoc,
       save: (doc) => deck.setSlideNotes(slideId, doc),
       delayMs: COMMIT_DELAY_MS,
     });
-    const state = EditorState.create({
-      doc: slidesSchema.nodeFromJSON(stored() ?? emptyRichText()),
-      plugins: [
-        history(),
-        keymap({
-          'Mod-b': toggleMark(marks.bold),
-          'Mod-i': toggleMark(marks.italic),
-          'Mod-u': toggleMark(marks.underline),
-          Enter: keepList,
-          'Mod-z': undo,
-          'Mod-y': redo,
-          'Shift-Mod-z': redo,
-        }),
-        keymap(baseKeymap),
-      ],
-    });
+    const state = createNotesState(stored() ?? emptyRichText());
     const view: EditorView = new EditorView(mount, {
       state,
       attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': PLACEHOLDER },
       dispatchTransaction(tr) {
-        view.updateState(view.state.apply(tr));
-        setEmpty(isEmptyDoc(view.state.doc.toJSON() as RichTextDoc));
-        if (tr.docChanged) schedule();
+        applyNotesTransaction(view, tr, setEmpty, schedule);
       },
       handleDOMEvents: {
         focus: () => (setFocused(true), false),
@@ -83,15 +61,8 @@ export function NotesPanel(): React.ReactElement {
     viewRef.current = view;
     setEmpty(isEmptyDoc(view.state.doc.toJSON() as RichTextDoc));
 
-    // A change that did not come from this view (remote edit, engine undo) replaces the text, unless it is being typed in.
-    const sync = () => {
-      if (view.hasFocus()) return;
-      const next = externalNotes(stored(), view.state.doc.toJSON() as RichTextDoc);
-      if (next) {
-        view.updateState(EditorState.create({ doc: slidesSchema.nodeFromJSON(next), plugins: view.state.plugins }));
-        setEmpty(isEmptyDoc(next));
-      }
-    };
+        // A change that did not come from this view (remote edit, engine undo) replaces the text, unless it is being typed in.
+    const sync = () => syncNotes(view, stored(), setEmpty);
     const offs = [deck.on('slideChange', sync), deck.on('deckChange', sync)];
 
     return () => {

@@ -1127,7 +1127,7 @@ export class DeckImpl {
 
   /**
    * True when a thread's anchor no longer exists (orphaned): its element is gone, or, for a slide-level thread (an empty
-   * element id, as the PPTX reader and the panel's slide comment make), its slide is.
+   * element id, as the PPTX reader makes), its slide is.
    */
   isThreadOrphaned(threadId: string): boolean {
     const t = this.comments.getThread(threadId);

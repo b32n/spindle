@@ -1,6 +1,6 @@
-import { EditorState, TextSelection } from 'prosemirror-state';
+import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { slidesSchema, emptyRichText, richTextFromPlainText as richText, type RichTextDoc } from '@b32nio/spindle-slides-core';
-import { createNotesCommitter, externalNotes, isEmptyDoc, listKind, needsCommit, normalizeDoc, toggleList } from './notes-edit';
+import { applyNotesTransaction, createNotesCommitter, createNotesState, externalNotes, syncNotes, isEmptyDoc, listKind, needsCommit, normalizeDoc, toggleList } from './notes-edit';
 
 const doc = (...paras: Array<{ text?: string; listType?: string }>): RichTextDoc => ({
   type: 'doc',
@@ -151,5 +151,86 @@ describe('createNotesCommitter', () => {
     c.schedule();
     jest.advanceTimersByTime(1000);
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe('createNotesState and its key bindings', () => {
+  type KeyHandler = (view: unknown, event: unknown) => boolean;
+  const press = (state: EditorState, key: string, shiftKey: boolean, ctrlKey: boolean, dispatch?: (tr: Transaction) => void): boolean => {
+    const event = { key, ctrlKey, metaKey: false, altKey: false, shiftKey, preventDefault() {} };
+    return state.plugins.some((p) => (p.props.handleKeyDown as KeyHandler | undefined)?.({ state, dispatch }, event));
+  };
+  const run = (state: EditorState, key: string, shiftKey = false): EditorState => {
+    let next = state;
+    expect(press(state, key, shiftKey, key !== 'Enter', (tr) => { next = next.apply(tr); })).toBe(true);
+    return next;
+  };
+
+  it('loads the doc with history and keymap plugins', () => {
+    const s = createNotesState(doc({ text: 'hi' }));
+    expect(s.doc.textContent).toBe('hi');
+    expect(s.plugins.length).toBeGreaterThanOrEqual(3);
+  });
+
+  it('Mod-Shift-8 bullets and Mod-Shift-7 numbers the paragraph, and the key is handled without a dispatch', () => {
+    let s = createNotesState(doc({ text: 'hi' }));
+    s = s.apply(s.tr.setSelection(TextSelection.create(s.doc, 1)));
+    s = run(s, '8', true);
+    expect(lists({ state: s })).toEqual(['bullet']);
+    s = run(s, '7', true);
+    expect(lists({ state: s })).toEqual(['number']);
+    const handled = press(s, '8', true, true);
+    expect(handled).toBe(true);
+    expect(lists({ state: s })).toEqual(['number']);
+  });
+
+  it('Enter inside a list item starts another item of the same list', () => {
+    let s = createNotesState(doc({ text: 'ab', listType: 'bullet' }));
+    s = s.apply(s.tr.setSelection(TextSelection.create(s.doc, 2)));
+    s = run(s, 'Enter');
+    expect(lists({ state: s })).toEqual(['bullet', 'bullet']);
+  });
+});
+
+describe('applyNotesTransaction and syncNotes', () => {
+  const viewOf = (d: RichTextDoc, focused = false) => {
+    let state = createNotesState(d);
+    return {
+      get state() { return state; },
+      updateState: jest.fn((s: EditorState) => { state = s; }),
+      hasFocus: () => focused,
+    };
+  };
+
+  it('applies the transaction, refreshes the placeholder flag and schedules a save only when the text changed', () => {
+    const v = viewOf(emptyRichText());
+    const setEmpty = jest.fn();
+    const schedule = jest.fn();
+    applyNotesTransaction(v, v.state.tr.insertText('x', 1), setEmpty, schedule);
+    expect(setEmpty).toHaveBeenLastCalledWith(false);
+    expect(schedule).toHaveBeenCalledTimes(1);
+    applyNotesTransaction(v, v.state.tr.setSelection(TextSelection.create(v.state.doc, 1)), setEmpty, schedule);
+    expect(schedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('syncNotes loads changed stored notes into an unfocused view, keeping its plugins', () => {
+    const v = viewOf(emptyRichText());
+    const setEmpty = jest.fn();
+    syncNotes(v, doc({ text: 'remote' }), setEmpty);
+    expect(v.state.doc.textContent).toBe('remote');
+    expect(v.state.plugins.length).toBeGreaterThanOrEqual(3);
+    expect(setEmpty).toHaveBeenCalledWith(false);
+    syncNotes(v, undefined, setEmpty);
+    expect(v.state.doc.textContent).toBe('');
+    expect(setEmpty).toHaveBeenLastCalledWith(true);
+  });
+
+  it('syncNotes leaves a matching or focused view alone', () => {
+    const v = viewOf(doc({ text: 'same' }));
+    syncNotes(v, doc({ text: 'same' }), jest.fn());
+    expect(v.updateState).not.toHaveBeenCalled();
+    const f = viewOf(emptyRichText(), true);
+    syncNotes(f, doc({ text: 'typed elsewhere' }), jest.fn());
+    expect(f.updateState).not.toHaveBeenCalled();
   });
 });

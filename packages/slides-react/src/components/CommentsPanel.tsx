@@ -100,8 +100,6 @@ export function CommentsPanel({ onClose }: { onClose: () => void }): React.React
   // Attached to a slide the deck no longer lists: kept with the orphans rather than dropped.
   const orphaned = c.threads.filter((t) => c.isOrphaned(t.id) || !slideIds.includes(t.anchor.slideId));
 
-  const selectThreadElement = (t: SlidesCommentThread) => showThread(deck, t);
-
   return (
     <aside style={{ width: 300, flex: 'none', borderLeft: '1px solid #e2e4e8', background: '#fbfcfe', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       <header style={{ display: 'flex', alignItems: 'center', padding: '10px 14px', borderBottom: '1px solid #e2e4e8' }}>
@@ -138,7 +136,7 @@ export function CommentsPanel({ onClose }: { onClose: () => void }): React.React
           <section key={g.id} aria-label={`Slide ${g.number} comments`}>
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: '#5b6472', margin: '4px 0 8px' }}>Slide {g.number}</div>
             {g.threads.map((t) => (
-              <ThreadCard key={t.id} thread={t} orphaned={false} onSelect={() => selectThreadElement(t)} />
+              <ThreadCard key={t.id} thread={t} orphaned={false} onSelect={() => showThread(deck, t)} />
             ))}
           </section>
         ))}

@@ -493,12 +493,13 @@ lockstep.
 ### Sheets and slides fidelity
 
 - **Slides: rich speaker notes editing and comment display polish (K8).** The notes pane is a rich text editor (bold, italic, underline, bulleted and
-  numbered paragraphs, with Mod-B, Mod-I and Mod-U and a small format bar that shows while the notes have focus), commits to `Slide.notes` as one
+  numbered paragraphs, with Mod-B, Mod-I, Mod-U, Mod-Shift-7 (numbered) and Mod-Shift-8 (bulleted) and a small format bar that shows while the notes have focus), commits to `Slide.notes` as one
   undo step after a pause, on blur and on slide switch, follows engine undo and remote edits when not being typed in, and the presenter panel (`S`) draws
   the formatting. `Slide.notes` was already synced in the room as JSON, so no collaboration key is added and `COLLAB_SCHEMA_VERSION` stays at 10.
   Comments: a slide-level thread (the empty element id of an imported slide comment, which an export writes back as a slide comment) is attached to
   its slide, not "no longer attached", and `deck.isThreadOrphaned` follows that; the panel groups threads by slide, shows the author's initials as the
-  file gave them, the time of each comment, `(edited)` and `Resolved`, lists replies oldest first, and a click on a slide-level thread opens its slide.
+  file gave them, the time of each comment, `(edited)` and `Resolved`, lists replies oldest first, and a click on a slide-level thread opens its slide. An imported element comment whose shape is not on the slide also keeps the empty element id, so it now
+  shows as a slide comment (as an export already wrote it) rather than under "No longer attached".
   `pptx.notes` keeps its count and `approximated` state (the notes master's styles still apply only where the notes state none); its text now says the
   formatting is editable in the notes pane and other formatting is kept, not editable.
 - **Slides: PPTX round trip to zero on modelled constructs (KC-gap).** The 41 differences of the corpus round trip are down to 5: modern

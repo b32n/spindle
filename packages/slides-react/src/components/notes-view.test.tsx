@@ -32,6 +32,10 @@ describe('NotesView', () => {
     expect(html).toMatch(/1\.<\/span>.*again/);
   });
 
+  it('keeps runs of spaces in a paragraph', () => {
+    expect(html).toContain('white-space:pre-wrap');
+  });
+
   it('hasNotesText ignores empty and blank notes', () => {
     expect(hasNotesText(undefined)).toBe(false);
     expect(hasNotesText({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe(false);

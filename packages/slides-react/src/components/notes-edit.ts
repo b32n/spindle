@@ -1,6 +1,9 @@
 // Pure helpers of the notes editor (NotesPanel): list toggling and the decision to commit.
 
-import type { EditorState, Transaction } from 'prosemirror-state';
+import { EditorState, type Transaction } from 'prosemirror-state';
+import { keymap } from 'prosemirror-keymap';
+import { baseKeymap, splitBlockAs, toggleMark } from 'prosemirror-commands';
+import { history, undo, redo } from 'prosemirror-history';
 import { slidesSchema, emptyRichText, type ParagraphAttrs, type RichTextDoc } from '@b32nio/spindle-slides-core';
 
 export type ListType = 'bullet' | 'number';
@@ -9,7 +12,7 @@ export type ListType = 'bullet' | 'number';
 export interface ListView {
   state: EditorState;
   dispatch(tr: Transaction): void;
-  focus(): void;
+  focus?(): void;
 }
 
 /** The list a paragraph is in: an imported PPTX `bullet` (which wins over `listType`, as in the renderers) or the editor's `listType`. */
@@ -36,7 +39,7 @@ export function toggleList(view: ListView, type: ListType): void {
     tr.setNodeMarkup(pos, undefined, all ? { ...attrs, marginLeft: null, firstLineIndent: null } : attrs);
   }
   view.dispatch(tr);
-  view.focus();
+  view.focus?.();
 }
 
 /** True when no paragraph holds any inline content. */
@@ -84,4 +87,55 @@ export function createNotesCommitter(opts: {
       timer = setTimeout(commit, opts.delayMs);
     },
   };
+}
+
+/** The editor state of the notes pane: history and the key bindings (marks, Mod-Shift-7 numbered and Mod-Shift-8 bulleted lists, Enter keeping the list). */
+export function createNotesState(doc: RichTextDoc): EditorState {
+  const marks = slidesSchema.marks;
+  const keepList = splitBlockAs((node) => ({ type: node.type, attrs: node.attrs }));
+  const list = (type: ListType) => (state: EditorState, dispatch?: (tr: Transaction) => void): boolean => {
+    if (dispatch) toggleList({ state, dispatch }, type);
+    return true;
+  };
+  return EditorState.create({
+    doc: slidesSchema.nodeFromJSON(doc),
+    plugins: [
+      history(),
+      keymap({
+        'Mod-b': toggleMark(marks.bold),
+        'Mod-i': toggleMark(marks.italic),
+        'Mod-u': toggleMark(marks.underline),
+        'Mod-Shift-7': list('number'),
+        'Mod-Shift-8': list('bullet'),
+        Enter: keepList,
+        'Mod-z': undo,
+        'Mod-y': redo,
+        'Shift-Mod-z': redo,
+      }),
+      keymap(baseKeymap),
+    ],
+  });
+}
+
+/** The part of an EditorView the transaction and sync handlers need. */
+export interface NotesView {
+  state: EditorState;
+  updateState(state: EditorState): void;
+  hasFocus(): boolean;
+}
+
+/** Apply a transaction to the view, refresh the placeholder flag, and schedule a save when the text changed. */
+export function applyNotesTransaction(view: NotesView, tr: Transaction, setEmpty: (empty: boolean) => void, schedule: () => void): void {
+  view.updateState(view.state.apply(tr));
+  setEmpty(isEmptyDoc(view.state.doc.toJSON() as RichTextDoc));
+  if (tr.docChanged) schedule();
+}
+
+/** Load the slide's notes into an unfocused view when they changed under it (remote edit, engine undo); never while it is typed in. */
+export function syncNotes(view: NotesView, stored: RichTextDoc | undefined, setEmpty: (empty: boolean) => void): void {
+  if (view.hasFocus()) return;
+  const next = externalNotes(stored, view.state.doc.toJSON() as RichTextDoc);
+  if (!next) return;
+  view.updateState(EditorState.create({ doc: slidesSchema.nodeFromJSON(next), plugins: view.state.plugins }));
+  setEmpty(isEmptyDoc(next));
 }

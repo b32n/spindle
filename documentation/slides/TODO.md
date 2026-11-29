@@ -54,6 +54,7 @@ Not in the current scope; verified absent in code.
       caps, character spacing, language) and slide-number/date/footer fields are done in K3c (the editor shows a
       field's stored text; a date follows the viewer's locale; footer fields have no insert control yet).
 - [x] **Rich speaker notes** — `NotesPanel.tsx` edits bold, italic, underline, bullets and numbering (K8); colour, size, links and spacing in imported notes are kept but have no controls.
+- [ ] **Notes list editing** — in the notes pane, Enter on an empty list item adds another item instead of leaving the list, and Backspace at the start of an item does not un-list it; the toggle button or Mod-Shift-7/8 is the way out.
 - [ ] **Add a comment to a slide** — the comments panel shows and groups slide-level threads (as imported from PPTX) but its add-comment control is element-only, so a thread attached to a slide cannot be created in the editor. Left out of K8 to keep default controls (and the a11y and visual baselines) unchanged.
 - [ ] **Real PDF / PNG export backend** — intentionally **not** in these
       packages; PDF/PNG export is delegated to the host app (`SlidesEditor.tsx`); `.pptx` Download is built in. A
