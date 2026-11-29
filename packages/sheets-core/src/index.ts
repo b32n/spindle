@@ -4,6 +4,7 @@ export * from './types';
 export * from './comments';
 export { WorkbookImpl } from './workbook';
 export { SheetImpl } from './sheet';
+export { nextDefaultSheetName } from './sheet-names';
 export { getCollabBlockers, CollabBlockedError } from './collab/blockers';
 export type { CollabBlocker } from './collab/blockers';
 export { StylePool } from './style-pool';

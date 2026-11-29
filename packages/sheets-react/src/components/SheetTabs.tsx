@@ -1,5 +1,6 @@
 import React, { memo, useCallback, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { nextDefaultSheetName } from '@b32nio/spindle-sheets-core';
 import { useWorkbook } from '../context/WorkbookContext';
 import { focusInitial, focusTab, menuKeyAction, runMenuKey, stepIndex, tabKeyAction } from './menuKeys';
 import { anchorOf, hideTab, popupStyle, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomOptions } from './sheetView';
@@ -85,8 +86,12 @@ export const SheetTabs = memo(function SheetTabs({
   const handleRenameSubmit = useCallback(
     (sheetId: string) => {
       if (!readOnly && editingName.trim() && editingName !== workbook.getSheet(sheetId).name) {
-        workbook.renameSheet(sheetId, editingName.trim());
-        onSheetRename?.(sheetId, editingName.trim());
+        // (a name another sheet has, in any case, is refused: the sheet keeps its name)
+        const owner = workbook.getSheetIdByName(editingName.trim());
+        if (owner === undefined || owner === sheetId) {
+          workbook.renameSheet(sheetId, editingName.trim());
+          onSheetRename?.(sheetId, editingName.trim());
+        }
       }
       setEditingSheetId(null);
       setEditingName('');
@@ -155,10 +160,10 @@ export const SheetTabs = memo(function SheetTabs({
 
   const handleAddSheet = useCallback(() => {
     if (readOnly) return;
-    const newSheet = workbook.addSheet(`Sheet${sheets.length + 1}`);
+    const newSheet = workbook.addSheet(nextDefaultSheetName(workbook.getSheetNames()));
     workbook.setActiveSheet(newSheet.id);
     onSheetAdd?.();
-  }, [workbook, sheets.length, onSheetAdd, readOnly]);
+  }, [workbook, onSheetAdd, readOnly]);
 
   const handleDeleteSheet = useCallback(
     (sheetId: string, e: React.MouseEvent) => {
@@ -367,7 +372,7 @@ export function TabContextMenu({
   const { canHide, hidden } = tabMenu(workbook);
   const ref = React.useRef<HTMLDivElement>(null);
 
-  useDismiss(true, [ref], onClose);
+  useDismiss(true, ref, null, onClose);
   useEffect(() => focusInitial(ref.current), []);
 
   const item = (label: string, onClick: () => void, disabled = false) => (
@@ -416,7 +421,7 @@ function ZoomControl({ readOnly }: { readOnly: boolean }) {
     if (restoreFocus) button.current?.focus();
   }, []);
   const open = anchor !== null;
-  useDismiss(open, [button, menu], close);
+  useDismiss(open, button, menu, close);
   useEffect(() => (open ? focusInitial(menu.current) : undefined), [open]);
   return (
     <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
@@ -472,12 +477,13 @@ function onMenuKeyDown(e: React.KeyboardEvent, menu: HTMLElement | null, close: 
   else if (result === 'leave') close(true);
 }
 
-/** Close a popup (`open`) on a press outside all of `refs` (focus stays where the press put it) or on Escape (focus goes back to the trigger). */
-function useDismiss(open: boolean, refs: Array<React.RefObject<HTMLElement | null>>, onClose: (restoreFocus: boolean) => void): void {
+/** Close a popup (`open`) on a press outside `inside` and `alsoInside` (focus stays where the press put it) or on Escape (focus goes back to the trigger). */
+function useDismiss(open: boolean, inside: React.RefObject<HTMLElement | null>, alsoInside: React.RefObject<HTMLElement | null> | null, onClose: (restoreFocus: boolean) => void): void {
+  // (ref objects keep their identity: a list built in the caller would be new each render and subscribe the listeners again each time)
   useEffect(() => {
     if (!open) return undefined;
     const outside = (e: MouseEvent) => {
-      if (!refs.some((r) => r.current?.contains(e.target as Node))) onClose(false);
+      if (!inside.current?.contains(e.target as Node) && !alsoInside?.current?.contains(e.target as Node)) onClose(false);
     };
     const escape = (e: KeyboardEvent) => {
       if (menuKeyAction(e.key) === 'close') onClose(true);
@@ -488,5 +494,5 @@ function useDismiss(open: boolean, refs: Array<React.RefObject<HTMLElement | nul
       document.removeEventListener('mousedown', outside, true);
       document.removeEventListener('keydown', escape, true);
     };
-  }, [open, refs, onClose]);
+  }, [open, inside, alsoInside, onClose]);
 }

@@ -253,4 +253,67 @@ describe('SheetTabs flow', () => {
     expect(added).toEqual([true, false]);
     expect(wb.sheets.size).toBe(3);
   });
+
+  it('the add button names the sheet over every sheet: a hidden Sheet2 is not taken for free (no second Sheet2)', () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const hidden = wb.addSheet('Sheet2').id;
+    const veryHidden = wb.addSheet('sheet3').id;
+    wb.setSheetVisibility(hidden, 'hidden');
+    wb.setSheetVisibility(veryHidden, 'veryHidden');
+    mockWb.current = wb;
+    const root = <SheetTabs />;
+    const add = () => (findAll(settle(root), (el) => el.props.title === 'Add new sheet')[0].props.onClick as () => void)();
+    add();
+    add();
+    expect(wb.getSheetNames()).toEqual(['Sheet1', 'Sheet2', 'sheet3', 'Sheet4', 'Sheet5']);
+  });
+
+  const rename = (root: React.ReactElement, tabIndex: number, name: string): void => {
+    let tree = settle(root);
+    const tab = tabs(tree)[tabIndex];
+    const sheetId = tab.props['data-sheet-id'] as string;
+    (tab.props.onDoubleClick as () => void)();
+    tree = settle(root);
+    const input = findAll(tree, (el) => el.props.type === 'text')[0];
+    (input.props.onChange as (e: unknown) => void)({ target: { value: name } });
+    tree = settle(root);
+    (findAll(tree, (el) => el.props.type === 'text')[0].props.onKeyDown as (e: unknown) => void)({ key: 'Enter' });
+    void sheetId;
+  };
+
+  it('renaming a tab to a name another sheet has (hidden ones and other cases too) keeps the name and the sheet list; a free name renames', () => {
+    const { wb, ids } = setup();
+    wb.setSheetVisibility(ids[2], 'hidden');
+    const renamed: string[] = [];
+    const root = <SheetTabs onSheetRename={(_id, name) => renamed.push(name)} />;
+    rename(root, 0, 'three');
+    rename(root, 0, 'TWO');
+    expect(wb.getSheetNames()).toEqual(['Sheet1', 'Two', 'Three']);
+    expect(renamed).toEqual([]);
+    expect(findAll(settle(root), (el) => el.props.type === 'text')).toHaveLength(0);
+    rename(root, 0, 'SHEET1');
+    rename(root, 0, 'Free');
+    expect(wb.getSheetNames()).toEqual(['Free', 'Two', 'Three']);
+    expect(renamed).toEqual(['SHEET1', 'Free']);
+  });
+
+  it('an open menu keeps one subscription on the document through any number of renders (the refs array is new each render)', () => {
+    setup();
+    const root = <SheetTabs />;
+    let tree = settle(root);
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    const added: Record<string, number> = { mousedown: 0, keydown: 0 };
+    const doc = (globalThis as unknown as { document: { addEventListener: (type: string, fn: Listener) => void } }).document;
+    const addEventListener = doc.addEventListener;
+    doc.addEventListener = (type, fn) => {
+      added[type] = (added[type] ?? 0) + 1;
+      addEventListener(type, fn);
+    };
+    for (let i = 0; i < 5; i++) tree = settle(root);
+    doc.addEventListener = addEventListener;
+    expect(menuOf(tree)).toBeDefined();
+    expect(listeners.get('mousedown')?.size).toBe(1);
+    expect(listeners.get('keydown')?.size).toBe(1);
+    expect(added).toEqual({ mousedown: 1, keydown: 1 }); // subscribed once by the first settle, not again by the next four
+  });
 });

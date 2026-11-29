@@ -29,6 +29,7 @@ import {
   mergedRegionKey,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
+import { SheetNames } from './sheet-names';
 import { sameCalcSettings, sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import type { CommentStore, CommentMutationEvent, SheetCommentThread } from './comments';
 import {
@@ -120,7 +121,9 @@ export class WorkbookImpl implements Workbook {
     this.activeSheetId = defaultSheet.id;
   }
 
-  addSheet(name: string): Sheet {
+  /** A sheet named `name`; a name another sheet has (any case) gets ` (2)`, ` (3)`, ... so names stay unique. */
+  addSheet(requested: string): Sheet {
+    const name = new SheetNames(this.getSheetNames()).claim(requested);
     const id = `sheet_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const sheet = new SheetImpl(id, name);
     this.sheets.set(id, sheet);
@@ -282,6 +285,11 @@ export class WorkbookImpl implements Workbook {
     const sheet = this.getSheet(sheetId);
     const oldName = sheet.name;
     if (oldName === newName) return;
+    // (another sheet's name in any case is refused; a change of case of the sheet's own name is a rename)
+    const lower = newName.toLowerCase();
+    for (const other of this.sheets.values()) {
+      if (other.id !== sheetId && other.name.toLowerCase() === lower) throw new Error(`Sheet name already in use: ${newName}`);
+    }
     sheet.name = newName;
     // Rewrite cross-sheet references so they follow the rename instead of
     // breaking to #REF!, then recompute the affected formulas.
@@ -1644,12 +1652,16 @@ export class WorkbookImpl implements Workbook {
     //   2. Legacy form  — no rowOrder; cell keys are numeric "r:c". Convenient
     //      for hand- or AI-authored JSON. We materialize stable IDs as we
     //      load.
+    // A document, a file or two peers adding or renaming at once can hold one name twice: the later sheet in the order
+    // (the same on every peer) gets ` (2)`, ` (3)`, ... so every peer repairs it alike.
+    const loadedNames = new SheetNames();
     for (const sheetData of data.sheets) {
       const useStable = !!(sheetData.rowOrder || sheetData.colOrder);
+      const sheetName = loadedNames.claim(sheetData.name);
 
       // 1. Create the sheet with only the config fields that don't need ID
       //    translation. The rest are filled in below.
-      const sheet = new SheetImpl(sheetData.id, sheetData.name, {
+      const sheet = new SheetImpl(sheetData.id, sheetName, {
         defaultRowHeight: sheetData.config.defaultRowHeight,
         defaultColWidth: sheetData.config.defaultColWidth,
         showGridLines: sheetData.config.showGridLines,
