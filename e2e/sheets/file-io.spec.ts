@@ -266,7 +266,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(out.getCell('B2').value).toMatchObject({ formula: 'A1*3', result: 30 });
   });
 
-  test('S-FIO-25 a hidden sheet has no tab; the tab menu unhides it and hides it again', async ({
+  test('S-FIO-25 a hidden sheet has no tab; the tab menu unhides it and hides it again; the zoom menu scales the grid', async ({
     page,
   }) => {
     // an .xlsx with a visible and a hidden sheet (written here: nothing to download or convert)
@@ -317,6 +317,17 @@ test.describe('sheets: file open / download round-trips', () => {
       ['Quiet', false],
     ]);
     await expect(tabs).toHaveCount(1);
+
+    // the zoom button's menu (drawn in the page body, above the strip) sets the sheet's zoom, and the grid layer follows
+    const zoomOf = () =>
+      page.evaluate(() => (window as any).__spindle.workbook.getSheet().getZoom());
+    await expect.poll(zoomOf).toBe(100);
+    await page.getByRole('button', { name: 'Zoom 100%' }).click();
+    await page.getByRole('menuitemradio', { name: '150%' }).click();
+    await expect.poll(zoomOf).toBe(150);
+    await expect(page.getByTestId('sheet-zoom-layer')).toHaveAttribute('data-zoom', '150');
+    await expect(page.getByRole('button', { name: 'Zoom 150%' })).toBeVisible();
+    await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
   });
 
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
