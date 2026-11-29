@@ -492,7 +492,7 @@ lockstep.
 
 ### Sheets and slides fidelity
 
-- **Painting order of column and row formats is tested (S6b, tests only).** The recording-context tests of the canvas now assert the order of the calls (a cell's fill before its own borders and before the grid lines; a border's visible part is not hidden), the wiring guard of `CanvasGrid` ignores comments and pins the arguments of `canvasLineFormats`, and the header sizes and the visible-range margins come from `CanvasGrid`'s own constants (`widenedVisibleRange`, behaviour unchanged).
+- **Thick cell borders are no longer partly covered by neighbouring fills and grid lines (fix of S6, S6b).** The canvas painted each cell's fill and borders row by row and the grid lines after every cell, so the next cell's fill and the grid line covered the right half and the middle pixel of a 3 px border (and the bottom edge): only 1 px of it showed. A frame is now painted in passes: every background, the grid lines, merged backgrounds, content, then every border. Found by the painting-order assertions the recording-context tests of the canvas now make (the order of the calls; every pixel of a border visible). The wiring guard of `CanvasGrid` ignores comments and pins the arguments of `canvasLineFormats`, and the header sizes and visible-range margins come from `CanvasGrid`'s own constants (`widenedVisibleRange`, behaviour unchanged).
 - **Shared read-only chart renderer, first part (X11a).** `@b32nio/spindle-shared/chart` holds the `ChartData` model, axis
   scale helpers and a deterministic, DOM-free SVG renderer for bar, column, line and pie charts (axes, gridlines, ticks,
   legend, title; all text escaped, only `#rrggbb` colours, `role="img"` with an `aria-label`). `@b32nio/spindle-io/chart`
