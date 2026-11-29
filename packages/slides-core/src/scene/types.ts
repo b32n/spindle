@@ -499,9 +499,9 @@ export interface OpaquePartRef {
 }
 
 /**
- * Content from an imported PPTX that the editor keeps but can neither edit nor draw (plan K11, decision D5): a chart, a
+ * Content from an imported PPTX that the editor keeps but cannot edit (plan K11, decision D5): a chart, a
  * SmartArt diagram, an OLE object or control, an audio or video clip, ink. It is drawn as a labelled placeholder ("Chart:
- * <title> (kept, not editable)") and can be moved, resized and deleted like any element; the parts it refers to stay in the
+ * <title> (kept, not editable)"), except a chart, which is drawn read-only where its cache is usable. It can be moved, resized and deleted like any element; the parts it refers to stay in the
  * opaque part store so an export can write them back unchanged.
  */
 export interface OpaqueElement extends ElementBase {

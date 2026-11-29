@@ -358,6 +358,10 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 |---|---|---|---|---|---|
 | SL-ADJ-01 | dragging the handle of a rounded rectangle changes its corner radius and undo restores it | covered |  |  | `e2e/slides/adjustment-handles.spec.ts` |
 | SL-ADJ-02 | a callout shows a handle for its tail and a plain rectangle shows none | covered |  |  | `e2e/slides/adjustment-handles.spec.ts` |
+| SL-CHT-01 | the charts deck draws its bar, line and pie charts as svg with their series and points, and keeps the scatter placeholder | covered | yes |  | `e2e/slides/charts.spec.ts` |
+| SL-CHT-02 | a chart is drawn in the stage, the filmstrip thumbnails and present mode, and still reads as kept, not editable | covered |  |  | `e2e/slides/charts.spec.ts` |
+| SL-CHT-03 | a drawn chart selects, moves, resizes, undoes and deletes like any element | covered |  |  | `e2e/slides/charts.spec.ts` |
+| SL-CHT-04 | Download then Open keeps every chart part byte for byte and the drawn charts | covered |  |  | `e2e/slides/charts.spec.ts` |
 | SL-COL-01 | an element moved by one client moves for the other | covered | yes |  | `e2e/slides/collab.spec.ts` |
 | SL-COL-02 | inserted elements and deletions propagate | covered |  |  | `e2e/slides/collab.spec.ts` |
 | SL-COL-03 | new slides appear in both filmstrips | covered |  |  | `e2e/slides/collab.spec.ts` |
@@ -430,7 +434,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | SL-NOT-05 | the presenter panel draws the notes formatting | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-NOT-06 | merely visiting slides with notes records no undo step and no change | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-CMT-03 | an imported slide comment and its reply show in the panel, not as "no longer attached" | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
-| SL-OPQ-01 | the charts deck shows one labelled placeholder per source chart and keeps the chart parts | covered |  |  | `e2e/slides/opaque-content.spec.ts` |
+| SL-OPQ-01 | the charts deck shows one chart element per source chart (drawn, or a labelled placeholder) and keeps the chart parts | covered |  |  | `e2e/slides/opaque-content.spec.ts` |
 | SL-TXT-09 | custom bullet, numbering, line height, spacing and margins render and persist | covered |  |  | `e2e/slides/paragraph-attrs.spec.ts` |
 | SL-PRS-01 | Present opens full-screen present mode on the active slide | covered | yes |  | `e2e/slides/present-and-more.spec.ts` |
 | SL-PRS-02 | arrow keys, space, PageDown/Up, Home and End navigate | covered |  |  | `e2e/slides/present-and-more.spec.ts` |
@@ -520,7 +524,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 456
+- covered: 460
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

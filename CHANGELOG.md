@@ -498,6 +498,14 @@ lockstep.
   adds `parseChartXml`, which reads a DrawingML chart part from its cached values only, with the importer's safe XML
   parser and series/point caps, and says why a chart is not drawn (scatter, area, combo, 3-D, stacked, log or reversed value axis). Fixed value-axis bounds are honoured; the drawn point count is bounded (every n-th category above 2000 elements). Honours `c:dispBlanksAs` `span`/`zero` for lines (absent is drawn as gap) and the automatic single-series title. Known limitations: numeric (date) category caches show raw serials; bar and column axes always include zero (Excel's rule for them is undocumented). Nothing draws
   charts yet: slides and sheets still show the "kept, not editable" placeholder until the wiring parts land.
+- **Slides: charts drawn read-only (X11b).** An imported chart (an opaque `chart` element) whose cached chart part is in the
+  opaque store is drawn as an SVG in the stage, the filmstrip thumbnails and present mode, instead of the labelled
+  placeholder, when the reader draws it (bar, column, line and single-series pie charts, from their cached values only; never
+  the embedded workbook). Scatter, area, 3-D, combination, stacked and multi-series pie charts, a log or reversed value axis, an
+  empty or oversized cache and a missing part keep the placeholder. The element is unchanged otherwise (select, move, resize,
+  delete; "kept, not editable"), the chart parts are never rewritten and export re-emits them byte for byte. Parsing is lazy and
+  cached per part hash. `slides-core` exports `opaqueChartDrawing`. The `pptx.charts` loss item stays `kept`; its effect text and
+  `documentation/import-loss.md` now say charts are drawn read-only only where the cache is usable.
 - **Slides: rich speaker notes editing and comment display polish (K8).** The notes pane is a rich text editor (bold,
   italic, underline, bulleted and numbered paragraphs, with Mod-B, Mod-I, Mod-U, Mod-Shift-7 (numbered) and
   Mod-Shift-8 (bulleted) and a small format bar that shows while the notes have focus), commits to `Slide.notes` as

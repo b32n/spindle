@@ -10,14 +10,14 @@
 import React, { useCallback, useSyncExternalStore } from 'react';
 import { useElement, useTheme } from '../../hooks';
 import { useDeckContext } from '../../context/DeckContext';
-import type { ShapeElement, SlideElement } from '@b32nio/spindle-slides-core';
+import type { DeckImpl, OpaqueElement, ShapeElement, SlideElement } from '@b32nio/spindle-slides-core';
 import { TextView } from './TextView';
 import { ShapeView } from './ShapeView';
 import { ImageView } from './ImageView';
 import { LineView } from './LineView';
 import { ConnectorView } from './ConnectorView';
 import { TableView } from './TableView';
-import { OpaqueView } from './OpaqueView';
+import { OpaqueView, type OpaqueStorePart } from './OpaqueView';
 
 /** An editable shape: redraws with the live adjustment values while one of its handles is dragged. */
 function LiveShapeView({ el, theme }: { el: ShapeElement; theme: ReturnType<typeof useTheme> }): React.ReactElement {
@@ -27,7 +27,30 @@ function LiveShapeView({ el, theme }: { el: ShapeElement; theme: ReturnType<type
   return <ShapeView el={live ? { ...el, adjustments: live } : el} theme={theme} interactive />;
 }
 
-function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, interactive: boolean): React.ReactElement {
+/** The cached chart part of a chart element (the root part), when the deck holds it. */
+function chartPart(el: OpaqueElement, deck: DeckImpl | undefined): OpaqueStorePart | undefined {
+  const ref = el.kind === 'chart' ? el.partRefs.find((r) => r.role === 'chart') : undefined;
+  return ref ? deck?.getOpaquePart(ref.hash) : undefined;
+}
+
+/** Calls `onChange` when the deck's opaque parts change (a peer's parts arriving in collaboration, a new document). */
+export function subscribeOpaqueParts(deck: DeckImpl | undefined, onChange: () => void): () => void {
+  if (!deck) return () => undefined;
+  return deck.on('deckChange', (e) => {
+    const keys = (e.payload as { keys?: string[] } | undefined)?.keys;
+    if (keys?.includes('opaqueParts') || keys?.includes('*')) onChange();
+  });
+}
+
+/** A chart element; it redraws when its part arrives after the element (the part is the snapshot, so nothing else re-renders). */
+function ChartElementView({ el, deck }: { el: OpaqueElement; deck: DeckImpl | undefined }): React.ReactElement {
+  const subscribe = useCallback((onChange: () => void) => subscribeOpaqueParts(deck, onChange), [deck]);
+  const read = (): OpaqueStorePart | undefined => chartPart(el, deck);
+  const part = useSyncExternalStore(subscribe, read, read);
+  return <OpaqueView el={el} part={part} />;
+}
+
+function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, interactive: boolean, deck?: DeckImpl): React.ReactElement {
   switch (el.type) {
     case 'text':
       return <TextView el={el} theme={theme} interactive={interactive} />;
@@ -40,7 +63,8 @@ function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, inter
     case 'table':
       return <TableView el={el} theme={theme} interactive={interactive} />;
     case 'opaque':
-      return <OpaqueView el={el} />;
+      // Only a chart reads a part, so only a chart subscribes to the deck's part changes.
+      return el.kind === 'chart' ? <ChartElementView el={el} deck={deck} /> : <OpaqueView el={el} />;
   }
 }
 
@@ -53,7 +77,7 @@ export function ElementView({
 }): React.ReactElement | null {
   const el = useElement(elementId);
   const theme = useTheme();
-  const { nodes } = useDeckContext();
+  const { nodes, deck } = useDeckContext();
 
   const ref = useCallback(
     (node: HTMLDivElement | null) => {
@@ -89,7 +113,7 @@ export function ElementView({
 
   return (
     <div ref={ref} data-element-id={el.id} style={style}>
-      {renderInner(el, theme, interactive)}
+      {renderInner(el, theme, interactive, deck)}
     </div>
   );
 }

@@ -20,9 +20,11 @@ Not in the current scope; verified absent in code.
       deck (`importFromPptx`); Download writes a `.pptx` (`exportToPptx`). A corpus of test decks with a construct
       manifest (`fixtures/pptx/`) and a golden runner (`npm run slides:pptx-fidelity`) record what each deck holds;
       loss ids are in `documentation/import-loss.md`. Still open: Open fails while collaboration is attached, and
-      constructs the editor cannot edit (charts, transitions, …) are kept for saving back but not shown or editable.
-- [ ] **Charts** as a first-class element type (bar / line / pie, …). No chart
-      element or renderer exists.
+      constructs the editor cannot edit (charts, transitions, …) are kept for saving back; transitions are not shown, and a
+      chart is drawn read-only (bar, column, line, single-series pie, from its cached values) where the cache is usable,
+      otherwise as a labelled placeholder; none is editable.
+- [ ] **Charts** as a first-class, editable element type. Imported charts are only drawn read-only (bar / column /
+      line / single-series pie, from the cached values); there is no chart element to create or edit.
 - [ ] **Video / audio** elements — absent from the `SlideElement` union.
 - [ ] **Element animations & a slide-transition library** — present mode ships
       only a single 150 ms cross-fade; there are no per-element animations and
