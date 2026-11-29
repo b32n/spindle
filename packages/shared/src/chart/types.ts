@@ -18,6 +18,8 @@ export interface ChartData {
   categories: string[];
   series: ChartSeries[];
   legend: boolean;
+  /** The category axis runs in reverse (`c:orientation val="maxMin"`). */
+  reverseCategories?: boolean;
 }
 
 /** Why a chart is not drawn (the placeholder stays). */
@@ -28,7 +30,8 @@ export type ChartUnsupportedReason =
   | 'combo'
   | 'stacked'
   | 'empty'
-  | 'too-large';
+  | 'too-large'
+  | 'multi-series-pie';
 
 export type ChartParseResult = { ok: true; data: ChartData } | { ok: false; reason: ChartUnsupportedReason };
 

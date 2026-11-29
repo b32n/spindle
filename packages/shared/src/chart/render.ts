@@ -19,9 +19,14 @@ const TEXT = '#404040';
 const GRID = '#d9d9d9';
 const FONT = 'font-family="sans-serif"';
 
-/** Escape text for element content and attribute values. */
+/** Remove what XML 1.0 forbids in text (control characters, lone surrogates, U+FFFE/U+FFFF). */
+export function stripInvalidXmlChars(s: string): string {
+  return s.replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '');
+}
+
+/** Escape text for element content and attribute values; characters XML cannot carry are dropped. */
 export function escapeXml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;'));
+  return stripInvalidXmlChars(s).replace(/[&<>"']/g, (c) => (c === '&' ? '&amp;' : c === '<' ? '&lt;' : c === '>' ? '&gt;' : c === '"' ? '&quot;' : '&#39;'));
 }
 
 /** `#rrggbb` (lower-cased) or `undefined`. */
@@ -29,33 +34,52 @@ export function safeColor(c: string | undefined): string | undefined {
   return c !== undefined && /^#[0-9a-fA-F]{6}$/.test(c) ? c.toLowerCase() : undefined;
 }
 
+const DEFAULT_WIDTH = 480;
+const DEFAULT_HEIGHT = 320;
+const MIN_SIZE = 80;
+const MAX_SIZE = 8192;
+const MAX_LEGEND_ROWS = 3;
+const MAX_LABEL = 300;
+/** Values beyond this are treated as missing: arithmetic on them overflows to Infinity/NaN. */
+const MAX_VALUE = 1e100;
+
+const clampSize = (n: unknown, fallback: number): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, n)) : fallback);
+const usable = (v: number | null): v is number => v !== null && Number.isFinite(v) && Math.abs(v) <= MAX_VALUE;
+
 const num = (n: number): string => String(Number(n.toFixed(2)));
 const palette = (i: number): string => CHART_PALETTE[i % CHART_PALETTE.length];
 
 /** The accessible name: title, kind and a series summary. */
 export function chartLabel(d: ChartData): string {
-  const names = d.series.map((s) => s.name).join(', ');
+  const names = trim(d.series.map((s) => s.name).join(', '), MAX_LABEL);
   const points = d.categories.length;
-  return `${d.title ? `${d.title}: ` : ''}${d.kind} chart, ${d.series.length} series${names ? ` (${names})` : ''}, ${points} categories`;
+  return `${d.title ? `${trim(d.title, 80)}: ` : ''}${d.kind} chart, ${d.series.length} series${names ? ` (${names})` : ''}, ${points} categories`;
 }
 
 function text(x: number, y: number, s: string, anchor: 'start' | 'middle' | 'end', size: number, extra = ''): string {
   return `<text x="${num(x)}" y="${num(y)}" text-anchor="${anchor}" font-size="${size}" fill="${TEXT}" ${FONT}${extra}>${escapeXml(s)}</text>`;
 }
 
+/** Shorten to `max` characters (code points, so a surrogate pair is never split) with an ellipsis. */
 function trim(s: string, max: number): string {
-  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+  const chars = Array.from(s);
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : s;
 }
 
-/** Legend items laid out in one row (or wrapped) under the plot; returns the markup and its height. */
+/** Legend items laid out in one row (or wrapped, at most MAX_LEGEND_ROWS rows, then "…n more"); returns the markup and its height. */
 function legend(items: { name: string; color: string }[], width: number, top: number): { svg: string; height: number } {
   let x = 12;
   let y = top;
   let svg = '';
-  for (const it of items) {
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
     const label = trim(it.name, 24);
-    const w = 22 + label.length * 6.2 + 12;
+    const w = 22 + Array.from(label).length * 6.2 + 12;
     if (x + w > width && x > 12) {
+      if (y - top >= (MAX_LEGEND_ROWS - 1) * 16) {
+        svg += text(x, y, `…${items.length - i} more`, 'start', 11);
+        break;
+      }
       x = 12;
       y += 16;
     }
@@ -66,7 +90,7 @@ function legend(items: { name: string; color: string }[], width: number, top: nu
 }
 
 function pie(d: ChartData, width: number, height: number, top: number, bottom: number): string {
-  const values = d.series[0].values.map((v) => (v !== null && v > 0 ? v : 0));
+  const values = d.series[0].values.map((v) => (usable(v) && v > 0 ? v : 0));
   const total = values.reduce((a, b) => a + b, 0);
   const cx = width / 2;
   const cy = top + (height - top - bottom) / 2;
@@ -92,13 +116,22 @@ function pie(d: ChartData, width: number, height: number, top: number, bottom: n
 
 function axes(d: ChartData, width: number, height: number, top: number, bottom: number): string {
   const horizontal = d.kind === 'bar';
-  const stated = d.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
-  let lo = Math.min(0, ...stated);
-  let hi = Math.max(0, ...stated);
+  let min = Infinity;
+  let max = -Infinity;
+  for (const s of d.series) {
+    for (const v of s.values) {
+      if (!usable(v)) continue;
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+  }
+  const any = max >= min;
+  let lo = any ? Math.min(0, min) : 0;
+  let hi = any ? Math.max(0, max) : 0;
   // a line need not include zero unless the data sits near it
-  if (d.kind === 'line' && stated.length > 0) {
-    lo = Math.min(...stated);
-    hi = Math.max(...stated);
+  if (d.kind === 'line' && any) {
+    lo = min;
+    hi = max;
     if (lo > 0 && lo < hi * 0.5) lo = 0;
   }
   const scale = niceScale(lo, hi);
@@ -121,8 +154,11 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const band = (horizontal ? plotB - plotT : plotR - plotL) / n;
   const zero = val(Math.min(Math.max(0, scale.min), scale.max));
   const sc = d.series.length;
+  // Excel puts the first category at the bottom of a horizontal bar chart; `reverseCategories` (axis maxMin) flips any chart
+  const flip = horizontal ? !d.reverseCategories : d.reverseCategories === true;
+  const slot = (i: number): number => (flip ? n - 1 - i : i);
   d.categories.forEach((c, i) => {
-    const mid = (horizontal ? plotT : plotL) + band * (i + 0.5);
+    const mid = (horizontal ? plotT : plotL) + band * (slot(i) + 0.5);
     out += horizontal ? text(plotL - 4, mid + 3, trim(c, 10), 'end', 10) : text(mid, plotB + 14, trim(c, Math.max(3, Math.floor(band / 6))), 'middle', 10);
   });
   if (d.kind === 'line') {
@@ -131,8 +167,8 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
       const pts: string[] = [];
       let dots = '';
       s.values.forEach((v, i) => {
-        if (v === null) return;
-        const x = plotL + band * (i + 0.5);
+        if (!usable(v)) return;
+        const x = plotL + band * (slot(i) + 0.5);
         const y = val(v);
         pts.push(`${num(x)},${num(y)}`);
         dots += `<circle cx="${num(x)}" cy="${num(y)}" r="3" fill="${color}"/>`;
@@ -145,8 +181,8 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
     d.series.forEach((s, si) => {
       const color = s.color as string; // resolved by renderChartSvg
       s.values.forEach((v, i) => {
-        if (v === null) return;
-        const start = (horizontal ? plotT : plotL) + band * i + band * 0.1 + bw * si;
+        if (!usable(v)) return;
+        const start = (horizontal ? plotT : plotL) + band * slot(i) + band * 0.1 + bw * si;
         const end = val(v);
         const a = Math.min(zero, end);
         const len = Math.abs(end - zero);
@@ -162,14 +198,17 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
 
 /** Render a chart as a standalone `<svg>` string with `role="img"` and an `aria-label`. */
 export function renderChartSvg(d: ChartData, options: ChartRenderOptions = {}): string {
-  const width = options.width ?? 480;
-  const height = options.height ?? 320;
+  const width = clampSize(options.width, DEFAULT_WIDTH);
+  const height = clampSize(options.height, DEFAULT_HEIGHT);
   const colors = d.kind === 'pie' ? d.categories.map((_, i) => palette(i)) : d.series.map((s, i) => safeColor(s.color) ?? palette(i));
   const items = d.kind === 'pie' ? d.categories.map((name, i) => ({ name, color: colors[i] })) : d.series.map((s, i) => ({ name: s.name, color: colors[i] }));
   const top = d.title ? 30 : 12;
-  const lg = d.legend ? legend(items, width, 0) : { svg: '', height: 0 };
-  const bottom = d.legend ? lg.height + 8 : 8;
-  const legendSvg = d.legend ? `<g transform="translate(0 ${num(height - bottom + 12)})">${lg.svg}</g>` : '';
+  const drawn = d.legend ? legend(items, width, 0) : { svg: '', height: 0 };
+  // a legend that would take over the chart (tiny canvas) is left out
+  const showLegend = d.legend && drawn.height + 8 <= height * 0.4;
+  const lg = showLegend ? drawn : { svg: '', height: 0 };
+  const bottom = showLegend ? lg.height + 8 : 8;
+  const legendSvg = showLegend ? `<g transform="translate(0 ${num(height - bottom + 12)})">${lg.svg}</g>` : '';
   const safe: ChartData = { ...d, series: d.series.map((s, i) => ({ ...s, color: colors[i] })) };
   const body = d.kind === 'pie' ? pie(safe, width, height, top, bottom) : axes(safe, width, height, top, bottom);
   const title = d.title ? text(width / 2, 20, trim(d.title, 80), 'middle', 14, ' font-weight="bold"') : '';

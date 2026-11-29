@@ -83,4 +83,47 @@ describe('parseChartXml', () => {
     const r = parseChartXml(chart(`<c:barChart>${ser('A', ['1'], { fill: 'red' })}</c:barChart>`));
     expect(r.ok && r.data.series[0].color).toBeUndefined();
   });
+  it('reads a multi-level category cache (innermost level)', () => {
+    const multi = '<c:cat><c:multiLvlStrRef><c:f>x</c:f><c:multiLvlStrCache><c:ptCount val="2"/><c:lvl><c:pt idx="0"><c:v>a</c:v></c:pt><c:pt idx="1"><c:v>b</c:v></c:pt></c:lvl><c:lvl><c:pt idx="0"><c:v>G</c:v></c:pt></c:lvl></c:multiLvlStrCache></c:multiLvlStrRef></c:cat>';
+    const r = parseChartXml(chart(`<c:barChart><c:ser>${multi}<c:val>${numCache(['1', '2'])}</c:val></c:ser></c:barChart>`));
+    expect(r.ok && r.data.categories).toEqual(['a', 'b']);
+    const flat = parseChartXml(chart(`<c:barChart><c:ser><c:cat><c:multiLvlStrRef><c:multiLvlStrCache><c:ptCount val="1"/><c:pt idx="0"><c:v>q</c:v></c:pt></c:multiLvlStrCache></c:multiLvlStrRef></c:cat><c:val>${numCache(['1'])}</c:val></c:ser></c:barChart>`));
+    expect(flat.ok && flat.data.categories).toEqual(['q']);
+  });
+  it('titles: cell-linked, multi-paragraph, and absent', () => {
+    const withTitle = (inner: string): string => `<?xml version="1.0"?><c:chartSpace ${NS}><c:chart><c:title>${inner}</c:title><c:plotArea><c:barChart>${ser('A', ['1'])}</c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+    const title = (inner: string): string | undefined => {
+      const r = parseChartXml(withTitle(inner));
+      return r.ok ? r.data.title : 'FAIL';
+    };
+    expect(title(`<c:tx>${strCache(['Linked'])}</c:tx>`)).toBe('Linked');
+    expect(title('<c:tx><c:rich><a:p><a:r><a:t>One</a:t></a:r></a:p><a:p><a:r><a:t>Two</a:t></a:r></a:p></c:rich></c:tx>')).toBe('One Two');
+    expect(title('<c:overlay val="0"/>')).toBeUndefined();
+    expect(title('<c:tx><c:rich><a:p/></c:rich></c:tx>')).toBeUndefined();
+  });
+  it('a series name given as c:tx/c:v', () => {
+    const r = parseChartXml(chart(`<c:barChart><c:ser><c:tx><c:v> Literal </c:v></c:tx><c:val>${numCache(['1'])}</c:val></c:ser><c:ser><c:tx><c:v/></c:tx><c:val>${numCache(['1'])}</c:val></c:ser></c:barChart>`));
+    expect(r.ok && r.data.series.map((x) => x.name)).toEqual(['Literal', 'Series 2']);
+  });
+  it('a multi-series pie is reported, a one-series pie is drawn', () => {
+    expect(parseChartXml(chart(`<c:pieChart>${ser('A', ['1'])}${ser('B', ['2'])}</c:pieChart>`))).toEqual({ ok: false, reason: 'multi-series-pie' });
+    expect(parseChartXml(chart(`<c:pieChart>${ser('A', ['1'])}</c:pieChart>`)).ok).toBe(true);
+  });
+  it('strips characters XML cannot carry from names, categories and the title', () => {
+    const r = parseChartXml(chart(`<c:barChart>${ser('n&#1;m', ['1'], { cats: ['c&#2;d'] })}</c:barChart>`, '', 'ti&#3;tle'));
+    expect(r.ok && r.data.series[0].name).toBe('nm');
+    expect(r.ok && r.data.categories).toEqual(['cd']);
+    expect(r.ok && r.data.title).toBe('title');
+  });
+  it('only decimal notation is a number', () => {
+    const r = parseChartXml(chart(`<c:lineChart>${ser('A', ['0x10', '1_0', '0b11', '0o7', 'Infinity', '1e400', '1e2', '-.5', '+3', '4.', ' 7 '])}</c:lineChart>`));
+    expect(r.ok && r.data.series[0].values).toEqual([null, null, null, null, null, null, 100, -0.5, 3, 4, 7]);
+  });
+  it('reads a reversed category axis', () => {
+    const plot = (orientation: string): string => `<c:barChart><c:barDir val="bar"/>${ser('A', ['1'])}</c:barChart><c:catAx><c:scaling><c:orientation val="${orientation}"/></c:scaling></c:catAx>`;
+    const rev = parseChartXml(chart(plot('maxMin')));
+    expect(rev.ok && rev.data.reverseCategories).toBe(true);
+    const fwd = parseChartXml(chart(plot('minMax')));
+    expect(fwd.ok && 'reverseCategories' in fwd.data).toBe(false);
+  });
 });

@@ -1,4 +1,4 @@
-import { CHART_LIMITS, type ChartKind, type ChartParseResult, type ChartSeries } from '@b32nio/spindle-shared/chart';
+import { CHART_LIMITS, stripInvalidXmlChars, type ChartKind, type ChartParseResult, type ChartSeries } from '@b32nio/spindle-shared/chart';
 import { descendants, kid, kids, parseXml, type XmlElement } from '../xlsx/xml';
 
 // ---------------------------------------------------------------------------
@@ -10,6 +10,9 @@ import { descendants, kid, kids, parseXml, type XmlElement } from '../xlsx/xml';
 
 const DRAWN = ['barChart', 'lineChart', 'pieChart'];
 const HEX = /^[0-9a-fA-F]{6}$/;
+const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+
+const clean = (s: string): string => stripInvalidXmlChars(s).trim();
 
 /** The chart-type elements of the plot area: every `c:*Chart` child (`c:*Chart3D` and the others included). */
 const typeElements = (plot: XmlElement): XmlElement[] => plot.children.filter((c) => /Chart$/.test(c.name));
@@ -19,21 +22,38 @@ function cachePoints(container: XmlElement | undefined): { count: number; pts: M
   const cache = kid(kid(container, 'numRef'), 'numCache') ?? kid(kid(container, 'strRef'), 'strCache') ?? kid(kid(container, 'multiLvlStrRef'), 'multiLvlStrCache') ?? kid(container, 'numLit') ?? kid(container, 'strLit');
   if (!cache) return undefined;
   const pts = new Map<number, string>();
-  for (const pt of kids(cache, 'pt')) {
+  // a multi-level cache keeps its points per `c:lvl`; the first level is the innermost (the labels next to the data)
+  const source = cache.name === 'multiLvlStrCache' ? (kid(cache, 'lvl') ?? cache) : cache;
+  for (const pt of kids(source, 'pt')) {
     const idx = Number(pt.attrs.idx);
-    if (Number.isInteger(idx) && idx >= 0 && idx < CHART_LIMITS.maxPoints) pts.set(idx, (kid(pt, 'v')?.text ?? '').trim());
+    if (Number.isInteger(idx) && idx >= 0 && idx < CHART_LIMITS.maxPoints) pts.set(idx, clean(kid(pt, 'v')?.text ?? ''));
   }
   const declared = Number(kid(cache, 'ptCount')?.attrs.val);
   const max = pts.size > 0 ? Math.max(...pts.keys()) + 1 : 0;
   return { count: Number.isInteger(declared) && declared > 0 ? declared : max, pts };
 }
 
+/**
+ * The chart title: rich text (paragraphs joined by a space) or a cell-linked `c:strRef` cache. A chart with no
+ * `c:title` has none, even where Excel would show an automatic single-series title (`c:autoTitleDeleted` is not read).
+ */
 function titleText(el: XmlElement | undefined): string | undefined {
-  const t = descendants(kid(el, 'tx'), 't')
-    .map((x) => x.text)
-    .join('')
-    .trim();
+  const tx = kid(el, 'tx');
+  const paragraphs = descendants(tx, 'p').map((p) => descendants(p, 't').map((x) => x.text).join(''));
+  const t = clean(paragraphs.length > 0 ? paragraphs.join(' ') : (cachePoints(tx)?.pts.get(0) ?? ''));
   return t === '' ? undefined : t;
+}
+
+/** The series name: a cell-linked cache, or the literal `c:tx/c:v`. */
+function seriesName(tx: XmlElement | undefined): string {
+  return cachePoints(tx)?.pts.get(0) || clean(kid(tx, 'v')?.text ?? '');
+}
+
+/** A cached value as a number: decimal notation only (`Number` would also take `0x10`), finite, else null. */
+function toNumber(text: string | undefined): number | null {
+  if (text === undefined || !DECIMAL.test(text)) return null;
+  const n = Number(text);
+  return Number.isFinite(n) ? n : null;
 }
 
 /** `#rrggbb` from the series' own solid fill (or line colour), when it states a plain sRGB one. */
@@ -68,6 +88,8 @@ export function parseChartXml(xml: string): ChartParseResult {
   if (typeof kind !== 'string') return kind;
   const sers = kids(el, 'ser');
   if (sers.length === 0) return { ok: false, reason: 'empty' };
+  // a pie draws one series; hiding the rest silently would misreport the chart
+  if (kind === 'pie' && sers.length > 1) return { ok: false, reason: 'multi-series-pie' };
   if (sers.length > CHART_LIMITS.maxSeries) return { ok: false, reason: 'too-large' };
   const series: ChartSeries[] = [];
   let categories: string[] = [];
@@ -78,14 +100,11 @@ export function parseChartXml(xml: string): ChartParseResult {
     count = Math.max(count, values?.count ?? 0);
     const cats = cachePoints(kid(ser, 'cat'));
     if (cats && cats.count > categories.length) categories = Array.from({ length: cats.count }, (_, i) => cats.pts.get(i) ?? '');
-    const nameCache = cachePoints(kid(ser, 'tx'));
+    const color = seriesColor(ser, kind);
     series.push({
-      name: nameCache?.pts.get(0) || `Series ${series.length + 1}`,
-      ...(seriesColor(ser, kind) ? { color: seriesColor(ser, kind) } : {}),
-      values: Array.from({ length: values?.count ?? 0 }, (_, i) => {
-        const n = Number(values?.pts.get(i));
-        return values?.pts.has(i) && values.pts.get(i) !== '' && Number.isFinite(n) ? n : null;
-      }),
+      name: seriesName(kid(ser, 'tx')) || `Series ${series.length + 1}`,
+      ...(color ? { color } : {}),
+      values: Array.from({ length: values?.count ?? 0 }, (_, i) => toNumber(values?.pts.get(i))),
     });
   }
   if (count === 0) return { ok: false, reason: 'empty' };
@@ -94,5 +113,6 @@ export function parseChartXml(xml: string): ChartParseResult {
   for (const s of series) while (s.values.length < n) s.values.push(null);
   while (categories.length < n) categories.push(String(categories.length + 1));
   const title = titleText(kid(chart, 'title'));
-  return { ok: true, data: { kind, ...(title ? { title } : {}), categories, series, legend: kid(chart, 'legend') !== undefined } };
+  const reverse = kid(kid(kid(plot, 'catAx'), 'scaling'), 'orientation')?.attrs.val === 'maxMin';
+  return { ok: true, data: { kind, ...(reverse ? { reverseCategories: true } : {}), ...(title ? { title } : {}), categories, series, legend: kid(chart, 'legend') !== undefined } };
 }

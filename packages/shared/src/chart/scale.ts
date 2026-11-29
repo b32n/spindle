@@ -25,6 +25,11 @@ export function niceScale(lo: number, hi: number, target = 5): NiceScale {
   let a = Number.isFinite(lo) ? lo : 0;
   let b = Number.isFinite(hi) ? hi : 0;
   if (a > b) [a, b] = [b, a];
+  // a span that overflows to Infinity would poison the step: clamp the bounds
+  if (!Number.isFinite(b - a)) {
+    a = Math.max(a, -1e300);
+    b = Math.min(b, 1e300);
+  }
   if (a === b) {
     if (a === 0) b = 1;
     else if (a > 0) a = 0;
