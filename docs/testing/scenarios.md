@@ -427,8 +427,8 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | SL-NOT-02 | bulleted and numbered paragraphs, and Enter continues the list | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-NOT-03 | formatted notes belong to their slide and survive switching slides | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-NOT-04 | formatted notes persist through Download then Open | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
-| SL-NOT-06 | merely visiting slides with notes records no undo step and no change | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-NOT-05 | the presenter panel draws the notes formatting | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
+| SL-NOT-06 | merely visiting slides with notes records no undo step and no change | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-CMT-03 | an imported slide comment and its reply show in the panel, not as "no longer attached" | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-OPQ-01 | the charts deck shows one labelled placeholder per source chart and keeps the chart parts | covered |  |  | `e2e/slides/opaque-content.spec.ts` |
 | SL-TXT-09 | custom bullet, numbering, line height, spacing and margins render and persist | covered |  |  | `e2e/slides/paragraph-attrs.spec.ts` |

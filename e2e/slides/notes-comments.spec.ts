@@ -110,6 +110,21 @@ test.describe('slides: rich speaker notes', () => {
     ).toBeVisible();
   });
 
+  test('SL-NOT-05 the presenter panel draws the notes formatting', async ({ page }) => {
+    const notes = notesBox(page);
+    await notes.click();
+    await page.keyboard.press('Control+b');
+    await page.keyboard.type('Loud');
+    await page.mouse.click(2, 2);
+    await s.toolbar('Present').click();
+    await page.keyboard.press('s');
+    await expect(page.getByText(/Speaker notes · slide 1/)).toBeVisible();
+    await expect(page.locator('span', { hasText: /^Loud$/ }).last()).toHaveCSS(
+      'font-weight',
+      '700'
+    );
+  });
+
   test('SL-NOT-06 merely visiting slides with notes records no undo step and no change', async ({
     page,
   }) => {
@@ -138,21 +153,6 @@ test.describe('slides: rich speaker notes', () => {
     await s.gotoSlide(1);
     await expect(notes).toContainText('world');
     expect(await page.evaluate(() => (window as any).__noteSaves)).toBe(0);
-  });
-
-  test('SL-NOT-05 the presenter panel draws the notes formatting', async ({ page }) => {
-    const notes = notesBox(page);
-    await notes.click();
-    await page.keyboard.press('Control+b');
-    await page.keyboard.type('Loud');
-    await page.mouse.click(2, 2);
-    await s.toolbar('Present').click();
-    await page.keyboard.press('s');
-    await expect(page.getByText(/Speaker notes · slide 1/)).toBeVisible();
-    await expect(page.locator('span', { hasText: /^Loud$/ }).last()).toHaveCSS(
-      'font-weight',
-      '700'
-    );
   });
 });
 
