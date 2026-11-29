@@ -64,7 +64,7 @@ class Tally {
 const TALLY_KEYS = [
   'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'comments', 'charts', 'images',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
-  'customViews',
+  'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
   'dataBarExt', 'iconSetExt', 'formulaRule', 'stopIfTrue',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
@@ -444,7 +444,9 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.styles.namedStyles', 'named cell style(s) in use', used.namedStyles.length, 'approximated: formatting is kept per cell; the style names are not', used.namedStyles, 'approximated');
 
   // ---- sheet --------------------------------------------------------------
-  // (tab colour, zoom, grid lines, right-to-left, hidden and very hidden sheets and the 1904 date system are kept and written back: no item)
+  // (tab colour, zoom, grid lines, hidden and very hidden sheets and the 1904 date system are kept and written back: no item; the right-to-left view is
+  // kept and written back but the grid is not mirrored)
+  addFull('xlsx.sheet.rtl', 'right-to-left sheet(s)', t.rtl.total, 'approximated: the view is kept and written back, but the grid is not mirrored (it is shown left to right)', t.rtl.where, 'approximated');
   addFull('xlsx.sheet.customViews', 'custom view(s)', t.customViews.total + wb.customViews, 'lost: not imported', t.customViews.where);
 
   // ---- print --------------------------------------------------------------
@@ -617,6 +619,7 @@ function scanRule(rule: XmlElement, name: string, t: Tallies, extension: boolean
 }
 
 function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>): void {
+  if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
   for (const col of kids(kid(root, 'cols'), 'col')) {

@@ -555,11 +555,15 @@ lockstep.
   `xlsx.hiddenSheets`). The 1904 system is faithful: the reader no longer moves 1904 serials by 1462 days, the engine's date functions (`DATE`, `YEAR`, `WEEKDAY`, `EDATE`, `EOMONTH`, `DATEDIF`,
   `NETWORKDAYS`, `WORKDAY` and their `.INTL` forms, `DATEVALUE`, `TODAY`, `NOW`, `TEXT`, `XNPV`, ...), the number formats, typed dates, the date picker and date autofill work in it (serial 0 is
   1904-01-01 and there is no 29 February 1900), and the file's serials are written back untouched. `EvaluationContext.dateSystem`, the `dateSystem` option of `formatNumber`, `parseDateString`, `excelDateToJS`
-  and the autofill functions, and `CanvasRenderer.setPixelRatio` are new. Loss ids removed: `xlsx.sheet.tabColor`, `.zoom`, `.rtl`, `.gridlines`, `.veryHidden`, `xlsx.workbook.date1904`;
+  and the autofill functions, and `CanvasRenderer.setPixelRatio` are new. Loss ids removed: `xlsx.sheet.tabColor`, `.zoom`, `.gridlines`, `.veryHidden`, `xlsx.workbook.date1904`; `xlsx.sheet.rtl` stays, now `approximated` (the view is kept and written back, the grid is not mirrored);
   `xlsx.hiddenSheets` is only reported when no worksheet would have a tab; `xlsx.workbook.calcSettings` is now `approximated` (stored and written back, not applied: no manual mode, no iterative calculation).
   Every property is validated against ECMA-376 on read and on write (zoom outside 10 to 400, a state outside the three words, a colour that does not resolve, `iterateCount` outside 1 to 32767,
   a negative or NaN `iterateDelta` are left out), and so are the values a collaborator writes. Collaboration schema version 4: the properties are flat keys of the existing sheet and workbook `meta` Y maps; a version 3
   client refuses a version 4 room. Behaviour change: a workbook with `date1904` now shows the file's serials as they are in the 1904 system (the dates are the same, the numbers differ by 1462 from what 0.4 showed).
+  The date functions refuse a date outside the range with `#NUM!` as Excel does, in both systems (`EDATE(0,-1)` in the 1904 system was -31; `YEAR(-1)`, `WEEKDAY(-1)`, `WORKDAY`, `NETWORKDAYS`,
+  `DATEDIF`, `DATE(10000,1,1)` and the like), and a text date the system has no serial for is `#VALUE!`; an ISO date (`t="d"`) of a 1904 workbook is read as a serial of that system. The tab strip and
+  the tab and zoom menus work from the keyboard (arrows, Home, End, Enter, Space, Shift+F10 or the Context Menu key, Escape, Tab). Known limit: cells copied between two workbooks with different date
+  systems keep their serial, not their date (`documentation/sheets/TODO.md`).
 
 - **The nine remaining values-golden mismatches are gone (SA-gap).** (1) A circular reference met while a workbook is calculated on load (`recalculateOnLoad`, the
   values harness) is settled like one met by a full recalculation: the cells on the cycle take the circular value, 0 by default, instead of `#VALUE!`.

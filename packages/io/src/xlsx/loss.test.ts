@@ -687,7 +687,7 @@ describe('styles and number formats', () => {
 });
 
 describe('sheet, print and workbook settings', () => {
-  it('reports custom views only: tab colour, zoom, right to left, hidden gridlines and hidden sheets are kept (S7), so they are not reported', async () => {
+  it('reports custom views and the right-to-left view (kept, not mirrored); tab colour, zoom, hidden gridlines and hidden sheets are kept (S7), so they are not reported', async () => {
     const bytes = await build({
       sheets: [
         {
@@ -702,7 +702,9 @@ describe('sheet, print and workbook settings', () => {
       workbook: '<customWorkbookViews><customWorkbookView name="v" guid="g"/></customWorkbookViews>',
     });
     const report = await full(bytes);
-    expect(ids(report)).toEqual(['xlsx.sheet.customViews']);
+    expect(ids(report)).toEqual(['xlsx.sheet.customViews', 'xlsx.sheet.rtl']);
+    expect(item(report, 'xlsx.sheet.rtl')).toMatchObject({ count: 1, where: ['A'], state: 'approximated' });
+    expect(item(report, 'xlsx.sheet.rtl')?.effect).toMatch(/^approximated: .*not mirrored/);
     expect(item(report, 'xlsx.sheet.customViews')).toMatchObject({ count: 3, where: ['A'] });
     expect(ids(await detectXlsxLoss(bytes))).toEqual([]);
   });
@@ -1321,7 +1323,7 @@ describe('full id coverage', () => {
   const FULL_IDS = [
     'xlsx.formulas.array', 'xlsx.formulas.dynamicArray', 'xlsx.formulas.externalRef', 'xlsx.formulas.volatile',
     'xlsx.styles.patternFill', 'xlsx.styles.gradientFill', 'xlsx.styles.diagonalBorder', 'xlsx.styles.namedStyles',
-    'xlsx.sheet.customViews',
+    'xlsx.sheet.rtl', 'xlsx.sheet.customViews',
     'xlsx.print.setup', 'xlsx.print.areas', 'xlsx.print.titles', 'xlsx.print.breaks', 'xlsx.print.headersFooters',
     'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt', 'xlsx.cf.formulaRule', 'xlsx.cf.stopIfTrue',
     'xlsx.dv.customFormula', 'xlsx.dv.messages', 'xlsx.dv.crossSheet',

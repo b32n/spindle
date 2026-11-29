@@ -9,6 +9,16 @@
       "where": [
         "Layout"
       ]
+    },
+    {
+      "count": 1,
+      "effect": "approximated: the view is kept and written back, but the grid is not mirrored (it is shown left to right)",
+      "id": "xlsx.sheet.rtl",
+      "label": "right-to-left sheet(s)",
+      "state": "approximated",
+      "where": [
+        "RightToLeft"
+      ]
     }
   ]
 }

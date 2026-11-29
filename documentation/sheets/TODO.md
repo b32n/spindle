@@ -129,7 +129,14 @@ statistical, date/time, information, financial, reference and array categories
       `.titles`); nothing in the model holds them yet and a save drops them.
 - [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
 - [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
-      view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too.
+      view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too. Decision for now: it stays a document setting (the zoom button is
+      its only entry point); a per-user zoom (awareness or local state) is the better long-term design.
+- [ ] **Dates copied between workbooks with different date systems keep their serial** (S7; unowned: no later plan entry covers it). Excel pastes the date; the editor's
+      clipboard text carries the raw serial (`cell.value.toString()`), and a paste from the system clipboard stores it as a number with no date format, so no date system
+      can be applied to it. Within one workbook the internal clipboard keeps the format and the serial, which is right. Repro: copy a date cell (`2024-03-15`, serial 45366) of a
+      1900 workbook, paste it into a 1904 workbook: it holds 45366, which that workbook shows as 2028-03-16 once the cell has a date format (1462 days later). Fix: write the
+      date as text (or HTML with the number format) on copy and read it back through `parseDateString` and the workbook's system on paste, and carry the number format across
+      workbooks (the format ids of the internal clipboard belong to the source workbook's pool).
 
 - [ ] **Alignment values the editor has no model for** (found in the S6 review; pre-existing and out of scope of S6; unowned: no later plan entry covers
       them, so they need a new follow-up entry). The reader silently drops valid `<alignment>` values: horizontal `fill`, `justify`, `centerContinuous`
