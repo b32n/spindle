@@ -324,20 +324,7 @@ export function TabContextMenu({
   const { canHide, hidden } = tabMenu(workbook);
   const ref = React.useRef<HTMLDivElement>(null);
 
-  useEffect(() => {
-    const outside = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
-    };
-    const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('mousedown', outside, true);
-    document.addEventListener('keydown', escape, true);
-    return () => {
-      document.removeEventListener('mousedown', outside, true);
-      document.removeEventListener('keydown', escape, true);
-    };
-  }, [onClose]);
+  useDismiss(true, ref, onClose);
 
   const item = (label: string, onClick: () => void, disabled = false) => (
     <div
@@ -370,25 +357,65 @@ export function TabContextMenu({
   );
 }
 
-/** The zoom of the active sheet (10 to 400 percent), shown at the end of the tab strip. */
+/** The zoom of the active sheet (10 to 400 percent): a button at the end of the tab strip that opens a menu of zoom steps. */
 function ZoomControl({ readOnly }: { readOnly: boolean }) {
   const { workbook, updateWorkbook } = useWorkbook();
-  const sheet = workbook.getSheet();
-  const current = sheet.getZoom();
+  const [open, setOpen] = useState(false);
+  const ref = React.useRef<HTMLDivElement>(null);
+  const current = workbook.getSheet().getZoom();
+  const close = useCallback(() => setOpen(false), []);
+  useDismiss(open, ref, close);
   return (
-    <select
-      aria-label="Zoom"
-      data-testid="sheet-zoom"
-      value={current}
-      disabled={readOnly}
-      onChange={(e) => updateWorkbook((wb) => wb.getSheet().setZoom(Number(e.target.value)))}
-      style={{ marginLeft: 'auto', fontSize: '12px', color: '#64748b', border: '1px solid rgba(15,23,42,0.1)', borderRadius: '6px', background: 'transparent', padding: '2px 4px', flexShrink: 0 }}
-    >
-      {zoomOptions(current).map((z) => (
-        <option key={z} value={z}>
-          {z}%
-        </option>
-      ))}
-    </select>
+    <div ref={ref} style={{ marginLeft: 'auto', position: 'relative', flexShrink: 0 }}>
+      <button
+        type="button"
+        aria-label="Zoom"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        data-testid="sheet-zoom"
+        disabled={readOnly}
+        onClick={() => setOpen(!open)}
+        style={{ fontSize: '12px', color: '#64748b', border: '1px solid rgba(15,23,42,0.1)', borderRadius: '6px', background: 'transparent', padding: '2px 8px', cursor: readOnly ? 'default' : 'pointer' }}
+      >
+        {current}%
+      </button>
+      {open && (
+        <div role="menu" aria-label="Zoom levels" style={{ position: 'absolute', right: 0, bottom: '100%', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.15)', zIndex: 1000, padding: '4px 0', minWidth: '80px' }}>
+          {zoomOptions(current).map((z) => (
+            <div
+              key={z}
+              role="menuitemradio"
+              aria-checked={z === current}
+              onClick={() => {
+                updateWorkbook((wb) => wb.getSheet().setZoom(z));
+                setOpen(false);
+              }}
+              style={{ padding: '4px 12px', fontSize: '12px', cursor: 'pointer', fontWeight: z === current ? 600 : 400, userSelect: 'none' }}
+            >
+              {z}%
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
   );
+}
+
+/** Close a popup (`open`) on a press outside `ref` or on Escape. */
+function useDismiss(open: boolean, ref: React.RefObject<HTMLElement | null>, onClose: () => void): void {
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', outside, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('mousedown', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [open, ref, onClose]);
 }

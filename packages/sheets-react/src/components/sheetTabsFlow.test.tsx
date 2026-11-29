@@ -168,19 +168,60 @@ describe('SheetTabs flow', () => {
     void flushEffects;
   });
 
-  it('the zoom control sets the zoom of the active sheet, with a choice for its own value', () => {
+  it('the zoom button opens a menu of steps (with the sheet\'s own value among them); choosing one sets the zoom and closes it', () => {
     const { wb } = setup();
     const root = <SheetTabs />;
     let tree = settle(root);
-    const select = findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0];
-    expect(select.props.value).toBe(100);
-    (select.props.onChange as (e: unknown) => void)({ target: { value: '150' } });
+    const zoomButton = () => findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0];
+    const zoomMenu = () => findAll(tree, (el) => el.props.role === 'menu' && el.props['aria-label'] === 'Zoom levels')[0];
+    expect(textOf(zoomButton())).toBe('100%');
+    expect(zoomMenu()).toBeUndefined();
+    (zoomButton().props.onClick as () => void)();
+    tree = settle(root);
+    expect(zoomButton().props['aria-expanded']).toBe(true);
+    const steps = findAll(tree, (el) => el.props.role === 'menuitemradio');
+    expect(steps.map((e) => textOf(e))).toEqual(['50%', '75%', '100%', '125%', '150%', '200%', '300%', '400%']);
+    expect(steps.map((e) => e.props['aria-checked'])).toEqual([false, false, true, false, false, false, false, false]);
+    click(steps[4]);
     expect(wb.getSheet().getZoom()).toBe(150);
     tree = settle(root);
-    expect(findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0].props.value).toBe(150);
+    expect(zoomMenu()).toBeUndefined();
+    expect(textOf(zoomButton())).toBe('150%');
     wb.getSheet().setZoom(90);
+    (zoomButton().props.onClick as () => void)();
     tree = settle(root);
-    expect(textOf(findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0])).toBe('50%75%90%100%125%150%200%300%400%');
+    expect(findAll(tree, (el) => el.props.role === 'menuitemradio').map((e) => textOf(e))).toContain('90%');
+    // the button toggles the menu
+    (zoomButton().props.onClick as () => void)();
+    expect(zoomMenu()).toBeDefined();
+    tree = settle(root);
+    expect(zoomMenu()).toBeUndefined();
+  });
+
+  it('the zoom menu closes on a press outside or Escape, and not on a press inside', () => {
+    setup();
+    const root = <SheetTabs />;
+    let tree = settle(root);
+    const open = () => {
+      (findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0].props.onClick as () => void)();
+      tree = settle(root);
+    };
+    const isOpen = () => findAll(tree, (el) => el.props['aria-label'] === 'Zoom levels').length === 1;
+    open();
+    const wrapper = findAll(tree, (el) => el.props.style !== undefined && (el.props.style as Record<string, unknown>).position === 'relative' && el.props.ref !== undefined)[0];
+    (wrapper.props.ref as { current: unknown }).current = { contains: (t: unknown) => t === 'inside' };
+    const last = (type: string): Listener => [...(listeners.get(type) ?? [])].slice(-1)[0];
+    const down = () => last('mousedown');
+    down()({ target: 'inside' });
+    tree = settle(root);
+    expect(isOpen()).toBe(true);
+    down()({ target: 'outside' });
+    tree = settle(root);
+    expect(isOpen()).toBe(false);
+    open();
+    last('keydown')({ key: 'Escape' });
+    tree = settle(root);
+    expect(isOpen()).toBe(false);
   });
 
   it('adds, renames and deletes sheets through the tab strip (the pre-existing handlers keep working with the filtered list)', () => {

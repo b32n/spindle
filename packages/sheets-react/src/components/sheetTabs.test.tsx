@@ -40,13 +40,13 @@ describe('SheetTabs (static markup)', () => {
     expect(out).not.toContain(`data-sheet-id="${ids[1]}"`);
   });
 
-  it('shows the zoom of the active sheet, with its own value among the choices', () => {
+  it('shows the zoom of the active sheet on a button (not a second combobox: other controls are found by their role)', () => {
     const { wb } = wbWith();
     wb.getSheet().setZoom(90);
     const out = html(<SheetTabs />, wb);
-    expect(out).toContain('aria-label="Zoom"');
-    expect(out).toMatch(/<option value="90" selected="">90%<\/option>/);
-    expect(html(<SheetTabs readOnly />, wb)).toMatch(/<select[^>]*disabled/);
+    expect(out).toMatch(/<button[^>]*aria-label="Zoom"[^>]*>90%<\/button>/);
+    expect(out).not.toContain('<select');
+    expect(html(<SheetTabs readOnly />, wb)).toMatch(/<button[^>]*aria-label="Zoom"[^>]*disabled/);
   });
 
   it('a read-only strip has no add button', () => {
