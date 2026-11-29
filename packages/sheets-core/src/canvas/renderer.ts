@@ -239,6 +239,14 @@ export class CanvasRenderer {
   }
   
   /**
+   * Draw at `ratio` canvas pixels per CSS pixel (default: the device's). A sheet shown at a zoom above 100% is scaled up by the page, so the
+   * backing store is made that much larger to keep the text sharp. Call `resize` after it to apply it.
+   */
+  setPixelRatio(ratio: number): void {
+    if (Number.isFinite(ratio) && ratio > 0) this.devicePixelRatio = ratio;
+  }
+
+  /**
    * Resize the canvas
    */
   resize(width: number, height: number): void {
@@ -978,7 +986,7 @@ export class CanvasRenderer {
     if (pass === 'fill') {
       this.cellRenderer.renderBackground(this.ctx, bounds, style);
     } else if (pass === 'content') {
-      if (!isEditing) this.cellRenderer.renderContent(this.ctx, cell, bounds, style, format);
+      if (!isEditing) this.cellRenderer.renderContent(this.ctx, cell, bounds, style, format, state.dateSystem);
     } else {
       if (style) this.cellRenderer.renderBorders(this.ctx, bounds, style);
       if (state.commentedCells?.has(cellKey)) this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
@@ -1029,6 +1037,8 @@ export class CanvasRenderer {
       firstAccumRow = this.frozenRows;
     }
 
+    // (a sheet with its grid lines turned off: cell borders, fills and merged regions are still drawn)
+    if (state.showGridLines === false) return;
     this.gridRenderer.renderGridLines(
       this.ctx,
       regionViewport,

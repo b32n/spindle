@@ -326,6 +326,15 @@ edits, and the inverse operations broadcast to peers like any other edit.
   formats on a room written before version 3 at the same time both keep theirs; two writes of the same column's format are last writer wins per
   key, and all clients converge. The styles and number formats they name travel in the shared pools like a cell's. Style and format ids are
   allocated per client, so two clients that create different styles at the same moment can pick the same id (the same limit applies to cells).
+  Version 4 (S7) added the sheet and workbook properties as flat keys of maps every room already has: in each sheet's `meta` map `visibility` (`hidden` or
+  `veryHidden`; absent is visible), `tabColor` (`#rrggbb`), `zoom` (10 to 400) and `rtl`, and in the workbook's `meta` map `date1904` and `calcSettings`
+  (the `calcPr` fields). A v3 client would show a hidden sheet as a tab and read the dates of a 1904 workbook in the wrong system, so a v4 client raises
+  `meta.schemaVersion` to 4 when it joins and before its first write of one of these keys, and a v3 client is refused from then on (one already in the
+  room keeps editing until it next joins). Two clients writing the first properties of a version 3 room at the same time both keep theirs (no nested map is
+  created lazily); two writes of the same key are last writer wins. Every value read from the room is validated (a state outside `visible|hidden|veryHidden`,
+  a colour that is not `#rrggbb`, a zoom outside 10 to 400 or not a number, a `calcSettings` field outside its range) and dropped otherwise. A room in which peers
+  have hidden every sheet at once shows the first one: a workbook always has a sheet to show. The date system and the calculation settings are not part of
+  the collaborative undo stack (the visibility, tab colour, zoom and `rtl` of a sheet are).
 - **Content controls.** A Word content control is a ProseMirror node
   (`content_control` around blocks, `content_control_inline` in a paragraph), so it
   syncs like any other content and does not block attach. Concurrent edits merge as

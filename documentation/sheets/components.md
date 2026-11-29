@@ -313,8 +313,11 @@ export const SheetTabs = memo(function SheetTabs(props: SheetTabsProps) {
 **Features:**
 - Visual sheet tabs with active sheet indication
 - Sheet creation (+ button)
-- Sheet deletion (right-click menu)
+- Sheet deletion (the × on a tab; the last sheet with a tab cannot be deleted)
 - Sheet renaming (double-click)
+- Hidden sheets have no tab (a `veryHidden` one is never listed); the right-click menu of a tab has **Hide** (not offered on the only tab) and **Unhide <name>** for each hidden sheet
+- The sheet's tab colour is drawn as a bar along the bottom of its tab
+- A zoom control (10 to 400 percent) at the end of the strip sets the active sheet's zoom; `WorkbookCanvas` lays the grid out at 1/zoom of its area and scales it by the page (the canvas is drawn at the zoomed pixel ratio, pointer positions are read in the grid's own pixels: `components/sheetView.ts`)
 - Drag and drop reordering (future feature)
 
 **Sheet Management:**

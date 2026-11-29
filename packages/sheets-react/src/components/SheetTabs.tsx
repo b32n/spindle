@@ -1,5 +1,6 @@
 import React, { memo, useCallback, useState, useEffect } from 'react';
 import { useWorkbook } from '../context/WorkbookContext';
+import { hideTab, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomOptions } from './sheetView';
 
 interface SheetTabsProps {
   onSheetSelect?: (sheetId: string) => void;
@@ -21,8 +22,11 @@ export const SheetTabs = memo(function SheetTabs({
   const [editingSheetId, setEditingSheetId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState('');
   const [, forceUpdate] = useState({});
+  // the tab context menu: where it is and for which sheet
+  const [menu, setMenu] = useState<{ sheetId: string; x: number; y: number } | null>(null);
 
-  const sheets = Array.from(workbook.sheets.values());
+  // only the sheets that have a tab (hidden and very hidden ones do not)
+  const sheets = visibleTabs(workbook);
   const activeSheetId = workbook.activeSheetId;
 
   // Force re-render when sheets change
@@ -31,12 +35,17 @@ export const SheetTabs = memo(function SheetTabs({
       forceUpdate({});
     };
     
+    // (hiding, showing and a reload of the document emit workbookChange)
     workbook.on('sheetAdd', handleSheetChange);
     workbook.on('sheetDelete', handleSheetChange);
-    
+    workbook.on('workbookChange', handleSheetChange);
+    workbook.on('sheetRename', handleSheetChange);
+
     return () => {
       workbook.off('sheetAdd', handleSheetChange);
       workbook.off('sheetDelete', handleSheetChange);
+      workbook.off('workbookChange', handleSheetChange);
+      workbook.off('sheetRename', handleSheetChange);
     };
   }, [workbook]);
 
@@ -81,6 +90,29 @@ export const SheetTabs = memo(function SheetTabs({
       }
     },
     [handleRenameSubmit]
+  );
+
+  const closeMenu = useCallback(() => setMenu(null), []);
+
+  const handleHide = useCallback(
+    (sheetId: string) => {
+      if (readOnly) return;
+      hideTab(workbook, sheetId);
+      setMenu(null);
+      forceUpdate({});
+      onSheetSelect?.(workbook.activeSheetId);
+    },
+    [workbook, readOnly, onSheetSelect]
+  );
+
+  const handleUnhide = useCallback(
+    (sheetId: string) => {
+      if (readOnly) return;
+      unhideTab(workbook, sheetId);
+      setMenu(null);
+      forceUpdate({});
+    },
+    [workbook, readOnly]
   );
 
   const handleAddSheet = useCallback(() => {
@@ -132,6 +164,8 @@ export const SheetTabs = memo(function SheetTabs({
           <div
             key={sheet.id}
             className="sheet-tab"
+            data-sheet-id={sheet.id}
+            data-tab-color={sheet.color}
             style={{
               position: 'relative',
               padding: '6px 30px 6px 14px',
@@ -149,6 +183,11 @@ export const SheetTabs = memo(function SheetTabs({
               border: isActive ? '1px solid rgba(99, 102, 241, 0.25)' : '1px solid transparent',
               transition: 'all 0.15s ease',
               boxShadow: isActive ? '0 2px 6px rgba(99, 102, 241, 0.16)' : 'none',
+              ...tabColorStyle(sheet.color),
+            }}
+            onContextMenu={(e) => {
+              e.preventDefault();
+              if (!readOnly) setMenu({ sheetId: sheet.id, x: e.clientX, y: e.clientY });
             }}
             onClick={() => handleSheetClick(sheet.id)}
             onDoubleClick={() => handleSheetDoubleClick(sheet.id, sheet.name)}
@@ -231,6 +270,8 @@ export const SheetTabs = memo(function SheetTabs({
           </div>
         );
       })}
+      {menu && <TabContextMenu menu={menu} onHide={handleHide} onUnhide={handleUnhide} onClose={closeMenu} />}
+      <ZoomControl readOnly={readOnly} />
       {!readOnly && <button
         onClick={handleAddSheet}
         style={{
@@ -266,3 +307,88 @@ export const SheetTabs = memo(function SheetTabs({
   );
 });
 
+
+/** The menu of a sheet tab: Hide, and Unhide with the sheets that are hidden (a very hidden sheet is never listed). */
+export function TabContextMenu({
+  menu,
+  onHide,
+  onUnhide,
+  onClose,
+}: {
+  menu: { sheetId: string; x: number; y: number };
+  onHide: (sheetId: string) => void;
+  onUnhide: (sheetId: string) => void;
+  onClose: () => void;
+}) {
+  const { workbook } = useWorkbook();
+  const { canHide, hidden } = tabMenu(workbook);
+  const ref = React.useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const outside = (e: MouseEvent) => {
+      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+    };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', outside, true);
+    document.addEventListener('keydown', escape, true);
+    return () => {
+      document.removeEventListener('mousedown', outside, true);
+      document.removeEventListener('keydown', escape, true);
+    };
+  }, [onClose]);
+
+  const item = (label: string, onClick: () => void, disabled = false) => (
+    <div
+      key={label}
+      role="menuitem"
+      aria-disabled={disabled}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (!disabled) onClick();
+      }}
+      style={{ padding: '6px 14px', fontSize: '12px', cursor: disabled ? 'default' : 'pointer', color: disabled ? '#999' : '#333', userSelect: 'none', whiteSpace: 'nowrap' }}
+    >
+      {label}
+    </div>
+  );
+
+  return (
+    <div
+      ref={ref}
+      role="menu"
+      aria-label="Sheet tab menu"
+      data-testid="sheet-tab-menu"
+      style={{ position: 'fixed', left: menu.x, top: menu.y, transform: 'translateY(-100%)', backgroundColor: '#fff', border: '1px solid #ccc', borderRadius: '4px', boxShadow: '0 2px 8px rgba(0,0,0,0.15)', zIndex: 1000, minWidth: '150px', padding: '4px 0' }}
+      onClick={(e) => e.stopPropagation()}
+    >
+      {item('Hide', () => onHide(menu.sheetId), !canHide)}
+      {hidden.length > 0 && <div role="separator" style={{ height: '1px', backgroundColor: '#e0e0e0', margin: '4px 0' }} />}
+      {hidden.map((h) => item(`Unhide ${h.name}`, () => onUnhide(h.id)))}
+    </div>
+  );
+}
+
+/** The zoom of the active sheet (10 to 400 percent), shown at the end of the tab strip. */
+function ZoomControl({ readOnly }: { readOnly: boolean }) {
+  const { workbook, updateWorkbook } = useWorkbook();
+  const sheet = workbook.getSheet();
+  const current = sheet.getZoom();
+  return (
+    <select
+      aria-label="Zoom"
+      data-testid="sheet-zoom"
+      value={current}
+      disabled={readOnly}
+      onChange={(e) => updateWorkbook((wb) => wb.getSheet().setZoom(Number(e.target.value)))}
+      style={{ marginLeft: 'auto', fontSize: '12px', color: '#64748b', border: '1px solid rgba(15,23,42,0.1)', borderRadius: '6px', background: 'transparent', padding: '2px 4px', flexShrink: 0 }}
+    >
+      {zoomOptions(current).map((z) => (
+        <option key={z} value={z}>
+          {z}%
+        </option>
+      ))}
+    </select>
+  );
+}

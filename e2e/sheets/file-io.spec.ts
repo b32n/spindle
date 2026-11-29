@@ -266,6 +266,59 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(out.getCell('B2').value).toMatchObject({ formula: 'A1*3', result: 30 });
   });
 
+  test('S-FIO-25 a hidden sheet has no tab; the tab menu unhides it and hides it again', async ({
+    page,
+  }) => {
+    // an .xlsx with a visible and a hidden sheet (written here: nothing to download or convert)
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('Open').getCell('A1').value = 'visible sheet';
+    const quiet = book.addWorksheet('Quiet', { state: 'hidden' });
+    quiet.getCell('A1').value = 'hidden sheet';
+    const buffer = Buffer.from(await book.xlsx.writeBuffer());
+    await openViaChooser(page, OPEN, { name: 'hidden-sheet.xlsx', mimeType: XLSX_MIME, buffer });
+
+    // wait on the model, not on time: the import has run when both sheets are in the workbook
+    const state = () =>
+      page.evaluate(() => {
+        const wb = (window as any).__spindle.workbook;
+        return [...wb.sheets.values()].map((s: any) => [s.name, wb.isSheetVisible(s.id)]);
+      });
+    await expect.poll(state).toEqual([
+      ['Open', true],
+      ['Quiet', false],
+    ]);
+
+    // the hidden sheet has no tab
+    const tabs = page.locator('.sheet-tabs .sheet-tab');
+    await expect(tabs).toHaveCount(1);
+    await expect(tabs.first()).toHaveText('Open');
+    await expect(page.locator('.sheet-tabs').getByText('Quiet')).toHaveCount(0);
+
+    // the tab menu lists it under Unhide; choosing it brings the tab back
+    await tabs.first().click({ button: 'right' });
+    await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    await page.getByRole('menuitem', { name: 'Unhide Quiet' }).click();
+    await expect.poll(state).toEqual([
+      ['Open', true],
+      ['Quiet', true],
+    ]);
+    await expect(tabs).toHaveCount(2);
+    await expect(page.locator('.sheet-tabs').getByText('Quiet', { exact: true })).toBeVisible();
+    await expect(page.getByTestId('sheet-tab-menu')).toHaveCount(0);
+
+    // hiding it again removes the tab (the file keeps state="hidden": see the XLSX tests in sheets-core)
+    await page.locator('.sheet-tabs .sheet-tab', { hasText: 'Quiet' }).click({ button: 'right' });
+    await page.getByRole('menuitem', { name: 'Hide', exact: true }).click();
+    await expect.poll(state).toEqual([
+      ['Open', true],
+      ['Quiet', false],
+    ]);
+    await expect(tabs).toHaveCount(1);
+  });
+
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
     page,
   }) => {

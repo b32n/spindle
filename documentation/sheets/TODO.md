@@ -120,6 +120,14 @@ statistical, date/time, information, financial, reference and array categories
       comparison and arithmetic included) and on export the same bare-range rule only at the top level. The repros are `known divergence` tests in
       `xlsx-implicit-intersection.test.ts`. Named ranges and structured references are not intersected either.
 
+- [ ] **Calculation settings are stored, not applied** (S7; unowned: no later plan entry covers it). `calcPr` is kept and written back (`WorkbookImpl.calcSettings`),
+      but manual calculation, iterative calculation (`iterate`, `iterateCount`, `iterateDelta`), precision as displayed and R1C1 references are not applied: a
+      circular reference always takes the circular value (0 by default: `circularReferenceMode`), as `settleCircularMarkers` does. Repro: a file with
+      `<calcPr iterate="1" iterateCount="100"/>` and `A1: =A1+1` opens with A1 = 0, Excel shows 100 after a recalculation.
+- [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
+- [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
+      view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too.
+
 - [ ] **Alignment values the editor has no model for** (found in the S6 review; pre-existing and out of scope of S6; unowned: no later plan entry covers
       them, so they need a new follow-up entry). The reader silently drops valid `<alignment>` values: horizontal `fill`, `justify`, `centerContinuous`
       and `distributed`, vertical `justify` and `distributed`, and `textRotation="255"` (vertical text); there is no loss item for them, and they are not

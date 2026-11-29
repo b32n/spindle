@@ -26,6 +26,8 @@ export interface EditOverlayProps {
   onBlurCapture?: () => void;
   isEditingFormula?: boolean;
   cellFormat?: CellFormat;
+  /** The workbook's date system (default 1900): the date picker reads and writes serials in it. */
+  dateSystem?: 1900 | 1904;
   /** Intercepts a keydown before the editor acts on it; return true if consumed. */
   interceptKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
   /** Reports the caret offset whenever it moves. */
@@ -48,6 +50,7 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
   onBlurCapture,
   isEditingFormula = false,
   cellFormat,
+  dateSystem = 1900,
   interceptKeyDown,
   onSelectionChange,
 }, ref) {
@@ -71,7 +74,7 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
     const numValue = parseFloat(value);
     if (isNaN(numValue)) return '';
 
-    const jsDate = excelDateToJS(numValue);
+    const jsDate = excelDateToJS(numValue, dateSystem);
 
     if (showDatePicker) {
       return jsDate.toISOString().split('T')[0]; // YYYY-MM-DD
@@ -82,7 +85,7 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
     }
 
     return '';
-  }, [value, cellFormat, showDatePicker, showTimePicker, showDateTimePicker]);
+  }, [value, cellFormat, dateSystem, showDatePicker, showTimePicker, showDateTimePicker]);
 
   // Convert an HTML date/time input value back to an Excel serial number.
   // getPickerValue / excelDateToJS work in UTC (serial 0 = 1899-12-30 UTC), so
@@ -94,17 +97,17 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
     const DAY_MS = 24 * 60 * 60 * 1000;
 
     if (showDatePicker) {
-      return String(dateStringToExcelSerial(pickerValue));
+      return String(dateStringToExcelSerial(pickerValue, dateSystem));
     } else if (showTimePicker) {
       // For time-only, assume today's date (behavior unchanged).
       const today = new Date().toISOString().split('T')[0];
       const jsDate = new Date(today + 'T' + pickerValue + ':00');
       return String(Math.floor((jsDate.getTime() - new Date(1899, 11, 30).getTime()) / DAY_MS));
     } else if (showDateTimePicker) {
-      return String(dateTimeStringToExcelSerial(pickerValue));
+      return String(dateTimeStringToExcelSerial(pickerValue, dateSystem));
     }
     return pickerValue;
-  }, [showDatePicker, showTimePicker, showDateTimePicker]);
+  }, [dateSystem, showDatePicker, showTimePicker, showDateTimePicker]);
   
   // Track the last inserted reference position for replacement
   const lastInsertRef = useRef<{ start: number; end: number } | null>(null);

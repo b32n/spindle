@@ -256,6 +256,10 @@ export interface RenderState {
    */
   colFormats?: Map<number, { style?: CellStyle; format?: CellFormat }>;
   rowFormats?: Map<number, { style?: CellStyle; format?: CellFormat }>;
+  /** The grid lines are not drawn when `false` (the sheet's `showGridLines`); absent: drawn. */
+  showGridLines?: boolean;
+  /** The workbook's date system for dates and times shown by a number format (`1904`: serial 0 is 1904-01-01); absent: 1900. */
+  dateSystem?: 1900 | 1904;
 }
 
 /**
