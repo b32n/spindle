@@ -1,3 +1,4 @@
+import { dateStringToExcelSerial, dateTimeStringToExcelSerial, excelDateToJS } from '@b32nio/spindle-sheets-core';
 import type { SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 
 // What the sheet tabs and the grid take from the sheet properties (S7): which sheets have a tab, how a tab is coloured, what the tab menu
@@ -176,4 +177,32 @@ export function popupStyle(x: number, y: number): Record<string, string | number
     zIndex: 1000,
     padding: '4px 0',
   };
+}
+
+/** What a cell's date and time picker is: a date, a time or a date and time input (`undefined`: none). */
+export type PickerKind = 'date' | 'time' | 'datetime' | undefined;
+
+/**
+ * The value of the HTML date, time or date-time input for the serial being edited (the text of the editor), in the workbook's date system: `YYYY-MM-DD`,
+ * `HH:MM` or `YYYY-MM-DDTHH:MM` (UTC, as the serials are), and an empty string when the text is not a number.
+ */
+export function pickerValueOf(text: string, kind: PickerKind, system: 1900 | 1904 = 1900): string {
+  const serial = parseFloat(text);
+  if (isNaN(serial) || kind === undefined) return '';
+  const date = excelDateToJS(serial, system);
+  if (kind === 'date') return date.toISOString().split('T')[0];
+  if (kind === 'time') return date.toTimeString().slice(0, 5);
+  return date.toISOString().slice(0, 16);
+}
+
+/**
+ * The serial a picked value stands for, as the text the editor commits: the inverse of `pickerValueOf` in UTC, so the round trip does not drift by a
+ * day in a negative-offset time zone. A time alone takes today's date (as before).
+ */
+export function pickerSerialOf(picked: string, kind: PickerKind, system: 1900 | 1904 = 1900, today: string = new Date().toISOString().split('T')[0]): string {
+  if (!picked) return '';
+  if (kind === 'date') return String(dateStringToExcelSerial(picked, system));
+  if (kind === 'time') return String(dateStringToExcelSerial(today, system));
+  if (kind === 'datetime') return String(dateTimeStringToExcelSerial(picked, system));
+  return picked;
 }

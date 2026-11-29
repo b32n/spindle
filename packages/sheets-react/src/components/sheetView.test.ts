@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  anchorOf, canvasPixelRatio, dateSystemOf, fittedPixelRatio, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  anchorOf, canvasPixelRatio, dateSystemOf, fittedPixelRatio, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, pickerSerialOf, pickerValueOf, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -237,5 +237,31 @@ describe('the floating formula input at a zoom (it is outside the zoom layer, th
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const source: string = require('fs').readFileSync(require('path').join(__dirname, 'WorkbookCanvas.tsx'), 'utf8');
     expect(source).toContain('floatingInputStart(editingCellPosRef.current, zoom, { width: canvasAreaWidth, height: canvasAreaHeight })');
+  });
+});
+
+describe('the date and time pickers read and write serials in the workbook\'s system', () => {
+  it('shows a serial as the input\'s value', () => {
+    expect(pickerValueOf('1000', 'date', 1904)).toBe('1906-09-27');
+    expect(pickerValueOf('1000', 'date')).toBe('1902-09-26');
+    // (the time of day is not shown: excelDateToJS keeps whole days, as before this change)
+    expect(pickerValueOf('1000.5', 'datetime', 1904)).toBe('1906-09-27T00:00');
+    expect(pickerValueOf('0.25', 'time', 1900)).toMatch(/^\d\d:\d\d$/);
+  });
+  it('is empty for text that is no number or no picker', () => {
+    expect(pickerValueOf('abc', 'date')).toBe('');
+    expect(pickerValueOf('1000', undefined)).toBe('');
+  });
+  it('turns what was picked back into the serial, the inverse of the above in both systems', () => {
+    for (const system of [1900, 1904] as const) {
+      expect(pickerSerialOf(pickerValueOf('1000', 'date', system), 'date', system)).toBe('1000');
+      expect(pickerSerialOf(pickerValueOf('1000.5', 'datetime', system), 'datetime', system)).toBe('1000');
+      expect(pickerSerialOf('1906-09-27T12:00', 'datetime', 1904)).toBe('1000.5');
+    }
+    expect(pickerSerialOf('', 'date')).toBe('');
+    expect(pickerSerialOf('x', undefined)).toBe('x');
+    // a time alone takes today's date, in the system
+    expect(pickerSerialOf('10:30', 'time', 1900, '2020-01-01')).toBe('43831');
+    expect(pickerSerialOf('10:30', 'time', 1904, '2020-01-01')).toBe(String(43831 - 1462));
   });
 });

@@ -2,6 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { CellRenderer, DEFAULT_THEME, TextRenderer, WorkbookImpl, formatNumber, parseDateString } from '@b32nio/spindle-sheets-core';
 import { EditOverlay } from './EditOverlay';
+import { FormatCellsModal } from './FormatCellsModal';
 import { getFormulaBarText } from './FormulaBar';
 import { dateSystemOf } from './sheetView';
 
@@ -70,6 +71,19 @@ describe.each([
     );
     expect(picker).toContain(`type="date"`);
     expect(picker).toContain(`value="${expected}"`);
+  });
+
+  it('shows the sample of a date format in the format dialog as that date, and the formula bar takes the default pattern', () => {
+    const modal = renderToStaticMarkup(<FormatCellsModal isOpen currentFormat={FORMAT} sampleValue={SERIAL} dateSystem={system} onClose={() => {}} onApply={() => {}} />);
+    expect(modal).toContain(expected.slice(0, 4));
+    const bare = workbookOf(date1904);
+    bare.getFormatPool().get('f1');
+    const noPattern = { ...cell, formatId: 'f1' };
+    expect(getFormulaBarText(noPattern, workbook)).toBe(expected);
+    const [y, m, d] = expected.split('-');
+    const plain = workbookOf(date1904);
+    plain.setData({ ...plain.getData(), formatPool: { f1: { type: 'date' } } } as never);
+    expect(getFormulaBarText(plain.getCell(undefined, 0, 0), plain)).toBe(`${m}/${d}/${y}`);
   });
 
   it('types the date back to the serial the cell holds (cell editor input, date picker)', () => {

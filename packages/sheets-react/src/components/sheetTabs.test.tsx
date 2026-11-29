@@ -95,9 +95,8 @@ describe('CanvasGrid and WorkbookCanvas use the zoom and sheet properties', () =
     expect(canvas.match(/parseDateString\([^)]*dateSystemOf\(workbook\)\)/g)).toHaveLength(2);
     expect(canvas).toMatch(/dateSystem=\{dateSystemOf\(workbook\)\}/);
     const overlay = readFileSync(join(__dirname, 'EditOverlay.tsx'), 'utf8');
-    expect(overlay).toMatch(/excelDateToJS\(numValue, dateSystem\)/);
-    expect(overlay).toMatch(/dateStringToExcelSerial\(pickerValue, dateSystem\)/);
-    expect(overlay).toMatch(/dateTimeStringToExcelSerial\(pickerValue, dateSystem\)/);
+    expect(overlay).toMatch(/pickerValueOf\(value, pickerKind, dateSystem\)/);
+    expect(overlay).toMatch(/pickerSerialOf\(pickerValue, pickerKind, dateSystem\)/);
   });
 
   it('lays the grid and its editor out at the zoomed size inside a scaled layer', () => {
