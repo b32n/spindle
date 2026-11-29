@@ -75,7 +75,8 @@ export function NotesPanel(): React.ReactElement {
 
   return (
     <div onPointerDown={deselect} style={{ flex: 'none', background: 'rgba(255,255,255,0.7)', backdropFilter: 'blur(20px) saturate(180%)', WebkitBackdropFilter: 'blur(20px) saturate(180%)', border: '1px solid rgba(0,0,0,0.05)', borderRadius: 14, boxShadow: '0 1px 3px rgba(0,0,0,0.04), 0 8px 24px -8px rgba(0,0,0,0.10)', padding: '10px 16px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', height: 22, marginBottom: 4 }}>
+      {/* A fixed 16px row (the 22px format buttons overflow into the padding), so the pane is as tall as the old plain-text one and the slide stage keeps its size. */}
+      <div style={{ display: 'flex', alignItems: 'center', height: 16, marginBottom: 4 }}>
         <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: '#8a93a2' }}>Speaker notes</div>
         {focused && <NotesFormatBar viewRef={viewRef} />}
       </div>

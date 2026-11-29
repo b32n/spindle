@@ -26,4 +26,11 @@ describe('NotesPanel render', () => {
     notes = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hello' }] }] };
     expect(renderToStaticMarkup(<NotesPanel />)).not.toContain('Add notes for the presenter');
   });
+
+  it('keeps the pane the height of the old plain-text one (16px header row, 60px editor) so the slide stage keeps its size (V-SLIDES-02)', () => {
+    notes = undefined;
+    const html = renderToStaticMarkup(<NotesPanel />);
+    expect(html).toContain('height:16px;margin-bottom:4px');
+    expect(html).toContain('min-height:60px');
+  });
 });
