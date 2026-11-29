@@ -492,6 +492,12 @@ lockstep.
 
 ### Sheets and slides fidelity
 
+- **Shared read-only chart renderer, first part (X11a).** `@b32nio/spindle-shared/chart` holds the `ChartData` model, axis
+  scale helpers and a deterministic, DOM-free SVG renderer for bar, column, line and pie charts (axes, gridlines, ticks,
+  legend, title; all text escaped, only `#rrggbb` colours, `role="img"` with an `aria-label`). `@b32nio/spindle-io/chart`
+  adds `parseChartXml`, which reads a DrawingML chart part from its cached values only, with the importer's safe XML
+  parser and series/point caps, and says why a chart is not drawn (scatter, area, combo, 3-D, stacked, log or reversed value axis). Fixed value-axis bounds are honoured; the drawn point count is bounded (every n-th category above 2000 elements). Honours `c:dispBlanksAs` `span`/`zero` for lines (absent is drawn as gap) and the automatic single-series title. Known limitations: numeric (date) category caches show raw serials; bar and column axes always include zero (Excel's rule for them is undocumented). Nothing draws
+  charts yet: slides and sheets still show the "kept, not editable" placeholder until the wiring parts land.
 - **Slides: rich speaker notes editing and comment display polish (K8).** The notes pane is a rich text editor (bold,
   italic, underline, bulleted and numbered paragraphs, with Mod-B, Mod-I, Mod-U, Mod-Shift-7 (numbered) and
   Mod-Shift-8 (bulleted) and a small format bar that shows while the notes have focus), commits to `Slide.notes` as

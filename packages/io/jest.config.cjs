@@ -28,6 +28,7 @@ module.exports = {
             '@b32nio/spindle-shared/export/docx': ['../shared/src/export/docx/index.ts'],
             '@b32nio/spindle-shared/export/pptx': ['../shared/src/export/pptx/index.ts'],
             '@b32nio/spindle-shared/opaque': ['../shared/src/opaque/index.ts'],
+            '@b32nio/spindle-shared/chart': ['../shared/src/chart/index.ts'],
           },
         },
       },
@@ -39,5 +40,6 @@ module.exports = {
     '^@b32nio/spindle-shared$': '<rootDir>/../shared/src/index.ts',
     '^@b32nio/spindle-shared/export/(csv|xlsx|docx|pptx)$': '<rootDir>/../shared/src/export/$1/index.ts',
     '^@b32nio/spindle-shared/opaque$': '<rootDir>/../shared/src/opaque/index.ts',
+    '^@b32nio/spindle-shared/chart$': '<rootDir>/../shared/src/chart/index.ts',
   },
 };

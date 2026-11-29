@@ -40,6 +40,11 @@
       "require": "./dist/export/docx/index.js",
       "types": "./dist/export/docx/index.d.ts"
     },
+    "./chart": {
+      "import": "./dist/chart/index.esm.js",
+      "require": "./dist/chart/index.js",
+      "types": "./dist/chart/index.d.ts"
+    },
     "./opaque": {
       "import": "./dist/opaque/index.esm.js",
       "require": "./dist/opaque/index.js",

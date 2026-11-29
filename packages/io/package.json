@@ -30,6 +30,11 @@
       "require": "./dist/docx/index.js",
       "types": "./dist/docx/index.d.ts"
     },
+    "./chart": {
+      "import": "./dist/chart/index.esm.js",
+      "require": "./dist/chart/index.js",
+      "types": "./dist/chart/index.d.ts"
+    },
     "./pptx": {
       "import": "./dist/pptx/index.esm.js",
       "require": "./dist/pptx/index.js",
