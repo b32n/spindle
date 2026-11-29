@@ -83,7 +83,9 @@ describe('NotesPanel mount effect', () => {
     handlers.slideChange[0]();
     handlers.deckChange[0]();
     expect(syncNotes).toHaveBeenCalledTimes(2);
+    setFocused.mockClear();
     (cleanup as () => void)();
+    expect(setFocused).toHaveBeenCalledWith(false);
     expect(offs[0]).toHaveBeenCalled();
     expect(offs[1]).toHaveBeenCalled();
     expect(destroy).toHaveBeenCalled();

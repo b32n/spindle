@@ -270,4 +270,12 @@ describe('textFromPptx keepRunMarks (speaker notes)', () => {
     expect(JSON.stringify(textFromPptx(body, tally).richText)).not.toContain('bold');
     expect(JSON.stringify(textFromPptx(body, tally, undefined, true).richText)).toContain('"type":"bold"');
   });
+
+  it('keeps a uniform size, colour and family as marks too', () => {
+    const styled = { props: {}, paragraphs: [{ level: 0, style: { fontSize: 18, color: { kind: 'rgb', hex: '#112233' }, font: 'Courier' }, runs: [{ kind: 'text' as const, text: 'Same' }] }] } as never;
+    const kept = JSON.stringify(textFromPptx(styled, tally, undefined, true).richText);
+    for (const m of ['fontSize', 'textColor', 'fontFamily']) expect(kept).toContain(`"type":"${m}"`);
+    const dropped = JSON.stringify(textFromPptx(styled, tally).richText);
+    for (const m of ['fontSize', 'textColor', 'fontFamily']) expect(dropped).not.toContain(`"type":"${m}"`);
+  });
 });

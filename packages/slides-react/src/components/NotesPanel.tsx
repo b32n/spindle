@@ -67,6 +67,7 @@ export function NotesPanel(): React.ReactElement {
     return () => {
       offs.forEach((o) => o());
       commit();
+      setFocused(false);
       viewRef.current = null;
       view.destroy();
     };

@@ -9,8 +9,8 @@ jest.mock('./notes-edit', () => ({
 }));
 import { toggleList, toggleNotesMark } from './notes-edit';
 
-const buttons = (el: React.ReactElement): Array<React.ReactElement<{ 'aria-label': string; onMouseDown: (e: { preventDefault(): void }) => void }>> => {
-  const out: Array<React.ReactElement<{ 'aria-label': string; onMouseDown: (e: { preventDefault(): void }) => void }>> = [];
+const buttons = (el: React.ReactElement): Array<React.ReactElement<{ 'aria-label': string; onMouseDown: (e: { preventDefault(): void }) => void; onClick: (e: { preventDefault(): void; detail: number }) => void }>> => {
+  const out: Array<React.ReactElement<{ 'aria-label': string; onMouseDown: (e: { preventDefault(): void }) => void; onClick: (e: { preventDefault(): void; detail: number }) => void }>> = [];
   const walk = (n: React.ReactNode) => {
     if (!React.isValidElement(n)) return;
     const p = n.props as { children?: React.ReactNode; onMouseDown?: unknown };
@@ -40,5 +40,20 @@ describe('NotesFormatBar', () => {
     expect(toggleNotesMark).toHaveBeenNthCalledWith(3, view, 'underline');
     expect(toggleList).toHaveBeenNthCalledWith(1, view, 'bullet');
     expect(toggleList).toHaveBeenNthCalledWith(2, view, 'number');
+  });
+
+  it('a pointerless click (screen reader, keyboard) acts too, while a pointer click leaves it to mousedown', () => {
+    const view = { v: 1 };
+    const bs = buttons(NotesFormatBar({ viewRef: { current: view as never } }));
+    jest.clearAllMocks();
+    const synth = { preventDefault: jest.fn(), detail: 0 };
+    bs.forEach((b) => b.props.onClick(synth));
+    expect(synth.preventDefault).toHaveBeenCalledTimes(5);
+    expect(toggleNotesMark).toHaveBeenCalledTimes(3);
+    expect(toggleList).toHaveBeenCalledTimes(2);
+    jest.clearAllMocks();
+    bs.forEach((b) => b.props.onClick({ preventDefault: jest.fn(), detail: 1 }));
+    expect(toggleNotesMark).not.toHaveBeenCalled();
+    expect(toggleList).not.toHaveBeenCalled();
   });
 });

@@ -1,5 +1,5 @@
 // NotesFormatBar — the format buttons over the speaker notes. They act on the notes view through a ref and swallow mousedown
-// so the notes keep focus and their selection.
+// so the notes keep focus and their selection. A click with no pointer (`detail` 0: a screen reader or the keyboard) acts too.
 
 import React from 'react';
 import type { EditorView } from 'prosemirror-view';
@@ -8,7 +8,7 @@ import { runOnView, toggleList, toggleNotesMark } from './notes-edit';
 
 export function NotesFormatBar({ viewRef }: { viewRef: { current: EditorView | null } }): React.ReactElement {
   const btn = (label: string, icon: React.ReactElement, fn: (view: EditorView) => void) => (
-    <button type="button" aria-label={label} title={label} onMouseDown={(e) => runOnView(viewRef, fn, e)} style={formatBtn}>
+    <button type="button" aria-label={label} title={label} onMouseDown={(e) => runOnView(viewRef, fn, e)} onClick={(e) => { if (e.detail === 0) runOnView(viewRef, fn, e); }} style={formatBtn}>
       {icon}
     </button>
   );
