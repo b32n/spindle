@@ -68,7 +68,7 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
 
   // The date/time input's value of the serial being edited, and the serial of what the user picked (the date system of the workbook: see sheetView.ts)
   const pickerKind = showDatePicker ? 'date' : showTimePicker ? 'time' : showDateTimePicker ? 'datetime' : undefined;
-  const getPickerValue = useCallback(() => (cellFormat ? pickerValueOf(value, pickerKind, dateSystem) : ''), [value, cellFormat, dateSystem, pickerKind]);
+  const getPickerValue = useCallback(() => pickerValueOf(value, pickerKind, dateSystem), [value, dateSystem, pickerKind]);
   const convertPickerToSerial = useCallback((pickerValue: string) => pickerSerialOf(pickerValue, pickerKind, dateSystem), [dateSystem, pickerKind]);
   
   // Track the last inserted reference position for replacement
