@@ -94,8 +94,12 @@
             "A": 173,
             "B": 72,
             "C": 107,
-            "D": 107
+            "D": 107,
+            "E": 107,
+            "F": 107
           },
+          "defaultColWidth": 107,
+          "defaultRowHeight": 24,
           "filters": {},
           "frozenCols": 1,
           "frozenRows": 1,

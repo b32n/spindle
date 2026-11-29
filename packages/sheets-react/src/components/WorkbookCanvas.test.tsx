@@ -8,8 +8,17 @@ import * as fileIo from '../file-io';
 // The toolbar is replaced by a stub that keeps the `onOpenFile` the canvas gives it, so the test can open a file as the Open button would.
 let onOpenFile: ((file: File) => Promise<void>) | undefined;
 let onDownload: ((format: 'xlsx' | 'csv') => Promise<void>) | undefined;
+type ToolbarProps = {
+  onOpenFile?: (file: File) => Promise<void>;
+  onDownload?: (format: 'xlsx' | 'csv') => Promise<void>;
+  onUnderline?: () => void;
+  onStrikethrough?: () => void;
+  onBackgroundColor?: (color: string | undefined) => void;
+};
+let toolbar: ToolbarProps = {};
 jest.mock('./Toolbar', () => ({
-  Toolbar: (props: { onOpenFile?: (file: File) => Promise<void>; onDownload?: (format: 'xlsx' | 'csv') => Promise<void> }) => {
+  Toolbar: (props: ToolbarProps) => {
+    toolbar = props;
     onOpenFile = props.onOpenFile;
     onDownload = props.onDownload;
     return null;
@@ -75,6 +84,15 @@ describe('WorkbookCanvas importLimits', () => {
     spy.mockRestore();
   });
 
+  it('hands maxStyles to the import (the default unless the host sets it)', async () => {
+    const spy = jest.spyOn(fileIo, 'importWorkbookFile');
+    await render({ maxStyles: 7 })(csv());
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxStyles: 7 });
+    await render({})(csv());
+    expect(spy.mock.lastCall?.[2]?.maxStyles).toBeUndefined();
+    spy.mockRestore();
+  });
+
   it('hands what an xlsx download cut to onExportWarning, and still downloads the file', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     const warnings: string[] = [];
@@ -103,5 +121,50 @@ describe('WorkbookCanvas importLimits', () => {
     await render({ importLimits: { maxEntries: 1 }, onFileError: (e, action) => errors.push([e, action]) })(bad);
     expect(errors).toHaveLength(1);
     expect(errors[0][1]).toBe('open');
+  });
+});
+
+describe('WorkbookCanvas toolbar: underline, strike and fill', () => {
+  beforeAll(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterAll(() => jest.restoreAllMocks());
+
+  /** A workbook with cell A1 selected and styled, rendered so the toolbar's handlers are the canvas's. */
+  function setup(style: Record<string, unknown>): WorkbookImpl {
+    const wb = new WorkbookImpl('wb', 'WB');
+    wb.setCell(undefined, 0, 0, { value: 'x', style } as never);
+    wb.setSelection({ ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }], activeCell: { row: 0, col: 0 } });
+    renderToStaticMarkup(
+      <WorkbookProvider workbook={wb}>
+        <WorkbookCanvas fileActions />
+      </WorkbookProvider>
+    );
+    return wb;
+  }
+  const styleOf = (wb: WorkbookImpl) => wb.getStylePool().get(wb.getCell(undefined, 0, 0)!.styleId!);
+
+  it('removes the strike of an imported underline plus strike, keeping the underline and its variant', () => {
+    const wb = setup({ textDecoration: 'underline', underlineKind: 'double', strikethrough: true });
+    toolbar.onStrikethrough?.();
+    expect(styleOf(wb)).toEqual({ textDecoration: 'underline', underlineKind: 'double' });
+    toolbar.onStrikethrough?.();
+    expect(styleOf(wb)).toEqual({ textDecoration: 'underline', underlineKind: 'double', strikethrough: true });
+  });
+
+  it('removes the underline of an imported underline plus strike, keeping the strike', () => {
+    const wb = setup({ textDecoration: 'underline', strikethrough: true });
+    toolbar.onUnderline?.();
+    expect(styleOf(wb)).toEqual({ textDecoration: 'line-through' });
+  });
+
+  it('a fill colour replaces a pattern fill, and removing the fill removes the pattern', () => {
+    const wb = setup({ backgroundColor: '#ffffff', fillPattern: 'darkGray', patternColor: '#112233' });
+    toolbar.onBackgroundColor?.('#ff0000');
+    expect(styleOf(wb)).toEqual({ backgroundColor: '#ff0000' });
+    const again = setup({ fillPattern: 'darkGray', patternColor: '#112233' });
+    toolbar.onBackgroundColor?.(undefined);
+    expect(styleOf(again)?.fillPattern).toBeUndefined();
+    expect(styleOf(again)?.patternColor).toBeUndefined();
   });
 });

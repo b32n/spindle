@@ -99,6 +99,11 @@ export interface SheetsFileImportOptions {
    */
   maxArrayCells?: number;
   /**
+   * The most distinct cell formats, and as many number formats, an .xlsx import puts in the workbook (default 65,536; Excel stops at
+   * 64,000): the cells that use the others come in without their formatting and the `loss` says so (`xlsx.package.sizeLimit`). Not used for `.csv`.
+   */
+  maxStyles?: number;
+  /**
    * Recalculate every formula the engine can evaluate when an .xlsx opens (default `false`: the results saved in the file are shown
    * and a formula is recalculated when a cell it refers to changes or it is edited). Formulas the engine cannot evaluate keep their
    * saved result either way. Not used for `.csv`.
@@ -119,6 +124,7 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
     return importFromXlsx(new Uint8Array(await file.arrayBuffer()), workbook, {
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.maxArrayCells !== undefined ? { maxArrayCells: options.maxArrayCells } : {}),
+      ...(options.maxStyles !== undefined ? { maxStyles: options.maxStyles } : {}),
       ...(options.recalculateOnLoad ? { recalculateOnLoad: true } : {}),
     });
   }

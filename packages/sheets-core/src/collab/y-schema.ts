@@ -12,7 +12,8 @@
 // assertSchemaVersion), so an older client never re-saves a room and drops keys it does not know.
 //
 // Each sheet's Y.Map contains:
-//   meta:       Y.Map  — id, name, rowCount, colCount, frozenRows/Cols, showGridLines, sortOrder JSON
+//   meta:       Y.Map  — id, name, rowCount, colCount, frozenRows/Cols, showGridLines, sortOrder JSON, and (schema 3) the default
+//                        format of a column / row as flat keys `colFormat:<colId>` / `rowFormat:<rowId>` -> LineFormat
 //   rowOrder:   Y.Array<rowId>
 //   colOrder:   Y.Array<colId>
 //   cells:      Y.Map<"rowId:colId", Cell JSON>
@@ -28,11 +29,13 @@
 // cell-field Y.Map) is a future option.
 
 import * as Y from 'yjs';
+import { isLineId, sanitizeLineFormat } from '../line-format';
 import type {
   Cell,
   CellFormat,
   CellStyle,
   ColumnFilter,
+  LineFormat,
   MergedRegion,
   Selection,
   SheetData,
@@ -50,8 +53,17 @@ import type { SheetCommentThread } from '../comments';
  * (`{ rows, cols, spill? }`, the extent of an array formula; `spill: true` for a dynamic-array one). A v1 client would recalculate such a cell to `#NAME?` or
  * re-evaluate its text without the mark, and on its next write of the cell keep or drop the keys unseen, so it must not join
  * a v2 room.
+ *
+ * 3: S6 styles. A sheet's `meta` Y.Map may carry flat keys `colFormat:<colId>` and `rowFormat:<rowId>` (`{ styleId?, formatId? }`, the default
+ * format of a column or row: a cell typed there starts with it), and a style in the pool may carry the fields `underlineKind`,
+ * `strikethrough`, `indent`, `shrinkToFit`, `fillPattern`, `patternColor` and `border*Kind`. A v2 client would not see the column
+ * and row formats (it only sets individual `meta` keys, so it does not drop them either) and has no code for the new style fields, so
+ * it would show the room differently from its peers and must not join a room holding them: a v3 client raises
+ * `meta.schemaVersion` to 3 (`stampSchemaVersion`) when it attaches to a room and before its first v3 write. The keys live in a map every
+ * sheet already has, so two peers writing the first formats of a room written before schema 3 at the same time both keep theirs
+ * (no nested map is created lazily: two peers creating the same nested map keep only one of the two).
  */
-export const COLLAB_SCHEMA_VERSION = 2;
+export const COLLAB_SCHEMA_VERSION = 3;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -200,6 +212,43 @@ export function ensureSheetYMap(
   return sheetMap;
 }
 
+const COL_FORMAT_PREFIX = 'colFormat:';
+const ROW_FORMAT_PREFIX = 'rowFormat:';
+
+/** Raise `meta.schemaVersion` to this client's version (never lowers it). Idempotent; call inside a transaction before a v3 write. */
+export function stampSchemaVersion(ydoc: Y.Doc): void {
+  const meta = ydoc.getMap<unknown>('meta');
+  if (readSchemaVersion(ydoc) < COLLAB_SCHEMA_VERSION) meta.set('schemaVersion', COLLAB_SCHEMA_VERSION);
+}
+
+/** Read a sheet's column or row default formats out of its `meta` map (keys `colFormat:<id>` / `rowFormat:<id>`). */
+export function readLineFormats(meta: Y.Map<unknown>, kind: 'col' | 'row'): Array<[string, LineFormat]> {
+  const prefix = kind === 'col' ? COL_FORMAT_PREFIX : ROW_FORMAT_PREFIX;
+  const out: Array<[string, LineFormat]> = [];
+  for (const [k, v] of meta.entries()) {
+    if (!k.startsWith(prefix)) continue;
+    const id = k.slice(prefix.length);
+    const format = sanitizeLineFormat(v);
+    if (isLineId(id) && format) out.push([id, format]);
+  }
+  return out;
+}
+
+/** Make a sheet's `meta` hold exactly these column or row default formats: writes only the keys that differ. */
+export function syncLineFormats(meta: Y.Map<unknown>, kind: 'col' | 'row', formats: Map<string, LineFormat> | undefined): void {
+  const prefix = kind === 'col' ? COL_FORMAT_PREFIX : ROW_FORMAT_PREFIX;
+  for (const k of Array.from(meta.keys())) {
+    if (k.startsWith(prefix) && !formats?.has(k.slice(prefix.length))) meta.delete(k);
+  }
+  if (!formats) return;
+  for (const [id, f] of formats) {
+    const clean = sanitizeLineFormat(f);
+    if (!isLineId(id) || !clean) continue;
+    const cur = meta.get(prefix + id) as LineFormat | undefined;
+    if (!cur || cur.styleId !== clean.styleId || cur.formatId !== clean.formatId || Object.keys(cur).length !== Object.keys(clean).length) meta.set(prefix + id, clean);
+  }
+}
+
 /** @deprecated kept as an alias during the transition; prefer ensureSheetYMap. */
 export const createSheetYMap = (): Y.Map<unknown> => {
   // For callers that don't have the parent yet, fall back to the old shape.
@@ -337,6 +386,18 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
       if (typeof key === 'string') t.filters.set(key, filter);
     }
   }
+  if (data.config.colStyles) {
+    for (const [key, format] of data.config.colStyles) {
+      const clean = sanitizeLineFormat(format);
+      if (isLineId(key) && clean) t.meta.set(COL_FORMAT_PREFIX + key, clean);
+    }
+  }
+  if (data.config.rowStyles) {
+    for (const [key, format] of data.config.rowStyles) {
+      const clean = sanitizeLineFormat(format);
+      if (isLineId(key) && clean) t.meta.set(ROW_FORMAT_PREFIX + key, clean);
+    }
+  }
 }
 
 /**
@@ -450,6 +511,9 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
   const filters: Array<[string, ColumnFilter]> = [];
   for (const [k, v] of t.filters.entries()) filters.push([k, v]);
 
+  const colStyles = readLineFormats(t.meta, 'col');
+  const rowStyles = readLineFormats(t.meta, 'row');
+
   // Read merged regions back as an array, sorted by composite key so every
   // peer agrees on iteration order (drives selection / first-match lookups).
   const mergedRegionEntries: Array<[string, MergedRegion]> = [];
@@ -475,6 +539,8 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       defaultColWidth: t.meta.get('defaultColWidth') as number | undefined,
       sortOrder: t.meta.get('sortOrder') as SortOrder[] | undefined,
       filters: filters.length ? filters : undefined,
+      colStyles: colStyles.length ? colStyles : undefined,
+      rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
     },
     rowCount: (t.meta.get('rowCount') as number) ?? 1000,

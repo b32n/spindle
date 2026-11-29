@@ -7,6 +7,7 @@ import { FormulaSignatureHint } from './FormulaSignatureHint';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 import { FormulaBar } from './FormulaBar';
 import { Toolbar } from './Toolbar';
+import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, withBackgroundColor } from './styleToggles';
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
@@ -16,7 +17,7 @@ import { HeaderContextMenu } from './HeaderContextMenu';
 import { FilterModal } from './FilterModal';
 import { FormatCellsModal } from './FormatCellsModal';
 import { FindReplaceModal, type FindReplaceState } from './FindReplaceModal';
-import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder, FormatType } from '@b32nio/spindle-sheets-core';
+import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder } from '@b32nio/spindle-sheets-core';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import { parseDateString } from '@b32nio/spindle-sheets-core';
 import { findMatches, computeReplacement } from '@b32nio/spindle-sheets-core';
@@ -72,6 +73,8 @@ export interface WorkbookCanvasProps {
   importLimits?: SheetsFileImportOptions['limits'];
   /** The most cells the array formulas of one sheet may cover when an .xlsx opens (default 1,000,000; see `SheetsFileImportOptions`). Not used for `.csv`. */
   maxArrayCells?: SheetsFileImportOptions['maxArrayCells'];
+  /** The most distinct cell formats (and number formats) an .xlsx import puts in the workbook (default 65,536; see `SheetsFileImportOptions`). Not used for `.csv`. */
+  maxStyles?: SheetsFileImportOptions['maxStyles'];
   /**
    * Recalculate every formula the engine can evaluate when an .xlsx opens. Default `false`: the results saved in the file are
    * shown, and a formula is recalculated when a cell it refers to changes or it is edited. Formulas the engine cannot evaluate keep
@@ -106,6 +109,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   fileName,
   importLimits,
   maxArrayCells,
+  maxStyles,
   recalculateOnLoad,
   onFileOpened,
   onExportWarning,
@@ -546,7 +550,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
     try {
       // Ask before replacing the workbook if the file has things we can't import.
       if (!(await confirmImport(file, await inspectWorkbookFile(file)))) return;
-      const { warnings, loss } = await importWorkbookFile(workbook, file, { limits: importLimits, maxArrayCells, recalculateOnLoad });
+      const { warnings, loss } = await importWorkbookFile(workbook, file, { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad });
       // setData swapped every sheet; drop any state pointing into the old one.
       setActiveCell(null);
       setEditingCell(null);
@@ -555,7 +559,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
     } catch (err) {
       onFileError?.(err instanceof Error ? err : new Error(String(err)), 'open');
     }
-  }, [workbook, onFileOpened, onFileError, confirmImport, importLimits, maxArrayCells, recalculateOnLoad]);
+  }, [workbook, onFileOpened, onFileError, confirmImport, importLimits, maxArrayCells, maxStyles, recalculateOnLoad]);
 
   const handleDownload = useCallback(async (format: SheetsExportFormat) => {
     try {
@@ -919,24 +923,11 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             break;
             
           case 'b':
-            // Ctrl+B to toggle bold
-            e.preventDefault();
-            applyStyleToSelection((s: CellStyle) => ({ ...s, bold: !s?.bold }));
-            break;
-            
           case 'i':
-            // Ctrl+I to toggle italic
-            e.preventDefault();
-            applyStyleToSelection((s: CellStyle) => ({ ...s, italic: !s?.italic }));
-            break;
-            
           case 'u':
-            // Ctrl+U to toggle underline
+            // Ctrl+B, Ctrl+I, Ctrl+U to toggle bold, italic, underline
             e.preventDefault();
-            applyStyleToSelection((s: CellStyle) => ({
-              ...s,
-              textDecoration: s?.textDecoration === 'underline' ? 'none' : 'underline',
-            }));
+            applyStyleToSelection(styleShortcut(key)!);
             break;
             
           case 'f':
@@ -1087,22 +1078,12 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         commentsActive={showComments}
         onBold={() => applyStyleToSelection((s) => ({ ...s, bold: !s?.bold }))}
         onItalic={() => applyStyleToSelection((s) => ({ ...s, italic: !s?.italic }))}
-        onUnderline={() =>
-          applyStyleToSelection((s) => ({
-            ...s,
-            textDecoration: s?.textDecoration === 'underline' ? 'none' : 'underline',
-          }))
-        }
-        onStrikethrough={() =>
-          applyStyleToSelection((s) => ({
-            ...s,
-            textDecoration: s?.textDecoration === 'line-through' ? 'none' : 'line-through',
-          }))
-        }
+        onUnderline={() => applyStyleToSelection(toggleUnderline)}
+        onStrikethrough={() => applyStyleToSelection(toggleStrikethrough)}
         onFontFamily={(fontFamily) => applyStyleToSelection((s) => ({ ...s, fontFamily }))}
         onFontSize={(fontSize) => applyStyleToSelection((s) => ({ ...s, fontSize }))}
         onFontColor={(fontColor) => applyStyleToSelection((s) => ({ ...s, fontColor }))}
-        onBackgroundColor={(backgroundColor) => applyStyleToSelection((s) => ({ ...s, backgroundColor }))}
+        onBackgroundColor={(backgroundColor) => applyStyleToSelection((s) => withBackgroundColor(s, backgroundColor))}
         onBorder={(border) => {
           applyStyleToSelection((s) => {
             const newStyle: CellStyle = { ...s };
@@ -1176,29 +1157,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         }}
         selectedFormat={
           activeCell
-            ? (() => {
-                const cell = workbook.getCell(undefined, activeCell.row, activeCell.col);
-                const stylePool = workbook.getStylePool();
-                const formatPool = workbook.getFormatPool();
-                const style = cell?.styleId ? stylePool.get(cell.styleId) : {};
-                const format = cell?.formatId ? formatPool.get(cell.formatId) : { type: 'text' as FormatType };
-                return {
-                  bold: style?.bold,
-                  italic: style?.italic,
-                  underline: style?.textDecoration === 'underline',
-                  strikethrough: style?.textDecoration === 'line-through',
-                  fontFamily: style?.fontFamily,
-                  fontSize: style?.fontSize,
-                  fontColor: style?.fontColor,
-                  backgroundColor: style?.backgroundColor,
-                  align: style?.textAlign,
-                  verticalAlign: style?.verticalAlign,
-                  textWrap: style?.textWrap,
-                  textRotation: style?.textRotation,
-                  format: format?.type,
-                  hyperlink: cell?.hyperlink,
-                };
-              })()
+            ? selectedFormatOf(workbook.getCell(undefined, activeCell.row, activeCell.col), workbook.getStylePool(), workbook.getFormatPool())
             : undefined
         }
       />}

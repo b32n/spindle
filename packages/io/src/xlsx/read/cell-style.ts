@@ -5,9 +5,11 @@ import type {
   XlsxBorderSide,
   XlsxCellFormat,
   XlsxColor,
+  XlsxGradientFill,
   XlsxStyles,
 } from '@b32nio/spindle-shared/export/xlsx';
 import { builtinNumberFormat } from '../styles-scan';
+import { clampIndent, isFontSize, LINE_STYLES, UNDERLINE_KINDS } from '../style-values';
 
 // ---------------------------------------------------------------------------
 // A cell format (`cellXfs` entry) as the editor's flat cell style and number format. Colours are the resolved `#rrggbb` (theme,
@@ -24,7 +26,7 @@ export interface CellLook {
 
 const HORIZONTAL: ReadonlyMap<string, 'left' | 'center' | 'right'> = new Map([['left', 'left'], ['center', 'center'], ['right', 'right']]);
 const VERTICAL: ReadonlyMap<string, 'top' | 'middle' | 'bottom'> = new Map([['top', 'top'], ['center', 'middle'], ['bottom', 'bottom']]);
-const BORDER_STYLES: ReadonlySet<string> = new Set(['thin', 'medium', 'thick', 'dashed', 'dotted', 'double']);
+type XlsxGradientStop = XlsxGradientFill['stops'][number];
 
 /** Plain black text as Excel writes it: theme colour 1 (Text 1, untinted) or indexed 8 or 64. That is the application's default text colour, not a choice, so a dark theme still works. */
 const isDefaultTextColor = (c: XlsxColor | undefined): boolean =>
@@ -34,7 +36,7 @@ const colorOf = (c: XlsxColor | undefined): string | undefined => c?.resolved;
 
 function sideOf(side: XlsxBorderSide | undefined): SpreadsheetBorder | undefined {
   if (side === undefined) return undefined;
-  const out: SpreadsheetBorder = { style: BORDER_STYLES.has(side.style) ? (side.style as SpreadsheetBorder['style']) : 'thin' };
+  const out: SpreadsheetBorder = { style: LINE_STYLES.has(side.style) ? (side.style as SpreadsheetBorder['style']) : 'thin' };
   const color = colorOf(side.color);
   if (color !== undefined) out.color = color;
   return out;
@@ -122,17 +124,23 @@ export class LookCache {
   }
 }
 
+/** The ink of a pattern fill that names no foreground colour (Excel's automatic colour). */
+const AUTOMATIC_PATTERN_COLOR = '#000000';
+
 export function lookOf(xf: XlsxCellFormat, styles: XlsxStyles, isDefault: boolean, cache: LookCache = new LookCache(styles)): CellLook {
   const style: SpreadsheetCellStyle = {};
   const font = styles.fonts[xf.fontId];
   if (font !== undefined) {
     if (font.bold) style.bold = true;
     if (font.italic) style.italic = true;
-    if (font.underline) style.underline = true;
+    if (font.underline) {
+      style.underline = true;
+      if (UNDERLINE_KINDS.has(font.underline)) style.underlineStyle = font.underline as 'double' | 'singleAccounting' | 'doubleAccounting';
+    }
     if (font.strike) style.strikethrough = true;
     // the default format's font is the workbook's default font: not repeated on every cell
     if (font.name && !isDefault) style.fontFamily = font.name;
-    if (font.size && !isDefault) style.fontSize = font.size;
+    if (font.size !== undefined && isFontSize(font.size) && !isDefault) style.fontSize = font.size;
     const color = isDefaultTextColor(font.color) ? undefined : colorOf(font.color);
     if (color !== undefined) style.fontColor = color;
   }
@@ -140,6 +148,19 @@ export function lookOf(xf: XlsxCellFormat, styles: XlsxStyles, isDefault: boolea
   const fill = styles.fills[xf.fillId];
   if (fill?.type === 'pattern' && fill.pattern === 'solid') {
     const color = colorOf(fill.fg);
+    if (color !== undefined) style.backgroundColor = color;
+  } else if (fill?.type === 'pattern' && fill.pattern !== 'none') {
+    // a pattern: its two colours and its name (the editor draws it as one flat colour, the file keeps the pattern)
+    // (a pattern with no foreground colour is drawn in Excel's automatic colour, black)
+    const behind = colorOf(fill.bg);
+    style.fillPattern = fill.pattern;
+    style.patternColor = colorOf(fill.fg) ?? AUTOMATIC_PATTERN_COLOR;
+    if (behind !== undefined) style.backgroundColor = behind;
+  } else if (fill?.type === 'gradient') {
+    // a gradient is drawn as its first stop
+    let first: XlsxGradientStop | undefined;
+    for (const stop of fill.stops) if (first === undefined || stop.position < first.position) first = stop;
+    const color = colorOf(first?.color);
     if (color !== undefined) style.backgroundColor = color;
   }
 
@@ -151,6 +172,8 @@ export function lookOf(xf: XlsxCellFormat, styles: XlsxStyles, isDefault: boolea
     // (the default format does not repeat the defaults: bottom, upright)
     if (vertical !== undefined && !(isDefault && vertical === 'bottom')) style.verticalAlign = vertical;
     if (alignment.wrapText) style.wrapText = true;
+    if (alignment.indent !== undefined && alignment.indent >= 1) style.indent = clampIndent(alignment.indent);
+    if (alignment.shrinkToFit) style.shrinkToFit = true;
     const rotation = rotationOf(alignment.textRotation);
     if (rotation !== undefined && !(isDefault && rotation === 0)) style.textRotation = rotation;
   }

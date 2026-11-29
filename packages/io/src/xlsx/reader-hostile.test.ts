@@ -187,31 +187,32 @@ describe('hostile packages: <cols>', () => {
     expect(sheet.hiddenCols?.size).toBe(16_384);
     expect(sheet.columnWidths?.size).toBe(16_384);
     expect(sheet.details?.columns).toHaveLength(16_384);
-    expect(result.warnings).toEqual([expect.stringMatching(/^S: 3616 column range\(s\) were left out \(the limit is 16384 per sheet and maxColumns, 1048576, for the workbook\)/)]);
+    expect(result.warnings).toEqual([expect.stringMatching(/^S: 16383 <col> range\(s\) overlap/), expect.stringMatching(/^S: 3616 column range\(s\) were left out \(the limit is 16384 per sheet and maxColumns, 1048576, for the workbook\)/)]);
   }, 60_000);
 
   it('overlapping ranges: the last one that names an attribute wins, as when each is applied in turn', async () => {
     const body = '<cols><col min="1" max="5" width="10" hidden="1"/><col min="3" max="8" width="20"/><col min="4" max="4" hidden="0"/><col min="7" max="9" hidden="1"/><col min="2" max="2" width="30"/></cols>';
     const sheet = (await importXlsx(await one(sheetXml('<row r="1"><c r="H1"><v>1</v></c></row>', body)))).sheets[0];
-    // the extent is column H (7): columns 0..7
+    // the last cell is in column H (7); the ranges set widths up to H, and a hidden state up to column I (8), which is kept past the last cell
     expect([...(sheet.columnWidths as Map<number, number>)]).toEqual([[0, 75], [1, 215], [2, 145], [3, 145], [4, 145], [5, 145], [6, 145], [7, 145]]);
-    expect([...(sheet.hiddenCols as Set<number>)]).toEqual([0, 1, 2, 4, 6, 7]);
+    expect([...(sheet.hiddenCols as Set<number>)]).toEqual([0, 1, 2, 4, 6, 7, 8]);
   });
 
   it('the columns of all sheets are drawn from one budget (maxColumns): the ranges, and the columns they set up to the last cell', async () => {
     const part = sheetXml('<row r="1"><c r="E1"><v>1</v></c></row>', '<cols><col min="1" max="3" width="9"/><col min="5" max="9" width="9"/></cols>');
     const bytes = await workbookZip(sheetsOf(3, (i) => `S${i}`), relsOf(3, (i) => i + 1), Object.fromEntries([1, 2, 3].map((i) => [`xl/worksheets/sheet${i}.xml`, part])));
-    // a sheet costs its 2 ranges and the 5 columns up to E: 7. Budget 16: two sheets, then 2 left for the third sheet's ranges and none of its columns
+    // a sheet costs its 2 ranges, the 5 columns up to E and the 4 more the ranges set up to I: 11. Budget 16: one sheet, then 5 left: the second
+    // sheet's 2 ranges and 3 of its columns (A to C), and none for the third sheet
     const result = await importXlsx(bytes, { limits: { maxColumns: 16 } });
-    expect(result.sheets.map((s) => [s.columnWidths?.size, s.details?.columns.length])).toEqual([[4, 2], [4, 2], [0, 2]]);
-    expect(result.warnings).toEqual(['S2: the widths and hidden state of 5 column(s) were left out (the import limit maxColumns, 16, for the workbook); the other sheets that lose some are counted in the import report.']);
-    expect(result.limitLoss).toMatchObject([{ label: 'column setting(s) left out', count: 5, where: ['S2'] }]);
+    expect(result.sheets.map((s) => [s.columnWidths?.size, s.details?.columns.length])).toEqual([[8, 2], [3, 2], [0, 0]]);
+    expect(result.warnings).toEqual(['S1: the widths, hidden state and default formats of 2 column(s) were left out (the import limit maxColumns, 16, for the workbook); the other sheets that lose some are counted in the import report.']);
+    expect(result.limitLoss).toMatchObject([{ label: 'column setting(s) left out', count: 6 + 2, where: ['S1', 'S2'] }]);
     // ranges past the budget are left out as they come (the first sheet's two take 2 of 3, and its one column the last)
     const few = await importXlsx(bytes, { limits: { maxColumns: 3 } });
     expect(few.sheets.map((s) => s.details?.columns.length)).toEqual([2, 0, 0]);
-    // one warning for the workbook, whatever was cut; the loss item counts the 4 columns of the first sheet and the 4 ranges of the others
+    // one warning for the workbook, whatever was cut; the loss item counts the 8 columns of the first sheet (4 up to E, 4 more up to I) and the 4 ranges of the others
     expect(few.warnings.filter((w) => /column/.test(w))).toHaveLength(1);
-    expect(few.limitLoss).toMatchObject([{ label: 'column setting(s) left out', count: 8, where: ['S0', 'S1', 'S2'] }]);
+    expect(few.limitLoss).toMatchObject([{ label: 'column setting(s) left out', count: 12, where: ['S0', 'S1', 'S2'] }]);
   });
 });
 
@@ -339,4 +340,49 @@ describe('hostile packages: merges and hyperlinks (the shapes of the S2b review)
       }
     }, 600_000);
   });
+});
+
+describeHeavy('hostile packages: formats (heavy)', () => {
+  /** A styles part with `n` distinct solid fills, so cell formats 1..n are all different. */
+  const stylesOf = (n: number) =>
+    `<styleSheet ${MAIN_NS}><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
+    `<fills count="${n + 2}"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${Array.from({ length: n }, (_, i) => `<fill><patternFill patternType="solid"><fgColor rgb="FF${(i + 1).toString(16).padStart(6, '0')}"/></patternFill></fill>`).join('')}</fills>` +
+    `<borders count="1"><border/></borders><cellXfs count="${n + 1}"><xf/>${Array.from({ length: n }, (_, i) => `<xf fillId="${i + 2}" applyFill="1"/>`).join('')}</cellXfs></styleSheet>`;
+
+  it('1,000,000 styled cells over 5,000 distinct formats: imported in a bounded heap, every cell kept', async () => {
+    const rows = Array.from({ length: 100_000 }, (_, r) => `<row r="${r + 1}">${Array.from({ length: 10 }, (_, c) => `<c r="${String.fromCharCode(65 + c)}${r + 1}" s="${((r * 10 + c) % 5_000) + 1}"><v>${c}</v></c>`).join('')}</row>`).join('');
+    const bytes = await workbookZip('<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], {
+      'xl/worksheets/sheet1.xml': sheetXml(rows),
+      'xl/styles.xml': stylesOf(5_000),
+    });
+    const run = importInChild(bytes, { heapMb: 1536, timeoutMs: 240_000 });
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.sheets[0].cells).toBe(1_000_000);
+    expect(run.probe.limitLoss ?? []).toEqual([]);
+  }, 400_000);
+
+  it('1,000 sheets that each have 16,384 full-width <col> elements with different formats: the column budget holds, the cut is reported, in a bounded heap', async () => {
+    // seven different parts shared by the 1,000 sheets (the zip is deflated: a file of this shape is a few MB, the parts are 850 MB of text)
+    const variants = Array.from({ length: 7 }, (_, v) =>
+      sheetXml(ONE_CELL, `<cols>${Array.from({ length: 16_384 }, (_, i) => `<col min="1" max="16384" width="${9 + v}" style="${(i % 200) + 1}"/>`).join('')}</cols>`)
+    );
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+    zip.file('_rels/.rels', relsXml([['rId1', 'officeDocument', 'xl/workbook.xml']]));
+    zip.file('xl/workbook.xml', `<workbook ${MAIN_NS} ${REL_NS}>${sheetsOf(1_000, (i) => `S${i}`)}</workbook>`);
+    zip.file('xl/_rels/workbook.xml.rels', relsXml(relsOf(1_000, (i) => i + 1)));
+    zip.file('xl/styles.xml', stylesOf(200));
+    for (let i = 1; i <= 1_000; i++) zip.file(`xl/worksheets/sheet${i}.xml`, variants[i % 7]);
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 1 } });
+    expect(bytes.length).toBeLessThan(100 * 1024 * 1024);
+    // 32 s on an idle box (538 s once with the box short of memory): killed at 600 s (18 times idle) and the test given 900 s
+    const run = importInChild(bytes, { heapMb: 1536, timeoutMs: 600_000 });
+    expect(survived(run)).toEqual(SURVIVED);
+    // 1,048,576 columns of budget: the first 64 sheets have all of theirs, the rest none
+    expect(run.probe.sheets).toHaveLength(1_000);
+    expect(run.probe.sheets[0].columns).toBe(16_384);
+    expect(run.probe.sheets[999].columns).toBe(0);
+    expect(run.probe.warnings).toBeLessThan(100);
+    expect(run.probe.limitLoss?.some((l) => l.label === 'column setting(s) left out')).toBe(true);
+  }, 900_000);
 });

@@ -316,7 +316,16 @@ edits, and the inverse operations broadcast to peers like any other edit.
   of a cached-only array formula are ordinary cells. An insert or delete of rows or columns rewrites the references in a cached-only
   cell's `formula` text, so the structural edit writes that cell as well (the new text is its new value, last writer wins like any other). An imported workbook shows the file's saved results on the client that
   imported it; a client that joins the room recalculates the formulas the engine can evaluate (cached-only cells are the same
-  everywhere).
+  everywhere). Version 3 (S6) added the default format of a column or row (`{ styleId?, formatId? }`, so a cell typed there starts with it) as flat keys of the
+  sheet's existing `meta` Y map, `colFormat:<colId>` and `rowFormat:<rowId>`, and the style fields `underlineKind`, `strikethrough`, `indent`,
+  `shrinkToFit`, `fillPattern`, `patternColor` and `border*Kind`. A v2 client is blind to the column and row formats (it only sets individual `meta` keys, so it neither
+  reads nor removes the `colFormat:`/`rowFormat:` ones: they are not dropped, but its users would never see or keep them, and a cell typed in a formatted column would start without the format, so two clients would disagree on what a new cell looks like), and
+  it has no code for the new style fields either. The schema gate refuses it for that reason (silently diverging looks, not lost data): a v3 client raises `meta.schemaVersion` to 3 when it joins a room and before it writes its first format, and a v2 client
+  is refused from then on (a v2 client already in the room keeps editing: it is refused when it next joins). The formats are flat keys of a map every
+  sheet already has (no nested map is created lazily, which would lose one of two first writes made at the same time), so two clients setting
+  formats on a room written before version 3 at the same time both keep theirs; two writes of the same column's format are last writer wins per
+  key, and all clients converge. The styles and number formats they name travel in the shared pools like a cell's. Style and format ids are
+  allocated per client, so two clients that create different styles at the same moment can pick the same id (the same limit applies to cells).
 - **Content controls.** A Word content control is a ProseMirror node
   (`content_control` around blocks, `content_control_inline` in a paragraph), so it
   syncs like any other content and does not block attach. Concurrent edits merge as

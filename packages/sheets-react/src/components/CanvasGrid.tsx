@@ -10,6 +10,7 @@ import {
 } from '@b32nio/spindle-sheets-core';
 import type { Selection, Range, Cell, CellValue } from '@b32nio/spindle-sheets-core';
 import { formatSelectionLabel } from './selectionLabel';
+import { canvasLineFormats } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
 import { encodeTsv, parseTsv } from './tsv';
@@ -342,7 +343,10 @@ export const CanvasGrid = memo(function CanvasGrid({
       if (r !== undefined && c !== undefined) commentedCells.add(`${r}:${c}`);
     }
 
+    // default formats of the visible and frozen columns and rows, by index: an empty cell there shows their fill and borders
+    const formatPool = workbook.getFormatPool();
     const renderState: RenderState = {
+      ...canvasLineFormats(sheet, { startRow, endRow, startCol, endCol }, { rows: frozenRows, cols: frozenCols }, styles, formatPool),
       cells,
       styles: styles.getAllStyles(),
       formats: workbook.getFormatPool().getAllFormats(),

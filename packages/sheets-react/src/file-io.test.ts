@@ -181,6 +181,19 @@ describe('importWorkbookFile limits', () => {
     expect(whole.getSheet().getCell(0, 0)?.cachedOnly).toBeUndefined();
   });
 
+  it('takes the style limit from maxStyles and reports what it cut', async () => {
+    const wb = makeWorkbook();
+    for (let i = 0; i < 5; i++) {
+      wb.setCell(undefined, i, 0, { value: i, style: { backgroundColor: `#00000${i}` } } as never);
+    }
+    const bytes = (await exportWorkbookFile(wb, 'xlsx')).data as Uint8Array;
+    const kept = new WorkbookImpl('w', 'W');
+    const { loss } = await importWorkbookFile(kept, asFile(bytes, 'f.xlsx'), { maxStyles: 2 });
+    expect(loss.items.find((i) => i.id === 'xlsx.package.sizeLimit')?.effect).toContain('maxStyles');
+    const whole = new WorkbookImpl('w', 'W');
+    expect((await importWorkbookFile(whole, asFile(bytes, 'f.xlsx'))).loss.items.some((i) => i.id === 'xlsx.package.sizeLimit')).toBe(false);
+  });
+
   it('does not use the limits for a CSV', async () => {
     const wb = new WorkbookImpl('w', 'W');
     await importWorkbookFile(wb, asFile('a,b\n1,2\n', 'd.csv'), { limits: { maxTotalCells: 1 } });

@@ -40,7 +40,7 @@ describe('parseStyles number formats', () => {
 
   it('is empty for a missing or empty style sheet', () => {
     expect(parseStyles(undefined).numberFormats(ALL)).toEqual([]);
-    expect(parseStyles(sheet('')).usedFacts(ALL)).toEqual({ patternFill: 0, gradientFill: 0, diagonalBorder: 0, namedStyles: [] });
+    expect(parseStyles(sheet('')).usedFacts(ALL)).toEqual({ patternFill: 0, gradientFill: 0, diagonalBorder: 0, approximateBorders: { count: 0, styles: [] }, shrinkToFit: 0, namedStyles: [] });
   });
 
   it('falls back to an empty code for a custom format without one', () => {
@@ -116,7 +116,7 @@ describe('parseStyles used facts', () => {
     expect(s.usedFacts(new Set([0, 1])).gradientFill).toBe(0);
     expect(s.usedFacts(new Set([2])).gradientFill).toBe(1);
     expect(s.usedFacts(new Set([3])).diagonalBorder).toBe(1);
-    expect(s.usedFacts(new Set([99]))).toEqual({ patternFill: 0, gradientFill: 0, diagonalBorder: 0, namedStyles: [] });
+    expect(s.usedFacts(new Set([99]))).toEqual({ patternFill: 0, gradientFill: 0, diagonalBorder: 0, approximateBorders: { count: 0, styles: [] }, shrinkToFit: 0, namedStyles: [] });
   });
 
   it('reports diagonal borders only when they have a style', () => {
@@ -135,5 +135,16 @@ describe('parseStyles used facts', () => {
     );
     expect(s.usedFacts(new Set([0, 1, 2, 3, 4, 5])).namedStyles).toEqual(['Good', 'Bad']);
     expect(s.usedFacts(new Set([0])).namedStyles).toEqual([]);
+  });
+});
+
+describe('parseStyles: a pattern name outside ST_PatternType is not counted as a pattern', () => {
+  it('counts the 17 patterns the editor draws flat (gray125 among them) and nothing else', () => {
+    const names = ['mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis', 'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray0625', 'gray125'];
+    const all = [...names, 'bogus', '__proto__', 'none', 'solid'];
+    const fills = all.map((n) => `<fill><patternFill patternType="${n}"/></fill>`).join('');
+    const xfs = all.map((_, i) => `<xf fillId="${i}"/>`).join('');
+    const s = parseStyles(sheet(`<fills>${fills}</fills><cellXfs>${xfs}</cellXfs>`));
+    expect(s.usedFacts(new Set(all.keys())).patternFill).toBe(names.length);
   });
 });

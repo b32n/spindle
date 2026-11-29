@@ -1,6 +1,7 @@
 import type {
   SpreadsheetCell,
   SpreadsheetCellValue,
+  SpreadsheetDefaultFormat,
   SpreadsheetMergedRange,
   SpreadsheetSheet,
   XlsxColumnInfo,
@@ -78,6 +79,8 @@ export interface SheetContext {
   formats?: LookCache;
   /** Receives non-fatal problems. */
   warn: (message: string) => void;
+  /** Receives the per-sheet warnings about `sheetFormatPr` (one for each sheet with a bad size, or hidden rows): the package caps them over all its sheets. Default: `warn`. */
+  warnSheet?: (message: string) => void;
 }
 
 /**
@@ -180,6 +183,10 @@ const DATE1904_OFFSET = 1462;
 const excelColumnWidthToPx = (width: number): number => Math.round(width * 7) + 5;
 const pointsToPx = (points: number): number => points / 0.75;
 
+/** The sheet's default column width in pixels (`sheetFormatPr defaultColWidth`, read as a column's `width` is), or `undefined` when the file gives none. */
+export const defaultColumnWidthPx = (format: XlsxSheetFormat): number | undefined =>
+  format.defaultColWidth !== undefined ? excelColumnWidthToPx(format.defaultColWidth) : undefined;
+
 function readViews(root: XmlElement | undefined): XlsxSheetView[] {
   return kids(root, 'sheetView').map((v) => {
     const a = v.attrs;
@@ -206,13 +213,30 @@ function readViews(root: XmlElement | undefined): XlsxSheetView[] {
   });
 }
 
-function readFormat(el: XmlElement | undefined): XlsxSheetFormat {
+/** Excel's largest row height (points) and column width (characters): a `sheetFormatPr` value outside 0 < value <= the maximum is not a size the editor can use. */
+const MAX_ROW_HEIGHT_PT = 409.5;
+/** Smallest default row height (points) that is read: a default under one point (rows a fraction of a pixel tall) is not a size anyone chose. */
+const MIN_ROW_HEIGHT_PT = 1;
+const MAX_COL_WIDTH_CHARS = 255;
+
+/**
+ * The sheet's `sheetFormatPr`. A default size outside Excel's range (`defaultRowHeight` 1 <= h <= 409.5 points, `defaultColWidth` and
+ * `baseColWidth` 0 < w <= 255 characters; `baseColWidth` may also be 0) is ignored: the editor's own default stays, and `ignored` is told which
+ * attribute it was (the sheet gets one warning for all of them). `zeroHeight` (rows hidden by default) is read, but the editor has no such default.
+ */
+function readFormat(el: XmlElement | undefined, ignored: string[]): XlsxSheetFormat {
   const format: XlsxSheetFormat = {};
   if (!el) return format;
   const a = el.attrs;
-  put(format, 'defaultColWidth', numAttr(a.defaultColWidth));
-  put(format, 'baseColWidth', numAttr(a.baseColWidth));
-  put(format, 'defaultRowHeight', numAttr(a.defaultRowHeight));
+  const inRange = (name: string, value: number | undefined, max: number, allowZero = false, min = 0): number | undefined => {
+    if (value === undefined) return undefined;
+    if ((value > min || (allowZero && value === 0) || (min > 0 && value === min)) && value <= max) return value;
+    ignored.push(`${name}="${abbreviate(a[name] as string)}"`);
+    return undefined;
+  };
+  put(format, 'defaultColWidth', inRange('defaultColWidth', numAttr(a.defaultColWidth), MAX_COL_WIDTH_CHARS));
+  put(format, 'baseColWidth', inRange('baseColWidth', numAttr(a.baseColWidth), MAX_COL_WIDTH_CHARS, true));
+  put(format, 'defaultRowHeight', inRange('defaultRowHeight', numAttr(a.defaultRowHeight), MAX_ROW_HEIGHT_PT, false, MIN_ROW_HEIGHT_PT));
   put(format, 'customHeight', boolAttr(a.customHeight));
   put(format, 'zeroHeight', boolAttr(a.zeroHeight));
   put(format, 'outlineLevelRow', intAttr(a.outlineLevelRow));
@@ -247,6 +271,19 @@ function readColumn(attrs: SaxAttrs): XlsxColumnInfo | undefined {
   put(col, 'outlineLevel', intAttr(attrs.outlineLevel));
   put(col, 'collapsed', boolAttr(attrs.collapsed));
   return col;
+}
+
+/** How many `<col>` ranges start inside the columns an earlier range (by first column) covers: sorted by first column, one pass. */
+function overlappingColumnRanges(columns: readonly XlsxColumnInfo[]): number {
+  if (columns.length < 2) return 0;
+  const sorted = columns.map((c) => [c.min, c.max] as const).sort((a, b) => a[0] - b[0]);
+  let overlapping = 0;
+  let end = sorted[0][1];
+  for (let i = 1; i < sorted.length; i++) {
+    if (sorted[i][0] <= end) overlapping++;
+    end = Math.max(end, sorted[i][1]);
+  }
+  return overlapping;
 }
 
 /**
@@ -293,6 +330,34 @@ function applyColumns(columns: readonly XlsxColumnInfo[], maxCol: number): { col
     if (hidden[i]) hiddenCols.add(i);
   }
   return { columnWidths, hiddenCols };
+}
+
+/**
+ * The default format (looks of a `cellXfs` entry) of each column up to `span`, from the `<col style>` ranges: the last range that names a
+ * style wins (style 0 is the workbook default and clears an earlier range). Only the columns that have a format are in the result.
+ */
+function columnFormats(columns: readonly XlsxColumnInfo[], span: number, formats: LookCache, shared: SharedFormats): Map<number, SpreadsheetDefaultFormat> {
+  const out = new Map<number, SpreadsheetDefaultFormat>();
+  if (span <= 0) return out;
+  const styles = lastWriter(columns, (c) => c.style, span - 1);
+  for (let i = 0; i < span; i++) {
+    const index = styles[i];
+    const look = index === undefined || index < 1 ? undefined : formats.get(index);
+    if (look?.style || look?.numberFormat) out.set(i, lineFormatOf(look, shared));
+  }
+  return out;
+}
+
+/** The default formats made so far in one sheet, by the look they come from: columns and rows of one format share one object (a consumer counts them by identity). */
+type SharedFormats = Map<object, SpreadsheetDefaultFormat>;
+
+function lineFormatOf(look: CellLook, shared: SharedFormats): SpreadsheetDefaultFormat {
+  let format = shared.get(look);
+  if (!format) {
+    format = { style: look.style, numberFormat: look.numberFormat };
+    shared.set(look, format);
+  }
+  return format;
 }
 
 /** One `<hyperlink>` element, or `undefined` when it has no range. A missing relationship is reported through `missing`. */
@@ -657,6 +722,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   if (scanCut) {
     if (budget.loss.add('scan', name)) ctx.warn(`${label}: the workbook has more cell, row and column elements than the import limit allows (maxScannedElements, ${budget.limits.maxScannedElements}; raise it with the limits option); the rest of this sheet, and of the sheets after it, was not read (${cells.size} cells kept here).`);
   }
+  const overlapping = overlappingColumnRanges(columns);
+  if (overlapping > 0) (ctx.warnSheet ?? ctx.warn)(`${label}: ${overlapping} <col> range(s) overlap an earlier one (a valid file has none); where they overlap, the last range that sets a width, hidden state or format wins.`);
   if (columnsLeftOut > 0 && budget.loss.add('columns', name, columnsLeftOut)) ctx.warn(`${label}: ${columnsLeftOut} column range(s) were left out (the limit is ${MAX_COLS} per sheet and maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
   if (!wellFormed) {
     // a cell cut off by the damage is not kept: its value may be partial
@@ -699,24 +766,44 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   if (columns.length > 0) {
     columnCount = Math.max(Math.min(maxCol + 1, budget.columns), 0);
     budget.columns -= columnCount;
-    if (columnCount < maxCol + 1 && budget.loss.add('columns', name, maxCol + 1 - columnCount)) ctx.warn(`${label}: the widths and hidden state of ${maxCol + 1 - columnCount} column(s) were left out (the import limit maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
+    if (columnCount < maxCol + 1 && budget.loss.add('columns', name, maxCol + 1 - columnCount)) ctx.warn(`${label}: the widths, hidden state and default formats of ${maxCol + 1 - columnCount} column(s) were left out (the import limit maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
   }
-  const { columnWidths, hiddenCols } = applyColumns(columns, columnCount - 1);
+  // the columns that carry a width, a hidden state or a default format, past the last cell too (a column is a column of the sheet whether or
+  // not a cell is in it, and a formatted one is mostly empty): they draw on the same budget
+  let lineSpan = 0;
+  for (const c of columns) if (c.width !== undefined || c.hidden || (c.style !== undefined && c.style >= 1)) lineSpan = Math.max(lineSpan, Math.min(c.max, MAX_COL));
+  const extra = Math.min(Math.max(lineSpan - columnCount, 0), Math.max(budget.columns, 0));
+  budget.columns -= extra;
+  // (the columns up to the last cell that had no room are counted above)
+  const lineLeftOut = lineSpan - Math.max(columnCount + extra, maxCol + 1);
+  if (lineLeftOut > 0 && budget.loss.add('columns', name, lineLeftOut)) ctx.warn(`${label}: the widths, hidden state and default formats of ${lineLeftOut} column(s) past the last cell were left out (the import limit maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
+  const { columnWidths, hiddenCols } = applyColumns(columns, columnCount + extra - 1);
+  const sharedFormats: SharedFormats = new Map();
+  const columnStyles = columnFormats(columns, columnCount + extra, formats, sharedFormats);
+  const rowStyles = new Map<number, SpreadsheetDefaultFormat>();
+  for (const [r, info] of rowInfo) {
+    const look = info.customFormat && info.style !== undefined && info.style >= 1 ? formats.get(info.style) : undefined;
+    if (look?.style || look?.numberFormat) rowStyles.set(r, lineFormatOf(look, sharedFormats));
+  }
   const rowHeights = new Map<number, number>();
   const hiddenRows = new Set<number>();
+  // (rows too: a row that sets a height or is hidden is kept past the last cell; the rows are budgeted as they are read)
   for (const [r, info] of rowInfo) {
-    if (r > maxRow) continue;
     if (info.height !== undefined) rowHeights.set(r, pointsToPx(info.height));
     if (info.hidden) hiddenRows.add(r);
   }
 
   const frozen = views.find((v) => v.pane?.state === 'frozen' || v.pane?.state === 'frozenSplit')?.pane;
+  const ignoredFormat: string[] = [];
+  const format = readFormat(trees.get('sheetFormatPr'), ignoredFormat);
+  if (ignoredFormat.length > 0) (ctx.warnSheet ?? ctx.warn)(`${label}: sheetFormatPr has ${ignoredFormat.length} default size(s) outside Excel's range (${ignoredFormat.join(', ')}); they were ignored and the editor's default size is used.`);
+  if (format.zeroHeight) (ctx.warnSheet ?? ctx.warn)(`${label}: rows are hidden by default in the file (sheetFormatPr zeroHeight); the editor has no such default, so they are shown.`);
   const details: XlsxSheetDetails = {
     part: ref.part ?? '',
     state: ref.state,
     properties: readProperties(trees.get('sheetPr'), ctx.colors),
     views,
-    format: readFormat(trees.get('sheetFormatPr')),
+    format,
     columns,
     rows: [...rowInfo.values()],
     hyperlinks,
@@ -732,6 +819,10 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     rowHeights,
     hiddenCols,
     hiddenRows,
+    columnStyles: columnStyles.size > 0 ? columnStyles : undefined,
+    rowStyles: rowStyles.size > 0 ? rowStyles : undefined,
+    defaultColumnWidth: defaultColumnWidthPx(details.format),
+    defaultRowHeight: details.format.defaultRowHeight !== undefined ? pointsToPx(details.format.defaultRowHeight) : undefined,
     frozenRows: frozen?.ySplit || undefined,
     frozenCols: frozen?.xSplit || undefined,
     mergedRanges: merges.length > 0 ? merges : undefined,
