@@ -72,6 +72,10 @@ describe('SheetTabs flow', () => {
     (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 30, clientY: 400 });
     tree = settle(root);
     expect(textOf(menuOf(tree))).toBe('HideUnhide Two');
+    // a click inside the menu does not reach the strip underneath
+    let stopped = false;
+    (menuOf(tree).props.onClick as (e: unknown) => void)({ stopPropagation: () => (stopped = true) });
+    expect(stopped).toBe(true);
     expect(items(tree)[0].props['aria-disabled']).toBe(true); // the only tab
     click(items(tree)[1]);
     tree = settle(root);

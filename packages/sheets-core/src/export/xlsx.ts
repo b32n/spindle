@@ -428,9 +428,8 @@ function toWorkbookData(
   // read) the first is shown, and that is reported
   const noTab = !sheets.some((s) => s.config.visibility === undefined);
   if (noTab) sheets[0].config.visibility = undefined;
-  // the active sheet is one that has a tab (the reader already chose among them; this is for the case where there is none)
-  const wanted = Math.min(Math.max(result.activeSheetIndex ?? 0, 0), sheets.length - 1);
-  const activeIndex = sheets[wanted].config.visibility === undefined ? wanted : 0;
+  // (the reader never makes a hidden sheet the active one; when there is no sheet with a tab it says 0, which is the sheet shown again)
+  const activeIndex = Math.min(Math.max(result.activeSheetIndex ?? 0, 0), sheets.length - 1);
   const data: WorkbookData = {
     id: workbook.id,
     name: workbook.name,
