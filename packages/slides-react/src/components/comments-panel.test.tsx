@@ -38,6 +38,12 @@ describe('formatCommentTime and commentsInOrder', () => {
     const u = thread('u', 's1', '', { comments: [c('x', 'soon'), c('y', '2025-01-01T00:00:00Z')] });
     expect(commentsInOrder(u).map((x) => x.id)).toEqual(['x', 'y']);
   });
+
+  it('is one consistent order with a mix of parseable and unparseable times: the unparseable stays in its slot', () => {
+    const t = thread('t', 's1', '', { comments: [c('late', '2025-03-01T00:00:00Z'), c('odd', 'soon'), c('early', '2025-01-01T00:00:00Z'), c('mid', '2025-02-01T00:00:00Z')] });
+    expect(commentsInOrder(t).map((x) => x.id)).toEqual(['early', 'odd', 'mid', 'late']);
+    expect(t.comments.map((x) => x.id)).toEqual(['late', 'odd', 'early', 'mid']);
+  });
 });
 
 describe('CommentsPanel', () => {

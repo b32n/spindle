@@ -1,6 +1,6 @@
 import { EditorState, TextSelection, type Transaction } from 'prosemirror-state';
 import { slidesSchema, emptyRichText, richTextFromPlainText as richText, type RichTextDoc } from '@b32nio/spindle-slides-core';
-import { applyNotesTransaction, createNotesCommitter, createNotesState, externalNotes, syncNotes, isEmptyDoc, listKind, needsCommit, normalizeDoc, toggleList } from './notes-edit';
+import { applyNotesTransaction, createNotesCommitter, createNotesState, externalNotes, syncNotes, isEmptyDoc, listKind, needsCommit, normalizeDoc, toggleList, toggleNotesMark, runOnView } from './notes-edit';
 
 const doc = (...paras: Array<{ text?: string; listType?: string }>): RichTextDoc => ({
   type: 'doc',
@@ -232,5 +232,28 @@ describe('applyNotesTransaction and syncNotes', () => {
     const f = viewOf(emptyRichText(), true);
     syncNotes(f, doc({ text: 'typed elsewhere' }), jest.fn());
     expect(f.updateState).not.toHaveBeenCalled();
+  });
+});
+
+describe('toggleNotesMark and runOnView', () => {
+  it('toggles a mark over the selection and focuses the view', () => {
+    let state = createNotesState({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'hello' }] }] });
+    state = state.apply(state.tr.setSelection(TextSelection.create(state.doc, 1, 6)));
+    const view = { state, dispatch: (tr: Transaction) => { view.state = view.state.apply(tr); }, focus: jest.fn() };
+    toggleNotesMark(view, 'bold');
+    expect(view.state.doc.toJSON().content[0].content[0].marks).toEqual([{ type: 'bold' }]);
+    expect(view.focus).toHaveBeenCalledTimes(1);
+    toggleNotesMark(view, 'bold');
+    expect(view.state.doc.toJSON().content[0].content[0].marks).toBeUndefined();
+  });
+
+  it('runs the action only when a view is mounted, and always keeps focus where it is', () => {
+    const fn = jest.fn();
+    const e = { preventDefault: jest.fn() };
+    runOnView({ current: null }, fn, e);
+    expect(fn).not.toHaveBeenCalled();
+    runOnView({ current: 'v' }, fn, e);
+    expect(fn).toHaveBeenCalledWith('v');
+    expect(e.preventDefault).toHaveBeenCalledTimes(2);
   });
 });

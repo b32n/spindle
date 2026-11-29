@@ -42,6 +42,18 @@ export function toggleList(view: ListView, type: ListType): void {
   view.focus?.();
 }
 
+/** Toggle a character mark over the selection and keep focus in the notes. */
+export function toggleNotesMark(view: ListView, name: 'bold' | 'italic' | 'underline'): void {
+  toggleMark(slidesSchema.marks[name])(view.state, view.dispatch);
+  view.focus?.();
+}
+
+/** Run a format-bar action on the notes view when there is one; a button press must not take focus from the notes. */
+export function runOnView<V>(viewOf: { current: V | null }, fn: (view: V) => void, e: { preventDefault(): void }): void {
+  e.preventDefault();
+  if (viewOf.current) fn(viewOf.current);
+}
+
 /** True when no paragraph holds any inline content. */
 export const isEmptyDoc = (doc: RichTextDoc): boolean => doc.content.every((p) => !p.content || p.content.length === 0);
 

@@ -22,10 +22,13 @@ export function formatCommentTime(iso: string): string {
 
 /** A thread's comments oldest first (the root, then replies in the order they were made; equal times keep their order). */
 export function commentsInOrder(thread: SlidesCommentThread): SlidesCommentThread['comments'] {
-  return thread.comments
-    .map((c, i) => ({ c, i, t: Date.parse(c.createdAt) }))
-    .sort((a, b) => (Number.isNaN(a.t) || Number.isNaN(b.t) ? a.i - b.i : a.t - b.t || a.i - b.i))
-    .map((x) => x.c);
+  // Comments with a parseable time are ordered by it (ties keep the given order) within the slots they already hold; one with an
+  // unparseable time stays where it was given, so the result is one consistent order.
+  const timed = thread.comments.map((c, i) => ({ c, i, t: Date.parse(c.createdAt) })).filter((x) => !Number.isNaN(x.t));
+  const sorted = [...timed].sort((a, b) => a.t - b.t || a.i - b.i);
+  const out = [...thread.comments];
+  timed.forEach((slot, k) => { out[slot.i] = sorted[k].c; });
+  return out;
 }
 
 /** Go to a thread's slide, selecting its element when it has one (a slide-level thread has an empty element id). */
@@ -136,7 +139,7 @@ export function CommentsPanel({ onClose }: { onClose: () => void }): React.React
           <section key={g.id} aria-label={`Slide ${g.number} comments`}>
             <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: '#5b6472', margin: '4px 0 8px' }}>Slide {g.number}</div>
             {g.threads.map((t) => (
-              <ThreadCard key={t.id} thread={t} orphaned={false} onSelect={() => showThread(deck, t)} />
+              <ThreadCard key={t.id} thread={t} orphaned={false} onSelect={showThread.bind(null, deck, t)} />
             ))}
           </section>
         ))}
