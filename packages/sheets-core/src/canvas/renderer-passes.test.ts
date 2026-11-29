@@ -125,3 +125,87 @@ describe('the passes of a frame', () => {
     expect(ops.filter((o) => o.kind === 'merged')).toEqual([]);
   });
 });
+
+// The merged regions of a frame are resolved once per freeze region, and only those that overlap its visible range.
+describe('the merged regions and the item pools of a frame', () => {
+  beforeAll(() => {
+    Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => undefined });
+    (globalThis as unknown as { document: unknown }).document = { createElement: () => ({ getContext: () => record().ctx }) };
+  });
+
+  type Range = { startRow: number; startCol: number; endRow: number; endCol: number };
+  const styles2 = new Map<string, CellStyle>([['m', { backgroundColor: MERGED_FILL, borderRight: '3px solid #0000ff' }]]);
+
+  /** Render one frame of a 100x30-cell sheet; return the ops, the bounds lookups and the renderer. */
+  function render(merges: Range[], options: { frozen?: number; scrollTop?: number; scrollLeft?: number; width?: number; height?: number; cells?: RenderState['cells'] } = {}) {
+    const { ctx, ops } = record();
+    let rect = { width: options.width ?? 300, height: options.height ?? 200 };
+    const canvas = { getContext: () => ctx, getBoundingClientRect: () => rect, width: rect.width, height: rect.height, style: {} } as unknown as HTMLCanvasElement;
+    const r = new CanvasRenderer({ canvas, devicePixelRatio: 1, defaultRowHeight: 20, defaultColWidth: 60, headerHeight: 20, headerWidth: 40 });
+    const frozen = options.frozen ?? 0;
+    const spy = jest.spyOn(r, 'getCellBounds');
+    const cells = options.cells ?? (new Map(merges.map((m) => [`${m.startRow}:${m.startCol}`, { value: 'm', styleId: 'm' }])) as RenderState['cells']);
+    const state = { cells, styles: styles2, formats: new Map(), rowHeights: new Map(), colWidths: new Map(), rowCount: 100, colCount: 30, selection: null, activeCell: null, editingCell: null, mergedRegions: merges, frozenRows: frozen, frozenCols: frozen } as unknown as RenderState;
+    const draw = () => {
+      r.setViewport(options.scrollTop ?? 0, options.scrollLeft ?? 0);
+      r.calculateVisibleRangeForDimensions(100, 30, state.rowHeights, state.colWidths, new Set(), new Set(), frozen, frozen);
+      r.setState(state);
+      r.renderNow();
+    };
+    draw();
+    return { ops, spy, r, draw, resize: (w: number, h: number) => { rect = { width: w, height: h }; r.resize(w, h); } };
+  }
+  const mergedFills = (ops: Op[]) => ops.filter((o) => o.kind === 'merged').length;
+
+  it('looks up the bounds of the merges in view only, however many the sheet has', () => {
+    const far: Range[] = [];
+    for (let i = 0; i < 2000; i++) far.push({ startRow: 50 + (i % 40), startCol: 10 + (i % 15), endRow: 50 + (i % 40), endCol: 11 + (i % 15) });
+    const near: Range = { startRow: 1, startCol: 1, endRow: 2, endCol: 2 };
+    const { ops, spy } = render([...far, near]);
+    expect(mergedFills(ops)).toBe(1);
+    expect(spy).toHaveBeenCalledTimes(2); // the top-left and the bottom-right cell of the one merge in view
+  });
+
+  it('draws a merge that is only partly in view, on every side', () => {
+    // 300x200 view scrolled 100 px down and 120 px right: rows 5.. and columns 2.. (header 20/40 px): merges that start before and end after the edges
+    const { ops } = render([{ startRow: 3, startCol: 3, endRow: 6, endCol: 4 }, { startRow: 3, startCol: 0, endRow: 6, endCol: 2 }, { startRow: 10, startCol: 2, endRow: 20, endCol: 3 }, { startRow: 90, startCol: 3, endRow: 95, endCol: 4 }], { scrollTop: 100, scrollLeft: 120 });
+    expect(mergedFills(ops)).toBe(3);
+  });
+
+  it('paints a merge that crosses the freeze line in each region it reaches, and nothing for one that scrolled under the frozen rows', () => {
+    const crossing = render([{ startRow: 0, startCol: 0, endRow: 2, endCol: 2 }], { frozen: 1 });
+    expect(mergedFills(crossing.ops)).toBe(4); // main, left, top and top-left
+    // row 2 scrolled up to the frozen row: only the scrolling region has it (it is clipped away there), the frozen top region no longer paints it over the frozen row
+    const under = render([{ startRow: 2, startCol: 3, endRow: 2, endCol: 4 }], { frozen: 1, scrollTop: 40 });
+    expect(mergedFills(under.ops)).toBe(1);
+  });
+
+  it('leaves nothing of a frame in the pools: no cell, style or format is kept, and destroy empties them', () => {
+    const { r } = render([{ startRow: 1, startCol: 1, endRow: 2, endCol: 2 }]);
+    const pools = r as unknown as { paintItems: Array<{ cell: unknown; style: unknown; format: unknown }>; mergedItems: Array<{ cell: unknown; style: unknown; format: unknown }> };
+    expect(pools.paintItems.length).toBeGreaterThan(0);
+    expect(pools.mergedItems.length).toBe(1);
+    for (const item of [...pools.paintItems, ...pools.mergedItems]) expect([item.cell, item.style, item.format]).toEqual([undefined, undefined, undefined]);
+    r.destroy();
+    expect(pools.paintItems).toEqual([]);
+    expect(pools.mergedItems).toEqual([]);
+  });
+
+  it('cuts the pools back when the viewport shrinks drastically, and keeps them when it does not', () => {
+    const merges: Range[] = [];
+    for (let i = 0; i < 600; i++) merges.push({ startRow: i % 100, startCol: 2 * (i % 15), endRow: i % 100, endCol: 2 * (i % 15) + 1 });
+    const { r, draw, resize } = render(merges, { width: 1000, height: 1400 });
+    const pools = r as unknown as { paintItems: unknown[]; mergedItems: unknown[] };
+    const big = pools.paintItems.length;
+    const bigMerged = pools.mergedItems.length;
+    expect(big).toBeGreaterThan(600);
+    expect(bigMerged).toBeGreaterThan(100);
+    resize(1000, 1360); // about the same: nothing is released
+    draw();
+    expect(pools.paintItems.length).toBeGreaterThan(big / 2);
+    resize(100, 60);
+    draw();
+    expect(pools.paintItems.length).toBeLessThan(256 + 2 * 20);
+    expect(pools.mergedItems.length).toBeLessThan(256 + 2 * 5);
+  });
+});
