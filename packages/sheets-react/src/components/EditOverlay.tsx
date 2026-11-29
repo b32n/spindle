@@ -94,15 +94,12 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
   // date but committing it decremented the stored serial).
   const convertPickerToSerial = useCallback((pickerValue: string) => {
     if (!pickerValue) return '';
-    const DAY_MS = 24 * 60 * 60 * 1000;
-
     if (showDatePicker) {
       return String(dateStringToExcelSerial(pickerValue, dateSystem));
     } else if (showTimePicker) {
       // For time-only, assume today's date (behavior unchanged).
       const today = new Date().toISOString().split('T')[0];
-      const jsDate = new Date(today + 'T' + pickerValue + ':00');
-      return String(Math.floor((jsDate.getTime() - new Date(1899, 11, 30).getTime()) / DAY_MS));
+      return String(dateStringToExcelSerial(today, dateSystem));
     } else if (showDateTimePicker) {
       return String(dateTimeStringToExcelSerial(pickerValue, dateSystem));
     }

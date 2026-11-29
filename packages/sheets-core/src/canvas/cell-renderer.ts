@@ -208,13 +208,14 @@ export class CellRenderer {
     cell: Cell,
     bounds: Rect,
     style: CellStyle | undefined,
-    format: CellFormat | undefined
+    format: CellFormat | undefined,
+    dateSystem?: DateSystem
   ): void {
     // Render background
     this.renderBackground(ctx, bounds, style);
     
     // Render text with hyperlink styling
-    const displayValue = this.formatCellValue(cell, format);
+    const displayValue = this.formatCellValue(cell, format, dateSystem);
     if (displayValue) {
       const textStyle: Partial<TextStyle> = {
         ...this.cellStyleToTextStyle(style),

@@ -1697,6 +1697,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           isOpen={formatModal.isOpen}
           currentFormat={formatModal.currentFormat}
           sampleValue={formatModal.sampleValue}
+          dateSystem={dateSystemOf(workbook)}
           onClose={() => setFormatModal(null)}
           onApply={(format) => {
             applyFormatToSelection(format);
