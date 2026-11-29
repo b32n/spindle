@@ -1,4 +1,5 @@
 """Core constructs: cell types, dates, basic styles, layout, sheet properties, names, conditional formatting, validation."""
+import datetime
 import xlsxbuilder as X
 
 DATA = [("North", 10, 20, 30), ("South", 5, 15, 25), ("East", 7, 8, 9), ("West", 1, 2, 3), ("Centre", 4, 6, 8)]
@@ -41,6 +42,41 @@ def dates_1904(path):
     for i, v in enumerate([0, 1, 366, 42004, 44562], 2):
         sh.set(i, 1, v).set(i, 2, v, d)
     sh.x["cols"] = '<cols><col min="1" max="2" width="20" customWidth="1"/></cols>'
+    b.write(path)
+
+
+def dates_1904_formulas(path):
+    """A 1904 workbook whose date formulas carry the results Excel computes in that system (computed here from the real calendar)."""
+    b = X.Book(title="1904 date system: formulas")
+    b.wb["pr"] = '<workbookPr date1904="1"/>'
+    d = b.styles.xf("yyyy-mm-dd")
+    epoch = datetime.date(1904, 1, 1)
+    serial = lambda day: (day - epoch).days  # noqa: E731
+    start, end = datetime.date(2026, 11, 29), datetime.date(2027, 3, 15)
+    working = sum(1 for n in range((end - start).days + 1) if (start + datetime.timedelta(n)).weekday() < 5)
+    weekday = (start.weekday() + 1) % 7 + 1  # WEEKDAY type 1: Sunday = 1
+    sh = b.sheet("Dates1904")
+    sh.row(1, ["Start", "End"])
+    sh.set(2, 1, serial(start), d).set(2, 2, serial(end), d)
+    rows = [
+        ("YEAR(A2)", start.year, 0), ("MONTH(A2)", start.month, 0), ("DAY(A2)", start.day, 0), ("WEEKDAY(A2)", weekday, 0),
+        ("EDATE(A2,3)", serial(datetime.date(2027, 2, 28)), d), ("EOMONTH(A2,0)", serial(datetime.date(2026, 11, 30)), d),
+        ('DATEDIF(A2,B2,"D")', (end - start).days, 0), ("B2-A2", (end - start).days, 0), ('TEXT(A2,"yyyy-mm-dd")', start.isoformat(), 0),
+        ("NETWORKDAYS(A2,B2)", working, 0), ("WORKDAY(A2,5)", serial(datetime.date(2026, 12, 4)), d), ('DATEVALUE("2026-11-29")', serial(start), d),
+        ("DATE(1904,1,2)", 1, d), ("DAYS(B2,A2)", (end - start).days, 0),
+    ]
+    for i, (formula, value, style) in enumerate(rows, 3):
+        sh.set(i, 1, formula).set(i, 2, ("f", formula, value, ""), style)
+    sh.x["cols"] = '<cols><col min="1" max="2" width="24" customWidth="1"/></cols>'
+    b.write(path)
+
+
+def all_sheets_hidden(path):
+    """Every worksheet hidden, with the active tab on one of them: the editor has to show one."""
+    b = X.Book(title="Every sheet hidden")
+    b.wb["bookViews"] = '<bookViews><workbookView activeTab="1"/></bookViews>'
+    for n, state in [("Quiet", "hidden"), ("Quieter", "veryHidden"), ("Quietest", "hidden")]:
+        b.sheet(n, state).set(1, 1, n)
     b.write(path)
 
 
