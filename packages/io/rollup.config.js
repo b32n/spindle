@@ -5,6 +5,7 @@ import { defineConfig } from 'rollup';
 //   .        → everything (xlsx + docx + csv re-exports)
 //   ./xlsx   → XLSX only (needs exceljs)
 //   ./docx   → DOCX only (needs docx, jszip, fast-xml-parser)
+//   ./chart  → read-only chart part reader (X11; fast-xml-parser)
 //   ./pptx   → PPTX loss detector only (needs jszip, fast-xml-parser; no importer yet)
 // Every bare import (exceljs, docx, @b32nio/spindle-shared, …) stays external;
 // only our own source is bundled. Hosts and core packages import the subpaths
@@ -36,4 +37,5 @@ export default defineConfig([
   entry('src/xlsx/index.ts', 'xlsx/'),
   entry('src/docx/index.ts', 'docx/'),
   entry('src/pptx/index.ts', 'pptx/'),
+  entry('src/chart/index.ts', 'chart/'),
 ]);

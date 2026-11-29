@@ -1,0 +1,36 @@
+// The small chart model of the read-only chart renderer (X11): what a DrawingML chart part states in its cached values,
+// nothing more. Parsing lives in @b32nio/spindle-io/chart, drawing in ./render; this module is pure data (no DOM).
+
+/** The chart types the renderer draws. Everything else keeps the placeholder. */
+export type ChartKind = 'bar' | 'column' | 'line' | 'pie';
+
+export interface ChartSeries {
+  name: string;
+  /** `#rrggbb` when the chart states a plain colour for the series; otherwise the renderer picks from its palette. */
+  color?: string;
+  /** One entry per category; `null` for a point the cache does not hold. */
+  values: (number | null)[];
+}
+
+export interface ChartData {
+  kind: ChartKind;
+  title?: string;
+  categories: string[];
+  series: ChartSeries[];
+  legend: boolean;
+}
+
+/** Why a chart is not drawn (the placeholder stays). */
+export type ChartUnsupportedReason =
+  | 'malformed'
+  | 'no-chart'
+  | 'unsupported-type'
+  | 'combo'
+  | 'stacked'
+  | 'empty'
+  | 'too-large';
+
+export type ChartParseResult = { ok: true; data: ChartData } | { ok: false; reason: ChartUnsupportedReason };
+
+/** Size caps for one chart: a cache larger than this is not drawn. */
+export const CHART_LIMITS = { maxSeries: 64, maxPoints: 2000 } as const;
