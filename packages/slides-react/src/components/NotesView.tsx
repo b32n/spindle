@@ -23,6 +23,11 @@ export function listMarkers(doc: RichTextDoc): Array<string | undefined> {
   });
 }
 
+/** The presenter panel's notes: the drawn notes, or a muted line when the slide has none. */
+export function PresenterNotes({ doc }: { doc: RichTextDoc | undefined }): React.ReactElement {
+  return doc && hasNotesText(doc) ? <NotesView doc={doc} /> : <span style={{ color: 'rgba(255,255,255,0.4)' }}>No notes for this slide.</span>;
+}
+
 export function NotesView({ doc }: { doc: RichTextDoc }): React.ReactElement {
   const markers = listMarkers(doc);
   return (

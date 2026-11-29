@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { RichTextDoc } from '@b32nio/spindle-slides-core';
-import { NotesView, hasNotesText } from './NotesView';
+import { NotesView, PresenterNotes, hasNotesText } from './NotesView';
 
 const doc: RichTextDoc = {
   type: 'doc',
@@ -36,5 +36,14 @@ describe('NotesView', () => {
     expect(hasNotesText(undefined)).toBe(false);
     expect(hasNotesText({ type: 'doc', content: [{ type: 'paragraph' }] })).toBe(false);
     expect(hasNotesText(doc)).toBe(true);
+  });
+});
+
+describe('PresenterNotes', () => {
+  it('draws the notes, or a muted line when there are none or only blanks', () => {
+    const d: RichTextDoc = { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'say hi' }] }] };
+    expect(renderToStaticMarkup(<PresenterNotes doc={d} />)).toContain('say hi');
+    expect(renderToStaticMarkup(<PresenterNotes doc={undefined} />)).toContain('No notes for this slide.');
+    expect(renderToStaticMarkup(<PresenterNotes doc={{ type: 'doc', content: [{ type: 'paragraph' }] }} />)).toContain('No notes for this slide.');
   });
 });

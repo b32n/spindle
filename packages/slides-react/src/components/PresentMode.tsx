@@ -6,7 +6,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useDeck, useSlideIds, useActiveSlideId } from '../hooks';
-import { NotesView, hasNotesText } from './NotesView';
+import { PresenterNotes } from './NotesView';
 import { SlideView, ScaledSlide } from './SlideView';
 import { requestGo, commitGo, presentableSlideIds, presentStartIndex, type FadeNavState } from './present-navigation';
 
@@ -256,7 +256,7 @@ export function PresentMode({ onExit, includeHidden = false }: { onExit: () => v
               Speaker notes · slide {index + 1}
             </div>
             <div style={{ fontSize: 18, lineHeight: 1.5 }}>
-              {notesDoc && hasNotesText(notesDoc) ? <NotesView doc={notesDoc} /> : <span style={{ color: 'rgba(255,255,255,0.4)' }}>No notes for this slide.</span>}
+              <PresenterNotes doc={notesDoc} />
             </div>
           </div>
           <div style={{ flex: 'none', width: 220 }}>

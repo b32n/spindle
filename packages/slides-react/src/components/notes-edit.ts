@@ -1,7 +1,7 @@
 // Pure helpers of the notes editor (NotesPanel): list toggling and the decision to commit.
 
 import type { EditorState, Transaction } from 'prosemirror-state';
-import type { ParagraphAttrs, RichTextDoc } from '@b32nio/spindle-slides-core';
+import { slidesSchema, emptyRichText, type ParagraphAttrs, type RichTextDoc } from '@b32nio/spindle-slides-core';
 
 export type ListType = 'bullet' | 'number';
 
@@ -29,6 +29,8 @@ export function toggleList(view: ListView, type: ListType): void {
   const all = spots.every((pos) => listKind(view.state.doc.nodeAt(pos)?.attrs as ParagraphAttrs) === type);
   const tr = view.state.tr;
   for (const pos of spots) {
+    // a paragraph already in the wanted list keeps it (an imported custom glyph included)
+    if (!all && listKind(view.state.doc.nodeAt(pos)?.attrs as ParagraphAttrs) === type) continue;
     // an imported bullet is replaced by the plain list, and its hanging indent goes when the list does
     const attrs = { ...view.state.doc.nodeAt(pos)!.attrs, listType: all ? 'none' : type, bullet: null };
     tr.setNodeMarkup(pos, undefined, all ? { ...attrs, marginLeft: null, firstLineIndent: null } : attrs);
@@ -40,7 +42,46 @@ export function toggleList(view: ListView, type: ListType): void {
 /** True when no paragraph holds any inline content. */
 export const isEmptyDoc = (doc: RichTextDoc): boolean => doc.content.every((p) => !p.content || p.content.length === 0);
 
-/** Whether `doc` differs from what the slide stores (nothing stored counts as empty notes). */
+/** A doc as ProseMirror serialises it: every paragraph attribute present with its default, so stored and editor docs compare. */
+export const normalizeDoc = (doc: RichTextDoc): RichTextDoc => slidesSchema.nodeFromJSON(doc).toJSON() as RichTextDoc;
+
+/** Whether `doc` (the editor's) differs from what the slide stores (nothing stored counts as empty notes). */
 export function needsCommit(stored: RichTextDoc | undefined, doc: RichTextDoc): boolean {
-  return stored ? JSON.stringify(stored) !== JSON.stringify(doc) : !isEmptyDoc(doc);
+  return stored ? JSON.stringify(normalizeDoc(stored)) !== JSON.stringify(normalizeDoc(doc)) : !isEmptyDoc(doc);
+}
+
+/** The text to load into an unfocused editor when the slide's notes changed under it, or null when they match. */
+export function externalNotes(stored: RichTextDoc | undefined, doc: RichTextDoc): RichTextDoc | null {
+  const next = stored ?? emptyRichText();
+  return needsCommit(next, doc) ? next : null;
+}
+
+export interface NotesCommitter {
+  /** Save now if the text differs from the slide's notes, and drop any pending save. */
+  commit(): void;
+  /** (Re)start the pause after which the text is saved. */
+  schedule(): void;
+}
+
+/** Debounced saving of the editor's text: `save` only runs when the text really differs from `getStored()`. */
+export function createNotesCommitter(opts: {
+  getStored: () => RichTextDoc | undefined;
+  getDoc: () => RichTextDoc;
+  save: (doc: RichTextDoc) => void;
+  delayMs: number;
+}): NotesCommitter {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const commit = () => {
+    clearTimeout(timer);
+    timer = undefined;
+    const doc = opts.getDoc();
+    if (needsCommit(opts.getStored(), doc)) opts.save(doc);
+  };
+  return {
+    commit,
+    schedule() {
+      clearTimeout(timer);
+      timer = setTimeout(commit, opts.delayMs);
+    },
+  };
 }

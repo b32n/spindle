@@ -1,6 +1,6 @@
 import { EditorState, TextSelection } from 'prosemirror-state';
-import { slidesSchema, emptyRichText, type RichTextDoc } from '@b32nio/spindle-slides-core';
-import { isEmptyDoc, listKind, needsCommit, toggleList } from './notes-edit';
+import { slidesSchema, emptyRichText, richTextFromPlainText as richText, type RichTextDoc } from '@b32nio/spindle-slides-core';
+import { createNotesCommitter, externalNotes, isEmptyDoc, listKind, needsCommit, normalizeDoc, toggleList } from './notes-edit';
 
 const doc = (...paras: Array<{ text?: string; listType?: string }>): RichTextDoc => ({
   type: 'doc',
@@ -79,5 +79,77 @@ describe('notes editor helpers', () => {
     const w = makeView(imported, 2);
     toggleList(w, 'number');
     expect(w.state.doc.toJSON().content[0].attrs).toMatchObject({ listType: 'number', bullet: null, marginLeft: 28 });
+  });
+
+  it('toggleList keeps an imported glyph on a paragraph already in the wanted list', () => {
+    const dash = { kind: 'char' as const, char: '–' };
+    const imported = {
+      type: 'doc' as const,
+      content: [
+        { type: 'paragraph' as const, attrs: { bullet: dash }, content: [{ type: 'text' as const, text: 'one' }] },
+        { type: 'paragraph' as const, content: [{ type: 'text' as const, text: 'two' }] },
+      ],
+    };
+    const v = makeView(imported, 2, 8);
+    toggleList(v, 'bullet');
+    const [a, b] = v.state.doc.toJSON().content;
+    expect(a.attrs.bullet).toEqual(dash);
+    expect(b.attrs).toMatchObject({ listType: 'bullet', bullet: null });
+  });
+
+  it('a stored doc without attributes is not a change against the editor doc (no commit on a visit)', () => {
+    const stored = richText('hello\nworld');
+    const pm = slidesSchema.nodeFromJSON(stored).toJSON() as RichTextDoc;
+    expect(JSON.stringify(stored)).not.toBe(JSON.stringify(pm));
+    expect(normalizeDoc(stored)).toEqual(pm);
+    expect(needsCommit(stored, pm)).toBe(false);
+    expect(externalNotes(stored, pm)).toBeNull();
+    expect(needsCommit(stored, normalizeDoc(richText('hello\nthere')))).toBe(true);
+  });
+
+  it('externalNotes returns the stored text (or empty notes) only when the editor differs', () => {
+    expect(externalNotes(undefined, emptyRichText())).toBeNull();
+    expect(externalNotes(undefined, doc({ text: 'typed' }))).toEqual(emptyRichText());
+    const stored = doc({ text: 'new' });
+    expect(externalNotes(stored, doc({ text: 'old' }))).toBe(stored);
+  });
+});
+
+describe('createNotesCommitter', () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+  const make = (stored: RichTextDoc | undefined, current: RichTextDoc) => {
+    const save = jest.fn();
+    const c = createNotesCommitter({ getStored: () => stored, getDoc: () => current, save, delayMs: 500 });
+    return { c, save };
+  };
+
+  it('saves once after the pause, restarting it on each schedule', () => {
+    const { c, save } = make(undefined, doc({ text: 'a' }));
+    c.schedule();
+    jest.advanceTimersByTime(400);
+    c.schedule();
+    jest.advanceTimersByTime(400);
+    expect(save).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(100);
+    expect(save).toHaveBeenCalledTimes(1);
+    expect(save).toHaveBeenCalledWith(doc({ text: 'a' }));
+  });
+
+  it('commit saves now and cancels the pending save', () => {
+    const { c, save } = make(undefined, doc({ text: 'a' }));
+    c.schedule();
+    c.commit();
+    jest.advanceTimersByTime(1000);
+    expect(save).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not save when the text equals the stored notes, however they are serialised', () => {
+    const stored = richText('hello\nworld');
+    const { c, save } = make(stored, slidesSchema.nodeFromJSON(stored).toJSON() as RichTextDoc);
+    c.commit();
+    c.schedule();
+    jest.advanceTimersByTime(1000);
+    expect(save).not.toHaveBeenCalled();
   });
 });

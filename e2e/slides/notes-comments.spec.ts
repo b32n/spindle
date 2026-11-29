@@ -110,6 +110,36 @@ test.describe('slides: rich speaker notes', () => {
     ).toBeVisible();
   });
 
+  test('SL-NOT-06 merely visiting slides with notes records no undo step and no change', async ({
+    page,
+  }) => {
+    const notes = notesBox(page);
+    await s.gotoSlide(1);
+    await page.evaluate(() => {
+      const deck = (window as any).__spindle.deck;
+      const [first] = deck.getSlideIds();
+      deck.setSlideNotes(first, {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'hello' }] },
+          { type: 'paragraph', content: [{ type: 'text', text: 'world' }] },
+        ],
+      });
+      const w = window as any;
+      w.__noteSaves = 0;
+      const set = deck.setSlideNotes.bind(deck);
+      deck.setSlideNotes = (...a: unknown[]) => ((w.__noteSaves += 1), set(...a));
+    });
+    await expect(notes).toContainText('hello');
+    await notes.click();
+    await s.gotoSlide(2);
+    await s.gotoSlide(1);
+    await s.gotoSlide(2);
+    await s.gotoSlide(1);
+    await expect(notes).toContainText('world');
+    expect(await page.evaluate(() => (window as any).__noteSaves)).toBe(0);
+  });
+
   test('SL-NOT-05 the presenter panel draws the notes formatting', async ({ page }) => {
     const notes = notesBox(page);
     await notes.click();

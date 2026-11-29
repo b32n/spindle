@@ -16,7 +16,7 @@ import { slidesSchema, emptyRichText, type RichTextDoc } from '@b32nio/spindle-s
 import { useDeck, useActiveSlideId, useSlide } from '../hooks';
 import { useDeckContext } from '../context/DeckContext';
 import { ensureEditorStyles } from './RichTextEditor';
-import { isEmptyDoc, needsCommit, toggleList } from './notes-edit';
+import { createNotesCommitter, externalNotes, isEmptyDoc, toggleList } from './notes-edit';
 
 const COMMIT_DELAY_MS = 500;
 const PLACEHOLDER = 'Add notes for the presenter…';
@@ -45,14 +45,12 @@ export function NotesPanel(): React.ReactElement {
     const stored = (): RichTextDoc | undefined => deck.getSlide(slideId)?.notes;
     const marks = slidesSchema.marks;
     const keepList = splitBlockAs((node) => ({ type: node.type, attrs: node.attrs }));
-    let timer: ReturnType<typeof setTimeout> | undefined;
-
-    const commit = () => {
-      clearTimeout(timer);
-      timer = undefined;
-      const doc = view.state.doc.toJSON() as RichTextDoc;
-      if (needsCommit(stored(), doc)) deck.setSlideNotes(slideId, doc);
-    };
+    const { commit, schedule } = createNotesCommitter({
+      getStored: stored,
+      getDoc: () => view.state.doc.toJSON() as RichTextDoc,
+      save: (doc) => deck.setSlideNotes(slideId, doc),
+      delayMs: COMMIT_DELAY_MS,
+    });
     const state = EditorState.create({
       doc: slidesSchema.nodeFromJSON(stored() ?? emptyRichText()),
       plugins: [
@@ -75,10 +73,7 @@ export function NotesPanel(): React.ReactElement {
       dispatchTransaction(tr) {
         view.updateState(view.state.apply(tr));
         setEmpty(isEmptyDoc(view.state.doc.toJSON() as RichTextDoc));
-        if (tr.docChanged) {
-          clearTimeout(timer);
-          timer = setTimeout(commit, COMMIT_DELAY_MS);
-        }
+        if (tr.docChanged) schedule();
       },
       handleDOMEvents: {
         focus: () => (setFocused(true), false),
@@ -91,8 +86,8 @@ export function NotesPanel(): React.ReactElement {
     // A change that did not come from this view (remote edit, engine undo) replaces the text, unless it is being typed in.
     const sync = () => {
       if (view.hasFocus()) return;
-      const next = stored() ?? emptyRichText();
-      if (needsCommit(next, view.state.doc.toJSON() as RichTextDoc)) {
+      const next = externalNotes(stored(), view.state.doc.toJSON() as RichTextDoc);
+      if (next) {
         view.updateState(EditorState.create({ doc: slidesSchema.nodeFromJSON(next), plugins: view.state.plugins }));
         setEmpty(isEmptyDoc(next));
       }
