@@ -302,6 +302,19 @@ describe('importXlsx: the own reader', () => {
     expect((await importXlsx(repeated)).warnings).toEqual([`The sheet "${'L'.repeat(63)}…" names the part xl/worksheets/sheet1.xml, which another sheet already uses; it was not read.`].map((w) => w));
   });
 
+  it('reads a t="d" date of a date1904 workbook in its system (the workbook flag reaches the sheet reader)', async () => {
+    const bytes = await book('<sheet name="S" sheetId="1" r:id="rId1"/></sheets><workbookPr date1904="1"/><sheets>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], {
+      'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1" t="d"><v>1904-01-02</v></c><c r="B1" t="d"><v>1903-01-02</v></c></row>'),
+    });
+    const result = await importXlsx(bytes);
+    expect(result.workbook?.date1904).toBe(true);
+    expect([...result.sheets[0].cells.values()].map((c) => c.value)).toEqual([1, '1903-01-02']);
+    const plain = await importXlsx(await book('<sheet name="S" sheetId="1" r:id="rId1"/>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], {
+      'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1" t="d"><v>1904-01-02</v></c></row>'),
+    }));
+    expect([...plain.sheets[0].cells.values()].map((c) => c.value)).toEqual([1463]);
+  });
+
   it('keeps the whole warning text small for a 10 MB sheet name', async () => {
     const bytes = await book(`<sheet name="${'N'.repeat(10_000_000)}" sheetId="1" r:id="rId1"/><sheet name="${'N'.repeat(10_000_000)}" sheetId="2" r:id="rId2"/>`, [['rId1', 'worksheet', 'worksheets/sheet1.xml'], ['rId2', 'worksheet', 'worksheets/sheet2.xml']], {
       'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1" t="d"><v>x</v></c></row>'),

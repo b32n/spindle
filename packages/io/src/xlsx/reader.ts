@@ -77,6 +77,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
         formats,
         sharedStrings: parts.sharedStrings,
         colors: parts.colors,
+        date1904: parts.workbook.date1904,
         maxSheetFormulaChars: limits.maxSheetFormulaChars,
         budget,
         warn: (message) => warnings.push(message),

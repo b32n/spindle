@@ -31,6 +31,8 @@ interface Options {
   budget?: ReadBudget;
   /** The cell formats' looks shared with other sheets read in the test. */
   formats?: LookCache;
+  /** The workbook counts days from 1904-01-01. */
+  date1904?: boolean;
 }
 
 const refOf = (over: Partial<XlsxSheetRef> = {}): XlsxSheetRef => ({
@@ -60,6 +62,7 @@ function run(xml: string | undefined, ref: XlsxSheetRef, o: Options, warnings: s
     maxSheetFormulaChars: o.maxFormulaChars,
     budget: o.budget ?? (o.ranges === undefined && o.rows === undefined && o.limits === undefined ? undefined : readBudget({ ...DEFAULT_IMPORT_LIMITS, maxRanges: o.ranges ?? DEFAULT_IMPORT_LIMITS.maxRanges, maxRows: o.rows ?? DEFAULT_IMPORT_LIMITS.maxRows, ...o.limits })),
     formats: o.formats,
+    date1904: o.date1904,
     warn: (m) => warnings.push(m),
   });
 }
@@ -105,6 +108,19 @@ describe('readSheet: values', () => {
     expect(cell(sheet, '0:2')?.value).toBe('nonsense');
     expect(warnings).toEqual(['S!C1: "nonsense" is not a date; imported as text']);
     expect(cell(sheet, '0:3')).toBeUndefined();
+  });
+
+  it('reads ISO dates (t="d") of a 1904 workbook as serials of that system, and keeps one before 1904-01-01 as text with a warning', () => {
+    const { sheet, warnings } = read(
+      row(1, '<c r="A1" t="d"><v>1904-01-01</v></c><c r="B1" t="d"><v>2024-03-15T12:00:00</v></c><c r="C1" t="d"><v>1903-12-31</v></c><c r="D1" t="d"><v>1900-01-01</v></c><c r="E1" t="d"><v>nonsense</v></c>'),
+      { date1904: true }
+    );
+    expect(cell(sheet, '0:0')?.value).toBe(0);
+    expect(cell(sheet, '0:1')?.value).toBe(45366.5 - 1462);
+    expect(cell(sheet, '0:2')?.value).toBe('1903-12-31');
+    expect(cell(sheet, '0:3')?.value).toBe('1900-01-01');
+    const why = ' is not a date on or after 1904-01-01 (the first day of this workbook\'s date system); imported as text';
+    expect(warnings).toEqual([`S!C1: "1903-12-31"${why}`, `S!D1: "1900-01-01"${why}`, `S!E1: "nonsense"${why}`]);
   });
 
   it('keeps a date that does not exist as text, with a warning', () => {
@@ -212,6 +228,24 @@ describe('isoToSerial', () => {
     '2020-01-01T24:00', '2020-01-01T10:60', '2020-01-01T10:00:60', '1899-12-29', '1899-12-30', '1899-12-31', '0099-12-31', '0000-01-01', '0001-01-01',
   ])('%s is not a date: it does not exist or Excel has no serial for it (a year under 100 is not read as 19xx)', (text) => {
     expect(isoToSerial(text)).toBeUndefined();
+  });
+
+  // the 1904 system: serial 0 is 1904-01-01, which is serial 1462 of the 1900 system
+  it.each([
+    ['1904-01-01', 0],
+    ['1904-01-02', 1],
+    ['1904-02-29', 59],
+    ['2000-01-01', 36526 - 1462],
+    ['2000-01-01T06:00', 36526.25 - 1462],
+    ['2024-12-31T23:59', 45657 + 1439 / 1440 - 1462],
+    ['9999-12-31', 2958465 - 1462],
+  ])('%s is serial %p in a 1904 workbook', (text, serial) => {
+    expect(isoToSerial(text, true)).toBeCloseTo(serial, 9);
+    expect(isoToSerial(text, false)).toBeCloseTo(serial + 1462, 9);
+  });
+
+  it.each(['1903-12-31', '1903-12-31T23:59', '1900-03-01', '1900-01-01', '1899-12-31', '0001-01-01', '2020-02-30'])('%s has no serial in a 1904 workbook', (text) => {
+    expect(isoToSerial(text, true)).toBeUndefined();
   });
 
   it.each(['', 'x', '2000-1-1', '2000-01-01T6:00', '01/01/2000', '2000-13-45x'])('%j is not a date', (text) => {

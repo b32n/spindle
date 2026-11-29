@@ -77,6 +77,8 @@ export interface SheetContext {
   budget?: ReadBudget;
   /** The cell formats' looks, shared by all the sheets of the workbook (`readFormats`); a sheet read alone makes its own. */
   formats?: LookCache;
+  /** The workbook counts days from 1904-01-01 (`workbookPr date1904`): an ISO date of a `t="d"` cell is a serial of that system. */
+  date1904?: boolean;
   /** Receives non-fatal problems. */
   warn: (message: string) => void;
   /** Receives the per-sheet warnings about `sheetFormatPr` (one for each sheet with a bad size, or hidden rows): the package caps them over all its sheets. Default: `warn`. */
@@ -150,6 +152,9 @@ const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T(\d{2}):(\d{2})(?::(\d{2}(?:\.\d+)
 const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 30);
 const DAY_MS = 86_400_000;
 
+/** Serial of 1904-01-01 in the 1900 system. */
+const DAYS_1904 = 1462;
+
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
 /**
@@ -157,9 +162,9 @@ const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
  * (`2020-02-30` does not), the time be in range, and the day not lie before 1900-01-01 (Excel has no serial for an earlier one).
  * A year under 100 is that year, not 19xx. Serials count as Excel does, including its 1900 leap-year bug (it has a 1900-02-29,
  * serial 60, that never existed): 1900-01-01 is 1, 1900-02-28 is 59 and 1900-03-01 is 61, from where a serial is the days
- * after 1899-12-30.
+ * after 1899-12-30. In a 1904 workbook (`date1904`) serial 0 is 1904-01-01 and an earlier day has no serial.
  */
-export function isoToSerial(text: string): number | undefined {
+export function isoToSerial(text: string, date1904 = false): number | undefined {
   const m = ISO_DATE.exec(text.trim());
   if (m === null) return undefined;
   const [year, month, day, hour, minute] = [m[1], m[2], m[3], m[4] ?? '0', m[5] ?? '0'].map(Number);
@@ -173,7 +178,9 @@ export function isoToSerial(text: string): number | undefined {
   if (days < 2) return undefined;
   // the days before the fake 1900-02-29 sit one serial lower than the days since the epoch say
   const shift = days < 61 ? DAY_MS : 0;
-  return (date.getTime() + ((hour * 60 + minute) * 60 + second) * 1000 - EXCEL_EPOCH_UTC - shift) / DAY_MS;
+  const serial = (date.getTime() + ((hour * 60 + minute) * 60 + second) * 1000 - EXCEL_EPOCH_UTC - shift) / DAY_MS;
+  // (1904-01-01 is serial 1462 of the 1900 system, from 1900-03-01 on the two count the same days)
+  return date1904 ? (serial >= DAYS_1904 ? serial - DAYS_1904 : undefined) : serial;
 }
 
 /** Width of a column in px, as the editor measures it (the inverse of the writer's Calibri-11 approximation). */
@@ -490,8 +497,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     } else if (type === 'e') {
       result = hasValue ? flat(value) : null;
     } else if (type === 'd') {
-      const serial = hasValue ? isoToSerial(value) : undefined;
-      if (hasValue && serial === undefined) warnCell(address, `"${abbreviate(value)}" is not a date; imported as text`);
+      const serial = hasValue ? isoToSerial(value, ctx.date1904) : undefined;
+      if (hasValue && serial === undefined) warnCell(address, `"${abbreviate(value)}" is not a date${ctx.date1904 ? ' on or after 1904-01-01 (the first day of this workbook\'s date system)' : ''}; imported as text`);
       result = serial ?? (hasValue ? flat(value) : null);
     } else if (hasValue && value.trim() !== '') {
       const n = parseDecimal(value);
