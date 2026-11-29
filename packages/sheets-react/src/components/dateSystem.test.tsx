@@ -94,3 +94,20 @@ describe.each([
 it('the two systems really differ (the cases above are not the same date twice)', () => {
   expect(DATE_1900).not.toBe(DATE_1904);
 });
+
+describe('the cell editor picks its input from the cell format', () => {
+  const html = (format: { type: 'date' | 'time' | 'datetime' | 'number' } | undefined) =>
+    renderToStaticMarkup(<EditOverlay value="1000" onChange={() => {}} onCommit={() => {}} onCancel={() => {}} x={0} y={0} width={100} height={20} cellFormat={format} dateSystem={1904} />);
+  it('a date, a time, a date and time input; none for another format or none', () => {
+    expect(html({ type: 'date' })).toContain('type="date"');
+    expect(html({ type: 'time' })).toContain('type="time"');
+    expect(html({ type: 'datetime' })).toContain('type="datetime-local"');
+    expect(html({ type: 'datetime' })).toContain(`value="${DATE_1904}T00:00"`);
+    for (const f of [{ type: 'number' as const }, undefined]) {
+      const out = html(f);
+      expect(out).not.toContain('type="date"');
+      expect(out).not.toContain('type="time"');
+      expect(out).not.toContain('datetime-local');
+    }
+  });
+});
