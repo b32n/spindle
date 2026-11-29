@@ -6,7 +6,7 @@ import type { Cell, CellStyle } from '../types';
 // The frame is painted in passes: every background, then the grid lines, then the content, then every border (a thick border straddles the edge
 // shared by two cells, so no neighbouring fill or grid line may be painted after it). Asserted from the order of the calls on a recording context.
 
-type Op = { kind: 'fill' | 'merged' | 'grid' | 'text' | 'border' | 'mark' | 'clip' | 'restore'; at: number; color?: string };
+type Op = { kind: 'fill' | 'merged' | 'grid' | 'text' | 'border' | 'mark' | 'clip' | 'restore'; at: number; color?: string; rect?: number[] };
 
 const GRID = DEFAULT_THEME.gridLineColor;
 const BLUE = '#0000ff';
@@ -15,9 +15,9 @@ const MERGED_FILL = '#abcdef';
 function record(): { ctx: CanvasRenderingContext2D; ops: Op[] } {
   const ops: Op[] = [];
   const state: Record<string, unknown> = { fillStyle: '', strokeStyle: '', lineWidth: 1 };
-  const push = (kind: Op['kind'], color?: string) => ops.push({ kind, at: ops.length, color });
+  const push = (kind: Op['kind'], color?: string, rect?: number[]) => ops.push({ kind, at: ops.length, color, rect });
   const methods: Record<string, (...a: unknown[]) => unknown> = {
-    fillRect: () => push(state.fillStyle === MERGED_FILL ? 'merged' : 'fill', state.fillStyle as string),
+    fillRect: (...a) => push(state.fillStyle === MERGED_FILL ? 'merged' : 'fill', state.fillStyle as string, a as number[]),
     fillText: () => push('text'),
     fill: () => push('mark'),
     stroke: () => push(state.strokeStyle === GRID ? 'grid' : state.strokeStyle === BLUE ? 'border' : 'mark', state.strokeStyle as string),
@@ -230,5 +230,63 @@ describe('the merged regions and the item pools of a frame', () => {
     resize(1000, 1400);
     draw();
     expect(pools.paintItems.length).toBeGreaterThan(600);
+  });
+
+  describe('with many merges in view', () => {
+    const many = (n: number): Range[] => Array.from({ length: n }, (_, i) => ({ startRow: 2 + (i % 20), startCol: 1 + (i % 6), endRow: 2 + (i % 20) + (i % 3), endCol: 1 + (i % 6) + (i % 2) }));
+
+    it('looks up no bounds one by one, and paints each merge where getCellBounds puts it, whatever the sizes, hidden rows and columns, freeze and scroll', () => {
+      const configs: Array<Parameters<typeof render>[1]> = [
+        {},
+        { scrollTop: 90, scrollLeft: 70 },
+        { frozen: 2, scrollTop: 130, scrollLeft: 50 },
+        { frozen: 1, extra: { rowHeights: new Map([[3, 33.5], [5, 7.25]]), colWidths: new Map([[2, 80.5], [4, 12]]), hiddenRows: new Set([4, 9]), hiddenCols: new Set([3]) }, scrollTop: 41.5, scrollLeft: 3.25 },
+        { extra: { hiddenRows: new Set([2, 5]), rowHeights: new Map([[0, 31]]) } },
+      ];
+      for (const config of configs) {
+        const options = { width: 700, height: 600, ...config };
+        const { ops, spy, r } = render(many(60), options);
+        spy.mockClear();
+        const merged = ops.filter((o) => o.kind === 'merged');
+        expect(merged.length).toBeGreaterThan(0);
+        // every painted rect is the union of the bounds getCellBounds gives the merge's first and last cell (one of a region's passes)
+        const expected = new Set<string>();
+        for (const m of many(60)) {
+          const tl = r.getCellBounds(m.startRow, m.startCol);
+          const br = r.getCellBounds(m.endRow, m.endCol);
+          if (tl && br && br.x + br.width - tl.x > 0 && br.y + br.height - tl.y > 0) expected.add([tl.x, tl.y, br.x + br.width - tl.x, br.y + br.height - tl.y].join(','));
+        }
+        for (const op of merged) expect(expected).toContain(op.rect?.join(','));
+        const painted = new Set(merged.map((o) => o.rect?.join(',')));
+        expect(painted.size).toBeGreaterThan(0);
+        // and a frame of them asks for no bounds at all
+        const again = render(many(60), options);
+        expect(again.spy).not.toHaveBeenCalled();
+        expect(again.ops.filter((o) => o.kind === 'merged').map((o) => o.rect)).toEqual(merged.map((o) => o.rect));
+      }
+    });
+
+    it('does not paint a merge whose first or last cell is hidden or that has no size, as with a few merges', () => {
+      const merges = many(30);
+      const { ops } = render(merges, { width: 700, height: 600, extra: { hiddenRows: new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]) } });
+      expect(mergedFills(ops)).toBe(0);
+      const cols = render(merges, { width: 700, height: 600, extra: { hiddenCols: new Set([1, 2, 3, 4, 5, 6, 7, 8]) } });
+      expect(mergedFills(cols.ops)).toBe(0);
+      const flat = render(merges, { width: 700, height: 600, extra: { colWidths: new Map([1, 2, 3, 4, 5, 6, 7, 8].map((c) => [c, 0])) } });
+      expect(mergedFills(flat.ops)).toBe(0);
+    });
+
+    it('falls back to one lookup per cell for a merge that ends beyond the largest sheet (no table of that length)', () => {
+      const merges = [...many(10), { startRow: 3, startCol: 1, endRow: 2_000_000, endCol: 1 }];
+      const { ops, spy } = render(merges, { width: 700, height: 600 });
+      expect(spy).toHaveBeenCalled();
+      expect(mergedFills(ops)).toBeGreaterThan(0);
+    });
+
+    it('uses a table only above a few merges in view', () => {
+      const view = { width: 700, height: 600 };
+      expect(render(many(4), view).spy).toHaveBeenCalledTimes(8);
+      expect(render(many(5), view).spy).not.toHaveBeenCalled();
+    });
   });
 });

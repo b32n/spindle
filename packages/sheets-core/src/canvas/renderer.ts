@@ -29,6 +29,10 @@ type CellPass = 'fill' | 'content' | 'borders';
 /** Items a pool keeps beyond twice the largest region of a frame before it is cut back, and how many such frames in a row it takes. */
 const ITEM_POOL_SLACK = 256;
 const ITEM_POOL_IDLE_FRAMES = 60;
+// With more merged regions than this in view the bounds come from one offset table per axis (a bounds lookup walks the sheet from its origin)
+const MERGE_OFFSETS_MIN = 4;
+// ... and only when the merges end within the largest sheet there is (a table is as long as the last row), else each lookup walks as before
+const MERGE_OFFSETS_MAX_INDEX = 1 << 20;
 
 /** How much of a pool the frames used lately (the pool itself is a plain array of items). */
 interface PoolUse {
@@ -819,11 +823,22 @@ export class CanvasRenderer {
     const regions = state.mergedRegions;
     if (!regions || regions.length === 0) return 0;
 
+    let visible = 0;
+    let lastRow = 0;
+    let lastCol = 0;
+    for (const region of regions) {
+      if (region.startRow >= endRow || region.endRow < startRow || region.startCol >= endCol || region.endCol < startCol) continue;
+      visible++;
+      if (region.endRow > lastRow) lastRow = region.endRow;
+      if (region.endCol > lastCol) lastCol = region.endCol;
+    }
+    const offsets = visible > MERGE_OFFSETS_MIN && lastRow < MERGE_OFFSETS_MAX_INDEX && lastCol < MERGE_OFFSETS_MAX_INDEX ? this.mergeOffsets(state, lastRow, lastCol) : undefined;
+
     let count = 0;
     for (const region of regions) {
       if (region.startRow >= endRow || region.endRow < startRow || region.startCol >= endCol || region.endCol < startCol) continue;
-      const tl = this.getCellBounds(region.startRow, region.startCol);
-      const br = this.getCellBounds(region.endRow, region.endCol);
+      const tl = offsets ? this.offsetBounds(state, offsets, region.startRow, region.startCol) : this.getCellBounds(region.startRow, region.startCol);
+      const br = offsets ? this.offsetBounds(state, offsets, region.endRow, region.endCol) : this.getCellBounds(region.endRow, region.endCol);
       if (!tl || !br) continue;
 
       const width = br.x + br.width - tl.x;
@@ -854,6 +869,42 @@ export class CanvasRenderer {
       count++;
     }
     return count;
+  }
+
+  /** The offset of each row and column up to `lastRow` and `lastCol` (see `axisOffsets`), for the bounds of many merged regions. */
+  private mergeOffsets(state: RenderState, lastRow: number, lastCol: number): { rows: Float64Array; cols: Float64Array } {
+    const { frozenWidth, frozenHeight } = this.freezeDimensions;
+    return {
+      rows: this.axisOffsets(lastRow, this.frozenRows, this.headerHeight, this.headerHeight + frozenHeight, state.rowHeights, this.defaultRowHeight, state.hiddenRows),
+      cols: this.axisOffsets(lastCol, this.frozenCols, this.headerWidth, this.headerWidth + frozenWidth, state.colWidths, this.defaultColWidth, state.hiddenCols),
+    };
+  }
+
+  /**
+   * Where each index of one axis starts before the scroll is subtracted: the frozen indexes from `origin`, the others from
+   * `scrolledOrigin` (summed in the order `getCellBounds` sums them, hidden ones adding nothing), so that one pass replaces a walk per lookup.
+   */
+  private axisOffsets(last: number, frozen: number, origin: number, scrolledOrigin: number, sizes: Map<number, number>, defaultSize: number, hidden: Set<number> | undefined): Float64Array {
+    const out = new Float64Array(last + 1);
+    let at = origin;
+    for (let i = 0; i <= last; i++) {
+      if (i === frozen) at = scrolledOrigin;
+      out[i] = at;
+      if (!hidden?.has(i)) at += sizes.get(i) ?? defaultSize;
+    }
+    return out;
+  }
+
+  /** What `getCellBounds` returns for a cell, from the offset tables of the frame. */
+  private offsetBounds(state: RenderState, offsets: { rows: Float64Array; cols: Float64Array }, row: number, col: number): Rect | null {
+    if (state.hiddenRows?.has(row) || state.hiddenCols?.has(col)) return null;
+    const { scrollTop, scrollLeft } = this.viewport;
+    return {
+      x: offsets.cols[col] - (col < this.frozenCols ? 0 : scrollLeft),
+      y: offsets.rows[row] - (row < this.frozenRows ? 0 : scrollTop),
+      width: state.colWidths.get(col) ?? this.defaultColWidth,
+      height: state.rowHeights.get(row) ?? this.defaultRowHeight,
+    };
   }
 
   /**
