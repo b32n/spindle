@@ -612,6 +612,12 @@ describe('styles and number formats', () => {
   const used = (...ids: number[]) =>
     `<row r="1">${ids.map((s, i) => `<c r="${String.fromCharCode(65 + i)}1" s="${s}"/>`).join('')}</row>`;
 
+  it('reports a cell format that uses gray125 as a pattern fill (drawn flat, so approximated), and the reserved fill 1 only when a cell uses it', async () => {
+    const withGray = STYLES('<fills><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><cellXfs><xf/><xf fillId="1"/></cellXfs>');
+    expect(item(await full(await build({ styles: withGray, sheets: [{ rows: used(0) }] })), 'xlsx.styles.patternFill')).toBeUndefined();
+    expect(item(await full(await build({ styles: withGray, sheets: [{ rows: used(1) }] })), 'xlsx.styles.patternFill')).toMatchObject({ count: 1, state: 'approximated' });
+  });
+
   it('reports colours, fills, diagonal borders and named styles only for formats in use', async () => {
     const bytes = await build({ styles, sheets: [{ rows: used(1, 2, 3, 4) }] });
     const report = await full(bytes);

@@ -437,7 +437,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
 
   // ---- styles -------------------------------------------------------------
   const used = styles.usedFacts(scan.usedStyles);
-  addFull('xlsx.styles.patternFill', 'cell format(s) with a pattern fill', used.patternFill, 'approximated: drawn as one flat colour (the pattern\'s average); the pattern and its colours are kept and saved back', undefined, 'approximated');
+  addFull('xlsx.styles.patternFill', 'cell format(s) with a pattern fill', used.patternFill, 'approximated: drawn as one flat colour, the pattern colour mixed into the colour behind it by the pattern\'s average ink coverage (every pattern but solid, the 6.25% and 12.5% grays included); the pattern and its colours are kept and saved back', undefined, 'approximated');
   addFull('xlsx.styles.gradientFill', 'cell format(s) with a gradient fill', used.gradientFill, 'approximated: drawn as its first colour stop, and saved back as a solid fill of that colour', undefined, 'approximated');
   addFull('xlsx.styles.diagonalBorder', 'cell format(s) with a diagonal border', used.diagonalBorder, 'lost: diagonal borders are dropped');
   addFull('xlsx.styles.borderStyles', 'cell format(s) with a border line style drawn approximately', used.approximateBorders.count, 'approximated: the line style is kept and saved back; on screen hair is a fine dotted line and slantDashDot a dash-dot line', used.approximateBorders.styles, 'approximated');

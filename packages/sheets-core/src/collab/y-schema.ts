@@ -57,7 +57,8 @@ import type { SheetCommentThread } from '../comments';
  * 3: S6 styles. A sheet's `meta` Y.Map may carry flat keys `colFormat:<colId>` and `rowFormat:<rowId>` (`{ styleId?, formatId? }`, the default
  * format of a column or row: a cell typed there starts with it), and a style in the pool may carry the fields `underlineKind`,
  * `strikethrough`, `indent`, `shrinkToFit`, `fillPattern`, `patternColor` and `border*Kind`. A v2 client would not see the column
- * and row formats, and on its next structural write drop them, so it must not join a room holding them: a v3 client raises
+ * and row formats (it only sets individual `meta` keys, so it does not drop them either) and has no code for the new style fields, so
+ * it would show the room differently from its peers and must not join a room holding them: a v3 client raises
  * `meta.schemaVersion` to 3 (`stampSchemaVersion`) when it attaches to a room and before its first v3 write. The keys live in a map every
  * sheet already has, so two peers writing the first formats of a room written before schema 3 at the same time both keep theirs
  * (no nested map is created lazily: two peers creating the same nested map keep only one of the two).

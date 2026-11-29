@@ -214,7 +214,8 @@ describe('column and row default formats through the file', () => {
     // a size within the extent, and sizes past it: 30 twice (counted once) and 40
     expect(withinExtent(new Map([[5, 20], [12, 30], [13, 30], [14, 40]]), 10, styles)).toEqual([[5, 20]]);
     expect(styles.cut.lines).toBe(2);
-    // a value that is also within the extent is not counted
+    // a value that is also within the extent is not counted: a whole-sheet <col> costs nothing, and a lone column past the sheet whose width
+    // equals one inside it is dropped without an item (documented in import-loss.md)
     expect(withinExtent(new Map([[5, 20], [12, 20]]), 10, styles)).toEqual([[5, 20]]);
     expect(styles.cut.lines).toBe(2);
     // hidden indices: one count when some lie past the extent and none within it

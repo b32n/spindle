@@ -94,7 +94,7 @@ export function parseStyles(root: XmlElement | undefined): StyleFacts {
         const pattern = kid(fill, 'patternFill');
         const gradient = kid(fill, 'gradientFill');
         const type = pattern?.attrs.patternType;
-        if (type !== undefined && FILL_PATTERNS.has(type) && type !== 'none' && type !== 'solid' && type !== 'gray125') out.patternFill++;
+        if (type !== undefined && FILL_PATTERNS.has(type) && type !== 'none' && type !== 'solid') out.patternFill++;
         if (gradient) out.gradientFill++;
         if (kid(border, 'diagonal')?.attrs.style !== undefined) out.diagonalBorder++;
         const approximate = ['left', 'right', 'top', 'bottom'].map((side) => kid(border, side)?.attrs.style).filter((style): style is string => style === 'hair' || style === 'slantDashDot');

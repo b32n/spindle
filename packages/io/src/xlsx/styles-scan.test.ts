@@ -139,9 +139,9 @@ describe('parseStyles used facts', () => {
 });
 
 describe('parseStyles: a pattern name outside ST_PatternType is not counted as a pattern', () => {
-  it('counts the 16 patterns the editor approximates and nothing else', () => {
-    const names = ['mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis', 'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray0625'];
-    const all = [...names, 'bogus', '__proto__', 'none', 'solid', 'gray125'];
+  it('counts the 17 patterns the editor draws flat (gray125 among them) and nothing else', () => {
+    const names = ['mediumGray', 'darkGray', 'lightGray', 'darkHorizontal', 'darkVertical', 'darkDown', 'darkUp', 'darkGrid', 'darkTrellis', 'lightHorizontal', 'lightVertical', 'lightDown', 'lightUp', 'lightGrid', 'lightTrellis', 'gray0625', 'gray125'];
+    const all = [...names, 'bogus', '__proto__', 'none', 'solid'];
     const fills = all.map((n) => `<fill><patternFill patternType="${n}"/></fill>`).join('');
     const xfs = all.map((_, i) => `<xf fillId="${i}"/>`).join('');
     const s = parseStyles(sheet(`<fills>${fills}</fills><cellXfs>${xfs}</cellXfs>`));
