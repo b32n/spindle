@@ -137,7 +137,7 @@ describe('the merged regions and the item pools of a frame', () => {
   const styles2 = new Map<string, CellStyle>([['m', { backgroundColor: MERGED_FILL, borderRight: '3px solid #0000ff' }]]);
 
   /** Render one frame of a 100x30-cell sheet; return the ops, the bounds lookups and the renderer. */
-  function render(merges: Range[], options: { frozen?: number; scrollTop?: number; scrollLeft?: number; width?: number; height?: number; cells?: RenderState['cells'] } = {}) {
+  function render(merges: Range[], options: { frozen?: number; scrollTop?: number; scrollLeft?: number; width?: number; height?: number; cells?: RenderState['cells']; extra?: Partial<RenderState> } = {}) {
     const { ctx, ops } = record();
     let rect = { width: options.width ?? 300, height: options.height ?? 200 };
     const canvas = { getContext: () => ctx, getBoundingClientRect: () => rect, width: rect.width, height: rect.height, style: {} } as unknown as HTMLCanvasElement;
@@ -145,7 +145,7 @@ describe('the merged regions and the item pools of a frame', () => {
     const frozen = options.frozen ?? 0;
     const spy = jest.spyOn(r, 'getCellBounds');
     const cells = options.cells ?? (new Map(merges.map((m) => [`${m.startRow}:${m.startCol}`, { value: 'm', styleId: 'm' }])) as RenderState['cells']);
-    const state = { cells, styles: styles2, formats: new Map(), rowHeights: new Map(), colWidths: new Map(), rowCount: 100, colCount: 30, selection: null, activeCell: null, editingCell: null, mergedRegions: merges, frozenRows: frozen, frozenCols: frozen } as unknown as RenderState;
+    const state = { cells, styles: styles2, formats: new Map(), rowHeights: new Map(), colWidths: new Map(), rowCount: 100, colCount: 30, selection: null, activeCell: null, editingCell: null, mergedRegions: merges, frozenRows: frozen, frozenCols: frozen, ...options.extra } as unknown as RenderState;
     const draw = () => {
       r.setViewport(options.scrollTop ?? 0, options.scrollLeft ?? 0);
       r.calculateVisibleRangeForDimensions(100, 30, state.rowHeights, state.colWidths, new Set(), new Set(), frozen, frozen);
@@ -178,6 +178,17 @@ describe('the merged regions and the item pools of a frame', () => {
     // row 2 scrolled up to the frozen row: only the scrolling region has it (it is clipped away there), the frozen top region no longer paints it over the frozen row
     const under = render([{ startRow: 2, startCol: 3, endRow: 2, endCol: 4 }], { frozen: 1, scrollTop: 40 });
     expect(mergedFills(under.ops)).toBe(1);
+  });
+
+  it('paints no merged region when the sheet has none, and none whose first or last cell is hidden or that has no size', () => {
+    expect(mergedFills(render([]).ops)).toBe(0);
+    expect(mergedFills(render([], { extra: { mergedRegions: undefined } }).ops)).toBe(0);
+    const merge = { startRow: 1, startCol: 1, endRow: 2, endCol: 2 };
+    expect(mergedFills(render([merge]).ops)).toBe(1);
+    expect(mergedFills(render([merge], { extra: { hiddenRows: new Set([1]) } }).ops)).toBe(0);
+    expect(mergedFills(render([merge], { extra: { hiddenCols: new Set([2]) } }).ops)).toBe(0);
+    // a region whose columns are 0 px wide has no area to paint
+    expect(mergedFills(render([merge], { extra: { colWidths: new Map([[1, 0], [2, 0]]) } }).ops)).toBe(0);
   });
 
   it('leaves nothing of a frame in the pools: no cell, style or format is kept, and destroy empties them', () => {
