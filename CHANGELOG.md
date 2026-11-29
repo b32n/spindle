@@ -492,6 +492,7 @@ lockstep.
 
 ### Sheets and slides fidelity
 
+- **Painting order of column and row formats is tested (S6b, tests only).** The recording-context tests of the canvas now assert the order of the calls (a cell's fill before its own borders and before the grid lines; a border's visible part is not hidden), the wiring guard of `CanvasGrid` ignores comments and pins the arguments of `canvasLineFormats`, and the header sizes and the visible-range margins come from `CanvasGrid`'s own constants (`widenedVisibleRange`, behaviour unchanged).
 - **Shared read-only chart renderer, first part (X11a).** `@b32nio/spindle-shared/chart` holds the `ChartData` model, axis
   scale helpers and a deterministic, DOM-free SVG renderer for bar, column, line and pie charts (axes, gridlines, ticks,
   legend, title; all text escaped, only `#rrggbb` colours, `role="img"` with an `aria-label`). `@b32nio/spindle-io/chart`
