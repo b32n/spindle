@@ -11,6 +11,11 @@ const HEADER_W = DEFAULT_COL_WIDTH;
 const HEADER_H = DEFAULT_ROW_HEIGHT;
 const VIEW_W = 700;
 const VIEW_H = 400;
+// how far the scrolled frames of the order tests are scrolled, in both directions
+const SCROLL = 100;
+// the rows and columns a frame can show, scrolled by at most SCROLL (the border search below needs no more): ceil(500 / 20) = 25 rows, ceil(800 / 100) = 8 columns
+const ROWS_IN_FRAME = Math.ceil((VIEW_H + SCROLL) / DEFAULT_ROW_HEIGHT);
+const COLS_IN_FRAME = Math.ceil((VIEW_W + SCROLL) / DEFAULT_COL_WIDTH);
 const RED = '#ff0000';
 const GREEN = '#00ff00';
 const BLUE = '#0000ff';
@@ -163,6 +168,27 @@ const blue = (f: Frame) => f.strokes.filter((s) => s.color === BLUE);
 const blueVerticalAt = (f: Frame, x: number) => blue(f).filter((s) => s.from[0] === s.to[0] && s.from[0] === x);
 const blueHorizontalAt = (f: Frame, y: number) => blue(f).filter((s) => s.from[1] === s.to[1] && s.from[1] === y);
 
+const grid = (f: Frame) => f.strokes.filter((s) => s.color === DEFAULT_THEME.gridLineColor.toLowerCase());
+/**
+ * How many of the pixel columns (rows) a border stroke is wide are left unpainted by what is drawn after it: a later fill over the pixel at the
+ * middle of the stroke, or a later grid line PARALLEL to the border (same orientation) that lies on that pixel column and spans the middle.
+ */
+function visibleWidth(f: Frame, s: Stroke): number {
+  const axis = s.from[0] === s.to[0] ? 0 : 1; // the axis the border's own coordinate is on (0: a vertical border at some x)
+  const along = 1 - axis;
+  const mid = (s.from[along] + s.to[along]) / 2;
+  let visible = 0;
+  for (let k = 0; k < s.width; k++) {
+    const lo = s.from[axis] - s.width / 2 + k;
+    const coveredByFill = f.fills.some((p) => p.at > s.at && p.rect[axis] <= lo && p.rect[axis] + p.rect[2 + axis] >= lo + 1 && p.rect[along] < mid && p.rect[along] + p.rect[3 - axis] > mid);
+    const coveredByGrid = grid(f).some(
+      (g) => g.at > s.at && g.from[axis] === g.to[axis] && g.from[axis] >= lo && g.from[axis] < lo + 1 && Math.min(g.from[along], g.to[along]) < mid && Math.max(g.from[along], g.to[along]) > mid
+    );
+    if (!coveredByFill && !coveredByGrid) visible++;
+  }
+  return visible;
+}
+
 // the cells of the old spec by their A1 names: C3 (2, 2), C13 (12, 2), C6 (5, 2), A6 (5, 0), G6 (5, 6), B3 (2, 1), D3 (2, 3), A5 (4, 0), E3 (2, 4)
 
 describe('the formats of columns and rows, from an xlsx to the calls on the canvas', () => {
@@ -294,33 +320,14 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
   describe.each([
     ['at a device pixel ratio of 1', { dpr: 1 }],
     ['at a device pixel ratio of 2', { dpr: 2 }],
-    ['scrolled, at a device pixel ratio of 1', { dpr: 1, scrollTop: 100, scrollLeft: 100 }],
-    ['scrolled, at a device pixel ratio of 2', { dpr: 2, scrollTop: 100, scrollLeft: 100 }],
+    ['scrolled, at a device pixel ratio of 1', { dpr: 1, scrollTop: SCROLL, scrollLeft: SCROLL }],
+    ['scrolled, at a device pixel ratio of 2', { dpr: 2, scrollTop: SCROLL, scrollLeft: SCROLL }],
   ])('the order of painting %s', (_name, options) => {
     const frame = () => render(workbook, options);
-    const grid = (f: Frame) => f.strokes.filter((s) => s.color === DEFAULT_THEME.gridLineColor.toLowerCase());
     const fillOf = (f: Frame, row: number, col: number) => f.fills.filter((p) => p.rect.every((v, i) => v === rectOf(f, row, col)[i]));
     /** The right border strokes of column E by row, and the bottom border strokes of row 9 by column, that the frame holds in the body (a scrolled row under the column header is painted over by the header: not the formats' business). */
-    const rightBorders = (f: Frame) => [...Array(30).keys()].map((row) => ({ row, stroke: blueVerticalAt(f, f.right(4) + 0.5).find((s) => s.from[1] === f.top(row) + 0.5) })).filter((b) => b.stroke && f.top(b.row) >= HEADER_H);
-    const bottomBorders = (f: Frame) => [...Array(10).keys()].map((col) => ({ col, stroke: blueHorizontalAt(f, f.bottom(8) + 0.5).find((s) => s.from[0] === f.left(col) + 0.5) })).filter((b) => b.stroke && f.left(b.col) >= HEADER_W);
-    /**
-     * How many of the pixel columns (rows) a border stroke is wide are left unpainted by what is drawn after it: a later fill over the pixel
-     * at the middle of the stroke, or a later grid line on it.
-     */
-    const visibleWidth = (f: Frame, s: Stroke): number => {
-      const vertical = s.from[0] === s.to[0];
-      const axis = vertical ? 0 : 1;
-      const mid = vertical ? (s.from[1] + s.to[1]) / 2 : (s.from[0] + s.to[0]) / 2;
-      let visible = 0;
-      for (let k = 0; k < s.width; k++) {
-        const lo = s.from[axis] - s.width / 2 + k;
-        const coveredByFill = f.fills.some((p) => p.at > s.at && p.rect[axis] <= lo && p.rect[axis] + p.rect[2 + axis] >= lo + 1 && p.rect[1 - axis] < mid && p.rect[1 - axis] + p.rect[3 - axis] > mid);
-        const coveredByGrid = grid(f).some((g) => g.at > s.at && (g.from[1 - axis] === g.to[1 - axis]) && g.from[1 - axis] >= lo && g.from[1 - axis] < lo + 1 && g.from[axis] < mid && g.to[axis] > mid);
-        if (!coveredByFill && !coveredByGrid) visible++;
-      }
-      return visible;
-    };
-
+    const rightBorders = (f: Frame) => [...Array(ROWS_IN_FRAME + 1).keys()].map((row) => ({ row, stroke: blueVerticalAt(f, f.right(4) + 0.5).find((s) => s.from[1] === f.top(row) + 0.5) })).filter((b) => b.stroke && f.top(b.row) >= HEADER_H);
+    const bottomBorders = (f: Frame) => [...Array(COLS_IN_FRAME + 1).keys()].map((col) => ({ col, stroke: blueHorizontalAt(f, f.bottom(8) + 0.5).find((s) => s.from[0] === f.left(col) + 0.5) })).filter((b) => b.stroke && f.left(b.col) >= HEADER_W);
     it('paints the fill of each formatted cell before its own borders (the thick right edge of E, the thick bottom edge of row 9)', () => {
       const f = frame();
       const rights = rightBorders(f);
@@ -381,5 +388,52 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
       expect(Math.min(...borders)).toBeGreaterThan(lastFill);
       expect(Math.min(...borders)).toBeGreaterThan(lastGrid);
     });
+  });
+});
+
+// visibleWidth on hand-made frames: what covers a border must be drawn LATER and lie on it (a grid line parallel to the border, on one of its pixel columns, across its middle)
+describe('visibleWidth, the coverage of a border stroke by what is painted after it', () => {
+  const GRID = DEFAULT_THEME.gridLineColor.toLowerCase();
+  const line = (from: [number, number], to: [number, number], at: number, color = GRID, width = 1): Stroke => ({ from, to, color, width, at });
+  const frameOf = (strokes: Stroke[], fills: Fill[] = []): Frame => ({ fills, strokes, scales: [], left: () => 0, top: () => 0, right: () => 0, bottom: () => 0 });
+  const vertical = line([200.5, 100], [200.5, 120], 5, BLUE, 3);
+  const horizontal = line([100, 200.5], [140, 200.5], 5, BLUE, 3);
+
+  it('is the full width when nothing is painted after the border', () => {
+    expect(visibleWidth(frameOf([vertical]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([horizontal]), horizontal)).toBe(3);
+  });
+
+  it('loses the pixel column of a later grid line parallel to the border, vertical or horizontal', () => {
+    expect(visibleWidth(frameOf([vertical, line([200.5, 0], [200.5, 400], 9)]), vertical)).toBe(2);
+    expect(visibleWidth(frameOf([horizontal, line([0, 200.5], [700, 200.5], 9)]), horizontal)).toBe(2);
+  });
+
+  it('loses the column the grid line is on, not the middle one: a line on the edge of the stroke covers one pixel column of three', () => {
+    expect(visibleWidth(frameOf([vertical, line([199.5, 0], [199.5, 400], 9)]), vertical)).toBe(2);
+    expect(visibleWidth(frameOf([vertical, line([201.5, 0], [201.5, 400], 9)]), vertical)).toBe(2);
+    expect(visibleWidth(frameOf([vertical, line([199.5, 0], [199.5, 400], 9), line([200.5, 0], [200.5, 400], 10), line([201.5, 0], [201.5, 400], 11)]), vertical)).toBe(0);
+  });
+
+  it('is not covered by a grid line perpendicular to the border, even when its coordinate equals the border pixel position (200.5 and 200.5)', () => {
+    expect(visibleWidth(frameOf([vertical, line([0, 200.5], [700, 200.5], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([horizontal, line([200.5, 0], [200.5, 400], 9)]), horizontal)).toBe(3);
+  });
+
+  it('is not covered by a parallel grid line at another coordinate, one that was drawn earlier, or one that does not reach the middle of the border', () => {
+    expect(visibleWidth(frameOf([vertical, line([300.5, 0], [300.5, 400], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([line([200.5, 0], [200.5, 400], 1), vertical]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([vertical, line([200.5, 0], [200.5, 105], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([vertical, line([200.5, 115], [200.5, 400], 9)]), vertical)).toBe(3);
+    // a segment drawn from the bottom up covers just the same
+    expect(visibleWidth(frameOf([vertical, line([200.5, 400], [200.5, 0], 9)]), vertical)).toBe(2);
+  });
+
+  it('loses the columns a later fill covers across the middle, and only those', () => {
+    const fill = (rect: Fill['rect'], at: number): Fill => ({ rect, color: BACKGROUND, at });
+    expect(visibleWidth(frameOf([vertical], [fill([200, 90, 60, 40], 9)]), vertical)).toBe(1);
+    expect(visibleWidth(frameOf([vertical], [fill([200, 90, 60, 40], 1)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([vertical], [fill([200, 121, 60, 40], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([horizontal], [fill([90, 200, 60, 40], 9)]), horizontal)).toBe(1);
   });
 });
