@@ -10,7 +10,7 @@ import {
 } from '@b32nio/spindle-sheets-core';
 import type { Selection, Range, Cell, CellValue } from '@b32nio/spindle-sheets-core';
 import { formatSelectionLabel } from './selectionLabel';
-import { canvasLineFormats } from './lineFormats';
+import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
 import { encodeTsv, parseTsv } from './tsv';
@@ -55,8 +55,8 @@ export interface CanvasGridProps {
 export const CanvasGrid = memo(function CanvasGrid({
   width,
   height,
-  rowHeight = 20,
-  colWidth = 100,
+  rowHeight = DEFAULT_ROW_HEIGHT,
+  colWidth = DEFAULT_COL_WIDTH,
   headerHeight: propHeaderHeight,
   activeCell: externalActiveCell,
   onActiveCellChange,
@@ -286,10 +286,7 @@ export const CanvasGrid = memo(function CanvasGrid({
     
     // Get visible range for optimization
     const viewport = renderer.getViewport();
-    const startRow = Math.max(0, viewport.startRow - 5);
-    const endRow = Math.min(sheet.rowCount, viewport.endRow + 5);
-    const startCol = Math.max(0, viewport.startCol - 2);
-    const endCol = Math.min(sheet.colCount, viewport.endCol + 2);
+    const { startRow, endRow, startCol, endCol } = widenedVisibleRange(viewport, sheet.rowCount, sheet.colCount);
     
     // Only load visible cells
     for (let row = startRow; row < endRow; row++) {

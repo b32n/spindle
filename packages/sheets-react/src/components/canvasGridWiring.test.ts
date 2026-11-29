@@ -2,19 +2,65 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 // A source-level guard, not a behaviour test: jest here runs in node without a DOM, so CanvasGrid (which draws on a canvas from effects) cannot
-// be mounted. The behaviour of the chain is in canvasFormats.test.ts; this fails if CanvasGrid stops handing its result to the renderer.
+// be mounted. The behaviour of the chain is in canvasFormats.test.ts; this fails if CanvasGrid stops handing its result to the renderer, or
+// hands it other arguments than the ones that test uses. Comments are stripped before matching, so a call that is commented out does not count.
 
-describe('CanvasGrid hands the formats of columns and rows to the renderer', () => {
-  const source = readFileSync(join(__dirname, 'CanvasGrid.tsx'), 'utf8');
+/** The source without its `//` and `/* *\/` comments (string and template literals are kept whole, so a `//` in a URL is not a comment). */
+function stripComments(source: string): string {
+  return source.replace(/('(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`)|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, (all, literal) => literal ?? ' ');
+}
 
-  it('imports canvasLineFormats from ./lineFormats', () => {
-    expect(source).toMatch(/import\s*\{[^}]*\bcanvasLineFormats\b[^}]*\}\s*from\s*'\.\/lineFormats'/);
+const squash = (text: string) => text.replace(/\s+/g, ' ').trim();
+
+/** The text between the parenthesis after `open` and its match, whitespace squashed; `undefined` when `open` or the match is missing. */
+function callArguments(source: string, open: string): string | undefined {
+  const at = source.indexOf(open);
+  if (at < 0) return undefined;
+  let depth = 0;
+  for (let i = at + open.length - 1; i < source.length; i++) {
+    if (source[i] === '(') depth++;
+    else if (source[i] === ')' && --depth === 0) return squash(source.slice(at + open.length, i));
+  }
+  return undefined;
+}
+
+describe('the helpers of this guard', () => {
+  it('strips line and block comments but not the look-alikes inside literals', () => {
+    expect(squash(stripComments("a(); // b();\n/* c();\n d(); */ e('//x', \"/*y*/\", `//z`);"))).toBe("a(); e('//x', \"/*y*/\", `//z`);");
   });
 
-  it('spreads its result, called with the sheet, the visible and frozen ranges and the pools, into the render state it gives the renderer', () => {
+  it('reads the arguments of a call over several lines and tolerates nested parentheses', () => {
+    expect(callArguments('x(\n  a,\n  f(b, c),\n  d\n)', 'x(')).toBe('a, f(b, c), d');
+    expect(callArguments('x(a, (b', 'x(')).toBeUndefined();
+    expect(callArguments('y(a)', 'x(')).toBeUndefined();
+  });
+});
+
+describe('CanvasGrid hands the formats of columns and rows to the renderer', () => {
+  const source = stripComments(readFileSync(join(__dirname, 'CanvasGrid.tsx'), 'utf8'));
+
+  it('imports canvasLineFormats and widenedVisibleRange from ./lineFormats', () => {
+    expect(source).toMatch(/import\s*\{[^}]*\bcanvasLineFormats\b[^}]*\}\s*from\s*'\.\/lineFormats'/);
+    expect(source).toMatch(/import\s*\{[^}]*\bwidenedVisibleRange\b[^}]*\}\s*from\s*'\.\/lineFormats'/);
+  });
+
+  it('takes the visible range from the renderer, widened by widenedVisibleRange with the sheet\'s counts, and the frozen counts from the sheet', () => {
+    expect(squash(source)).toContain('const { startRow, endRow, startCol, endCol } = widenedVisibleRange(viewport, sheet.rowCount, sheet.colCount);');
+    expect(squash(source)).toContain('const viewport = renderer.getViewport();');
+    expect(squash(source)).toContain('const frozenRows = sheet.getFrozenRows();');
+    expect(squash(source)).toContain('const frozenCols = sheet.getFrozenCols();');
+  });
+
+  it('spreads its result, called with the sheet, the visible and the frozen ranges and the pools, into the render state it gives the renderer', () => {
     const state = source.match(/const renderState: RenderState = \{([\s\S]*?)\n\s*\};/);
     expect(state).not.toBeNull();
-    expect(state![1]).toMatch(/\.\.\.canvasLineFormats\(\s*sheet,\s*\{[^}]*startRow[^}]*endRow[^}]*startCol[^}]*endCol[^}]*\},\s*\{[^}]*frozenRows[^}]*frozenCols[^}]*\},\s*styles,\s*formatPool\s*\)/);
+    expect(callArguments(state![1], '...canvasLineFormats(')).toBe('sheet, { startRow, endRow, startCol, endCol }, { rows: frozenRows, cols: frozenCols }, styles, formatPool');
     expect(source).toMatch(/renderer\.setState\(renderState\)/);
+  });
+
+  it('is not satisfied by a commented-out call', () => {
+    const commented = stripComments('// const renderState: RenderState = { ...canvasLineFormats(sheet) };\n/* renderer.setState(renderState); */');
+    expect(commented).not.toMatch(/canvasLineFormats/);
+    expect(commented).not.toMatch(/renderer\.setState/);
   });
 });

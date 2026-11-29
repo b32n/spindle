@@ -1,6 +1,6 @@
 import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
-import { canvasLineFormats, lineFormatsInRanges } from './lineFormats';
+import { canvasLineFormats, lineFormatsInRanges, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH, VISIBLE_ROW_MARGIN, VISIBLE_COL_MARGIN } from './lineFormats';
 
 const styles = { get: (id: string) => (id === 's1' ? { bold: true } : undefined) };
 const formats = { get: (id: string) => (id === 'f1' ? { type: 'currency' as const } : undefined) };
@@ -171,5 +171,16 @@ describe('canvasLineFormats (what the canvas is given)', () => {
     const out = call(w, [0, 5, 0, 5], [0, 0]);
     expect(out.rowFormats).toBeUndefined();
     expect([...out.colFormats!.keys()]).toEqual([1]);
+  });
+});
+
+describe('widenedVisibleRange', () => {
+  it('widens the renderer\'s range by 5 rows and 2 columns, the sizes and margins CanvasGrid has always used', () => {
+    expect([DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH, VISIBLE_ROW_MARGIN, VISIBLE_COL_MARGIN]).toEqual([20, 100, 5, 2]);
+    expect(widenedVisibleRange({ startRow: 10, endRow: 30, startCol: 4, endCol: 9 }, 1000, 100)).toEqual({ startRow: 5, endRow: 35, startCol: 2, endCol: 11 });
+  });
+
+  it('clips the widened range to the sheet', () => {
+    expect(widenedVisibleRange({ startRow: 2, endRow: 98, startCol: 0, endCol: 99 }, 100, 100)).toEqual({ startRow: 0, endRow: 100, startCol: 0, endCol: 100 });
   });
 });
