@@ -27,6 +27,15 @@ export interface DumpedSheet {
   /** Default formats of the first `cols` columns and `rows` rows (S6). */
   colFormats: DumpedLineFormat[];
   rowFormats: DumpedLineFormat[];
+  /** Sheet properties (S7): state, tab colour, zoom, grid lines, right-to-left and whether the workbook is in the 1904 date system; the defaults are `visible`, none, 100, true, false, false. */
+  properties: {
+    visibility: string;
+    tabColor?: string;
+    zoom: number;
+    showGridLines: boolean;
+    rtl: boolean;
+    date1904: boolean;
+  };
 }
 
 /** Read every sheet of the demo's workbook (model, not pixels) for the first `rows` x `cols` cells. */
@@ -79,6 +88,14 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
           },
           colFormats: Array.from({ length: C }, (_, c) => lineOf(sheet.getColFormat(c))),
           rowFormats: Array.from({ length: R }, (_, r) => lineOf(sheet.getRowFormat(r))),
+          properties: {
+            visibility: sheet.getVisibility(),
+            tabColor: sheet.getTabColor(),
+            zoom: sheet.getZoom(),
+            showGridLines: sheet.getShowGridLines(),
+            rtl: sheet.isRtl(),
+            date1904: wb.date1904,
+          },
         };
       });
     },
