@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { SlidesPage, MOD } from '../support/slides';
+import { SlidesPage, MOD, ELEMENT_EDITOR } from '../support/slides';
 
 // 1x1 transparent PNG
 const PNG =
@@ -40,7 +40,7 @@ test.describe('slides: insert tools, text editing, zoom, notes, background', () 
     const [created] = await added(before);
     // Insertion selects the box; Enter starts editing its text.
     await page.keyboard.press('Enter');
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+    await expect(page.locator(ELEMENT_EDITOR)).toBeFocused();
     await page.keyboard.type('Hello slides');
     await page.keyboard.press('Escape');
     await expect(s.stage.locator(`[data-element-id="${created.id}"]`)).toContainText(
@@ -119,7 +119,7 @@ test.describe('slides: insert tools, text editing, zoom, notes, background', () 
     const text = await s.firstOfType('text');
     const c = await s.elementCenter(text.id);
     await page.mouse.dblclick(c.x, c.y);
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+    await expect(page.locator(ELEMENT_EDITOR)).toBeFocused();
     await page.keyboard.press(`${MOD}+a`);
     await page.keyboard.type('Replaced title');
     await page.keyboard.press('Escape');
@@ -130,14 +130,14 @@ test.describe('slides: insert tools, text editing, zoom, notes, background', () 
     const text = await s.firstOfType('text');
     await s.click(text.id);
     await page.keyboard.press('Enter');
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+    await expect(page.locator(ELEMENT_EDITOR)).toBeFocused();
   });
 
   test('SL-TXT-03 bold via shortcut inside the text editor', async ({ page }) => {
     const text = (await s.els()).filter((e) => e.type === 'text')[1]; // body text (title is bold by theme)
     const c = await s.elementCenter(text.id);
     await page.mouse.dblclick(c.x, c.y);
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+    await expect(page.locator(ELEMENT_EDITOR)).toBeFocused();
     await page.keyboard.press(`${MOD}+a`);
     await page.keyboard.press(`${MOD}+b`);
     await page.keyboard.press('Escape');

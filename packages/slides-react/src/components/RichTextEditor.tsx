@@ -31,7 +31,7 @@ import { createFitController, endSession, fitPlugin } from '../text-fit';
 // Inject the editor's rendering rules once: no focus outline, list markers via
 // ::before (the flat PM schema has no list nodes; StaticRichText draws markers
 // itself, so this keeps edit mode consistent with idle rendering).
-function ensureEditorStyles(): void {
+export function ensureEditorStyles(): void {
   if (typeof document === 'undefined' || document.getElementById('spindle-pm-styles')) return;
   const style = document.createElement('style');
   style.id = 'spindle-pm-styles';

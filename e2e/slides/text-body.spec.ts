@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { SlidesPage, MOD } from '../support/slides';
+import { SlidesPage, MOD, ELEMENT_EDITOR } from '../support/slides';
 import { closeToolbarMenu, toolbarButton } from '../support/toolbar';
 
 const LONG =
@@ -52,11 +52,11 @@ test.describe('slides: text body fidelity (autofit, insets, direction)', () => {
   async function typeText(page: Page, text: string): Promise<void> {
     const c = await s.elementCenter(id);
     await page.mouse.dblclick(c.x, c.y);
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+    await expect(page.locator(ELEMENT_EDITOR)).toBeFocused();
     await page.keyboard.press(`${MOD}+a`);
     await page.keyboard.insertText(text);
     await page.keyboard.press('Escape');
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toHaveCount(0);
+    await expect(page.locator(ELEMENT_EDITOR)).toHaveCount(0);
   }
 
   test('SL-TXT-07 shrink on overflow keeps a long text inside its box and stores the scale', async ({

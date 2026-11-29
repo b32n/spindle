@@ -423,6 +423,12 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | SL-SIZ-01 | changing the slide size to 4:3 keeps elements at their relative positions and is undoable | covered |  |  | `e2e/slides/layouts-masters.spec.ts` |
 | SL-SIZ-02 | a custom slide size is applied from the width and height fields | covered |  |  | `e2e/slides/layouts-masters.spec.ts` |
 | SL-LAY-02 | static layout content is drawn on slides that use the layout and is not selectable | covered |  |  | `e2e/slides/layouts-masters.spec.ts` |
+| SL-NOT-01 | the format bar shows while the notes have focus and bold, italic and underline apply to the selection | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
+| SL-NOT-02 | bulleted and numbered paragraphs, and Enter continues the list | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
+| SL-NOT-03 | formatted notes belong to their slide and survive switching slides | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
+| SL-NOT-04 | formatted notes persist through Download then Open | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
+| SL-NOT-05 | the presenter panel draws the notes formatting | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
+| SL-CMT-03 | an imported slide comment and its reply show in the panel, not as "no longer attached" | covered |  |  | `e2e/slides/notes-comments.spec.ts` |
 | SL-OPQ-01 | the charts deck shows one labelled placeholder per source chart and keeps the chart parts | covered |  |  | `e2e/slides/opaque-content.spec.ts` |
 | SL-TXT-09 | custom bullet, numbering, line height, spacing and margins render and persist | covered |  |  | `e2e/slides/paragraph-attrs.spec.ts` |
 | SL-PRS-01 | Present opens full-screen present mode on the active slide | covered | yes |  | `e2e/slides/present-and-more.spec.ts` |
@@ -513,7 +519,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 449
+- covered: 455
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

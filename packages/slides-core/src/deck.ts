@@ -1125,10 +1125,14 @@ export class DeckImpl {
     return this.comments;
   }
 
-  /** True when a thread's anchored element no longer exists (orphaned). */
+  /**
+   * True when a thread's anchor no longer exists (orphaned): its element is gone, or, for a slide-level thread (an empty
+   * element id, as the PPTX reader and the panel's slide comment make), its slide is.
+   */
   isThreadOrphaned(threadId: string): boolean {
     const t = this.comments.getThread(threadId);
-    return !!t && !this.elements.has(t.anchor.elementId);
+    if (!t) return false;
+    return t.anchor.elementId === '' ? !this.slides.has(t.anchor.slideId) : !this.elements.has(t.anchor.elementId);
   }
 
   /** Replace the comment store from remote-synced JSON, then notify the UI. */

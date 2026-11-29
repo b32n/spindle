@@ -53,7 +53,7 @@ Not in the current scope; verified absent in code.
       height, percent spacing, margins) are done in K3b (tab stops stored but not laid out); run attributes (baseline,
       caps, character spacing, language) and slide-number/date/footer fields are done in K3c (the editor shows a
       field's stored text; a date follows the viewer's locale; footer fields have no insert control yet).
-- [ ] **Rich speaker notes** — notes are plain-text only (`NotesPanel.tsx`).
+- [x] **Rich speaker notes** — `NotesPanel.tsx` edits bold, italic, underline, bullets and numbering (K8); colour, size, links and spacing in imported notes are kept but have no controls.
 - [ ] **Real PDF / PNG export backend** — intentionally **not** in these
       packages; PDF/PNG export is delegated to the host app (`SlidesEditor.tsx`); `.pptx` Download is built in. A
       shared, headless export backend is a possible follow-up.

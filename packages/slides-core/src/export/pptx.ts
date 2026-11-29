@@ -126,7 +126,7 @@ function toDeckData(result: PresentationImportResult, deck: DeckImpl, options: I
     if (s.threads?.length) threads.push(...threadsFromPptx(id, s.threads, byPptxId, now));
     const background = fillFromPptx(s.background);
     if (s.background?.kind === 'picture') tally.pictureFills++;
-    const notes = s.notes ? textFromPptx(s.notes, tally).richText : undefined;
+    const notes = s.notes ? textFromPptx(s.notes, tally, undefined, true).richText : undefined;
     return {
       id,
       index: '',

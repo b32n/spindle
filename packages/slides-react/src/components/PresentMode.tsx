@@ -5,8 +5,8 @@
 
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { richTextToPlainText } from '@b32nio/spindle-slides-core';
 import { useDeck, useSlideIds, useActiveSlideId } from '../hooks';
+import { NotesView, hasNotesText } from './NotesView';
 import { SlideView, ScaledSlide } from './SlideView';
 import { requestGo, commitGo, presentableSlideIds, presentStartIndex, type FadeNavState } from './present-navigation';
 
@@ -206,7 +206,6 @@ export function PresentMode({ onExit, includeHidden = false }: { onExit: () => v
   const slideId = slideIds[index];
   const nextId = slideIds[index + 1];
   const notesDoc = slideId ? deck.getSlide(slideId)?.notes : undefined;
-  const notes = notesDoc ? richTextToPlainText(notesDoc).trim() : '';
   const nextThumb = 220 / w;
 
   return createPortal(
@@ -256,8 +255,8 @@ export function PresentMode({ onExit, includeHidden = false }: { onExit: () => v
             <div style={{ fontSize: 11, letterSpacing: '.12em', textTransform: 'uppercase', color: 'rgba(255,255,255,0.45)', marginBottom: 8, fontFamily: 'ui-monospace, monospace' }}>
               Speaker notes · slide {index + 1}
             </div>
-            <div style={{ fontSize: 18, lineHeight: 1.5, whiteSpace: 'pre-wrap' }}>
-              {notes || <span style={{ color: 'rgba(255,255,255,0.4)' }}>No notes for this slide.</span>}
+            <div style={{ fontSize: 18, lineHeight: 1.5 }}>
+              {notesDoc && hasNotesText(notesDoc) ? <NotesView doc={notesDoc} /> : <span style={{ color: 'rgba(255,255,255,0.4)' }}>No notes for this slide.</span>}
             </div>
           </div>
           <div style={{ flex: 'none', width: 220 }}>

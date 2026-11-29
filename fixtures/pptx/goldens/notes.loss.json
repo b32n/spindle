@@ -20,7 +20,7 @@
     },
     {
       "count": 1,
-      "effect": "approximated: the notes text and its paragraph and character formatting are kept in the notes; the fonts and styles of the notes master apply only where the notes do not state their own, and the editor may draw a style slightly differently",
+      "effect": "approximated: the notes text and its paragraph and character formatting are kept, shown in the notes pane and written back, and bold, italic, underline, bullets and numbering can be edited there (other formatting is kept but not editable); the fonts and styles of the notes master apply only where the notes do not state their own, and the editor may draw a style slightly differently",
       "id": "pptx.notes",
       "label": "slide(s) whose speaker notes carry formatting (bold, italic, underline, bullets or numbering)",
       "where": [

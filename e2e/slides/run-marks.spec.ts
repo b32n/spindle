@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { SlidesPage } from '../support/slides';
+import { SlidesPage, ELEMENT_EDITOR } from '../support/slides';
 import { closeToolbarMenu, toolbarButton } from '../support/toolbar';
 
 /** Open the "Text box options" panel (it also holds the run fields): an inline popover, or a modal from "More tools". */
@@ -117,14 +117,14 @@ test.describe('slides: run marks and fields', () => {
 
     // Editing: place the caret at the end and insert a date field from the run options.
     await page.keyboard.press('Enter');
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+    await expect(page.locator(ELEMENT_EDITOR)).toBeFocused();
     await page.keyboard.press('End');
     await openTextOptions(page);
     await page.getByTestId('run-insert-field').selectOption('date');
     await closeTextOptions(page);
     // Leave editing from the editor itself (closing the panel moved focus), which commits the text.
-    await page.locator('.ProseMirror[contenteditable="true"]').press('Escape');
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toHaveCount(0);
+    await page.locator(ELEMENT_EDITOR).press('Escape');
+    await expect(page.locator(ELEMENT_EDITOR)).toHaveCount(0);
 
     const runs = await inlines(page);
     const dates = runs.filter((r) => r.type === 'field' && r.attrs.kind === 'datetime');
