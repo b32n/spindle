@@ -18,11 +18,11 @@ function renderer(): { drawn: Array<{ cell: Cell | undefined; style: CellStyle |
   const canvas = { getContext: () => ctx, getBoundingClientRect: () => ({ width: 300, height: 200 }), width: 300, height: 200, style: {} } as unknown as HTMLCanvasElement;
   const r = new CanvasRenderer({ canvas, devicePixelRatio: 1, defaultRowHeight: 20, defaultColWidth: 100, headerHeight: 20, headerWidth: 40 });
   const drawn: Array<{ cell: Cell | undefined; style: CellStyle | undefined }> = [];
-  const inner = r as unknown as { cellRenderer: { renderContent: (...a: unknown[]) => void }; renderCellsInRegion: (...a: unknown[]) => void };
+  const inner = r as unknown as { cellRenderer: { renderContent: (...a: unknown[]) => void }; collectCells: (...a: unknown[]) => number; paintCells: (...a: unknown[]) => void };
   inner.cellRenderer.renderContent = (_ctx, cell, _bounds, style) => drawn.push({ cell: cell as Cell | undefined, style: style as CellStyle | undefined });
   const run = (partial: Partial<RenderState>): void => {
     const state = { cells: new Map(), styles: new Map(), formats: new Map(), rowHeights: new Map(), colWidths: new Map(), rowCount: 5, colCount: 5, selection: null, activeCell: null, editingCell: null, ...partial } as RenderState;
-    inner.renderCellsInRegion(state, 0, 2, 0, 3, 0, 0, 'main', 'content');
+    inner.paintCells(state, 'content', inner.collectCells(state, 0, 2, 0, 3, 0, 0, 'main'));
   };
   return { drawn, run };
 }

@@ -26,6 +26,16 @@ import {
 /** The passes a frame paints the cells in: all backgrounds, (grid lines), all content, all borders. */
 type CellPass = 'fill' | 'content' | 'borders';
 
+/** A visible cell resolved for the passes of a frame. */
+interface PaintItem {
+  key: string;
+  cell: Cell | undefined;
+  bounds: Rect;
+  style: CellStyle | undefined;
+  format: CellFormat | undefined;
+  editing: boolean;
+}
+
 /** Inputs for the shared visible-range computation. */
 interface VisibleRangeParams {
   scrollTop: number;
@@ -138,6 +148,8 @@ export class CanvasRenderer {
   
   // Freeze panes state
   private freezeDimensions: FreezeDimensions = { frozenWidth: 0, frozenHeight: 0 };
+  // Visible cells of the region being painted, reused from frame to frame (grows to the largest viewport, never reallocated per frame)
+  private paintItems: PaintItem[] = [];
   private frozenRows: number = 0;
   private frozenCols: number = 0;
   
@@ -549,8 +561,8 @@ export class CanvasRenderer {
     // Passes: all backgrounds, then the grid lines, then the content, then ALL
     // borders, so that no neighbouring fill or grid line covers part of a border
     // (a thick border straddles the edge shared by two cells).
-    const cellArgs = [startRow, endRow, startCol, endCol, effectiveScrollTop, effectiveScrollLeft] as const;
-    this.renderCellsInRegion(state, ...cellArgs, region, 'fill');
+    const count = this.collectCells(state, startRow, endRow, startCol, endCol, effectiveScrollTop, effectiveScrollLeft, region);
+    this.paintCells(state, 'fill', count);
     
     this.renderGridLinesInRegion(
       state,
@@ -561,9 +573,9 @@ export class CanvasRenderer {
 
     // Merged regions go on top of the grid lines (their background covers interior lines).
     this.renderMergedRegions(state, 'fill');
-    this.renderCellsInRegion(state, ...cellArgs, region, 'content');
+    this.paintCells(state, 'content', count);
     this.renderMergedRegions(state, 'content');
-    this.renderCellsInRegion(state, ...cellArgs, region, 'borders');
+    this.paintCells(state, 'borders', count);
     this.renderMergedRegions(state, 'borders');
 
     // Render selection
@@ -646,9 +658,11 @@ export class CanvasRenderer {
   }
   
   /**
-   * Render cells in a specific region
+   * Resolve the visible cells of a region (position, cell, style, format) into the reused
+   * `paintItems` pool, in painting order, and return how many there are. The passes of the
+   * frame then walk the pool instead of resolving every cell again.
    */
-  private renderCellsInRegion(
+  private collectCells(
     state: RenderState,
     startRow: number,
     endRow: number,
@@ -656,9 +670,9 @@ export class CanvasRenderer {
     endCol: number,
     effectiveScrollTop: number,
     effectiveScrollLeft: number,
-    region: FreezeRegion,
-    pass: CellPass
-  ): void {
+    region: FreezeRegion
+  ): number {
+    let count = 0;
     const hiddenRows = state.hiddenRows ?? new Set<number>();
     const hiddenCols = state.hiddenCols ?? new Set<number>();
     const { frozenWidth, frozenHeight } = this.freezeDimensions;
@@ -738,16 +752,38 @@ export class CanvasRenderer {
             : undefined;
         const format = cell?.formatId ? state.formats.get(cell.formatId) : undefined;
 
-        const bounds: Rect = { x, y, width: colWidth, height: rowHeight };
-
         // The editing cell shows only an empty background (no content, no borders)
         const isEditing = state.editingCell?.row === row && state.editingCell?.col === col;
-        this.paintCell(state, pass, cellKey, cell, bounds, isEditing ? undefined : style, format, isEditing);
+        let item = this.paintItems[count];
+        if (!item) {
+          item = { key: cellKey, cell, bounds: { x, y, width: colWidth, height: rowHeight }, style: undefined, format, editing: isEditing };
+          this.paintItems.push(item);
+        } else {
+          item.key = cellKey;
+          item.cell = cell;
+          item.bounds.x = x;
+          item.bounds.y = y;
+          item.bounds.width = colWidth;
+          item.bounds.height = rowHeight;
+          item.format = format;
+          item.editing = isEditing;
+        }
+        item.style = isEditing ? undefined : style;
+        count++;
 
         x += colWidth;
       }
       
       y += rowHeight;
+    }
+    return count;
+  }
+
+  /** One pass over the cells collected for the region. */
+  private paintCells(state: RenderState, pass: CellPass, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const item = this.paintItems[i];
+      this.paintCell(state, pass, item.key, item.cell, item.bounds, item.style, item.format, item.editing);
     }
   }
   
