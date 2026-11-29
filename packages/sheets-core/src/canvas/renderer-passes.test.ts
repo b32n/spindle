@@ -191,21 +191,33 @@ describe('the merged regions and the item pools of a frame', () => {
     expect(pools.mergedItems).toEqual([]);
   });
 
-  it('cuts the pools back when the viewport shrinks drastically, and keeps them when it does not', () => {
+  it('cuts the pools back when the viewport has stayed much smaller for a second of frames, not for one small frame', () => {
     const merges: Range[] = [];
-    for (let i = 0; i < 600; i++) merges.push({ startRow: i % 100, startCol: 2 * (i % 15), endRow: i % 100, endCol: 2 * (i % 15) + 1 });
+    for (let i = 0; i < 3000; i++) merges.push({ startRow: i % 100, startCol: 2 * (i % 15), endRow: i % 100, endCol: 2 * (i % 15) + 1 });
     const { r, draw, resize } = render(merges, { width: 1000, height: 1400 });
     const pools = r as unknown as { paintItems: unknown[]; mergedItems: unknown[] };
     const big = pools.paintItems.length;
     const bigMerged = pools.mergedItems.length;
     expect(big).toBeGreaterThan(600);
-    expect(bigMerged).toBeGreaterThan(100);
+    expect(bigMerged).toBeGreaterThan(1000);
     resize(1000, 1360); // about the same: nothing is released
     draw();
     expect(pools.paintItems.length).toBeGreaterThan(big / 2);
     resize(100, 60);
+    for (let frame = 0; frame < 59; frame++) draw();
+    expect(pools.paintItems.length).toBe(big); // 60 frames in a row are needed
+    // a frame that needs a big pool again in between starts the count again
+    resize(1000, 1400);
     draw();
-    expect(pools.paintItems.length).toBeLessThan(256 + 2 * 20);
-    expect(pools.mergedItems.length).toBeLessThan(256 + 2 * 5);
+    resize(100, 60);
+    for (let frame = 0; frame < 59; frame++) draw();
+    expect(pools.paintItems.length).toBe(big);
+    draw();
+    expect(pools.paintItems.length).toBeLessThan(40);
+    expect(pools.mergedItems.length).toBeLessThan(bigMerged / 4); // about 120 of the 3000 merges reach the small viewport
+    // and it grows again when the viewport does
+    resize(1000, 1400);
+    draw();
+    expect(pools.paintItems.length).toBeGreaterThan(600);
   });
 });

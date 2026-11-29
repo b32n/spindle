@@ -26,8 +26,18 @@ import {
 /** The passes a frame paints the cells in: all backgrounds, (grid lines), all content, all borders. */
 type CellPass = 'fill' | 'content' | 'borders';
 
-/** Items a pool keeps beyond twice the largest region of a frame before it is cut back. */
+/** Items a pool keeps beyond twice the largest region of a frame before it is cut back, and how many such frames in a row it takes. */
 const ITEM_POOL_SLACK = 256;
+const ITEM_POOL_IDLE_FRAMES = 60;
+
+/** How much of a pool the frames used lately (the pool itself is a plain array of items). */
+interface PoolUse {
+  /** The most items one region of this frame used. */
+  peak: number;
+  /** The frames in a row that used less than half of the pool, and the most they used. */
+  idle: number;
+  idlePeak: number;
+}
 
 /** A visible cell resolved for the passes of a frame. */
 interface PaintItem {
@@ -155,8 +165,8 @@ export class CanvasRenderer {
   // when it shrinks drastically; the references to cells and styles are cleared after each region)
   private paintItems: PaintItem[] = [];
   private mergedItems: PaintItem[] = [];
-  private peakItems = 0;
-  private peakMerged = 0;
+  private cellUse: PoolUse = { peak: 0, idle: 0, idlePeak: 0 };
+  private mergedUse: PoolUse = { peak: 0, idle: 0, idlePeak: 0 };
   private frozenRows: number = 0;
   private frozenCols: number = 0;
   
@@ -859,16 +869,34 @@ export class CanvasRenderer {
       const item = this.mergedItems[i];
       item.cell = item.style = item.format = undefined;
     }
-    if (count > this.peakItems) this.peakItems = count;
-    if (merged > this.peakMerged) this.peakMerged = merged;
+    if (count > this.cellUse.peak) this.cellUse.peak = count;
+    if (merged > this.mergedUse.peak) this.mergedUse.peak = merged;
   }
 
-  /** At the end of a frame: a pool that is more than twice the largest region of the frame (plus a slack) is cut back to it. */
+  /**
+   * At the end of a frame: a pool that has been more than twice the largest region (plus a slack) for a
+   * second's worth of frames in a row is cut back to the most those frames used. A single small frame
+   * does not shrink it (it would be reallocated by the next one).
+   */
   private trimItems(): void {
-    if (this.paintItems.length > 2 * this.peakItems + ITEM_POOL_SLACK) this.paintItems.length = this.peakItems;
-    if (this.mergedItems.length > 2 * this.peakMerged + ITEM_POOL_SLACK) this.mergedItems.length = this.peakMerged;
-    this.peakItems = 0;
-    this.peakMerged = 0;
+    this.trimPool(this.paintItems, this.cellUse);
+    this.trimPool(this.mergedItems, this.mergedUse);
+  }
+
+  private trimPool(pool: PaintItem[], use: PoolUse): void {
+    if (pool.length > 2 * use.peak + ITEM_POOL_SLACK) {
+      use.idle++;
+      if (use.peak > use.idlePeak) use.idlePeak = use.peak;
+      if (use.idle >= ITEM_POOL_IDLE_FRAMES) {
+        pool.length = use.idlePeak;
+        use.idle = 0;
+        use.idlePeak = 0;
+      }
+    } else {
+      use.idle = 0;
+      use.idlePeak = 0;
+    }
+    use.peak = 0;
   }
 
   /**
