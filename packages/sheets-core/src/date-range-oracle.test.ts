@@ -6,7 +6,10 @@ import type { EvaluationContext } from './formula-parser/types';
 
 // What the date functions do with a serial outside the range of dates, in the 1900 and the 1904 system. The expectations are Excel's rules as
 // Microsoft documents them (a date before serial 0 or after 9999-12-31 is #NUM! for these functions; the first date is 1900-01-00 in the
-// 1900 system and 1904-01-01 in the 1904 one; the last is serial 2958465 and 2957003) and were not measured in Excel itself.
+// 1900 system and 1904-01-01 in the 1904 one; the last is serial 2958465 and 2957003) and were NOT measured in Excel itself: there is no Excel on
+// the box. Every row is from the documentation, except that `EOMONTH(0,-1)` in the 1900 system (expected 0, that is 1900-01-00: the first date
+// minus a month) is the one entry the documentation does not state and that is not confirmed: it follows from the rule that the result may not
+// be before serial 0, and from `EDATE(31,-1)` being 0. `TIME` truncation, its 32767 limit and `TIMEVALUE` ignoring a date are from the same source.
 
 const make = (dateSystem?: 1904): EvaluationContext => ({ getCellValue: () => null, getRangeValues: () => [], ...(dateSystem ? { dateSystem } : {}) });
 const ctx: Record<1900 | 1904, EvaluationContext> = { 1900: make(), 1904: make(1904) };
@@ -58,6 +61,35 @@ const TABLE: Array<[string, unknown[], unknown, unknown]> = [
   ['ISOWEEKNUM', [-1], '#NUM!', '#NUM!'],
   ['WORKDAY.INTL', [-1, 1], '#NUM!', '#NUM!'],
   ['NETWORKDAYS.INTL', [-1, 5], '#NUM!', '#NUM!'],
+  // the clock parts of a serial before the first date or after the last
+  ['HOUR', [-0.5], '#NUM!', '#NUM!'],
+  ['HOUR', [-1], '#NUM!', '#NUM!'],
+  ['MINUTE', [-0.25], '#NUM!', '#NUM!'],
+  ['SECOND', [-1e-9], '#NUM!', '#NUM!'],
+  ['HOUR', [LAST[1900] + 1], '#NUM!', '#NUM!'],
+  ['HOUR', [LAST[1904] + 1], 0, '#NUM!'],
+  ['HOUR', [0.5], 12, 12],
+  ['HOUR', [0], 0, 0],
+  ['MINUTE', [0.75 + 1 / 1440], 1, 1],
+  ['SECOND', [1 / 86400], 1, 1],
+  ['HOUR', [LAST[1904] + 0.5], 12, 12],
+  ['HOUR', [LAST[1900] + 0.5], 12, '#NUM!'],
+  ['HOUR', ['12:30'], 12, 12],
+  ['HOUR', [true], 0, 0],
+  // TIME and TIMEVALUE
+  ['TIME', [12, 0, 0], 0.5, 0.5],
+  ['TIME', [25, 0, 0], 1 / 24, 1 / 24],
+  ['TIME', [1.9, 0, 0], 1 / 24, 1 / 24],
+  ['TIME', [0, -1, 0], '#NUM!', '#NUM!'],
+  ['TIME', [-1, 0, 0], '#NUM!', '#NUM!'],
+  ['TIME', [32767, 0, 0], (32767 % 24) / 24, (32767 % 24) / 24],
+  ['TIME', [32768, 0, 0], '#NUM!', '#NUM!'],
+  ['TIME', [0, 32768, 0], '#NUM!', '#NUM!'],
+  ['TIME', [0, 0, 32768], '#NUM!', '#NUM!'],
+  ['TIMEVALUE', ['12:00'], 0.5, 0.5],
+  ['TIMEVALUE', ['1904-01-02 18:00'], 0.75, 0.75],
+  ['TIMEVALUE', ['2020-05-05'], 0, 0],
+  ['TIMEVALUE', ['no'], '#VALUE!', '#VALUE!'],
   // DATE: before the first date and after the last
   ['DATE', [1900, 1, 0], 0, '#NUM!'],
   ['DATE', [1900, 1, -1], '#NUM!', '#NUM!'],

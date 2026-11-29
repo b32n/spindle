@@ -154,6 +154,13 @@ function dayArg(v: unknown, ctx: EvaluationContext | undefined): number {
   return checkedDay(toSerial(v, systemOf(ctx)), systemOf(ctx));
 }
 
+/** The serial a time function takes apart: a serial before 0 or past 9999-12-31 is `#NUM!` (as for the date parts). */
+function timeArg(v: unknown, ctx: EvaluationContext | undefined): number {
+  const serial = toSerial(v, systemOf(ctx));
+  checkedDay(serial, systemOf(ctx));
+  return serial;
+}
+
 export const dateFunctions: Record<string, EagerFn> = {
   TODAY: (_args, ctx) => {
     const now = new Date();
@@ -177,8 +184,11 @@ export const dateFunctions: Record<string, EagerFn> = {
     return checkedDay(serial, systemOf(ctx)) + (serial - Math.floor(serial));
   },
 
+  // (each argument is cut to a whole number and is at most 32767, as Microsoft documents; a negative total is #NUM!)
   TIME: (args) => {
-    const total = toNum(args[0]) * 3600 + toNum(args[1]) * 60 + toNum(args[2]);
+    const [h, m, s] = [0, 1, 2].map((i) => Math.trunc(toNum(args[i])));
+    if (h > 32_767 || m > 32_767 || s > 32_767) throw new Error('#NUM!');
+    const total = h * 3600 + m * 60 + s;
     if (total < 0) throw new Error('#NUM!');
     return (total % 86_400) / 86_400;
   },
@@ -186,9 +196,9 @@ export const dateFunctions: Record<string, EagerFn> = {
   YEAR: (args, ctx) => dateParts(dayArg(args[0], ctx), systemOf(ctx)).year,
   MONTH: (args, ctx) => dateParts(dayArg(args[0], ctx), systemOf(ctx)).month,
   DAY: (args, ctx) => dateParts(dayArg(args[0], ctx), systemOf(ctx)).day,
-  HOUR: (args, ctx) => timeParts(toSerial(args[0], systemOf(ctx))).hour,
-  MINUTE: (args, ctx) => timeParts(toSerial(args[0], systemOf(ctx))).minute,
-  SECOND: (args, ctx) => timeParts(toSerial(args[0], systemOf(ctx))).second,
+  HOUR: (args, ctx) => timeParts(timeArg(args[0], ctx)).hour,
+  MINUTE: (args, ctx) => timeParts(timeArg(args[0], ctx)).minute,
+  SECOND: (args, ctx) => timeParts(timeArg(args[0], ctx)).second,
 
   WEEKDAY: (args, ctx) => {
     const wd = dateParts(dayArg(args[0], ctx), systemOf(ctx)).weekday;
@@ -317,9 +327,13 @@ export const dateFunctions: Record<string, EagerFn> = {
     return Math.floor(serial);
   },
 
-  TIMEVALUE: (args) => {
-    const fraction = parseTimeString(toText(args[0]));
-    if (fraction === null) throw new Error('#VALUE!');
-    return fraction;
+  // (the time of a text that has a date too: the date is ignored, as Microsoft documents)
+  TIMEVALUE: (args, ctx) => {
+    const text = toText(args[0]);
+    const fraction = parseTimeString(text);
+    if (fraction !== null) return fraction;
+    const dated = parseDateString(text, systemOf(ctx));
+    if (dated === null) throw new Error('#VALUE!');
+    return dated - Math.floor(dated);
   },
 };

@@ -137,6 +137,10 @@ statistical, date/time, information, financial, reference and array categories
       1900 workbook, paste it into a 1904 workbook: it holds 45366, which that workbook shows as 2028-03-16 once the cell has a date format (1462 days later). Fix: write the
       date as text (or HTML with the number format) on copy and read it back through `parseDateString` and the workbook's system on paste, and carry the number format across
       workbooks (the format ids of the internal clipboard belong to the source workbook's pool).
+- [ ] **A date in a negative serial and the oracle of the date range are unverified against Excel** (S7; unowned: no later plan entry covers it). `TEXT(-1,"yyyy-mm-dd")` and a
+      date number format on a negative serial show `####` in both date systems; Excel may return `#VALUE!` from `TEXT` there (unconfirmed: there is no Excel on the box).
+      The expectations of `date-range-oracle.test.ts` (the range of serials, `#NUM!` outside it, `TIME` and `TIMEVALUE`) come from Microsoft's documentation and were not measured
+      in Excel; `EOMONTH(0,-1)` in the 1900 system (0) is not confirmed even from the documentation. Fix: measure these cases in Excel and correct the table and `TEXT`.
 
 - [ ] **Alignment values the editor has no model for** (found in the S6 review; pre-existing and out of scope of S6; unowned: no later plan entry covers
       them, so they need a new follow-up entry). The reader silently drops valid `<alignment>` values: horizontal `fill`, `justify`, `centerContinuous`
