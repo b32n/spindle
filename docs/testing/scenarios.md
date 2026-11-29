@@ -91,6 +91,9 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-05 | XLSX -> XLSX keeps frozen panes and widths | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-06 | an edit made after opening is part of the downloaded .xlsx | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-24 | a formula the editor cannot calculate keeps its saved value, says so in the formula bar and is saved back unchanged | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-25 | a hidden sheet has no tab; the tab menu unhides it and hides it again; the zoom menu scales the grid | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-26 | the tab menu opens from the keyboard: Hide, Unhide and the zoom menu work without a mouse | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-27 | a click on the grid at 150% and at 50% selects the cell under the pointer | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-07 | CSV with quotes, commas and newlines opens into the right cells | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-08 | CSV -> CSV: the downloaded text is valid CSV that re-opens to the same cells | covered | yes |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-09 | unicode CSV (accents, CJK, emoji, RTL, CRLF) round-trips byte for byte | covered |  |  | `e2e/sheets/file-io.spec.ts` |
@@ -524,7 +527,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 460
+- covered: 463
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5
