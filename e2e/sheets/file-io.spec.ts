@@ -330,6 +330,98 @@ test.describe('sheets: file open / download round-trips', () => {
     await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
   });
 
+  test('S-FIO-26 the tab menu opens from the keyboard: Hide, Unhide and the zoom menu work without a mouse', async ({
+    page,
+  }) => {
+    const book = new ExcelJS.Workbook();
+    book.addWorksheet('Open').getCell('A1').value = 'first';
+    book.addWorksheet('Quiet', { state: 'hidden' }).getCell('A1').value = 'hidden sheet';
+    book.addWorksheet('Other').getCell('A1').value = 'third';
+    const buffer = Buffer.from(await book.xlsx.writeBuffer());
+    await openViaChooser(page, OPEN, { name: 'keyboard-tabs.xlsx', mimeType: XLSX_MIME, buffer });
+
+    // wait on the model: the import has run when the three sheets are in the workbook
+    const state = () =>
+      page.evaluate(() => {
+        const wb = (window as any).__spindle.workbook;
+        return [...wb.sheets.values()].map((s: any) => [s.name, wb.isSheetVisible(s.id)]);
+      });
+    await expect.poll(state).toEqual([
+      ['Open', true],
+      ['Quiet', false],
+      ['Other', true],
+    ]);
+    const tabs = page.locator('.sheet-tabs .sheet-tab');
+    await expect(tabs).toHaveCount(2);
+
+    // the tabs are one tab stop (the active one); the arrow keys move between them
+    await expect(tabs.nth(0)).toHaveAttribute('tabindex', '0');
+    await expect(tabs.nth(1)).toHaveAttribute('tabindex', '-1');
+    await tabs.nth(0).focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(tabs.nth(1)).toBeFocused();
+    await expect(tabs.nth(1)).toHaveAttribute('tabindex', '0');
+
+    // Shift+F10 opens the menu of the focused tab, with focus inside it; Enter on Hide hides the sheet and focus returns to a tab
+    await page.keyboard.press('Shift+F10');
+    const menu = page.getByTestId('sheet-tab-menu');
+    await expect(menu).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(state).toEqual([
+      ['Open', true],
+      ['Quiet', false],
+      ['Other', false],
+    ]);
+    await expect(menu).toHaveCount(0);
+    await expect(tabs).toHaveCount(1);
+    await expect(tabs.first()).toBeFocused();
+
+    // the Context Menu key opens it again; the arrow keys reach Unhide; Escape closes it and gives focus back to the tab
+    await page.keyboard.press('ContextMenu');
+    await expect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(menu).toHaveCount(0);
+    await expect(tabs.first()).toBeFocused();
+    await page.keyboard.press('Shift+F10');
+    // (Hide is disabled on the only tab, so focus starts on the first Unhide)
+    await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+    await expect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitem', { name: 'Unhide Other' })).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect.poll(state).toEqual([
+      ['Open', true],
+      ['Quiet', false],
+      ['Other', true],
+    ]);
+    await expect(menu).toHaveCount(0);
+    await expect(tabs).toHaveCount(2);
+
+    // the zoom button: ArrowDown opens its menu on the current step; arrows move; Enter chooses; focus is back on the button
+    const zoomOf = () =>
+      page.evaluate(() => (window as any).__spindle.workbook.getSheet().getZoom());
+    await expect.poll(zoomOf).toBe(100);
+    const zoom = page.getByTestId('sheet-zoom');
+    await zoom.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitemradio', { name: '100%' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowDown');
+    await expect(page.getByRole('menuitemradio', { name: '150%' })).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect.poll(zoomOf).toBe(150);
+    await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Zoom 150%' })).toBeFocused();
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Zoom 150%' })).toBeFocused();
+  });
+
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
     page,
   }) => {
