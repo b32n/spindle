@@ -177,17 +177,18 @@ export class WorkbookImpl implements Workbook {
     if (this.sheets.size <= 1) {
       throw new Error('Cannot delete the last sheet');
     }
+    // Every refusal comes before the first change: the shrinking of 3D references below edits the formulas in place.
+    const deletedName = this.getSheet(sheetId).name;
+    if (this.isSheetVisible(sheetId) && this.getVisibleSheetIds().length <= 1) {
+      throw new Error('Cannot delete the last visible sheet');
+    }
     // A 3D reference whose first or last sheet is the one going away shrinks
     // inward (Excel's rule) rather than turning to #REF!.
-    const deletedName = this.getSheet(sheetId).name;
     const order = this.getSheetNames();
     for (const sheet of this.sheets.values()) {
       for (const [, , cell] of sheet.entries()) {
         if (cell.formulaAst) shrinkThreeDSpansForDelete(cell.formulaAst, deletedName, order);
       }
-    }
-    if (this.isSheetVisible(sheetId) && this.getVisibleSheetIds().length <= 1) {
-      throw new Error('Cannot delete the last visible sheet');
     }
     this.sheets.delete(sheetId);
     if (this.activeSheetId === sheetId) {
