@@ -35,6 +35,23 @@ export class CellRenderer {
     this.renderBackground(ctx, bounds, style);
     
     // 2. Render cell content (text/value)
+    this.renderContent(ctx, cell, bounds, style, format);
+    
+    // 3. Render borders (if any)
+    if (style) this.renderBorders(ctx, bounds, style);
+  }
+
+  /**
+   * Render the text of a cell (no background, no borders): the canvas frame paints
+   * all backgrounds, then the grid lines, then the content, then all borders.
+   */
+  renderContent(
+    ctx: CanvasRenderingContext2D,
+    cell: Cell | undefined,
+    bounds: Rect,
+    style: CellStyle | undefined,
+    format: CellFormat | undefined
+  ): void {
     if (cell) {
       const displayValue = this.formatCellValue(cell, format);
       if (displayValue) {
@@ -48,12 +65,12 @@ export class CellRenderer {
         }
       }
     }
-    
-    // 3. Render borders (if any)
-    if (style) this.renderBorders(ctx, bounds, style);
   }
 
-  private renderBorders(ctx: CanvasRenderingContext2D, bounds: Rect, style: CellStyle): void {
+  /**
+   * Render the borders of a cell's style (nothing when it has none)
+   */
+  renderBorders(ctx: CanvasRenderingContext2D, bounds: Rect, style: CellStyle): void {
     const borders = this.cellStyleToBorders(style);
     if (borders.top || borders.right || borders.bottom || borders.left) {
       this.gridRenderer.renderCellBorders(ctx, bounds, borders);
@@ -88,7 +105,7 @@ export class CellRenderer {
   /**
    * Render cell background
    */
-  private renderBackground(
+  renderBackground(
     ctx: CanvasRenderingContext2D,
     bounds: Rect,
     style: CellStyle | undefined

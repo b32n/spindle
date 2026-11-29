@@ -290,7 +290,7 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
   });
 
   // The painting order, from the order of the calls on the context (the index `at` of each): the pixel spec saw it as a border hidden by a fill
-  // painted after it. The renderer paints the cells of the frame first (each one: its fill, then its borders), then the grid lines of the frame.
+  // painted after it. The renderer paints the frame in passes: every fill, then the grid lines, then the content, then every border.
   describe.each([
     ['at a device pixel ratio of 1', { dpr: 1 }],
     ['at a device pixel ratio of 2', { dpr: 2 }],
@@ -366,12 +366,20 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
       for (const { stroke } of [...rightBorders(f), ...bottomBorders(f)]) expect(visibleWidth(f, stroke!)).toBeGreaterThanOrEqual(1);
     });
 
-    // KNOWN DEFECT of the renderer, not of the formats (see the PR): the next cell's fill (drawn after) and the grid line (drawn after the cells)
-    // cover the right half and the middle of a 3 px border centred on the edge, and the same for the bottom edge. This test states the intent;
-    // it fails today, and when the renderer is fixed it starts to pass and this `failing` must be turned into `it`.
-    it.failing('does not let a later fill or grid line cover any part of a border stroke', () => {
+    // The frame paints every border after every fill and grid line of the body, so a 3 px border centred on the shared edge of two cells is
+    // not covered by the next cell's fill or by the grid line (it was: only the 1 px left of the edge showed).
+    it('does not let a later fill or grid line cover any part of a border stroke', () => {
       const f = frame();
       for (const { stroke } of [...rightBorders(f), ...bottomBorders(f)]) expect(visibleWidth(f, stroke!)).toBe(stroke!.width);
+    });
+
+    it('paints every border of the body after every fill and every grid line of the body', () => {
+      const f = frame();
+      const borders = [...rightBorders(f), ...bottomBorders(f)].map((b) => b.stroke!.at);
+      const lastFill = Math.max(...f.fills.filter((p) => p.rect[0] >= HEADER_W && p.rect[1] >= HEADER_H).map((p) => p.at));
+      const lastGrid = Math.max(...grid(f).map((g) => g.at));
+      expect(Math.min(...borders)).toBeGreaterThan(lastFill);
+      expect(Math.min(...borders)).toBeGreaterThan(lastGrid);
     });
   });
 });

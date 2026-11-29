@@ -10,6 +10,7 @@ import type {
   Rect,
 } from './types';
 import { DEFAULT_THEME } from './types';
+import type { Cell, CellStyle, CellFormat } from '../types';
 import { TextRenderer } from './text-renderer';
 import { GridRenderer } from './grid-renderer';
 import { CellRenderer } from './cell-renderer';
@@ -21,6 +22,9 @@ import {
   type FreezeRegion,
   type FreezeDimensions
 } from '../features/freeze';
+
+/** The passes a frame paints the cells in: all backgrounds, (grid lines), all content, all borders. */
+type CellPass = 'fill' | 'content' | 'borders';
 
 /** Inputs for the shared visible-range computation. */
 interface VisibleRangeParams {
@@ -542,15 +546,12 @@ export class CanvasRenderer {
     this.ctx.rect(clipX, clipY, clipW, clipH);
     this.ctx.clip();
     
-    // Render cells
-    this.renderCellsInRegion(
-      state, 
-      startRow, endRow, startCol, endCol,
-      effectiveScrollTop, effectiveScrollLeft,
-      region
-    );
+    // Passes: all backgrounds, then the grid lines, then the content, then ALL
+    // borders, so that no neighbouring fill or grid line covers part of a border
+    // (a thick border straddles the edge shared by two cells).
+    const cellArgs = [startRow, endRow, startCol, endCol, effectiveScrollTop, effectiveScrollLeft] as const;
+    this.renderCellsInRegion(state, ...cellArgs, region, 'fill');
     
-    // Render grid lines
     this.renderGridLinesInRegion(
       state,
       startRow, endRow, startCol, endCol,
@@ -558,8 +559,12 @@ export class CanvasRenderer {
       region
     );
 
-    // Render merged regions on top of the grid lines (covers interior lines).
-    this.renderMergedRegions(state);
+    // Merged regions go on top of the grid lines (their background covers interior lines).
+    this.renderMergedRegions(state, 'fill');
+    this.renderCellsInRegion(state, ...cellArgs, region, 'content');
+    this.renderMergedRegions(state, 'content');
+    this.renderCellsInRegion(state, ...cellArgs, region, 'borders');
+    this.renderMergedRegions(state, 'borders');
 
     // Render selection
     this.renderSelectionInRegion(
@@ -651,7 +656,8 @@ export class CanvasRenderer {
     endCol: number,
     effectiveScrollTop: number,
     effectiveScrollLeft: number,
-    region: FreezeRegion
+    region: FreezeRegion,
+    pass: CellPass
   ): void {
     const hiddenRows = state.hiddenRows ?? new Set<number>();
     const hiddenCols = state.hiddenCols ?? new Set<number>();
@@ -734,19 +740,9 @@ export class CanvasRenderer {
 
         const bounds: Rect = { x, y, width: colWidth, height: rowHeight };
 
-        // Skip rendering if this is the editing cell
+        // The editing cell shows only an empty background (no content, no borders)
         const isEditing = state.editingCell?.row === row && state.editingCell?.col === col;
-        if (!isEditing) {
-          this.cellRenderer.renderCell(this.ctx, cell, bounds, style, format);
-        } else {
-          // Render empty cell background for editing cell
-          this.cellRenderer.renderEmptyCell(this.ctx, bounds);
-        }
-
-        // Comment marker — drawn last so it sits above cell content.
-        if (state.commentedCells?.has(cellKey)) {
-          this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
-        }
+        this.paintCell(state, pass, cellKey, cell, bounds, isEditing ? undefined : style, format, isEditing);
 
         x += colWidth;
       }
@@ -761,7 +757,7 @@ export class CanvasRenderer {
    * freeze region's clip; getCellBounds positions each region correctly and
    * the clip restricts which ones are visible.
    */
-  private renderMergedRegions(state: RenderState): void {
+  private renderMergedRegions(state: RenderState, pass: CellPass): void {
     const regions = state.mergedRegions;
     if (!regions || regions.length === 0) return;
 
@@ -784,17 +780,33 @@ export class CanvasRenderer {
         state.editingCell?.row === region.startRow &&
         state.editingCell?.col === region.startCol;
 
-      if (isEditing) {
-        this.cellRenderer.renderEmptyCell(this.ctx, bounds);
-      } else {
-        const style = cell?.styleId ? state.styles.get(cell.styleId) : undefined;
-        const format = cell?.formatId ? state.formats.get(cell.formatId) : undefined;
-        this.cellRenderer.renderCell(this.ctx, cell, bounds, style, format);
-      }
+      const style = !isEditing && cell?.styleId ? state.styles.get(cell.styleId) : undefined;
+      const format = cell?.formatId ? state.formats.get(cell.formatId) : undefined;
+      this.paintCell(state, pass, cellKey, cell, bounds, style, format, isEditing);
+    }
+  }
 
-      if (state.commentedCells?.has(cellKey)) {
-        this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
-      }
+  /**
+   * One pass of one cell: its background, its content or its borders (and the comment
+   * marker, which sits above the borders). The editing cell has no content or borders.
+   */
+  private paintCell(
+    state: RenderState,
+    pass: CellPass,
+    cellKey: string,
+    cell: Cell | undefined,
+    bounds: Rect,
+    style: CellStyle | undefined,
+    format: CellFormat | undefined,
+    isEditing: boolean
+  ): void {
+    if (pass === 'fill') {
+      this.cellRenderer.renderBackground(this.ctx, bounds, style);
+    } else if (pass === 'content') {
+      if (!isEditing) this.cellRenderer.renderContent(this.ctx, cell, bounds, style, format);
+    } else {
+      if (style) this.cellRenderer.renderBorders(this.ctx, bounds, style);
+      if (state.commentedCells?.has(cellKey)) this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
     }
   }
 
