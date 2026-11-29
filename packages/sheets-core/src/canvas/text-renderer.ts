@@ -202,7 +202,17 @@ export class TextRenderer {
         break;
     }
     
-    // Apply text decoration
+    // The frame paints every background before any content, so text wider (or taller) than its
+    // cell is clipped to it: the next cell's background no longer covers the spill. Only such
+    // cells pay for a clip (text that fits is never measured again).
+    const spills = (displayText !== text && this.measureCtx.measureText(displayText).width > availableWidth) || metrics.lineHeight > bounds.height;
+    if (spills) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+      ctx.clip();
+    }
+
     ctx.fillText(displayText, x, y);
     
     // Render text decoration (underline, strikethrough)
@@ -225,6 +235,7 @@ export class TextRenderer {
       ctx.strokeStyle = style.color ?? this.theme.cellTextColor;
       this.drawDecorations(ctx, style, decorationX, textWidth, y, metrics.baseline);
     }
+    if (spills) ctx.restore();
   }
 
   /** The indent in pixels (a level moves the text `INDENT_PX`). */

@@ -93,6 +93,14 @@ export class CellRenderer {
     const size = 6;
     const x = bounds.x + bounds.width;
     const y = bounds.y;
+    // A cell narrower or shorter than the marker clips it (the marker is drawn after every background)
+    const clipped = bounds.width < size || bounds.height < size;
+    if (clipped) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+      ctx.clip();
+    }
     ctx.beginPath();
     ctx.moveTo(x - size, y);
     ctx.lineTo(x, y);
@@ -100,6 +108,7 @@ export class CellRenderer {
     ctx.closePath();
     ctx.fillStyle = '#6366f1';
     ctx.fill();
+    if (clipped) ctx.restore();
   }
   
   /**
