@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useWorkbook } from '../context/WorkbookContext';
+import { focusInitial, focusTab, menuKeyAction, runMenuKey, stepIndex, tabKeyAction } from './menuKeys';
 import { anchorOf, hideTab, popupStyle, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomOptions } from './sheetView';
 
 interface SheetTabsProps {
@@ -25,10 +26,22 @@ export const SheetTabs = memo(function SheetTabs({
   const [, forceUpdate] = useState({});
   // the tab context menu: where it is and for which sheet
   const [menu, setMenu] = useState<{ sheetId: string; x: number; y: number } | null>(null);
+  // roving tabindex: the tab that has focus is the strip's one tab stop (the active tab until focus moves)
+  const [focusedSheetId, setFocusedSheetId] = useState<string | null>(null);
+  const strip = React.useRef<HTMLDivElement>(null);
+  // the tab to focus once the strip has re-rendered (after a menu action the tabs are not the ones that were there)
+  const focusAfterRender = React.useRef<string | null>(null);
 
   // only the sheets that have a tab (hidden and very hidden ones do not)
   const sheets = visibleTabs(workbook);
   const activeSheetId = workbook.activeSheetId;
+  const stopId = sheets.some((sheet) => sheet.id === focusedSheetId) ? focusedSheetId : activeSheetId;
+
+  useEffect(() => {
+    if (focusAfterRender.current === null) return;
+    focusTab(strip.current, focusAfterRender.current);
+    focusAfterRender.current = null;
+  });
 
   // Force re-render when sheets change
   useEffect(() => {
@@ -93,12 +106,35 @@ export const SheetTabs = memo(function SheetTabs({
     [handleRenameSubmit]
   );
 
-  const closeMenu = useCallback(() => setMenu(null), []);
+  // `restoreFocus`: closed from the keyboard, so focus goes back to the tab the menu was opened for (a click outside keeps focus where it went)
+  const closeMenu = useCallback((restoreFocus: boolean) => {
+    if (restoreFocus && menu !== null) focusAfterRender.current = menu.sheetId;
+    setMenu(null);
+  }, [menu]);
+
+  const handleTabKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>, sheetId: string) => {
+      // (keys typed in the rename box or on the delete button are theirs)
+      if (e.target !== e.currentTarget) return;
+      const action = tabKeyAction(e.key, e.shiftKey);
+      if (action === null) return;
+      e.preventDefault();
+      if (action === 'activate') return handleSheetClick(sheetId);
+      if (action === 'menu') {
+        if (!readOnly) setMenu({ sheetId, ...anchorOf(e.currentTarget.getBoundingClientRect()) });
+        return;
+      }
+      const target = sheets[stepIndex(action, sheets.findIndex((sheet) => sheet.id === sheetId), sheets.length)];
+      focusTab(strip.current, target.id);
+    },
+    [sheets, readOnly, handleSheetClick]
+  );
 
   const handleHide = useCallback(
     (sheetId: string) => {
       if (readOnly) return;
       hideTab(workbook, sheetId);
+      focusAfterRender.current = workbook.activeSheetId;
       setMenu(null);
       forceUpdate({});
       onSheetSelect?.(workbook.activeSheetId);
@@ -110,10 +146,11 @@ export const SheetTabs = memo(function SheetTabs({
     (sheetId: string) => {
       if (readOnly) return;
       unhideTab(workbook, sheetId);
+      if (menu !== null) focusAfterRender.current = menu.sheetId;
       setMenu(null);
       forceUpdate({});
     },
-    [workbook, readOnly]
+    [workbook, readOnly, menu]
   );
 
   const handleAddSheet = useCallback(() => {
@@ -137,6 +174,7 @@ export const SheetTabs = memo(function SheetTabs({
 
   return (
     <div
+      ref={strip}
       className="sheet-tabs"
       style={{
         display: 'flex',
@@ -167,6 +205,10 @@ export const SheetTabs = memo(function SheetTabs({
             className="sheet-tab"
             data-sheet-id={sheet.id}
             data-tab-color={sheet.color}
+            tabIndex={sheet.id === stopId ? 0 : -1}
+            aria-current={isActive ? 'page' : undefined}
+            onFocus={() => setFocusedSheetId(sheet.id)}
+            onKeyDown={(e) => handleTabKeyDown(e, sheet.id)}
             style={{
               position: 'relative',
               padding: '6px 30px 6px 14px',
@@ -319,18 +361,20 @@ export function TabContextMenu({
   menu: { sheetId: string; x: number; y: number };
   onHide: (sheetId: string) => void;
   onUnhide: (sheetId: string) => void;
-  onClose: () => void;
+  onClose: (restoreFocus: boolean) => void;
 }) {
   const { workbook } = useWorkbook();
   const { canHide, hidden } = tabMenu(workbook);
   const ref = React.useRef<HTMLDivElement>(null);
 
   useDismiss(true, [ref], onClose);
+  useEffect(() => focusInitial(ref.current), []);
 
   const item = (label: string, onClick: () => void, disabled = false) => (
     <div
       key={label}
       role="menuitem"
+      tabIndex={-1}
       aria-disabled={disabled}
       onClick={(e) => {
         e.stopPropagation();
@@ -348,8 +392,10 @@ export function TabContextMenu({
       role="menu"
       aria-label="Sheet tab menu"
       data-testid="sheet-tab-menu"
-      style={{ ...popupStyle(menu.x, menu.y), minWidth: '150px' }}
+      tabIndex={-1}
+      style={{ ...popupStyle(menu.x, menu.y), minWidth: '150px', outline: 'none' }}
       onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => onMenuKeyDown(e, ref.current, onClose)}
     >
       {item('Hide', () => onHide(menu.sheetId), !canHide)}
       {hidden.length > 0 && <div role="separator" style={{ height: '1px', backgroundColor: '#e0e0e0', margin: '4px 0' }} />}
@@ -365,8 +411,12 @@ function ZoomControl({ readOnly }: { readOnly: boolean }) {
   const button = React.useRef<HTMLButtonElement>(null);
   const menu = React.useRef<HTMLDivElement>(null);
   const current = workbook.getSheet().getZoom();
-  const close = useCallback(() => setAnchor(null), []);
+  const close = useCallback((restoreFocus: boolean) => {
+    setAnchor(null);
+    if (restoreFocus) button.current?.focus();
+  }, []);
   useDismiss(anchor !== null, [button, menu], close);
+  useEffect(() => focusInitial(menu.current), [anchor !== null]);
   return (
     <div style={{ marginLeft: 'auto', flexShrink: 0 }}>
       <button
@@ -378,21 +428,29 @@ function ZoomControl({ readOnly }: { readOnly: boolean }) {
         data-testid="sheet-zoom"
         disabled={readOnly}
         onClick={(e) => setAnchor(anchor === null ? anchorOf(e.currentTarget.getBoundingClientRect()) : null)}
+        onKeyDown={(e) => {
+          // (a menu button also opens its menu with the arrow keys)
+          if (anchor === null && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {
+            e.preventDefault();
+            setAnchor(anchorOf(e.currentTarget.getBoundingClientRect()));
+          }
+        }}
         style={{ fontSize: '12px', color: '#64748b', border: '1px solid rgba(15,23,42,0.1)', borderRadius: '6px', background: 'transparent', padding: '2px 8px', cursor: readOnly ? 'default' : 'pointer' }}
       >
         {current}%
       </button>
       {anchor !== null &&
         createPortal(
-          <div ref={menu} role="menu" aria-label="Zoom levels" style={{ ...popupStyle(anchor.x, anchor.y), minWidth: '80px' }}>
+          <div ref={menu} role="menu" aria-label="Zoom levels" tabIndex={-1} onKeyDown={(e) => onMenuKeyDown(e, menu.current, close)} style={{ ...popupStyle(anchor.x, anchor.y), minWidth: '80px', outline: 'none' }}>
             {zoomOptions(current).map((z) => (
               <div
                 key={z}
                 role="menuitemradio"
                 aria-checked={z === current}
+                tabIndex={-1}
                 onClick={() => {
                   updateWorkbook((wb) => wb.getSheet().setZoom(z));
-                  setAnchor(null);
+                  close(true);
                 }}
                 style={{ padding: '4px 12px', fontSize: '12px', cursor: 'pointer', fontWeight: z === current ? 600 : 400, userSelect: 'none' }}
               >
@@ -406,15 +464,22 @@ function ZoomControl({ readOnly }: { readOnly: boolean }) {
   );
 }
 
-/** Close a popup (`open`) on a press outside all of `refs` or on Escape. */
-function useDismiss(open: boolean, refs: Array<React.RefObject<HTMLElement | null>>, onClose: () => void): void {
+/** A key in an open menu: arrows, Home, End, Enter and Space act on its items; Tab closes it and goes on (focus is back on the trigger first). */
+function onMenuKeyDown(e: React.KeyboardEvent, menu: HTMLElement | null, close: (restoreFocus: boolean) => void): void {
+  const result = runMenuKey(e.key, menu, document.activeElement);
+  if (result === 'handled') e.preventDefault();
+  else if (result === 'leave') close(true);
+}
+
+/** Close a popup (`open`) on a press outside all of `refs` (focus stays where the press put it) or on Escape (focus goes back to the trigger). */
+function useDismiss(open: boolean, refs: Array<React.RefObject<HTMLElement | null>>, onClose: (restoreFocus: boolean) => void): void {
   useEffect(() => {
     if (!open) return undefined;
     const outside = (e: MouseEvent) => {
-      if (!refs.some((r) => r.current?.contains(e.target as Node))) onClose();
+      if (!refs.some((r) => r.current?.contains(e.target as Node))) onClose(false);
     };
     const escape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (menuKeyAction(e.key) === 'close') onClose(true);
     };
     document.addEventListener('mousedown', outside, true);
     document.addEventListener('keydown', escape, true);

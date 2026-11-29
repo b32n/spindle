@@ -214,9 +214,9 @@ describe('SheetTabs flow', () => {
     const open = () => {
       (zoomButton().props.onClick as (e: unknown) => void)(rect);
       tree = settle(root);
-      (zoomButton().props.ref as { current: unknown }).current = { contains: (t: unknown) => t === 'button' };
+      (zoomButton().props.ref as { current: unknown }).current = { contains: (t: unknown) => t === 'button', focus: () => {} };
       const menu = findAll(tree, (el) => el.props['aria-label'] === 'Zoom levels')[0];
-      (menu.props.ref as { current: unknown }).current = { contains: (t: unknown) => t === 'inside' };
+      (menu.props.ref as { current: unknown }).current = { contains: (t: unknown) => t === 'inside', querySelectorAll: () => [], focus: () => {} };
     };
     const isOpen = () => findAll(tree, (el) => el.props['aria-label'] === 'Zoom levels').length === 1;
     const last = (type: string): Listener => [...(listeners.get(type) ?? [])].slice(-1)[0];

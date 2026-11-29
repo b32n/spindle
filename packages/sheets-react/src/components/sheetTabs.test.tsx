@@ -59,7 +59,7 @@ describe('SheetTabs (static markup)', () => {
     wb.setSheetVisibility(ids[2], 'visible');
     const out = html(<TabContextMenu menu={{ sheetId: ids[0], x: 10, y: 400 }} onHide={() => {}} onUnhide={() => {}} onClose={() => {}} />, wb);
     expect(out).toContain('role="menu"');
-    expect(out).toMatch(/role="menuitem" aria-disabled="false"[^>]*>Hide</);
+    expect(out).toMatch(/role="menuitem" tabindex="-1" aria-disabled="false"[^>]*>Hide</);
     expect(out).toContain('Unhide Hidden one');
     wb.setSheetVisibility(ids[2], 'veryHidden');
     expect(html(<TabContextMenu menu={{ sheetId: ids[0], x: 0, y: 0 }} onHide={() => {}} onUnhide={() => {}} onClose={() => {}} />, wb)).not.toContain('Secret');
