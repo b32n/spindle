@@ -169,7 +169,9 @@ test.describe('slides: charts drawn read-only', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('SL-CHT-03 a drawn chart selects and deletes like any element', async ({ page }) => {
+  test('SL-CHT-03 a drawn chart selects, moves, resizes, undoes and deletes like any element', async ({
+    page,
+  }) => {
     await s.goto('?importConfirmation=never');
     await openDeck(page, s, fixture('transitions-charts.pptx'), 'transitions-charts.pptx', 3);
     const found = await page.evaluate(() => {
@@ -185,6 +187,37 @@ test.describe('slides: charts drawn read-only', () => {
     await s.gotoSlide(n);
     await s.click(found!.id);
     await s.expectSelection([found!.id]);
+    const before = await s.el(found!.id);
+    const { scale } = await s.toPage(0, 0);
+
+    // move: drag the body; the chart stays drawn
+    const c = await s.elementCenter(found!.id);
+    await s.drag({ x: c.x, y: c.y }, { x: c.x + 40 * scale, y: c.y + 20 * scale });
+    await expect
+      .poll(async () => Math.round((await s.el(found!.id)).x - before.x))
+      .toBeGreaterThan(20);
+    await expect(s.stage.locator('[data-opaque-chart] svg')).toHaveCount(1);
+
+    // resize: drag the SE handle; the svg is redrawn to the new frame
+    const hb = (await page.locator('[data-handle="se"]').boundingBox())!;
+    await s.drag(
+      { x: hb.x + hb.width / 2, y: hb.y + hb.height / 2 },
+      { x: hb.x + hb.width / 2 + 50 * scale, y: hb.y + hb.height / 2 + 30 * scale }
+    );
+    await expect.poll(async () => (await s.el(found!.id)).w).toBeGreaterThan(before.w + 20);
+    await expect(s.stage.locator('[data-opaque-chart] svg')).toHaveCount(1);
+
+    // undo twice restores the frame
+    await page.evaluate(() => {
+      const d = (window as any).__spindle.deck;
+      d.undo();
+      d.undo();
+    });
+    await expect.poll(async () => Math.round((await s.el(found!.id)).w)).toBe(Math.round(before.w));
+    expect(Math.round((await s.el(found!.id)).x)).toBe(Math.round(before.x));
+    await expect(s.stage.locator('[data-opaque-chart] svg')).toHaveCount(1);
+
+    await s.click(found!.id);
     await page.keyboard.press('Delete');
     await expect(s.stage.locator('[data-opaque-chart]')).toHaveCount(0);
   });

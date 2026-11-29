@@ -33,6 +33,23 @@ function chartPart(el: OpaqueElement, deck: DeckImpl | undefined): OpaqueStorePa
   return ref ? deck?.getOpaquePart(ref.hash) : undefined;
 }
 
+/** Calls `onChange` when the deck's opaque parts change (a peer's parts arriving in collaboration, a new document). */
+export function subscribeOpaqueParts(deck: DeckImpl | undefined, onChange: () => void): () => void {
+  if (!deck) return () => undefined;
+  return deck.on('deckChange', (e) => {
+    const keys = (e.payload as { keys?: string[] } | undefined)?.keys;
+    if (keys?.includes('opaqueParts') || keys?.includes('*')) onChange();
+  });
+}
+
+/** An opaque element; a chart redraws when its part arrives after the element (the part is the snapshot, so nothing else re-renders). */
+function OpaqueElementView({ el, deck }: { el: OpaqueElement; deck: DeckImpl | undefined }): React.ReactElement {
+  const subscribe = useCallback((onChange: () => void) => subscribeOpaqueParts(deck, onChange), [deck]);
+  const read = (): OpaqueStorePart | undefined => chartPart(el, deck);
+  const part = useSyncExternalStore(subscribe, read, read);
+  return <OpaqueView el={el} part={part} />;
+}
+
 function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, interactive: boolean, deck?: DeckImpl): React.ReactElement {
   switch (el.type) {
     case 'text':
@@ -46,7 +63,7 @@ function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, inter
     case 'table':
       return <TableView el={el} theme={theme} interactive={interactive} />;
     case 'opaque':
-      return <OpaqueView el={el} part={chartPart(el, deck)} />;
+      return <OpaqueElementView el={el} deck={deck} />;
   }
 }
 

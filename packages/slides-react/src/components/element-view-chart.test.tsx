@@ -7,13 +7,14 @@ const xml =
   '<c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>';
 const part = { hash: `sha256-${'9'.repeat(64)}`, contentType: 'application/xml', bytes: new TextEncoder().encode(xml) };
 let current: OpaqueElement | undefined;
+let stored = true;
 
 jest.mock('../hooks', () => ({ useElement: () => current, useTheme: () => ({}) }));
 jest.mock('../context/DeckContext', () => ({
-  useDeckContext: () => ({ deck: { getOpaquePart: (h: string) => (h === part.hash ? part : undefined) }, nodes: { register: jest.fn(), unregister: jest.fn() }, transient: {} }),
+  useDeckContext: () => ({ deck: { getOpaquePart: (h: string) => (h === part.hash && stored ? part : undefined), on: jest.fn() }, nodes: { register: jest.fn(), unregister: jest.fn() }, transient: {} }),
 }));
 
-import { ElementView } from './elements/ElementView';
+import { ElementView, subscribeOpaqueParts } from './elements/ElementView';
 
 const base = createOpaqueElement({ containerId: 's', index: 'a', kind: 'chart', partRefs: [], w: 100, h: 80 } as never);
 const draw = (): string => renderToStaticMarkup(<ElementView elementId="x" />);
@@ -33,8 +34,44 @@ describe('ElementView drawing a chart from the deck\'s opaque store', () => {
     expect(draw()).not.toContain('<svg');
   });
 
+  it('draws the chart once its part has arrived (the part, not the element, is what the view reads)', () => {
+    current = { ...base, partRefs: [{ hash: part.hash, role: 'chart' }] };
+    stored = false;
+    expect(draw()).toContain('Chart (kept, not editable)');
+    stored = true;
+    expect(draw()).toContain('<svg');
+  });
+
   it('renders nothing for a missing element', () => {
     current = undefined;
     expect(draw()).toBe('');
+  });
+});
+
+describe('subscribeOpaqueParts', () => {
+  const fake = () => {
+    let handler: (e: { type: string; payload: unknown }) => void = () => undefined;
+    const off = jest.fn();
+    const deck = { on: jest.fn((_t: string, h: typeof handler) => ((handler = h), off)) };
+    return { deck: deck as never, off, emit: (payload: unknown) => handler({ type: 'deckChange', payload }) };
+  };
+
+  it('notifies on opaque-part and whole-deck changes only, and unsubscribes', () => {
+    const { deck, off, emit } = fake();
+    const cb = jest.fn();
+    const stop = subscribeOpaqueParts(deck, cb);
+    emit({ keys: ['title'] });
+    emit(undefined);
+    emit({});
+    expect(cb).not.toHaveBeenCalled();
+    emit({ keys: ['opaqueParts'] });
+    emit({ keys: ['*'] });
+    expect(cb).toHaveBeenCalledTimes(2);
+    stop();
+    expect(off).toHaveBeenCalled();
+  });
+
+  it('is a no-op without a deck', () => {
+    expect(subscribeOpaqueParts(undefined, jest.fn())()).toBeUndefined();
   });
 });

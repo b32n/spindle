@@ -37,15 +37,18 @@ describe('OpaqueView drawing a cached chart', () => {
     const h = renderToStaticMarkup(<OpaqueView el={chart()} part={part} />);
     expect(h).toContain('<svg');
     expect(h).toContain('viewBox="0 0 320 200"');
-    expect(h).toContain('role="img"');
     expect(h).toContain('aria-label="column chart, 1 series (Q), 1 categories"');
+    expect(h.match(/role="img"/g)).toHaveLength(1); // the svg alone names the chart
     expect(h).toContain('data-opaque-kind="chart"');
     expect(h).toContain('data-opaque-note="Chart (kept, not editable)"');
     expect(h).not.toContain('>Chart (kept, not editable)<');
   });
 
-  it('appends the alternative text to the accessible name', () => {
-    expect(renderToStaticMarkup(<OpaqueView el={chart({ alt: 'Revenue' })} part={part} />)).toContain('1 categories. Revenue"');
+  it('carries the alternative text as hidden text next to the svg, not as a second image name', () => {
+    const h = renderToStaticMarkup(<OpaqueView el={chart({ alt: 'Revenue' })} part={part} />);
+    expect(h).toMatch(/<\/div><span[^>]*>Revenue<\/span>/);
+    expect(h.match(/role="img"/g)).toHaveLength(1);
+    expect(renderToStaticMarkup(<OpaqueView el={chart()} part={part} />)).not.toContain('<span');
   });
 
   it('keeps the placeholder without a part, for a part that is not drawable and for other kinds', () => {
