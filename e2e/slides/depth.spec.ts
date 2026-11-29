@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { SlidesPage, MOD, type ElSnapshot } from '../support/slides';
+import { SlidesPage, MOD, type ElSnapshot, ELEMENT_EDITOR } from '../support/slides';
 
 // The slides toolbar collapses into a "More tools" menu below ~1500px; the formatting bar and the
 // align/distribute buttons are asserted inline, so use a wide window.
@@ -40,8 +40,8 @@ test.describe('slides: text formatting, themes and layouts', () => {
 
   /** Enter edit mode on the body text and select all of it. */
   async function editBody(page: Page) {
-    await expect(page.locator('.ProseMirror[contenteditable="true"]')).toHaveCount(0);
-    const editor = page.locator('.ProseMirror[contenteditable="true"]');
+    await expect(page.locator(ELEMENT_EDITOR)).toHaveCount(0);
+    const editor = page.locator(ELEMENT_EDITOR);
     const c = await s.elementCenter(bodyId);
     await page.mouse.dblclick(c.x, c.y);
     await expect(editor).toHaveCount(1);

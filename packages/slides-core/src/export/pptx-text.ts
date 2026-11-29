@@ -228,13 +228,17 @@ function bodyDefaults(paragraphs: PptxParagraph[]): Pick<BodyStyle, 'fontSize' |
   return out;
 }
 
-/** A text body as rich text and body style. A line break (`a:br`) starts a new paragraph that continues the first's indent without its bullet. */
-export function textFromPptx(body: PptxTextBody, tally: TextTally, anchor?: PptxBodyProps['anchor']): { richText: RichTextDoc; bodyStyle: BodyStyle } {
+/**
+ * A text body as rich text and body style. A line break (`a:br`) starts a new paragraph that continues the first's indent without its bullet.
+ * `keepRunMarks` (speaker notes, which have no body style to carry them) writes the size, colour, family and bold every run shares as
+ * marks on the runs instead of leaving them to the returned body style.
+ */
+export function textFromPptx(body: PptxTextBody, tally: TextTally, anchor?: PptxBodyProps['anchor'], keepRunMarks = false): { richText: RichTextDoc; bodyStyle: BodyStyle } {
   const bodyStyle: BodyStyle = { ...bodyStyleFromPptx(body.props, tally, anchor), ...bodyDefaults(body.paragraphs) };
   const content: RichTextParagraph[] = [];
   for (const p of body.paragraphs) {
     const attrs = paragraphAttrsFromPptx(p.level, p.style);
-    const lines = inlinesFromPptx(p.runs, p.style, bodyStyle);
+    const lines = inlinesFromPptx(p.runs, p.style, keepRunMarks ? {} : bodyStyle);
     lines.forEach((inlines, i) => {
       if (i > 0) tally.lineBreaks++;
       const lineAttrs: ParagraphAttrs =

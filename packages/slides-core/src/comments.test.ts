@@ -85,4 +85,14 @@ describe('DeckImpl comments', () => {
     // Thread is kept, not silently dropped.
     expect(deck.getComments().getThread(t.id)).toBeDefined();
   });
+
+  it('a slide-level thread (empty element id) is attached while its slide exists, and unknown threads are not orphaned', () => {
+    const { deck, slideId } = deckWithElement();
+    const t = deck.getComments().addThread({ slideId, elementId: '' }, 'about the slide', author);
+    expect(deck.isThreadOrphaned(t.id)).toBe(false);
+    deck.addSlide();
+    deck.deleteSlide(slideId);
+    expect(deck.isThreadOrphaned(t.id)).toBe(true);
+    expect(deck.isThreadOrphaned('nope')).toBe(false);
+  });
 });

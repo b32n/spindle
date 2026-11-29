@@ -1,18 +1,31 @@
-// NotesPanel — speaker notes for the active slide. v1 edits notes as plain
-// text (a textarea) and stores them as a RichTextDoc; rich notes formatting is
-// a follow-up. Commits on change.
+// NotesPanel — speaker notes for the active slide, edited as rich text (bold, italic, underline, bulleted and numbered
+// paragraphs; the model keeps every run and paragraph attribute of an imported notes page, this pane edits the ones
+// below). A small ProseMirror view on the shared slides schema: edits commit to `Slide.notes` after a short pause, on
+// blur and on slide switch, as one engine history entry, and the field already syncs in collaboration rooms (the whole
+// notes document, last writer wins), so there is no extra collaboration key. The format buttons show while the notes
+// have focus and keep it (mousedown does not move focus); lists also have Mod-Shift-7 (numbered) and Mod-Shift-8 (bulleted).
 
-import React from 'react';
-import { richTextFromPlainText, richTextToPlainText } from '@b32nio/spindle-slides-core';
+import React, { useEffect, useRef, useState } from 'react';
+import { EditorView } from 'prosemirror-view';
+import { emptyRichText, type RichTextDoc } from '@b32nio/spindle-slides-core';
 import { useDeck, useActiveSlideId, useSlide } from '../hooks';
 import { useDeckContext } from '../context/DeckContext';
+import { ensureEditorStyles } from './RichTextEditor';
+import { applyNotesTransaction, createNotesCommitter, createNotesState, isEmptyDoc, syncNotes } from './notes-edit';
+import { NotesFormatBar } from './NotesFormatBar';
+
+const COMMIT_DELAY_MS = 500;
+const PLACEHOLDER = 'Add notes for the presenter…';
 
 export function NotesPanel(): React.ReactElement {
   const deck = useDeck();
   const { editing } = useDeckContext();
   const slideId = useActiveSlideId();
   const slide = useSlide(slideId);
-  const value = slide?.notes ? richTextToPlainText(slide.notes) : '';
+  const mountRef = useRef<HTMLDivElement>(null);
+  const viewRef = useRef<EditorView | null>(null);
+  const [focused, setFocused] = useState(false);
+  const [empty, setEmpty] = useState(!slide?.notes || isEmptyDoc(slide.notes));
 
   // Interacting with notes is "outside" the canvas — clear the element selection
   // and leave any text edit.
@@ -21,29 +34,64 @@ export function NotesPanel(): React.ReactElement {
     deck.setSelection({ slideId, elementIds: [] });
   };
 
+  useEffect(() => {
+    ensureEditorStyles();
+    const mount = mountRef.current;
+    if (!mount) return;
+    const stored = (): RichTextDoc | undefined => deck.getSlide(slideId)?.notes;
+    const { commit, schedule } = createNotesCommitter({
+      getStored: stored,
+      getDoc: () => view.state.doc.toJSON() as RichTextDoc,
+      save: (doc) => deck.setSlideNotes(slideId, doc),
+      delayMs: COMMIT_DELAY_MS,
+    });
+    const state = createNotesState(stored() ?? emptyRichText());
+    const view: EditorView = new EditorView(mount, {
+      state,
+      attributes: { role: 'textbox', 'aria-multiline': 'true', 'aria-label': PLACEHOLDER },
+      dispatchTransaction(tr) {
+        applyNotesTransaction(view, tr, setEmpty, schedule);
+      },
+      handleDOMEvents: {
+        focus: () => (setFocused(true), false),
+        blur: () => (setFocused(false), commit(), false),
+      },
+    });
+    viewRef.current = view;
+    setEmpty(isEmptyDoc(view.state.doc.toJSON() as RichTextDoc));
+
+    // A change that did not come from this view (remote edit, engine undo) replaces the text, unless it is being typed in.
+    const sync = () => syncNotes(view, stored(), setEmpty);
+    const offs = [deck.on('slideChange', sync), deck.on('deckChange', sync)];
+
+    return () => {
+      offs.forEach((o) => o());
+      commit();
+      setFocused(false);
+      viewRef.current = null;
+      view.destroy();
+    };
+  }, [deck, slideId]);
+
   return (
     <div onPointerDown={deselect} style={{ flex: 'none', background: 'rgba(255,255,255,0.7)', backdropFilter: 'blur(20px) saturate(180%)', WebkitBackdropFilter: 'blur(20px) saturate(180%)', border: '1px solid rgba(0,0,0,0.05)', borderRadius: 14, boxShadow: '0 1px 3px rgba(0,0,0,0.04), 0 8px 24px -8px rgba(0,0,0,0.10)', padding: '10px 16px' }}>
-      <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: '#8a93a2', marginBottom: 4 }}>
-        Speaker notes
+      {/* A fixed 16px row (the 22px format buttons overflow into the padding), so the pane is as tall as the old plain-text one and the slide stage keeps its size. */}
+      <div style={{ display: 'flex', alignItems: 'center', height: 16, marginBottom: 4 }}>
+        <div style={{ fontSize: 11, textTransform: 'uppercase', letterSpacing: 0.5, color: '#8a93a2' }}>Speaker notes</div>
+        {focused && <NotesFormatBar viewRef={viewRef} />}
       </div>
-      <textarea
-        value={value}
-        onChange={(e) => deck.setSlideNotes(slideId, richTextFromPlainText(e.target.value))}
-        placeholder="Add notes for the presenter…"
-        style={{
-          width: '100%',
-          minHeight: 60,
-          resize: 'vertical',
-          border: '1px solid #e2e4e8',
-          borderRadius: 6,
-          padding: 8,
-          fontFamily: 'inherit',
-          fontSize: 13,
-          color: '#2b3440',
-          outline: 'none',
-          boxSizing: 'border-box',
-        }}
-      />
+      <div role="region" aria-label="Notes text">
+        <div
+          ref={mountRef}
+          className="spindle-pm-editor"
+          data-notes-editor=""
+          style={{ minHeight: 60, maxHeight: 200, overflowY: 'auto', resize: 'vertical', border: '1px solid #e2e4e8', borderRadius: 6, padding: 8, fontSize: 13, color: '#2b3440', boxSizing: 'border-box', cursor: 'text', position: 'relative' }}
+        >
+          {empty && (
+            <span aria-hidden="true" style={{ position: 'absolute', top: 8, left: 8, color: '#4b5563', pointerEvents: 'none' }}>{PLACEHOLDER}</span>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

@@ -1,5 +1,5 @@
 import { test, expect, type Browser } from '@playwright/test';
-import { SlidesPage, MOD } from '../support/slides';
+import { SlidesPage, MOD, ELEMENT_EDITOR } from '../support/slides';
 import { roomName, waitForRoomSeed } from '../support/collab';
 
 const WS = 'ws://127.0.0.1:1234';
@@ -66,7 +66,7 @@ test.describe('slides: two-client live collaboration', () => {
     const text = await a.s.firstOfType('text');
     const c = await a.s.elementCenter(text.id);
     await a.page.mouse.dblclick(c.x, c.y);
-    await expect(a.page.locator('.ProseMirror[contenteditable="true"]')).toBeFocused();
+    await expect(a.page.locator(ELEMENT_EDITOR)).toBeFocused();
     await a.page.keyboard.press(`${MOD}+a`);
     await a.page.keyboard.type('Edited by Alice');
     await a.page.keyboard.press('Escape');
