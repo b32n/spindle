@@ -33,7 +33,7 @@ const OVER_CAP_LABEL: Record<string, string> = {
   'pptx.embeddedObjects': 'embedded object part(s) over the size limit',
   'pptx.ink': 'ink part(s) over the size limit',
 };
-const KEPT_CHART = 'kept: the chart, its workbook and its style parts are stored unchanged, kept for saving back; the editor shows a labelled placeholder and cannot edit or draw it';
+const KEPT_CHART = 'kept: the chart, its workbook and its style parts are stored unchanged, kept for saving back; the editor cannot edit it: a bar, column, line or single-series pie chart is drawn read-only from its cached values where the cache is usable, any other chart shows a labelled placeholder';
 const KEPT_SMARTART = 'kept: the diagram parts are stored unchanged, kept for saving back; the editor shows a labelled placeholder (the diagram\'s cached drawing is not drawn) and cannot edit it';
 const KEPT_MEDIA = 'kept: the clip and its poster frame are stored unchanged, kept for saving back; the editor shows the poster in a labelled placeholder and does not play it (linked clips are never fetched)';
 const KEPT_OLE = 'kept: the object and its preview picture are stored unchanged, kept for saving back; the editor shows the preview in a labelled placeholder and cannot open or edit it';

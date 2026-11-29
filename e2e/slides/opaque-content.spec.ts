@@ -62,7 +62,7 @@ async function chartFramesOf(bytes: Buffer) {
 }
 
 test.describe('slides: opaque content', () => {
-  test('SL-OPQ-01 the charts deck shows one labelled placeholder per source chart and keeps the chart parts', async ({
+  test('SL-OPQ-01 the charts deck shows one chart element per source chart (drawn, or a labelled placeholder) and keeps the chart parts', async ({
     page,
   }) => {
     const source = await chartFramesOf(readFileSync(CHARTS));
@@ -120,10 +120,17 @@ test.describe('slides: opaque content', () => {
       const holders = s.stage.locator('[data-opaque-kind="chart"]');
       const count = await holders.count();
       seen += count;
-      for (let k = 0; k < count; k++)
-        await expect(holders.nth(k)).toContainText('(kept, not editable)');
+      // a chart the reader draws (X11b) is an svg that still says it is kept, not editable; the others keep the placeholder text
+      for (let k = 0; k < count; k++) {
+        const holder = holders.nth(k);
+        if ((await holder.getAttribute('data-opaque-chart')) !== null)
+          await expect(holder).toHaveAttribute('data-opaque-note', /\(kept, not editable\)$/);
+        else await expect(holder).toContainText('(kept, not editable)');
+      }
     }
     expect(seen).toBe(expected);
+    // the scatter chart is not drawn: its placeholder names it
+    await s.gotoSlide(4);
     await expect(s.stage.locator('[data-opaque-kind="chart"]').first()).toHaveAccessibleName(
       /^Chart.* \(kept, not editable\)/
     );

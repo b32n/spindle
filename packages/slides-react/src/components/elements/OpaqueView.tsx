@@ -1,13 +1,33 @@
 import React from 'react';
-import { opaqueLabel, type OpaqueElement } from '@b32nio/spindle-slides-core';
+import { opaqueChartDrawing, opaqueLabel, type DeckImpl, type OpaqueElement } from '@b32nio/spindle-slides-core';
+
+/** A part of the deck's opaque store (see `DeckImpl.getOpaquePart`). */
+export type OpaqueStorePart = NonNullable<ReturnType<DeckImpl['getOpaquePart']>>;
 
 /**
  * Content from an imported PPTX the editor keeps but cannot draw (chart, SmartArt, OLE object, clip, ink): a labelled
  * placeholder ("Chart: <title> (kept, not editable)") in the element's box, with the clip's poster or the object's
  * preview behind the label when the source had one. It moves, resizes and deletes like any element.
+ *
+ * A chart whose cached chart part is at hand (`part`) and is one the reader draws (bar, column, line, single-series pie) is
+ * drawn read-only as an SVG instead; the element still reports "kept, not editable" and the part is never touched.
  */
-export function OpaqueView({ el }: { el: OpaqueElement }): React.ReactElement {
+export function OpaqueView({ el, part }: { el: OpaqueElement; part?: OpaqueStorePart }): React.ReactElement {
   const label = opaqueLabel(el);
+  const chart = el.kind === 'chart' ? opaqueChartDrawing(part, el.w, el.h) : undefined;
+  if (chart) {
+    return (
+      <div
+        role="img"
+        aria-label={el.alt ? `${chart.label}. ${el.alt}` : chart.label}
+        data-opaque-kind={el.kind}
+        data-opaque-chart=""
+        data-opaque-note={label}
+        style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', userSelect: 'none' }}
+        dangerouslySetInnerHTML={{ __html: chart.svg }}
+      />
+    );
+  }
   return (
     <div
       role="img"

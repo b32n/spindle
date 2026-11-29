@@ -10,14 +10,14 @@
 import React, { useCallback, useSyncExternalStore } from 'react';
 import { useElement, useTheme } from '../../hooks';
 import { useDeckContext } from '../../context/DeckContext';
-import type { ShapeElement, SlideElement } from '@b32nio/spindle-slides-core';
+import type { DeckImpl, OpaqueElement, ShapeElement, SlideElement } from '@b32nio/spindle-slides-core';
 import { TextView } from './TextView';
 import { ShapeView } from './ShapeView';
 import { ImageView } from './ImageView';
 import { LineView } from './LineView';
 import { ConnectorView } from './ConnectorView';
 import { TableView } from './TableView';
-import { OpaqueView } from './OpaqueView';
+import { OpaqueView, type OpaqueStorePart } from './OpaqueView';
 
 /** An editable shape: redraws with the live adjustment values while one of its handles is dragged. */
 function LiveShapeView({ el, theme }: { el: ShapeElement; theme: ReturnType<typeof useTheme> }): React.ReactElement {
@@ -27,7 +27,13 @@ function LiveShapeView({ el, theme }: { el: ShapeElement; theme: ReturnType<type
   return <ShapeView el={live ? { ...el, adjustments: live } : el} theme={theme} interactive />;
 }
 
-function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, interactive: boolean): React.ReactElement {
+/** The cached chart part of a chart element (the root part), when the deck holds it. */
+function chartPart(el: OpaqueElement, deck: DeckImpl | undefined): OpaqueStorePart | undefined {
+  const ref = el.kind === 'chart' ? el.partRefs.find((r) => r.role === 'chart') : undefined;
+  return ref ? deck?.getOpaquePart(ref.hash) : undefined;
+}
+
+function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, interactive: boolean, deck?: DeckImpl): React.ReactElement {
   switch (el.type) {
     case 'text':
       return <TextView el={el} theme={theme} interactive={interactive} />;
@@ -40,7 +46,7 @@ function renderInner(el: SlideElement, theme: ReturnType<typeof useTheme>, inter
     case 'table':
       return <TableView el={el} theme={theme} interactive={interactive} />;
     case 'opaque':
-      return <OpaqueView el={el} />;
+      return <OpaqueView el={el} part={chartPart(el, deck)} />;
   }
 }
 
@@ -53,7 +59,7 @@ export function ElementView({
 }): React.ReactElement | null {
   const el = useElement(elementId);
   const theme = useTheme();
-  const { nodes } = useDeckContext();
+  const { nodes, deck } = useDeckContext();
 
   const ref = useCallback(
     (node: HTMLDivElement | null) => {
@@ -89,7 +95,7 @@ export function ElementView({
 
   return (
     <div ref={ref} data-element-id={el.id} style={style}>
-      {renderInner(el, theme, interactive)}
+      {renderInner(el, theme, interactive, deck)}
     </div>
   );
 }

@@ -32,6 +32,8 @@ const external = [
   '@b32nio/spindle-shared/opaque',
   '@b32nio/spindle-shared/export/pptx',
   '@b32nio/spindle-io/pptx',
+  '@b32nio/spindle-io/chart',
+  '@b32nio/spindle-shared/chart',
   'yjs',
   'y-protocols',
   'y-protocols/awareness',

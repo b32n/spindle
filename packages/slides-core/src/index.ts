@@ -25,6 +25,8 @@ export * from './scene/group';
 export * from './scene/group-tree';
 export * from './scene/crop';
 export { opaqueLabel } from './opaque/label';
+export { opaqueChartDrawing, clearOpaqueChartCache } from './opaque/chart';
+export type { OpaqueChartDrawing } from './opaque/chart';
 export { pruneTiming, timingTargets } from './opaque/timing';
 
 // Rich text model + schema
