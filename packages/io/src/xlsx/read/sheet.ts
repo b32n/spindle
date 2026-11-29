@@ -27,6 +27,7 @@ import { parseTree } from './tree';
 import { decodeStringEscapes } from './shared-strings';
 import { LimitLoss } from './limit-loss';
 import { shiftFormula } from './shared-formula';
+import { MAX_ZOOM, MIN_ZOOM, sheetViewProps, tabColorOf } from './sheet-props';
 import { boolAttr, intAttr, numAttr, parseDecimal, parseIndex, put } from './values';
 import { DEFAULT_IMPORT_LIMITS, type ImportLimits } from '../../common/safe-zip';
 
@@ -70,7 +71,6 @@ export interface SheetContext {
   styles: XlsxStyles;
   sharedStrings: readonly XlsxSharedString[];
   colors: ColorContext;
-  date1904: boolean;
   /** Cost of the formula text the sheet may gain by expanding shared formulas (`ImportLimits.maxSheetFormulaChars`). */
   maxSheetFormulaChars?: number;
   /** What the package may still spend, shared by all its sheets (`readBudget`); a sheet read alone gets the defaults. */
@@ -175,9 +175,6 @@ export function isoToSerial(text: string): number | undefined {
   const shift = days < 61 ? DAY_MS : 0;
   return (date.getTime() + ((hour * 60 + minute) * 60 + second) * 1000 - EXCEL_EPOCH_UTC - shift) / DAY_MS;
 }
-
-/** Days between the 1904 and the 1900 date systems. */
-const DATE1904_OFFSET = 1462;
 
 /** Width of a column in px, as the editor measures it (the inverse of the writer's Calibri-11 approximation). */
 const excelColumnWidthToPx = (width: number): number => Math.round(width * 7) + 5;
@@ -398,7 +395,7 @@ const SMALL = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr']);
 
 /** Read one worksheet part. `text` is the part's text (`undefined` when it could not be read: an empty sheet and a warning from the package). */
 export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: SheetContext): SpreadsheetSheet {
-  const { styles, sharedStrings, date1904 } = ctx;
+  const { styles, sharedStrings } = ctx;
   const formulaBudget = ctx.maxSheetFormulaChars ?? DEFAULT_IMPORT_LIMITS.maxSheetFormulaChars;
   const budget = ctx.budget ?? readBudget(DEFAULT_IMPORT_LIMITS);
   const name = ref.name;
@@ -508,9 +505,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     const look: CellLook | undefined = styleIndex === undefined ? undefined : formats.get(styleIndex);
     if (look === undefined && attrs.s !== undefined) missingStyles++;
 
-    // the 1904 date system: dates are moved to 1900 serials, as the editor only knows that one, until it models the system
-    if (date1904 && typeof result === 'number' && look?.isDate) result += DATE1904_OFFSET;
-
+    // (a serial is kept as the file has it: in a 1904 workbook it counts from 1904-01-01, and the workbook says so with `date1904`)
     let formulaText: string | undefined;
     let info: XlsxFormulaInfo | undefined;
     if (formula !== undefined) {
@@ -811,6 +806,9 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   };
   put(details, 'dimension', trees.get('dimension')?.attrs.ref);
   put(details, 'extLst', extLst);
+  const view = sheetViewProps(views);
+  if (view.badZoom !== undefined) (ctx.warnSheet ?? ctx.warn)(`${label}: the zoom ${view.badZoom} is outside Excel's range (${MIN_ZOOM} to ${MAX_ZOOM} percent); the sheet is shown at 100%.`);
+  const tabColor = tabColorOf(details.properties);
 
   return {
     name,
@@ -825,6 +823,11 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     defaultRowHeight: details.format.defaultRowHeight !== undefined ? pointsToPx(details.format.defaultRowHeight) : undefined,
     frozenRows: frozen?.ySplit || undefined,
     frozenCols: frozen?.xSplit || undefined,
+    ...(ref.state === 'visible' ? {} : { visibility: ref.state }),
+    ...(tabColor === undefined ? {} : { tabColor }),
+    ...(view.zoom === undefined ? {} : { zoom: view.zoom }),
+    ...(view.showGridLines === undefined ? {} : { showGridLines: view.showGridLines }),
+    ...(view.rtl === undefined ? {} : { rtl: view.rtl }),
     mergedRanges: merges.length > 0 ? merges : undefined,
     details,
   };

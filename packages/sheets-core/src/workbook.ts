@@ -1,6 +1,6 @@
 // Workbook model
 
-import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler } from './types';
+import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler, CalcSettings, SheetVisibility } from './types';
 import { SheetImpl } from './sheet';
 import { EventEmitter } from './event-emitter';
 import { FormulaGraphImpl } from './formula-graph';
@@ -22,10 +22,14 @@ import {
   ensureSheetYMap,
   stampSchemaVersion,
   syncLineFormats,
+  hasSheetProperties,
+  writeSheetProperties,
+  writeWorkbookProperties,
   threadKey,
   mergedRegionKey,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
+import { sameCalcSettings, sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import type { CommentStore, CommentMutationEvent, SheetCommentThread } from './comments';
 import {
   toStableAst,
@@ -69,6 +73,10 @@ export class WorkbookImpl implements Workbook {
   activeSheetId: string;
   defaultRowHeight: number;
   defaultColWidth: number;
+  /** The 1904 date system: serial 0 is 1904-01-01 (see `WorkbookData.date1904`). Set with `setDate1904`. */
+  date1904 = false;
+  /** The workbook's calculation settings, stored and written back (not applied: see `CalcSettings`). */
+  calcSettings?: CalcSettings;
 
   private events: EventEmitter = new EventEmitter();
   private formulaGraph: FormulaGraphImpl = new FormulaGraphImpl();
@@ -178,10 +186,13 @@ export class WorkbookImpl implements Workbook {
         if (cell.formulaAst) shrinkThreeDSpansForDelete(cell.formulaAst, deletedName, order);
       }
     }
+    if (this.isSheetVisible(sheetId) && this.getVisibleSheetIds().length <= 1) {
+      throw new Error('Cannot delete the last visible sheet');
+    }
     this.sheets.delete(sheetId);
     if (this.activeSheetId === sheetId) {
-      // Switch to first available sheet (local view state).
-      this.activeSheetId = Array.from(this.sheets.keys())[0];
+      // Switch to first available visible sheet (local view state).
+      this.activeSheetId = this.getVisibleSheetIds()[0] ?? Array.from(this.sheets.keys())[0];
     }
     this.mirrorSheetDelete(sheetId);
     // Formulas on other sheets that referenced the deleted one must now
@@ -197,6 +208,62 @@ export class WorkbookImpl implements Workbook {
       throw new Error(`Sheet not found: ${id}`);
     }
     return sheet as SheetImpl;
+  }
+
+  /** Whether a sheet is shown as a tab (`hidden` and `veryHidden` sheets are not). */
+  isSheetVisible(sheetId: string): boolean {
+    const sheet = this.sheets.get(sheetId);
+    return sheet !== undefined && (sheet.config.visibility ?? 'visible') === 'visible';
+  }
+
+  /** The ids of the sheets shown as tabs, in workbook order. */
+  getVisibleSheetIds(): string[] {
+    return Array.from(this.sheets.keys()).filter((id) => this.isSheetVisible(id));
+  }
+
+  /** The ids of the sheets the user can unhide (`hidden`; a `veryHidden` sheet is never listed), in workbook order. */
+  getHiddenSheetIds(): string[] {
+    return Array.from(this.sheets.entries()).filter(([, sheet]) => sheet.config.visibility === 'hidden').map(([id]) => id);
+  }
+
+  /**
+   * Show, hide or very-hide a sheet. The last visible sheet cannot be hidden (throws, as `deleteSheet` does for the last sheet); hiding
+   * the active sheet moves the view to the next visible sheet (the one before it when it was the last). An unknown state is ignored.
+   */
+  setSheetVisibility(sheetId: string, visibility: SheetVisibility): void {
+    const clean = sanitizeVisibility(visibility);
+    const sheet = this.getSheet(sheetId);
+    if (clean === undefined || sheet.getVisibility() === clean) return;
+    if (clean !== 'visible' && this.isSheetVisible(sheetId) && this.getVisibleSheetIds().length <= 1) {
+      throw new Error('Cannot hide the last visible sheet');
+    }
+    this.recordHistory();
+    const order = this.getVisibleSheetIds();
+    sheet.setVisibility(clean);
+    if (clean !== 'visible' && this.activeSheetId === sheetId) {
+      const at = order.indexOf(sheetId);
+      this.activeSheetId = order[at + 1] ?? order[at - 1] ?? this.getVisibleSheetIds()[0];
+      this.events.emit('sheetChange', { sheetId: this.activeSheetId });
+    }
+    this.events.emit('workbookChange', { action: 'sheetVisibility', sheetId });
+  }
+
+  /** Switch the workbook's date system (see `date1904`) and recalculate: the dates in cells are serials and are not changed, the functions and formats that read them are. */
+  setDate1904(on: boolean): void {
+    if ((on === true) === this.date1904) return;
+    this.date1904 = on === true;
+    this.mirrorWorkbookProperties();
+    this.recalculateAllFormulas();
+    this.events.emit('workbookChange', { action: 'date1904' });
+  }
+
+  /** Store the calculation settings (validated; `undefined` clears them). The editor does not apply them. */
+  setCalcSettings(settings: CalcSettings | undefined): void {
+    const clean = sanitizeCalcSettings(settings);
+    if (sameCalcSettings(clean, this.calcSettings)) return;
+    this.calcSettings = clean;
+    this.mirrorWorkbookProperties();
+    this.events.emit('workbookChange', { action: 'calcSettings' });
   }
 
   setActiveSheet(sheetId: string): void {
@@ -672,6 +739,7 @@ export class WorkbookImpl implements Workbook {
           return !!(target && (target.formula || target.formulaAst));
         },
         getSheetNames: () => this.getSheetNames(),
+        dateSystem: this.date1904 ? (1904 as const) : (1900 as const),
         getSpillRegion: (r: number, c: number, sheetName?: string) => {
           // (A sheet that no longer exists never gets this far: its reference is #REF! already.)
           const targetSheetId = sheetName ? this.getSheetIdByName(sheetName) : sheetId;
@@ -1488,6 +1556,10 @@ export class WorkbookImpl implements Workbook {
         frozenRows: sheet.config.frozenRows,
         frozenCols: sheet.config.frozenCols,
         showGridLines: sheet.config.showGridLines,
+        visibility: sheet.config.visibility,
+        tabColor: sheet.config.tabColor,
+        zoom: sheet.config.zoom,
+        rtl: sheet.config.rtl,
         sortOrder: sheet.config.sortOrder,
         filters: sheet.config.filters
           ? Array.from(sheet.config.filters.entries()) as Array<[string, import('./types').ColumnFilter]>
@@ -1522,6 +1594,8 @@ export class WorkbookImpl implements Workbook {
       formatPool,
       sheets,
       selection: { ...this.selection },
+      date1904: this.date1904 ? true : undefined,
+      calcSettings: this.calcSettings ? { ...this.calcSettings } : undefined,
     };
   }
 
@@ -1543,6 +1617,8 @@ export class WorkbookImpl implements Workbook {
     this.activeSheetId = data.activeSheetId;
     this.defaultRowHeight = data.defaultRowHeight;
     this.defaultColWidth = data.defaultColWidth;
+    this.date1904 = data.date1904 === true;
+    this.calcSettings = sanitizeCalcSettings(data.calcSettings);
 
     // Restore selection if provided
     if (data.selection) {
@@ -1574,6 +1650,11 @@ export class WorkbookImpl implements Workbook {
         defaultRowHeight: sheetData.config.defaultRowHeight,
         defaultColWidth: sheetData.config.defaultColWidth,
         showGridLines: sheetData.config.showGridLines,
+        // (a file, a peer or a saved document may carry anything: what is not a valid state, colour or zoom is left out)
+        visibility: sanitizeVisibility(sheetData.config.visibility) === 'visible' ? undefined : sanitizeVisibility(sheetData.config.visibility),
+        tabColor: sanitizeTabColor(sheetData.config.tabColor),
+        zoom: sanitizeZoom(sheetData.config.zoom),
+        rtl: sheetData.config.rtl === true ? true : undefined,
         frozenRows: sheetData.config.frozenRows,
         frozenCols: sheetData.config.frozenCols,
         sortOrder: sheetData.config.sortOrder,
@@ -1680,6 +1761,13 @@ export class WorkbookImpl implements Workbook {
       const first = this.sheets.keys().next().value;
       if (first) this.activeSheetId = first;
     }
+    // A workbook always has a sheet to show: when every sheet is hidden (a file, or two peers hiding different sheets at once) the first
+    // is shown again, and the active sheet is never a hidden one.
+    if (this.sheets.size > 0 && this.getVisibleSheetIds().length === 0) {
+      const first = this.sheets.values().next().value as SheetImpl;
+      first.config.visibility = undefined;
+    }
+    if (!this.isSheetVisible(this.activeSheetId)) this.activeSheetId = this.getVisibleSheetIds()[0] ?? this.activeSheetId;
 
     // Re-attach structure listeners. setData replaces every SheetImpl instance,
     // so the listeners are gone — without this, a structural edit (insert/delete
@@ -2283,6 +2371,17 @@ export class WorkbookImpl implements Workbook {
     });
   }
 
+  /** Echo the date system and the calculation settings into the workbook's `meta` map (flat keys; stamps schema 4 first). */
+  private mirrorWorkbookProperties(): void {
+    if (!this.collabHandle || this.isApplyingRemoteChange) return;
+    const ydoc = this.collabHandle.ydoc;
+    const meta = getWorkbookYTypes(ydoc).meta;
+    ydoc.transact(() => {
+      if (this.date1904 || this.calcSettings) stampSchemaVersion(ydoc);
+      writeWorkbookProperties(meta, { date1904: this.date1904, calcSettings: this.calcSettings });
+    });
+  }
+
   /** Echo a sheet rename. */
   private mirrorSheetRename(sheetId: string, newName: string): void {
     if (!this.collabHandle || this.isApplyingRemoteChange) return;
@@ -2362,6 +2461,9 @@ export class WorkbookImpl implements Workbook {
       setOrDelete(t.meta, 'frozenRows', sheet.config.frozenRows);
       setOrDelete(t.meta, 'frozenCols', sheet.config.frozenCols);
       setOrDelete(t.meta, 'showGridLines', sheet.config.showGridLines);
+      // visibility, tab colour, zoom and right-to-left: flat keys of the meta map (schema 4: the version is stamped before the first of them is written)
+      if (hasSheetProperties(sheet.config)) stampSchemaVersion(ydoc);
+      writeSheetProperties(t.meta, sheet.config);
       setOrDelete(t.meta, 'sortOrder', sheet.config.sortOrder);
       // Merged regions: keyed by composite stable-ID key so concurrent
       // merges of different ranges by different peers both survive.

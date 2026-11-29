@@ -1,7 +1,8 @@
 // Y.Doc schema for collaborative workbooks.
 //
 // Layout:
-//   meta:       Y.Map  — workbook-level fields (id, name, activeSheetId, defaults)
+//   meta:       Y.Map  — workbook-level fields (id, name, activeSheetId, defaults) and, from schema 4, the flat keys `date1904`
+//                        (boolean) and `calcSettings` (CalcSettings JSON)
 //   stylePool:  Y.Map  — styleId  → CellStyle JSON
 //   formatPool: Y.Map  — formatId → CellFormat JSON
 //   sheetIds:   Y.Array<string>  — sheet display order
@@ -13,7 +14,8 @@
 //
 // Each sheet's Y.Map contains:
 //   meta:       Y.Map  — id, name, rowCount, colCount, frozenRows/Cols, showGridLines, sortOrder JSON, and (schema 3) the default
-//                        format of a column / row as flat keys `colFormat:<colId>` / `rowFormat:<rowId>` -> LineFormat
+//                        format of a column / row as flat keys `colFormat:<colId>` / `rowFormat:<rowId>` -> LineFormat, and
+//                        (schema 4) `visibility`, `tabColor`, `zoom`, `rtl`
 //   rowOrder:   Y.Array<rowId>
 //   colOrder:   Y.Array<colId>
 //   cells:      Y.Map<"rowId:colId", Cell JSON>
@@ -30,6 +32,7 @@
 
 import * as Y from 'yjs';
 import { isLineId, sanitizeLineFormat } from '../line-format';
+import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type {
   Cell,
   CellFormat,
@@ -62,8 +65,15 @@ import type { SheetCommentThread } from '../comments';
  * `meta.schemaVersion` to 3 (`stampSchemaVersion`) when it attaches to a room and before its first v3 write. The keys live in a map every
  * sheet already has, so two peers writing the first formats of a room written before schema 3 at the same time both keep theirs
  * (no nested map is created lazily: two peers creating the same nested map keep only one of the two).
+ *
+ * 4: S7 sheet and workbook properties. A sheet's `meta` may carry the flat keys `visibility` (`hidden` | `veryHidden`; absent is visible),
+ * `tabColor` (`#rrggbb`), `zoom` (10 to 400) and `rtl` (true), and the workbook's `meta` the flat keys `date1904` (true: the 1904 date system)
+ * and `calcSettings` (the `calcPr` fields). A v3 client would show a hidden sheet as a tab, would evaluate the dates of a 1904 workbook
+ * in the wrong system and, on the next export from that client, write the workbook back without them, so it must not join a room holding
+ * them: a v4 client stamps the version when it attaches and before its first write of one of these keys. All are flat keys in maps every room
+ * already has (no lazily created nested map), so two peers writing the first of them at the same time both keep theirs.
  */
-export const COLLAB_SCHEMA_VERSION = 3;
+export const COLLAB_SCHEMA_VERSION = 4;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -268,6 +278,47 @@ export const createSheetYMap = (): Y.Map<unknown> => {
   return sheetMap;
 };
 
+/** Whether a sheet or workbook config holds a schema-4 property (the version is stamped before such a key is first written). */
+export function hasSheetProperties(config: Pick<SheetData['config'], 'visibility' | 'tabColor' | 'zoom' | 'rtl'>): boolean {
+  return config.visibility !== undefined || config.tabColor !== undefined || config.zoom !== undefined || config.rtl !== undefined;
+}
+
+/** Write a sheet's visibility, tab colour, zoom and rtl as flat keys of its `meta` map, removing the ones it does not have. Values are validated first. */
+export function writeSheetProperties(meta: Y.Map<unknown>, config: Pick<SheetData['config'], 'visibility' | 'tabColor' | 'zoom' | 'rtl'>): void {
+  const visibility = sanitizeVisibility(config.visibility);
+  setOrDeleteKey(meta, 'visibility', visibility === 'visible' ? undefined : visibility);
+  setOrDeleteKey(meta, 'tabColor', sanitizeTabColor(config.tabColor));
+  setOrDeleteKey(meta, 'zoom', sanitizeZoom(config.zoom));
+  setOrDeleteKey(meta, 'rtl', config.rtl === true ? true : undefined);
+}
+
+/** Write the workbook's date system and calculation settings as flat keys of the workbook `meta` map, removing the ones it does not have. */
+export function writeWorkbookProperties(meta: Y.Map<unknown>, data: Pick<WorkbookData, 'date1904' | 'calcSettings'>): void {
+  setOrDeleteKey(meta, 'date1904', data.date1904 === true ? true : undefined);
+  const calc = sanitizeCalcSettings(data.calcSettings);
+  if (calc === undefined) setOrDeleteKey(meta, 'calcSettings', undefined);
+  else if (JSON.stringify(meta.get('calcSettings')) !== JSON.stringify(calc)) meta.set('calcSettings', calc);
+}
+
+function setOrDeleteKey(meta: Y.Map<unknown>, key: string, value: unknown): void {
+  if (value === undefined) {
+    if (meta.has(key)) meta.delete(key);
+  } else if (meta.get(key) !== value) meta.set(key, value);
+}
+
+/** The sheet properties of a sheet's `meta` map, validated (a peer's value is data, never trusted). */
+function readSheetProperties(meta: Y.Map<unknown>): Pick<SheetData['config'], 'visibility' | 'tabColor' | 'zoom' | 'rtl'> {
+  const visibility = sanitizeVisibility(meta.get('visibility'));
+  const tabColor = sanitizeTabColor(meta.get('tabColor'));
+  const zoom = sanitizeZoom(meta.get('zoom'));
+  return {
+    visibility: visibility === undefined || visibility === 'visible' ? undefined : visibility,
+    tabColor,
+    zoom,
+    rtl: meta.get('rtl') === true ? true : undefined,
+  };
+}
+
 // ============================================================================
 // WorkbookData → Y.Doc  (called once on attachCollab to seed peer-zero)
 // ============================================================================
@@ -286,6 +337,7 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
     // an argument instead.
     types.meta.set('defaultRowHeight', data.defaultRowHeight);
     types.meta.set('defaultColWidth', data.defaultColWidth);
+    writeWorkbookProperties(types.meta, data);
 
     for (const [styleId, style] of Object.entries(data.stylePool)) {
       types.stylePool.set(styleId, style);
@@ -326,6 +378,7 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   if (data.config.showGridLines !== undefined) {
     t.meta.set('showGridLines', data.config.showGridLines);
   }
+  writeSheetProperties(t.meta, data.config);
   if (data.config.defaultRowHeight !== undefined) {
     t.meta.set('defaultRowHeight', data.config.defaultRowHeight);
   }
@@ -484,6 +537,8 @@ export function serializeYDocToData(
     formatPool,
     sheets,
     selection,
+    date1904: t.meta.get('date1904') === true ? true : undefined,
+    calcSettings: sanitizeCalcSettings(t.meta.get('calcSettings')),
   };
 }
 
@@ -534,7 +589,8 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       hiddenCols: hiddenCols.length ? hiddenCols : undefined,
       frozenRows: t.meta.get('frozenRows') as number | undefined,
       frozenCols: t.meta.get('frozenCols') as number | undefined,
-      showGridLines: t.meta.get('showGridLines') as boolean | undefined,
+      showGridLines: typeof t.meta.get('showGridLines') === 'boolean' ? (t.meta.get('showGridLines') as boolean) : undefined,
+      ...readSheetProperties(t.meta),
       defaultRowHeight: t.meta.get('defaultRowHeight') as number | undefined,
       defaultColWidth: t.meta.get('defaultColWidth') as number | undefined,
       sortOrder: t.meta.get('sortOrder') as SortOrder[] | undefined,

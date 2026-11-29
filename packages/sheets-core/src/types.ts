@@ -181,6 +181,25 @@ export type FilterCriteria =
   | { type: 'between'; min: number; max: number }
   | { type: 'custom'; values: Set<string | number> }; // For multi-select
 
+/** Whether a sheet shows as a tab: `hidden` can be unhidden by the user, `veryHidden` only by a macro (it is never listed). */
+export type SheetVisibility = 'visible' | 'hidden' | 'veryHidden';
+
+/** The workbook's calculation settings (`calcPr`), stored and written back; the editor does not apply them (see `sanitizeCalcSettings`). */
+export interface CalcSettings {
+  calcMode?: 'auto' | 'manual' | 'autoNoTable';
+  fullCalcOnLoad?: boolean;
+  refMode?: 'A1' | 'R1C1';
+  iterate?: boolean;
+  /** 1 to 32767. */
+  iterateCount?: number;
+  /** 0 or more. */
+  iterateDelta?: number;
+  fullPrecision?: boolean;
+  calcOnSave?: boolean;
+  concurrentCalc?: boolean;
+  forceFullCalc?: boolean;
+}
+
 export interface SheetConfig {
   defaultRowHeight?: number;
   defaultColWidth?: number;
@@ -193,6 +212,14 @@ export interface SheetConfig {
   frozenRows?: number;               // count; index-based by definition
   frozenCols?: number;               // count; index-based by definition
   showGridLines?: boolean;
+  /** Absent: visible. */
+  visibility?: SheetVisibility;
+  /** `#rrggbb`. */
+  tabColor?: string;
+  /** Percent, 10 to 400; absent: 100. */
+  zoom?: number;
+  /** Right-to-left sheet view. Stored; the canvas does not mirror the grid. */
+  rtl?: boolean;
   sortOrder?: SortOrder[];           // criteria still reference numeric columns (revisit in v2)
   filters?: Map<string, ColumnFilter>; // colId -> filter
   mergedRegions?: MergedRegion[];    // merged cell regions, keyed by stable IDs
@@ -288,6 +315,9 @@ export interface Workbook {
   activeSheetId: string;
   defaultRowHeight: number;
   defaultColWidth: number;
+  /** The 1904 date system (see `WorkbookData.date1904`). */
+  date1904: boolean;
+  calcSettings?: CalcSettings;
 
   // Undo/Redo
   recordHistory(): void;
@@ -341,6 +371,9 @@ export interface WorkbookData {
   formatPool?: Record<string, CellFormat>; // formatId -> format object (optional for backward compatibility)
   sheets: SheetData[];
   selection?: Selection; // Optional UI state
+  /** The 1904 date system: serial 0 is 1904-01-01 and there is no 29 February 1900. Absent: the 1900 system. */
+  date1904?: boolean;
+  calcSettings?: CalcSettings;
 }
 
 export interface SheetData {
@@ -373,6 +406,10 @@ export interface SheetData {
     frozenRows?: number;
     frozenCols?: number;
     showGridLines?: boolean;
+    visibility?: SheetVisibility;
+    tabColor?: string;
+    zoom?: number;
+    rtl?: boolean;
     sortOrder?: SortOrder[];
     filters?: Array<[number | string, ColumnFilter]>;
     colStyles?: Array<[number | string, LineFormat]>;

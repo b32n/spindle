@@ -447,6 +447,23 @@ describe('importXlsx: the own reader', () => {
       expect((await active('-3')).index).toBe(0);
     });
 
+    it('never makes a hidden or very hidden sheet the active one: the next sheet with a tab, else the last one with a tab', async () => {
+      const hidden = '<sheet name="A" sheetId="2" state="hidden" r:id="rId2"/><sheet name="B" sheetId="4" r:id="rId4"/><sheet name="C" sheetId="6" state="veryHidden" r:id="rId6"/>';
+      const hiddenRels: Array<[string, string, string]> = [['rId2', 'worksheet', 'worksheets/sheet1.xml'], ['rId4', 'worksheet', 'worksheets/sheet2.xml'], ['rId6', 'worksheet', 'worksheets/sheet3.xml']];
+      const hiddenParts = { ...parts, 'xl/worksheets/sheet3.xml': sheetXml('') };
+      const over = { sheets: hidden, rels: hiddenRels, parts: hiddenParts };
+      expect((await active('0', over)).index).toBe(1);
+      expect((await active('1', over)).index).toBe(1);
+      expect((await active('2', over)).index).toBe(1);
+      expect((await active('9', over)).index).toBe(1);
+    });
+
+    it('is 0 when every sheet is hidden (the editor then shows the first)', async () => {
+      const all = '<sheet name="A" sheetId="2" state="hidden" r:id="rId2"/><sheet name="B" sheetId="4" state="veryHidden" r:id="rId4"/>';
+      const r: Array<[string, string, string]> = [['rId2', 'worksheet', 'worksheets/sheet1.xml'], ['rId4', 'worksheet', 'worksheets/sheet2.xml']];
+      expect(await active('1', { sheets: all, rels: r })).toEqual({ index: 0, names: ['A', 'B'] });
+    });
+
     it('leaves it unset when the workbook says nothing, and is 0 when no sheet was read', async () => {
       expect((await active(undefined)).index).toBeUndefined();
       const onlyChart = await active('0', { sheets: '<sheet name="Chart" sheetId="1" r:id="rId1"/>', rels: [rels[0]], parts: { 'xl/chartsheets/sheet1.xml': parts['xl/chartsheets/sheet1.xml'] } });

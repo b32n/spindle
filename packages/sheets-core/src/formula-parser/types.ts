@@ -75,6 +75,8 @@ export interface EvaluationContext {
   isCellFormula?: (row: number, col: number, sheetName?: string) => boolean; // Whether a cell holds a formula (for ISFORMULA)
   /** Sheet names in workbook order (resolves the span of a 3D reference). */
   getSheetNames?: () => string[];
+  /** The workbook's date system for the date functions (`1904`: serial 0 is 1904-01-01); absent: 1900. */
+  dateSystem?: 1900 | 1904;
   /** The spill region anchored at a cell (for `A1#`), or undefined when that cell is not a spill anchor. */
   getSpillRegion?: (
     row: number,

@@ -203,6 +203,11 @@ export function normalizeWorkbook(data: unknown): JsonObject {
     const rowStyles = byRow(asArray(config.rowStyles).map((e) => [(e as unknown[])[0], lineFormat((e as unknown[])[1])]));
     if (Object.keys(colStyles).length > 0) outConfig.colStyles = colStyles;
     if (Object.keys(rowStyles).length > 0) outConfig.rowStyles = rowStyles;
+    // sheet properties (S7): only when the sheet has them, so a sheet without is dumped as before
+    if (config.visibility !== undefined) outConfig.visibility = String(config.visibility);
+    if (config.tabColor !== undefined) outConfig.tabColor = String(config.tabColor);
+    if (config.zoom !== undefined) outConfig.zoom = Number(config.zoom);
+    if (config.rtl === true) outConfig.rtl = true;
     if (config.defaultRowHeight !== undefined)
       outConfig.defaultRowHeight = config.defaultRowHeight as number;
     if (config.defaultColWidth !== undefined)
@@ -232,7 +237,7 @@ export function normalizeWorkbook(data: unknown): JsonObject {
   });
 
   const activeIndex = sheetsIn.findIndex((s) => s.id === wb.activeSheetId);
-  return {
+  const out: JsonObject = {
     activeSheet: activeIndex < 0 ? 0 : activeIndex,
     defaultRowHeight: Number(wb.defaultRowHeight),
     defaultColWidth: Number(wb.defaultColWidth),
@@ -240,6 +245,10 @@ export function normalizeWorkbook(data: unknown): JsonObject {
     formats: outFormats,
     sheets,
   };
+  // workbook properties (S7): the 1904 date system and the calculation settings, only when the workbook has them
+  if (wb.date1904 === true) out.date1904 = true;
+  if (wb.calcSettings !== undefined) out.calcSettings = digestBinaries(wb.calcSettings);
+  return out;
 }
 
 const DYNAMIC_REFS = new Set(['style', 'format']);

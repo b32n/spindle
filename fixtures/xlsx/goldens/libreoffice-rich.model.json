@@ -3,6 +3,12 @@
   "warnings": [],
   "workbook": {
     "activeSheet": 0,
+    "calcSettings": {
+      "iterate": false,
+      "iterateCount": 100,
+      "iterateDelta": 0.0001,
+      "refMode": "A1"
+    },
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
@@ -122,7 +128,8 @@
             "8": 20
           },
           "showGridLines": true,
-          "sortOrder": []
+          "sortOrder": [],
+          "tabColor": "#ff8800"
         },
         "name": "Data",
         "rowCount": 1000,
@@ -148,7 +155,8 @@
             "1": 20
           },
           "showGridLines": true,
-          "sortOrder": []
+          "sortOrder": [],
+          "visibility": "hidden"
         },
         "name": "Hidden",
         "rowCount": 1000,

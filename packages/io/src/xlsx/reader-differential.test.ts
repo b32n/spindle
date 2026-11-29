@@ -32,12 +32,10 @@ import { exportXlsx } from './writer';
 //                           a literal (`0\\ \\d`, `0.0\\"`, `0\\.00`): the old reader dropped every escape (its `numfmt-xform.js`
 //                           regex), which changed what such a code means; the two differ only by those escapes, and the code
 //                           must be one of ESCAPE_IMPROVEMENTS, each with its reason
-//   escapedLetterNotDate    in a 1904 workbook, a number whose format has an escaped date letter (`0\\ \\d`) is not moved by
-//                           1462 days: the old reader unescaped the code, saw a `d` and took the number for a date
-//   upperCaseDate           in a 1904 workbook, a number whose format is a date only by an upper-case letter (`DD`, `YYYY`, `H`, `S`,
-//                           `DDDD`: codes are case-insensitive, so these are the same tokens as `dd`, `yyyy`, `h`, `s`) is moved by
-//                           1462 days: the old reader looked for `y m d h M s b` only, took the number for a plain number and
-//                           left it in the 1904 system
+//   date1904Kept           in a 1904 workbook (S7) a number whose format the old reader took for a date is kept as the file has it: the
+//                           old reader moved it by 1462 days to a 1900 serial; the own reader keeps the serial and the workbook says
+//                           `date1904`, so the editor counts from 1904-01-01 and writes the file back unshifted
+//   sheetProperties         a sheet's visibility (hidden, very hidden), tab colour, zoom, hidden grid lines or right-to-left view (S7): the old reader had no such fields
 //   patternFill             a pattern fill (`darkGray`, `lightGrid`...) the old reader dropped: the style has `fillPattern` and `patternColor`
 //   borderStyle             a border side of one of the seven line styles the old reader's set lacked (`hair`, `dashDot`, `dashDotDot`,
 //                           `mediumDashed`, `mediumDashDot`, `mediumDashDotDot`, `slantDashDot`), which it read as `thin`
@@ -79,8 +77,8 @@ type Category =
   | 'lineFormats'
   | 'sizePastLastCell'
   | 'escapeKept'
-  | 'escapedLetterNotDate'
-  | 'upperCaseDate'
+  | 'date1904Kept'
+  | 'sheetProperties'
   | 'newWarning';
 
 /**
@@ -222,21 +220,13 @@ function compareCell(
   newStyleIndex: number | undefined,
   newStyles: SpreadsheetImportResult['styles'],
   oldWarnings: string[],
-  seen: Category[]
+  seen: Category[],
+  date1904: boolean
 ): string | undefined {
   const at = `${sheet.name}!${addressOf(key)}`;
   if (o.value !== n.value) {
     if (typeof o.value === 'number' && typeof n.value === 'number' && isDateFormat(n.numberFormat?.code) && Math.abs(o.value - n.value) <= ONE_MS) seen.push('dateFloat');
-    else if (
-      typeof o.value === 'number' &&
-      typeof n.value === 'number' &&
-      o.value - n.value === 1462 &&
-      n.numberFormat !== undefined &&
-      ESCAPE_IMPROVEMENTS[n.numberFormat.code]?.notDate === true &&
-      isDateFormat(dropEscapes(n.numberFormat.code))
-    )
-      seen.push('escapedLetterNotDate');
-    else if (typeof o.value === 'number' && typeof n.value === 'number' && n.value - o.value === 1462 && n.numberFormat !== undefined && isDateFormat(n.numberFormat.code) && !oldIsDate(n.numberFormat.code)) seen.push('upperCaseDate');
+    else if (date1904 && typeof o.value === 'number' && typeof n.value === 'number' && o.value - n.value === 1462 && o.numberFormat !== undefined && oldIsDate(o.numberFormat.code)) seen.push('date1904Kept');
     else if (o.value === null && (n.value === 0 || n.value === false || n.value === '') && o.formula === n.formula) seen.push('falsyResult');
     else return `${at}: value ${JSON.stringify(o.value)} vs ${JSON.stringify(n.value)}`;
   }
@@ -280,11 +270,12 @@ function compare(o: SpreadsheetImportResult, n: SpreadsheetImportResult): { unex
       const newStyleIndex = ns.cells.get(key)?.styleIndex;
       if (oc === undefined || nc === undefined) unexplained.push(`${os.name}!${addressOf(key)}: ${oc === undefined ? 'only in the new reader' : 'only in the old reader'}`);
       else {
-        const problem = compareCell(key, ns, oc, nc, newStyleIndex, n.styles, o.warnings, seen);
+        const problem = compareCell(key, ns, oc, nc, newStyleIndex, n.styles, o.warnings, seen, n.workbook?.date1904 === true);
         if (problem) unexplained.push(problem);
       }
     }
     // (the 15 points / 20 pixels every file spells out is the editor's own default, not a difference)
+    if (ns.visibility !== undefined || ns.tabColor !== undefined || ns.zoom !== undefined || ns.showGridLines !== undefined || ns.rtl !== undefined) seen.push('sheetProperties');
     if (ns.columnStyles || ns.rowStyles || ns.defaultColumnWidth !== undefined || (ns.defaultRowHeight !== undefined && ns.defaultRowHeight !== 20)) seen.push('lineFormats');
     const asJson = (v: unknown) => JSON.stringify(v, (_k, x) => (x instanceof Map ? [...x] : x instanceof Set ? [...x] : x));
     // the last cell (both readers have the same cells here: a difference in them is reported above)
@@ -401,7 +392,7 @@ describe('differential: own reader against the exceljs reader, over the corpus',
     // (falsyResult was 7 until the xlsxwriter-rich SORT probe saved its real result "N" instead of xlsxwriter's placeholder 0)
     // (S6: the styles-theme and styles-basic files carry the pattern fills, border styles, indent and shrink-to-fit the old reader dropped; a pattern
     // or gradient fill's colours count as resolved colours too)
-    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, falsyResult: 6, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, sizePastLastCell: 2, textLayout: 2 });
+    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, date1904Kept: 5, falsyResult: 6, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, sheetProperties: 8, sizePastLastCell: 2, textLayout: 2 });
   });
 
   it('lists the files the old reader could not read: the own reader reads them or refuses them with an ImportError', async () => {
@@ -574,17 +565,17 @@ describe('differential: the escapes the own reader keeps (escapeKept)', () => {
       // the old code is the new one without its escapes, and the new one is kept as written (no escape of a plain character in these)
       expect(o.sheets[0].cells.get('0:0')?.numberFormat?.code).toBe(dropEscapes(code));
       expect(n.sheets[0].cells.get('0:0')?.numberFormat?.code).toBe(code);
-      expect(seen).toEqual(date1904 && notDate ? ['escapedLetterNotDate', 'escapeKept'] : ['escapeKept']);
+      expect(seen).toEqual(date1904 && notDate ? ['date1904Kept', 'escapeKept'] : ['escapeKept']);
       expect(n.sheets[0].cells.get('0:0')?.value).toBe(7);
       if (date1904 && notDate) expect(o.sheets[0].cells.get('0:0')?.value).toBe(7 + 1462);
     }
   });
 
   it('is no wider than the table: a code that is not listed, or that differs by more than its escapes, or a 1462 difference without a date letter, is a difference', () => {
-    const one = (value: number, code?: string): SpreadsheetImportResult => ({ sheets: [{ name: 'S', cells: new Map([['0:0', { value, ...(code === undefined ? {} : { numberFormat: { code } }) }]]) }], warnings: [] });
+    const one = (value: number, code?: string): SpreadsheetImportResult => ({ sheets: [{ name: 'S', cells: new Map([['0:0', { value, ...(code === undefined ? {} : { numberFormat: { code } }) }]]) }], warnings: [], workbook: { date1904: true } as SpreadsheetImportResult['workbook'] });
     expect(compare(one(1, '0.0"'), one(1, '0.0\\"')).seen).toEqual(['escapeKept']);
     expect(compare(one(1, '0 d'), one(1, '0 \\d')).seen).toEqual(['escapeKept']);
-    expect(compare(one(1463, '0 d'), one(1, '0 \\d')).seen).toEqual(['escapedLetterNotDate', 'escapeKept']);
+    expect(compare(one(1463, '0 d'), one(1, '0 \\d')).seen).toEqual(['date1904Kept', 'escapeKept']);
     // not listed
     expect(compare(one(1, '0 q'), one(1, '0 \\q')).unexplained).toHaveLength(1);
     // listed, but the old code is not the new one without its escapes
@@ -596,11 +587,11 @@ describe('differential: the escapes the own reader keeps (escapeKept)', () => {
     expect(compare(one(1463, '0.0"'), one(1, '0.0\\"')).unexplained.length).toBeGreaterThan(0);
     expect(compare(one(1463), one(1)).unexplained).toHaveLength(1);
     expect(compare(one(1464, '0 d'), one(1, '0 \\d')).unexplained.length).toBeGreaterThan(0);
-    expect(compare(one(1463, '0 d'), { sheets: [{ name: 'S', cells: new Map([['0:0', { value: 1 }]]) }], warnings: [] }).unexplained.length).toBeGreaterThan(0);
+    expect(compare(one(1463, '0 d'), { sheets: [{ name: 'S', cells: new Map([['0:0', { value: 1 }]]) }], warnings: [], workbook: { date1904: true } as SpreadsheetImportResult['workbook'] }).unexplained.length).toBeGreaterThan(0);
   });
 });
 
-describe('differential: upper-case date letters (upperCaseDate)', () => {
+describe('differential: upper-case date letters (a serial is kept as written in both systems)', () => {
   const NS = `xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"`;
   const attr = (code: string): string => code.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
   const book = (code: string, date1904: boolean) =>
@@ -614,7 +605,7 @@ describe('differential: upper-case date letters (upperCaseDate)', () => {
       }
     );
 
-  it.each(['DD', 'DDDD', 'H', 'S', 'YYYY', 'YY', 'HH:SS', 'BBBB'])('%s: a date in the 1904 system by its upper-case letters only, a plain number in the 1900 system', async (code) => {
+  it.each(['DD', 'DDDD', 'H', 'S', 'YYYY', 'YY', 'HH:SS', 'BBBB'])('%s: the serial 7 is 7 in both date systems: the old reader did not move it either', async (code) => {
     expect(oldIsDate(code)).toBe(false);
     expect(isDateFormat(code)).toBe(true);
     for (const date1904 of [false, true]) {
@@ -623,20 +614,21 @@ describe('differential: upper-case date letters (upperCaseDate)', () => {
       const n = await importXlsx(bytes);
       const { unexplained, seen } = compare(o, n);
       expect(unexplained).toEqual([]);
-      expect(seen).toEqual(date1904 ? ['upperCaseDate'] : []);
+      expect(seen).toEqual([]);
       expect(o.sheets[0].cells.get('0:0')?.value).toBe(7);
-      expect(n.sheets[0].cells.get('0:0')?.value).toBe(date1904 ? 7 + 1462 : 7);
+      expect(n.sheets[0].cells.get('0:0')?.value).toBe(7);
     }
   });
 
-  it('is no wider than its name: a code the old reader saw as a date, or that is no date, with a 1462 difference, is a difference', () => {
-    const one = (value: number, code: string): SpreadsheetImportResult => ({ sheets: [{ name: 'S', cells: new Map([['0:0', { value, numberFormat: { code } }]]) }], warnings: [] });
-    expect(compare(one(7, 'DD'), one(1469, 'DD')).seen).toEqual(['upperCaseDate']);
-    expect(compare(one(7, 'dd'), one(1469, 'dd')).unexplained).toHaveLength(1);
-    expect(compare(one(7, 'YYYY-MM'), one(1469, 'YYYY-MM')).unexplained).toHaveLength(1);
-    expect(compare(one(7, '0.00'), one(1469, '0.00')).unexplained).toHaveLength(1);
-    expect(compare(one(7, 'DD'), one(1470, 'DD')).unexplained).toHaveLength(1);
-    expect(compare(one(7, '"d"DD'), one(1469, '"d"DD')).seen).toEqual(['upperCaseDate']);
+  it('is no wider than its name: only a code the old reader saw as a date, in a 1904 workbook, with a 1462 difference, is date1904Kept', () => {
+    const one = (value: number, code: string, date1904 = true): SpreadsheetImportResult => ({ sheets: [{ name: 'S', cells: new Map([['0:0', { value, numberFormat: { code } }]]) }], warnings: [], workbook: { date1904 } as SpreadsheetImportResult['workbook'] });
+    expect(compare(one(1469, 'dd'), one(7, 'dd')).seen).toEqual(['date1904Kept']);
+    // the old reader did not see a date (upper-case letters only, or no date letter): a difference of 1462 is not explained
+    expect(compare(one(1469, 'DD'), one(7, 'DD')).unexplained).toHaveLength(1);
+    expect(compare(one(1469, '0.00'), one(7, '0.00')).unexplained).toHaveLength(1);
+    // a different distance, or a 1900 workbook
+    expect(compare(one(1470, 'dd'), one(7, 'dd')).unexplained).toHaveLength(1);
+    expect(compare(one(1469, 'dd', false), one(7, 'dd', false)).unexplained).toHaveLength(1);
   });
 });
 

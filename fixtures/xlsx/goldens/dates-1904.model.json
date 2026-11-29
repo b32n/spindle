@@ -3,6 +3,7 @@
   "warnings": [],
   "workbook": {
     "activeSheet": 0,
+    "date1904": true,
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {
@@ -38,27 +39,27 @@
           "B2": {
             "format": "f1",
             "style": "s1",
-            "value": 1462
+            "value": 0
           },
           "B3": {
             "format": "f1",
             "style": "s1",
-            "value": 1463
+            "value": 1
           },
           "B4": {
             "format": "f1",
             "style": "s1",
-            "value": 1828
+            "value": 366
           },
           "B5": {
             "format": "f1",
             "style": "s1",
-            "value": 43466
+            "value": 42004
           },
           "B6": {
             "format": "f1",
             "style": "s1",
-            "value": 46024
+            "value": 44562
           }
         },
         "colCount": 100,

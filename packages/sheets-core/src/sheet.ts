@@ -9,7 +9,8 @@
 //     numeric index a cell appears at changes, but its identity does not.
 
 import { sanitizeLineFormat } from './line-format';
-import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat } from './types';
+import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
+import { sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
@@ -598,6 +599,65 @@ export class SheetImpl implements Sheet {
 
   hasFrozenPanes(): boolean {
     return (this.config.frozenRows ?? 0) > 0 || (this.config.frozenCols ?? 0) > 0;
+  }
+
+  // ============================================
+  // Sheet properties: visibility, tab colour, zoom, gridlines, right-to-left
+  // ============================================
+
+  getVisibility(): SheetVisibility {
+    return this.config.visibility ?? 'visible';
+  }
+
+  /** Show, hide or very-hide the sheet's tab. (Keeping one sheet visible is the workbook's rule: see `WorkbookImpl.setSheetVisibility`.) Anything but the three states is ignored. */
+  setVisibility(visibility: SheetVisibility): void {
+    const clean = sanitizeVisibility(visibility);
+    if (clean === undefined) return;
+    this.config.visibility = clean === 'visible' ? undefined : clean;
+    this.notifyStructureChange();
+  }
+
+  getTabColor(): string | undefined {
+    return this.config.tabColor;
+  }
+
+  /** `#rrggbb`, or `undefined` to clear it; anything else is ignored. */
+  setTabColor(color: string | undefined): void {
+    const clean = color === undefined ? undefined : sanitizeTabColor(color);
+    if (color !== undefined && clean === undefined) return;
+    this.config.tabColor = clean;
+    this.notifyStructureChange();
+  }
+
+  /** Percent (100 when none is set). */
+  getZoom(): number {
+    return this.config.zoom ?? 100;
+  }
+
+  /** A whole percent from 10 to 400 (100 clears it); anything else is ignored. */
+  setZoom(percent: number): void {
+    const clean = sanitizeZoom(percent);
+    if (clean === undefined) return;
+    this.config.zoom = clean === 100 ? undefined : clean;
+    this.notifyStructureChange();
+  }
+
+  getShowGridLines(): boolean {
+    return this.config.showGridLines !== false;
+  }
+
+  setShowGridLines(show: boolean): void {
+    this.config.showGridLines = show;
+    this.notifyStructureChange();
+  }
+
+  isRtl(): boolean {
+    return this.config.rtl === true;
+  }
+
+  setRtl(rtl: boolean): void {
+    this.config.rtl = rtl ? true : undefined;
+    this.notifyStructureChange();
   }
 
   // ============================================

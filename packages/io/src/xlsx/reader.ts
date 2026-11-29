@@ -47,7 +47,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   const budget = readBudget(limits, pkg.loss);
   const readParts = new Set<string>();
   const formats = readFormats(parts.styles, budget, (message) => warnings.push(message));
-  // where each workbook sheet (by its place in the workbook) went in `sheets`, for the active tab
+  // where each workbook sheet that has a tab (by its place in the workbook) went in `sheets`, for the active tab: a hidden sheet is never the active one
   const placed = new Map<number, number>();
   for (const [position, ref] of parts.workbook.sheets.entries()) {
     // only worksheets are read (a chart sheet has no cells), and one whose part is missing was already reported by the package
@@ -77,7 +77,6 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
         formats,
         sharedStrings: parts.sharedStrings,
         colors: parts.colors,
-        date1904: parts.workbook.date1904,
         maxSheetFormulaChars: limits.maxSheetFormulaChars,
         budget,
         warn: (message) => warnings.push(message),
@@ -88,7 +87,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
       names.forget(name);
       continue;
     }
-    placed.set(position, sheets.length);
+    if (sheet.visibility === undefined) placed.set(position, sheets.length);
     sheets.push(sheet);
   }
   sheetWarnings.close();
@@ -96,7 +95,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   // the package's own warnings (damaged parts, unresolvable relationships) come first, in the order they were met
   return {
     sheets,
-    activeSheetIndex: activeSheet(parts.workbook.activeTab, placed, sheets.length),
+    activeSheetIndex: activeSheet(parts.workbook.activeTab, placed),
     warnings: [...new Set([...pkg.warnings, ...warnings])],
     ...toImportExtras(parts),
     limitLoss: pkg.loss.items(),
@@ -133,12 +132,19 @@ class Names {
 
 /**
  * The editor's active sheet for the workbook's `activeTab` (a place among all sheets, chart sheets and sheets without a part
- * included; none: the editor's default). When that sheet was not read, the next one that was; past the last one, the last. Never outside `sheets`.
+ * included; none: the editor's default), among the sheets that have a tab (`placed`: hidden and very hidden sheets are not in it). When the
+ * sheet at that place was not read or is hidden, the next one that is shown; past the last one, the last one shown. 0 when
+ * no sheet is shown (the consumer keeps one visible). Never outside `sheets`.
  */
-function activeSheet(activeTab: number | undefined, placed: ReadonlyMap<number, number>, count: number): number | undefined {
+function activeSheet(activeTab: number | undefined, placed: ReadonlyMap<number, number>): number | undefined {
   if (activeTab === undefined) return undefined;
+  if (placed.size === 0) return 0;
   const tab = Math.max(activeTab, 0);
   let best: number | undefined;
-  for (const position of placed.keys()) if (position >= tab && (best === undefined || position < best)) best = position;
-  return best === undefined ? Math.max(count - 1, 0) : (placed.get(best) as number);
+  let last = -1;
+  for (const position of placed.keys()) {
+    if (position >= tab && (best === undefined || position < best)) best = position;
+    if (position > last) last = position;
+  }
+  return placed.get(best ?? last) as number;
 }

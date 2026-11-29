@@ -24,7 +24,8 @@
           "merges": [],
           "rowHeights": {},
           "showGridLines": true,
-          "sortOrder": []
+          "sortOrder": [],
+          "tabColor": "#ff8800"
         },
         "name": "First",
         "rowCount": 1000,
@@ -47,7 +48,8 @@
           "merges": [],
           "rowHeights": {},
           "showGridLines": true,
-          "sortOrder": []
+          "sortOrder": [],
+          "tabColor": "#00b050"
         },
         "name": "Second",
         "rowCount": 1000,
@@ -93,7 +95,8 @@
           "merges": [],
           "rowHeights": {},
           "showGridLines": true,
-          "sortOrder": []
+          "sortOrder": [],
+          "visibility": "hidden"
         },
         "name": "Hidden",
         "rowCount": 1000,
@@ -116,7 +119,8 @@
           "merges": [],
           "rowHeights": {},
           "showGridLines": true,
-          "sortOrder": []
+          "sortOrder": [],
+          "visibility": "veryHidden"
         },
         "name": "Very hidden",
         "rowCount": 1000,

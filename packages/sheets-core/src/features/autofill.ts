@@ -2,6 +2,7 @@
 
 import type { CellValue } from '../types';
 import { excelDateToJS, jsToExcelDate } from '../utils/format-utils';
+import type { DateSystem } from '../number-format';
 
 // Built-in fill lists, mirroring Excel's default custom lists.
 const MONTHS_FULL = [
@@ -25,7 +26,7 @@ type Casing = 'lower' | 'upper' | 'title';
  */
 export type SeriesKind =
   | { kind: 'arithmetic'; start: number; step: number }
-  | { kind: 'dateMonth'; startSerial: number; monthStep: number }
+  | { kind: 'dateMonth'; startSerial: number; monthStep: number; system?: DateSystem }
   | { kind: 'list'; list: string[]; startIndex: number; step: number; casing: Casing }
   | { kind: 'textNumber'; prefix: string; start: number; step: number; pad: number }
   | { kind: 'copy' };
@@ -33,6 +34,8 @@ export type SeriesKind =
 export interface DetectSeriesOptions {
   /** The source cells are date-formatted — enables month/year series detection. */
   isDate?: boolean;
+  /** The workbook's date system (default 1900): serials are read and made in it. */
+  dateSystem?: DateSystem;
 }
 
 /** Detect a constant-step run of numbers (needs at least two values). */
@@ -52,9 +55,9 @@ function detectArithmetic(nums: number[]): SeriesKind | null {
  * every date shares the same day-of-month and consecutive months differ by a
  * constant. A 12-month step is a year series.
  */
-function detectDateMonthSeries(serials: number[]): SeriesKind | null {
+function detectDateMonthSeries(serials: number[], system: DateSystem): SeriesKind | null {
   if (serials.length < 2) return null;
-  const dates = serials.map((s) => excelDateToJS(s));
+  const dates = serials.map((s) => excelDateToJS(s, system));
   const day0 = dates[0].getUTCDate();
   if (!dates.every((d) => d.getUTCDate() === day0)) return null;
 
@@ -64,7 +67,7 @@ function detectDateMonthSeries(serials: number[]): SeriesKind | null {
   for (let i = 2; i < dates.length; i++) {
     if (absMonth(dates[i]) - absMonth(dates[i - 1]) !== step) return null;
   }
-  return { kind: 'dateMonth', startSerial: serials[0], monthStep: step };
+  return { kind: 'dateMonth', startSerial: serials[0], monthStep: step, ...(system === 1904 ? { system } : {}) };
 }
 
 function detectCasing(s: string): Casing {
@@ -163,7 +166,7 @@ export function detectSeries(
       // a day step would otherwise be ambiguous.
       if (nums.length === 1) return { kind: 'arithmetic', start: nums[0], step: 1 };
       return (
-        detectDateMonthSeries(nums) ??
+        detectDateMonthSeries(nums, opts.dateSystem ?? 1900) ??
         detectArithmetic(nums) ??
         { kind: 'copy' }
       );
@@ -198,14 +201,15 @@ export function extrapolate(
       return series.start + series.step * index;
 
     case 'dateMonth': {
-      const base = excelDateToJS(series.startSerial);
+      const system = series.system ?? 1900;
+      const base = excelDateToJS(series.startSerial, system);
       const totalMonths = base.getUTCMonth() + series.monthStep * index;
       const year = base.getUTCFullYear() + Math.floor(totalMonths / 12);
       const month = ((totalMonths % 12) + 12) % 12;
       // Clamp the day to the target month's length (e.g. Jan 31 → Feb 28).
       const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
       const day = Math.min(base.getUTCDate(), lastDay);
-      return jsToExcelDate(new Date(Date.UTC(year, month, day)));
+      return jsToExcelDate(new Date(Date.UTC(year, month, day)), system);
     }
 
     case 'list': {

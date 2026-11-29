@@ -40,3 +40,6 @@ export const boolAttr = (v: string | undefined): boolean | undefined => (v === u
 export function put<T extends object, K extends keyof T>(target: T, key: K, value: T[K] | undefined): void {
   if (value !== undefined) target[key] = value as T[K];
 }
+
+/** An `xsd:boolean` attribute (`1`, `0`, `true`, `false`), or `undefined` when it is absent or anything else (a lenient `boolAttr` would read other text as false). */
+export const xsdBoolAttr = (v: string | undefined): boolean | undefined => (v === '1' || v === 'true' ? true : v === '0' || v === 'false' ? false : undefined);

@@ -305,6 +305,16 @@ describe('readWorkbook: workbook-level properties', () => {
       forceFullCalc: true,
     });
   });
+  it('reads no calcPr number or boolean outside what ECMA-376 and Excel allow', async () => {
+    const calc = async (attrs: string) => (await read(await workbookZip(`<calcPr ${attrs}/>`, []))).info.calc;
+    expect(await calc('iterateCount="0" iterateDelta="-0.5" iterate="maybe" fullCalcOnLoad="yes"')).toEqual({});
+    expect(await calc('iterateCount="32768" iterateDelta="NaN"')).toEqual({});
+    expect(await calc('iterateCount="99999999999999" iterateDelta="Infinity"')).toEqual({});
+    expect(await calc('iterateCount="1.5" iterateDelta="1e999"')).toEqual({});
+    expect(await calc('iterateCount="1" iterateDelta="0" iterate="true" calcOnSave="0" fullPrecision="false"')).toEqual({ iterateCount: 1, iterateDelta: 0, iterate: true, calcOnSave: false, fullPrecision: false });
+    expect(await calc('iterateCount="32767"')).toEqual({ iterateCount: 32767 });
+  });
+
   it('ignores unknown calcMode and refMode values, and has no calc properties when calcPr is absent', async () => {
     expect((await read(await workbookZip('<calcPr calcMode="weird" refMode="Z9"/>', []))).info.calc).toEqual({});
     expect((await read(await workbookZip('', []))).info.calc).toEqual({});

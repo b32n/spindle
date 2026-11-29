@@ -63,7 +63,7 @@ describe('detectXlsxLoss', () => {
     expect(describeImportLoss(report)[0]).toMatch(/^\d+ × /);
   });
 
-  it('reports named ranges (not the built-in print ones), hidden sheets, charts, images, comments and macros', async () => {
+  it('reports named ranges (not the built-in print ones), charts, images, comments and macros (a hidden sheet is kept, so it is not reported)', async () => {
     const bytes = await patch(await plainXlsx(), async (zip) => {
       let wb = await zip.file('xl/workbook.xml')!.async('string');
       wb = wb.replace(/(<sheet [^>]*name="Other"[^>]*?) state="visible"/, '$1 state="hidden"');
@@ -77,10 +77,10 @@ describe('detectXlsxLoss', () => {
     });
     const report = await detectXlsxLoss(bytes);
     expect(ids(report)).toEqual(
-      ['xlsx.charts', 'xlsx.comments', 'xlsx.definedNames', 'xlsx.hiddenSheets', 'xlsx.images', 'xlsx.macros', 'xlsx.tables'].sort()
+      ['xlsx.charts', 'xlsx.comments', 'xlsx.definedNames', 'xlsx.images', 'xlsx.macros', 'xlsx.tables'].sort()
     );
     expect(report.items.find((i) => i.id === 'xlsx.definedNames')).toMatchObject({ count: 1, where: ['Rate'] });
-    expect(report.items.find((i) => i.id === 'xlsx.hiddenSheets')).toMatchObject({ count: 1, where: ['Other'] });
+    expect(report.items.find((i) => i.id === 'xlsx.hiddenSheets')).toBeUndefined();
   });
 
   it('an empty <workbookProtection/> or sheet="0" protection (LibreOffice) is not protection', async () => {

@@ -16,7 +16,8 @@ import {
 } from './y-schema';
 import { getCollabBlockers } from './blockers';
 
-// S6 added the column / row default formats (flat keys of the sheet's meta map) and style fields, so the layout is at version 3.
+// S6 added the column / row default formats (flat keys of the sheet's meta map) and style fields, so the layout was at version 3 (S7 raised it to 4:
+// these tests hold for any version from 3 on, so they read the current one).
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 
@@ -34,18 +35,18 @@ function formatted(): WorkbookImpl {
 describe('column and row formats in the Y layout (schema version 3)', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('is at version 3, stamped on a hydrated room, and a version 2 client refuses it', () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(3);
+  it('is at least version 3, stamped on a hydrated room, and a version 2 client refuses it', () => {
+    expect(COLLAB_SCHEMA_VERSION).toBeGreaterThanOrEqual(3);
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, formatted().getData());
-    expect(readSchemaVersion(ydoc)).toBe(3);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(() => assertSchemaVersion(ydoc, 2)).toThrow(CollabSchemaVersionError);
-    expect(() => assertSchemaVersion(ydoc, 3)).not.toThrow();
+    expect(() => assertSchemaVersion(ydoc, COLLAB_SCHEMA_VERSION)).not.toThrow();
     try {
       assertSchemaVersion(ydoc, 2);
     } catch (e) {
-      expect(e).toMatchObject({ roomVersion: 3, supportedVersion: 2 });
-      expect((e as Error).message).toMatch(/version 3.*only supports up to version 2/);
+      expect(e).toMatchObject({ roomVersion: COLLAB_SCHEMA_VERSION, supportedVersion: 2 });
+      expect((e as Error).message).toMatch(new RegExp(`version ${COLLAB_SCHEMA_VERSION}.*only supports up to version 2`));
     }
   });
 
@@ -165,19 +166,19 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     expect(meta.get('name')).toBe('unrelated');
   });
 
-  it('stampSchemaVersion raises 1 and 2 to 3, is idempotent and never lowers a newer version', () => {
+  it('stampSchemaVersion raises 1 and 2 to the current version, is idempotent and never lowers a newer version', () => {
     const ydoc = new Y.Doc();
     stampSchemaVersion(ydoc);
-    expect(readSchemaVersion(ydoc)).toBe(3);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ydoc.getMap('meta').set('schemaVersion', 2);
     stampSchemaVersion(ydoc);
-    expect(readSchemaVersion(ydoc)).toBe(3);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ydoc.getMap('meta').set('schemaVersion', 9);
     stampSchemaVersion(ydoc);
     expect(readSchemaVersion(ydoc)).toBe(9);
   });
 
-  it('a v3 client stamps a version 2 room on attach: a version 2 client is then refused, an old state still loads, a newer room is refused', async () => {
+  it('a current client stamps a version 2 room on attach: a version 2 client is then refused, an old state still loads, a newer room is refused', async () => {
     const a = new WorkbookImpl('room', 'WB');
     a.setCellValue(undefined, 0, 0, 'hello');
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'v2' });
@@ -186,8 +187,8 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'v2' });
     expect(b.getCell(undefined, 0, 0)?.value).toBe('hello');
-    expect(readSchemaVersion(hb.ydoc)).toBe(3);
-    expect(readSchemaVersion(ha.ydoc)).toBe(3);
+    expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(() => assertSchemaVersion(hb.ydoc, 2)).toThrow(CollabSchemaVersionError);
     expect(getCollabBlockers(b.getData())).toEqual([]);
     const c = new WorkbookImpl('c', 'C');
@@ -203,7 +204,7 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'first' });
     ha.ydoc.getMap('meta').set('schemaVersion', 2);
     a.getSheet(undefined)!.setColFormat(1, { styleId: a.getStylePool().getOrCreate({ bold: true }) });
-    expect(readSchemaVersion(ha.ydoc)).toBe(3);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.detach();
   });
 });
@@ -277,7 +278,7 @@ describe.each([['B then C'], ['C then B']])('concurrent first writes into a pre-
     const winner = a.getSheet(undefined)!.getColFormat(3)?.styleId;
     expect(b.getSheet(undefined)!.getColFormat(3)?.styleId).toBe(winner);
     expect(c.getSheet(undefined)!.getColFormat(3)?.styleId).toBe(winner);
-    expect(readSchemaVersion(ha.ydoc)).toBe(3);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.detach();
     hb.detach();
     hc.detach();
