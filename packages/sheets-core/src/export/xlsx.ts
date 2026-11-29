@@ -1,4 +1,4 @@
-import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport } from '@b32nio/spindle-shared/export/xlsx';
+import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
 import type { ImportXlsxOptions } from '@b32nio/spindle-io/xlsx';
 
 // The XLSX reader/writer lives in the separate @b32nio/spindle-io package; load it on first use so
@@ -429,8 +429,8 @@ function toWorkbookData(
   const noTab = !sheets.some((s) => s.config.visibility === undefined);
   if (noTab) sheets[0].config.visibility = undefined;
   // the active sheet is one that has a tab (the reader already chose among them; this is for the case where there is none)
-  const wanted = result.activeSheetIndex ?? 0;
-  const activeIndex = sheets[wanted]?.config.visibility === undefined ? wanted : 0;
+  const wanted = Math.min(Math.max(result.activeSheetIndex ?? 0, 0), sheets.length - 1);
+  const activeIndex = sheets[wanted].config.visibility === undefined ? wanted : 0;
   const data: WorkbookData = {
     id: workbook.id,
     name: workbook.name,
@@ -440,7 +440,7 @@ function toWorkbookData(
     stylePool: Object.fromEntries(stylePool.getAllStyles()),
     formatPool: Object.fromEntries(formatPool.getAllFormats()),
     sheets,
-    ...(result.workbook?.date1904 ? { date1904: true } : {}),
+    ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
     ...calcSettingsOf(result),
   };
   return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, allHidden: noTab };
@@ -448,7 +448,8 @@ function toWorkbookData(
 
 /** The calculation settings of the file as the model keeps them (`calcId`, the version stamp of the program that last calculated, is not kept: the writer always sets its own). */
 function calcSettingsOf(result: SpreadsheetImportResult): Pick<WorkbookData, 'calcSettings'> {
-  const { calcId: _calcId, ...rest } = result.workbook?.calc ?? {};
+  // (the own reader always sets the workbook facts)
+  const { calcId: _calcId, ...rest } = (result.workbook as XlsxWorkbookInfo).calc;
   const calcSettings = sanitizeCalcSettings(rest);
   return calcSettings ? { calcSettings } : {};
 }

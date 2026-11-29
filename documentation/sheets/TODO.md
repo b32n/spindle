@@ -124,6 +124,9 @@ statistical, date/time, information, financial, reference and array categories
       but manual calculation, iterative calculation (`iterate`, `iterateCount`, `iterateDelta`), precision as displayed and R1C1 references are not applied: a
       circular reference always takes the circular value (0 by default: `circularReferenceMode`), as `settleCircularMarkers` does. Repro: a file with
       `<calcPr iterate="1" iterateCount="100"/>` and `A1: =A1+1` opens with A1 = 0, Excel shows 100 after a recalculation.
+- [ ] **Print areas and print titles are not stored** (S7 left the hook; S8, named ranges, owns them). The reader already returns `_xlnm.Print_Area` and
+      `_xlnm.Print_Titles` in `XlsxWorkbookInfo.definedNames` (`builtin: true`, with `localSheetId`) and the loss detector reports them (`xlsx.print.areas`,
+      `.titles`); nothing in the model holds them yet and a save drops them.
 - [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
 - [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
       view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too.

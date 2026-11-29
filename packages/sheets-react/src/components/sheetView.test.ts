@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  canvasPixelRatio, hideTab, layoutSize, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  canvasPixelRatio, dateSystemOf, hideTab, layoutSize, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -94,5 +94,27 @@ describe('sheetViewState', () => {
     wb.getSheet().setShowGridLines(false);
     wb.setDate1904(true);
     expect(sheetViewState(wb.getSheet(), wb)).toEqual({ showGridLines: false, dateSystem: 1904 });
+  });
+});
+
+describe('dateSystemOf', () => {
+  it('is 1900 unless the workbook is in the 1904 system', () => {
+    expect(dateSystemOf({ date1904: false })).toBe(1900);
+    expect(dateSystemOf({ date1904: true })).toBe(1904);
+  });
+});
+
+describe('canvasPixelRatio reads the device ratio from the window when it has one', () => {
+  const g = globalThis as unknown as { window?: unknown };
+  afterEach(() => {
+    delete g.window;
+  });
+  it('uses window.devicePixelRatio, 1 when it has none, and 1 without a window', () => {
+    g.window = { devicePixelRatio: 3 };
+    expect(canvasPixelRatio(2)).toBe(6);
+    g.window = {};
+    expect(canvasPixelRatio(2)).toBe(2);
+    delete g.window;
+    expect(canvasPixelRatio(1.5)).toBe(1.5);
   });
 });

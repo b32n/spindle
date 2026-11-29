@@ -13,7 +13,7 @@ import { formatSelectionLabel } from './selectionLabel';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
-import { canvasPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
+import { canvasPixelRatio, dateSystemOf, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
 import { FilterManager } from '@b32nio/spindle-sheets-core';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
@@ -792,7 +792,7 @@ export const CanvasGrid = memo(function CanvasGrid({
           });
         const series = hasFormula
           ? { kind: 'copy' as const }
-          : detectSeries(sourceValues, { isDate, dateSystem: workbook.date1904 ? 1904 : 1900 });
+          : detectSeries(sourceValues, { isDate, dateSystem: dateSystemOf(workbook) });
 
         for (let pos = targetStart; pos <= targetEnd; pos++) {
           if (pos >= srcStart && pos <= srcEnd) continue; // leave the source intact

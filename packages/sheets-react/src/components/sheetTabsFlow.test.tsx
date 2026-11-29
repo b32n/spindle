@@ -1,0 +1,197 @@
+import React from 'react';
+import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import { findAll, flushEffects, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
+
+// The sheet tabs driven through their handlers, with the hooks stood in by miniReact (no DOM under node): hide and unhide from the tab menu,
+// the tab strip following the workbook's events, the menu closing, and the zoom control.
+
+const mockWb: { current: WorkbookImpl } = { current: undefined as unknown as WorkbookImpl };
+jest.mock('react', () => {
+  const actual = jest.requireActual('react');
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const merged = { ...actual, ...require('./miniReact').mockHooks };
+  return { __esModule: true, ...merged, default: merged };
+});
+jest.mock('../context/WorkbookContext', () => ({
+  useWorkbook: () => ({ workbook: mockWb.current, updateWorkbook: (fn: (wb: WorkbookImpl) => void) => fn(mockWb.current) }),
+}));
+
+import { SheetTabs } from './SheetTabs';
+
+type Listener = (e: unknown) => void;
+const listeners = new Map<string, Set<Listener>>();
+beforeAll(() => {
+  (globalThis as unknown as { document: unknown }).document = {
+    addEventListener: (type: string, fn: Listener) => (listeners.get(type) ?? listeners.set(type, new Set()).get(type))!.add(fn),
+    removeEventListener: (type: string, fn: Listener) => listeners.get(type)?.delete(fn),
+  };
+  void mockHooks;
+});
+afterEach(() => {
+  reset();
+  listeners.clear();
+});
+
+const noEvent = { preventDefault: () => {}, stopPropagation: () => {} };
+const tabs = (tree: unknown) => findAll(tree, (el) => el.props.className === 'sheet-tab');
+const menuOf = (tree: unknown) => findAll(tree, (el) => el.props.role === 'menu')[0];
+const items = (tree: unknown) => findAll(tree, (el) => el.props.role === 'menuitem');
+const click = (el: MiniElement, extra: Record<string, unknown> = {}) => (el.props.onClick as (e: unknown) => void)({ ...noEvent, ...extra });
+
+function setup(): { wb: WorkbookImpl; ids: string[] } {
+  const wb = new WorkbookImpl('w', 'W');
+  wb.addSheet('Two');
+  wb.addSheet('Three');
+  mockWb.current = wb;
+  return { wb, ids: [...wb.sheets.keys()] };
+}
+const names = (tree: unknown) => tabs(tree).map((t) => textOf(t.props.children).replace('×', ''));
+
+describe('SheetTabs flow', () => {
+  it('lists the tabs, follows hide and unhide events, and shows the colour', () => {
+    const { wb, ids } = setup();
+    wb.getSheet(ids[0]).setTabColor('#00b050');
+    const root = <SheetTabs />;
+    let tree = settle(root);
+    expect(names(tree)).toEqual(['Sheet1', 'Two', 'Three']);
+    expect((tabs(tree)[0].props.style as Record<string, unknown>).borderBottom).toBe('3px solid #00b050');
+    wb.setSheetVisibility(ids[1], 'hidden');
+    tree = settle(root);
+    expect(names(tree)).toEqual(['Sheet1', 'Three']);
+    wb.renameSheet(ids[2], 'Renamed');
+    expect(names(settle(root))).toEqual(['Sheet1', 'Renamed']);
+  });
+
+  it('right-click opens the menu; Unhide brings a hidden sheet back and closes the menu', () => {
+    const { wb, ids } = setup();
+    wb.setSheetVisibility(ids[1], 'hidden');
+    wb.setSheetVisibility(ids[2], 'veryHidden');
+    const root = <SheetTabs />;
+    let tree = settle(root);
+    expect(menuOf(tree)).toBeUndefined();
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 30, clientY: 400 });
+    tree = settle(root);
+    expect(textOf(menuOf(tree))).toBe('HideUnhide Two');
+    expect(items(tree)[0].props['aria-disabled']).toBe(true); // the only tab
+    click(items(tree)[1]);
+    tree = settle(root);
+    expect(wb.isSheetVisible(ids[1])).toBe(true);
+    expect(wb.getSheet(ids[2]).getVisibility()).toBe('veryHidden');
+    expect(menuOf(tree)).toBeUndefined();
+    expect(names(tree)).toEqual(['Sheet1', 'Two']);
+  });
+
+  it('Hide hides the tab, moves the view to another sheet and tells onSheetSelect; a disabled Hide does nothing', () => {
+    const { wb, ids } = setup();
+    const selected: string[] = [];
+    const root = <SheetTabs onSheetSelect={(id) => selected.push(id)} />;
+    let tree = settle(root);
+    wb.setActiveSheet(ids[1]);
+    (tabs(tree)[1].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    tree = settle(root);
+    expect(items(tree)[0].props['aria-disabled']).toBe(false);
+    click(items(tree)[0]);
+    tree = settle(root);
+    expect(names(tree)).toEqual(['Sheet1', 'Three']);
+    expect(wb.activeSheetId).toBe(ids[2]);
+    expect(selected).toEqual([ids[2]]);
+    // a menu on the last two tabs: hide one, then Hide is disabled on the other and its click does nothing
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    tree = settle(root);
+    click(items(tree)[0]);
+    tree = settle(root);
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    tree = settle(root);
+    expect(items(tree)[0].props['aria-disabled']).toBe(true);
+    click(items(tree)[0]);
+    expect(wb.getVisibleSheetIds()).toHaveLength(1);
+  });
+
+  it('a read-only strip opens no menu, and a menu already open does nothing once it is read-only', () => {
+    const { wb, ids } = setup();
+    wb.setSheetVisibility(ids[1], 'hidden');
+    let tree = settle(<SheetTabs readOnly />);
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    expect(menuOf(settle(<SheetTabs readOnly />))).toBeUndefined();
+    tree = settle(<SheetTabs />);
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    tree = settle(<SheetTabs />);
+    const open = items(tree);
+    tree = settle(<SheetTabs readOnly />);
+    const [hide, unhide] = [findAll(tree, (el) => el.props.role === 'menuitem')[0], findAll(tree, (el) => el.props.role === 'menuitem')[1]];
+    click(hide);
+    click(unhide);
+    expect(open).toHaveLength(2);
+    expect(wb.isSheetVisible(ids[1])).toBe(false);
+  });
+
+  it('the menu closes on Escape and on a press outside, and stays open on a press inside', () => {
+    const { ids } = setup();
+    void ids;
+    const root = <SheetTabs />;
+    let tree = settle(root);
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    tree = settle(root);
+    // the menu element's ref: pretend the press target is inside it or not
+    const menu = menuOf(tree) as MiniElement & { ref?: { current: unknown } };
+    // (React 19 keeps `ref` among the props, earlier versions beside them)
+    const ref = (menu.props.ref ?? menu.ref) as { current: unknown };
+    ref.current = { contains: (t: unknown) => t === 'inside' };
+    const down = [...(listeners.get('mousedown') ?? [])][0];
+    const key = [...(listeners.get('keydown') ?? [])][0];
+    down({ target: 'inside' });
+    expect(menuOf(settle(root))).toBeDefined();
+    key({ key: 'Enter' });
+    expect(menuOf(settle(root))).toBeDefined();
+    down({ target: 'outside' });
+    expect(menuOf(settle(root))).toBeUndefined();
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    tree = settle(root);
+    [...(listeners.get('keydown') ?? [])][0]({ key: 'Escape' });
+    expect(menuOf(settle(root))).toBeUndefined();
+  });
+
+  it('removes its listeners when the menu goes away', () => {
+    setup();
+    const root = <SheetTabs />;
+    let tree = settle(root);
+    (tabs(tree)[0].props.onContextMenu as (e: unknown) => void)({ ...noEvent, clientX: 0, clientY: 0 });
+    tree = settle(root);
+    expect(listeners.get('mousedown')?.size).toBe(1);
+    reset();
+    expect(listeners.get('mousedown')?.size).toBe(0);
+    expect(listeners.get('keydown')?.size).toBe(0);
+    void flushEffects;
+  });
+
+  it('the zoom control sets the zoom of the active sheet, with a choice for its own value', () => {
+    const { wb } = setup();
+    const root = <SheetTabs />;
+    let tree = settle(root);
+    const select = findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0];
+    expect(select.props.value).toBe(100);
+    (select.props.onChange as (e: unknown) => void)({ target: { value: '150' } });
+    expect(wb.getSheet().getZoom()).toBe(150);
+    tree = settle(root);
+    expect(findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0].props.value).toBe(150);
+    wb.getSheet().setZoom(90);
+    tree = settle(root);
+    expect(textOf(findAll(tree, (el) => el.props['data-testid'] === 'sheet-zoom')[0])).toBe('50%75%90%100%125%150%200%300%400%');
+  });
+
+  it('adds, renames and deletes sheets through the tab strip (the pre-existing handlers keep working with the filtered list)', () => {
+    const { wb, ids } = setup();
+    wb.setSheetVisibility(ids[2], 'hidden');
+    const added: boolean[] = [];
+    const root = <SheetTabs onSheetAdd={() => added.push(true)} onSheetDelete={() => added.push(false)} />;
+    let tree = settle(root);
+    const add = findAll(tree, (el) => el.props.title === 'Add new sheet')[0];
+    (add.props.onClick as () => void)();
+    expect(wb.sheets.size).toBe(4);
+    tree = settle(root);
+    const del = findAll(tree, (el) => el.props.title === 'Delete sheet')[0];
+    (del.props.onClick as (e: unknown) => void)(noEvent);
+    expect(added).toEqual([true, false]);
+    expect(wb.sheets.size).toBe(3);
+  });
+});

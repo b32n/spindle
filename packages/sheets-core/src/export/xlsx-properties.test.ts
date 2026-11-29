@@ -110,6 +110,12 @@ describe('sheet and workbook properties through XLSX', () => {
     expect(await read(out, 'xl/workbook.xml')).toMatch(/activeTab="0"/);
   });
 
+  it('exports a workbook whose active sheet id is not a sheet (it opens on the first)', async () => {
+    const wb = book();
+    wb.activeSheetId = 'gone';
+    expect(await read(await exportToXlsx(wb), 'xl/workbook.xml')).toMatch(/activeTab="0"/);
+  });
+
   it('shows the first sheet and reports it when the file hides every worksheet', async () => {
     const wb = book();
     const bytes = await patched(wb, (f) => {

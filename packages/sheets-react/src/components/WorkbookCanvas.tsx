@@ -11,7 +11,7 @@ import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, 
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
-import { layoutSize, zoomFactor } from './sheetView';
+import { dateSystemOf, layoutSize, zoomFactor } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
 import { ContextMenu } from './ContextMenu';
 import { HeaderContextMenu } from './HeaderContextMenu';
@@ -325,7 +325,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       }
       // Recognise a typed date and store it as an Excel serial with a date
       // format — matching how Excel / Google Sheets auto-detect on entry.
-      const dateSerial = parseDateString(raw, workbook.date1904 ? 1904 : 1900);
+      const dateSerial = parseDateString(raw, dateSystemOf(workbook));
       if (dateSerial !== null) {
         // Pick a display pattern matching the user's input style: slashes
         // round-trip as MM/DD/YYYY, dashes/dots as DD-MM-YYYY, ISO as YYYY-MM-DD.
@@ -808,7 +808,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
               // If applying date formatting to a string value, try to parse it as a date
               if (format.type && ['date', 'time', 'datetime'].includes(format.type) &&
                   cell && typeof cell.value === 'string') {
-                const dateSerial = parseDateString(cell.value, workbook.date1904 ? 1904 : 1900);
+                const dateSerial = parseDateString(cell.value, dateSystemOf(workbook));
                 if (dateSerial !== null) {
                   updatedCell.value = dateSerial;
                 }
@@ -1187,7 +1187,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             top: 0,
             width: layoutSize(canvasAreaWidth, zoom),
             height: layoutSize(canvasAreaHeight, zoom),
-            transform: zoom === 1 ? undefined : `scale(${zoom})`,
+            transform: `scale(${zoom})`,
             transformOrigin: '0 0',
           }}
         >
@@ -1229,7 +1229,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             height={editPosition.height}
             isEditingFormula={isEditingFormula}
             cellFormat={editingCellFormat}
-            dateSystem={workbook.date1904 ? 1904 : 1900}
+            dateSystem={dateSystemOf(workbook)}
             interceptKeyDown={formulaAssist.onKeyDown}
             onSelectionChange={setCaret}
           />

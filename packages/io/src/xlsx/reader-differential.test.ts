@@ -35,6 +35,7 @@ import { exportXlsx } from './writer';
 //   date1904Kept           in a 1904 workbook (S7) a number whose format the old reader took for a date is kept as the file has it: the
 //                           old reader moved it by 1462 days to a 1900 serial; the own reader keeps the serial and the workbook says
 //                           `date1904`, so the editor counts from 1904-01-01 and writes the file back unshifted
+//   hiddenActive            the active tab is a hidden or very hidden sheet (S7): the old reader made it the active sheet, the own reader never does (the next sheet with a tab is)
 //   sheetProperties         a sheet's visibility (hidden, very hidden), tab colour, zoom, hidden grid lines or right-to-left view (S7): the old reader had no such fields
 //   patternFill             a pattern fill (`darkGray`, `lightGrid`...) the old reader dropped: the style has `fillPattern` and `patternColor`
 //   borderStyle             a border side of one of the seven line styles the old reader's set lacked (`hair`, `dashDot`, `dashDotDot`,
@@ -79,6 +80,7 @@ type Category =
   | 'escapeKept'
   | 'date1904Kept'
   | 'sheetProperties'
+  | 'hiddenActive'
   | 'newWarning';
 
 /**
@@ -258,7 +260,11 @@ function compareCell(
 function compare(o: SpreadsheetImportResult, n: SpreadsheetImportResult): { unexplained: string[]; seen: Category[] } {
   const unexplained: string[] = [];
   const seen: Category[] = [];
-  if (o.activeSheetIndex !== n.activeSheetIndex) unexplained.push(`active sheet ${o.activeSheetIndex} vs ${n.activeSheetIndex}`);
+  if (o.activeSheetIndex !== n.activeSheetIndex) {
+    // the old reader's active sheet is one that has no tab in the editor: the own reader's is the next one that has
+    if (o.activeSheetIndex !== undefined && n.sheets[o.activeSheetIndex]?.visibility !== undefined) seen.push('hiddenActive');
+    else unexplained.push(`active sheet ${o.activeSheetIndex} vs ${n.activeSheetIndex}`);
+  }
   if (o.sheets.length !== n.sheets.length) return { unexplained: [`${o.sheets.length} sheets vs ${n.sheets.length}`], seen };
   o.sheets.forEach((os, i) => {
     const ns = n.sheets[i];
@@ -392,7 +398,7 @@ describe('differential: own reader against the exceljs reader, over the corpus',
     // (falsyResult was 7 until the xlsxwriter-rich SORT probe saved its real result "N" instead of xlsxwriter's placeholder 0)
     // (S6: the styles-theme and styles-basic files carry the pattern fills, border styles, indent and shrink-to-fit the old reader dropped; a pattern
     // or gradient fill's colours count as resolved colours too)
-    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, date1904Kept: 5, falsyResult: 6, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, sheetProperties: 8, sizePastLastCell: 2, textLayout: 2 });
+    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, date1904Kept: 12, falsyResult: 6, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
   });
 
   it('lists the files the old reader could not read: the own reader reads them or refuses them with an ImportError', async () => {
@@ -800,5 +806,24 @@ describe('differential: own reader against the exceljs reader, over generated wo
   it('only ever needs the named improvements', () => {
     // a falsy cached result and dates whose serial the old reader moved through a Date are what generated workbooks can show
     expect(Object.keys(tally(seen)).sort()).toEqual(['dateFloat', 'falsyResult', 'sizePastLastCell']);
+  });
+});
+
+describe('differential: hiddenActive is no wider than its name', () => {
+  const result = (active: number | undefined, visibility: Array<SpreadsheetSheet['visibility']>): SpreadsheetImportResult => ({
+    sheets: visibility.map((v, i) => ({ name: `S${i}`, cells: new Map(), ...(v === undefined ? {} : { visibility: v }) })),
+    warnings: [],
+    activeSheetIndex: active,
+  });
+
+  it('is the old active sheet being hidden in the new result, whatever the new active sheet is', () => {
+    expect(compare(result(0, [undefined, undefined]), result(1, ['hidden', undefined]))).toEqual({ unexplained: [], seen: ['hiddenActive', 'sheetProperties'] });
+    expect(compare(result(1, [undefined, undefined]), result(0, [undefined, 'veryHidden'])).seen).toContain('hiddenActive');
+  });
+
+  it('is not a visible old active sheet, and not an old active sheet that is missing', () => {
+    expect(compare(result(0, [undefined, undefined]), result(1, [undefined, undefined])).unexplained).toEqual(['active sheet 0 vs 1']);
+    expect(compare(result(undefined, [undefined, undefined]), result(1, [undefined, undefined])).unexplained).toEqual(['active sheet undefined vs 1']);
+    expect(compare(result(5, [undefined, undefined]), result(1, [undefined, undefined])).unexplained).toEqual(['active sheet 5 vs 1']);
   });
 });

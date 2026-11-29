@@ -88,12 +88,12 @@ describe('CanvasGrid and WorkbookCanvas use the zoom and sheet properties', () =
   it('sets the pixel ratio from the zoom before resizing, and spreads sheetViewState into the render state', () => {
     expect(grid).toMatch(/setPixelRatio\(canvasPixelRatio\(zoom\)\);\s*rendererRef\.current\.resize\(width, height\)/);
     expect(grid).toMatch(/\.\.\.sheetViewState\(sheet, workbook\)/);
-    expect(grid).toMatch(/detectSeries\(sourceValues, \{ isDate, dateSystem: workbook\.date1904 \? 1904 : 1900 \}\)/);
+    expect(grid).toMatch(/detectSeries\(sourceValues, \{ isDate, dateSystem: dateSystemOf\(workbook\) \}\)/);
   });
 
   it('reads typed dates and the date picker in the workbook\'s date system', () => {
-    expect(canvas.match(/parseDateString\([^)]*workbook\.date1904 \? 1904 : 1900\)/g)).toHaveLength(2);
-    expect(canvas).toMatch(/dateSystem=\{workbook\.date1904 \? 1904 : 1900\}/);
+    expect(canvas.match(/parseDateString\([^)]*dateSystemOf\(workbook\)\)/g)).toHaveLength(2);
+    expect(canvas).toMatch(/dateSystem=\{dateSystemOf\(workbook\)\}/);
     const overlay = readFileSync(join(__dirname, 'EditOverlay.tsx'), 'utf8');
     expect(overlay).toMatch(/excelDateToJS\(numValue, dateSystem\)/);
     expect(overlay).toMatch(/dateStringToExcelSerial\(pickerValue, dateSystem\)/);
@@ -104,6 +104,6 @@ describe('CanvasGrid and WorkbookCanvas use the zoom and sheet properties', () =
     expect(canvas).toMatch(/const zoom = zoomFactor\(workbook\.getSheet\(\)\.getZoom\(\)\)/);
     expect(canvas).toMatch(/width=\{layoutSize\(canvasAreaWidth, zoom\)\}/);
     expect(canvas).toMatch(/zoom=\{zoom\}/);
-    expect(canvas).toMatch(/transform: zoom === 1 \? undefined : `scale\(\$\{zoom\}\)`/);
+    expect(canvas).toMatch(/transform: `scale\(\$\{zoom\}\)`/);
   });
 });

@@ -63,7 +63,7 @@ function timeParts(serial: number): { hour: number; minute: number; second: numb
 }
 
 /** Parse a date string (ISO or M/D/Y), optionally with a trailing time. */
-function parseDateString(text: string, system: DateSystem = 1900): number | null {
+function parseDateString(text: string, system: DateSystem): number | null {
   const trimmed = text.trim();
   const spaceIdx = trimmed.indexOf(' ');
   const datePart = spaceIdx >= 0 ? trimmed.slice(0, spaceIdx) : trimmed;
@@ -126,7 +126,7 @@ export function toSerial(v: unknown, system: DateSystem = 1900): number {
 }
 
 /** Days in a month of Excel's calendar (February 1900 has 29). */
-function daysInMonth(year: number, month: number, system: DateSystem = 1900): number {
+function daysInMonth(year: number, month: number, system: DateSystem): number {
   return ymdToSerial(year, month + 1, 1, system) - ymdToSerial(year, month, 1, system);
 }
 

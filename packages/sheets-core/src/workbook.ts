@@ -192,7 +192,8 @@ export class WorkbookImpl implements Workbook {
     this.sheets.delete(sheetId);
     if (this.activeSheetId === sheetId) {
       // Switch to first available visible sheet (local view state).
-      this.activeSheetId = this.getVisibleSheetIds()[0] ?? Array.from(this.sheets.keys())[0];
+      // (the last sheet with a tab cannot be deleted, so one is left)
+      this.activeSheetId = this.getVisibleSheetIds()[0];
     }
     this.mirrorSheetDelete(sheetId);
     // Formulas on other sheets that referenced the deleted one must now
@@ -242,7 +243,8 @@ export class WorkbookImpl implements Workbook {
     sheet.setVisibility(clean);
     if (clean !== 'visible' && this.activeSheetId === sheetId) {
       const at = order.indexOf(sheetId);
-      this.activeSheetId = order[at + 1] ?? order[at - 1] ?? this.getVisibleSheetIds()[0];
+      // (hiding needs another visible sheet, so the one after or, for the last, the one before exists)
+      this.activeSheetId = order[at + 1] ?? order[at - 1];
       this.events.emit('sheetChange', { sheetId: this.activeSheetId });
     }
     this.events.emit('workbookChange', { action: 'sheetVisibility', sheetId });

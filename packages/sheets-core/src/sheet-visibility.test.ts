@@ -189,3 +189,12 @@ describe('calculation settings', () => {
     expect(wb.calcSettings).toEqual({ refMode: 'R1C1' });
   });
 });
+
+describe('edge cases of the sheet list', () => {
+  it('loads a document with no sheets without throwing', () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const data = wb.getData();
+    expect(() => wb.setData({ ...data, sheets: [] })).not.toThrow();
+    expect(wb.getVisibleSheetIds()).toEqual([]);
+  });
+});

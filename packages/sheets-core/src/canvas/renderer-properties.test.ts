@@ -63,6 +63,25 @@ describe('the date system of displayed dates', () => {
   });
 });
 
+describe('the date system reaches merged regions and cells without a format', () => {
+  it('draws a merged region\'s date in the 1904 system', () => {
+    const { renderer, calls, state } = make();
+    const s = state({ dateSystem: 1904, mergedRegions: [{ startRow: 0, endRow: 0, startCol: 0, endCol: 1 }] });
+    s.cells = new Map([['0:0', { value: 0, formatId: 'f' }]]) as RenderState['cells'];
+    renderer.setState(s);
+    (renderer as unknown as { renderMergedRegions: (s: RenderState) => void }).renderMergedRegions(s);
+    expect(calls.filter((c) => c.name === 'fillText').map((c) => String(c.args[0]))).toContain('1904-01-01');
+  });
+
+  it('shows a number without a format as it is', () => {
+    const { renderer, calls, state } = make();
+    const s = state({ dateSystem: 1904 });
+    s.cells = new Map([['0:0', { value: 5 }]]) as RenderState['cells'];
+    inner(renderer).renderCellsInRegion(s, 0, 2, 0, 2, 0, 0, 'main');
+    expect(calls.filter((c) => c.name === 'fillText').map((c) => String(c.args[0]))).toContain('5');
+  });
+});
+
 describe('setPixelRatio', () => {
   it('changes the backing store of the next resize, and ignores a ratio that is not a positive number', () => {
     const { renderer, canvas } = make(1);

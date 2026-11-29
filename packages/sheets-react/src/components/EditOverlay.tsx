@@ -26,7 +26,7 @@ export interface EditOverlayProps {
   onBlurCapture?: () => void;
   isEditingFormula?: boolean;
   cellFormat?: CellFormat;
-  /** The workbook's date system (default 1900): the date picker reads and writes serials in it. */
+  /** The workbook's date system (absent: 1900): the date picker reads and writes serials in it. */
   dateSystem?: 1900 | 1904;
   /** Intercepts a keydown before the editor acts on it; return true if consumed. */
   interceptKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
@@ -50,7 +50,7 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
   onBlurCapture,
   isEditingFormula = false,
   cellFormat,
-  dateSystem = 1900,
+  dateSystem,
   interceptKeyDown,
   onSelectionChange,
 }, ref) {

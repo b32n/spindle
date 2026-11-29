@@ -101,3 +101,8 @@ export function unhideTab(workbook: WorkbookImpl, sheetId: string): boolean {
   workbook.setSheetVisibility(sheetId, 'visible');
   return true;
 }
+
+/** The date system of a workbook as the date helpers take it. */
+export function dateSystemOf(workbook: Pick<WorkbookImpl, 'date1904'>): 1900 | 1904 {
+  return workbook.date1904 ? 1904 : 1900;
+}

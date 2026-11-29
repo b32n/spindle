@@ -1,5 +1,5 @@
 import { WorkbookImpl } from './workbook';
-import { dateFunctions } from './formula-parser/functions/date';
+import { dateFunctions, dateParts, toSerial, ymdToSerial } from './formula-parser/functions/date';
 import { dateExtFunctions } from './formula-parser/functions/date-ext';
 import { financialExtFunctions } from './formula-parser/functions/financial-ext';
 import { textFunctions } from './formula-parser/functions/text';
@@ -203,5 +203,25 @@ describe('a workbook in the 1904 system', () => {
     expect(wb.date1904).toBe(true);
     wb.setData({ ...data, date1904: 'yes' as unknown as boolean });
     expect(wb.date1904).toBe(false);
+  });
+});
+
+describe('the 1900 system stays the default of the exported helpers', () => {
+  it('ymdToSerial, dateParts and toSerial without a system', () => {
+    expect(ymdToSerial(1900, 3, 1)).toBe(61);
+    expect(ymdToSerial(1900, 3, 1, 1900)).toBe(61);
+    expect(dateParts(61)).toMatchObject({ year: 1900, month: 3, day: 1 });
+    expect(dateParts(0)).toMatchObject({ year: 1900, month: 1, day: 0 });
+    expect(toSerial('1900-03-01')).toBe(61);
+    expect(toSerial('1904-01-01', 1904)).toBe(0);
+    // outside the calendar the helpers fall back to the plain calendar of the system
+    expect(ymdToSerial(10000, 1, 1, 1904)).toBe((Date.UTC(10000, 0, 1) - Date.UTC(1904, 0, 1)) / 86_400_000);
+    expect(dateParts(-1, 1904)).toMatchObject({ year: 1903, month: 12, day: 31 });
+    expect(dateParts(-1)).toMatchObject({ year: 1899, month: 12, day: 29 });
+  });
+
+  it('autofill falls back to a copy when the dates are neither a month series nor a constant step', () => {
+    const a = (m: number, d: number) => parseDateString(`2026-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`, 1904) as number;
+    expect(detectSeries([a(1, 15), a(2, 20), a(5, 1)], { isDate: true, dateSystem: 1904 })).toEqual({ kind: 'copy' });
   });
 });
