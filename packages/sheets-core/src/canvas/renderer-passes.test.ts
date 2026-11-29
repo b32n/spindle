@@ -289,4 +289,35 @@ describe('the merged regions and the item pools of a frame', () => {
       expect(render(many(5), view).spy).not.toHaveBeenCalled();
     });
   });
+
+  describe('the cells a merge covers', () => {
+    const covered = (r: CanvasRenderer) => (r as unknown as { mergedCellSet: Set<string> }).mergedCellSet;
+
+    it('are the ones a region shows only, so a merge of a million rows or columns costs what its visible part does (and does not throw)', () => {
+      const small = render([{ startRow: 0, startCol: 0, endRow: 99, endCol: 20 }], { width: 700, height: 600 });
+      const huge = render([{ startRow: 0, startCol: 0, endRow: 1_500_000, endCol: 21 }, { startRow: 2, startCol: 25, endRow: 2, endCol: 5_000_000 }], { width: 700, height: 600 });
+      expect(covered(small.r).size).toBeGreaterThan(50);
+      expect(covered(huge.r).size).toBe(covered(small.r).size); // the same visible cells
+      expect(covered(huge.r).size).toBeLessThan(500);
+      expect(mergedFills(huge.ops)).toBeGreaterThan(0);
+    });
+
+    it('include the frozen rows and columns and the visible range, and no others', () => {
+      const { r } = render([{ startRow: 0, startCol: 0, endRow: 60, endCol: 60 }], { frozen: 2, scrollTop: 400, scrollLeft: 300, width: 300, height: 200 });
+      const keys = covered(r);
+      expect(keys).toContain('0:0');
+      expect(keys).toContain('1:1');
+      expect(keys).toContain('1:9'); // frozen row, scrolling column in view
+      expect(keys).toContain('22:1'); // scrolling row in view, frozen column
+      expect(keys).toContain('25:8'); // the main region
+      expect(keys).not.toContain('2:2'); // scrolled away
+      expect(keys).not.toContain('50:50');
+      const view = r.getViewport();
+      for (const key of keys) {
+        const [row, col] = key.split(':').map(Number);
+        expect(row < 2 || (row >= view.startRow && row < view.endRow)).toBe(true);
+        expect(col < 2 || (col >= view.startCol && col < view.endCol)).toBe(true);
+      }
+    });
+  });
 });

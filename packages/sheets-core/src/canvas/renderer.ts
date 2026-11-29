@@ -427,20 +427,27 @@ export class CanvasRenderer {
     const hasFrozenRows = this.frozenRows > 0;
     const hasFrozenCols = this.frozenCols > 0;
 
-    // Rebuild the covered-cell lookup for this frame.
+    // Calculate visible range
+    this.calculateVisibleRange(state);
+
+    // Rebuild the covered-cell lookup for this frame, for the cells a region can show only
+    // (the frozen ones and the visible range): a merge of a million rows costs what its visible part costs.
     this.mergedCellSet.clear();
     if (state.mergedRegions) {
+      const rowSpans = [[0, this.frozenRows], [this.viewport.startRow, this.viewport.endRow]];
+      const colSpans = [[0, this.frozenCols], [this.viewport.startCol, this.viewport.endCol]];
       for (const region of state.mergedRegions) {
-        for (let r = region.startRow; r <= region.endRow; r++) {
-          for (let c = region.startCol; c <= region.endCol; c++) {
-            this.mergedCellSet.add(`${r}:${c}`);
+        for (const [r0, r1] of rowSpans) {
+          for (const [c0, c1] of colSpans) {
+            const lastRow = Math.min(region.endRow, r1 - 1);
+            const lastCol = Math.min(region.endCol, c1 - 1);
+            for (let r = Math.max(region.startRow, r0); r <= lastRow; r++) {
+              for (let c = Math.max(region.startCol, c0); c <= lastCol; c++) this.mergedCellSet.add(`${r}:${c}`);
+            }
           }
         }
       }
     }
-
-    // Calculate visible range
-    this.calculateVisibleRange(state);
     
     // Clear the canvas
     this.ctx.clearRect(0, 0, this.viewport.width, this.viewport.height);
