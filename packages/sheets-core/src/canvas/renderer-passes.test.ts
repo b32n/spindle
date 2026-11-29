@@ -68,12 +68,13 @@ const RANK: Record<Op['kind'], number> = { fill: 0, grid: 1, merged: 2, text: 3,
 
 const cells = new Map<string, Cell>([
   ['0:0', { value: 'a', styleId: 'b' }],
-  ['1:1', { value: 'merged', styleId: 'm' }],
+  ['1:1', { value: 'merged', styleId: 'm', formatId: 'f' }],
   ['2:3', { value: 'c', styleId: 'b' }],
   ['3:3', { value: null, styleId: 'b' }],
+  ['4:4', { value: 'plain', styleId: 'p' }],
   ['0:2', { value: 'edit', styleId: 'b' }],
 ]) as RenderState['cells'];
-const styles = new Map<string, CellStyle>([['b', border], ['m', { ...border, backgroundColor: MERGED_FILL }]]);
+const styles = new Map<string, CellStyle>([['b', border], ['m', { ...border, backgroundColor: MERGED_FILL }], ['p', { backgroundColor: MERGED_FILL }]]);
 
 describe('the passes of a frame', () => {
   beforeAll(() => {
@@ -84,7 +85,8 @@ describe('the passes of a frame', () => {
   const base: Partial<RenderState> = {
     cells,
     styles,
-    mergedRegions: [{ startRow: 1, startCol: 1, endRow: 2, endCol: 2 }],
+    formats: new Map([['f', {}]]),
+    mergedRegions: [{ startRow: 1, startCol: 1, endRow: 2, endCol: 2 }, { startRow: 4, startCol: 4, endRow: 4, endCol: 5 }],
     commentedCells: new Set(['2:3']),
     editingCell: { row: 0, col: 2 },
   };
@@ -96,7 +98,7 @@ describe('the passes of a frame', () => {
     expect(ranks).toEqual([...ranks].sort((a, b) => a - b));
     // the markers (the comment triangle of 2:3) and the merged background are there, and the marker is in the border pass
     expect(rs[0].filter((o) => o.kind === 'mark').length).toBeGreaterThan(0);
-    expect(rs[0].filter((o) => o.kind === 'merged').length).toBe(1);
+    expect(rs[0].filter((o) => o.kind === 'merged').length).toBe(2);
     expect(rs[0].filter((o) => o.kind === 'text').length).toBeGreaterThan(0);
     expect(rs[0].findIndex((o) => o.kind === 'mark')).toBeGreaterThan(rs[0].map((o) => o.kind).lastIndexOf('text'));
   });
