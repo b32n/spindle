@@ -172,4 +172,10 @@ describe('parseChartXml', () => {
     const r = parseChartXml(chart(`<c:lineChart><c:ser><c:val><c:numLit><c:ptCount val="2"/>${pt('', '9')}${pt(' 1', '8')}${pt('1.5', '7')}${pt('1', '5')}<c:pt><c:v>4</c:v></c:pt></c:numLit></c:val></c:ser></c:lineChart>`));
     expect(r.ok && r.data.series[0].values).toEqual([null, 5]);
   });
+  it('rejects a hostile long digit run in linear time', () => {
+    const t0 = Date.now();
+    const r = parseChartXml(chart(`<c:lineChart>${ser('A', ['1'.repeat(100000) + 'x', '1'.repeat(100000) + '.' + '2'.repeat(10) + 'e5'])}</c:lineChart>`));
+    expect(r.ok && r.data.series[0].values).toEqual([null, null]);
+    expect(Date.now() - t0).toBeLessThan(2000);
+  });
 });

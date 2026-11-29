@@ -10,7 +10,8 @@ import { descendants, kid, kids, parseXml, type XmlElement } from '../xlsx/xml';
 
 const DRAWN = ['barChart', 'lineChart', 'pieChart'];
 const HEX = /^[0-9a-fA-F]{6}$/;
-const DECIMAL = /^[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?$/;
+// Unambiguous alternation: `\d+\.?\d*` backtracks quadratically on a long digit run.
+const DECIMAL = /^[+-]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/;
 
 const clean = (s: string): string => stripInvalidXmlChars(s).trim();
 
@@ -82,7 +83,7 @@ function kindOf(el: XmlElement): ChartKind | ChartParseResult {
   return kid(el, 'barDir')?.attrs.val === 'bar' ? 'bar' : 'column';
 }
 
-/** Read a chart part's XML into a drawable ChartData, or say why not. Never throws. */
+/** Read a chart part's XML into a drawable ChartData, or say why not. Never throws. No size cap here: callers must only reach it through the importer's part-size cap. */
 export function parseChartXml(xml: string): ChartParseResult {
   const root = parseXml(xml);
   if (!root || root.name !== 'chartSpace') return { ok: false, reason: 'malformed' };
