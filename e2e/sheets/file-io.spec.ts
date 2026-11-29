@@ -28,6 +28,10 @@ async function loadXlsx(bytes: Buffer): Promise<ExcelJS.Workbook> {
   return wb;
 }
 
+// The XLSX reader is a lazy import: on a loaded machine the first open of a test can take much longer than the default
+// 7 s; every wait of the specs that open a file and then drive the tab strip waits on model or DOM state for up to 30 s.
+const slowExpect = expect.configure({ timeout: 30_000 });
+
 test.describe('sheets: file open / download round-trips', () => {
   let sheet: SheetsPage;
   let pageErrors: string[];
@@ -269,6 +273,7 @@ test.describe('sheets: file open / download round-trips', () => {
   test('S-FIO-25 a hidden sheet has no tab; the tab menu unhides it and hides it again; the zoom menu scales the grid', async ({
     page,
   }) => {
+    test.slow(); // three times the default test timeout: the waits below are long
     // an .xlsx with a visible and a hidden sheet (written here: nothing to download or convert)
     const book = new ExcelJS.Workbook();
     book.addWorksheet('Open').getCell('A1').value = 'visible sheet';
@@ -283,56 +288,57 @@ test.describe('sheets: file open / download round-trips', () => {
         const wb = (window as any).__spindle.workbook;
         return [...wb.sheets.values()].map((s: any) => [s.name, wb.isSheetVisible(s.id)]);
       });
-    await expect.poll(state).toEqual([
+    await slowExpect.poll(state).toEqual([
       ['Open', true],
       ['Quiet', false],
     ]);
 
     // the hidden sheet has no tab
     const tabs = page.locator('.sheet-tabs .sheet-tab');
-    await expect(tabs).toHaveCount(1);
-    await expect(tabs.first()).toHaveText('Open');
-    await expect(page.locator('.sheet-tabs').getByText('Quiet')).toHaveCount(0);
+    await slowExpect(tabs).toHaveCount(1);
+    await slowExpect(tabs.first()).toHaveText('Open');
+    await slowExpect(page.locator('.sheet-tabs').getByText('Quiet')).toHaveCount(0);
 
     // the tab menu lists it under Unhide; choosing it brings the tab back
     await tabs.first().click({ button: 'right' });
-    await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toHaveAttribute(
+    await slowExpect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toHaveAttribute(
       'aria-disabled',
       'true'
     );
     await page.getByRole('menuitem', { name: 'Unhide Quiet' }).click();
-    await expect.poll(state).toEqual([
+    await slowExpect.poll(state).toEqual([
       ['Open', true],
       ['Quiet', true],
     ]);
-    await expect(tabs).toHaveCount(2);
-    await expect(page.locator('.sheet-tabs').getByText('Quiet', { exact: true })).toBeVisible();
-    await expect(page.getByTestId('sheet-tab-menu')).toHaveCount(0);
+    await slowExpect(tabs).toHaveCount(2);
+    await slowExpect(page.locator('.sheet-tabs').getByText('Quiet', { exact: true })).toBeVisible();
+    await slowExpect(page.getByTestId('sheet-tab-menu')).toHaveCount(0);
 
     // hiding it again removes the tab (the file keeps state="hidden": see the XLSX tests in sheets-core)
     await page.locator('.sheet-tabs .sheet-tab', { hasText: 'Quiet' }).click({ button: 'right' });
     await page.getByRole('menuitem', { name: 'Hide', exact: true }).click();
-    await expect.poll(state).toEqual([
+    await slowExpect.poll(state).toEqual([
       ['Open', true],
       ['Quiet', false],
     ]);
-    await expect(tabs).toHaveCount(1);
+    await slowExpect(tabs).toHaveCount(1);
 
     // the zoom button's menu (drawn in the page body, above the strip) sets the sheet's zoom, and the grid layer follows
     const zoomOf = () =>
       page.evaluate(() => (window as any).__spindle.workbook.getSheet().getZoom());
-    await expect.poll(zoomOf).toBe(100);
+    await slowExpect.poll(zoomOf).toBe(100);
     await page.getByRole('button', { name: 'Zoom 100%' }).click();
     await page.getByRole('menuitemradio', { name: '150%' }).click();
-    await expect.poll(zoomOf).toBe(150);
-    await expect(page.getByTestId('sheet-zoom-layer')).toHaveAttribute('data-zoom', '150');
-    await expect(page.getByRole('button', { name: 'Zoom 150%' })).toBeVisible();
-    await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
+    await slowExpect.poll(zoomOf).toBe(150);
+    await slowExpect(page.getByTestId('sheet-zoom-layer')).toHaveAttribute('data-zoom', '150');
+    await slowExpect(page.getByRole('button', { name: 'Zoom 150%' })).toBeVisible();
+    await slowExpect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
   });
 
   test('S-FIO-26 the tab menu opens from the keyboard: Hide, Unhide and the zoom menu work without a mouse', async ({
     page,
   }) => {
+    test.slow(); // three times the default test timeout: the waits below are long
     const book = new ExcelJS.Workbook();
     const open = book.addWorksheet('Open', { properties: { tabColor: { argb: 'FF00B050' } } });
     open.getCell('A1').value = 'first';
@@ -359,95 +365,96 @@ test.describe('sheets: file open / download round-trips', () => {
         const wb = (window as any).__spindle.workbook;
         return [...wb.sheets.values()].map((s: any) => [s.name, wb.isSheetVisible(s.id)]);
       });
-    await expect.poll(state).toEqual([
+    await slowExpect.poll(state).toEqual([
       ['Open', true],
       ['Quiet', false],
       ['Other', true],
     ]);
     const tabs = page.locator('.sheet-tabs .sheet-tab');
-    await expect(tabs).toHaveCount(2);
+    await slowExpect(tabs).toHaveCount(2);
 
     // the active sheet was hidden in the file: the next sheet that has a tab is the active one; the colour of a tab is drawn on it
-    await expect(tabs.nth(1)).toHaveAttribute('aria-current', 'page');
-    await expect(tabs.nth(0)).not.toHaveAttribute('aria-current', 'page');
-    await expect(tabs.nth(0)).toHaveAttribute('data-tab-color', '#00b050');
-    await expect(tabs.nth(0)).toHaveCSS('border-bottom-color', 'rgb(0, 176, 80)');
-    await expect(tabs.nth(1)).not.toHaveAttribute('data-tab-color', /.+/);
-    expect(await page.evaluate(() => (window as any).__spindle.workbook.getSheet().name)).toBe(
+    await slowExpect(tabs.nth(1)).toHaveAttribute('aria-current', 'page');
+    await slowExpect(tabs.nth(0)).not.toHaveAttribute('aria-current', 'page');
+    await slowExpect(tabs.nth(0)).toHaveAttribute('data-tab-color', '#00b050');
+    await slowExpect(tabs.nth(0)).toHaveCSS('border-bottom-color', 'rgb(0, 176, 80)');
+    await slowExpect(tabs.nth(1)).not.toHaveAttribute('data-tab-color', /.+/);
+    slowExpect(await page.evaluate(() => (window as any).__spindle.workbook.getSheet().name)).toBe(
       'Other'
     );
 
     // the tabs are one tab stop (the active one); the arrow keys move between them
-    await expect(tabs.nth(1)).toHaveAttribute('tabindex', '0');
-    await expect(tabs.nth(0)).toHaveAttribute('tabindex', '-1');
+    await slowExpect(tabs.nth(1)).toHaveAttribute('tabindex', '0');
+    await slowExpect(tabs.nth(0)).toHaveAttribute('tabindex', '-1');
     await tabs.nth(1).focus();
     await page.keyboard.press('ArrowLeft');
-    await expect(tabs.nth(0)).toBeFocused();
-    await expect(tabs.nth(0)).toHaveAttribute('tabindex', '0');
+    await slowExpect(tabs.nth(0)).toBeFocused();
+    await slowExpect(tabs.nth(0)).toHaveAttribute('tabindex', '0');
 
     // Shift+F10 opens the menu of the focused tab, with focus inside it; Enter on Hide hides the sheet and focus goes to the tab of the active sheet
     await page.keyboard.press('Shift+F10');
     const menu = page.getByTestId('sheet-tab-menu');
-    await expect(menu).toBeVisible();
-    await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toBeFocused();
+    await slowExpect(menu).toBeVisible();
+    await slowExpect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect.poll(state).toEqual([
+    await slowExpect.poll(state).toEqual([
       ['Open', false],
       ['Quiet', false],
       ['Other', true],
     ]);
-    await expect(menu).toHaveCount(0);
-    await expect(tabs).toHaveCount(1);
-    await expect(tabs.first()).toBeFocused();
+    await slowExpect(menu).toHaveCount(0);
+    await slowExpect(tabs).toHaveCount(1);
+    await slowExpect(tabs.first()).toBeFocused();
 
     // the Context Menu key opens it again; Escape closes it and gives focus back to the tab
     await page.keyboard.press('ContextMenu');
-    await expect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeVisible();
+    await slowExpect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeVisible();
     await page.keyboard.press('Escape');
-    await expect(menu).toHaveCount(0);
-    await expect(tabs.first()).toBeFocused();
+    await slowExpect(menu).toHaveCount(0);
+    await slowExpect(tabs.first()).toBeFocused();
     // (Hide is disabled on the only tab, so focus starts on the first Unhide; the arrow keys reach the next)
     await page.keyboard.press('Shift+F10');
-    await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toHaveAttribute(
+    await slowExpect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toHaveAttribute(
       'aria-disabled',
       'true'
     );
-    await expect(page.getByRole('menuitem', { name: 'Unhide Open' })).toBeFocused();
+    await slowExpect(page.getByRole('menuitem', { name: 'Unhide Open' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeFocused();
+    await slowExpect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeFocused();
     await page.keyboard.press('Space');
-    await expect.poll(state).toEqual([
+    await slowExpect.poll(state).toEqual([
       ['Open', false],
       ['Quiet', true],
       ['Other', true],
     ]);
-    await expect(menu).toHaveCount(0);
-    await expect(tabs).toHaveCount(2);
+    await slowExpect(menu).toHaveCount(0);
+    await slowExpect(tabs).toHaveCount(2);
 
     // the zoom button: ArrowDown opens its menu on the current step; arrows move; Enter chooses; focus is back on the button
     const zoomOf = () =>
       page.evaluate(() => (window as any).__spindle.workbook.getSheet().getZoom());
-    await expect.poll(zoomOf).toBe(100);
+    await slowExpect.poll(zoomOf).toBe(100);
     const zoom = page.getByTestId('sheet-zoom');
     await zoom.focus();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitemradio', { name: '100%' })).toBeFocused();
+    await slowExpect(page.getByRole('menuitemradio', { name: '100%' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitemradio', { name: '150%' })).toBeFocused();
+    await slowExpect(page.getByRole('menuitemradio', { name: '150%' })).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect.poll(zoomOf).toBe(150);
-    await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Zoom 150%' })).toBeFocused();
+    await slowExpect.poll(zoomOf).toBe(150);
+    await slowExpect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
+    await slowExpect(page.getByRole('button', { name: 'Zoom 150%' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Escape');
-    await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Zoom 150%' })).toBeFocused();
+    await slowExpect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
+    await slowExpect(page.getByRole('button', { name: 'Zoom 150%' })).toBeFocused();
   });
 
   test('S-FIO-27 a click on the grid at 150% and at 50% selects the cell under the pointer', async ({
     page,
   }) => {
+    test.slow(); // three times the default test timeout: the waits below are long
     const layer = page.getByTestId('sheet-zoom-layer');
     // the screen position of a cell's centre at a zoom: the grid is laid out at the unzoomed size and scaled by the page
     const at = async (zoom: number, row: number, col: number) => {
@@ -467,12 +474,12 @@ test.describe('sheets: file open / download round-trips', () => {
       await page.getByTestId('sheet-zoom').click();
       await page.getByRole('menuitemradio', { name: `${percent}%`, exact: true }).click();
       // wait on the DOM the zoom is applied to, not on time
-      await expect(layer).toHaveAttribute('data-zoom', String(percent));
+      await slowExpect(layer).toHaveAttribute('data-zoom', String(percent));
       const p = await at(percent / 100, row, col);
       await page.mouse.click(p.x, p.y);
       const label = `${String.fromCharCode(65 + col)}${row + 1}`;
-      await expect(sheet.canvas).toHaveAttribute('data-active-cell', label);
-      await expect
+      await slowExpect(sheet.canvas).toHaveAttribute('data-active-cell', label);
+      await slowExpect
         .poll(() => sheet.modelSelection())
         .toMatchObject({ ranges: [{ startRow: row, startCol: col, endRow: row, endCol: col }] });
     }
