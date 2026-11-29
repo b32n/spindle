@@ -1,6 +1,6 @@
 import type { EvaluationContext } from '../types';
 import { dateExtFunctions } from './date-ext';
-import { dateFunctions } from './date';
+import { dateFunctions, dateParts, ymdToSerial } from './date';
 
 const ctx: EvaluationContext = { getCellValue: () => null, getRangeValues: () => [] };
 
@@ -50,10 +50,13 @@ describe('the 1900 calendar the date functions share', () => {
     expect(dateFunctions.DAY([0], ctx)).toBe(0);
   });
 
-  it('falls back to the plain calendar outside Excel dates', () => {
-    expect(d(10000, 1, 1)).toBe(2958466);
-    expect(dateFunctions.YEAR([-1], ctx)).toBe(1899);
-    expect(dateFunctions.YEAR([-5], ctx)).toBe(1899);
+  it('falls back to the plain calendar outside Excel dates (the helpers), and the functions refuse such a date with #NUM! as Excel does', () => {
+    expect(ymdToSerial(10000, 1, 1)).toBe(2958466);
+    expect(dateParts(-1).year).toBe(1899);
+    expect(dateParts(-5).year).toBe(1899);
+    expect(() => d(10000, 1, 1)).toThrow('#NUM!');
+    expect(() => dateFunctions.YEAR([-1], ctx)).toThrow('#NUM!');
+    expect(() => dateFunctions.YEAR([-5], ctx)).toThrow('#NUM!');
   });
 });
 

@@ -18,6 +18,16 @@ const epochOf = (system: DateSystem): number => (system === 1904 ? EPOCH_1904 : 
 export const systemOf = (ctx: EvaluationContext | undefined): DateSystem => ctx?.dateSystem ?? 1900;
 const MS_PER_DAY = 86_400_000;
 
+/** 9999-12-31, the last date Excel has (in the 1900 and in the 1904 system); the first is serial 0 (1900-01-00, or 1904-01-01). */
+export const MAX_SERIAL: Record<DateSystem, number> = { 1900: 2_958_465, 1904: 2_957_003 };
+
+/** The whole-day part of a serial that is a date; one before serial 0 or after 9999-12-31 is `#NUM!`, as in Excel. */
+export function checkedDay(serial: number, system: DateSystem): number {
+  const day = Math.floor(serial);
+  if (!(day >= 0 && day <= MAX_SERIAL[system])) throw new Error('#NUM!');
+  return day;
+}
+
 /**
  * Serial number for a year/month/day (month and day overflow roll over). Follows Excel's calendar, which has a
  * 29 February 1900 (serial 60): 1900-01-01 is 1, `DATE(1900,2,30)` is 61 and `DATE(1900,3,0)` is 60. A date it
@@ -84,9 +94,11 @@ function parseDateString(text: string, system: DateSystem): number | null {
   } else {
     return null;
   }
-  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  if (year < 1900 || month < 1 || month > 12 || day < 1 || day > 31) return null;
 
   let serial = ymdToSerial(year, month, day, system);
+  // (a date the system has no serial for is not a date to it: #VALUE! where the text is read)
+  if (!(serial >= 0 && serial <= MAX_SERIAL[system])) return null;
   if (timePart) {
     const t = parseTimeString(timePart);
     if (t !== null) serial += t;
@@ -137,6 +149,11 @@ function weeknumStartDay(type: number): number {
   return 0; // type 1, 17 and the default: weeks start on Sunday
 }
 
+/** The whole-day serial of a date argument of the function: a date outside the system's range is `#NUM!`. */
+function dayArg(v: unknown, ctx: EvaluationContext | undefined): number {
+  return checkedDay(toSerial(v, systemOf(ctx)), systemOf(ctx));
+}
+
 export const dateFunctions: Record<string, EagerFn> = {
   TODAY: (_args, ctx) => {
     const now = new Date();
@@ -156,9 +173,8 @@ export const dateFunctions: Record<string, EagerFn> = {
     const day = Math.trunc(toNum(args[2]));
     if (year >= 0 && year < 1900) year += 1900;
     const serial = ymdToSerial(year, month, day, systemOf(ctx));
-    // the 1904 system starts at 1904-01-01 (serial 0): an earlier date has no serial
-    if (systemOf(ctx) === 1904 && serial < 0) throw new Error('#NUM!');
-    return serial;
+    // (the 1904 system starts at 1904-01-01, serial 0, and the 1900 one at 1900-01-00: an earlier or a later date has no serial)
+    return checkedDay(serial, systemOf(ctx)) + (serial - Math.floor(serial));
   },
 
   TIME: (args) => {
@@ -167,15 +183,15 @@ export const dateFunctions: Record<string, EagerFn> = {
     return (total % 86_400) / 86_400;
   },
 
-  YEAR: (args, ctx) => dateParts(toSerial(args[0], systemOf(ctx)), systemOf(ctx)).year,
-  MONTH: (args, ctx) => dateParts(toSerial(args[0], systemOf(ctx)), systemOf(ctx)).month,
-  DAY: (args, ctx) => dateParts(toSerial(args[0], systemOf(ctx)), systemOf(ctx)).day,
+  YEAR: (args, ctx) => dateParts(dayArg(args[0], ctx), systemOf(ctx)).year,
+  MONTH: (args, ctx) => dateParts(dayArg(args[0], ctx), systemOf(ctx)).month,
+  DAY: (args, ctx) => dateParts(dayArg(args[0], ctx), systemOf(ctx)).day,
   HOUR: (args, ctx) => timeParts(toSerial(args[0], systemOf(ctx))).hour,
   MINUTE: (args, ctx) => timeParts(toSerial(args[0], systemOf(ctx))).minute,
   SECOND: (args, ctx) => timeParts(toSerial(args[0], systemOf(ctx))).second,
 
   WEEKDAY: (args, ctx) => {
-    const wd = dateParts(toSerial(args[0], systemOf(ctx)), systemOf(ctx)).weekday;
+    const wd = dateParts(dayArg(args[0], ctx), systemOf(ctx)).weekday;
     const type = args[1] !== undefined ? Math.trunc(toNum(args[1])) : 1;
     if (type === 1) return wd + 1;
     if (type === 2) return ((wd + 6) % 7) + 1;
@@ -187,7 +203,7 @@ export const dateFunctions: Record<string, EagerFn> = {
   },
 
   WEEKNUM: (args, ctx) => {
-    const serial = Math.floor(toSerial(args[0], systemOf(ctx)));
+    const serial = dayArg(args[0], ctx);
     const type = args[1] !== undefined ? Math.trunc(toNum(args[1])) : 1;
     const startDay = weeknumStartDay(type);
     const system = systemOf(ctx);
@@ -197,26 +213,28 @@ export const dateFunctions: Record<string, EagerFn> = {
     return Math.floor((serial - jan1 + jan1Offset) / 7) + 1;
   },
 
+  // (a result before serial 0 or after 9999-12-31 is #NUM!, in both systems)
   EDATE: (args, ctx) => {
-    const { year, month, day } = dateParts(toSerial(args[0], systemOf(ctx)), systemOf(ctx));
+    const system = systemOf(ctx);
+    const { year, month, day } = dateParts(dayArg(args[0], ctx), system);
     const total = year * 12 + (month - 1) + Math.trunc(toNum(args[1]));
     const targetYear = Math.floor(total / 12);
     const targetMonth = total % 12;
-    const system = systemOf(ctx);
-    return ymdToSerial(targetYear, targetMonth + 1, Math.min(day, daysInMonth(targetYear, targetMonth + 1, system)), system);
+    return checkedDay(ymdToSerial(targetYear, targetMonth + 1, Math.min(day, daysInMonth(targetYear, targetMonth + 1, system)), system), system);
   },
 
   EOMONTH: (args, ctx) => {
-    const { year, month } = dateParts(toSerial(args[0], systemOf(ctx)), systemOf(ctx));
+    const system = systemOf(ctx);
+    const { year, month } = dateParts(dayArg(args[0], ctx), system);
     const total = year * 12 + (month - 1) + Math.trunc(toNum(args[1]));
     const targetYear = Math.floor(total / 12);
     const targetMonth = total % 12;
-    return ymdToSerial(targetYear, targetMonth + 2, 0, systemOf(ctx));
+    return checkedDay(ymdToSerial(targetYear, targetMonth + 2, 0, system), system);
   },
 
   DATEDIF: (args, ctx) => {
-    const start = Math.floor(toSerial(args[0], systemOf(ctx)));
-    const end = Math.floor(toSerial(args[1], systemOf(ctx)));
+    const start = dayArg(args[0], ctx);
+    const end = dayArg(args[1], ctx);
     const unit = toText(args[2]).toUpperCase();
     if (end < start) throw new Error('#NUM!');
     const system = systemOf(ctx);
@@ -257,8 +275,8 @@ export const dateFunctions: Record<string, EagerFn> = {
   },
 
   NETWORKDAYS: (args, ctx) => {
-    let start = Math.floor(toSerial(args[0], systemOf(ctx)));
-    let end = Math.floor(toSerial(args[1], systemOf(ctx)));
+    let start = dayArg(args[0], ctx);
+    let end = dayArg(args[1], ctx);
     let sign = 1;
     if (start > end) {
       [start, end] = [end, start];
@@ -276,8 +294,10 @@ export const dateFunctions: Record<string, EagerFn> = {
   },
 
   WORKDAY: (args, ctx) => {
-    let serial = Math.floor(toSerial(args[0], systemOf(ctx)));
+    let serial = dayArg(args[0], ctx);
     const days = Math.trunc(toNum(args[1]));
+    // (no span of working days that long fits between the first and the last date: refused before it is counted)
+    if (Math.abs(days) > MAX_SERIAL[systemOf(ctx)]) throw new Error('#NUM!');
     const holidays = new Set(
       args[2] !== undefined ? flatten([args[2]]).map((h) => Math.floor(toSerial(h, systemOf(ctx)))) : []
     );
@@ -288,7 +308,7 @@ export const dateFunctions: Record<string, EagerFn> = {
       const wd = dateParts(serial, systemOf(ctx)).weekday;
       if (wd !== 0 && wd !== 6 && !holidays.has(serial)) remaining--;
     }
-    return serial;
+    return checkedDay(serial, systemOf(ctx));
   },
 
   DATEVALUE: (args, ctx) => {

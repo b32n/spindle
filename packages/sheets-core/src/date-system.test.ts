@@ -60,7 +60,7 @@ describe('the functions read serials in the workbook system', () => {
   });
 
   it('WEEKNUM, EDATE, EOMONTH, DATEDIF agree with the 1900 system on the same dates', () => {
-    for (const [y, m, d] of [[1904, 1, 31], [2000, 2, 29], [2024, 12, 31], [2026, 11, 29]] as const) {
+    for (const [y, m, d] of [[1906, 1, 31], [2000, 2, 29], [2024, 12, 31], [2026, 11, 29]] as const) {
       const a = D(ctx1900, y, m, d);
       const b = s(y, m, d);
       expect(call(ctx1904, 'WEEKNUM', b)).toBe(call(ctx1900, 'WEEKNUM', a));

@@ -5,17 +5,12 @@
 
 import type { EagerFn } from './helpers';
 import { checkArity, flatten, liftScalar, toBoolean, toNum } from './helpers';
-import { dateParts, systemOf, toSerial, ymdToSerial } from './date';
+import { MAX_SERIAL, checkedDay, dateParts, systemOf, toSerial, ymdToSerial } from './date';
 import type { DateSystem } from '../../number-format/dates';
-
-/** 9999-12-31, the last date Excel has (in the 1900 and in the 1904 system). */
-const MAX_SERIAL: Record<DateSystem, number> = { 1900: 2_958_465, 1904: 2_957_003 };
 
 /** The whole-day serial of a date argument; a date before 1900-01-00 or after 9999-12-31 is `#NUM!`. */
 function dayOf(v: unknown, system: DateSystem): number {
-  const day = Math.floor(toSerial(v, system));
-  if (day < 0 || day > MAX_SERIAL[system]) throw new Error('#NUM!');
-  return day;
+  return checkedDay(toSerial(v, system), system);
 }
 
 /** Like `dayOf`, but a number keeps its time of day (DAYS of two date-times is fractional, as in LibreOffice). */
