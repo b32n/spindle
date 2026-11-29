@@ -104,6 +104,6 @@ describe('CanvasGrid and WorkbookCanvas use the zoom and sheet properties', () =
     expect(canvas).toMatch(/const zoom = zoomFactor\(workbook\.getSheet\(\)\.getZoom\(\)\)/);
     expect(canvas).toMatch(/width=\{layoutSize\(canvasAreaWidth, zoom\)\}/);
     expect(canvas).toMatch(/zoom=\{zoom\}/);
-    expect(canvas).toMatch(/transform: `scale\(\$\{zoom\}\)`/);
+    expect(canvas).toMatch(/transform: zoomTransform\(zoom\)/);
   });
 });

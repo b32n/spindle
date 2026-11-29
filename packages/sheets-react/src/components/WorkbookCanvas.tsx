@@ -11,7 +11,7 @@ import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, 
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
-import { dateSystemOf, layoutSize, zoomFactor } from './sheetView';
+import { dateSystemOf, layoutSize, zoomFactor, zoomTransform } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
 import { ContextMenu } from './ContextMenu';
 import { HeaderContextMenu } from './HeaderContextMenu';
@@ -1187,7 +1187,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             top: 0,
             width: layoutSize(canvasAreaWidth, zoom),
             height: layoutSize(canvasAreaHeight, zoom),
-            transform: `scale(${zoom})`,
+            transform: zoomTransform(zoom),
             transformOrigin: '0 0',
           }}
         >

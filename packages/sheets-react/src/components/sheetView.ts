@@ -106,3 +106,8 @@ export function unhideTab(workbook: WorkbookImpl, sheetId: string): boolean {
 export function dateSystemOf(workbook: Pick<WorkbookImpl, 'date1904'>): 1900 | 1904 {
   return workbook.date1904 ? 1904 : 1900;
 }
+
+/** The CSS transform that scales the grid layer to a zoom factor; none at 100% (the layer is then not transformed at all). */
+export function zoomTransform(factor: number): string | undefined {
+  return factor === 1 ? undefined : `scale(${factor})`;
+}

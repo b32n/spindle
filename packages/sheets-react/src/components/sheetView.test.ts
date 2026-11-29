@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  canvasPixelRatio, dateSystemOf, hideTab, layoutSize, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  canvasPixelRatio, dateSystemOf, zoomTransform, hideTab, layoutSize, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -116,5 +116,13 @@ describe('canvasPixelRatio reads the device ratio from the window when it has on
     expect(canvasPixelRatio(2)).toBe(2);
     delete g.window;
     expect(canvasPixelRatio(1.5)).toBe(1.5);
+  });
+});
+
+describe('zoomTransform', () => {
+  it('is none at 100% and a scale otherwise', () => {
+    expect(zoomTransform(1)).toBeUndefined();
+    expect(zoomTransform(1.5)).toBe('scale(1.5)');
+    expect(zoomTransform(0.5)).toBe('scale(0.5)');
   });
 });
