@@ -93,4 +93,3 @@ export function NotesPanel(): React.ReactElement {
     </div>
   );
 }
-

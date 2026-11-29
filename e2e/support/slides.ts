@@ -1,7 +1,6 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export const SLIDES_URL = 'http://127.0.0.1:5177';
-
 export const MOD = process.platform === 'darwin' ? 'Meta' : 'Control';
 
 /** The live ProseMirror editor of a slide element (the notes pane is a second ProseMirror view, marked `data-notes-editor`). */
