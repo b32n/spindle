@@ -5,7 +5,7 @@ import { descendants, kid, kids, parseXml, type XmlElement } from '../xlsx/xml';
 // DrawingML chart part (`c:chartSpace`) -> ChartData, from the CACHED values only (c:numCache, c:strCache), for the
 // read-only renderer (X11). Safety is the shared importer parser (`parseXml`: no entity expansion, DOCTYPE removed,
 // depth cap, never throws) plus the series/point caps of CHART_LIMITS. Anything this does not draw (scatter, area,
-// combo, 3-D, stacked) answers `{ ok: false, reason }` and the caller keeps its placeholder. The part is never rewritten.
+// combo, 3-D, stacked, log or reversed value axis) answers `{ ok: false, reason }` and the caller keeps its placeholder. The part is never rewritten.
 // ---------------------------------------------------------------------------
 
 const DRAWN = ['barChart', 'lineChart', 'pieChart'];
@@ -33,6 +33,8 @@ function cachePoints(container: XmlElement | undefined): { count: number; pts: M
   return { count: Number.isInteger(declared) && declared > 0 ? declared : max, pts };
 }
 
+// Known limitation: a numeric category cache (dates with a `c:formatCode`) shows the raw serial numbers as labels.
+
 /**
  * The chart title: rich text (paragraphs joined by a space) or a cell-linked `c:strRef` cache. A chart with no
  * `c:title` has none, even where Excel would show an automatic single-series title (`c:autoTitleDeleted` is not read).
@@ -54,6 +56,12 @@ function toNumber(text: string | undefined): number | null {
   if (text === undefined || !DECIMAL.test(text)) return null;
   const n = Number(text);
   return Number.isFinite(n) ? n : null;
+}
+
+/** A fixed axis bound (`c:min`/`c:max` `val`), or null when absent or not a usable number. */
+function axisBound(el: XmlElement | undefined): number | null {
+  const n = toNumber(el?.attrs.val);
+  return n !== null && Math.abs(n) <= 1e100 ? n : null;
 }
 
 /** `#rrggbb` from the series' own solid fill (or line colour), when it states a plain sRGB one. */
@@ -99,6 +107,8 @@ export function parseChartXml(xml: string): ChartParseResult {
     if (values && values.count > CHART_LIMITS.maxPoints) return { ok: false, reason: 'too-large' };
     count = Math.max(count, values?.count ?? 0);
     const cats = cachePoints(kid(ser, 'cat'));
+    // the declared count is attacker-controlled: cap it before any array is sized from it
+    if (cats && cats.count > CHART_LIMITS.maxPoints) return { ok: false, reason: 'too-large' };
     if (cats && cats.count > categories.length) categories = Array.from({ length: cats.count }, (_, i) => cats.pts.get(i) ?? '');
     const color = seriesColor(ser, kind);
     series.push({
@@ -109,10 +119,14 @@ export function parseChartXml(xml: string): ChartParseResult {
   }
   if (count === 0) return { ok: false, reason: 'empty' };
   const n = Math.max(count, categories.length);
-  if (n > CHART_LIMITS.maxPoints) return { ok: false, reason: 'too-large' };
   for (const s of series) while (s.values.length < n) s.values.push(null);
   while (categories.length < n) categories.push(String(categories.length + 1));
+  // a value axis the renderer cannot reproduce (log scale, reversed) would be drawn on the wrong scale: keep the placeholder
+  const scaling = kid(kid(plot, 'valAx'), 'scaling');
+  if (kid(scaling, 'logBase') !== undefined || kid(scaling, 'orientation')?.attrs.val === 'maxMin') return { ok: false, reason: 'value-axis' };
+  const valueMin = axisBound(kid(scaling, 'min'));
+  const valueMax = axisBound(kid(scaling, 'max'));
   const title = titleText(kid(chart, 'title'));
   const reverse = kid(kid(kid(plot, 'catAx'), 'scaling'), 'orientation')?.attrs.val === 'maxMin';
-  return { ok: true, data: { kind, ...(reverse ? { reverseCategories: true } : {}), ...(title ? { title } : {}), categories, series, legend: kid(chart, 'legend') !== undefined } };
+  return { ok: true, data: { kind, ...(reverse ? { reverseCategories: true } : {}), ...(valueMin !== null ? { valueMin } : {}), ...(valueMax !== null ? { valueMax } : {}), ...(title ? { title } : {}), categories, series, legend: kid(chart, 'legend') !== undefined } };
 }

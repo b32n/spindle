@@ -20,6 +20,9 @@ export interface ChartData {
   legend: boolean;
   /** The category axis runs in reverse (`c:orientation val="maxMin"`). */
   reverseCategories?: boolean;
+  /** Fixed value-axis bounds (`c:scaling/c:min`, `c:max`); the axis auto-scales where absent. */
+  valueMin?: number;
+  valueMax?: number;
 }
 
 /** Why a chart is not drawn (the placeholder stays). */
@@ -31,7 +34,8 @@ export type ChartUnsupportedReason =
   | 'stacked'
   | 'empty'
   | 'too-large'
-  | 'multi-series-pie';
+  | 'multi-series-pie'
+  | 'value-axis';
 
 export type ChartParseResult = { ok: true; data: ChartData } | { ok: false; reason: ChartUnsupportedReason };
 

@@ -42,6 +42,8 @@ const MAX_LEGEND_ROWS = 3;
 const MAX_LABEL = 300;
 /** Values beyond this are treated as missing: arithmetic on them overflows to Infinity/NaN. */
 const MAX_VALUE = 1e100;
+/** Per-point elements (bars, dots, category labels) drawn at most; above it every n-th category is drawn, which bounds the SVG size. */
+const MAX_DRAWN = 2000;
 
 const clampSize = (n: unknown, fallback: number): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, n)) : fallback);
 const usable = (v: number | null): v is number => v !== null && Number.isFinite(v) && Math.abs(v) <= MAX_VALUE;
@@ -90,6 +92,7 @@ function legend(items: { name: string; color: string }[], width: number, top: nu
 }
 
 function pie(d: ChartData, width: number, height: number, top: number, bottom: number): string {
+  if (d.series.length === 0) return text(width / 2, top + (height - top - bottom) / 2, 'No data', 'middle', 12);
   const values = d.series[0].values.map((v) => (usable(v) && v > 0 ? v : 0));
   const total = values.reduce((a, b) => a + b, 0);
   const cx = width / 2;
@@ -134,7 +137,17 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
     hi = max;
     if (lo > 0 && lo < hi * 0.5) lo = 0;
   }
-  const scale = niceScale(lo, hi);
+  const fixedMin = d.valueMin !== undefined && usable(d.valueMin) ? d.valueMin : undefined;
+  const fixedMax = d.valueMax !== undefined && usable(d.valueMax) ? d.valueMax : undefined;
+  if (fixedMin !== undefined) lo = fixedMin;
+  if (fixedMax !== undefined) hi = fixedMax;
+  let scale = niceScale(lo, hi);
+  // a stated bound is the axis end exactly (the nice scale may round past it); ticks stay inside it
+  if (fixedMin !== undefined || fixedMax !== undefined) {
+    const a = fixedMin ?? scale.min;
+    const b = fixedMax !== undefined && fixedMax > a ? fixedMax : Math.max(scale.max, a + 1);
+    scale = { ...scale, min: a, max: b, ticks: scale.ticks.filter((t) => t >= a && t <= b) };
+  }
   const labelW = Math.max(...scale.ticks.map((t) => formatNumber(t).length), 1) * 6 + 10;
   const left = horizontal ? 70 : 14 + labelW;
   const plotL = left;
@@ -142,7 +155,9 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const plotT = top;
   const plotB = height - bottom - 22;
   const span = scale.max - scale.min;
-  const val = (v: number): number => (horizontal ? plotL + ((v - scale.min) / span) * (plotR - plotL) : plotB - ((v - scale.min) / span) * (plotB - plotT));
+  // a value outside a fixed axis range is pinned to the plot edge
+  const frac = (v: number): number => Math.min(1, Math.max(0, (v - scale.min) / span));
+  const val = (v: number): number => (horizontal ? plotL + frac(v) * (plotR - plotL) : plotB - frac(v) * (plotB - plotT));
   let out = '';
   for (const t of scale.ticks) {
     const p = val(t);
@@ -150,14 +165,18 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
       ? `<line x1="${num(p)}" y1="${num(plotT)}" x2="${num(p)}" y2="${num(plotB)}" stroke="${GRID}"/>${text(p, plotB + 14, formatNumber(t), 'middle', 10)}`
       : `<line x1="${num(plotL)}" y1="${num(p)}" x2="${num(plotR)}" y2="${num(p)}" stroke="${GRID}"/>${text(plotL - 4, p + 3, formatNumber(t), 'end', 10)}`;
   }
+  const sc = d.series.length;
+  // the bands are the categories: a series with more values than categories has the extras ignored (never drawn outside the plot)
   const n = Math.max(1, d.categories.length);
+  const step = Math.max(1, Math.ceil((n * Math.max(1, sc)) / MAX_DRAWN));
+  const drawn = (i: number): boolean => i < n && i % step === 0;
   const band = (horizontal ? plotB - plotT : plotR - plotL) / n;
   const zero = val(Math.min(Math.max(0, scale.min), scale.max));
-  const sc = d.series.length;
   // Excel puts the first category at the bottom of a horizontal bar chart; `reverseCategories` (axis maxMin) flips any chart
   const flip = horizontal ? !d.reverseCategories : d.reverseCategories === true;
   const slot = (i: number): number => (flip ? n - 1 - i : i);
   d.categories.forEach((c, i) => {
+    if (!drawn(i)) return;
     const mid = (horizontal ? plotT : plotL) + band * (slot(i) + 0.5);
     out += horizontal ? text(plotL - 4, mid + 3, trim(c, 10), 'end', 10) : text(mid, plotB + 14, trim(c, Math.max(3, Math.floor(band / 6))), 'middle', 10);
   });
@@ -167,7 +186,7 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
       const pts: string[] = [];
       let dots = '';
       s.values.forEach((v, i) => {
-        if (!usable(v)) return;
+        if (!usable(v) || !drawn(i)) return;
         const x = plotL + band * (slot(i) + 0.5);
         const y = val(v);
         pts.push(`${num(x)},${num(y)}`);
@@ -177,11 +196,11 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
     });
   } else {
     const inner = band * 0.8;
-    const bw = inner / sc;
+    const bw = inner / Math.max(1, sc);
     d.series.forEach((s, si) => {
       const color = s.color as string; // resolved by renderChartSvg
       s.values.forEach((v, i) => {
-        if (!usable(v)) return;
+        if (!usable(v) || !drawn(i)) return;
         const start = (horizontal ? plotT : plotL) + band * slot(i) + band * 0.1 + bw * si;
         const end = val(v);
         const a = Math.min(zero, end);

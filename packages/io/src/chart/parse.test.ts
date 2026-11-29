@@ -69,6 +69,25 @@ describe('parseChartXml', () => {
     const tooManyCats = `<c:ser><c:cat><c:strRef><c:strCache><c:ptCount val="5000"/></c:strCache></c:strRef></c:cat><c:val>${numCache(['1'])}</c:val></c:ser>`;
     expect(parseChartXml(chart(`<c:lineChart>${tooManyCats}</c:lineChart>`))).toEqual({ ok: false, reason: 'too-large' });
   });
+  it('rejects a hostile category count without allocating it', () => {
+    const hostile = `<c:ser><c:cat><c:strRef><c:strCache><c:ptCount val="999999999"/><c:pt idx="0"><c:v>a</c:v></c:pt></c:strCache></c:strRef></c:cat><c:val>${numCache(['1'])}</c:val></c:ser>`;
+    expect(parseChartXml(chart(`<c:barChart>${hostile}</c:barChart>`))).toEqual({ ok: false, reason: 'too-large' });
+  });
+  it('refuses a log or reversed value axis and reads fixed bounds', () => {
+    const body = `<c:barChart>${ser('S', ['1', '2'])}</c:barChart>`;
+    const withAx = (scaling: string): string => chart(`${body}<c:valAx><c:scaling>${scaling}</c:scaling></c:valAx>`);
+    expect(parseChartXml(withAx('<c:logBase val="10"/>'))).toEqual({ ok: false, reason: 'value-axis' });
+    expect(parseChartXml(withAx('<c:orientation val="maxMin"/>'))).toEqual({ ok: false, reason: 'value-axis' });
+    const r = parseChartXml(withAx('<c:orientation val="minMax"/><c:max val="10"/><c:min val="-2.5"/>'));
+    expect(r.ok && [r.data.valueMin, r.data.valueMax]).toEqual([-2.5, 10]);
+    const bad = parseChartXml(withAx('<c:max val="abc"/><c:min val="1e200"/>'));
+    expect(bad.ok && 'valueMin' in bad.data).toBe(false);
+    expect(bad.ok && 'valueMax' in bad.data).toBe(false);
+  });
+  it('shows numeric category serials as labels (known limitation)', () => {
+    const r = parseChartXml(chart(`<c:barChart><c:ser><c:cat><c:numRef><c:numCache><c:formatCode>m/d/yyyy</c:formatCode><c:ptCount val="1"/><c:pt idx="0"><c:v>43831</c:v></c:pt></c:numCache></c:numRef></c:cat><c:val>${numCache(['1'])}</c:val></c:ser></c:barChart>`));
+    expect(r.ok && r.data.categories).toEqual(['43831']);
+  });
   it('does not expand entities and survives a DOCTYPE bomb', () => {
     const bomb = `<?xml version="1.0"?><!DOCTYPE c [<!ENTITY a "AAAA"><!ENTITY b "&a;&a;&a;&a;">]>${chart(`<c:barChart>${ser('&b;', ['1'])}</c:barChart>`).replace('<?xml version="1.0"?>', '')}`;
     const r = parseChartXml(bomb);

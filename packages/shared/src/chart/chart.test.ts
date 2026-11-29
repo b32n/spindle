@@ -139,6 +139,37 @@ describe('robustness', () => {
     const categories = Array.from({ length: 2000 }, (_, j) => `c${j}`);
     for (const kind of ['column', 'bar', 'line'] as const) noBad(renderChartSvg({ kind, categories, series, legend: true }));
   });
+  it('bounds the SVG size at the parser caps by drawing every n-th category', () => {
+    const series = Array.from({ length: 64 }, (_, i) => ({ name: `S${i}`, values: Array.from({ length: 2000 }, (_, j) => (i * j) % 97) }));
+    const categories = Array.from({ length: 2000 }, (_, j) => `c${j}`);
+    for (const kind of ['column', 'bar', 'line'] as const) {
+      const svg = renderChartSvg({ kind, categories, series, legend: true });
+      expect(svg.length).toBeLessThan(400_000);
+    }
+    // below the budget nothing is skipped
+    const small = renderChartSvg({ kind: 'column', categories: ['a', 'b', 'c'], series: [{ name: 'S', values: [1, 2, 3] }], legend: false });
+    expect((small.match(/fill="#4472c4"/g) ?? []).length).toBe(3);
+  });
+  it('draws a pie with no series as No data', () => {
+    expect(renderChartSvg({ kind: 'pie', categories: [], series: [], legend: false })).toContain('No data');
+  });
+  it('ignores values beyond the categories and tolerates no series', () => {
+    const svg = renderChartSvg({ kind: 'column', categories: ['a'], series: [{ name: 'S', values: [1, 2, 3] }], legend: false });
+    expect((svg.match(/<rect /g) ?? []).length).toBe(2); // background + one bar
+    noBad(renderChartSvg({ kind: 'column', categories: ['a'], series: [], legend: false }));
+  });
+  it('honours fixed value-axis bounds and pins out-of-range values to the plot', () => {
+    const base: ChartData = { kind: 'column', categories: ['a', 'b'], series: [{ name: 'S', color: '#112233', values: [5, 500] }], legend: false };
+    const fixed = renderChartSvg({ ...base, valueMin: 0, valueMax: 10 });
+    noBad(fixed);
+    expect(fixed).toContain('>10</text>');
+    expect(fixed).not.toContain('>500</text>');
+    noBad(renderChartSvg({ ...base, valueMin: 2 }));
+    noBad(renderChartSvg({ ...base, valueMax: -5 }));
+    noBad(renderChartSvg({ ...base, valueMin: 7, valueMax: 3 }));
+    // an unusable bound is ignored
+    expect(renderChartSvg({ ...base, valueMin: Infinity })).toBe(renderChartSvg(base));
+  });
   it('treats non-finite and overflowing values as missing in every chart kind', () => {
     const values = [Infinity, -Infinity, NaN, 1e308, -1e308, 2, 4];
     const categories = values.map((_, i) => `c${i}`);
