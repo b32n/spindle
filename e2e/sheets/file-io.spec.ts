@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test';
 import ExcelJS from 'exceljs';
-import { SheetsPage } from '../support/sheets';
+import { COL_W, HEADER_H, HEADER_W, ROW_H, SheetsPage } from '../support/sheets';
 import {
   asUpload,
   captureDownload,
@@ -334,9 +334,22 @@ test.describe('sheets: file open / download round-trips', () => {
     page,
   }) => {
     const book = new ExcelJS.Workbook();
-    book.addWorksheet('Open').getCell('A1').value = 'first';
+    const open = book.addWorksheet('Open', { properties: { tabColor: { argb: 'FF00B050' } } });
+    open.getCell('A1').value = 'first';
     book.addWorksheet('Quiet', { state: 'hidden' }).getCell('A1').value = 'hidden sheet';
     book.addWorksheet('Other').getCell('A1').value = 'third';
+    // the file's active tab is the hidden sheet: the editor shows the next sheet that has a tab
+    book.views = [
+      {
+        x: 0,
+        y: 0,
+        width: 10000,
+        height: 20000,
+        firstSheet: 0,
+        activeTab: 1,
+        visibility: 'visible',
+      },
+    ];
     const buffer = Buffer.from(await book.xlsx.writeBuffer());
     await openViaChooser(page, OPEN, { name: 'keyboard-tabs.xlsx', mimeType: XLSX_MIME, buffer });
 
@@ -354,48 +367,58 @@ test.describe('sheets: file open / download round-trips', () => {
     const tabs = page.locator('.sheet-tabs .sheet-tab');
     await expect(tabs).toHaveCount(2);
 
-    // the tabs are one tab stop (the active one); the arrow keys move between them
-    await expect(tabs.nth(0)).toHaveAttribute('tabindex', '0');
-    await expect(tabs.nth(1)).toHaveAttribute('tabindex', '-1');
-    await tabs.nth(0).focus();
-    await page.keyboard.press('ArrowRight');
-    await expect(tabs.nth(1)).toBeFocused();
-    await expect(tabs.nth(1)).toHaveAttribute('tabindex', '0');
+    // the active sheet was hidden in the file: the next sheet that has a tab is the active one; the colour of a tab is drawn on it
+    await expect(tabs.nth(1)).toHaveAttribute('aria-current', 'page');
+    await expect(tabs.nth(0)).not.toHaveAttribute('aria-current', 'page');
+    await expect(tabs.nth(0)).toHaveAttribute('data-tab-color', '#00b050');
+    await expect(tabs.nth(0)).toHaveCSS('border-bottom-color', 'rgb(0, 176, 80)');
+    await expect(tabs.nth(1)).not.toHaveAttribute('data-tab-color', /.+/);
+    expect(await page.evaluate(() => (window as any).__spindle.workbook.getSheet().name)).toBe(
+      'Other'
+    );
 
-    // Shift+F10 opens the menu of the focused tab, with focus inside it; Enter on Hide hides the sheet and focus returns to a tab
+    // the tabs are one tab stop (the active one); the arrow keys move between them
+    await expect(tabs.nth(1)).toHaveAttribute('tabindex', '0');
+    await expect(tabs.nth(0)).toHaveAttribute('tabindex', '-1');
+    await tabs.nth(1).focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect(tabs.nth(0)).toBeFocused();
+    await expect(tabs.nth(0)).toHaveAttribute('tabindex', '0');
+
+    // Shift+F10 opens the menu of the focused tab, with focus inside it; Enter on Hide hides the sheet and focus goes to the tab of the active sheet
     await page.keyboard.press('Shift+F10');
     const menu = page.getByTestId('sheet-tab-menu');
     await expect(menu).toBeVisible();
     await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect.poll(state).toEqual([
-      ['Open', true],
+      ['Open', false],
       ['Quiet', false],
-      ['Other', false],
+      ['Other', true],
     ]);
     await expect(menu).toHaveCount(0);
     await expect(tabs).toHaveCount(1);
     await expect(tabs.first()).toBeFocused();
 
-    // the Context Menu key opens it again; the arrow keys reach Unhide; Escape closes it and gives focus back to the tab
+    // the Context Menu key opens it again; Escape closes it and gives focus back to the tab
     await page.keyboard.press('ContextMenu');
     await expect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(menu).toHaveCount(0);
     await expect(tabs.first()).toBeFocused();
+    // (Hide is disabled on the only tab, so focus starts on the first Unhide; the arrow keys reach the next)
     await page.keyboard.press('Shift+F10');
-    // (Hide is disabled on the only tab, so focus starts on the first Unhide)
     await expect(page.getByRole('menuitem', { name: 'Hide', exact: true })).toHaveAttribute(
       'aria-disabled',
       'true'
     );
-    await expect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Unhide Open' })).toBeFocused();
     await page.keyboard.press('ArrowDown');
-    await expect(page.getByRole('menuitem', { name: 'Unhide Other' })).toBeFocused();
+    await expect(page.getByRole('menuitem', { name: 'Unhide Quiet' })).toBeFocused();
     await page.keyboard.press('Space');
     await expect.poll(state).toEqual([
-      ['Open', true],
-      ['Quiet', false],
+      ['Open', false],
+      ['Quiet', true],
       ['Other', true],
     ]);
     await expect(menu).toHaveCount(0);
@@ -420,6 +443,39 @@ test.describe('sheets: file open / download round-trips', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('menu', { name: 'Zoom levels' })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Zoom 150%' })).toBeFocused();
+  });
+
+  test('S-FIO-27 a click on the grid at 150% and at 50% selects the cell under the pointer', async ({
+    page,
+  }) => {
+    const layer = page.getByTestId('sheet-zoom-layer');
+    // the screen position of a cell's centre at a zoom: the grid is laid out at the unzoomed size and scaled by the page
+    const at = async (zoom: number, row: number, col: number) => {
+      const box = await sheet.canvas.boundingBox();
+      if (!box) throw new Error('canvas not laid out');
+      return {
+        x: box.x + (HEADER_W + col * COL_W + COL_W / 2) * zoom,
+        y: box.y + (HEADER_H + row * ROW_H + ROW_H / 2) * zoom,
+      };
+    };
+    for (const [percent, row, col] of [
+      [150, 3, 2],
+      [150, 7, 1],
+      [50, 12, 4],
+      [50, 1, 0],
+    ] as const) {
+      await page.getByTestId('sheet-zoom').click();
+      await page.getByRole('menuitemradio', { name: `${percent}%`, exact: true }).click();
+      // wait on the DOM the zoom is applied to, not on time
+      await expect(layer).toHaveAttribute('data-zoom', String(percent));
+      const p = await at(percent / 100, row, col);
+      await page.mouse.click(p.x, p.y);
+      const label = `${String.fromCharCode(65 + col)}${row + 1}`;
+      await expect(sheet.canvas).toHaveAttribute('data-active-cell', label);
+      await expect
+        .poll(() => sheet.modelSelection())
+        .toMatchObject({ ranges: [{ startRow: row, startCol: col, endRow: row, endCol: col }] });
+    }
   });
 
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
