@@ -1,47 +1,55 @@
 import ExcelJS from 'exceljs';
-import { CanvasRenderer, WorkbookImpl, importFromXlsx, type Cell, type RenderState } from '@b32nio/spindle-sheets-core';
-import { canvasLineFormats } from './lineFormats';
+import { CanvasRenderer, DEFAULT_THEME, WorkbookImpl, importFromXlsx, type Cell, type RenderState } from '@b32nio/spindle-sheets-core';
+import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 
 // The chain behind S-FMT-20/21/22 (the pixel spec these replace): a real xlsx -> importFromXlsx -> WorkbookImpl -> canvasLineFormats (with the
 // visible and frozen ranges as CanvasGrid gives them) -> the real CanvasRenderer -> the calls on a recording canvas context. The checks are on
 // the rectangles, colours and strokes the renderer asks the context for, so they are exact and need no browser.
 
-const HEADER_W = 40;
-const HEADER_H = 20;
+// the grid's own defaults: its row header is as wide as a column and its column header as tall as a row (CanvasGrid's headerWidth and headerHeight)
+const HEADER_W = DEFAULT_COL_WIDTH;
+const HEADER_H = DEFAULT_ROW_HEIGHT;
 const VIEW_W = 700;
 const VIEW_H = 400;
+// how far the scrolled frames of the order tests are scrolled, in both directions
+const SCROLL = 100;
+// the rows and columns a frame can show, scrolled by at most SCROLL (the border search below needs no more): ceil(500 / 20) = 25 rows, ceil(800 / 100) = 8 columns
+const ROWS_IN_FRAME = Math.ceil((VIEW_H + SCROLL) / DEFAULT_ROW_HEIGHT);
+const COLS_IN_FRAME = Math.ceil((VIEW_W + SCROLL) / DEFAULT_COL_WIDTH);
 const RED = '#ff0000';
 const GREEN = '#00ff00';
 const BLUE = '#0000ff';
 const BACKGROUND = '#ffffff';
 
 type Rect = [x: number, y: number, w: number, h: number];
-interface Fill { rect: Rect; color: string }
-interface Stroke { from: [number, number]; to: [number, number]; color: string; width: number }
+/** `at` is the index of the call in the frame's call log: what was painted later has the greater one. */
+interface Fill { rect: Rect; color: string; at: number }
+interface Stroke { from: [number, number]; to: [number, number]; color: string; width: number; at: number }
 
-/** A 2D context that records what the renderer paints: each fillRect with its fillStyle, each stroked segment with its strokeStyle and lineWidth. */
+/** A 2D context that records what the renderer paints: each fillRect with its fillStyle, each stroked segment (a moveTo starts a segment, a lineTo ends it) with its strokeStyle and lineWidth, each with its place in the call order. */
 function recordingContext() {
   const fills: Fill[] = [];
   const strokes: Stroke[] = [];
   const scales: Array<[number, number]> = [];
-  let path: Array<[number, number]> = [];
+  let calls = 0;
+  let path: Array<[[number, number], [number, number]]> = [];
+  let current: [number, number] = [0, 0];
   const props: Record<string, unknown> = { fillStyle: '#000000', strokeStyle: '#000000', lineWidth: 1 };
   const ctx = new Proxy(props, {
     get(target, key: string) {
       if (key in target) return target[key];
       switch (key) {
         case 'fillRect':
-          return (x: number, y: number, w: number, h: number) => fills.push({ rect: [x, y, w, h], color: String(target.fillStyle).toLowerCase() });
+          return (x: number, y: number, w: number, h: number) => fills.push({ rect: [x, y, w, h], color: String(target.fillStyle).toLowerCase(), at: calls++ });
         case 'beginPath':
           return () => { path = []; };
         case 'moveTo':
+          return (x: number, y: number) => { current = [x, y]; };
         case 'lineTo':
-          return (x: number, y: number) => path.push([x, y]);
+          return (x: number, y: number) => { path.push([current, [x, y]]); current = [x, y]; };
         case 'stroke':
           return () => {
-            for (let i = 1; i < path.length; i++) {
-              strokes.push({ from: path[i - 1], to: path[i], color: String(target.strokeStyle).toLowerCase(), width: Number(target.lineWidth) });
-            }
+            for (const [from, to] of path) strokes.push({ from, to, color: String(target.strokeStyle).toLowerCase(), width: Number(target.lineWidth), at: calls++ });
           };
         case 'scale':
           return (x: number, y: number) => scales.push([x, y]);
@@ -88,7 +96,7 @@ async function formattedWorkbook(): Promise<WorkbookImpl> {
 interface Frame { fills: Fill[]; strokes: Stroke[]; scales: Array<[number, number]>; left: (col: number) => number; top: (row: number) => number; right: (col: number) => number; bottom: (row: number) => number }
 
 /**
- * Render the workbook's first sheet the way CanvasGrid does (the visible range from the renderer, widened by 5 rows and 2 columns, then
+ * Render the workbook's first sheet the way CanvasGrid does (the visible range from the renderer, widened by `widenedVisibleRange`, then
  * `canvasLineFormats` spread into the state) and return what was painted, with the position of every cell edge in the frame.
  */
 function render(workbook: WorkbookImpl, options: { dpr?: number; scrollTop?: number; scrollLeft?: number; swap?: boolean } = {}): Frame {
@@ -96,21 +104,18 @@ function render(workbook: WorkbookImpl, options: { dpr?: number; scrollTop?: num
   const { ctx, fills, strokes, scales } = recordingContext();
   const canvas = { getContext: () => ctx, getBoundingClientRect: () => ({ width: VIEW_W, height: VIEW_H }), width: VIEW_W * dpr, height: VIEW_H * dpr, style: {} } as unknown as HTMLCanvasElement;
   const sheet = workbook.getSheet(undefined)!;
-  const renderer = new CanvasRenderer({ canvas, devicePixelRatio: dpr, defaultRowHeight: 20, defaultColWidth: 100, headerHeight: HEADER_H, headerWidth: HEADER_W });
+  const renderer = new CanvasRenderer({ canvas, devicePixelRatio: dpr, defaultRowHeight: DEFAULT_ROW_HEIGHT, defaultColWidth: DEFAULT_COL_WIDTH, headerHeight: HEADER_H, headerWidth: HEADER_W });
   const scrollTop = options.scrollTop ?? 0;
   const scrollLeft = options.scrollLeft ?? 0;
   renderer.setViewport(scrollTop, scrollLeft);
 
   const rowHeights = new Map<number, number>();
   const colWidths = new Map<number, number>();
-  for (let r = 0; r < sheet.rowCount; r++) if (sheet.getRowHeight(r) !== 20) rowHeights.set(r, sheet.getRowHeight(r));
-  for (let c = 0; c < sheet.colCount; c++) if (sheet.getColWidth(c) !== 100) colWidths.set(c, sheet.getColWidth(c));
-  renderer.calculateVisibleRangeForDimensions(sheet.rowCount, sheet.colCount, rowHeights, colWidths, new Set(), new Set(), 0, 0);
+  for (let r = 0; r < sheet.rowCount; r++) if (sheet.getRowHeight(r) !== DEFAULT_ROW_HEIGHT) rowHeights.set(r, sheet.getRowHeight(r));
+  for (let c = 0; c < sheet.colCount; c++) if (sheet.getColWidth(c) !== DEFAULT_COL_WIDTH) colWidths.set(c, sheet.getColWidth(c));
+  renderer.calculateVisibleRangeForDimensions(sheet.rowCount, sheet.colCount, rowHeights, colWidths, new Set(), new Set(), sheet.getFrozenRows(), sheet.getFrozenCols());
   const viewport = renderer.getViewport();
-  const startRow = Math.max(0, viewport.startRow - 5);
-  const endRow = Math.min(sheet.rowCount, viewport.endRow + 5);
-  const startCol = Math.max(0, viewport.startCol - 2);
-  const endCol = Math.min(sheet.colCount, viewport.endCol + 2);
+  const { startRow, endRow, startCol, endCol } = widenedVisibleRange(viewport, sheet.rowCount, sheet.colCount);
 
   const cells = new Map<string, Cell>();
   for (let row = startRow; row < endRow; row++) {
@@ -121,7 +126,7 @@ function render(workbook: WorkbookImpl, options: { dpr?: number; scrollTop?: num
   }
   const styles = workbook.getStylePool();
   const formatPool = workbook.getFormatPool();
-  const lineFormats = canvasLineFormats(sheet, { startRow, endRow, startCol, endCol }, { rows: 0, cols: 0 }, styles, formatPool);
+  const lineFormats = canvasLineFormats(sheet, { startRow, endRow, startCol, endCol }, { rows: sheet.getFrozenRows(), cols: sheet.getFrozenCols() }, styles, formatPool);
   const state: RenderState = {
     ...(options.swap ? { colFormats: lineFormats.rowFormats, rowFormats: lineFormats.colFormats } : lineFormats),
     cells,
@@ -163,6 +168,27 @@ const blue = (f: Frame) => f.strokes.filter((s) => s.color === BLUE);
 const blueVerticalAt = (f: Frame, x: number) => blue(f).filter((s) => s.from[0] === s.to[0] && s.from[0] === x);
 const blueHorizontalAt = (f: Frame, y: number) => blue(f).filter((s) => s.from[1] === s.to[1] && s.from[1] === y);
 
+const grid = (f: Frame) => f.strokes.filter((s) => s.color === DEFAULT_THEME.gridLineColor.toLowerCase());
+/**
+ * How many of the pixel columns (rows) a border stroke is wide are left unpainted by what is drawn after it: a later fill over the pixel at the
+ * middle of the stroke, or a later grid line PARALLEL to the border (same orientation) that lies on that pixel column and spans the middle.
+ */
+function visibleWidth(f: Frame, s: Stroke): number {
+  const axis = s.from[0] === s.to[0] ? 0 : 1; // the axis the border's own coordinate is on (0: a vertical border at some x)
+  const along = 1 - axis;
+  const mid = (s.from[along] + s.to[along]) / 2;
+  let visible = 0;
+  for (let k = 0; k < s.width; k++) {
+    const lo = s.from[axis] - s.width / 2 + k;
+    const coveredByFill = f.fills.some((p) => p.at > s.at && p.rect[axis] <= lo && p.rect[axis] + p.rect[2 + axis] >= lo + 1 && p.rect[along] < mid && p.rect[along] + p.rect[3 - axis] > mid);
+    const coveredByGrid = grid(f).some(
+      (g) => g.at > s.at && g.from[axis] === g.to[axis] && g.from[axis] >= lo && g.from[axis] < lo + 1 && Math.min(g.from[along], g.to[along]) < mid && Math.max(g.from[along], g.to[along]) > mid
+    );
+    if (!coveredByFill && !coveredByGrid) visible++;
+  }
+  return visible;
+}
+
 // the cells of the old spec by their A1 names: C3 (2, 2), C13 (12, 2), C6 (5, 2), A6 (5, 0), G6 (5, 6), B3 (2, 1), D3 (2, 3), A5 (4, 0), E3 (2, 4)
 
 describe('the formats of columns and rows, from an xlsx to the calls on the canvas', () => {
@@ -193,7 +219,7 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
     it('scales the context by the ratio and keeps the coordinates in CSS pixels', () => {
       const f = frame();
       expect(f.scales[0]).toEqual([dpr, dpr]);
-      expect(rectOf(f, 2, 2)).toEqual([240, 60, 100, 20]);
+      expect(rectOf(f, 2, 2)).toEqual([HEADER_W + 2 * DEFAULT_COL_WIDTH, HEADER_H + 2 * DEFAULT_ROW_HEIGHT, 100, 20]);
     });
 
     // S-FMT-20
@@ -235,7 +261,7 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
       const edge = f.right(4) + 0.5;
       const along = blueVerticalAt(f, edge);
       // one segment for each row of the column that is not a row with its own format: its whole height, 3 px wide
-      expect(along.find((s) => s.from[1] === f.top(2) + 0.5 && s.to[1] === f.bottom(2) + 0.5)).toEqual({ from: [edge, f.top(2) + 0.5], to: [edge, f.bottom(2) + 0.5], color: BLUE, width: 3 });
+      expect(along.find((s) => s.from[1] === f.top(2) + 0.5 && s.to[1] === f.bottom(2) + 0.5)).toMatchObject({ from: [edge, f.top(2) + 0.5], to: [edge, f.bottom(2) + 0.5], color: BLUE, width: 3 });
       expect(along.every((s) => s.width === 3)).toBe(true);
       expect(along.length).toBeGreaterThan(10);
       // the left edge of column E is the right edge of D: nothing blue there, in any row
@@ -247,7 +273,7 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
       const f = frame();
       const edge = f.bottom(8) + 0.5;
       const along = blueHorizontalAt(f, edge);
-      expect(along.find((s) => s.from[0] === f.left(3) + 0.5 && s.to[0] === f.right(3) + 0.5)).toEqual({ from: [f.left(3) + 0.5, edge], to: [f.right(3) + 0.5, edge], color: BLUE, width: 3 });
+      expect(along.find((s) => s.from[0] === f.left(3) + 0.5 && s.to[0] === f.right(3) + 0.5)).toMatchObject({ from: [f.left(3) + 0.5, edge], to: [f.right(3) + 0.5, edge], color: BLUE, width: 3 });
       expect(along.every((s) => s.width === 3)).toBe(true);
       expect(along.length).toBeGreaterThan(5);
       // the top edge of row 9 is the bottom edge of row 8
@@ -279,7 +305,7 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
   it('paints the same cells at the same offsets when the sheet is scrolled', () => {
     // 100 px right (column A is off the screen) and 100 px down (rows 1 to 5 are)
     const f = render(workbook, { scrollTop: 100, scrollLeft: 100 });
-    expect(rectOf(f, 5, 2)).toEqual([140, 20, 100, 20]);
+    expect(rectOf(f, 5, 2)).toEqual([HEADER_W + 2 * DEFAULT_COL_WIDTH - 100, HEADER_H + 5 * DEFAULT_ROW_HEIGHT - 100, 100, 20]);
     expect(fillsOf(f, 5, 2)).toEqual([GREEN]);
     expect(fillsOf(f, 12, 2)).toEqual([RED]);
     expect(fillsOf(f, 5, 6)).toEqual([GREEN]);
@@ -287,5 +313,127 @@ describe('the formats of columns and rows, from an xlsx to the calls on the canv
     expect(blueHorizontalAt(f, f.bottom(8) + 0.5).length).toBeGreaterThan(5);
     expect(blueHorizontalAt(f, f.top(8) + 0.5)).toEqual([]);
     expect(blueVerticalAt(f, f.left(4) + 0.5)).toEqual([]);
+  });
+
+  // The painting order, from the order of the calls on the context (the index `at` of each): the pixel spec saw it as a border hidden by a fill
+  // painted after it. The renderer paints the frame in passes: every fill, then the grid lines, then the content, then every border.
+  describe.each([
+    ['at a device pixel ratio of 1', { dpr: 1 }],
+    ['at a device pixel ratio of 2', { dpr: 2 }],
+    ['scrolled, at a device pixel ratio of 1', { dpr: 1, scrollTop: SCROLL, scrollLeft: SCROLL }],
+    ['scrolled, at a device pixel ratio of 2', { dpr: 2, scrollTop: SCROLL, scrollLeft: SCROLL }],
+  ])('the order of painting %s', (_name, options) => {
+    const frame = () => render(workbook, options);
+    const fillOf = (f: Frame, row: number, col: number) => f.fills.filter((p) => p.rect.every((v, i) => v === rectOf(f, row, col)[i]));
+    /** The right border strokes of column E by row, and the bottom border strokes of row 9 by column, that the frame holds in the body (a scrolled row under the column header is painted over by the header: not the formats' business). */
+    const rightBorders = (f: Frame) => [...Array(ROWS_IN_FRAME + 1).keys()].map((row) => ({ row, stroke: blueVerticalAt(f, f.right(4) + 0.5).find((s) => s.from[1] === f.top(row) + 0.5) })).filter((b) => b.stroke && f.top(b.row) >= HEADER_H);
+    const bottomBorders = (f: Frame) => [...Array(COLS_IN_FRAME + 1).keys()].map((col) => ({ col, stroke: blueHorizontalAt(f, f.bottom(8) + 0.5).find((s) => s.from[0] === f.left(col) + 0.5) })).filter((b) => b.stroke && f.left(b.col) >= HEADER_W);
+    it('paints the fill of each formatted cell before its own borders (the thick right edge of E, the thick bottom edge of row 9)', () => {
+      const f = frame();
+      const rights = rightBorders(f);
+      const bottoms = bottomBorders(f);
+      expect(rights.length).toBeGreaterThan(5);
+      expect(bottoms.length).toBeGreaterThan(5);
+      for (const { row, stroke } of rights) {
+        const fills = fillOf(f, row, 4);
+        expect(fills).toHaveLength(1);
+        expect(fills[0].at).toBeLessThan(stroke!.at);
+      }
+      for (const { col, stroke } of bottoms) {
+        const fills = fillOf(f, 8, col);
+        expect(fills).toHaveLength(1);
+        expect(fills[0].at).toBeLessThan(stroke!.at);
+      }
+    });
+
+    it('paints every fill of a formatted cell (C3, C13, A6, G6) before every grid line of the frame', () => {
+      const f = frame();
+      const lines = grid(f);
+      expect(lines.length).toBeGreaterThan(0);
+      const first = Math.min(...lines.map((g) => g.at));
+      for (const [row, col] of [[2, 2], [12, 2], [5, 0], [5, 6], [5, 2]]) {
+        const fills = fillOf(f, row, col);
+        if (fills.length > 0) expect(fills[0].at).toBeLessThan(first);
+      }
+      // all the cells of the frame are painted before the grid: no fill can hide a grid line
+      expect(Math.max(...f.fills.filter((p) => p.rect[0] >= HEADER_W && p.rect[1] >= HEADER_H).map((p) => p.at))).toBeLessThan(first);
+    });
+
+    it('paints the cell where a row and a column cross (C6) with the row fill only, once, and before the grid and the borders of the frame', () => {
+      const f = frame();
+      const fills = fillOf(f, 5, 2);
+      expect(fills.map((p) => p.color)).toEqual([GREEN]);
+      expect(Math.min(...grid(f).map((g) => g.at))).toBeGreaterThan(fills[0].at);
+      // E6 is in the row: the row fill and no border of column E
+      expect(fillOf(f, 5, 4).map((p) => p.color)).toEqual([GREEN]);
+    });
+
+    it('does not let what is painted after a border hide all of it: the visible part of every thick border stroke is left', () => {
+      const f = frame();
+      for (const { stroke } of [...rightBorders(f), ...bottomBorders(f)]) expect(visibleWidth(f, stroke!)).toBeGreaterThanOrEqual(1);
+    });
+
+    // The frame paints every border after every fill and grid line of the body, so a 3 px border centred on the shared edge of two cells is
+    // not covered by the next cell's fill or by the grid line (it was: only the 1 px left of the edge showed).
+    it('does not let a later fill or grid line cover any part of a border stroke', () => {
+      const f = frame();
+      for (const { stroke } of [...rightBorders(f), ...bottomBorders(f)]) expect(visibleWidth(f, stroke!)).toBe(stroke!.width);
+    });
+
+    it('paints every border of the body after every fill and every grid line of the body', () => {
+      const f = frame();
+      const borders = [...rightBorders(f), ...bottomBorders(f)].map((b) => b.stroke!.at);
+      const lastFill = Math.max(...f.fills.filter((p) => p.rect[0] >= HEADER_W && p.rect[1] >= HEADER_H).map((p) => p.at));
+      const lastGrid = Math.max(...grid(f).map((g) => g.at));
+      expect(Math.min(...borders)).toBeGreaterThan(lastFill);
+      expect(Math.min(...borders)).toBeGreaterThan(lastGrid);
+    });
+  });
+});
+
+// visibleWidth on hand-made frames: what covers a border must be drawn LATER and lie on it (a grid line parallel to the border, on one of its pixel columns, across its middle)
+describe('visibleWidth, the coverage of a border stroke by what is painted after it', () => {
+  const GRID = DEFAULT_THEME.gridLineColor.toLowerCase();
+  const line = (from: [number, number], to: [number, number], at: number, color = GRID, width = 1): Stroke => ({ from, to, color, width, at });
+  const frameOf = (strokes: Stroke[], fills: Fill[] = []): Frame => ({ fills, strokes, scales: [], left: () => 0, top: () => 0, right: () => 0, bottom: () => 0 });
+  const vertical = line([200.5, 100], [200.5, 120], 5, BLUE, 3);
+  const horizontal = line([100, 200.5], [140, 200.5], 5, BLUE, 3);
+
+  it('is the full width when nothing is painted after the border', () => {
+    expect(visibleWidth(frameOf([vertical]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([horizontal]), horizontal)).toBe(3);
+  });
+
+  it('loses the pixel column of a later grid line parallel to the border, vertical or horizontal', () => {
+    expect(visibleWidth(frameOf([vertical, line([200.5, 0], [200.5, 400], 9)]), vertical)).toBe(2);
+    expect(visibleWidth(frameOf([horizontal, line([0, 200.5], [700, 200.5], 9)]), horizontal)).toBe(2);
+  });
+
+  it('loses the column the grid line is on, not the middle one: a line on the edge of the stroke covers one pixel column of three', () => {
+    expect(visibleWidth(frameOf([vertical, line([199.5, 0], [199.5, 400], 9)]), vertical)).toBe(2);
+    expect(visibleWidth(frameOf([vertical, line([201.5, 0], [201.5, 400], 9)]), vertical)).toBe(2);
+    expect(visibleWidth(frameOf([vertical, line([199.5, 0], [199.5, 400], 9), line([200.5, 0], [200.5, 400], 10), line([201.5, 0], [201.5, 400], 11)]), vertical)).toBe(0);
+  });
+
+  it('is not covered by a grid line perpendicular to the border, even when its coordinate equals the border pixel position (200.5 and 200.5)', () => {
+    expect(visibleWidth(frameOf([vertical, line([0, 200.5], [700, 200.5], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([horizontal, line([200.5, 0], [200.5, 400], 9)]), horizontal)).toBe(3);
+  });
+
+  it('is not covered by a parallel grid line at another coordinate, one that was drawn earlier, or one that does not reach the middle of the border', () => {
+    expect(visibleWidth(frameOf([vertical, line([300.5, 0], [300.5, 400], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([line([200.5, 0], [200.5, 400], 1), vertical]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([vertical, line([200.5, 0], [200.5, 105], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([vertical, line([200.5, 115], [200.5, 400], 9)]), vertical)).toBe(3);
+    // a segment drawn from the bottom up covers just the same
+    expect(visibleWidth(frameOf([vertical, line([200.5, 400], [200.5, 0], 9)]), vertical)).toBe(2);
+  });
+
+  it('loses the columns a later fill covers across the middle, and only those', () => {
+    const fill = (rect: Fill['rect'], at: number): Fill => ({ rect, color: BACKGROUND, at });
+    expect(visibleWidth(frameOf([vertical], [fill([200, 90, 60, 40], 9)]), vertical)).toBe(1);
+    expect(visibleWidth(frameOf([vertical], [fill([200, 90, 60, 40], 1)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([vertical], [fill([200, 121, 60, 40], 9)]), vertical)).toBe(3);
+    expect(visibleWidth(frameOf([horizontal], [fill([90, 200, 60, 40], 9)]), horizontal)).toBe(1);
   });
 });

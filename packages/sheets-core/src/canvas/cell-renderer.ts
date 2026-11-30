@@ -35,6 +35,23 @@ export class CellRenderer {
     this.renderBackground(ctx, bounds, style);
     
     // 2. Render cell content (text/value)
+    this.renderContent(ctx, cell, bounds, style, format);
+    
+    // 3. Render borders (if any)
+    if (style) this.renderBorders(ctx, bounds, style);
+  }
+
+  /**
+   * Render the text of a cell (no background, no borders): the canvas frame paints
+   * all backgrounds, then the grid lines, then the content, then all borders.
+   */
+  renderContent(
+    ctx: CanvasRenderingContext2D,
+    cell: Cell | undefined,
+    bounds: Rect,
+    style: CellStyle | undefined,
+    format: CellFormat | undefined
+  ): void {
     if (cell) {
       const displayValue = this.formatCellValue(cell, format);
       if (displayValue) {
@@ -48,12 +65,12 @@ export class CellRenderer {
         }
       }
     }
-    
-    // 3. Render borders (if any)
-    if (style) this.renderBorders(ctx, bounds, style);
   }
 
-  private renderBorders(ctx: CanvasRenderingContext2D, bounds: Rect, style: CellStyle): void {
+  /**
+   * Render the borders of a cell's style (nothing when it has none)
+   */
+  renderBorders(ctx: CanvasRenderingContext2D, bounds: Rect, style: CellStyle): void {
     const borders = this.cellStyleToBorders(style);
     if (borders.top || borders.right || borders.bottom || borders.left) {
       this.gridRenderer.renderCellBorders(ctx, bounds, borders);
@@ -76,6 +93,14 @@ export class CellRenderer {
     const size = 6;
     const x = bounds.x + bounds.width;
     const y = bounds.y;
+    // A cell narrower or shorter than the marker clips it (the marker is drawn after every background)
+    const clipped = bounds.width < size || bounds.height < size;
+    if (clipped) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+      ctx.clip();
+    }
     ctx.beginPath();
     ctx.moveTo(x - size, y);
     ctx.lineTo(x, y);
@@ -83,12 +108,13 @@ export class CellRenderer {
     ctx.closePath();
     ctx.fillStyle = '#6366f1';
     ctx.fill();
+    if (clipped) ctx.restore();
   }
   
   /**
    * Render cell background
    */
-  private renderBackground(
+  renderBackground(
     ctx: CanvasRenderingContext2D,
     bounds: Rect,
     style: CellStyle | undefined

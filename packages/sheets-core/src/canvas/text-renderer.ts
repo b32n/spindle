@@ -202,7 +202,17 @@ export class TextRenderer {
         break;
     }
     
-    // Apply text decoration
+    // The frame paints every background before any content, so text wider (or taller) than its
+    // cell is clipped to it: the next cell's background no longer covers the spill. Only such
+    // cells pay for a clip (text that fits is never measured again).
+    const spills = (displayText !== text && this.measureCtx.measureText(displayText).width > availableWidth) || metrics.lineHeight > bounds.height;
+    if (spills) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+      ctx.clip();
+    }
+
     ctx.fillText(displayText, x, y);
     
     // Render text decoration (underline, strikethrough)
@@ -225,6 +235,7 @@ export class TextRenderer {
       ctx.strokeStyle = style.color ?? this.theme.cellTextColor;
       this.drawDecorations(ctx, style, decorationX, textWidth, y, metrics.baseline);
     }
+    if (spills) ctx.restore();
   }
 
   /** The indent in pixels (a level moves the text `INDENT_PX`). */
@@ -323,6 +334,8 @@ export class TextRenderer {
     const words = text.split(' ');
     const lines: string[] = [];
     let currentLine = '';
+    // A word wider than the cell cannot be wrapped: the text then overflows and is clipped to the cell
+    let overflows = false;
     
     // Word wrap
     for (const word of words) {
@@ -336,6 +349,7 @@ export class TextRenderer {
           lines.push(currentLine);
         }
         currentLine = word;
+        if ((currentLine === testLine ? testWidth : this.measureCtx.measureText(word).width) > availableWidth) overflows = true;
       }
     }
     if (currentLine) {
@@ -380,6 +394,19 @@ export class TextRenderer {
         break;
     }
     
+    // Lines above or below the cell overflow too
+    if (startY - metrics.baseline < bounds.y || startY - metrics.baseline + totalTextHeight > bounds.y + bounds.height) overflows = true;
+    
+    // The frame paints every background before any content, so overflowing text is
+    // clipped to its cell (the next cell's background no longer covers it). Only
+    // cells whose text does not fit pay for a clip.
+    if (overflows) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+      ctx.clip();
+    }
+    
     // Render each line
     let y = startY;
     for (const line of lines) {
@@ -389,6 +416,7 @@ export class TextRenderer {
       }
       y += metrics.lineHeight;
     }
+    if (overflows) ctx.restore();
   }
   
   /**

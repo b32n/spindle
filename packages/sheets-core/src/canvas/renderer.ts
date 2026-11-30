@@ -10,6 +10,7 @@ import type {
   Rect,
 } from './types';
 import { DEFAULT_THEME } from './types';
+import type { Cell, CellStyle, CellFormat } from '../types';
 import { TextRenderer } from './text-renderer';
 import { GridRenderer } from './grid-renderer';
 import { CellRenderer } from './cell-renderer';
@@ -21,6 +22,36 @@ import {
   type FreezeRegion,
   type FreezeDimensions
 } from '../features/freeze';
+
+/** The passes a frame paints the cells in: all backgrounds, (grid lines), all content, all borders. */
+type CellPass = 'fill' | 'content' | 'borders';
+
+/** Items a pool keeps beyond twice the largest region of a frame before it is cut back, and how many such frames in a row it takes. */
+const ITEM_POOL_SLACK = 256;
+const ITEM_POOL_IDLE_FRAMES = 60;
+// With more merged regions than this in view the bounds come from one offset table per axis (a bounds lookup walks the sheet from its origin)
+const MERGE_OFFSETS_MIN = 4;
+// ... and only when the merges end within the largest sheet there is (a table is as long as the last row), else each lookup walks as before
+const MERGE_OFFSETS_MAX_INDEX = 1 << 20;
+
+/** How much of a pool the frames used lately (the pool itself is a plain array of items). */
+interface PoolUse {
+  /** The most items one region of this frame used. */
+  peak: number;
+  /** The frames in a row that used less than half of the pool, and the most they used. */
+  idle: number;
+  idlePeak: number;
+}
+
+/** A visible cell resolved for the passes of a frame. */
+interface PaintItem {
+  key: string;
+  cell: Cell | undefined;
+  bounds: Rect;
+  style: CellStyle | undefined;
+  format: CellFormat | undefined;
+  editing: boolean;
+}
 
 /** Inputs for the shared visible-range computation. */
 interface VisibleRangeParams {
@@ -134,6 +165,12 @@ export class CanvasRenderer {
   
   // Freeze panes state
   private freezeDimensions: FreezeDimensions = { frozenWidth: 0, frozenHeight: 0 };
+  // Visible cells and visible merged regions of the region being painted, reused from frame to frame (they grow to the largest viewport and shrink
+  // when it shrinks drastically; the references to cells and styles are cleared after each region)
+  private paintItems: PaintItem[] = [];
+  private mergedItems: PaintItem[] = [];
+  private cellUse: PoolUse = { peak: 0, idle: 0, idlePeak: 0 };
+  private mergedUse: PoolUse = { peak: 0, idle: 0, idlePeak: 0 };
   private frozenRows: number = 0;
   private frozenCols: number = 0;
   
@@ -390,20 +427,31 @@ export class CanvasRenderer {
     const hasFrozenRows = this.frozenRows > 0;
     const hasFrozenCols = this.frozenCols > 0;
 
-    // Rebuild the covered-cell lookup for this frame.
+    // Calculate visible range
+    this.calculateVisibleRange(state);
+
+    // Rebuild the covered-cell lookup for this frame, for the cells a region can show only
+    // (the frozen ones and the visible range): a merge of a million rows costs what its visible part costs.
     this.mergedCellSet.clear();
     if (state.mergedRegions) {
+      // [from, to) pairs: the frozen indexes, then the visible range
+      const rowSpans = [0, this.frozenRows, this.viewport.startRow, this.viewport.endRow];
+      const colSpans = [0, this.frozenCols, this.viewport.startCol, this.viewport.endCol];
       for (const region of state.mergedRegions) {
-        for (let r = region.startRow; r <= region.endRow; r++) {
-          for (let c = region.startCol; c <= region.endCol; c++) {
-            this.mergedCellSet.add(`${r}:${c}`);
+        for (let i = 0; i < 4; i += 2) {
+          const firstRow = Math.max(region.startRow, rowSpans[i]);
+          const lastRow = Math.min(region.endRow, rowSpans[i + 1] - 1);
+          if (firstRow > lastRow) continue;
+          for (let j = 0; j < 4; j += 2) {
+            const firstCol = Math.max(region.startCol, colSpans[j]);
+            const lastCol = Math.min(region.endCol, colSpans[j + 1] - 1);
+            for (let r = firstRow; r <= lastRow; r++) {
+              for (let c = firstCol; c <= lastCol; c++) this.mergedCellSet.add(`${r}:${c}`);
+            }
           }
         }
       }
     }
-
-    // Calculate visible range
-    this.calculateVisibleRange(state);
     
     // Clear the canvas
     this.ctx.clearRect(0, 0, this.viewport.width, this.viewport.height);
@@ -453,6 +501,7 @@ export class CanvasRenderer {
     // Reset dirty state
     this.isDirty = false;
     this.dirtyRegions = [];
+    this.trimItems();
   }
   
   /**
@@ -542,15 +591,13 @@ export class CanvasRenderer {
     this.ctx.rect(clipX, clipY, clipW, clipH);
     this.ctx.clip();
     
-    // Render cells
-    this.renderCellsInRegion(
-      state, 
-      startRow, endRow, startCol, endCol,
-      effectiveScrollTop, effectiveScrollLeft,
-      region
-    );
+    // Passes: all backgrounds, then the grid lines, then the content, then ALL
+    // borders, so that no neighbouring fill or grid line covers part of a border
+    // (a thick border straddles the edge shared by two cells).
+    const count = this.collectCells(state, startRow, endRow, startCol, endCol, effectiveScrollTop, effectiveScrollLeft, region);
+    const merged = this.collectMerged(state, startRow, endRow, startCol, endCol);
+    this.paintCells(this.paintItems, state, 'fill', count);
     
-    // Render grid lines
     this.renderGridLinesInRegion(
       state,
       startRow, endRow, startCol, endCol,
@@ -558,8 +605,13 @@ export class CanvasRenderer {
       region
     );
 
-    // Render merged regions on top of the grid lines (covers interior lines).
-    this.renderMergedRegions(state);
+    // Merged regions go on top of the grid lines (their background covers interior lines).
+    this.paintCells(this.mergedItems, state, 'fill', merged);
+    this.paintCells(this.paintItems, state, 'content', count);
+    this.paintCells(this.mergedItems, state, 'content', merged);
+    this.paintCells(this.paintItems, state, 'borders', count);
+    this.paintCells(this.mergedItems, state, 'borders', merged);
+    this.releaseItems(count, merged);
 
     // Render selection
     this.renderSelectionInRegion(
@@ -641,9 +693,11 @@ export class CanvasRenderer {
   }
   
   /**
-   * Render cells in a specific region
+   * Resolve the visible cells of a region (position, cell, style, format) into the reused
+   * `paintItems` pool, in painting order, and return how many there are. The passes of the
+   * frame then walk the pool instead of resolving every cell again.
    */
-  private renderCellsInRegion(
+  private collectCells(
     state: RenderState,
     startRow: number,
     endRow: number,
@@ -652,7 +706,8 @@ export class CanvasRenderer {
     effectiveScrollTop: number,
     effectiveScrollLeft: number,
     region: FreezeRegion
-  ): void {
+  ): number {
+    let count = 0;
     const hiddenRows = state.hiddenRows ?? new Set<number>();
     const hiddenCols = state.hiddenCols ?? new Set<number>();
     const { frozenWidth, frozenHeight } = this.freezeDimensions;
@@ -732,51 +787,74 @@ export class CanvasRenderer {
             : undefined;
         const format = cell?.formatId ? state.formats.get(cell.formatId) : undefined;
 
-        const bounds: Rect = { x, y, width: colWidth, height: rowHeight };
-
-        // Skip rendering if this is the editing cell
+        // The editing cell shows only an empty background (no content, no borders)
         const isEditing = state.editingCell?.row === row && state.editingCell?.col === col;
-        if (!isEditing) {
-          this.cellRenderer.renderCell(this.ctx, cell, bounds, style, format);
+        let item = this.paintItems[count];
+        if (!item) {
+          item = { key: cellKey, cell, bounds: { x, y, width: colWidth, height: rowHeight }, style: undefined, format, editing: isEditing };
+          this.paintItems.push(item);
         } else {
-          // Render empty cell background for editing cell
-          this.cellRenderer.renderEmptyCell(this.ctx, bounds);
+          item.key = cellKey;
+          item.cell = cell;
+          item.bounds.x = x;
+          item.bounds.y = y;
+          item.bounds.width = colWidth;
+          item.bounds.height = rowHeight;
+          item.format = format;
+          item.editing = isEditing;
         }
-
-        // Comment marker — drawn last so it sits above cell content.
-        if (state.commentedCells?.has(cellKey)) {
-          this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
-        }
+        item.style = isEditing ? undefined : style;
+        count++;
 
         x += colWidth;
       }
       
       y += rowHeight;
     }
+    return count;
+  }
+
+  /** One pass over the first `count` collected items (cells or merged regions) of the region. */
+  private paintCells(items: PaintItem[], state: RenderState, pass: CellPass, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const item = items[i];
+      this.paintCell(state, pass, item.key, item.cell, item.bounds, item.style, item.format, item.editing);
+    }
   }
   
   /**
-   * Draw merged regions on top of the grid lines — the union background plus
-   * the anchor cell's content spanning the whole region. Called inside each
-   * freeze region's clip; getCellBounds positions each region correctly and
-   * the clip restricts which ones are visible.
+   * Resolve the merged regions that overlap the visible index range of a region (the union
+   * bounds and the anchor cell's cell, style and format) into the reused `mergedItems` pool
+   * and return how many there are. Merges outside the range are rejected by an index test
+   * before any bounds are computed, so a sheet with thousands of merges costs only the scan.
+   * They are drawn on top of the grid lines inside each freeze region's clip (a merge that
+   * crosses the freeze line is resolved in each region and clipped by it).
    */
-  private renderMergedRegions(state: RenderState): void {
+  private collectMerged(state: RenderState, startRow: number, endRow: number, startCol: number, endCol: number): number {
     const regions = state.mergedRegions;
-    if (!regions || regions.length === 0) return;
+    if (!regions || regions.length === 0) return 0;
 
+    let visible = 0;
+    let lastRow = 0;
+    let lastCol = 0;
     for (const region of regions) {
-      const tl = this.getCellBounds(region.startRow, region.startCol);
-      const br = this.getCellBounds(region.endRow, region.endCol);
+      if (region.startRow >= endRow || region.endRow < startRow || region.startCol >= endCol || region.endCol < startCol) continue;
+      visible++;
+      if (region.endRow > lastRow) lastRow = region.endRow;
+      if (region.endCol > lastCol) lastCol = region.endCol;
+    }
+    const offsets = visible > MERGE_OFFSETS_MIN && lastRow < MERGE_OFFSETS_MAX_INDEX && lastCol < MERGE_OFFSETS_MAX_INDEX ? this.mergeOffsets(state, lastRow, lastCol) : undefined;
+
+    let count = 0;
+    for (const region of regions) {
+      if (region.startRow >= endRow || region.endRow < startRow || region.startCol >= endCol || region.endCol < startCol) continue;
+      const tl = offsets ? this.offsetBounds(state, offsets, region.startRow, region.startCol) : this.getCellBounds(region.startRow, region.startCol);
+      const br = offsets ? this.offsetBounds(state, offsets, region.endRow, region.endCol) : this.getCellBounds(region.endRow, region.endCol);
       if (!tl || !br) continue;
 
-      const bounds: Rect = {
-        x: tl.x,
-        y: tl.y,
-        width: br.x + br.width - tl.x,
-        height: br.y + br.height - tl.y,
-      };
-      if (bounds.width <= 0 || bounds.height <= 0) continue;
+      const width = br.x + br.width - tl.x;
+      const height = br.y + br.height - tl.y;
+      if (width <= 0 || height <= 0) continue;
 
       const cellKey = `${region.startRow}:${region.startCol}`;
       const cell = state.cells.get(cellKey);
@@ -784,17 +862,126 @@ export class CanvasRenderer {
         state.editingCell?.row === region.startRow &&
         state.editingCell?.col === region.startCol;
 
-      if (isEditing) {
-        this.cellRenderer.renderEmptyCell(this.ctx, bounds);
+      let item = this.mergedItems[count];
+      if (!item) {
+        item = { key: cellKey, cell, bounds: { x: tl.x, y: tl.y, width, height }, style: undefined, format: undefined, editing: isEditing };
+        this.mergedItems.push(item);
       } else {
-        const style = cell?.styleId ? state.styles.get(cell.styleId) : undefined;
-        const format = cell?.formatId ? state.formats.get(cell.formatId) : undefined;
-        this.cellRenderer.renderCell(this.ctx, cell, bounds, style, format);
+        item.key = cellKey;
+        item.cell = cell;
+        item.bounds.x = tl.x;
+        item.bounds.y = tl.y;
+        item.bounds.width = width;
+        item.bounds.height = height;
+        item.editing = isEditing;
       }
+      item.style = !isEditing && cell?.styleId ? state.styles.get(cell.styleId) : undefined;
+      item.format = cell?.formatId ? state.formats.get(cell.formatId) : undefined;
+      count++;
+    }
+    return count;
+  }
 
-      if (state.commentedCells?.has(cellKey)) {
-        this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
+  /** The offset of each row and column up to `lastRow` and `lastCol` (see `axisOffsets`), for the bounds of many merged regions. */
+  private mergeOffsets(state: RenderState, lastRow: number, lastCol: number): { rows: Float64Array; cols: Float64Array } {
+    const { frozenWidth, frozenHeight } = this.freezeDimensions;
+    return {
+      rows: this.axisOffsets(lastRow, this.frozenRows, this.headerHeight, this.headerHeight + frozenHeight, state.rowHeights, this.defaultRowHeight, state.hiddenRows),
+      cols: this.axisOffsets(lastCol, this.frozenCols, this.headerWidth, this.headerWidth + frozenWidth, state.colWidths, this.defaultColWidth, state.hiddenCols),
+    };
+  }
+
+  /**
+   * Where each index of one axis starts before the scroll is subtracted: the frozen indexes from `origin`, the others from
+   * `scrolledOrigin` (summed in the order `getCellBounds` sums them, hidden ones adding nothing), so that one pass replaces a walk per lookup.
+   */
+  private axisOffsets(last: number, frozen: number, origin: number, scrolledOrigin: number, sizes: Map<number, number>, defaultSize: number, hidden: Set<number> | undefined): Float64Array {
+    const out = new Float64Array(last + 1);
+    let at = origin;
+    for (let i = 0; i <= last; i++) {
+      if (i === frozen) at = scrolledOrigin;
+      out[i] = at;
+      if (!hidden?.has(i)) at += sizes.get(i) ?? defaultSize;
+    }
+    return out;
+  }
+
+  /** What `getCellBounds` returns for a cell, from the offset tables of the frame. */
+  private offsetBounds(state: RenderState, offsets: { rows: Float64Array; cols: Float64Array }, row: number, col: number): Rect | null {
+    if (state.hiddenRows?.has(row) || state.hiddenCols?.has(col)) return null;
+    const { scrollTop, scrollLeft } = this.viewport;
+    return {
+      x: offsets.cols[col] - (col < this.frozenCols ? 0 : scrollLeft),
+      y: offsets.rows[row] - (row < this.frozenRows ? 0 : scrollTop),
+      width: state.colWidths.get(col) ?? this.defaultColWidth,
+      height: state.rowHeights.get(row) ?? this.defaultRowHeight,
+    };
+  }
+
+  /**
+   * After a region: drop the references the pools hold to cells, styles and formats of this
+   * frame, and remember how many items were used so the pools can shrink at the end of the frame.
+   */
+  private releaseItems(count: number, merged: number): void {
+    for (let i = 0; i < count; i++) {
+      const item = this.paintItems[i];
+      item.cell = item.style = item.format = undefined;
+    }
+    for (let i = 0; i < merged; i++) {
+      const item = this.mergedItems[i];
+      item.cell = item.style = item.format = undefined;
+    }
+    if (count > this.cellUse.peak) this.cellUse.peak = count;
+    if (merged > this.mergedUse.peak) this.mergedUse.peak = merged;
+  }
+
+  /**
+   * At the end of a frame: a pool that has been more than twice the largest region (plus a slack) for a
+   * second's worth of frames in a row is cut back to the most those frames used. A single small frame
+   * does not shrink it (it would be reallocated by the next one).
+   */
+  private trimItems(): void {
+    this.trimPool(this.paintItems, this.cellUse);
+    this.trimPool(this.mergedItems, this.mergedUse);
+  }
+
+  private trimPool(pool: PaintItem[], use: PoolUse): void {
+    if (pool.length > 2 * use.peak + ITEM_POOL_SLACK) {
+      use.idle++;
+      if (use.peak > use.idlePeak) use.idlePeak = use.peak;
+      if (use.idle >= ITEM_POOL_IDLE_FRAMES) {
+        pool.length = use.idlePeak;
+        use.idle = 0;
+        use.idlePeak = 0;
       }
+    } else {
+      use.idle = 0;
+      use.idlePeak = 0;
+    }
+    use.peak = 0;
+  }
+
+  /**
+   * One pass of one cell: its background, its content or its borders (and the comment
+   * marker, which sits above the borders). The editing cell has no content or borders.
+   */
+  private paintCell(
+    state: RenderState,
+    pass: CellPass,
+    cellKey: string,
+    cell: Cell | undefined,
+    bounds: Rect,
+    style: CellStyle | undefined,
+    format: CellFormat | undefined,
+    isEditing: boolean
+  ): void {
+    if (pass === 'fill') {
+      this.cellRenderer.renderBackground(this.ctx, bounds, style);
+    } else if (pass === 'content') {
+      if (!isEditing) this.cellRenderer.renderContent(this.ctx, cell, bounds, style, format);
+    } else {
+      if (style) this.cellRenderer.renderBorders(this.ctx, bounds, style);
+      if (state.commentedCells?.has(cellKey)) this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
     }
   }
 
@@ -1191,6 +1378,8 @@ export class CanvasRenderer {
       cancelAnimationFrame(this.animationFrameId);
       this.animationFrameId = null;
     }
+    this.paintItems.length = 0;
+    this.mergedItems.length = 0;
   }
 }
 

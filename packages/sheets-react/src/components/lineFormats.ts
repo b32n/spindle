@@ -53,3 +53,21 @@ export function canvasLineFormats(
     rowFormats: lineFormatsInRanges(sheet.config.rowStyles, (row) => sheet.getRowId(row), [[visible.startRow, visible.endRow], [0, frozen.rows]], styles, formats),
   };
 }
+
+/** The size of a row and of a column the grid draws when its props do not say (the headers are as big: `headerHeight` defaults to the row height, `headerWidth` is the column width). */
+export const DEFAULT_ROW_HEIGHT = 20;
+export const DEFAULT_COL_WIDTH = 100;
+
+/** The rows and columns the grid loads around the ones the renderer shows, so a scroll does not show an unloaded edge. */
+export const VISIBLE_ROW_MARGIN = 5;
+export const VISIBLE_COL_MARGIN = 2;
+
+/** The visible range of the renderer widened by the margins and clipped to the sheet: the half-open range of rows and columns the grid loads and draws. */
+export function widenedVisibleRange(viewport: { startRow: number; endRow: number; startCol: number; endCol: number }, rowCount: number, colCount: number) {
+  return {
+    startRow: Math.max(0, viewport.startRow - VISIBLE_ROW_MARGIN),
+    endRow: Math.min(rowCount, viewport.endRow + VISIBLE_ROW_MARGIN),
+    startCol: Math.max(0, viewport.startCol - VISIBLE_COL_MARGIN),
+    endCol: Math.min(colCount, viewport.endCol + VISIBLE_COL_MARGIN),
+  };
+}
