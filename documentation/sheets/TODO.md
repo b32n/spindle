@@ -128,6 +128,15 @@ statistical, date/time, information, financial, reference and array categories
       `_xlnm.Print_Titles` in `XlsxWorkbookInfo.definedNames` (`builtin: true`, with `localSheetId`) and the loss detector reports them (`xlsx.print.areas`,
       `.titles`); nothing in the model holds them yet and a save drops them.
 - [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
+- [ ] **The cell editor's time picker shows and stores the wrong time** (found in the S7 review, not caused by it; unowned: no later plan entry covers it). `pickerValueOf(text, 'time')`
+      reads the serial through `excelDateToJS`, which drops the fraction of the day, and then formats it with `toTimeString()` (local time) while the date and date-time pickers use UTC; and
+      `pickerSerialOf(picked, 'time')` commits today's date and ignores the time that was picked. Repro: edit a cell holding `0.25` (6:00) with a time format: the picker shows `00:00` in UTC,
+      `19:00` with `TZ=America/New_York` and `09:00` with `TZ=Asia/Tokyo`; picking 13:30 commits today's date serial with no time. Fix: the picker value is the fraction of the day (`HH:MM` from
+      `(serial % 1) * 1440`, in no time zone) and the committed serial is the integer part of the edited value plus the picked fraction; test it in more than one `TZ`.
+- [ ] **Undo snapshots are full-workbook** (found in the S7 review; unowned: no later plan entry covers it). `recordHistory()` copies the whole workbook for each of the 50 undo steps, so any
+      recorded change costs a snapshot, `setSheetVisibility` (hide and unhide are undoable) included. Measured in the review: 100 hide/unhide operations on a 100,000-cell sheet filled the undo stack
+      (heap about 20 MB to 228 MB, then flat) and produced about 50 long tasks. Bounded by the stack size, not a leak; zoom and tab colour changes do not record history. Fix: record
+      per-change deltas (or share unchanged sheets between snapshots) instead of copies of the workbook.
 - [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
       view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too. Decision for now: it stays a document setting (the zoom button is
       its only entry point); a per-user zoom (awareness or local state) is the better long-term design.
@@ -180,7 +189,7 @@ Gaps against Excel / Google Sheets in the non-formula feature set.
       charts, conditional formatting and data validation are not carried over. A corpus of test workbooks
       with a construct manifest (`fixtures/xlsx/`) now defines what "carried over" has to cover, and the full
       loss report (`inspectXlsx(bytes, { detail: 'full' })`, ids in `documentation/import-loss.md`) lists what each
-      file holds that is still not carried over (tab colour, zoom, print setup, theme colours, array formulas...).
+      file holds that is still not carried over (print setup, theme colours, array formulas...; tab colour, zoom, hidden sheets, the date system and calculation settings are carried since S7).
       An unsafe file (encrypted, legacy `.xls`, a zip bomb, over the size limits) is refused with a named `ImportError`
       (`documentation/import-loss.md`, "Files that cannot be opened at all"); the DOCX reader does not use these limits yet.
 - [ ] **Print / page setup** for sheets (PDF output)

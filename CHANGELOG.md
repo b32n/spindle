@@ -566,6 +566,9 @@ lockstep.
   one above 32767, and `TIMEVALUE` ignores the date of a text that has one (the oracle in `date-range-oracle.test.ts` is from Microsoft's documentation, not measured in Excel); an ISO date (`t="d"`) of a 1904 workbook is read as a serial of that system. The tab strip and
   the tab and zoom menus work from the keyboard (arrows, Home, End, Enter, Space, Shift+F10 or the Context Menu key, Escape, Tab). Known limit: cells copied between two workbooks with different date
   systems keep their serial, not their date (`documentation/sheets/TODO.md`).
+  Sheet names are unique without regard to case: the **+** button names the new sheet the first unused `SheetN` over every sheet (hidden ones too: with `Sheet2` hidden it made a second `Sheet2`),
+  `addSheet` gives a taken name ` (2)`, ` (3)`, ... (as the importer does), `renameSheet` throws for a name another sheet has and the tab strip keeps the old name, and a load (a document, a file, or a collaborator that
+  added or renamed a sheet to a taken name at the same time) gives the later sheet of the shared order the suffix, so every peer ends with the same names. `nextDefaultSheetName` is new.
 
 - **The nine remaining values-golden mismatches are gone (SA-gap).** (1) A circular reference met while a workbook is calculated on load (`recalculateOnLoad`, the
   values harness) is settled like one met by a full recalculation: the cells on the cycle take the circular value, 0 by default, instead of `#VALUE!`.

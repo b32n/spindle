@@ -265,7 +265,7 @@ interface Workbook {
   defaultColWidth: number;
 
   // Sheet management
-  addSheet(name: string): Sheet;
+  addSheet(name: string): Sheet;           // a name another sheet has (any case) gets ' (2)', ' (3)', ...
   deleteSheet(sheetId: string): void;
   getSheet(sheetId?: string): Sheet;
 
