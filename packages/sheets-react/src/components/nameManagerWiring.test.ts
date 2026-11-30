@@ -23,7 +23,7 @@ describe('name manager wiring', () => {
   });
 
   it('closing the dialog gives the keyboard back to the grid, by the tested function, in one line', () => {
-    expect(canvas).toMatch(/onClose=\{\(\) => \{ setNameManager\(null\); setDimensionVersion\(\(v\) => v \+ 1\); requestAnimationFrame\(\(\) => focusGridCanvas\(canvasGridRef\.current\)\); \}\}/);
+    expect(canvas).toMatch(/onClose=\{\(\) => \{ setNameManager\(null\); setDimensionVersion\(\(v\) => v \+ 1\); focusGridCanvas\(canvasGridRef\.current\); \}\}/);
     expect(canvas).toContain("import { focusGridCanvas, referenceForSelection } from './nameManager';");
   });
 
