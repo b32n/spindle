@@ -143,10 +143,6 @@ statistical, date/time, information, financial, reference and array categories
       not rewritten: text that referenced the repaired sheet by the name it was typed with (`=Sheet2!A1` typed on the sheet that was repaired to `Sheet2 (2)`, by a peer that did not see the other
       sheet) points at the other sheet, and a reference to a deleted sheet that a suffixed sheet later takes the name of points at that sheet; a change that reaches a peer from the network never
       rewrites text (every peer resolves the same text against the same names, so values agree). Repro: two peers add `Data` and `data` offline, one types `=data!A1` on the later one.
-- [ ] **A formula typed with a sheet name that does not exist yet is stored as `=#REF!` by some peers** (found while testing S7; reproduced on master `1d628e09` without any name clash, so not
-      caused by S7; unowned: no later plan entry covers it). Repro (`WorkbookImpl` on `InMemoryProvider`, two peers in one room): A sets `=foo!A1` on Sheet1 (no sheet `foo`), B calls
-      `addSheet('foo')`: B shows `=foo!A1`, A shows `=#REF!`, and a peer that joins afterwards loads `=#REF!`. The randomised convergence test
-      (`sheet-names-converge.test.ts`) leaves such cells out of its text and value comparison and compares every other cell.
 - [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
       view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too. Decision for now: it stays a document setting (the zoom button is
       its only entry point); a per-user zoom (awareness or local state) is the better long-term design.

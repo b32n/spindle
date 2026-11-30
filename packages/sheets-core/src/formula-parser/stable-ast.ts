@@ -723,14 +723,19 @@ export function collectStableDependencies(node: StableFormulaNode): FormulaDepen
 /**
  * True when a formula must be recomputed on every pass: it contains a volatile
  * function (RAND, NOW, OFFSET, …), a 3D reference (whose span follows the sheet
- * order) or a `:` between computed references (`A1:INDEX(...)`, whose extent is
- * only known when it is evaluated).
+ * order), a reference to a sheet that did not exist when it was entered, or a
+ * `:` between computed references (`A1:INDEX(...)`, whose extent is only known
+ * when it is evaluated).
  */
 export function formulaIsVolatile(node: StableFormulaNode): boolean {
   if (node.functionName && volatileFunctions.has(node.functionName.toUpperCase())) {
     return true;
   }
   if (node.type === 'ref3d' || (node.type === 'operator' && node.operator === ':')) return true;
+  // A reference to a sheet that was not there when the formula was entered holds only a position (no ids to depend on): it is
+  // recomputed on every pass, so it follows the target on every peer, whichever of them added the sheet or typed the formula.
+  if (node.cellRef?.unresolvedRow !== undefined) return true;
+  if (node.rangeRef && (node.rangeRef.start.unresolvedRow !== undefined || node.rangeRef.end.unresolvedRow !== undefined)) return true;
   for (const a of node.args ?? []) {
     if (formulaIsVolatile(a)) return true;
   }

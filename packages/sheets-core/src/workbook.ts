@@ -43,6 +43,8 @@ import {
   StableRefDeletedError,
   retargetRangesForDelete,
   WHOLE_AXIS_ID,
+  walkStableAst,
+  type StableCellRef,
 } from './formula-parser/stable-ast';
 import { shiftFormulaRefs, type StructuralEdit } from './formula-parser/ref-shift';
 
@@ -1684,7 +1686,8 @@ export class WorkbookImpl implements Workbook {
     // sheet in the order ` (2)`, ` (3)`, ... the same way on every peer.
     for (const sheetData of data.sheets) {
       const useStable = !!(sheetData.rowOrder || sheetData.colOrder);
-      const sheetName = sheetData.name;
+      // (a saved document or a peer can carry a name that is not a string: it becomes the default name, then is made unique like any other)
+      const sheetName = typeof sheetData.name === 'string' ? sheetData.name : 'Sheet';
 
       // 1. Create the sheet with only the config fields that don't need ID
       //    translation. The rest are filled in below.
@@ -2352,6 +2355,7 @@ export class WorkbookImpl implements Workbook {
       if (t.colOrder.get(colId) !== col) t.colOrder.set(colId, col);
 
       t.cells.set(stableKey, { ...cell });
+      if (cell.formulaAst) this.mirrorReferencedIds(sheetId, cell.formulaAst);
 
       // Pool sync — if the cell references a style/format we haven't
       // mirrored yet, push it now so peers don't render with stale ids.
@@ -2366,6 +2370,35 @@ export class WorkbookImpl implements Workbook {
         if (format && !yTypes.formatPool.has(cell.formatId)) {
           yTypes.formatPool.set(cell.formatId, { ...format });
         }
+      }
+    });
+  }
+
+  /**
+   * A reference to a cell nobody has written gives its row and column ids when the formula is entered (on the formula's sheet or on
+   * another one). Peers find a reference's cell by those ids in the order maps, so the ids go to the Y.Doc with the formula: without
+   * them a peer shows `=#REF!` and computes #REF! for `=B9`, `=Sheet2!B9` or a sheet that was added after the formula (a peer's copy
+   * of that text was lost for everyone). Ids a sheet does not know (the deleted-reference and whole-column markers, a 3D span) are skipped.
+   */
+  private mirrorReferencedIds(formulaSheetId: string, ast: StableFormulaNode): void {
+    const ydoc = (this.collabHandle as CollabHandle).ydoc;
+    const ySheets = getWorkbookYTypes(ydoc).sheets;
+    const mirror = (ref: StableCellRef): void => {
+      const targetId = ref.sheetName === undefined ? formulaSheetId : this.getSheetIdByName(ref.sheetName);
+      const target = targetId === undefined ? undefined : (this.sheets.get(targetId) as SheetImpl | undefined);
+      const yTarget = targetId === undefined ? undefined : ySheets.get(targetId);
+      if (!target || !yTarget) return;
+      const t = getSheetYTypes(yTarget);
+      const row = target.getRowIndex(ref.rowId);
+      if (row !== undefined && t.rowOrder.get(ref.rowId) !== row) t.rowOrder.set(ref.rowId, row);
+      const col = target.getColIndex(ref.colId);
+      if (col !== undefined && t.colOrder.get(ref.colId) !== col) t.colOrder.set(ref.colId, col);
+    };
+    walkStableAst(ast, (node) => {
+      if (node.cellRef) mirror(node.cellRef);
+      if (node.rangeRef) {
+        mirror(node.rangeRef.start);
+        mirror(node.rangeRef.end);
       }
     });
   }

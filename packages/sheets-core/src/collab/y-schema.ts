@@ -307,6 +307,21 @@ function setOrDeleteKey(meta: Y.Map<unknown>, key: string, value: unknown): void
 }
 
 /** The sheet properties of a sheet's `meta` map, validated (a peer's value is data, never trusted). */
+/** A string a peer wrote: anything else (a number, null, an object) reads as '' so nothing downstream calls a string method on it. */
+function peerString(value: unknown): string {
+  return typeof value === 'string' ? value : '';
+}
+
+/** A whole number a peer wrote (a count, a frozen row/column): anything else reads as unset. */
+function peerCount(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
+/** A size a peer wrote: a finite number above 0, else unset. */
+function peerPositive(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
 function readSheetProperties(meta: Y.Map<unknown>): Pick<SheetData['config'], 'visibility' | 'tabColor' | 'zoom' | 'rtl'> {
   const visibility = sanitizeVisibility(meta.get('visibility'));
   const tabColor = sanitizeTabColor(meta.get('tabColor'));
@@ -528,11 +543,11 @@ export function serializeYDocToData(
   }
 
   return {
-    id: (t.meta.get('id') as string) ?? '',
-    name: (t.meta.get('name') as string) ?? '',
+    id: peerString(t.meta.get('id')),
+    name: peerString(t.meta.get('name')),
     activeSheetId: resolvedActive,
-    defaultRowHeight: (t.meta.get('defaultRowHeight') as number) ?? 20,
-    defaultColWidth: (t.meta.get('defaultColWidth') as number) ?? 100,
+    defaultRowHeight: peerPositive(t.meta.get('defaultRowHeight')) ?? 20,
+    defaultColWidth: peerPositive(t.meta.get('defaultColWidth')) ?? 100,
     stylePool,
     formatPool,
     sheets,
@@ -577,8 +592,8 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
   const mergedRegions = mergedRegionEntries.map(([, v]) => v);
 
   return {
-    id: (t.meta.get('id') as string) ?? '',
-    name: (t.meta.get('name') as string) ?? '',
+    id: peerString(t.meta.get('id')),
+    name: peerString(t.meta.get('name')),
     cells,
     rowOrder: rowOrderEntries,
     colOrder: colOrderEntries,
@@ -587,19 +602,19 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       colWidths: colWidths.length ? colWidths : undefined,
       hiddenRows: hiddenRows.length ? hiddenRows : undefined,
       hiddenCols: hiddenCols.length ? hiddenCols : undefined,
-      frozenRows: t.meta.get('frozenRows') as number | undefined,
-      frozenCols: t.meta.get('frozenCols') as number | undefined,
+      frozenRows: peerCount(t.meta.get('frozenRows')),
+      frozenCols: peerCount(t.meta.get('frozenCols')),
       showGridLines: typeof t.meta.get('showGridLines') === 'boolean' ? (t.meta.get('showGridLines') as boolean) : undefined,
       ...readSheetProperties(t.meta),
-      defaultRowHeight: t.meta.get('defaultRowHeight') as number | undefined,
-      defaultColWidth: t.meta.get('defaultColWidth') as number | undefined,
+      defaultRowHeight: peerPositive(t.meta.get('defaultRowHeight')),
+      defaultColWidth: peerPositive(t.meta.get('defaultColWidth')),
       sortOrder: t.meta.get('sortOrder') as SortOrder[] | undefined,
       filters: filters.length ? filters : undefined,
       colStyles: colStyles.length ? colStyles : undefined,
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
     },
-    rowCount: (t.meta.get('rowCount') as number) ?? 1000,
-    colCount: (t.meta.get('colCount') as number) ?? 100,
+    rowCount: peerCount(t.meta.get('rowCount')) ?? 1000,
+    colCount: peerCount(t.meta.get('colCount')) ?? 100,
   };
 }

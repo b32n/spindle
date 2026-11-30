@@ -198,14 +198,6 @@ describe('randomised convergence', () => {
     t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
-  // A formula whose text is `=#REF!` on one side only is a different, existing defect (a formula that names a sheet that is not there yet,
-  // or one a peer rewrote while receiving, is stored as `=#REF!` by some peers: reproduced on master without any name clash, see
-  // documentation/sheets/TODO.md): such a cell is left out of the comparison, every other cell must match in text and value.
-  const withoutLostText = (cells: string[], other: string[]): string[] => {
-    const lost = new Set(other.filter((c) => c.includes('==#REF!=>')).map((c) => c.slice(0, c.indexOf('=='))));
-    const lostHere = new Set(cells.filter((c) => c.includes('==#REF!=>')).map((c) => c.slice(0, c.indexOf('=='))));
-    return cells.filter((c) => !lost.has(c.slice(0, c.indexOf('='))) && !lostHere.has(c.slice(0, c.indexOf('='))));
-  };
   const POOL = ['Data', 'data', 'DATA', 'Data (2)', 'data (3)', 'Sheet2', 'sheet2', 'Foo', 'foo'];
 
   async function run(seed: number): Promise<void> {
@@ -241,7 +233,7 @@ describe('randomised convergence', () => {
           break;
         case 6:
           // a value for a formula to find, by sheet
-          attempt(() => wb.setCell(sheetId(), 0, 0, { value: Math.floor(rnd() * 100) }));
+          attempt(() => wb.setCellValue(sheetId(), 0, 0, Math.floor(rnd() * 100)));
           break;
         default:
           // a formula that names a sheet the way a user would type it (any case, with a suffix some of the time)
@@ -255,7 +247,7 @@ describe('randomised convergence', () => {
       for (const p of peers) {
         const shown = view(p.wb);
         expect(shown.names).toEqual(reference.names);
-        expect(withoutLostText(shown.cells, reference.cells)).toEqual(withoutLostText(reference.cells, shown.cells));
+        expect(shown.cells).toEqual(reference.cells);
         expect(new Set(shown.names.map((n) => n.toLowerCase())).size).toBe(shown.names.length);
       }
       late.detach();
@@ -271,7 +263,7 @@ describe('randomised convergence', () => {
     peers.forEach((p) => p.detach());
   }
 
-  for (let seed = 1; seed <= 20; seed++) {
+  for (let seed = 1; seed <= 40; seed++) {
     it(`peers adding, renaming, deleting, undoing and typing formulas end with the same names and values (seed ${seed})`, async () => {
       await run(seed);
     });
