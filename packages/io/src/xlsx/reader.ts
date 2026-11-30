@@ -49,6 +49,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   const formats = readFormats(parts.styles, budget, (message) => warnings.push(message));
   // where each workbook sheet that has a tab (by its place in the workbook) went in `sheets`, for the active tab: a hidden sheet is never the active one
   const placed = new Map<number, number>();
+  const positions: number[] = [];
   for (const [position, ref] of parts.workbook.sheets.entries()) {
     // only worksheets are read (a chart sheet has no cells), and one whose part is missing was already reported by the package
     if (ref.kind !== 'worksheet' || ref.part === undefined) continue;
@@ -89,6 +90,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
       continue;
     }
     if (sheet.visibility === undefined) placed.set(position, sheets.length);
+    positions.push(position);
     sheets.push(sheet);
   }
   sheetWarnings.close();
@@ -96,6 +98,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   // the package's own warnings (damaged parts, unresolvable relationships) come first, in the order they were met
   return {
     sheets,
+    sheetPositions: positions,
     activeSheetIndex: activeSheet(parts.workbook.activeTab, placed),
     warnings: [...new Set([...pkg.warnings, ...warnings])],
     ...toImportExtras(parts),

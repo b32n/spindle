@@ -6,6 +6,12 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "names": [
+      {
+        "name": "Tot",
+        "refersTo": "Data!$B$2:$B$3"
+      }
+    ],
     "sheets": [
       {
         "cells": {

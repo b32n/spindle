@@ -12,6 +12,8 @@ import type {
   SpreadsheetSheet,
 } from '@b32nio/spindle-shared/export/xlsx';
 import type { Cell, LineFormat, SheetData, Sheet, WorkbookData } from '../types';
+import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedNameSupport } from '@b32nio/spindle-shared';
+import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
 import { StylePool } from '../style-pool';
@@ -23,7 +25,7 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { foldSheetName } from '../sheet-names';
-import { isFormulaEvaluable, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
+import { definedNameSupport, isFormulaEvaluable, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
 
@@ -72,8 +74,16 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
   const sheetIds = Array.from(workbook.sheets.keys());
   const sheets = sheetIds.map((id) => toSpreadsheetSheet(workbook, workbook.sheets.get(id)!, state));
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
-  nameSheetsForFile(sheets, options.onWarning);
+  const sheetRenames = nameSheetsForFile(sheets, options.onWarning);
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
+  // the defined names (and print areas and titles): the formulas of the file use the sheet names the file has
+  const definedNames = workbook.getDefinedNames().map((name) => ({
+    name: name.name,
+    formula: sheetRenames ? renameSheetsInFormulaText(name.refersTo, sheetRenames) : name.refersTo,
+    ...(name.scope === undefined ? {} : { sheetIndex: sheetIds.indexOf(name.scope) }),
+    ...(name.hidden ? { hidden: true } : {}),
+    ...(name.comment === undefined ? {} : { comment: name.comment }),
+  }));
   const { exportXlsx } = await loadIo();
   return exportXlsx({
     sheets,
@@ -81,6 +91,7 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     // the date system and the calculation settings go back as the file had them (cell serials are never shifted)
     ...(workbook.date1904 ? { date1904: true } : {}),
     ...(workbook.calcSettings ? { calc: workbook.calcSettings } : {}),
+    ...(definedNames.length > 0 ? { definedNames } : {}),
   });
 }
 
@@ -89,9 +100,9 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
  * "History", no two alike in any case): each sheet gets a name that fits, the formulas of the file use the names the file has, and each
  * change is reported to `onWarning` (the first 20 one by one, then counted). The workbook in the editor keeps its names.
  */
-function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: string) => void): void {
+function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: string) => void): Map<string, string> | undefined {
   const { names, renamed } = exportSheetNames(sheets.map((sheet) => sheet.name));
-  if (renamed.length === 0) return;
+  if (renamed.length === 0) return undefined;
   const renames = new Map(renamed.map(({ from, to }) => [foldSheetName(from), to]));
   sheets.forEach((sheet, i) => {
     sheet.name = names[i];
@@ -99,6 +110,7 @@ function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: str
   });
   renamed.slice(0, MAX_EXPORT_WARNINGS).forEach(({ from, to }) => onWarning?.(`The sheet "${from.slice(0, 64)}" is named "${to}" in the file: a name has at most 31 characters, none of [ ] : * ? / \\, no apostrophe at either end, is not "History" and differs from every other name in upper and lower case.`));
   if (renamed.length > MAX_EXPORT_WARNINGS) onWarning?.(`${renamed.length - MAX_EXPORT_WARNINGS} more sheets were renamed in the file in the same way.`);
+  return renames;
 }
 
 function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportArrayState): SpreadsheetSheet {
@@ -410,7 +422,8 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
     detail,
     knownFunctions: getRegisteredFunctionNames(),
     isNumberFormatExact,
-    isFormulaEvaluable: (formula) => isFormulaEvaluable(io.fromFileFormula(formula)),
+    isFormulaEvaluable: (formula, usableNames) => isFormulaEvaluable(io.fromFileFormula(formula), usableNames),
+    isDefinedNameSupported: ({ ref }) => definedNameSupport(io.fromFileFormula(ref)),
   };
 }
 
@@ -435,10 +448,11 @@ function toWorkbookData(
   const formatPool = new FormatPool();
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
   const sheetIds = result.sheets.map(() => generateId());
+  const { names, usable } = toDefinedNames(result, sheetIds, io);
   let spanBudgetCut = 0;
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
   const sheets: SheetData[] = result.sheets.map((sheet, i) => {
-    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn);
+    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable);
     spanBudgetCut += converted.spanBudgetCut;
     for (const array of converted.legacy) legacy.push({ ...array, sheetIndex: i });
     return converted.data;
@@ -461,8 +475,44 @@ function toWorkbookData(
     sheets,
     ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
     ...calcSettingsOf(result, sheets),
+    ...(names.length > 0 ? { names } : {}),
   };
   return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, allHidden: noTab };
+}
+
+/**
+ * The defined names of the file as the model keeps them (names, print areas and titles), and the names a formula may use and still be
+ * evaluated. The reader has refused the names the rules refuse and repeated ones; here a name local to a sheet that was not read (a chart
+ * sheet, one past the limits) goes, the built-ins the editor does not keep go, and at most `MAX_DEFINED_NAMES` are kept: the same rules the
+ * loss detector reports by, so the report and the import agree.
+ */
+function toDefinedNames(result: SpreadsheetImportResult, sheetIds: string[], io: IoXlsx): { names: DefinedNameData[]; usable: ReadonlySet<string> } {
+  const info = result.workbook as XlsxWorkbookInfo;
+  const placeOf = new Map<number, number>();
+  (result.sheetPositions ?? []).forEach((position, i) => placeOf.set(position, i));
+  const names: DefinedNameData[] = [];
+  const defs: Array<{ name: string; support: DefinedNameSupport }> = [];
+  for (const dn of info.definedNames) {
+    if (names.length >= MAX_DEFINED_NAMES) break;
+    if (dn.builtin && !isKeptBuiltinName(dn.name)) continue;
+    let scope: string | undefined;
+    if (dn.localSheetId !== undefined) {
+      const index = placeOf.get(dn.localSheetId);
+      if (index === undefined) continue;
+      scope = sheetIds[index];
+    }
+    if (dn.builtin && scope === undefined) continue;
+    const refersTo = io.fromFileFormula(dn.ref);
+    names.push({
+      name: dn.name,
+      ...(scope === undefined ? {} : { scope }),
+      refersTo,
+      ...(dn.hidden === true ? { hidden: true } : {}),
+      ...(dn.comment === undefined ? {} : { comment: dn.comment }),
+    });
+    if (!dn.builtin) defs.push({ name: dn.name, support: definedNameSupport(refersTo) });
+  }
+  return { names, usable: usableDefinedNames(defs) };
 }
 
 /** The calculation settings of the file as the model keeps them (`calcId`, the version stamp of the program that last calculated, is not kept: the writer always sets its own). */
@@ -505,7 +555,8 @@ function toSheetData(
   styles: StyleImport,
   io: IoXlsx,
   maxArrayCells: number,
-  warn: (message: string) => void
+  warn: (message: string) => void,
+  usable: ReadonlySet<string>
 ): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[] } {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
@@ -522,7 +573,7 @@ function toSheetData(
       // the editor form of the text (no `_xlfn.` and friends) when the engine can evaluate it; otherwise the file's text as it is
       const text = io.fromFileFormula(spreadsheetCell.formula);
       // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
-      if (isFormulaEvaluable(text)) cell.formula = `=${spreadsheetCell.formulaInfo?.type === 'array' ? text : withImplicitIntersection(text)}`;
+      if (isFormulaEvaluable(text, usable)) cell.formula = `=${spreadsheetCell.formulaInfo?.type === 'array' ? text : withImplicitIntersection(text)}`;
       else {
         cell.formula = `=${spreadsheetCell.formula}`;
         cell.cachedOnly = true;

@@ -6,30 +6,54 @@ import type { ParsedFormulaNode } from '../formula-parser/types';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { columnIndexToLabel, columnLabelToIndex } from '../formula-parser/cell-reference';
 import { tokenize, type Token } from '../formula-parser/tokenizer';
+import { foldDefinedName, type DefinedNameSupport } from '@b32nio/spindle-shared';
 
 let parser: FormulaParser | undefined;
 let known: ReadonlySet<string> | undefined;
 
 /**
- * True when the engine can evaluate the formula: it parses, every function it calls is implemented and it names no defined name
- * (names are not imported yet). Anything else is kept as the file's saved result (`cachedOnly`) rather than shown as `#NAME?`.
+ * True when the engine can evaluate the formula: it parses, every function it calls is implemented and every defined name it uses is in
+ * `usableNames` (the upper-cased names the file defines that the editor keeps and can calculate; none without it). Anything else is kept as
+ * the file's saved result (`cachedOnly`) rather than shown as `#NAME?`.
  */
-export function isFormulaEvaluable(formula: string): boolean {
+export function isFormulaEvaluable(formula: string, usableNames?: ReadonlySet<string>): boolean {
+  const used = usedNames(formula);
+  return used !== undefined && used.every((name) => usableNames?.has(name) === true);
+}
+
+/** The defined names the engine's reading of `formula` uses (upper-cased, first-seen order, no repeats), or undefined when it cannot evaluate the formula anyway (a syntax or a function it lacks). */
+function usedNames(formula: string): string[] | undefined {
   parser ??= new FormulaParser();
   known ??= getRegisteredFunctionNames();
   const parsed = parser.parse(formula);
-  if (parsed.error) return false;
+  if (parsed.error) return undefined;
+  const names = new Set<string>();
   // iterative: a formula nested thousands deep must not need that much stack
   const stack: ParsedFormulaNode[] = [parsed.ast];
   while (stack.length > 0) {
     const node = stack.pop() as ParsedFormulaNode;
-    if (node.type === 'variable') return false;
-    if (node.type === 'function' && !known.has(node.functionName as string)) return false;
+    if (node.type === 'variable') names.add(foldDefinedName(String(node.value)));
+    if (node.type === 'function' && !known.has(node.functionName as string)) return undefined;
     if (node.args) for (const arg of node.args) stack.push(arg);
     if (node.left) stack.push(node.left);
     if (node.right) stack.push(node.right);
   }
-  return true;
+  return Array.from(names);
+}
+
+/** The most names one definition may use for the editor to calculate it (more is kept as text: the check of a chain of names stays small). */
+const MAX_USED_NAMES = 64;
+
+/**
+ * What the editor does with the definition of a defined name of a file (text without `=`): `false` when it cannot calculate it (it does
+ * not read, calls a function the engine lacks, uses a structured or external reference, or uses too many names), `true` when it does
+ * and the definition uses no name, else the names it uses (a formula using this name is calculated only when those can be).
+ * A list of references with commas (how print titles are written) is read as a union.
+ */
+export function definedNameSupport(ref: string): DefinedNameSupport {
+  const used = usedNames(ref) ?? usedNames(`(${ref})`);
+  if (used === undefined || used.length > MAX_USED_NAMES) return false;
+  return used.length === 0 ? true : used;
 }
 
 const RANGE = /^\$?([A-Z]{1,3})\$?([0-9]{1,7})(?::\$?([A-Z]{1,3})\$?([0-9]{1,7}))?$/i;

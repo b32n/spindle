@@ -113,3 +113,52 @@ export function describeDefinedNameProblem(problem: DefinedNameProblem): string 
 export function isStorableDefinedName(name: unknown): name is string {
   return typeof name === 'string' && (isKeptBuiltinName(name) || definedNameProblem(name) === undefined);
 }
+
+/**
+ * What a host says about one defined name of a file: `false` when it keeps the name only as text (it cannot calculate the definition),
+ * `true` when it can calculate it and the definition uses no other name, else the upper-cased (`foldDefinedName`) names the definition uses.
+ */
+export type DefinedNameSupport = boolean | readonly string[];
+
+/**
+ * The names a formula can use and still be calculated: every definition of the name is supported, and so is every name it uses, in turn
+ * (a name that is not in the list, one that is kept as text only, and a cycle are not). Names are compared by `foldDefinedName`, whatever
+ * their scope (a formula on one sheet may mean the workbook's name or the sheet's: the answer must hold for both). Linear in the size of the
+ * input: each name is looked at once, so a hostile list of names that refer to each other costs no more than one that does not.
+ */
+export function usableDefinedNames(defs: ReadonlyArray<{ name: string; support: DefinedNameSupport }>): Set<string> {
+  interface Node {
+    bad: boolean;
+    deps: Set<string>;
+    users: string[];
+    waiting: number;
+  }
+  const nodes = new Map<string, Node>();
+  const nodeOf = (key: string): Node => {
+    let node = nodes.get(key);
+    if (!node) nodes.set(key, (node = { bad: false, deps: new Set(), users: [], waiting: 0 }));
+    return node;
+  };
+  for (const { name, support } of defs) {
+    const node = nodeOf(foldDefinedName(name));
+    if (support === false) node.bad = true;
+    else if (support !== true) for (const dep of support) node.deps.add(dep);
+  }
+  const ready: string[] = [];
+  for (const [key, node] of nodes) {
+    node.waiting = node.deps.size;
+    for (const dep of node.deps) nodes.get(dep)?.users.push(key);
+    if (!node.bad && node.waiting === 0) ready.push(key);
+  }
+  // a dependency that is no name stays waited for, so its user is never ready; so does every member of a cycle
+  const usable = new Set<string>();
+  while (ready.length > 0) {
+    const key = ready.pop() as string;
+    usable.add(key);
+    for (const user of (nodes.get(key) as Node).users) {
+      const next = nodes.get(user) as Node;
+      if (--next.waiting === 0 && !next.bad) ready.push(user);
+    }
+  }
+  return usable;
+}

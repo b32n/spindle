@@ -36,6 +36,8 @@ export interface DumpedSheet {
     rtl: boolean;
     date1904: boolean;
   };
+  /** The workbook's defined names (S8; the same list on every sheet): name, the name of the sheet it is local to, what it refers to. */
+  names: Array<{ name: string; scope?: string; refersTo: string; hidden?: true; comment?: string }>;
 }
 
 /** Read every sheet of the demo's workbook (model, not pixels) for the first `rows` x `cols` cells. */
@@ -50,7 +52,20 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
           style: line.styleId ? wb.getStylePool().get(line.styleId) : undefined,
           format: line.formatId ? wb.getFormatPool().get(line.formatId) : undefined,
         };
-      return wb.getData().sheets.map((sd: { id: string; name: string }) => {
+      const data = wb.getData();
+      const names = (data.names ?? []).map(
+        (n: {
+          name: string;
+          scope?: string;
+          refersTo: string;
+          hidden?: true;
+          comment?: string;
+        }) => ({
+          ...n,
+          scope: n.scope === undefined ? undefined : wb.getSheet(n.scope).name,
+        })
+      );
+      return data.sheets.map((sd: { id: string; name: string }) => {
         const sheet = wb.getSheet(sd.id);
         const cells: Record<string, DumpedCell> = {};
         for (let r = 0; r < R; r++) {
@@ -96,6 +111,7 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
             rtl: sheet.isRtl(),
             date1904: wb.date1904,
           },
+          names,
         };
       });
     },
