@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { exportToXlsx, importFromXlsx } from './xlsx';
-import { multiCellDefinedNames, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
+import { definedNameSupport, multiCellDefinedNames, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 import { WorkbookImpl } from '../workbook';
 
 const read = async (bytes: Uint8Array, name: string): Promise<string> => (await JSZip.loadAsync(bytes)).file(name)!.async('string');
@@ -153,6 +153,7 @@ describe('multiCellDefinedNames and the intersection text functions', () => {
         union: 'Data!$A$1,Data!$B$2',
         inter: 'Data!$A$1:$B$2 Data!$B$1:$C$2',
         user: 'R*2',
+        both: 'R+Data!$A$1:$A$2', // (a range itself, and uses one: seen as a user of R again)
         chain: 'USER+1',
         self: 'SELF+1',
         one: 'Data!$A$1',
@@ -166,7 +167,7 @@ describe('multiCellDefinedNames and the intersection text functions', () => {
         missing: 'Nothing+1',
       })
     );
-    expect([...multi].sort()).toEqual(['ARR', 'CALL', 'CHAIN', 'COL', 'D3', 'INTER', 'R', 'ROW', 'UNION', 'USER']);
+    expect([...multi].sort()).toEqual(['ARR', 'BOTH', 'CALL', 'CHAIN', 'COL', 'D3', 'INTER', 'R', 'ROW', 'UNION', 'USER']);
   });
 
   it('puts @ before a multi-cell name operand and takes it off again, the way it does for a range', () => {
@@ -189,5 +190,20 @@ describe('multiCellDefinedNames and the intersection text functions', () => {
     expect(withoutImplicitIntersection('@Other*2', multi)).toBe('@Other*2');
     expect(withoutImplicitIntersection('@Col*2')).toBe('@Col*2');
     expect(withoutImplicitIntersection('SUM(@Col)', multi)).toBe('SUM(@Col)');
+  });
+});
+
+describe('definedNameSupport', () => {
+  it('says what the editor does with a definition: calculates it, calculates it with these names, keeps it as text, or keeps it as text for a relative reference', () => {
+    expect(definedNameSupport('Sheet1!$A$1:$B$2')).toBe(true);
+    expect(definedNameSupport('0.5')).toBe(true);
+    expect([...(definedNameSupport('Sheet1!$A$1*Rate+Tax') as string[])].sort()).toEqual(['RATE', 'TAX']);
+    expect(definedNameSupport('Sheet1!$1:$2,Sheet1!$A:$A')).toBe(true); // print titles
+    expect(definedNameSupport('Sheet1!A1')).toBe('relative');
+    expect(definedNameSupport('Sheet1!$A$1,Sheet1!B2')).toBe('relative');
+    expect(definedNameSupport('SUM(')).toBe(false);
+    expect(definedNameSupport('Table1[Col]')).toBe(false);
+    expect(definedNameSupport('NoSuchFunction(1)')).toBe(false);
+    expect(definedNameSupport(Array.from({ length: 70 }, (_, i) => `n_${i}`).join('+'))).toBe(false); // too many names
   });
 });

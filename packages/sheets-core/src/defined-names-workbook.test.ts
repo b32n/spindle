@@ -500,6 +500,9 @@ describe('defined names: a sheet that is not in the workbook', () => {
     wb.setFormula(s1, 0, 0, '=One');
     expect(val(wb, s1, 0, 0)).toBe('#REF!');
     expect(wb.getDefinedName('One')?.evaluable).toBe(true);
+    // (in the arguments of a call too: only the reference that names the missing sheet goes)
+    wb.setData({ ...data, names: [{ name: 'Call', refersTo: 'SUM(Gone!$A$1:$A$2,Data!$A$1)*2' }] });
+    expect(names(wb)).toEqual(['*|Call|SUM(#REF!,Data!$A$1)*2']);
   });
 });
 
@@ -535,6 +538,11 @@ describe('defined names: INDIRECT reads names as Excel does', () => {
     // text a name's definition cannot be read from: kept as text, not a reference
     wb.setData({ ...(wb.getData() as WorkbookData), names: [...(wb.getData() as WorkbookData).names!, { name: 'Text', refersTo: 'SUM(Table1[Col])' }] });
     expect(f(12, '=INDIRECT("Text")')).toBe('#REF!');
+    // a reference of the name that is gone (its row was deleted)
+    wb.addDefinedName({ name: 'Cell', refersTo: 'Sheet1!$A$5' });
+    expect(f(13, '=INDIRECT("Cell")')).toBe(0); // (blank)
+    wb.getSheet(s1).deleteRows(4, 1);
+    expect(val(wb, s1, 12, 3)).toBe('#REF!');
     // the cell follows an edit of what the name refers to (INDIRECT is recalculated on every pass)
     wb.updateDefinedName('Total', undefined, { refersTo: 'Sheet1!$A$2' });
     expect(val(wb, s1, 0, 3)).toBe(2);
