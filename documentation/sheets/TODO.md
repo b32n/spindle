@@ -118,15 +118,12 @@ statistical, date/time, information, financial, reference and array categories
       `F5 = IF(A1:A3>1,1,0)` gives 1 (Excel `#VALUE!`; F1 gives 0), `F2 = SUM(A1:A3*2)` gives 12 (Excel 4), `F2 = ABS(A1:A3)` gives `#VALUE!` (Excel 2). Fix: a
       scalar/array flag per parameter in the catalog, checked against Excel's documentation, then `@` before range operands in scalar slots on import (nested
       comparison and arithmetic included) and on export the same bare-range rule only at the top level. The repros are `known divergence` tests in
-      `xlsx-implicit-intersection.test.ts`. Structured references are not intersected either, and since S8 a multi-cell defined name used as an operand of a legacy formula spills (see the S8 item below).
+      `xlsx-implicit-intersection.test.ts`. Structured references are not intersected either. (A defined name that can be more than one cell is intersected like a range, at the top level of a legacy formula: S8.)
 
 - [ ] **Calculation settings are stored, not applied** (S7; unowned: no later plan entry covers it). `calcPr` is kept and written back (`WorkbookImpl.calcSettings`),
       but manual calculation, iterative calculation (`iterate`, `iterateCount`, `iterateDelta`), precision as displayed and R1C1 references are not applied: a
       circular reference always takes the circular value (0 by default: `circularReferenceMode`), as `settleCircularMarkers` does. Repro: a file with
       `<calcPr iterate="1" iterateCount="100"/>` and `A1: =A1+1` opens with A1 = 0, Excel shows 100 after a recalculation.
-- [ ] **A multi-cell defined name in a legacy formula is not intersected** (S8; unowned: no later plan entry covers it). `=Total+1` with `Total` = `Sheet1!$A$1:$A$3` evaluates to
-      an array and spills; a file saved without the array mark (Excel before 365) intersects the range with the formula's row (and shows `=@Total+1`). `withImplicitIntersection` only
-      puts `@` before ranges it can see in the text. Repro: `names-scopes.xlsx` has none; add `<definedName name="Col">Data!$B$2:$B$6</definedName>` and `<f>Col+1</f>` on row 3.
 - [ ] **Built-in names other than the print area and titles are dropped** (S8; unowned: no later plan entry covers it). `_xlnm._FilterDatabase` (belongs to the auto-filter, which is not kept),
       `_xlnm.Criteria`, `.Extract`, `.Consolidate_Area`, `.Database` and `.Sheet_Title` are neither read into the model nor reported by the detector. Repro: `filters-sort.xlsx`.
 - [ ] **Relative references in a name become absolute** (S8). Excel reads the relative references of a name relative to the active cell; the editor reads them as absolute (the cell
