@@ -10,6 +10,10 @@ import { hasRelativeReference, parseDefinition } from '../defined-names';
 import { foldDefinedName, type DefinedNameSupport } from '@b32nio/spindle-shared';
 
 let parser: FormulaParser | undefined;
+/** The one parser of this module (made when first needed). */
+function engine(): FormulaParser {
+  return (parser ??= new FormulaParser());
+}
 let known: ReadonlySet<string> | undefined;
 
 /**
@@ -54,8 +58,7 @@ const MAX_USED_NAMES = 64;
  * A list of references with commas (how print titles are written) is read as a union.
  */
 export function definedNameSupport(ref: string, builtin = false): DefinedNameSupport {
-  parser ??= new FormulaParser();
-  const ast = parseDefinition(parser, ref);
+  const ast = parseDefinition(engine(), ref);
   // (the print area and titles are read as absolute whatever the file wrote: no cell they are relative to)
   if (!builtin && ast !== undefined && hasRelativeReference(ast)) return 'relative';
   const used = usedNames(ref) ?? usedNames(`(${ref})`);
@@ -106,13 +109,12 @@ function mayBeMultiCell(node: ParsedFormulaNode, deps: Set<string>): boolean {
  * looked at: a formula using it is kept as saved). Linear in the size of the input.
  */
 export function multiCellDefinedNames(defs: ReadonlyArray<{ name: string; refersTo: string }>): Set<string> {
-  parser ??= new FormulaParser();
   const multi = new Set<string>();
   const users = new Map<string, string[]>();
   const queue: string[] = [];
   for (const { name, refersTo } of defs) {
     const key = foldDefinedName(name);
-    const ast = parseDefinition(parser, refersTo);
+    const ast = parseDefinition(engine(), refersTo);
     const deps = new Set<string>();
     if (ast !== undefined && mayBeMultiCell(ast, deps)) {
       if (!multi.has(key)) {

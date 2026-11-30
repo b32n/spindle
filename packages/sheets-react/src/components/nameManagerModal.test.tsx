@@ -398,7 +398,7 @@ describe('the name manager with many names', () => {
     t = tree();
     call(findAll(t, (el) => el.type === 'form')[0], 'onSubmit');
     t = tree();
-    expect(spy).toHaveBeenCalledTimes(3); // the name was added: the save looks for its row, and the list is made again
+    expect(spy).toHaveBeenCalledTimes(2); // the name was added: the list is made again, once
     expect(names(t)).toContain('Added');
   });
 
@@ -452,6 +452,7 @@ describe('the name manager with many names', () => {
   it('with few names there is no filter box; a name kept as text is marked with the reason on hover', () => {
     const { tree } = setup();
     expect(byId(tree(), 'name-filter')).toHaveLength(0);
+    reset(); // (a second dialog: its own state)
     const wb = new WorkbookImpl('w', 'W');
     wb.setData({ ...wb.getData(), names: [{ name: 'Rel', refersTo: 'Sheet1!A1' }] });
     const t = settle(<NameManagerModal workbook={wb} onClose={() => {}} />);
