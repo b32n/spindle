@@ -248,18 +248,16 @@ describe('the name manager: adding and editing', () => {
     refOf('name-refers-to').current = stub('refers');
     call(one(t, 'name-cancel'), 'onClick');
     t = tree();
-    jest.runAllTimers();
+    // (in the same commit as the change, not on a timer: the element that had the focus is gone, and the next key must reach the dialog)
     expect(focusLog).toEqual(['list']);
     call(one(t, 'name-new'), 'onClick');
     t = tree();
-    jest.runAllTimers();
     expect(focusLog).toEqual(['list', 'name']);
     call(one(t, 'name-cancel'), 'onClick');
     t = tree();
     call(rowsOf(t)[0], 'onDoubleClick');
     t = tree();
-    jest.runAllTimers();
-    expect(focusLog).toEqual(['list', 'name', 'refers']);
+    expect(focusLog).toEqual(['list', 'name', 'list', 'refers']);
   });
 });
 
@@ -333,5 +331,132 @@ describe('the name manager: a workbook that cannot be changed', () => {
     expect(byId(t, 'name-input')).toHaveLength(0);
     expect(wb.getDefinedNames().map((n) => n.name)).toContain('Alpha');
     expect(wb.getDefinedName('Alpha')).toBeDefined();
+  });
+});
+
+describe('the name manager with many names', () => {
+  function many(n: number) {
+    const wb = new WorkbookImpl('w', 'W');
+    wb.setData({ ...wb.getData(), names: Array.from({ length: n }, (_, i) => ({ name: `n_${i}`, refersTo: `Sheet1!$A$${(i % 1000) + 1}` })) });
+    const closed: number[] = [];
+    const root = <NameManagerModal workbook={wb} onClose={() => closed.push(1)} />;
+    return { wb, closed, root, tree: () => settle(root) };
+  }
+
+  it('puts at most 200 rows in the page of 20,000 names, says how many there are, and has a filter box with a label', () => {
+    const { tree } = many(20_000);
+    const t = tree();
+    expect(rowsOf(t)).toHaveLength(200);
+    expect(names(t)[0]).toBe('n_0');
+    expect(textOf(one(t, 'name-count'))).toBe('Showing the first 200 of 20,000 names: type in the filter to narrow the list.');
+    expect(one(t, 'name-count').props.role).toBe('status');
+    const filter = one(t, 'name-filter');
+    expect(filter.props['aria-label']).toBe('Filter the names');
+    expect(filter.props.type).toBe('search');
+  });
+
+  it('the filter narrows the list (any case, several words), selects its first row, and says so when nothing matches', () => {
+    const { tree } = many(20_000);
+    let t = tree();
+    type(t, 'name-filter', 'N_1999');
+    t = tree();
+    expect(names(t)).toEqual(['n_1999', 'n_19990', 'n_19991', 'n_19992', 'n_19993', 'n_19994', 'n_19995', 'n_19996', 'n_19997', 'n_19998', 'n_19999']);
+    expect(selected(t)).toEqual(['n_1999']);
+    expect(textOf(one(t, 'name-count'))).toBe('11 of 20,000 names.');
+    type(t, 'name-filter', 'zzz');
+    t = tree();
+    expect(names(t)).toEqual([]);
+    expect(textOf(one(t, 'name-manager-list'))).toContain('No name matches the filter.');
+    type(t, 'name-filter', '');
+    t = tree();
+    expect(rowsOf(t)).toHaveLength(200);
+  });
+
+  it('a keystroke in the form or in the filter does not make the list of names again (only a change of a name does)', () => {
+    const { wb, tree } = many(19_000);
+    const spy = jest.spyOn(wb, 'getDefinedNames');
+    let t = tree();
+    expect(spy).toHaveBeenCalledTimes(1);
+    call(one(t, 'name-new'), 'onClick');
+    t = tree();
+    for (const text of ['A', 'Ab', 'Abc', 'Abcd']) {
+      type(t, 'name-input', text);
+      t = tree();
+    }
+    type(t, 'name-refers-to', 'Sheet1!$A$1');
+    t = tree();
+    type(t, 'name-filter', 'n_5');
+    t = tree();
+    expect(spy).toHaveBeenCalledTimes(1);
+    call(one(t, 'name-cancel'), 'onClick');
+    t = tree();
+    call(one(t, 'name-new'), 'onClick');
+    t = tree();
+    type(t, 'name-input', 'Added');
+    t = tree();
+    type(t, 'name-refers-to', '1');
+    t = tree();
+    call(findAll(t, (el) => el.type === 'form')[0], 'onSubmit');
+    t = tree();
+    expect(spy).toHaveBeenCalledTimes(3); // the name was added: the save looks for its row, and the list is made again
+    expect(names(t)).toContain('Added');
+  });
+
+  it('a name saved past the rows shown is made visible by filtering on it, and is the selected one', () => {
+    const { wb, tree } = many(500);
+    let t = tree();
+    call(one(t, 'name-new'), 'onClick');
+    t = tree();
+    type(t, 'name-input', 'Zed');
+    t = tree();
+    type(t, 'name-refers-to', '3');
+    t = tree();
+    const form = findAll(t, (el) => el.type === 'form')[0];
+    call(form, 'onSubmit');
+    t = tree();
+    expect(wb.getDefinedName('Zed')).toBeDefined();
+    expect(names(t)).toEqual(['Zed']);
+    expect(selected(t)).toEqual(['Zed']);
+    expect((one(t, 'name-filter').props as { value: string }).value).toBe('Zed');
+  });
+
+  it('a name saved under a filter it does not match clears the filter; one that matches keeps it', () => {
+    const { tree } = many(50);
+    let t = tree();
+    type(t, 'name-filter', 'n_4');
+    t = tree();
+    call(one(t, 'name-new'), 'onClick');
+    t = tree();
+    type(t, 'name-input', 'Other');
+    t = tree();
+    type(t, 'name-refers-to', '3');
+    t = tree();
+    call(findAll(t, (el) => el.type === 'form')[0], 'onSubmit');
+    t = tree();
+    expect((one(t, 'name-filter').props as { value: string }).value).toBe('');
+    expect(selected(t)).toEqual(['Other']);
+    type(t, 'name-filter', 'n_4');
+    t = tree();
+    call(one(t, 'name-new'), 'onClick');
+    t = tree();
+    type(t, 'name-input', 'N_4x');
+    t = tree();
+    type(t, 'name-refers-to', '3');
+    t = tree();
+    call(findAll(t, (el) => el.type === 'form')[0], 'onSubmit');
+    t = tree();
+    expect((one(t, 'name-filter').props as { value: string }).value).toBe('n_4');
+    expect(selected(t)).toEqual(['N_4x']);
+  });
+
+  it('with few names there is no filter box; a name kept as text is marked with the reason on hover', () => {
+    const { tree } = setup();
+    expect(byId(tree(), 'name-filter')).toHaveLength(0);
+    const wb = new WorkbookImpl('w', 'W');
+    wb.setData({ ...wb.getData(), names: [{ name: 'Rel', refersTo: 'Sheet1!A1' }] });
+    const t = settle(<NameManagerModal workbook={wb} onClose={() => {}} />);
+    const note = findAll(t, (el) => typeof el.props.title === 'string')[0];
+    expect(textOf(note)).toBe('not calculated');
+    expect(note.props.title).toContain('relative reference');
   });
 });

@@ -1,5 +1,5 @@
 // A minimal stand-in for React's hooks, so a function component can be called as a plain function under node (no DOM here, and no test renderer
-// among the dependencies): `useState`, `useRef`, `useCallback`, `useEffect` and `memo` work for one instance of each component, a state setter
+// among the dependencies): `useState`, `useRef`, `useCallback`, `useMemo`, `useEffect`, `useLayoutEffect` and `memo` work for one instance of each component, a state setter
 // marks the tree dirty, and `render` walks the element tree, calling component functions and returning the host elements. Test support only.
 
 type Hook = { value?: unknown; deps?: unknown[]; cleanup?: () => void };
@@ -43,6 +43,14 @@ export const mockHooks = {
     }
     return h.value as T;
   },
+  useMemo<T>(compute: () => T, deps: unknown[]): T {
+    const h = slot();
+    if (!sameDeps(h.deps, deps)) {
+      h.value = compute();
+      h.deps = deps;
+    }
+    return h.value as T;
+  },
   useEffect(effect: () => void | (() => void), deps?: unknown[]): void {
     const c = current as NonNullable<typeof current>;
     const h = slot();
@@ -52,6 +60,10 @@ export const mockHooks = {
       h.cleanup?.();
       h.cleanup = effect() ?? undefined;
     });
+  },
+  /** (no layout/paint distinction here: the effects of a render run after it, in order) */
+  useLayoutEffect(effect: () => void | (() => void), deps?: unknown[]): void {
+    mockHooks.useEffect(effect, deps);
   },
   memo: <T>(component: T): T => component,
 };

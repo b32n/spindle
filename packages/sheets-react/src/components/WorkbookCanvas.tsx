@@ -19,7 +19,7 @@ import { FilterModal } from './FilterModal';
 import { FormatCellsModal } from './FormatCellsModal';
 import { FindReplaceModal, type FindReplaceState } from './FindReplaceModal';
 import { NameManagerModal } from './NameManagerModal';
-import { referenceForSelection } from './nameManager';
+import { focusGridCanvas, referenceForSelection } from './nameManager';
 import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder } from '@b32nio/spindle-sheets-core';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import { parseDateString } from '@b32nio/spindle-sheets-core';
@@ -1715,7 +1715,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           onClose={handleCloseFindReplace}
         />
       )}
-      {nameManager && <NameManagerModal workbook={workbook} initialReference={nameManager.reference} readOnly={readOnly} onClose={() => { setNameManager(null); setDimensionVersion((v) => v + 1); }} />}
+      {nameManager && <NameManagerModal workbook={workbook} initialReference={nameManager.reference} readOnly={readOnly} onClose={() => { setNameManager(null); setDimensionVersion((v) => v + 1); requestAnimationFrame(() => focusGridCanvas(canvasGridRef.current)); }} />}
       {importDialog}
     </div>
   );

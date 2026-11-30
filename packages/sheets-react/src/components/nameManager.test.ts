@@ -1,5 +1,5 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
-import { emptyForm, formOf, nameBoxLabel, nameRows, referenceForSelection, removeName, saveName, selectionReference } from './nameManager';
+import { MAX_NAME_ROWS, emptyForm, focusGridCanvas, formOf, nameBoxLabel, nameRows, referenceForSelection, removeName, rowMatches, saveName, selectionReference, visibleRows } from './nameManager';
 
 function book() {
   const wb = new WorkbookImpl('b', 'B');
@@ -105,5 +105,61 @@ describe('references', () => {
     expect(nameBoxLabel(wb, block(0, 0, 1, 1), 'A1:B2')).toBe('Block');
     expect(nameBoxLabel(wb, block(0, 0), 'A1')).toBe('A1');
     expect(nameBoxLabel(wb, null, '')).toBe('');
+  });
+});
+
+describe('a name kept as text', () => {
+  it('can be renamed and commented without its definition being read again, and a changed definition is checked like any other', () => {
+    const { wb, s1 } = book();
+    wb.setData({ ...wb.getData(), names: [{ name: 'Rel', refersTo: 'Sheet1!A1' }, { name: 'Odd', refersTo: 'SUM(T[c])' }] });
+    const rel = nameRows(wb).find((r) => r.name === 'Rel')!;
+    expect(rel.evaluable).toBe(false);
+    expect(saveName(wb, { kind: 'edit', row: rel }, { name: 'Moved', scope: '', refersTo: 'Sheet1!A1', comment: 'kept' })).toEqual({ ok: true, name: 'Moved' });
+    expect(wb.getDefinedName('Moved')).toMatchObject({ refersTo: 'Sheet1!A1', comment: 'kept', evaluable: false });
+    // a new definition that is relative says why it is refused, and an absolute one makes the name a calculated one
+    const again = nameRows(wb).find((r) => r.name === 'Moved')!;
+    expect(saveName(wb, { kind: 'edit', row: again }, { name: 'Moved', scope: '', refersTo: 'Sheet1!B2', comment: '' })).toMatchObject({ ok: false, field: 'refersTo', error: expect.stringContaining('relative reference') });
+    expect(saveName(wb, { kind: 'edit', row: again }, { name: 'Moved', scope: '', refersTo: 'Sheet1!$B$2', comment: '' })).toEqual({ ok: true, name: 'Moved' });
+    expect(wb.getDefinedName('Moved')).toMatchObject({ refersTo: 'Sheet1!$B$2', evaluable: true });
+    expect(s1).toBeDefined();
+  });
+});
+
+describe('the rows shown', () => {
+  const rows = (n: number) => Array.from({ length: n }, (_, i) => ({ key: `k${i}`, name: `Name_${i}`, scopeLabel: i % 2 ? 'Workbook' : 'Data', refersTo: `Sheet1!$A$${i + 1}`, comment: i === 3 ? 'The Rate' : undefined, evaluable: true, builtin: false }));
+
+  it('rowMatches: every word of the filter, any case, in the name, definition, comment or scope; no words match all', () => {
+    const [a, b, c, d] = rows(4);
+    expect(rowMatches(a, '')).toBe(true);
+    expect(rowMatches(a, '   ')).toBe(true);
+    expect(rowMatches(b, 'name_1')).toBe(true);
+    expect(rowMatches(b, 'NAME_2')).toBe(false);
+    expect(rowMatches(c, '$a$3 data')).toBe(true);
+    expect(rowMatches(c, 'workbook')).toBe(false);
+    expect(rowMatches(d, 'rate')).toBe(true);
+    expect(rowMatches(d, 'rate nothing')).toBe(false);
+  });
+
+  it('visibleRows: the first `limit` matches and the count of all of them; at most MAX_NAME_ROWS by default', () => {
+    const all = rows(1000);
+    const shown = visibleRows(all, '');
+    expect(shown.rows).toHaveLength(MAX_NAME_ROWS);
+    expect(shown.total).toBe(1000);
+    expect(shown.rows[0]).toBe(all[0]);
+    expect(visibleRows(all, 'name_99', 5)).toMatchObject({ total: 11, rows: [{ name: 'Name_99' }, { name: 'Name_990' }, { name: 'Name_991' }, { name: 'Name_992' }, { name: 'Name_993' }] });
+    expect(visibleRows(all, 'zzz')).toEqual({ rows: [], total: 0 });
+    expect(visibleRows([], '')).toEqual({ rows: [], total: 0 });
+  });
+});
+
+describe('focusGridCanvas', () => {
+  it('focuses the canvas below the root without scrolling, and does nothing without a root or a canvas', () => {
+    const calls: unknown[] = [];
+    const canvas = { focus: (o: unknown) => calls.push(o) };
+    focusGridCanvas({ querySelector: (sel: string) => (sel === 'canvas' ? canvas : null) } as unknown as ParentNode);
+    expect(calls).toEqual([{ preventScroll: true }]);
+    focusGridCanvas({ querySelector: () => null } as unknown as ParentNode);
+    focusGridCanvas(null);
+    expect(calls).toHaveLength(1);
   });
 });
