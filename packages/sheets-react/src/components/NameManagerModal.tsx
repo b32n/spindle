@@ -1,7 +1,7 @@
-import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { menuKeyAction, stepIndex } from './menuKeys';
-import { emptyForm, formOf, nameRows, removeName, saveName, type NameForm, type NameRow, type SaveTarget } from './nameManager';
+import { MAX_NAME_ROWS, emptyForm, formOf, nameRows, removeName, saveName, visibleRows, type NameForm, type NameRow, type SaveTarget } from './nameManager';
 
 export interface NameManagerModalProps {
   workbook: WorkbookImpl;
@@ -11,6 +11,9 @@ export interface NameManagerModalProps {
   readOnly?: boolean;
   onClose: () => void;
 }
+
+/** The filter box is shown from this many names (a short list needs none). */
+const FILTER_FROM = 8;
 
 interface FormState {
   target: SaveTarget;
@@ -35,16 +38,21 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
   const nameInputRef = useRef<HTMLInputElement>(null);
   const refersInputRef = useRef<HTMLInputElement>(null);
 
-  const rows = nameRows(workbook);
-  void version; // (a change to the workbook re-renders the list: `version` is bumped after each)
+  const [filter, setFilter] = useState('');
+
+  // (the rows are made again only when a name changes here (`version`), never on a keystroke in the form or the filter: with 20,000 names, rendering
+  // every definition's text again is what a keystroke must not cost; and the page holds at most MAX_NAME_ROWS rows, the filter narrows them)
+  const allRows = useMemo(() => nameRows(workbook), [workbook, version]);
+  const shown = useMemo(() => visibleRows(allRows, filter), [allRows, filter]);
+  const rows = shown.rows;
   const current: NameRow | undefined = rows[Math.min(selected, rows.length - 1)];
 
   // focus: the name of a new name, the definition of an edited one, else the list
   const formKind = form?.target.kind;
-  useEffect(() => {
+  // (a layout effect: the element that had the focus is gone when the form closes, and the next key must already reach the dialog)
+  useLayoutEffect(() => {
     const target = formKind === undefined ? listRef.current : formKind === 'add' ? nameInputRef.current : refersInputRef.current;
-    const id = setTimeout(() => target?.focus(), 0);
-    return () => clearTimeout(id);
+    target?.focus();
   }, [formKind]);
 
   const openAdd = useCallback(() => {
@@ -56,10 +64,10 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
   const remove = useCallback(() => {
     if (readOnly || !current) return;
     removeName(workbook, current);
-    setSelected((i) => Math.max(0, Math.min(i, nameRows(workbook).length - 1)));
+    setSelected((i) => Math.max(0, Math.min(i, rows.length - 2)));
     setVersion((v) => v + 1);
     setTimeout(() => listRef.current?.focus(), 0);
-  }, [readOnly, current, workbook]);
+  }, [readOnly, current, workbook, rows]);
 
   const submit = useCallback(
     (e: { preventDefault: () => void }) => {
@@ -71,12 +79,26 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
         setForm({ ...open, error: result.error, field: result.field });
         return;
       }
-      const index = nameRows(workbook).findIndex((r) => r.name === result.name && (r.scopeId ?? '') === (open.target.kind === 'add' ? open.values.scope : open.target.row.scopeId ?? ''));
-      setSelected(Math.max(0, index));
+      const scopeId = open.target.kind === 'add' ? open.values.scope : open.target.row.scopeId ?? '';
+      const isSaved = (r: NameRow): boolean => r.name === result.name && (r.scopeId ?? '') === scopeId;
+      // the saved name is shown selected: under the filter when it matches, else without it (and when it is past the rows shown, the filter is its name)
+      const all = nameRows(workbook);
+      let next = filter;
+      let at = visibleRows(all, next).rows.findIndex(isSaved);
+      if (at < 0) {
+        next = '';
+        at = visibleRows(all, next).rows.findIndex(isSaved);
+      }
+      if (at < 0) {
+        next = result.name;
+        at = visibleRows(all, next).rows.findIndex(isSaved);
+      }
+      setFilter(next);
+      setSelected(Math.max(0, at));
       setForm(undefined);
       setVersion((v) => v + 1);
     },
-    [form, workbook]
+    [form, workbook, filter]
   );
 
   const onListKeyDown = (e: React.KeyboardEvent) => {
@@ -130,6 +152,20 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
         <h2 id="name-manager-title" style={titleStyle}>
           Name manager
         </h2>
+        {(allRows.length > FILTER_FROM || filter !== '') && (
+          <input
+            type="search"
+            data-testid="name-filter"
+            aria-label="Filter the names"
+            placeholder="Filter by name, definition or sheet"
+            value={filter}
+            onChange={(e) => {
+              setFilter(e.target.value);
+              setSelected(0);
+            }}
+            style={{ ...inputStyle, marginBottom: 8 }}
+          />
+        )}
         <div
           ref={listRef}
           role="listbox"
@@ -140,7 +176,7 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
           style={listStyle}
           onKeyDown={onListKeyDown}
         >
-          {rows.length === 0 && <div style={emptyStyle}>No names yet.</div>}
+          {rows.length === 0 && <div style={emptyStyle}>{allRows.length === 0 ? 'No names yet.' : 'No name matches the filter.'}</div>}
           {rows.map((row, i) => (
             <div
               key={row.key}
@@ -159,10 +195,19 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
               <span style={{ ...cellStyle, fontWeight: 600 }}>{row.name}</span>
               <span style={{ ...cellStyle, flex: 2, fontFamily: 'ui-monospace, monospace' }}>{row.refersTo}</span>
               <span style={cellStyle}>{row.scopeLabel}</span>
-              {!row.evaluable && <span style={noteStyle}>not calculated</span>}
+              {!row.evaluable && (
+                <span style={noteStyle} title="Kept as text and written back as it is: the editor cannot calculate this definition (a relative reference such as A1, a table reference, a syntax it does not know). A formula that uses it keeps its saved value.">
+                  not calculated
+                </span>
+              )}
             </div>
           ))}
         </div>
+        {(shown.total > rows.length || filter !== '') && (
+          <div role="status" data-testid="name-count" style={emptyStyle}>
+            {shown.total > rows.length ? `Showing the first ${MAX_NAME_ROWS} of ${shown.total.toLocaleString('en-US')} names: type in the filter to narrow the list.` : `${shown.total.toLocaleString('en-US')} of ${allRows.length.toLocaleString('en-US')} names.`}
+          </div>
+        )}
 
         {form ? (
           <form onSubmit={submit} style={formStyle} aria-label={form.target.kind === 'add' ? 'New name' : 'Edit name'}>

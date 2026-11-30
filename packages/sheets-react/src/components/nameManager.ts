@@ -63,6 +63,29 @@ export function formOf(row: NameRow): NameForm {
   return { name: row.name, scope: row.scopeId ?? '', refersTo: row.refersTo, comment: row.comment ?? '' };
 }
 
+/** The most rows the list shows at a time (a workbook holds up to 20,000 names: the list is narrowed with the filter, not put in the page whole). */
+export const MAX_NAME_ROWS = 200;
+
+/** Whether a row matches the filter: every word of it (any case) is in the name, what it refers to, the comment or the scope. No words match every row. */
+export function rowMatches(row: NameRow, filter: string): boolean {
+  const words = filter.toLowerCase().split(/\s+/).filter((w) => w !== '');
+  if (words.length === 0) return true;
+  const text = `${row.name}\u0000${row.refersTo}\u0000${row.comment ?? ''}\u0000${row.scopeLabel}`.toLowerCase();
+  return words.every((w) => text.includes(w));
+}
+
+/** The rows to show: the first `limit` that match the filter, and how many match in all. */
+export function visibleRows(rows: readonly NameRow[], filter: string, limit = MAX_NAME_ROWS): { rows: NameRow[]; total: number } {
+  const shown: NameRow[] = [];
+  let total = 0;
+  for (const row of rows) {
+    if (!rowMatches(row, filter)) continue;
+    total++;
+    if (shown.length < limit) shown.push(row);
+  }
+  return { rows: shown, total };
+}
+
 /** What a save does: a new name, or a change of the one the row shows. */
 export type SaveTarget = { kind: 'add' } | { kind: 'edit'; row: NameRow };
 
@@ -94,7 +117,8 @@ export function saveName(workbook: WorkbookImpl, target: SaveTarget, form: NameF
     const { row } = target;
     const updated = workbook.updateDefinedName(row.name, row.scopeId, {
       ...(row.builtin ? {} : { name: form.name }),
-      refersTo: form.refersTo,
+      // (a definition left as it was is not read again: a name kept as text only can still be renamed, commented or have its comment cleared)
+      ...(form.refersTo === row.refersTo ? {} : { refersTo: form.refersTo }),
       comment,
     });
     return { ok: true, name: updated.name };
@@ -135,4 +159,9 @@ export function referenceForSelection(workbook: WorkbookImpl, selection: { range
  */
 export function nameBoxLabel(workbook: WorkbookImpl, block: Range | null, fallback: string): string {
   return (block && workbook.getNameForRange(block)) || fallback;
+}
+
+/** Gives the keyboard back to the grid (its canvas) below `root` when a dialog opened from it closes. */
+export function focusGridCanvas(root: ParentNode | null): void {
+  root?.querySelector('canvas')?.focus({ preventScroll: true });
 }

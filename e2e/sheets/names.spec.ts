@@ -115,4 +115,31 @@ test.describe('sheets: defined names', () => {
     await expect(dialog).toBeHidden();
     expect(await names(page)).toEqual(['Base=Sheet1!$B$2']);
   });
+
+  test('S-NAM-03 Ctrl+F3 opens the name manager for the selection, Escape closes it, and the grid has the keyboard again', async ({
+    page,
+  }) => {
+    await sheet.select(2, 2);
+    await page.keyboard.press('ControlOrMeta+F3');
+    const dialog = page.getByRole('dialog', { name: 'Name manager' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('name-refers-to')).toHaveValue('Sheet1!$C$3');
+    await expect(dialog.getByTestId('name-input')).toBeFocused();
+    await page.keyboard.press('Escape'); // leaves the form
+    await expect(dialog.getByTestId('name-manager-list')).toBeFocused();
+    await page.keyboard.press('Escape'); // closes the dialog
+    await expect(dialog).toBeHidden();
+    // the focus is not stranded behind the dialog: a key typed now starts an edit of the selected cell, and Enter commits it
+    await page.keyboard.type('7');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => value(page, 2, 2)).toBe(7);
+    // and the dialog opens again from the keyboard, with nothing left of the first time
+    await page.keyboard.press('ControlOrMeta+F3');
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByTestId('name-refers-to')).toHaveValue('Sheet1!$C$4'); // Enter moved the selection down
+    await page.keyboard.press('Escape');
+    await expect(dialog.getByTestId('name-manager-list')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+  });
 });

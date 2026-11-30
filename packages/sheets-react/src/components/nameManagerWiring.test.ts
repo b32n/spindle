@@ -1,8 +1,9 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-// WorkbookCanvas.tsx and Toolbar.tsx are not instrumented by Jest: this guards the one-line calls that wire the name manager (its logic is in
-// nameManager.ts and NameManagerModal.tsx, tested directly).
+// WorkbookCanvas.tsx and Toolbar.tsx are never mounted under Jest (their lines are instrumented and have no hits, Toolbar's only through static markup;
+// CanvasGrid.tsx is not instrumented at all): this reads the source and guards the one-line calls that wire the name manager. Its logic is in
+// nameManager.ts and NameManagerModal.tsx, tested directly, and the keyboard path (Ctrl+F3, Escape, the focus back on the grid) by e2e S-NAM-03.
 
 const read = (file: string) => fs.readFileSync(path.join(__dirname, file), 'utf8');
 
@@ -19,6 +20,11 @@ describe('name manager wiring', () => {
     expect(canvas).toMatch(/onNameManager=\{\(\) => setNameManager\(\{ reference: referenceForSelection\(workbook, workbook\.getSelection\(\)\) \}\)\}/);
     expect(canvas).toMatch(/case 'f3':[\s\S]{0,200}setNameManager\(\{ reference: referenceForSelection\(workbook, workbook\.getSelection\(\)\) \}\)/);
     expect(canvas).toMatch(/<NameManagerModal workbook=\{workbook\} initialReference=\{nameManager\.reference\} readOnly=\{readOnly\}/);
+  });
+
+  it('closing the dialog gives the keyboard back to the grid, by the tested function, in one line', () => {
+    expect(canvas).toMatch(/onClose=\{\(\) => \{ setNameManager\(null\); setDimensionVersion\(\(v\) => v \+ 1\); requestAnimationFrame\(\(\) => focusGridCanvas\(canvasGridRef\.current\)\); \}\}/);
+    expect(canvas).toContain("import { focusGridCanvas, referenceForSelection } from './nameManager';");
   });
 
   it('the name box asks the workbook for the name of the selected block', () => {
