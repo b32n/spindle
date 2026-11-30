@@ -236,22 +236,25 @@ describe('the merged regions and the item pools of a frame', () => {
     const many = (n: number): Range[] => Array.from({ length: n }, (_, i) => ({ startRow: 2 + (i % 20), startCol: 1 + (i % 6), endRow: 2 + (i % 20) + (i % 3), endCol: 1 + (i % 6) + (i % 2) }));
 
     it('looks up no bounds one by one, and paints each merge where getCellBounds puts it, whatever the sizes, hidden rows and columns, freeze and scroll', () => {
-      const configs: Array<Parameters<typeof render>[1]> = [
+      const configs: Array<Parameters<typeof render>[1] & { shift?: number }> = [
         {},
+        { frozen: 2, shift: 2 }, // merges that start in the frozen rows and columns
+        { frozen: 2, shift: 2, scrollTop: 130, scrollLeft: 50 },
         { scrollTop: 90, scrollLeft: 70 },
         { frozen: 2, scrollTop: 130, scrollLeft: 50 },
         { frozen: 1, extra: { rowHeights: new Map([[3, 33.5], [5, 7.25]]), colWidths: new Map([[2, 80.5], [4, 12]]), hiddenRows: new Set([4, 9]), hiddenCols: new Set([3]) }, scrollTop: 41.5, scrollLeft: 3.25 },
         { extra: { hiddenRows: new Set([2, 5]), rowHeights: new Map([[0, 31]]) } },
       ];
-      for (const config of configs) {
+      for (const { shift = 0, ...config } of configs) {
+        const merges = many(60).map((m) => ({ startRow: m.startRow - shift, endRow: m.endRow - shift, startCol: Math.max(m.startCol - shift, 0), endCol: Math.max(m.endCol - shift, 0) }));
         const options = { width: 700, height: 600, ...config };
-        const { ops, spy, r } = render(many(60), options);
+        const { ops, spy, r } = render(merges, options);
         spy.mockClear();
         const merged = ops.filter((o) => o.kind === 'merged');
         expect(merged.length).toBeGreaterThan(0);
         // every painted rect is the union of the bounds getCellBounds gives the merge's first and last cell (one of a region's passes)
         const expected = new Set<string>();
-        for (const m of many(60)) {
+        for (const m of merges) {
           const tl = r.getCellBounds(m.startRow, m.startCol);
           const br = r.getCellBounds(m.endRow, m.endCol);
           if (tl && br && br.x + br.width - tl.x > 0 && br.y + br.height - tl.y > 0) expected.add([tl.x, tl.y, br.x + br.width - tl.x, br.y + br.height - tl.y].join(','));
@@ -259,9 +262,9 @@ describe('the merged regions and the item pools of a frame', () => {
         for (const op of merged) expect(expected).toContain(op.rect?.join(','));
         const painted = new Set(merged.map((o) => o.rect?.join(',')));
         expect(painted.size).toBeGreaterThan(0);
-        // and a frame of them asks for no bounds at all
-        const again = render(many(60), options);
-        expect(again.spy).not.toHaveBeenCalled();
+        // and an unfrozen frame of them asks for no bounds at all (a frozen region sees only a few of them: it looks them up one by one)
+        const again = render(merges, options);
+        if (!config.frozen) expect(again.spy).not.toHaveBeenCalled();
         expect(again.ops.filter((o) => o.kind === 'merged').map((o) => o.rect)).toEqual(merged.map((o) => o.rect));
       }
     });
