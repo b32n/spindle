@@ -502,3 +502,52 @@ describe('defined names: a sheet that is not in the workbook', () => {
     expect(wb.getDefinedName('One')?.evaluable).toBe(true);
   });
 });
+
+describe('defined names: INDIRECT reads names as Excel does', () => {
+  it('INDIRECT("Total") is the name\'s cell or range, the sheet\'s own name wins, and a constant, a missing, a text-only or a deleted name is #REF!', () => {
+    const { wb, s1, s2 } = book();
+    [1, 2, 3].forEach((v, i) => wb.setCellValue(s1, i, 0, v));
+    wb.setCellValue(s2, 0, 0, 100);
+    wb.addDefinedName({ name: 'Total', refersTo: 'Sheet1!$A$1' });
+    wb.addDefinedName({ name: 'Block', refersTo: 'Sheet1!$A$1:$A$3' });
+    wb.addDefinedName({ name: 'Total', refersTo: 'Data!$A$1', scope: s2 });
+    wb.addDefinedName({ name: 'Rate', refersTo: '0.5' });
+    wb.addDefinedName({ name: 'Calc', refersTo: 'OFFSET(Sheet1!$A$1,1,0,2,1)' });
+    wb.addDefinedName({ name: 'Alias', refersTo: 'Block' });
+    wb.addDefinedName({ name: 'Gone', refersTo: 'Extra!$A$1' });
+    wb.addDefinedName({ name: 'Odd', refersTo: 'Sheet1!$A$1:$A$3,Sheet1!$B$1' }); // a union: not a reference INDIRECT reads
+    const f = (row: number, text: string, sheet = s1) => {
+      wb.setFormula(sheet, row, 3, text);
+      return val(wb, sheet, row, 3);
+    };
+    expect(f(0, '=INDIRECT("Total")')).toBe(1);
+    expect(f(1, '=INDIRECT("total")')).toBe(1);
+    expect(f(2, '=SUM(INDIRECT("Block"))')).toBe(6);
+    expect(f(3, '=SUM(INDIRECT("Calc"))')).toBe(5);
+    expect(f(4, '=SUM(INDIRECT("Alias"))')).toBe(6);
+    expect(f(5, '=INDIRECT("Total")', s2)).toBe(100); // the sheet's own name
+    expect(f(6, '=INDIRECT(" Total ")')).toBe(1);
+    expect(f(7, '=INDIRECT("Rate")')).toBe('#REF!');
+    expect(f(8, '=INDIRECT("Nothing")')).toBe('#REF!');
+    expect(f(9, '=INDIRECT("A1")')).toBe(1); // a cell address is still a cell address
+    expect(f(10, '=INDIRECT("__proto__")')).toBe('#REF!');
+    expect(f(11, '=INDIRECT("Odd")')).toBe('#REF!');
+    // text a name's definition cannot be read from: kept as text, not a reference
+    wb.setData({ ...(wb.getData() as WorkbookData), names: [...(wb.getData() as WorkbookData).names!, { name: 'Text', refersTo: 'SUM(Table1[Col])' }] });
+    expect(f(12, '=INDIRECT("Text")')).toBe('#REF!');
+    // the cell follows an edit of what the name refers to (INDIRECT is recalculated on every pass)
+    wb.updateDefinedName('Total', undefined, { refersTo: 'Sheet1!$A$2' });
+    expect(val(wb, s1, 0, 3)).toBe(2);
+  });
+
+  it('a name that reads itself through INDIRECT ends in #REF!, not in a stack overflow', () => {
+    const { wb, s1 } = book();
+    wb.addDefinedName({ name: 'Loop', refersTo: 'INDIRECT("Loop")' });
+    wb.setFormula(s1, 0, 0, '=INDIRECT("Loop")');
+    expect(val(wb, s1, 0, 0)).toBe('#REF!');
+    wb.addDefinedName({ name: 'Ping', refersTo: 'INDIRECT("Pong")' });
+    wb.addDefinedName({ name: 'Pong', refersTo: 'INDIRECT("Ping")' });
+    wb.setFormula(s1, 1, 0, '=SUM(INDIRECT("Ping"))');
+    expect(val(wb, s1, 1, 0)).toBe('#REF!');
+  });
+});

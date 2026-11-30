@@ -11,7 +11,7 @@ import { FormatPool } from './format-pool';
 import { SortManager } from './features/sort';
 import { getCellKey, getStableCellKey, parseCellKey, parseStableCellKey } from './utils/cell-key';
 import { FormulaParser } from './formula-parser';
-import type { RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
+import type { ParsedFormulaNode, RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
 import { getRegisteredFunctionNames } from './formula-parser/functions';
 import {
   DefinedNameError,
@@ -1201,6 +1201,20 @@ export class WorkbookImpl implements Workbook {
       const refreshedFormula = renderStableAst(stableAst, resolver, sheet);
       refreshedText = refreshedFormula;
 
+      // INDIRECT("Total") reads the name as a formula would; a name that uses INDIRECT of itself is cut off after MAX_NAME_EXPANSIONS reads
+      let nameReads = 0;
+      const nameForIndirect = (text: string): ParsedFormulaNode | undefined => {
+        const names = this.nameContext(resolver);
+        const found = lookupName({ value: text }, sheet.id, names);
+        if (found === undefined || found === 'ref' || found.ast === undefined) return undefined;
+        if (++nameReads > MAX_NAME_EXPANSIONS) throw new Error('#REF!');
+        try {
+          return expandNames(names.numeric(found), sheet.id, names);
+        } catch (e) {
+          if (e instanceof StableRefDeletedError) throw new Error('#REF!');
+          throw e;
+        }
+      };
       const evaluationContext = {
         getCellValue: (r: number, c: number, sId?: string, sheetName?: string) => {
           let targetSheetId = sId ?? sheetId;
@@ -1242,6 +1256,7 @@ export class WorkbookImpl implements Workbook {
           return !!(target && (target.formula || target.formulaAst));
         },
         getSheetNames: () => this.getSheetNames(),
+        ...(this.names.size > 0 ? { resolveName: nameForIndirect } : {}),
         dateSystem: this.date1904 ? (1904 as const) : (1900 as const),
         getSpillRegion: (r: number, c: number, sheetName?: string) => {
           // (A sheet that no longer exists never gets this far: its reference is #REF! already.)
