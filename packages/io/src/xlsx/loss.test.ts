@@ -1391,6 +1391,16 @@ describe('defined names with isDefinedNameSupported', () => {
     expect(soft?.effect).toMatch(/^approximated: 1 kept as text/);
   });
 
+  it('names with a relative reference are kept as text (approximated) with the reason, and so are the names that use them', async () => {
+    const support = (n: { ref: string }): 'relative' | string[] | boolean => (n.ref === 'Data!A1' ? 'relative' : n.ref === 'Rel*2' ? ['REL'] : true);
+    const bytes = await book(names(dn('Rel', 'Data!A1'), dn('Dep', 'Rel*2'), dn('Fine', 'Data!$A$1'), dn('_xlnm.Print_Area', 'Data!A1', ' localSheetId="0"')));
+    const r = item(await full(bytes, { isDefinedNameSupported: support }), 'xlsx.definedNames');
+    expect(r).toMatchObject({ count: 3, state: 'approximated' });
+    expect(r?.where).toEqual(['_xlnm.Print_Area', 'Rel', 'Dep']);
+    expect(r?.effect).toContain('3 kept as text and written back');
+    expect(r?.effect).toContain('2 of those with a relative reference');
+  });
+
   it('a nameless entry is not a name, and a print area the host keeps as text counts as text', async () => {
     const bytes = await book(names(dn('', '1'), dn('_xlnm.Print_Area', 'Data!$A$1+', ' localSheetId="0"')));
     const r = item(await full(bytes, { isDefinedNameSupported: keeps(['Data!$A$1+']) }), 'xlsx.definedNames');

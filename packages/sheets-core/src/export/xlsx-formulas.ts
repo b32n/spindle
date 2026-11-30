@@ -6,6 +6,7 @@ import type { ParsedFormulaNode } from '../formula-parser/types';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { columnIndexToLabel, columnLabelToIndex } from '../formula-parser/cell-reference';
 import { tokenize, type Token } from '../formula-parser/tokenizer';
+import { hasRelativeReference, parseDefinition } from '../defined-names';
 import { foldDefinedName, type DefinedNameSupport } from '@b32nio/spindle-shared';
 
 let parser: FormulaParser | undefined;
@@ -46,11 +47,15 @@ const MAX_USED_NAMES = 64;
 
 /**
  * What the editor does with the definition of a defined name of a file (text without `=`): `false` when it cannot calculate it (it does
- * not read, calls a function the engine lacks, uses a structured or external reference, or uses too many names), `true` when it does
- * and the definition uses no name, else the names it uses (a formula using this name is calculated only when those can be).
+ * not read, calls a function the engine lacks, uses a structured or external reference, or uses too many names), `'relative'` when it has a
+ * relative reference (Excel reads it relative to the active cell: the name is kept as text, never made absolute), `true` when it can
+ * calculate it and the definition uses no name, else the names it uses (a formula using this name is calculated only when those can be).
  * A list of references with commas (how print titles are written) is read as a union.
  */
 export function definedNameSupport(ref: string): DefinedNameSupport {
+  parser ??= new FormulaParser();
+  const ast = parseDefinition(parser, ref);
+  if (ast !== undefined && hasRelativeReference(ast)) return 'relative';
   const used = usedNames(ref) ?? usedNames(`(${ref})`);
   if (used === undefined || used.length > MAX_USED_NAMES) return false;
   return used.length === 0 ? true : used;

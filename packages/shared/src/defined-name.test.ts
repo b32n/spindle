@@ -93,10 +93,14 @@ describe('built-in names and folding', () => {
 });
 
 describe('usableDefinedNames', () => {
-  const names = (...defs: Array<[string, boolean | string[]]>) => [...usableDefinedNames(defs.map(([name, support]) => ({ name, support })))].sort();
+  const names = (...defs: Array<[string, boolean | 'relative' | string[]]>) => [...usableDefinedNames(defs.map(([name, support]) => ({ name, support })))].sort();
 
   it('a name that uses no name is usable when supported; a text-only one is not', () => {
     expect(names(['A', true], ['B', false])).toEqual(['A']);
+  });
+
+  it('a name kept as text because of a relative reference is not usable, and nor is a name that uses it', () => {
+    expect(names(['A', 'relative'], ['B', ['A']], ['C', true])).toEqual(['C']);
   });
 
   it('a name is usable when every name it uses is, through any depth', () => {
