@@ -12,6 +12,7 @@ import {
   serializeYDocToData,
 } from './y-schema';
 import { getCollabBlockers } from './blockers';
+import type { CollabHandle } from './binding';
 
 // Schema 5 (S8): defined names are flat keys `w:<NAME>` / `s:<sheetId>:<NAME>` of the top-level `names` map. Nothing is a lazily created nested map.
 
@@ -173,7 +174,7 @@ describe('peers see each other\'s names', () => {
     hb.detach();
   });
 
-  it('a name over cells nobody has written, or over a sheet added later, works on every peer once they are written (the ids of formula references are mirrored; a name is read again from its text by each peer)', async () => {
+  it('a name over cells nobody has written works on every peer once they are written (the ids of formula references are mirrored; a name is read again from its text by each peer)', async () => {
     const a = new WorkbookImpl('room', 'WB');
     const s1 = a.getSheet().id;
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'live-empty' });
@@ -181,21 +182,15 @@ describe('peers see each other\'s names', () => {
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'live-empty' });
     a.addDefinedName({ name: 'Far', refersTo: 'Sheet1!$C$9' });
     a.addDefinedName({ name: 'Block', refersTo: 'Sheet1!$E$20:$E$22' });
-    a.addDefinedName({ name: 'Later', refersTo: 'Gone!$A$1' });
+    // (a sheet that is not there cannot be typed into a name)
+    expect(() => a.addDefinedName({ name: 'Later', refersTo: 'Gone!$A$1' })).toThrow('There is no sheet named "Gone".');
     a.setFormula(s1, 0, 0, '=Far+1');
     a.setFormula(s1, 1, 0, '=SUM(Block)');
-    a.setFormula(s1, 2, 0, '=Later*2');
-    expect([0, 1, 2].map((r) => b.getCellCalculatedValue(s1, r, 0))).toEqual([1, 0, '#VALUE!']);
-    // the peer that did not define them writes the cells, then the peer that did adds the sheet
+    expect([0, 1].map((r) => b.getCellCalculatedValue(s1, r, 0))).toEqual([1, 0]);
+    // the peer that did not define them writes the cells
     b.setCellValue(s1, 8, 2, 5);
     b.setCellValue(s1, 20, 4, 7);
     expect([0, 1].map((r) => a.getCellCalculatedValue(s1, r, 0))).toEqual([6, 7]);
-    const gone = a.addSheet('Gone').id;
-    a.setCellValue(gone, 0, 0, 4);
-    expect(b.getCellCalculatedValue(s1, 2, 0)).toBe(8);
-    expect(a.getCellCalculatedValue(s1, 2, 0)).toBe(8);
-    b.setCellValue(b.getSheetIdByName('Gone') as string, 0, 0, 10);
-    expect(a.getCellCalculatedValue(s1, 2, 0)).toBe(20);
     ha.detach();
     hb.detach();
   });
@@ -323,5 +318,111 @@ describe.each([['B then C'], ['C then B']])('concurrent first writes of names in
     ha.detach();
     hb.detach();
     hc.detach();
+  });
+});
+
+/** Three gated peers (B and C held back, A the relay of the room) of a workbook with `Sheet1`, `Two`, and the first cells set; each test releases B and C in the order given. */
+async function threePeers(room: string, setup: (a: WorkbookImpl, s1: string, s2: string) => void) {
+  const a = new WorkbookImpl('room', 'WB');
+  const s1 = a.getSheet().id;
+  const s2 = a.addSheet('Two').id;
+  setup(a, s1, s2);
+  const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: room });
+  const pb = new GatedProvider();
+  const pc = new GatedProvider();
+  const b = new WorkbookImpl('b', 'B');
+  const c = new WorkbookImpl('c', 'C');
+  const hb = await b.attachCollab(pb, identity('B'), { roomId: room });
+  const hc = await c.attachCollab(pc, identity('C'), { roomId: room });
+  pb.gate();
+  pc.gate();
+  const release = (order: string): void => {
+    const [first, second] = order === 'B then C' ? [pb, pc] : [pc, pb];
+    first.release();
+    second.release();
+  };
+  const join = async (): Promise<{ d: WorkbookImpl; hd: CollabHandle }> => {
+    const d = new WorkbookImpl('d', 'D');
+    return { d, hd: await d.attachCollab(new InMemoryProvider(), identity('D'), { roomId: room }) };
+  };
+  return { a, b, c, s1, s2, ha, hb, hc, release, join, detach: (...more: CollabHandle[]) => [ha, hb, hc, ...more].forEach((h) => h.detach()) };
+}
+
+describe.each([['B then C'], ['C then B']])('a sheet renamed while a name is added that uses the old sheet name (released %s)', (order) => {
+  afterEach(() => __resetInMemoryRooms());
+
+  it('every peer, and a peer that joins afterwards, ends with the name and the formulas that use it at #REF! (the same, whatever the order)', async () => {
+    const { a, b, c, s1, ha, release, join, detach } = await threePeers('race-rename', (w, id) => w.setCellValue(id, 2, 2, 5));
+    b.renameSheet(s1, 'Main');
+    c.addDefinedName({ name: 'Nm', refersTo: 'Sheet1!$C$3' });
+    c.addDefinedName({ name: 'Rng', refersTo: 'Sheet1!$A$1:$B$2+Two!$A$1' });
+    c.setFormula(s1, 0, 5, '=Nm');
+    c.setFormula(s1, 1, 5, '=Nm+1');
+    release(order);
+    const { d, hd } = await join();
+    for (const wb of [a, b, c, d]) {
+      expect(wb.getSheet(s1).name).toBe('Main');
+      expect(listed(wb)).toEqual(['*|Nm|#REF!', '*|Rng|#REF!+Two!$A$1']);
+      expect(wb.getCellCalculatedValue(s1, 0, 5)).toBe('#REF!');
+      expect(wb.getCellCalculatedValue(s1, 1, 5)).toBe(b.getCellCalculatedValue(s1, 1, 5));
+    }
+    // (the engine gives an error literal as an operand `#VALUE!`, with or without a name)
+    b.setFormula(s1, 5, 5, '=#REF!+1');
+    expect(a.getCellCalculatedValue(s1, 1, 5)).toBe(b.getCellCalculatedValue(s1, 5, 5));
+    // the room holds the text as the writer had it; every peer derives the same
+    expect(getWorkbookYTypes(ha.ydoc).names.get('w:NM')).toMatchObject({ refersTo: 'Sheet1!$C$3' });
+    detach(hd);
+  });
+
+  it('a name edited while its sheet is renamed: one of the two writes wins on every peer, and a reference to a sheet that is gone is #REF!', async () => {
+    const { a, b, c, s1, release, join, detach } = await threePeers('race-rename-edit', (w, id) => {
+      w.addDefinedName({ name: 'Nm', refersTo: 'Sheet1!$C$3' });
+      w.setCellValue(id, 2, 2, 5);
+      w.setCellValue(id, 3, 3, 8);
+      w.setFormula(id, 0, 5, '=Nm');
+    });
+    b.renameSheet(s1, 'Main'); // rewrites the name as Main!$C$3
+    c.updateDefinedName('Nm', undefined, { refersTo: 'Sheet1!$D$4' }); // names the old sheet
+    release(order);
+    const { d, hd } = await join();
+    const text = listed(a)[0].replace(/^[^|]*\|Nm\|/, '');
+    expect(['Main!$C$3', '#REF!']).toContain(text);
+    for (const wb of [b, c, d]) expect(listed(wb)).toEqual(listed(a));
+    const value = text === 'Main!$C$3' ? 5 : '#REF!';
+    for (const wb of [a, b, c, d]) expect(wb.getCellCalculatedValue(s1, 0, 5)).toBe(value);
+    detach(hd);
+  });
+});
+
+describe.each([['B then C'], ['C then B']])('a sheet deleted while a name local to it is added (released %s)', (order) => {
+  afterEach(() => __resetInMemoryRooms());
+
+  it('no peer lists the name, and the key left in the room is removed by the next write of a name and by a joiner', async () => {
+    const { a, b, c, s2, ha, hb, hc, release, join, detach } = await threePeers('race-delete', (w, id) => {
+      w.addDefinedName({ name: 'Keep', refersTo: 'Sheet1!$A$1' });
+      w.setCellValue(id, 0, 0, 1);
+    });
+    b.deleteSheet(s2);
+    c.addDefinedName({ name: 'Loc', refersTo: '7', scope: s2 });
+    c.addDefinedName({ name: 'Print', refersTo: 'Two!$A$1:$B$2', scope: s2 });
+    release(order);
+    for (const wb of [a, b, c]) {
+      expect([...wb.sheets.keys()]).toHaveLength(1);
+      expect(listed(wb)).toEqual(['*|Keep|Sheet1!$A$1']);
+    }
+    const orphans = (h: CollabHandle): string[] => [...getWorkbookYTypes(h.ydoc).names.keys()].filter((k) => k.startsWith(`s:${s2}:`));
+    // the delete removed the keys it knew; the two the other peer added are in the room in either order of arrival
+    expect([ha, hb, hc].map((h) => orphans(h).length)).toEqual([2, 2, 2]);
+    // the next write of a name by any peer sweeps them, on every peer
+    a.addDefinedName({ name: 'Later', refersTo: '1' });
+    for (const h of [ha, hb, hc]) expect(orphans(h)).toEqual([]);
+    for (const wb of [b, c]) expect(listed(wb)).toEqual(listed(a));
+    // a joiner of a room that still holds one removes it at attach (the keys are written by hand: the sweep on write has run)
+    getWorkbookYTypes(ha.ydoc).names.set(`s:${s2}:GHOST`, { name: 'Ghost', refersTo: '1', scope: s2 });
+    const { d, hd } = await join();
+    expect(orphans(hd)).toEqual([]);
+    expect(orphans(ha)).toEqual([]);
+    expect(listed(d)).toEqual(listed(a));
+    detach(hd);
   });
 });

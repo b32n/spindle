@@ -233,6 +233,40 @@ export function buildNameAst(parser: FormulaParser, text: string, resolver: Shee
   return toStableAst(ast, resolver, home, 0, 0);
 }
 
+/**
+ * A definition with every reference to a sheet that is not there (`exists` says so) replaced by `#REF!` (a 3D reference with a missing end too), in
+ * one pass; `first` is the first such sheet name (undefined when there is none, and then `ast` is the tree given).
+ */
+export function refsToMissingSheets(root: StableFormulaNode, exists: (sheetName: string) => boolean): { ast: StableFormulaNode; first: string | undefined } {
+  const known = new Map<string, boolean>();
+  let first: string | undefined;
+  const missing = (name: string | undefined): boolean => {
+    if (name === undefined) return false;
+    let there = known.get(name);
+    if (there === undefined) known.set(name, (there = exists(name)));
+    if (!there && first === undefined) first = name;
+    return !there;
+  };
+  const visit = (node: StableFormulaNode): StableFormulaNode => {
+    if (missing(node.cellRef?.sheetName) || missing(node.rangeRef?.start.sheetName) || missing(node.rangeRef?.end.sheetName) || missing(node.sheetEnd) || (node.type === 'variable' && missing(node.scope))) {
+      return { type: 'error', value: '#REF!' };
+    }
+    let out = node;
+    const own = (): StableFormulaNode => (out === node ? (out = { ...node }) : out);
+    if (node.args) {
+      const args = node.args.map(visit);
+      if (args.some((arg, i) => arg !== (node.args as StableFormulaNode[])[i])) own().args = args;
+    }
+    for (const side of ['left', 'right'] as const) {
+      const child = node[side];
+      const next = child && visit(child);
+      if (next !== child) own()[side] = next;
+    }
+    return out;
+  };
+  return { ast: visit(root), first };
+}
+
 /** The text of a definition as the file stores it: a union is not wrapped in parentheses. */
 export function nameText(rendered: string): string {
   const text = rendered.startsWith('=') ? rendered.slice(1) : rendered;

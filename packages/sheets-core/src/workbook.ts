@@ -25,6 +25,7 @@ import {
   nameKey,
   nameText,
   parseDefinition,
+  refsToMissingSheets,
   sanitizeNameData,
   type DefinedName,
   type DefinedNameData,
@@ -41,6 +42,7 @@ import {
   getSheetYTypes,
   ensureSheetYMap,
   stampSchemaVersion,
+  dropOrphanNameKeys,
   syncLineFormats,
   hasSheetProperties,
   writeSheetProperties,
@@ -559,7 +561,7 @@ export class WorkbookImpl implements Workbook {
     const clean = sanitizeNameData({ ...data, refersTo: text }) as DefinedNameData;
     if (keep) return { ...clean, ast: keep.ast, refersTo: keep.refersTo };
     const home = data.scope === undefined ? (this.getSheet() as SheetImpl) : this.homeSheetOf(data.scope);
-    const entry = this.entryFrom(clean, home);
+    const entry = this.entryFrom(clean, home, true);
     if (!entry.ast) {
       const parsed = parseDefinition(this.formulaParser, text);
       if (parsed !== undefined && hasRelativeReference(parsed)) {
@@ -570,11 +572,19 @@ export class WorkbookImpl implements Workbook {
     return entry;
   }
 
-  /** The entry for checked data: the definition read as an AST (kept as text only when the engine cannot read it). */
-  private entryFrom(clean: DefinedNameData, home: SheetImpl): NameEntry {
-    const ast = buildNameAst(this.formulaParser, clean.refersTo, this.buildSheetResolver(), home);
+  /**
+   * The entry for checked data: the definition read as an AST (kept as text only when the engine cannot read it). A sheet the definition names
+   * that is not in the workbook: refused when `typed` (a person types it: there is no such sheet), else the reference is `#REF!` (a file, a peer
+   * or saved data: the peers of a shared workbook that renamed the sheet and added a name that used its old name at the same time all derive the
+   * same `#REF!`, in either order of arrival, since this is a function of the text and the sheets as they are).
+   */
+  private entryFrom(clean: DefinedNameData, home: SheetImpl, typed = false): NameEntry {
+    let ast = buildNameAst(this.formulaParser, clean.refersTo, this.buildSheetResolver(), home);
     const entry: NameEntry = { ...clean };
     if (ast) {
+      const found = refsToMissingSheets(ast, (name) => this.getSheetIdByName(name) !== undefined);
+      if (typed && found.first !== undefined) throw new DefinedNameError('refersTo', `There is no sheet named "${found.first.slice(0, 64)}".`);
+      ast = found.ast;
       entry.ast = ast;
       entry.refersTo = nameText(renderStableAst(ast, this.buildSheetResolver(), home));
     }
@@ -2955,6 +2965,8 @@ export class WorkbookImpl implements Workbook {
         if (JSON.stringify(yNames.get(key)) !== JSON.stringify(data)) yNames.set(key, data);
       }
       for (const key of removed) if (yNames.has(key)) yNames.delete(key);
+      // (a sheet's names another peer added while it was deleted)
+      dropOrphanNameKeys(ydoc, new Set(this.sheets.keys()));
     });
   }
 
