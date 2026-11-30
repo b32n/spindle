@@ -106,7 +106,8 @@ function mayBeMultiCell(node: ParsedFormulaNode, deps: Set<string>): boolean {
  * The names (upper-cased, whatever their scope) that can stand for more than one cell, so a legacy formula (no array mark) that uses one as an
  * operand intersects it with its own row or column, as Excel does with a range: a definition that is a range, a whole column or row, a 3D
  * reference, an array constant or a call (not a SUM and the like), and any name that uses one of those through any depth (a definition the engine cannot read is not
- * looked at: a formula using it is kept as saved). Linear in the size of the input.
+ * looked at: a formula using it is kept as saved). Scope is ignored on purpose: a name is "multi" when any of its definitions (the workbook's or a sheet's) is, which is harmless
+ * because an `@` before a single-cell name does nothing and the export takes it off again. Linear in the size of the input.
  */
 export function multiCellDefinedNames(defs: ReadonlyArray<{ name: string; refersTo: string }>): Set<string> {
   const multi = new Set<string>();
