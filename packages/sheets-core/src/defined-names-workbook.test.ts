@@ -467,3 +467,38 @@ describe('defined names: edges', () => {
   });
 });
 
+describe('defined names: a sheet that is not in the workbook', () => {
+  it('is refused when typed, for a name, a print area and an edit, and nothing changes', () => {
+    const { wb, s1 } = book();
+    expect(() => wb.addDefinedName({ name: 'Bad', refersTo: 'Nope!$A$1' })).toThrow('There is no sheet named "Nope".');
+    expect(() => wb.addDefinedName({ name: 'Bad', refersTo: 'Sheet1!$A$1+Nope:Data!$A$1' })).toThrow(/no sheet named "Nope"/);
+    expect(() => wb.addDefinedName({ name: 'Bad', refersTo: 'Nope!Other' })).toThrow(/no sheet named "Nope"/);
+    expect(() => wb.setPrintArea(s1, 'Nope!$A$1:$B$2')).toThrow(DefinedNameError);
+    wb.addDefinedName({ name: 'Ok', refersTo: 'Data!$A$1' });
+    expect(() => wb.updateDefinedName('Ok', undefined, { refersTo: 'Nope!$A$1' })).toThrow(DefinedNameError);
+    expect(names(wb)).toEqual(['*|Ok|Data!$A$1']);
+    // the sheet's own name in another case is the sheet
+    expect(wb.addDefinedName({ name: 'Case', refersTo: 'data!$A$1' }).refersTo).toBe('data!$A$1'); // (as typed)
+  });
+
+  it('is #REF! for a name read from a file, a peer or saved data (in one pass: a long definition of many missing sheets is cheap), and the name is still listed', () => {
+    const { wb, s1 } = book();
+    const data = wb.getData() as WorkbookData;
+    const many = Array.from({ length: 100 }, (_, i) => `S${i}!$A$1`).join('+');
+    wb.setData({
+      ...data,
+      names: [
+        { name: 'One', refersTo: 'Gone!$A$1' },
+        { name: 'Mixed', refersTo: 'Sheet1!$A$1+Gone!$B$2:$C$3' },
+        { name: 'Span', refersTo: 'Sheet1:Gone!$A$1' },
+        { name: 'Scoped', refersTo: 'Gone!Total+1' },
+        { name: 'Fine', refersTo: 'Data!$A$1' },
+        { name: 'Many', refersTo: many },
+      ],
+    });
+    expect(names(wb)).toEqual(['*|Fine|Data!$A$1', '*|Many|' + Array(100).fill('#REF!').join('+'), '*|Mixed|Sheet1!$A$1+#REF!', '*|One|#REF!', '*|Scoped|#REF!+1', '*|Span|#REF!']);
+    wb.setFormula(s1, 0, 0, '=One');
+    expect(val(wb, s1, 0, 0)).toBe('#REF!');
+    expect(wb.getDefinedName('One')?.evaluable).toBe(true);
+  });
+});

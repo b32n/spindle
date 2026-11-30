@@ -591,6 +591,30 @@ export function readNames(map: Y.Map<unknown>): DefinedNameData[] | undefined {
   return found.slice(0, MAX_DEFINED_NAMES).map(([, data]) => data);
 }
 
+/**
+ * The scope of a sheet-local name key (`s:<sheetId>:<NAME>`: a name has no colon, so the scope ends at the last one), or undefined for a workbook
+ * name or anything else.
+ */
+function scopeOfNameKey(key: string): string | undefined {
+  return key.startsWith('s:') ? key.slice(2, key.lastIndexOf(':')) : undefined;
+}
+
+/**
+ * Removes the keys of names local to a sheet that is no longer in the room. Deleting a sheet removes its names, but a name added to it at the same
+ * moment by another peer arrives after that and stays as a key nobody reads (`readNames` leaves it out: its sheet is not there). Runs when a client
+ * joins and with the next write of a name; idempotent (peers that both remove a key converge), and it creates nothing. Returns how many were removed.
+ */
+export function dropOrphanNameKeys(ydoc: Y.Doc, sheetIds: ReadonlySet<string>): number {
+  const yNames = getWorkbookYTypes(ydoc).names;
+  const orphans: string[] = [];
+  for (const key of yNames.keys()) {
+    const scope = scopeOfNameKey(key);
+    if (scope !== undefined && !sheetIds.has(scope)) orphans.push(key);
+  }
+  if (orphans.length > 0) ydoc.transact(() => orphans.forEach((key) => yNames.delete(key)));
+  return orphans.length;
+}
+
 function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
   const t = getSheetYTypes(sheetMap);
 
