@@ -128,7 +128,7 @@ statistical, date/time, information, financial, reference and array categories
       `_xlnm.Criteria`, `.Extract`, `.Consolidate_Area`, `.Database` and `.Sheet_Title` are neither read into the model nor reported by the detector. Repro: `filters-sort.xlsx`.
 - [ ] **Names with relative references are kept as text, not calculated** (S8; unowned: no later plan entry covers it). Excel reads the relative references of a name relative to the active cell
       (the cell a formula using the name is on). The editor has no such cell for a name, so it never makes them absolute: a definition with one (`Sheet1!A1`, `$A1`, `Sheet1!A:A`) is kept as
-      text only, reported as `xlsx.definedNames` (`approximated`, counted separately), written back as the file had it, and a formula that uses it keeps its saved value. Typing such a name in
+      text only, reported as `xlsx.definedNames` (`approximated`, counted separately), written back as the file had it, and a formula that uses it keeps its saved value. The print area and titles are the exception (read as absolute, not reported). Typing such a name in
       the name manager is refused. Repro: a file with `<definedName name="Rel">Data!A1</definedName>` (written on a sheet with `Data!A1` as the active cell) and `F3 = Rel+0` with the saved value 42:
       the editor shows 42 and does not update it, Excel shows the value of the cell that is placed relative to F3 as `Data!A1` was to the cell the name was written on. Implementing it means evaluating the name once per formula cell.
 - [ ] **`INDIRECT` with a sheet-qualified name** (S8; unowned: no later plan entry covers it). `INDIRECT("Total")` reads a name that is a reference (the sheet's own name first, then the workbook's);

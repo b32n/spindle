@@ -50,12 +50,14 @@ const MAX_USED_NAMES = 64;
  * not read, calls a function the engine lacks, uses a structured or external reference, or uses too many names), `'relative'` when it has a
  * relative reference (Excel reads it relative to the active cell: the name is kept as text, never made absolute), `true` when it can
  * calculate it and the definition uses no name, else the names it uses (a formula using this name is calculated only when those can be).
+ * `builtin`: the print area or titles, whose relative references are read as absolute.
  * A list of references with commas (how print titles are written) is read as a union.
  */
-export function definedNameSupport(ref: string): DefinedNameSupport {
+export function definedNameSupport(ref: string, builtin = false): DefinedNameSupport {
   parser ??= new FormulaParser();
   const ast = parseDefinition(parser, ref);
-  if (ast !== undefined && hasRelativeReference(ast)) return 'relative';
+  // (the print area and titles are read as absolute whatever the file wrote: no cell they are relative to)
+  if (!builtin && ast !== undefined && hasRelativeReference(ast)) return 'relative';
   const used = usedNames(ref) ?? usedNames(`(${ref})`);
   if (used === undefined || used.length > MAX_USED_NAMES) return false;
   return used.length === 0 ? true : used;

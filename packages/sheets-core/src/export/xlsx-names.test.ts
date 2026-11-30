@@ -91,8 +91,8 @@ describe('defined names through XLSX', () => {
     );
     const file = await zip.generateAsync({ type: 'uint8array' });
     const item = (await inspectXlsx(file)).items.find((i) => i.id === 'xlsx.definedNames');
-    expect(item).toMatchObject({ count: 5, state: 'approximated' });
-    expect(item?.effect).toContain('4 of those with a relative reference');
+    expect(item).toMatchObject({ count: 4, state: 'approximated' });
+    expect(item?.effect).toContain('3 of those with a relative reference');
     const back = new WorkbookImpl('b', 'B');
     await importFromXlsx(file, back);
     const id = [...back.sheets.keys()][0];
@@ -100,7 +100,8 @@ describe('defined names through XLSX', () => {
     expect(back.getDefinedName('Half')).toMatchObject({ refersTo: 'Sheet1!$A1', evaluable: false });
     expect(back.getDefinedName('Col')).toMatchObject({ refersTo: 'Sheet1!A:A', evaluable: false });
     expect(back.getDefinedName('Abs')).toMatchObject({ refersTo: 'Sheet1!$A$1', evaluable: true });
-    expect(back.getPrintArea(id)).toBe('Sheet1!A1:B2');
+    // (no formula reads the print area: how a program wrote it, `Sheet1!A1:B2`, is the absolute range, and not a loss)
+    expect(back.getPrintArea(id)).toBe('Sheet1!$A$1:$B$2');
     // the saved values stay: a name made absolute would have given #VALUE!
     expect(back.getCellCalculatedValue(id, 2, 5)).toBe(42);
     expect(back.getCellCalculatedValue(id, 2, 6)).toBe(43);
@@ -112,7 +113,7 @@ describe('defined names through XLSX', () => {
     expect(out).toContain('<definedName name="Rel">Data!A1</definedName>');
     expect(out).toContain('<definedName name="Half">Sheet1!$A1</definedName>');
     expect(out).toContain('<definedName name="Col">Sheet1!A:A</definedName>');
-    expect(out).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!A1:B2</definedName>');
+    expect(out).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!$A$1:$B$2</definedName>');
   });
 
   it('a print area and titles written in lower or upper case are kept once, as `_xlnm.Print_Area` / `_xlnm.Print_Titles`, and written back so', async () => {
