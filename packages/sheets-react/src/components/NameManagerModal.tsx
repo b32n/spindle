@@ -39,12 +39,13 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
   void version; // (a change to the workbook re-renders the list: `version` is bumped after each)
   const current: NameRow | undefined = rows[Math.min(selected, rows.length - 1)];
 
-  // focus: the name of a new name, else the list
+  // focus: the name of a new name, the definition of an edited one, else the list
+  const formKind = form?.target.kind;
   useEffect(() => {
-    const target = form ? (form.target.kind === 'add' ? nameInputRef.current : refersInputRef.current) : listRef.current;
+    const target = formKind === undefined ? listRef.current : formKind === 'add' ? nameInputRef.current : refersInputRef.current;
     const id = setTimeout(() => target?.focus(), 0);
     return () => clearTimeout(id);
-  }, [form === undefined, form?.target.kind]);
+  }, [formKind]);
 
   const openAdd = useCallback(() => {
     if (!readOnly) setForm({ target: { kind: 'add' }, values: emptyForm(initialReference ?? '') });
