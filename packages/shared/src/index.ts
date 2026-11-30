@@ -6,3 +6,4 @@ export * from './comments';
 
 export * from './export/loss';
 export * from './group-transform';
+export * from './defined-name';

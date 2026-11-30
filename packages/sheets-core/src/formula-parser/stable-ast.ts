@@ -51,6 +51,8 @@ export interface StableFormulaNode {
   rangeRef?: StableRangeRef;
   /** Last sheet of a 3D reference (`Sheet1:Sheet3!A1`); the first is the ref's `sheetName`. */
   sheetEnd?: string;
+  /** A `variable` written with its sheet (`Sheet1!Total`): the sheet the name is local to. */
+  scope?: string;
   functionName?: string;
   args?: StableFormulaNode[];
   operator?: string;
@@ -93,6 +95,7 @@ function shell(node: { type: StableFormulaNode['type'] } & Partial<StableFormula
   if (node.functionName !== undefined) out.functionName = node.functionName;
   if (node.operator !== undefined) out.operator = node.operator;
   if (node.sheetEnd !== undefined) out.sheetEnd = node.sheetEnd;
+  if (node.scope !== undefined) out.scope = node.scope;
   return out;
 }
 
@@ -300,7 +303,7 @@ function renderNode(
     case 'string':
       return quoteString(String(node.value));
     case 'variable':
-      return String(node.value);
+      return node.scope === undefined ? String(node.value) : sheetPrefix(node.scope) + String(node.value);
     case 'error':
       return String(node.value);
     case 'array':
@@ -544,7 +547,42 @@ export function renameSheetsInAst(root: StableFormulaNode, renames: ReadonlyMap<
     }
     const end = renamed(n.sheetEnd);
     if (end !== undefined) n.sheetEnd = end;
+    const scope = renamed(n.scope);
+    if (scope !== undefined) n.scope = scope;
   });
+}
+
+/** A copy of an AST that shares nothing with it (a name's AST is edited in place by a sheet rename, so the history keeps its own). */
+export function cloneStableAst(node: StableFormulaNode): StableFormulaNode {
+  const out: StableFormulaNode = { ...node };
+  if (node.cellRef) out.cellRef = { ...node.cellRef };
+  if (node.rangeRef) out.rangeRef = { ...node.rangeRef, start: { ...node.rangeRef.start }, end: { ...node.rangeRef.end } };
+  if (node.args) out.args = node.args.map(cloneStableAst);
+  if (node.left) out.left = cloneStableAst(node.left);
+  if (node.right) out.right = cloneStableAst(node.right);
+  if (Array.isArray(node.value)) out.value = (node.value as unknown[][]).map((row) => row.slice());
+  return out;
+}
+
+/**
+ * The AST of a defined name once sheet `deleted` (a folded name) is gone: every reference to that sheet (a 3D span that still has it
+ * as an endpoint included) becomes the error `#REF!`, as Excel rewrites a name that referred to a deleted sheet. Returns a new AST;
+ * `root` is not changed. Names are compared as sheet names are (`foldSheetName`).
+ */
+export function deleteSheetRefsInAst(root: StableFormulaNode, deleted: string): StableFormulaNode {
+  const key = foldSheetName(deleted);
+  const same = (name: string | undefined): boolean => name !== undefined && foldSheetName(name) === key;
+  const visit = (node: StableFormulaNode): StableFormulaNode => {
+    const refs = [node.cellRef, node.rangeRef?.start, node.rangeRef?.end];
+    const onSheet = refs.some((ref) => same(ref?.sheetName)) || same(node.sheetEnd);
+    if (onSheet || (node.type === 'variable' && same(node.scope))) return { type: 'error', value: '#REF!' };
+    const out: StableFormulaNode = { ...node };
+    if (node.args) out.args = node.args.map(visit);
+    if (node.left) out.left = visit(node.left);
+    if (node.right) out.right = visit(node.right);
+    return out;
+  };
+  return visit(root);
 }
 
 /**

@@ -319,6 +319,13 @@ export interface Workbook {
   date1904: boolean;
   calcSettings?: CalcSettings;
 
+  // Defined names (named ranges, constants and formulas; print areas and titles)
+  getDefinedNames(): import('./defined-names').DefinedName[];
+  getDefinedName(name: string, scopeSheetId?: string): import('./defined-names').DefinedName | undefined;
+  addDefinedName(input: import('./workbook').NewDefinedName): import('./defined-names').DefinedName;
+  updateDefinedName(name: string, scopeSheetId: string | undefined, patch: import('./workbook').DefinedNamePatch): import('./defined-names').DefinedName;
+  deleteDefinedName(name: string, scopeSheetId?: string): void;
+
   // Undo/Redo
   recordHistory(): void;
   undo(): boolean;
@@ -374,6 +381,11 @@ export interface WorkbookData {
   /** The 1904 date system: serial 0 is 1904-01-01 and there is no 29 February 1900. Absent: the 1900 system. */
   date1904?: boolean;
   calcSettings?: CalcSettings;
+  /**
+   * The defined names (see `DefinedNameData`). Absent: none. Every entry is checked on load (an invalid name, a scope that is not a sheet
+   * of the workbook and a second name alike in a scope are left out), and at most `MAX_DEFINED_NAMES` are kept.
+   */
+  names?: import('./defined-names').DefinedNameData[];
 }
 
 export interface SheetData {

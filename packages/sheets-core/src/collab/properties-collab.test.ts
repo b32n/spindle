@@ -53,13 +53,13 @@ function withProperties(): WorkbookImpl {
 describe('schema 4: sheet and workbook properties in the Y layout', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('is version 4 and stamped on a hydrated room; a version 3 client refuses it', () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(4);
+  it('is stamped on a hydrated room (the current version, 4 or later); a version 3 client refuses it', () => {
+    expect(COLLAB_SCHEMA_VERSION).toBeGreaterThanOrEqual(4);
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, withProperties().getData());
-    expect(readSchemaVersion(ydoc)).toBe(4);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(() => assertSchemaVersion(ydoc, 3)).toThrow(CollabSchemaVersionError);
-    expect(() => assertSchemaVersion(ydoc, 4)).not.toThrow();
+    expect(() => assertSchemaVersion(ydoc, COLLAB_SCHEMA_VERSION)).not.toThrow();
   });
 
   it('keeps every property through hydrate and serialize, as flat keys of existing maps', () => {
@@ -132,24 +132,24 @@ describe('schema 4: sheet and workbook properties in the Y layout', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'v3' });
     ha.ydoc.getMap('meta').set('schemaVersion', 3);
     a.getSheet(undefined).setZoom(125);
-    expect(readSchemaVersion(ha.ydoc)).toBe(4);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.ydoc.getMap('meta').set('schemaVersion', 3);
     a.setDate1904(true);
-    expect(readSchemaVersion(ha.ydoc)).toBe(4);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.ydoc.getMap('meta').set('schemaVersion', 3);
     a.setCalcSettings({ iterate: true });
-    expect(readSchemaVersion(ha.ydoc)).toBe(4);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.ydoc.getMap('meta').set('schemaVersion', 3);
     a.getSheet(undefined).setVisibility('visible');
     a.addSheet('B');
     const b = a.getSheet(a.getSheetIdByName('B'));
     b.setTabColor('#112233');
-    expect(readSchemaVersion(ha.ydoc)).toBe(4);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     // a joiner of an old (version 3) room stamps it on attach, the old state loads, a newer room is refused
     const c = new WorkbookImpl('c', 'C');
     ha.ydoc.getMap('meta').set('schemaVersion', 3);
     const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'v3' });
-    expect(readSchemaVersion(hc.ydoc)).toBe(4);
+    expect(readSchemaVersion(hc.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(c.getCell(undefined, 0, 0)?.value).toBe('hello');
     expect(c.date1904).toBe(true);
     const d = new WorkbookImpl('d', 'D');
@@ -188,7 +188,7 @@ describe('schema 4: sheet and workbook properties in the Y layout', () => {
 describe.each([['B then C'], ['C then B']])('concurrent first writes into a version 3 room (released %s)', (order) => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('keeps every property; a same-key write is last-writer-wins and converges; the room is at version 4', async () => {
+  it('keeps every property; a same-key write is last-writer-wins and converges; the room is at the current version', async () => {
     const a = new WorkbookImpl('room', 'WB');
     const s1 = a.getSheet(undefined).id;
     const s2 = a.addSheet('Two').id;
@@ -232,8 +232,8 @@ describe.each([['B then C'], ['C then B']])('concurrent first writes into a vers
     const winner = a.getSheet(s2).getZoom();
     expect(b.getSheet(s2).getZoom()).toBe(winner);
     expect(c.getSheet(s2).getZoom()).toBe(winner);
-    expect(readSchemaVersion(ha.ydoc)).toBe(4);
-    expect(readSchemaVersion(hb.ydoc)).toBe(4);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.detach();
     hb.detach();
     hc.detach();
