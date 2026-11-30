@@ -485,6 +485,39 @@ test.describe('sheets: file open / download round-trips', () => {
     }
   });
 
+  test('S-FIO-28 a workbook with a defined name and a print area opens without a warning, the formula that uses the name follows its cell, and the download keeps both', async ({
+    page,
+  }) => {
+    const made = new ExcelJS.Workbook();
+    const ws = made.addWorksheet('Data');
+    ws.getCell('A1').value = 2;
+    ws.getCell('B1').value = { formula: 'Base*3', result: 6 };
+    ws.pageSetup.printArea = 'A1:B2';
+    made.definedNames.add('Data!$A$1', 'Base');
+    const buffer = Buffer.from(await made.xlsx.writeBuffer());
+    // (no confirmation: nothing in the file is lost)
+    await openViaChooser(page, OPEN, { name: 'names.xlsx', mimeType: XLSX_MIME, buffer });
+    const names = () =>
+      page.evaluate(() =>
+        (window as any).__spindle.workbook
+          .getDefinedNames()
+          .map((n: any) => `${n.name}=${n.refersTo}`)
+      );
+    await slowExpect.poll(names).toEqual(['Base=Data!$A$1', '_xlnm.Print_Area=Data!$A$1:$B$2']);
+    await sheet.expectValue(0, 1, 6);
+    await sheet.select(0, 1);
+    await expect(sheet.formulaInput).toHaveValue('=Base*3');
+    await sheet.enter(0, 0, '5');
+    await sheet.expectValue(0, 1, 15);
+    const out = await loadXlsx((await downloadXlsx(page)).bytes);
+    expect(out.definedNames.model.map((n) => n.name).sort()).toEqual(['Base']);
+    expect(out.getWorksheet('Data')!.pageSetup.printArea).toBe('A1:B2');
+    expect(out.getWorksheet('Data')!.getCell('B1').value).toMatchObject({
+      formula: 'Base*3',
+      result: 15,
+    });
+  });
+
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
     page,
   }) => {
