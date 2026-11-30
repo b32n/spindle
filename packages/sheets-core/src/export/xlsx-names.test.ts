@@ -72,6 +72,58 @@ describe('defined names through XLSX', () => {
     expect(await read(await exportToXlsx(back), 'xl/workbook.xml')).toContain('<definedName name="Odd">SUM(Table1[Col])</definedName>');
   });
 
+  it('a name with a relative reference stays text (never made absolute): it is reported, the formulas that use it keep their saved value, the file gets the text back', async () => {
+    const { wb } = book();
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    const xml = await zip.file('xl/workbook.xml')!.async('string');
+    zip.file(
+      'xl/workbook.xml',
+      xml.replace(
+        '</sheets>',
+        '</sheets><definedNames><definedName name="Rel">Data!A1</definedName><definedName name="Half">Sheet1!$A1</definedName><definedName name="Col">Sheet1!A:A</definedName><definedName name="Abs">Sheet1!$A$1</definedName>' +
+          '<definedName name="Dep">Rel*2</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!A1:B2</definedName></definedNames>'
+      )
+    );
+    const sheet = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+    zip.file(
+      'xl/worksheets/sheet1.xml',
+      sheet.replace('</sheetData>', '<row r="3"><c r="F3"><f>Rel+0</f><v>42</v></c><c r="G3"><f>Dep</f><v>43</v></c><c r="H3"><f>Abs+1</f><v>0</v></c></row></sheetData>')
+    );
+    const file = await zip.generateAsync({ type: 'uint8array' });
+    const item = (await inspectXlsx(file)).items.find((i) => i.id === 'xlsx.definedNames');
+    expect(item).toMatchObject({ count: 5, state: 'approximated' });
+    expect(item?.effect).toContain('4 of those with a relative reference');
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(file, back);
+    const id = [...back.sheets.keys()][0];
+    expect(back.getDefinedName('Rel')).toMatchObject({ refersTo: 'Data!A1', evaluable: false });
+    expect(back.getDefinedName('Half')).toMatchObject({ refersTo: 'Sheet1!$A1', evaluable: false });
+    expect(back.getDefinedName('Col')).toMatchObject({ refersTo: 'Sheet1!A:A', evaluable: false });
+    expect(back.getDefinedName('Abs')).toMatchObject({ refersTo: 'Sheet1!$A$1', evaluable: true });
+    expect(back.getPrintArea(id)).toBe('Sheet1!A1:B2');
+    // the saved values stay: a name made absolute would have given #VALUE!
+    expect(back.getCellCalculatedValue(id, 2, 5)).toBe(42);
+    expect(back.getCellCalculatedValue(id, 2, 6)).toBe(43);
+    expect(back.getCell(id, 2, 5)?.cachedOnly).toBe(true);
+    expect(back.getCell(id, 2, 6)?.cachedOnly).toBe(true);
+    // a formula with an absolute name is calculated
+    expect(back.getCell(id, 2, 7)?.cachedOnly).toBeUndefined();
+    const out = await read(await exportToXlsx(back), 'xl/workbook.xml');
+    expect(out).toContain('<definedName name="Rel">Data!A1</definedName>');
+    expect(out).toContain('<definedName name="Half">Sheet1!$A1</definedName>');
+    expect(out).toContain('<definedName name="Col">Sheet1!A:A</definedName>');
+    expect(out).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!A1:B2</definedName>');
+  });
+
+  it('refuses a relative reference typed in the name manager, with the reason', () => {
+    const { wb } = book();
+    expect(() => wb.addDefinedName({ name: 'Rel', refersTo: 'Sheet1!A1' })).toThrow(/relative reference/);
+    expect(() => wb.addDefinedName({ name: 'Rel', refersTo: 'Sheet1!$A1:$B$2' })).toThrow(/relative reference/);
+    expect(() => wb.addDefinedName({ name: 'Rel', refersTo: 'SUM(' })).toThrow(/cannot read/);
+    expect(wb.addDefinedName({ name: 'Whole', refersTo: 'Sheet1!$A:$A' }).evaluable).toBe(true);
+    expect(wb.addDefinedName({ name: 'Rows', refersTo: 'Sheet1!$1:$2' }).evaluable).toBe(true);
+  });
+
   it('leaves out names the rules refuse: invalid, repeated, a built-in with no sheet; reports them as lost', async () => {
     const { wb } = book();
     const bytes = await exportToXlsx(wb);

@@ -405,6 +405,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
     // names are kept and written back; the ones the engine cannot calculate are kept as text, the ones the editor's rules refuse are left out
     const parts: string[] = [];
     if (wb.textOnly.count > 0) parts.push(`${wb.textOnly.count} kept as text and written back, but not calculated (a formula that uses one shows its saved value)`);
+    if (wb.relative.count > 0) parts.push(`${wb.relative.count} of those with a relative reference (Excel reads it relative to the active cell, which the editor has not)`);
     if (wb.leftOut.count > 0) parts.push(`${wb.leftOut.count} left out (not a valid name, a repeated name, or a print setting of no sheet)`);
     add(
       'xlsx.definedNames',
@@ -546,6 +547,8 @@ interface WorkbookFacts {
   printTitles: string[];
   /** With `isDefinedNameSupported`: how many names are kept as text only and how many are left out, and the first few of each (as the file has them). */
   textOnly: { count: number; where: string[] };
+  /** Of the names kept as text, the ones with a relative reference (also counted in `textOnly`). */
+  relative: { count: number; where: string[] };
   leftOut: { count: number; where: string[] };
   /** The upper-cased names a formula may use and still be evaluated: every definition of the name is supported. */
   usableNames: ReadonlySet<string>;
@@ -559,6 +562,7 @@ function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[], op
   const printAreas: string[] = [];
   const printTitles: string[] = [];
   const textOnly = { count: 0, where: [] as string[] };
+  const relative = { count: 0, where: [] as string[] };
   const leftOut = { count: 0, where: [] as string[] };
   const keep = options.isDefinedNameSupported;
   const seen = new Set<string>();
@@ -590,11 +594,15 @@ function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[], op
     seen.add(key);
     const support = keep({ name, ref, ...(scope === undefined ? {} : { scope }) });
     if (builtin) {
-      if (support === false) {
+      if (support === false || support === 'relative') {
         textOnly.count++;
         if (textOnly.where.length < MAX_WHERE) textOnly.where.push(name.slice(0, 64));
+        if (support === 'relative') relative.count++;
       }
-    } else defs.push({ name, support });
+    } else {
+      defs.push({ name, support });
+      if (support === 'relative') relative.count++;
+    }
   }
   const protection = kid(workbook, 'workbookProtection');
   const calc = kid(workbook, 'calcPr')?.attrs ?? {};
@@ -616,6 +624,7 @@ function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[], op
     printAreas,
     printTitles,
     textOnly,
+    relative,
     leftOut,
     usableNames,
     protected: isTrue(protection?.attrs.lockStructure) || isTrue(protection?.attrs.lockWindows),

@@ -7,6 +7,8 @@ import {
   MAX_NAME_COMMENT,
   assertValidName,
   buildNameAst,
+  hasRelativeReference,
+  parseDefinition,
   expandNames,
   hasRoomForName,
   lookupName,
@@ -131,14 +133,29 @@ describe('buildNameAst', () => {
   const text = (wb: WorkbookImpl, ast: StableFormulaNode | undefined, home = wb.getSheet()) =>
     ast && nameText(renderStableAst(ast, { getSheet: (n) => (n ? wb.sheets.get(wb.getSheetIdByName(n) ?? '') : undefined) }, home));
 
-  it('puts the home sheet on references without one and makes every reference absolute', () => {
+  it('puts the home sheet on references without one and keeps every reference as absolute as it was', () => {
     const { wb, home, resolver } = sheets();
-    expect(text(wb, buildNameAst(parser, 'A1:B2', resolver, home))).toBe('Sheet1!$A$1:$B$2');
-    expect(text(wb, buildNameAst(parser, 'Other!C3+A1', resolver, home))).toBe('Other!$C$3+Sheet1!$A$1');
-    expect(text(wb, buildNameAst(parser, 'SUM(B:B)*2', resolver, home))).toBe('SUM(Sheet1!$B:$B)*2');
+    expect(text(wb, buildNameAst(parser, '$A$1:$B$2', resolver, home))).toBe('Sheet1!$A$1:$B$2');
+    expect(text(wb, buildNameAst(parser, 'Other!$C$3+$A$1', resolver, home))).toBe('Other!$C$3+Sheet1!$A$1');
+    expect(text(wb, buildNameAst(parser, 'SUM($B:$B)*2', resolver, home))).toBe('SUM(Sheet1!$B:$B)*2');
     expect(text(wb, buildNameAst(parser, '$1:$2', resolver, home))).toBe('Sheet1!$1:$2');
-    expect(text(wb, buildNameAst(parser, 'A1#', resolver, home))).toBe('Sheet1!$A$1#');
+    expect(text(wb, buildNameAst(parser, '$A$1#', resolver, home))).toBe('Sheet1!$A$1#');
     expect(text(wb, buildNameAst(parser, '{1,2;3,4}', resolver, home))).toBe('{1,2;3,4}');
+  });
+
+  it('refuses a definition with a relative reference (Excel reads it relative to the active cell): it is kept as text, never made absolute', () => {
+    const { wb, home, resolver } = sheets();
+    for (const text of ['A1', 'Other!A1', '$A1', 'A$1', '$A$1:B2', 'SUM(B:B)*2', 'SUM($B$1:$B$3)+A1', '1:2', 'Sheet1!$A:B', 'Sheet1!$A$1,Sheet1!B2', 'Sheet1:Other!A1', 'A1#', '-A1', 'A1%']) {
+      expect([text, buildNameAst(parser, text, resolver, home)]).toEqual([text, undefined]);
+      const ast = parseDefinition(parser, text);
+      expect([text, ast !== undefined && hasRelativeReference(ast)]).toEqual([text, true]);
+    }
+    // a whole column has no row to be relative in, a whole row no column
+    for (const text of ['$B:$B', '$1:$2', 'Sheet1!$A:$A,Sheet1!$1:$2', '$A$1', '1+2', 'Total*2']) {
+      const ast = parseDefinition(parser, text);
+      expect([text, ast !== undefined && hasRelativeReference(ast)]).toEqual([text, false]);
+    }
+    expect(wb.getSheet().name).toBe('Sheet1');
   });
 
   it('reads a list of references with commas as a union, and refuses what is neither', () => {

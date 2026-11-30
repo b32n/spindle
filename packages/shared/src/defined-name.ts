@@ -116,9 +116,11 @@ export function isStorableDefinedName(name: unknown): name is string {
 
 /**
  * What a host says about one defined name of a file: `false` when it keeps the name only as text (it cannot calculate the definition),
- * `true` when it can calculate it and the definition uses no other name, else the upper-cased (`foldDefinedName`) names the definition uses.
+ * `'relative'` when it keeps the name as text only because the definition has a relative reference (`Sheet1!A1`: Excel reads it relative to the
+ * active cell, the editor has no such cell), `true` when it can calculate it and the definition uses no other name, else the upper-cased
+ * (`foldDefinedName`) names the definition uses.
  */
-export type DefinedNameSupport = boolean | readonly string[];
+export type DefinedNameSupport = boolean | 'relative' | readonly string[];
 
 /**
  * The names a formula can use and still be calculated: every definition of the name is supported, and so is every name it uses, in turn
@@ -141,7 +143,7 @@ export function usableDefinedNames(defs: ReadonlyArray<{ name: string; support: 
   };
   for (const { name, support } of defs) {
     const node = nodeOf(foldDefinedName(name));
-    if (support === false) node.bad = true;
+    if (support === false || support === 'relative') node.bad = true;
     else if (support !== true) for (const dep of support) node.deps.add(dep);
   }
   const ready: string[] = [];

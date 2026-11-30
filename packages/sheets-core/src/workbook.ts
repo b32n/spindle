@@ -19,10 +19,12 @@ import {
   assertValidName,
   buildNameAst,
   expandNames,
+  hasRelativeReference,
   hasRoomForName,
   lookupName,
   nameKey,
   nameText,
+  parseDefinition,
   sanitizeNameData,
   type DefinedName,
   type DefinedNameData,
@@ -558,7 +560,13 @@ export class WorkbookImpl implements Workbook {
     if (keep) return { ...clean, ast: keep.ast, refersTo: keep.refersTo };
     const home = data.scope === undefined ? (this.getSheet() as SheetImpl) : this.homeSheetOf(data.scope);
     const entry = this.entryFrom(clean, home);
-    if (!entry.ast) throw new DefinedNameError('refersTo', 'The editor cannot read this definition. Use a reference such as Sheet1!$A$1:$B$3, a constant or a formula.');
+    if (!entry.ast) {
+      const parsed = parseDefinition(this.formulaParser, text);
+      if (parsed !== undefined && hasRelativeReference(parsed)) {
+        throw new DefinedNameError('refersTo', 'A relative reference (A1) in a name depends on the active cell, which the editor does not apply. Use an absolute reference such as Sheet1!$A$1.');
+      }
+      throw new DefinedNameError('refersTo', 'The editor cannot read this definition. Use a reference such as Sheet1!$A$1:$B$3, a constant or a formula.');
+    }
     return entry;
   }
 

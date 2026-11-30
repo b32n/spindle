@@ -175,12 +175,10 @@ export function hasRoomForName(table: DefinedNameTable): boolean {
 // Definitions
 // ---------------------------------------------------------------------------
 
-/** Puts the sheet on every reference without one and makes it absolute (a name has no formula cell for a relative reference to be relative to). */
+/** Puts the sheet on every reference without one. */
 function qualify(node: ParsedFormulaNode, sheetName: string): void {
   const fix = (ref: CellReference): void => {
     if (ref.sheetName === undefined) ref.sheetName = sheetName;
-    ref.rowAbsolute = true;
-    ref.colAbsolute = true;
   };
   if (node.cellRef) fix(node.cellRef);
   if (node.rangeRef) {
@@ -193,19 +191,46 @@ function qualify(node: ParsedFormulaNode, sheetName: string): void {
 }
 
 /**
+ * Whether a definition has a reference that is not absolute (`Sheet1!A1`, `$A1`, `Sheet1!A:A`). Excel reads such a reference relative to the active cell
+ * (the cell a formula using the name is on), which the editor has no notion of: it keeps such a name as text only. A whole column's row part and a whole
+ * row's column part are not looked at (they name no cell).
+ */
+export function hasRelativeReference(node: ParsedFormulaNode): boolean {
+  const stack: ParsedFormulaNode[] = [node];
+  while (stack.length > 0) {
+    const n = stack.pop() as ParsedFormulaNode;
+    if (n.cellRef && (!n.cellRef.rowAbsolute || !n.cellRef.colAbsolute)) return true;
+    const range = n.rangeRef;
+    if (range) {
+      const rowsCount = range.whole !== 'column';
+      const colsCount = range.whole !== 'row';
+      for (const ref of [range.start, range.end]) if ((rowsCount && !ref.rowAbsolute) || (colsCount && !ref.colAbsolute)) return true;
+    }
+    if (n.args) stack.push(...n.args);
+    if (n.left) stack.push(n.left);
+    if (n.right) stack.push(n.right);
+  }
+  return false;
+}
+
+/** The parse of a definition: a list of references with commas (`Sheet1!$1:$2,Sheet1!$A:$A`, how print titles are written) is read as a union; undefined when the engine cannot read it. */
+export function parseDefinition(parser: FormulaParser, text: string): ParsedFormulaNode | undefined {
+  const parsed = parser.parse(text);
+  if (!parsed.error) return parsed.ast;
+  const wrapped = parser.parse(`(${text})`);
+  return wrapped.error || wrapped.ast.type !== 'operator' || wrapped.ast.operator !== ',' ? undefined : wrapped.ast;
+}
+
+/**
  * Reads the text a name refers to into a stable-id AST, or undefined when the formula engine cannot read it (a syntax it does not know,
- * a structured or external reference). A reference without a sheet is on `home` (the sheet the name is local to, or the first sheet) and
- * every reference is absolute. A list of references with commas (`Sheet1!$1:$2,Sheet1!$A:$A`, how print titles are written) is read as a union.
+ * a structured or external reference) or it has a relative reference (see `hasRelativeReference`). A reference without a sheet is on `home`
+ * (the sheet the name is local to, or the first sheet).
  */
 export function buildNameAst(parser: FormulaParser, text: string, resolver: SheetResolver, home: Sheet): StableFormulaNode | undefined {
-  let parsed = parser.parse(text);
-  if (parsed.error) {
-    const wrapped = parser.parse(`(${text})`);
-    if (wrapped.error || wrapped.ast.type !== 'operator' || wrapped.ast.operator !== ',') return undefined;
-    parsed = wrapped;
-  }
-  qualify(parsed.ast, home.name);
-  return toStableAst(parsed.ast, resolver, home, 0, 0);
+  const ast = parseDefinition(parser, text);
+  if (ast === undefined || hasRelativeReference(ast)) return undefined;
+  qualify(ast, home.name);
+  return toStableAst(ast, resolver, home, 0, 0);
 }
 
 /** The text of a definition as the file stores it: a union is not wrapped in parentheses. */
