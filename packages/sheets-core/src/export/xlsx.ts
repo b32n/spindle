@@ -25,7 +25,7 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { foldSheetName } from '../sheet-names';
-import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
+import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
 
@@ -383,7 +383,7 @@ export async function importFromXlsx(
   const warnings = [...result.warnings];
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
     if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
   });
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
@@ -400,6 +400,15 @@ export async function importFromXlsx(
   for (const { sheetIndex, row, col, rows, cols, formula, anchor, saved } of legacy) {
     if (engineMatchesSaved(workbook, sheetIds[sheetIndex], row, col, rows, cols, anchor, saved)) continue;
     workbook.keepSavedArray(sheetIds[sheetIndex], row, col, formula, anchor, saved, recalculateOnLoad === true);
+    unfaithfulCount++;
+    unfaithful.add(result.sheets[sheetIndex].name);
+  }
+  // the same for a one-cell formula that uses a name that can be a range: `ROUND(Col,0)` is `#VALUE!` in the engine, so it keeps the saved value
+  // (`SUM(Col)` is what the file saved, so it stays calculated). Literal ranges (`ROUND(A1:A3,0)`) are left to the engine's rule (TODO.md)
+  // (past the budget of evaluations the rest keep what the file saved without being evaluated)
+  for (const [i, { sheetIndex, row, col, formula, saved }] of named.entries()) {
+    const matches = i < MAX_NAMED_CHECKS ? (engine: unknown) => sameResult(saved, engine) : undefined;
+    if (!workbook.keepSavedFormula(sheetIds[sheetIndex], row, col, formula, saved, matches, recalculateOnLoad === true)) continue;
     unfaithfulCount++;
     unfaithful.add(result.sheets[sheetIndex].name);
   }
@@ -449,7 +458,7 @@ function toWorkbookData(
   maxArrayCells: number,
   maxStyles: number,
   warn: (message: string) => void
-): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; allHidden: boolean } {
+): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; named: Array<NamedFormula & { sheetIndex: number }>; allHidden: boolean } {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
@@ -458,10 +467,12 @@ function toWorkbookData(
   const multi = multiCellDefinedNames(names);
   let spanBudgetCut = 0;
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
+  const named: Array<NamedFormula & { sheetIndex: number }> = [];
   const sheets: SheetData[] = result.sheets.map((sheet, i) => {
     const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi);
     spanBudgetCut += converted.spanBudgetCut;
     for (const array of converted.legacy) legacy.push({ ...array, sheetIndex: i });
+    for (const formula of converted.named) named.push({ ...formula, sheetIndex: i });
     return converted.data;
   });
 
@@ -484,7 +495,7 @@ function toWorkbookData(
     ...calcSettingsOf(result, sheets),
     ...(names.length > 0 ? { names } : {}),
   };
-  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, allHidden: noTab };
+  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, allHidden: noTab };
 }
 
 /**
@@ -526,6 +537,8 @@ function toDefinedNames(result: SpreadsheetImportResult, sheetIds: string[], io:
 function namesBecomingRef(names: readonly DefinedNameData[], workbook: WorkbookImpl): { count: number; where: string[] } {
   const out = { count: 0, where: [] as string[] };
   for (const { name, scope, refersTo } of names) {
+    // (a name that already has `#REF!` in the file is not one the import turned: a `#REF!` inside a string constant (`"#ref!"+Data!A1`) skips the name too,
+    // so a name with such a string that also refers to a missing sheet is not counted: harmless, and not worth a parse of the definition)
     if (refersTo.toUpperCase().includes('#REF!')) continue;
     if (!workbook.getDefinedName(name, scope)?.refersTo.includes('#REF!')) continue;
     out.count++;
@@ -589,11 +602,12 @@ function toSheetData(
   warn: (message: string) => void,
   usable: ReadonlySet<string>,
   multi: ReadonlySet<string>
-): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[] } {
+): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[] } {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
   let maxCol = 0;
   const arrays: Array<{ row: number; col: number; rows: number; cols: number; cell: Cell }> = [];
+  const named: NamedFormula[] = [];
 
   for (const [key, spreadsheetCell] of sheet.cells) {
     const [rowStr, colStr] = key.split(':');
@@ -605,8 +619,12 @@ function toSheetData(
       // the editor form of the text (no `_xlfn.` and friends) when the engine can evaluate it; otherwise the file's text as it is
       const text = io.fromFileFormula(spreadsheetCell.formula);
       // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
-      if (isFormulaEvaluable(text, usable)) cell.formula = `=${spreadsheetCell.formulaInfo?.type === 'array' ? text : withImplicitIntersection(text, multi)}`;
-      else {
+      if (isFormulaEvaluable(text, usable)) {
+        const array = spreadsheetCell.formulaInfo?.type === 'array';
+        cell.formula = `=${array ? text : withImplicitIntersection(text, multi)}`;
+        // a legacy formula that uses a name that can be a range (in a call too: `ROUND(Col,0)`) is held to the result the file saved once the engine has evaluated it
+        if (!array && spreadsheetCell.value != null && usesMultiCellName(text, multi)) named.push({ row: Number(rowStr), col: Number(colStr), formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
+      } else {
         cell.formula = `=${spreadsheetCell.formula}`;
         cell.cachedOnly = true;
       }
@@ -720,6 +738,7 @@ function toSheetData(
     },
     spanBudgetCut,
     legacy,
+    named,
   };
 }
 
@@ -769,6 +788,17 @@ export function withinExtent<T extends [number, number] | number>(entries: Map<n
 /** The effect the detector words for `xlsx.formulas.cachedOnly` (the same text, for the formulas the import keeps as saved by itself: a test holds the two together). */
 const CACHED_ONLY_EFFECT =
   'kept: shown from the value saved in the file; the saved value and the formula are kept and written back, and the formula\'s cell references follow row and column insert and delete (they do not follow anything else, and the value does not update when the cells it refers to change, so it may be out of date; Excel recalculates the formula when the file is reopened, possibly to a different result)';
+
+/** The most formulas that use a name that can be a range the import evaluates to hold them to their saved result (a file chooses how many: each is one evaluation of a range). */
+const MAX_NAMED_CHECKS = 2000;
+
+/** A one-cell formula that uses a name that can be a range: the file's text and the result it saved. */
+interface NamedFormula {
+  row: number;
+  col: number;
+  formula: string;
+  saved: Cell['value'];
+}
 
 /** A legacy (CSE) array formula as the file had it: its text and the results it saved over its range (the anchor's value, and the cells after it). */
 interface LegacyArray {
