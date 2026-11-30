@@ -511,6 +511,14 @@ export const HyperlinkModal = memo(function HyperlinkModal(props: HyperlinkModal
 - Preview of hyperlink
 - Edit existing hyperlinks
 
+### NameManagerModal
+
+The name manager (defined names, S8): a listbox of the names (hidden ones are kept but not listed), with New, Edit, Delete and Close, and a form (name, scope, refers
+to, comment). Opened by the toolbar's Name manager button (`onNameManager`) or Ctrl/Cmd+F3, on the New form with the selection as the reference. Keyboard: arrows, Home and
+End move in the list, Enter edits, Delete deletes, Enter in the form saves, Escape leaves the form and then closes the dialog, Tab stays inside; the dialog stops every key
+from reaching the grid's shortcuts. A refused save is an `alert` tied to the field (`aria-invalid`, `aria-describedby`). What it does is in `nameManager.ts` (`nameRows`,
+`saveName`, `removeName`, `selectionReference`). The name box (in `FormulaBar`) shows the name of exactly the selected block, as Excel does; it is not an input yet.
+
 ## Utility Components
 
 ### FormulaReferenceOverlay

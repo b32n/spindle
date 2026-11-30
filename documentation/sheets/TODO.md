@@ -118,15 +118,25 @@ statistical, date/time, information, financial, reference and array categories
       `F5 = IF(A1:A3>1,1,0)` gives 1 (Excel `#VALUE!`; F1 gives 0), `F2 = SUM(A1:A3*2)` gives 12 (Excel 4), `F2 = ABS(A1:A3)` gives `#VALUE!` (Excel 2). Fix: a
       scalar/array flag per parameter in the catalog, checked against Excel's documentation, then `@` before range operands in scalar slots on import (nested
       comparison and arithmetic included) and on export the same bare-range rule only at the top level. The repros are `known divergence` tests in
-      `xlsx-implicit-intersection.test.ts`. Named ranges and structured references are not intersected either.
+      `xlsx-implicit-intersection.test.ts`. Structured references are not intersected either, and since S8 a multi-cell defined name used as an operand of a legacy formula spills (see the S8 item below).
 
 - [ ] **Calculation settings are stored, not applied** (S7; unowned: no later plan entry covers it). `calcPr` is kept and written back (`WorkbookImpl.calcSettings`),
       but manual calculation, iterative calculation (`iterate`, `iterateCount`, `iterateDelta`), precision as displayed and R1C1 references are not applied: a
       circular reference always takes the circular value (0 by default: `circularReferenceMode`), as `settleCircularMarkers` does. Repro: a file with
       `<calcPr iterate="1" iterateCount="100"/>` and `A1: =A1+1` opens with A1 = 0, Excel shows 100 after a recalculation.
-- [ ] **Print areas and print titles are not stored** (S7 left the hook; S8, named ranges, owns them). The reader already returns `_xlnm.Print_Area` and
-      `_xlnm.Print_Titles` in `XlsxWorkbookInfo.definedNames` (`builtin: true`, with `localSheetId`) and the loss detector reports them (`xlsx.print.areas`,
-      `.titles`); nothing in the model holds them yet and a save drops them.
+- [ ] **A multi-cell defined name in a legacy formula is not intersected** (S8; unowned: no later plan entry covers it). `=Total+1` with `Total` = `Sheet1!$A$1:$A$3` evaluates to
+      an array and spills; a file saved without the array mark (Excel before 365) intersects the range with the formula's row (and shows `=@Total+1`). `withImplicitIntersection` only
+      puts `@` before ranges it can see in the text. Repro: `names-scopes.xlsx` has none; add `<definedName name="Col">Data!$B$2:$B$6</definedName>` and `<f>Col+1</f>` on row 3.
+- [ ] **Built-in names other than the print area and titles are dropped** (S8; unowned: no later plan entry covers it). `_xlnm._FilterDatabase` (belongs to the auto-filter, which is not kept),
+      `_xlnm.Criteria`, `.Extract`, `.Consolidate_Area`, `.Database` and `.Sheet_Title` are neither read into the model nor reported by the detector. Repro: `filters-sort.xlsx`.
+- [ ] **Relative references in a name become absolute** (S8). Excel reads the relative references of a name relative to the active cell; the editor reads them as absolute (the cell
+      they name when the name is made). Repro: a file with `<definedName name="Left">Sheet1!A1</definedName>` used as `=Left` in B5 (Excel: the cell one row up and one to the left, for B5 it is A4 only
+      when the name was written relative to B5).
+- [ ] **The name box is not an input** (S8; unowned: no later plan entry covers it). It shows a defined name for the selected block, but typing a name or a reference in it does not select
+      the cells, and a name cannot be made from it (the name manager is the way). Repro: click the name box and type `Total`.
+- [ ] **A cached-only formula that uses a name keeps its text when the name is renamed** (S8; unowned). Cached-only formulas keep no AST, so renaming `Base` in the name manager rewrites
+      the formulas the engine evaluates and the names, but not the text of a formula kept as saved. Repro: open a workbook whose cell `=LET(x,Base,x)` is kept as saved, rename `Base`.
+- [ ] **Data validation and conditional formatting do not use names yet** (S8 gives the engine the names; S17 and S18 consume them) and the import does not read either.
 - [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
 - [ ] **The cell editor's time picker shows and stores the wrong time** (found in the S7 review, not caused by it; unowned: no later plan entry covers it). `pickerValueOf(text, 'time')`
       reads the serial through `excelDateToJS`, which drops the fraction of the day, and then formats it with `toTimeString()` (local time) while the date and date-time pickers use UTC; and
