@@ -137,6 +137,9 @@ statistical, date/time, information, financial, reference and array categories
       recorded change costs a snapshot, `setSheetVisibility` (hide and unhide are undoable) included. Measured in the review: 100 hide/unhide operations on a 100,000-cell sheet filled the undo stack
       (heap about 20 MB to 228 MB, then flat) and produced about 50 long tasks. Bounded by the stack size, not a leak; zoom and tab colour changes do not record history. Fix: record
       per-change deltas (or share unchanged sheets between snapshots) instead of copies of the workbook.
+- [ ] **Peer-written values the collab reader takes without validation** (found in the S7 review; not S7 fields, they exist on master; unowned: no later plan entry covers it). `serializeSheetYMap`
+      (`collab/y-schema.ts`) reads `filters`, `mergedRegions`, `cells`, the row and column order-map indices and the `hiddenRows`/`hiddenCols` keys as the peer wrote them. The review found no hang:
+      the merged-region render loop is clipped to the viewport (`canvas/renderer.ts`). Fix: validate each against its type and range on read, as counts, sizes and sort keys are now.
 - [ ] **A formula that names a sheet by a name another peer's change makes stale points elsewhere** (S7; unowned: no later plan entry covers it). Sheet names are a pure function of the typed
       names and the sheet order (`normaliseSheetNames`; the Y.Doc holds only the typed names, a repair is never written back), and a local rename or delete that frees a name gives it to the sheet
       that was suffixed for it and rewrites the references to the suffixed name in the same pass (`='data (2)'!A1` becomes `=data!A1`, on every peer, as the rewritten text is what is shared). What is

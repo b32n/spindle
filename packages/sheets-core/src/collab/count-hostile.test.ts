@@ -186,3 +186,62 @@ describe('a collaborator writing hostile counts into a live room', () => {
     hb.detach();
   });
 });
+
+describe('setRowHeight and setColWidth apply the reader\'s bounds', () => {
+  afterEach(() => __resetInMemoryRooms());
+
+  it('keeps a size within (0, MAX_LINE_SIZE] and ignores NaN, zero, negative, infinite and non-numbers', () => {
+    const wb = new WorkbookImpl('x', 'X');
+    const s = wb.getSheet(undefined);
+    s.setRowHeight(3, 12_800);
+    s.setColWidth(3, 12_800);
+    expect([s.getRowHeight(3), s.getColWidth(3)]).toEqual([MAX_LINE_SIZE, MAX_LINE_SIZE]);
+    s.setRowHeight(3, 33);
+    s.setColWidth(3, 44.5);
+    expect([s.getRowHeight(3), s.getColWidth(3)]).toEqual([33, 44.5]);
+    for (const bad of [NaN, -5, 0, Infinity, -Infinity, '9' as unknown as number, undefined as unknown as number]) {
+      s.setRowHeight(3, bad);
+      s.setColWidth(3, bad);
+      expect([s.getRowHeight(3), s.getColWidth(3)]).toEqual([33, 44.5]);
+    }
+    // nothing was created for a row that only ever got bad values
+    s.setRowHeight(9, NaN);
+    s.setColWidth(9, -1);
+    expect([s.getRowHeight(9), s.getColWidth(9)]).toEqual([20, 100]);
+  });
+
+  it('a value outside the bounds does not announce a change', () => {
+    const wb = new WorkbookImpl('x', 'X');
+    const s = wb.getSheet(undefined);
+    const spy = jest.spyOn(s as never as { notifyStructureChange(): void }, 'notifyStructureChange');
+    s.setRowHeight(0, NaN);
+    s.setColWidth(0, -1);
+    expect(spy).not.toHaveBeenCalled();
+    s.setRowHeight(0, 30);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+
+  it('two peers see the same size the local model keeps, and a reload keeps it too', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    const sheetId = a.getSheet(undefined).id;
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'size-setters' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'size-setters' });
+    const sa = a.getSheet(sheetId);
+    sa.setRowHeight(2, 12_800);
+    sa.setColWidth(2, 12_800);
+    sa.setRowHeight(4, NaN);
+    sa.setColWidth(4, -7);
+    const sb = b.getSheet(sheetId);
+    expect([sa.getRowHeight(2), sa.getColWidth(2)]).toEqual([MAX_LINE_SIZE, MAX_LINE_SIZE]);
+    expect([sb.getRowHeight(2), sb.getColWidth(2)]).toEqual([sa.getRowHeight(2), sa.getColWidth(2)]);
+    expect([sb.getRowHeight(4), sb.getColWidth(4)]).toEqual([sa.getRowHeight(4), sa.getColWidth(4)]);
+    // a reload of the saved data gives the same
+    const reloaded = new WorkbookImpl('c', 'C');
+    reloaded.setData(a.getData());
+    const sc = reloaded.getSheet(sheetId);
+    expect([sc.getRowHeight(2), sc.getColWidth(2)]).toEqual([MAX_LINE_SIZE, MAX_LINE_SIZE]);
+    ha.detach();
+    hb.detach();
+  });
+});

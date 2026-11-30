@@ -10,7 +10,7 @@
 
 import { sanitizeLineFormat } from './line-format';
 import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
-import { sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
+import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
@@ -277,11 +277,14 @@ export class SheetImpl implements Sheet {
     return height ?? this.config.defaultRowHeight ?? 20;
   }
 
+  /** Sets a row height; the bounds are those the reader applies (finite, above 0, at most `MAX_LINE_SIZE`), so a peer and a reload see what this model keeps. A value outside them changes nothing. */
   setRowHeight(row: number, height: number): void {
+    const size = sanitizeSize(height);
+    if (size === undefined) return;
     if (!this.config.rowHeights) {
       this.config.rowHeights = new Map();
     }
-    this.config.rowHeights.set(this.ensureRowId(row), height);
+    this.config.rowHeights.set(this.ensureRowId(row), size);
     this.notifyStructureChange();
   }
 
@@ -291,11 +294,14 @@ export class SheetImpl implements Sheet {
     return width ?? this.config.defaultColWidth ?? 100;
   }
 
+  /** Sets a column width, within the same bounds as {@link setRowHeight}. */
   setColWidth(col: number, width: number): void {
+    const size = sanitizeSize(width);
+    if (size === undefined) return;
     if (!this.config.colWidths) {
       this.config.colWidths = new Map();
     }
-    this.config.colWidths.set(this.ensureColId(col), width);
+    this.config.colWidths.set(this.ensureColId(col), size);
     this.notifyStructureChange();
   }
 
