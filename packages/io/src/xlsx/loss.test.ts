@@ -1391,6 +1391,12 @@ describe('defined names with isDefinedNameSupported', () => {
     expect(soft?.effect).toMatch(/^approximated: 1 kept as text/);
   });
 
+  it('a nameless entry is not a name, and a print area the host keeps as text counts as text', async () => {
+    const bytes = await book(names(dn('', '1'), dn('_xlnm.Print_Area', 'Data!$A$1+', ' localSheetId="0"')));
+    const r = item(await full(bytes, { isDefinedNameSupported: keeps(['Data!$A$1+']) }), 'xlsx.definedNames');
+    expect(r).toMatchObject({ count: 1, state: 'approximated', where: ['_xlnm.Print_Area'] });
+  });
+
   it('a name local to a chart sheet is left out', async () => {
     const bytes = await build({ sheets: [{ name: 'Data' }, { name: 'Chart', kind: 'chartsheet', raw: '<chartsheet/>' }], workbook: names(dn('Local', '1', ' localSheetId="1"')) });
     expect(item(await full(bytes, { isDefinedNameSupported: keeps() }), 'xlsx.definedNames')).toMatchObject({ count: 1, state: 'lost' });

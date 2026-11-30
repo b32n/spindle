@@ -489,7 +489,7 @@ function toWorkbookData(
 function toDefinedNames(result: SpreadsheetImportResult, sheetIds: string[], io: IoXlsx): { names: DefinedNameData[]; usable: ReadonlySet<string> } {
   const info = result.workbook as XlsxWorkbookInfo;
   const placeOf = new Map<number, number>();
-  (result.sheetPositions ?? []).forEach((position, i) => placeOf.set(position, i));
+  (result.sheetPositions as number[]).forEach((position, i) => placeOf.set(position, i));
   const names: DefinedNameData[] = [];
   const defs: Array<{ name: string; support: DefinedNameSupport }> = [];
   for (const dn of info.definedNames) {

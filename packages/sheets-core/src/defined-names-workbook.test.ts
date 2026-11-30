@@ -426,3 +426,44 @@ describe('defined names: data', () => {
     expect(seen).toContainEqual({ type: 'workbookChange', payload: { action: 'names' } });
   });
 });
+
+describe('defined names: edges', () => {
+  it('a name kept as text goes through structure edits, sheet renames and deletes, undo, and a change of other names, unchanged', () => {
+    const { wb, s1, s2 } = book();
+    wb.setData({ ...wb.getData(), names: [{ name: 'Odd', refersTo: 'SUM(Table1[Col])' }, { name: 'OddLocal', refersTo: 'SUM(Table1[Data])', scope: s2 }] });
+    wb.setFormula(s1, 0, 0, '=1+1');
+    wb.setFormula(s1, 1, 0, '=Odd');
+    wb.recordHistory();
+    wb.getSheet(s1).insertRows(0, 1);
+    wb.renameSheet(s2, 'Renamed');
+    wb.addDefinedName({ name: 'Plain', refersTo: '1' }); // binds every formula that uses a name again, and leaves =1+1 alone
+    expect(wb.getDefinedNames().map((n) => `${n.name}=${n.refersTo}`)).toEqual(['Odd=SUM(Table1[Col])', 'Plain=1', 'OddLocal=SUM(Table1[Data])']);
+    wb.deleteSheet(s2);
+    expect(wb.getDefinedNames().map((n) => n.name)).toEqual(['Odd', 'Plain']);
+    wb.undo();
+    wb.undo();
+    expect(wb.getDefinedNames().map((n) => n.name)).toContain('OddLocal');
+  });
+
+  it('getNameForRange: nothing without names, a name local to another sheet is not this sheet\'s, a deleted row names nothing', () => {
+    const { wb, s1, s2 } = book();
+    const block = (r: number, c: number) => ({ startRow: r, startCol: c, endRow: r, endCol: c });
+    expect(wb.getNameForRange(block(0, 0))).toBeUndefined();
+    wb.addDefinedName({ name: 'OnOne', refersTo: 'Sheet1!$A$1', scope: s1 });
+    wb.addDefinedName({ name: 'Gone', refersTo: 'Sheet1!$B$2' });
+    expect(wb.getNameForRange(block(0, 0), s2)).toBeUndefined();
+    expect(wb.getNameForRange(block(0, 0), s1)).toBe('OnOne');
+    expect(wb.getNameForRange(block(1, 1), s1)).toBe('Gone');
+    wb.getSheet(s1).deleteRows(1, 1);
+    expect(wb.getDefinedName('Gone')?.refersTo).toBe('#REF!');
+    expect(wb.getNameForRange(block(1, 1), s1)).toBeUndefined();
+  });
+
+  it('renaming to a name in use on the same sheet says so for the sheet', () => {
+    const { wb, s1 } = book();
+    wb.addDefinedName({ name: 'One', refersTo: '1', scope: s1 });
+    wb.addDefinedName({ name: 'Two', refersTo: '2', scope: s1 });
+    expect(() => wb.updateDefinedName('One', s1, { name: 'two' })).toThrow(/already exists on this sheet/);
+  });
+});
+

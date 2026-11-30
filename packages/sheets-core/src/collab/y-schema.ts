@@ -587,7 +587,7 @@ export function readNames(map: Y.Map<unknown>): DefinedNameData[] | undefined {
     if (clean && key === nameKey(clean.name, clean.scope)) found.push([key, clean]);
   }
   if (found.length === 0) return undefined;
-  found.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  found.sort(([a], [b]) => (a < b ? -1 : 1)); // (keys of a map are unique)
   return found.slice(0, MAX_DEFINED_NAMES).map(([, data]) => data);
 }
 

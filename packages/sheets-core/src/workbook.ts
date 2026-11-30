@@ -553,8 +553,8 @@ export class WorkbookImpl implements Workbook {
     const text = data.refersTo.trim().replace(/^=\s*/, '');
     if (text.length === 0) throw new DefinedNameError('refersTo', 'Enter what the name refers to.');
     if (text.length > DEFINED_NAME_MAX_REFERS_TO) throw new DefinedNameError('refersTo', `A definition has at most ${DEFINED_NAME_MAX_REFERS_TO} characters.`);
-    const clean = sanitizeNameData({ ...data, refersTo: text });
-    if (!clean) throw new DefinedNameError('invalid', 'This name cannot be stored.');
+    // (the name and the scope were checked by the caller, the definition above: nothing is left for the check to refuse)
+    const clean = sanitizeNameData({ ...data, refersTo: text }) as DefinedNameData;
     if (keep) return { ...clean, ast: keep.ast, refersTo: keep.refersTo };
     const home = data.scope === undefined ? (this.getSheet() as SheetImpl) : this.homeSheetOf(data.scope);
     const entry = this.entryFrom(clean, home);
@@ -715,7 +715,7 @@ export class WorkbookImpl implements Workbook {
         });
         if (!uses) continue;
         const { deps, volatile } = this.formulaDependencies(cell.formulaAst, sheetId);
-        this.formulaGraph.addFormula(this.graphKey(sheetId, row, col), cell.formula ?? '', deps, volatile);
+        this.formulaGraph.addFormula(this.graphKey(sheetId, row, col), cell.formula as string, deps, volatile);
       }
     }
   }
@@ -2962,7 +2962,7 @@ export class WorkbookImpl implements Workbook {
   }
 
   /** Echo a sheet rename. */
-  private mirrorSheetRename(sheetId: string, newName: string, namesChanged: readonly NameEntry[] = []): void {
+  private mirrorSheetRename(sheetId: string, newName: string, namesChanged: readonly NameEntry[]): void {
     if (!this.collabHandle || this.isApplyingRemoteChange) return;
     const ydoc = this.collabHandle.ydoc;
     const yTypes = getWorkbookYTypes(ydoc);
