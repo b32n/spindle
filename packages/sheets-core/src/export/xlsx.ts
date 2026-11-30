@@ -25,7 +25,7 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { foldSheetName } from '../sheet-names';
-import { definedNameSupport, isFormulaEvaluable, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
+import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
 
@@ -58,6 +58,8 @@ interface ExportArrayState {
   marking: number;
   cuts: number;
   onWarning?: (message: string) => void;
+  /** The names (upper-cased) that can be more than one cell: `@` goes before one in a legacy formula on import and comes off again here. */
+  multiCellNames: ReadonlySet<string>;
 }
 
 /** The warnings of one export that are worded one by one; the cuts after them are counted in one last message. */
@@ -70,6 +72,7 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     marking: options.maxTotalArrayCells ?? DEFAULT_MAX_ARRAY_CELLS,
     cuts: 0,
     onWarning: options.onWarning,
+    multiCellNames: multiCellDefinedNames(workbook.getDefinedNames()),
   };
   const sheetIds = Array.from(workbook.sheets.keys());
   const sheets = sheetIds.map((id) => toSpreadsheetSheet(workbook, workbook.sheets.get(id)!, state));
@@ -157,7 +160,7 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
       state.remaining = Math.max(0, state.remaining - cells);
     }
     // without an array or dynamic-array mark the `@` before a range operand (legacy intersection) goes out as the file had it: a bare range
-    if (!span && out.formula && !out.cachedOnly) out.formula = withoutImplicitIntersection(out.formula);
+    if (!span && out.formula && !out.cachedOnly) out.formula = withoutImplicitIntersection(out.formula, state.multiCellNames);
     if (span) {
       out.arrayRef = spanRef(row, col, span.rows, span.cols);
       // a dynamic array (one the file marked, or a formula typed here that spills) goes back as one; an array formula the file had
@@ -449,10 +452,11 @@ function toWorkbookData(
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
   const sheetIds = result.sheets.map(() => generateId());
   const { names, usable } = toDefinedNames(result, sheetIds, io);
+  const multi = multiCellDefinedNames(names);
   let spanBudgetCut = 0;
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
   const sheets: SheetData[] = result.sheets.map((sheet, i) => {
-    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable);
+    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi);
     spanBudgetCut += converted.spanBudgetCut;
     for (const array of converted.legacy) legacy.push({ ...array, sheetIndex: i });
     return converted.data;
@@ -556,7 +560,8 @@ function toSheetData(
   io: IoXlsx,
   maxArrayCells: number,
   warn: (message: string) => void,
-  usable: ReadonlySet<string>
+  usable: ReadonlySet<string>,
+  multi: ReadonlySet<string>
 ): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[] } {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
@@ -573,7 +578,7 @@ function toSheetData(
       // the editor form of the text (no `_xlfn.` and friends) when the engine can evaluate it; otherwise the file's text as it is
       const text = io.fromFileFormula(spreadsheetCell.formula);
       // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
-      if (isFormulaEvaluable(text, usable)) cell.formula = `=${spreadsheetCell.formulaInfo?.type === 'array' ? text : withImplicitIntersection(text)}`;
+      if (isFormulaEvaluable(text, usable)) cell.formula = `=${spreadsheetCell.formulaInfo?.type === 'array' ? text : withImplicitIntersection(text, multi)}`;
       else {
         cell.formula = `=${spreadsheetCell.formula}`;
         cell.cachedOnly = true;
