@@ -59,6 +59,14 @@ describeHeavy('hostile workbook-level parts: memory stays bounded by what is kep
     expect(run.probe.limitLoss).toEqual([]);
   }, 300_000);
 
+  it('defined-names-hostile: repeats, non-names and huge definitions leave one name, within 256 MB', async () => {
+    const { run, zipBytes } = await build('defined-names-hostile', 256, 120_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(zipBytes).toBeLessThan(5 * MB);
+    expect(run.probe.definedNames).toBe(1);
+    expect(sheetCount(run)).toBe(1);
+  }, 300_000);
+
   it('defined-names-150k under a limit of 100,000: the names past it are counted, with one warning and one loss item, and the import goes on', async () => {
     const { run } = await build('defined-names-150k', 256, 60_000, { maxPartElements: 100_000 });
     expect(survived(run)).toEqual(SURVIVED);

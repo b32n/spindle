@@ -36,7 +36,7 @@ function rowOf(workbook: WorkbookImpl, name: DefinedName): NameRow {
   const row: NameRow = {
     key: `${name.scope ?? ''}\u0000${name.name.toUpperCase()}`,
     name: name.name,
-    scopeLabel: name.scope === undefined ? 'Workbook' : (workbook.sheets.get(name.scope)?.name ?? 'Sheet'),
+    scopeLabel: name.scope === undefined ? 'Workbook' : (workbook.sheets.get(name.scope) as { name: string }).name,
     refersTo: name.refersTo,
     evaluable: name.evaluable,
     builtin: isKeptBuiltinName(name.name),
