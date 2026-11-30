@@ -64,7 +64,7 @@ class Tally {
 const TALLY_KEYS = [
   'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'comments', 'charts', 'images',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
-  'tabColor', 'zoom', 'rtl', 'gridlines', 'customViews',
+  'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
   'dataBarExt', 'iconSetExt', 'formulaRule', 'stopIfTrue',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
@@ -384,7 +384,6 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   add('xlsx.sheetProtection', 'protected sheet(s)', t.protect.total, 'lost: protection is dropped', t.protect.where);
   add('xlsx.outline', 'grouped (outlined) row/column(s)', t.outline.total, 'approximated: groups are flattened', t.outline.where);
   add('xlsx.sparklines', 'sparkline group(s)', t.spark.total, 'lost: not imported', t.spark.where);
-  add('xlsx.hiddenSheets', 'hidden sheet(s)', wb.hidden.length, 'approximated: become visible', wb.hidden);
   add('xlsx.definedNames', 'named range(s)/name(s)', wb.names.length, 'lost: not imported; formulas using them keep their saved value and do not update', wb.names);
   add('xlsx.workbookProtection', 'workbook protection', wb.protected ? 1 : 0, 'lost: protection is dropped');
 
@@ -445,11 +444,9 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.styles.namedStyles', 'named cell style(s) in use', used.namedStyles.length, 'approximated: formatting is kept per cell; the style names are not', used.namedStyles, 'approximated');
 
   // ---- sheet --------------------------------------------------------------
-  addFull('xlsx.sheet.tabColor', 'tab colour(s)', t.tabColor.total, 'lost: not imported', t.tabColor.where);
-  addFull('xlsx.sheet.zoom', 'sheet(s) with a zoom other than 100%', t.zoom.total, 'lost: shown at 100%', t.zoom.where);
-  addFull('xlsx.sheet.rtl', 'right-to-left sheet(s)', t.rtl.total, 'lost: shown left to right', t.rtl.where);
-  addFull('xlsx.sheet.gridlines', 'sheet(s) with gridlines turned off', t.gridlines.total, 'lost: gridlines are shown', t.gridlines.where);
-  addFull('xlsx.sheet.veryHidden', 'very hidden sheet(s)', wb.veryHidden.length, 'approximated: become visible', wb.veryHidden);
+  // (tab colour, zoom, grid lines, hidden and very hidden sheets and the 1904 date system are kept and written back: no item; the right-to-left view is
+  // kept and written back but the grid is not mirrored)
+  addFull('xlsx.sheet.rtl', 'right-to-left sheet(s)', t.rtl.total, 'approximated: the view is kept and written back, but the grid is not mirrored (it is shown left to right)', t.rtl.where, 'approximated');
   addFull('xlsx.sheet.customViews', 'custom view(s)', t.customViews.total + wb.customViews, 'lost: not imported', t.customViews.where);
 
   // ---- print --------------------------------------------------------------
@@ -480,8 +477,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.objects.cellImages', 'picture(s) placed in cells', cellImages.images, 'lost: not imported');
 
   // ---- workbook -----------------------------------------------------------
-  addFull('xlsx.workbook.date1904', '1904 date system', wb.date1904 ? 1 : 0, 'approximated: dates are converted to the 1900 system; the setting itself is not kept');
-  addFull('xlsx.workbook.calcSettings', 'non-default calculation setting(s) (manual mode, iteration, precision as displayed, R1C1)', wb.calcSettings, 'lost: not imported');
+  addFull('xlsx.workbook.calcSettings', 'non-default calculation setting(s) (manual mode, iteration, precision as displayed, R1C1)', wb.calcSettings, 'approximated: the settings are kept and written back, but the editor does not apply them: it always recalculates automatically and at full precision, does not iterate a circular reference (its cells take the circular value) and shows references in A1 style', undefined, 'approximated');
   const connections = descendants(await pkg.xml('xl/connections.xml'), 'connection').length;
   const queryTables = count(/^xl\/queryTables\/queryTable\d*\.xml$/);
   const dataModel = count(/^xl\/model\//) > 0 ? 1 : 0;
@@ -510,13 +506,10 @@ async function readSheets(pkg: Package, workbook: XmlElement | undefined): Promi
 }
 
 interface WorkbookFacts {
-  hidden: string[];
-  veryHidden: string[];
   names: string[];
   printAreas: string[];
   printTitles: string[];
   protected: boolean;
-  date1904: boolean;
   calcSettings: number;
   customViews: number;
 }
@@ -541,13 +534,10 @@ function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[]): W
     calc.refMode === 'R1C1',
   ].filter(Boolean).length;
   return {
-    hidden: sheets.filter((s) => s.state === 'hidden' || s.state === 'veryHidden').map((s) => s.name),
-    veryHidden: sheets.filter((s) => s.state === 'veryHidden').map((s) => s.name),
     names,
     printAreas,
     printTitles,
     protected: isTrue(protection?.attrs.lockStructure) || isTrue(protection?.attrs.lockWindows),
-    date1904: isTrue(kid(workbook, 'workbookPr')?.attrs.date1904),
     calcSettings,
     customViews: kids(kid(workbook, 'customWorkbookViews'), 'customWorkbookView').length,
   };
@@ -629,11 +619,7 @@ function scanRule(rule: XmlElement, name: string, t: Tallies, extension: boolean
 }
 
 function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>): void {
-  if (kid(kid(root, 'sheetPr'), 'tabColor')) t.tabColor.add(name);
-  const view = kid(kid(root, 'sheetViews'), 'sheetView')?.attrs ?? {};
-  if (view.zoomScale !== undefined && Number(view.zoomScale) !== 100) t.zoom.add(name);
-  if (isTrue(view.rightToLeft)) t.rtl.add(name);
-  if (view.showGridLines !== undefined && !isOn(view.showGridLines)) t.gridlines.add(name);
+  if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
   for (const col of kids(kid(root, 'cols'), 'col')) {

@@ -8,6 +8,7 @@ import type {
   XlsxWorkbookInfo,
 } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
+import { MAX_ITERATE_COUNT } from '../calc-properties';
 import { isTrue, kid, kids, type XmlElement } from '../xml';
 import { abbreviate, CappedWarnings, flat, truncate } from './capped';
 import { partsWithContentType } from './content-types';
@@ -15,7 +16,7 @@ import type { XlsxPackage } from './package';
 import { relsOfKind } from './relationships';
 import { scanXml } from './sax';
 import { TreeBuilder, type ParsedTree } from './tree';
-import { boolAttr, intAttr, numAttr, put } from './values';
+import { boolAttr, intAttr, numAttr, put, xsdBoolAttr } from './values';
 
 // ---------------------------------------------------------------------------
 // Locating the workbook and everything it points at: the workbook part (from the package relationships, else from the
@@ -187,6 +188,7 @@ function parseWorkbook(text: string, maxElements: number, maxNames: number): Wor
   return { root: wellFormed ? builder.root : undefined, overLimit: false, definedNames, namesLeftOut };
 }
 
+
 const CALC_MODES = new Set(['auto', 'manual', 'autoNoTable']);
 
 function readCalc(el: XmlElement | undefined): XlsxCalcProperties {
@@ -195,15 +197,18 @@ function readCalc(el: XmlElement | undefined): XlsxCalcProperties {
   const a = el.attrs;
   put(calc, 'calcId', intAttr(a.calcId));
   if (a.calcMode !== undefined && CALC_MODES.has(a.calcMode)) calc.calcMode = a.calcMode as XlsxCalcProperties['calcMode'];
-  put(calc, 'fullCalcOnLoad', boolAttr(a.fullCalcOnLoad));
+  put(calc, 'fullCalcOnLoad', xsdBoolAttr(a.fullCalcOnLoad));
   if (a.refMode === 'A1' || a.refMode === 'R1C1') calc.refMode = a.refMode;
-  put(calc, 'iterate', boolAttr(a.iterate));
-  put(calc, 'iterateCount', intAttr(a.iterateCount));
-  put(calc, 'iterateDelta', numAttr(a.iterateDelta));
-  put(calc, 'fullPrecision', boolAttr(a.fullPrecision));
-  put(calc, 'calcOnSave', boolAttr(a.calcOnSave));
-  put(calc, 'concurrentCalc', boolAttr(a.concurrentCalc));
-  put(calc, 'forceFullCalc', boolAttr(a.forceFullCalc));
+  put(calc, 'iterate', xsdBoolAttr(a.iterate));
+  // (Excel allows 1 to 32767 iterations and a change of 0 or more: anything else is not read)
+  const count = intAttr(a.iterateCount);
+  put(calc, 'iterateCount', count !== undefined && count >= 1 && count <= MAX_ITERATE_COUNT ? count : undefined);
+  const delta = numAttr(a.iterateDelta);
+  put(calc, 'iterateDelta', delta !== undefined && delta >= 0 ? delta : undefined);
+  put(calc, 'fullPrecision', xsdBoolAttr(a.fullPrecision));
+  put(calc, 'calcOnSave', xsdBoolAttr(a.calcOnSave));
+  put(calc, 'concurrentCalc', xsdBoolAttr(a.concurrentCalc));
+  put(calc, 'forceFullCalc', xsdBoolAttr(a.forceFullCalc));
   return calc;
 }
 

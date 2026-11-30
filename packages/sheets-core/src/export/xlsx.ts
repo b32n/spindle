@@ -1,4 +1,4 @@
-import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport } from '@b32nio/spindle-shared/export/xlsx';
+import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
 import type { ImportXlsxOptions } from '@b32nio/spindle-io/xlsx';
 
 // The XLSX reader/writer lives in the separate @b32nio/spindle-io package; load it on first use so
@@ -12,6 +12,7 @@ import type {
   SpreadsheetSheet,
 } from '@b32nio/spindle-shared/export/xlsx';
 import type { Cell, LineFormat, SheetData, Sheet, WorkbookData } from '../types';
+import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
@@ -20,6 +21,8 @@ import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-
 import { isFaithfulFormatCode } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
+import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
+import { foldSheetName } from '../sheet-names';
 import { isFormulaEvaluable, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
@@ -69,9 +72,33 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
   const sheetIds = Array.from(workbook.sheets.keys());
   const sheets = sheetIds.map((id) => toSpreadsheetSheet(workbook, workbook.sheets.get(id)!, state));
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
+  nameSheetsForFile(sheets, options.onWarning);
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
   const { exportXlsx } = await loadIo();
-  return exportXlsx({ sheets, activeSheetIndex: activeSheetIndex >= 0 ? activeSheetIndex : undefined });
+  return exportXlsx({
+    sheets,
+    activeSheetIndex: activeSheetIndex >= 0 ? activeSheetIndex : undefined,
+    // the date system and the calculation settings go back as the file had them (cell serials are never shifted)
+    ...(workbook.date1904 ? { date1904: true } : {}),
+    ...(workbook.calcSettings ? { calc: workbook.calcSettings } : {}),
+  });
+}
+
+/**
+ * The file format allows fewer names than the model holds (31 characters, none of `[ ] : * ? / \`, no apostrophe at either end, not
+ * "History", no two alike in any case): each sheet gets a name that fits, the formulas of the file use the names the file has, and each
+ * change is reported to `onWarning` (the first 20 one by one, then counted). The workbook in the editor keeps its names.
+ */
+function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: string) => void): void {
+  const { names, renamed } = exportSheetNames(sheets.map((sheet) => sheet.name));
+  if (renamed.length === 0) return;
+  const renames = new Map(renamed.map(({ from, to }) => [foldSheetName(from), to]));
+  sheets.forEach((sheet, i) => {
+    sheet.name = names[i];
+    for (const cell of sheet.cells.values()) if (cell.formula) cell.formula = renameSheetsInFormulaText(cell.formula, renames);
+  });
+  renamed.slice(0, MAX_EXPORT_WARNINGS).forEach(({ from, to }) => onWarning?.(`The sheet "${from.slice(0, 64)}" is named "${to}" in the file: a name has at most 31 characters, none of [ ] : * ? / \\, no apostrophe at either end, is not "History" and differs from every other name in upper and lower case.`));
+  if (renamed.length > MAX_EXPORT_WARNINGS) onWarning?.(`${renamed.length - MAX_EXPORT_WARNINGS} more sheets were renamed in the file in the same way.`);
 }
 
 function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportArrayState): SpreadsheetSheet {
@@ -189,6 +216,12 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     defaultRowHeight: sheet.config.defaultRowHeight !== undefined && sheet.config.defaultRowHeight !== DEFAULT_ROW_HEIGHT ? sheet.config.defaultRowHeight : undefined,
     frozenRows: sheet.getFrozenRows(),
     frozenCols: sheet.getFrozenCols(),
+    // the sheet properties go back only when the sheet has them, so a sheet that has none reads back without (the editor's defaults are not spelled out)
+    ...(sheet.config.visibility === undefined || sheet.config.visibility === 'visible' ? {} : { visibility: sheet.config.visibility }),
+    ...(sheet.config.tabColor === undefined ? {} : { tabColor: sheet.config.tabColor }),
+    ...(sheet.config.zoom === undefined || sheet.config.zoom === 100 ? {} : { zoom: sheet.config.zoom }),
+    ...(sheet.config.showGridLines === false ? { showGridLines: false } : {}),
+    ...(sheet.config.rtl === true ? { rtl: true } : {}),
     mergedRanges,
   };
 }
@@ -334,12 +367,13 @@ export async function importFromXlsx(
   const warnings = [...result.warnings];
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
     if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
   });
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
   if (spanBudgetCut > 0) loss.items.push(spanBudgetItem(spanBudgetCut, maxArrayCells));
   loss.items.push(...styleCutItems(styleCuts, maxStyles));
+  if (allHidden) loss.items.push(ALL_HIDDEN_ITEM);
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
   workbook.setData(data, { keepCachedValues: recalculateOnLoad !== true });
   // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
@@ -396,7 +430,7 @@ function toWorkbookData(
   maxArrayCells: number,
   maxStyles: number,
   warn: (message: string) => void
-): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }> } {
+): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; allHidden: boolean } {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
@@ -410,7 +444,12 @@ function toWorkbookData(
     return converted.data;
   });
 
-  const activeIndex = result.activeSheetIndex ?? 0;
+  // a workbook shows at least one sheet: when the file hides them all (or the only one that has a tab is a chart sheet, which is not
+  // read) the first is shown, and that is reported
+  const noTab = !sheets.some((s) => s.config.visibility === undefined);
+  if (noTab) sheets[0].config.visibility = undefined;
+  // (the reader never makes a hidden sheet the active one; when there is no sheet with a tab it says 0, which is the sheet shown again)
+  const activeIndex = Math.min(Math.max(result.activeSheetIndex ?? 0, 0), sheets.length - 1);
   const data: WorkbookData = {
     id: workbook.id,
     name: workbook.name,
@@ -420,9 +459,33 @@ function toWorkbookData(
     stylePool: Object.fromEntries(stylePool.getAllStyles()),
     formatPool: Object.fromEntries(formatPool.getAllFormats()),
     sheets,
+    ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
+    ...calcSettingsOf(result, sheets),
   };
-  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy };
+  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, allHidden: noTab };
 }
+
+/** The calculation settings of the file as the model keeps them (`calcId`, the version stamp of the program that last calculated, is not kept: the writer always sets its own). */
+function calcSettingsOf(result: SpreadsheetImportResult, sheets: WorkbookData['sheets']): Pick<WorkbookData, 'calcSettings'> {
+  // (the own reader always sets the workbook facts)
+  const { calcId: _calcId, ...rest } = (result.workbook as XlsxWorkbookInfo).calc;
+  // (an explicit `fullCalcOnLoad="1"` is what the writer gives a workbook with formulas the engine could not compute, unless it is manual: there it is
+  // not kept, so that the export and the re-open of such a file are the same model; in every other case true and false are kept as the file said)
+  if (rest.fullCalcOnLoad === true && rest.calcMode !== 'manual' && sheets.some((sheet) => sheet.cells.some(({ cell }) => cell.cachedOnly === true && cell.formula))) {
+    delete rest.fullCalcOnLoad;
+  }
+  const calcSettings = sanitizeCalcSettings(rest);
+  return calcSettings ? { calcSettings } : {};
+}
+
+/** Reported when the file hides every sheet it has (or leaves only chart sheets visible): a workbook needs one to show. */
+const ALL_HIDDEN_ITEM: ImportLossItem = {
+  id: 'xlsx.hiddenSheets',
+  label: 'workbook with no visible worksheet',
+  count: 1,
+  effect: 'approximated: every worksheet of the file is hidden (or the only visible sheets are chart sheets, which are not imported), so the first worksheet is shown',
+  state: 'approximated',
+};
 
 /**
  * What the array formulas of a sheet may cost on load, in cells: a dynamic-array formula clears the cells its saved result
@@ -533,6 +596,15 @@ function toSheetData(
     frozenRows: sheet.frozenRows,
     frozenCols: sheet.frozenCols,
   };
+  // the sheet properties the file gave, each checked again (the editor's model accepts nothing outside what the file format allows)
+  const visibility = sanitizeVisibility(sheet.visibility);
+  if (visibility !== undefined && visibility !== 'visible') config.visibility = visibility;
+  const tabColor = sanitizeTabColor(sheet.tabColor);
+  if (tabColor !== undefined) config.tabColor = tabColor;
+  const zoom = sanitizeZoom(sheet.zoom);
+  if (zoom !== undefined && zoom !== 100) config.zoom = zoom;
+  if (sheet.showGridLines === false) config.showGridLines = false;
+  if (sheet.rtl === true) config.rtl = true;
   // (the editor's own default is not repeated: a file that spells it out and one that does not give the same sheet)
   if (sheet.defaultColumnWidth !== undefined && sheet.defaultColumnWidth !== DEFAULT_COL_WIDTH) config.defaultColWidth = sheet.defaultColumnWidth;
   if (sheet.defaultRowHeight !== undefined && sheet.defaultRowHeight !== DEFAULT_ROW_HEIGHT) config.defaultRowHeight = sheet.defaultRowHeight;

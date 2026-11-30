@@ -1,6 +1,6 @@
 // Workbook model
 
-import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler } from './types';
+import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler, CalcSettings, SheetVisibility } from './types';
 import { SheetImpl } from './sheet';
 import { EventEmitter } from './event-emitter';
 import { FormulaGraphImpl } from './formula-graph';
@@ -22,10 +22,26 @@ import {
   ensureSheetYMap,
   stampSchemaVersion,
   syncLineFormats,
+  hasSheetProperties,
+  writeSheetProperties,
+  writeWorkbookProperties,
   threadKey,
   mergedRegionKey,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
+import { SheetNames, foldSheetName } from './sheet-names';
+import {
+  sameCalcSettings,
+  sanitizeCalcSettings,
+  sanitizeColCount,
+  sanitizeFrozen,
+  sanitizeRowCount,
+  sanitizeSize,
+  sanitizeSortOrder,
+  sanitizeTabColor,
+  sanitizeVisibility,
+  sanitizeZoom,
+} from './sheet-properties';
 import type { CommentStore, CommentMutationEvent, SheetCommentThread } from './comments';
 import {
   toStableAst,
@@ -33,11 +49,13 @@ import {
   renderStableAst,
   collectStableDependencies,
   formulaIsVolatile,
-  renameSheetInAst,
+  renameSheetsInAst,
   shrinkThreeDSpansForDelete,
   StableRefDeletedError,
   retargetRangesForDelete,
   WHOLE_AXIS_ID,
+  walkStableAst,
+  type StableCellRef,
 } from './formula-parser/stable-ast';
 import { shiftFormulaRefs, type StructuralEdit } from './formula-parser/ref-shift';
 
@@ -69,6 +87,10 @@ export class WorkbookImpl implements Workbook {
   activeSheetId: string;
   defaultRowHeight: number;
   defaultColWidth: number;
+  /** The 1904 date system: serial 0 is 1904-01-01 (see `WorkbookData.date1904`). Set with `setDate1904`. */
+  date1904 = false;
+  /** The workbook's calculation settings, stored and written back (not applied: see `CalcSettings`). */
+  calcSettings?: CalcSettings;
 
   private events: EventEmitter = new EventEmitter();
   private formulaGraph: FormulaGraphImpl = new FormulaGraphImpl();
@@ -100,6 +122,13 @@ export class WorkbookImpl implements Workbook {
   // Y.Doc update. Mirror calls in mutation methods short-circuit when set,
   // otherwise we'd echo every remote write back over the wire.
   private isApplyingRemoteChange = false;
+  /**
+   * The names the sheets hold, folded, as `normaliseSheetNames` left them: a sheet is added at the end of the order, and the names of the
+   * sheets before it do not depend on it, so `addSheet` claims its name here in O(1) instead of recomputing every name.
+   */
+  private claimedNames = new SheetNames();
+  /** The sheets whose cell store has held a formula (never stale-low: see `CellMap.maybeFormulas`), so the scan for a sheet's references does not visit the rest. */
+  private readonly formulaSheetIds = new Set<string>();
 
   constructor(id: string, name: string) {
     this.id = id;
@@ -112,7 +141,10 @@ export class WorkbookImpl implements Workbook {
     this.activeSheetId = defaultSheet.id;
   }
 
-  addSheet(name: string): Sheet {
+  /** A sheet named `name`; a name another sheet has (any case) gets ` (2)`, ` (3)`, ... so names stay unique. */
+  addSheet(requested: string): Sheet {
+    // (the name this method gives is the name it stores: only a clash with a concurrent peer is repaired later, by `normaliseSheetNames`)
+    const name = this.claimedNames.claim(requested);
     const id = `sheet_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const sheet = new SheetImpl(id, name);
     this.sheets.set(id, sheet);
@@ -137,12 +169,14 @@ export class WorkbookImpl implements Workbook {
    * that referenced it while it was absent stops being a permanent #REF!.
    */
   private rebindFormulasReferencingSheet(sheetName: string): void {
-    const needle = sheetName.toLowerCase();
+    const needle = foldSheetName(sheetName);
     // Collect first — setFormula mutates cells, so don't re-parse mid-iteration.
     const targets: Array<{ sheetId: string; row: number; col: number; formula: string }> = [];
-    for (const [sheetId, sheet] of this.sheets.entries()) {
+    for (const sheetId of this.formulaSheetIds) {
+      // (every place that removes a sheet takes it out of `formulaSheetIds` too)
+      const sheet = this.sheets.get(sheetId) as SheetImpl;
       for (const [row, col, cell] of sheet.entries()) {
-        if (cell.formula && !cell.cachedOnly && cell.formula.toLowerCase().includes(needle)) {
+        if (cell.formula && !cell.cachedOnly && foldSheetName(cell.formula).includes(needle)) {
           targets.push({ sheetId, row, col, formula: cell.formula });
         }
       }
@@ -169,9 +203,13 @@ export class WorkbookImpl implements Workbook {
     if (this.sheets.size <= 1) {
       throw new Error('Cannot delete the last sheet');
     }
+    // Every refusal comes before the first change: the shrinking of 3D references below edits the formulas in place.
+    const deletedName = this.getSheet(sheetId).name;
+    if (this.isSheetVisible(sheetId) && this.getVisibleSheetIds().length <= 1) {
+      throw new Error('Cannot delete the last visible sheet');
+    }
     // A 3D reference whose first or last sheet is the one going away shrinks
     // inward (Excel's rule) rather than turning to #REF!.
-    const deletedName = this.getSheet(sheetId).name;
     const order = this.getSheetNames();
     for (const sheet of this.sheets.values()) {
       for (const [, , cell] of sheet.entries()) {
@@ -179,9 +217,14 @@ export class WorkbookImpl implements Workbook {
       }
     }
     this.sheets.delete(sheetId);
+    this.formulaSheetIds.delete(sheetId);
+    // A name the deleted sheet held may now go to a sheet that was suffixed for it: its references follow like a rename
+    const repaired = this.normaliseSheetNames();
+    this.rewriteSheetNamesInFormulas(repaired);
     if (this.activeSheetId === sheetId) {
-      // Switch to first available sheet (local view state).
-      this.activeSheetId = Array.from(this.sheets.keys())[0];
+      // Switch to first available visible sheet (local view state).
+      // (the last sheet with a tab cannot be deleted, so one is left)
+      this.activeSheetId = this.getVisibleSheetIds()[0];
     }
     this.mirrorSheetDelete(sheetId);
     // Formulas on other sheets that referenced the deleted one must now
@@ -199,6 +242,63 @@ export class WorkbookImpl implements Workbook {
     return sheet as SheetImpl;
   }
 
+  /** Whether a sheet is shown as a tab (`hidden` and `veryHidden` sheets are not). */
+  isSheetVisible(sheetId: string): boolean {
+    const sheet = this.sheets.get(sheetId);
+    return sheet !== undefined && (sheet.config.visibility ?? 'visible') === 'visible';
+  }
+
+  /** The ids of the sheets shown as tabs, in workbook order. */
+  getVisibleSheetIds(): string[] {
+    return Array.from(this.sheets.keys()).filter((id) => this.isSheetVisible(id));
+  }
+
+  /** The ids of the sheets the user can unhide (`hidden`; a `veryHidden` sheet is never listed), in workbook order. */
+  getHiddenSheetIds(): string[] {
+    return Array.from(this.sheets.entries()).filter(([, sheet]) => sheet.config.visibility === 'hidden').map(([id]) => id);
+  }
+
+  /**
+   * Show, hide or very-hide a sheet. The last visible sheet cannot be hidden (throws, as `deleteSheet` does for the last sheet); hiding
+   * the active sheet moves the view to the next visible sheet (the one before it when it was the last). An unknown state is ignored.
+   */
+  setSheetVisibility(sheetId: string, visibility: SheetVisibility): void {
+    const clean = sanitizeVisibility(visibility);
+    const sheet = this.getSheet(sheetId);
+    if (clean === undefined || sheet.getVisibility() === clean) return;
+    if (clean !== 'visible' && this.isSheetVisible(sheetId) && this.getVisibleSheetIds().length <= 1) {
+      throw new Error('Cannot hide the last visible sheet');
+    }
+    this.recordHistory();
+    const order = this.getVisibleSheetIds();
+    sheet.setVisibility(clean);
+    if (clean !== 'visible' && this.activeSheetId === sheetId) {
+      const at = order.indexOf(sheetId);
+      // (hiding needs another visible sheet, so the one after or, for the last, the one before exists)
+      this.activeSheetId = order[at + 1] ?? order[at - 1];
+      this.events.emit('sheetChange', { sheetId: this.activeSheetId });
+    }
+    this.events.emit('workbookChange', { action: 'sheetVisibility', sheetId });
+  }
+
+  /** Switch the workbook's date system (see `date1904`) and recalculate: the dates in cells are serials and are not changed, the functions and formats that read them are. */
+  setDate1904(on: boolean): void {
+    if ((on === true) === this.date1904) return;
+    this.date1904 = on === true;
+    this.mirrorWorkbookProperties();
+    this.recalculateAllFormulas();
+    this.events.emit('workbookChange', { action: 'date1904' });
+  }
+
+  /** Store the calculation settings (validated; `undefined` clears them). The editor does not apply them. */
+  setCalcSettings(settings: CalcSettings | undefined): void {
+    const clean = sanitizeCalcSettings(settings);
+    if (sameCalcSettings(clean, this.calcSettings)) return;
+    this.calcSettings = clean;
+    this.mirrorWorkbookProperties();
+    this.events.emit('workbookChange', { action: 'calcSettings' });
+  }
+
   setActiveSheet(sheetId: string): void {
     if (!this.sheets.has(sheetId)) {
       throw new Error(`Sheet not found: ${sheetId}`);
@@ -211,14 +311,42 @@ export class WorkbookImpl implements Workbook {
   renameSheet(sheetId: string, newName: string): void {
     const sheet = this.getSheet(sheetId);
     const oldName = sheet.name;
-    if (oldName === newName) return;
-    sheet.name = newName;
+    if (sheet.rawName === newName) return;
+    // (another sheet's name, as it is shown, in any case is refused; a change of case of the sheet's own name is a rename)
+    const folded = foldSheetName(newName);
+    for (const other of this.sheets.values()) {
+      if (other.id !== sheetId && foldSheetName(other.name) === folded) throw new Error(`Sheet name already in use: ${newName}`);
+    }
+    sheet.rawName = newName;
+    // The renamed sheet may have held a name another sheet was suffixed for (and gets it): those names change too
+    const renames = this.normaliseSheetNames();
+    renames.set(foldSheetName(oldName), newName);
     // Rewrite cross-sheet references so they follow the rename instead of
     // breaking to #REF!, then recompute the affected formulas.
-    this.rewriteSheetNameInFormulas(oldName, newName);
+    this.rewriteSheetNamesInFormulas(renames);
     this.mirrorSheetRename(sheetId, newName);
     this.recalculateAllFormulas();
     this.events.emit('sheetRename', { sheetId, oldName, newName });
+  }
+
+  /**
+   * The names formulas and tabs use, recomputed from the names as typed (`rawName`) and the sheet order: the first sheet of the order keeps
+   * its name, a later one whose name an earlier one already has (any case) gets ` (2)`, ` (3)`, ... A pure function of the shared state
+   * (the Y.Doc holds only the typed names and the order), so every peer derives the same names after every change; a repair is never
+   * written back. Called by everything that can change the names or the order: add, rename, delete, load, undo/redo and the remote reload.
+   * Returns the names that changed (folded old name to new name), for the formula rewrite of a local change.
+   */
+  private normaliseSheetNames(): Map<string, string> {
+    const claimed = new SheetNames();
+    const changed = new Map<string, string>();
+    for (const entry of this.sheets.values()) {
+      const sheet = entry as SheetImpl;
+      const name = claimed.claim(sheet.rawName);
+      if (name !== sheet.name) changed.set(foldSheetName(sheet.name), name);
+      sheet.name = name;
+    }
+    this.claimedNames = claimed;
+    return changed;
   }
 
   /** Sheet names in workbook order (the order a 3D reference spans). */
@@ -233,9 +361,9 @@ export class WorkbookImpl implements Workbook {
       }
     }
     // Sheet names are case-insensitive (Excel): `sheet2!A1` points at `Sheet2` when no sheet is named exactly so
-    const lower = sheetName.toLowerCase();
+    const folded = foldSheetName(sheetName);
     for (const [id, sheet] of this.sheets.entries()) {
-      if (sheet.name.toLowerCase() === lower) return id;
+      if (foldSheetName(sheet.name) === folded) return id;
     }
     return undefined;
   }
@@ -672,6 +800,7 @@ export class WorkbookImpl implements Workbook {
           return !!(target && (target.formula || target.formulaAst));
         },
         getSheetNames: () => this.getSheetNames(),
+        dateSystem: this.date1904 ? (1904 as const) : (1900 as const),
         getSpillRegion: (r: number, c: number, sheetName?: string) => {
           // (A sheet that no longer exists never gets this far: its reference is #REF! already.)
           const targetSheetId = sheetName ? this.getSheetIdByName(sheetName) : sheetId;
@@ -1033,14 +1162,15 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * Rewrite every formula's references to a renamed sheet so they follow the
+   * Rewrite every formula's references to renamed sheets (folded old name to new name, in one pass) so they follow the
    * new name (Excel behavior) instead of breaking to #REF!. The display string
    * is refreshed from the AST on the next evaluation.
    */
-  private rewriteSheetNameInFormulas(oldName: string, newName: string): void {
+  private rewriteSheetNamesInFormulas(renames: ReadonlyMap<string, string>): void {
+    if (renames.size === 0) return;
     for (const [, sheet] of this.sheets.entries()) {
       for (const [, , cell] of sheet.entries()) {
-        if (cell.formulaAst) renameSheetInAst(cell.formulaAst, oldName, newName);
+        if (cell.formulaAst) renameSheetsInAst(cell.formulaAst, renames);
       }
     }
   }
@@ -1204,7 +1334,7 @@ export class WorkbookImpl implements Workbook {
 
       sheets.set(sheetId, {
         id: sheet.id,
-        name: sheet.name,
+        name: (sheet as SheetImpl).rawName,
         cells,
         rowOrder,
         colOrder,
@@ -1234,6 +1364,7 @@ export class WorkbookImpl implements Workbook {
 
     // Clear existing sheets
     this.sheets.clear();
+    this.formulaSheetIds.clear();
 
     // Restore sheets
     for (const [sheetId, sheetSnapshot] of snapshot.sheets.entries()) {
@@ -1257,6 +1388,7 @@ export class WorkbookImpl implements Workbook {
 
       this.sheets.set(sheetId, sheet);
     }
+    this.normaliseSheetNames();
 
     // Restore active sheet
     this.activeSheetId = snapshot.activeSheetId;
@@ -1488,6 +1620,10 @@ export class WorkbookImpl implements Workbook {
         frozenRows: sheet.config.frozenRows,
         frozenCols: sheet.config.frozenCols,
         showGridLines: sheet.config.showGridLines,
+        visibility: sheet.config.visibility,
+        tabColor: sheet.config.tabColor,
+        zoom: sheet.config.zoom,
+        rtl: sheet.config.rtl,
         sortOrder: sheet.config.sortOrder,
         filters: sheet.config.filters
           ? Array.from(sheet.config.filters.entries()) as Array<[string, import('./types').ColumnFilter]>
@@ -1522,6 +1658,8 @@ export class WorkbookImpl implements Workbook {
       formatPool,
       sheets,
       selection: { ...this.selection },
+      date1904: this.date1904 ? true : undefined,
+      calcSettings: this.calcSettings ? { ...this.calcSettings } : undefined,
     };
   }
 
@@ -1531,6 +1669,7 @@ export class WorkbookImpl implements Workbook {
   setData(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean } = {}): void {
     // Clear existing state
     this.sheets.clear();
+    this.formulaSheetIds.clear();
     this.formulaGraph = new FormulaGraphImpl();
     this.spillIndexes.clear();
     this.stylePool.clear();
@@ -1541,8 +1680,10 @@ export class WorkbookImpl implements Workbook {
     this.id = data.id;
     this.name = data.name;
     this.activeSheetId = data.activeSheetId;
-    this.defaultRowHeight = data.defaultRowHeight;
-    this.defaultColWidth = data.defaultColWidth;
+    this.defaultRowHeight = sanitizeSize(data.defaultRowHeight) ?? 20;
+    this.defaultColWidth = sanitizeSize(data.defaultColWidth) ?? 100;
+    this.date1904 = data.date1904 === true;
+    this.calcSettings = sanitizeCalcSettings(data.calcSettings);
 
     // Restore selection if provided
     if (data.selection) {
@@ -1565,21 +1706,31 @@ export class WorkbookImpl implements Workbook {
     //   2. Legacy form  — no rowOrder; cell keys are numeric "r:c". Convenient
     //      for hand- or AI-authored JSON. We materialize stable IDs as we
     //      load.
+    // A document, a file or two peers adding or renaming at once can hold one name twice: `normaliseSheetNames` (below) gives the later
+    // sheet in the order ` (2)`, ` (3)`, ... the same way on every peer.
     for (const sheetData of data.sheets) {
       const useStable = !!(sheetData.rowOrder || sheetData.colOrder);
+      // (a saved document or a peer can carry a name that is not a string: it becomes the default name, then is made unique like any other)
+      const sheetName = typeof sheetData.name === 'string' ? sheetData.name : 'Sheet';
 
       // 1. Create the sheet with only the config fields that don't need ID
       //    translation. The rest are filled in below.
-      const sheet = new SheetImpl(sheetData.id, sheetData.name, {
-        defaultRowHeight: sheetData.config.defaultRowHeight,
-        defaultColWidth: sheetData.config.defaultColWidth,
+      const sheet = new SheetImpl(sheetData.id, sheetName, {
+        defaultRowHeight: sanitizeSize(sheetData.config.defaultRowHeight),
+        defaultColWidth: sanitizeSize(sheetData.config.defaultColWidth),
         showGridLines: sheetData.config.showGridLines,
-        frozenRows: sheetData.config.frozenRows,
-        frozenCols: sheetData.config.frozenCols,
-        sortOrder: sheetData.config.sortOrder,
+        // (a file, a peer or a saved document may carry anything: what is not a valid state, colour or zoom is left out)
+        visibility: sanitizeVisibility(sheetData.config.visibility) === 'visible' ? undefined : sanitizeVisibility(sheetData.config.visibility),
+        tabColor: sanitizeTabColor(sheetData.config.tabColor),
+        zoom: sanitizeZoom(sheetData.config.zoom),
+        rtl: sheetData.config.rtl === true ? true : undefined,
+        sortOrder: sanitizeSortOrder(sheetData.config.sortOrder),
       });
-      sheet.rowCount = sheetData.rowCount;
-      sheet.colCount = sheetData.colCount;
+      // (a count is a whole number up to Excel's limits, whoever wrote it; the frozen counts stay below it)
+      sheet.rowCount = sanitizeRowCount(sheetData.rowCount) ?? 1000;
+      sheet.colCount = sanitizeColCount(sheetData.colCount) ?? 100;
+      sheet.config.frozenRows = sanitizeFrozen(sheetData.config.frozenRows, sheet.rowCount);
+      sheet.config.frozenCols = sanitizeFrozen(sheetData.config.frozenCols, sheet.colCount);
 
       // 2. Populate the order maps. In stable form they're explicit; in
       //    legacy form they get materialized below as cells load.
@@ -1616,14 +1767,16 @@ export class WorkbookImpl implements Workbook {
         sheet.config.rowHeights = new Map();
         for (const [key, h] of sheetData.config.rowHeights) {
           const rowId = useStable ? (key as string) : sheet.ensureRowId(key as number);
-          sheet.config.rowHeights.set(rowId, h);
+          const height = sanitizeSize(h);
+          if (height !== undefined) sheet.config.rowHeights.set(rowId, height);
         }
       }
       if (sheetData.config.colWidths) {
         sheet.config.colWidths = new Map();
         for (const [key, w] of sheetData.config.colWidths) {
           const colId = useStable ? (key as string) : sheet.ensureColId(key as number);
-          sheet.config.colWidths.set(colId, w);
+          const width = sanitizeSize(w);
+          if (width !== undefined) sheet.config.colWidths.set(colId, width);
         }
       }
       if (sheetData.config.colStyles) {
@@ -1672,6 +1825,7 @@ export class WorkbookImpl implements Workbook {
 
       this.sheets.set(sheetData.id, sheet);
     }
+    this.normaliseSheetNames();
 
     // Defensive: activeSheetId must resolve to a real sheet. A collab race
     // (e.g. a sheet-delete update arriving before the meta update) could
@@ -1680,6 +1834,13 @@ export class WorkbookImpl implements Workbook {
       const first = this.sheets.keys().next().value;
       if (first) this.activeSheetId = first;
     }
+    // A workbook always has a sheet to show: when every sheet is hidden (a file, or two peers hiding different sheets at once) the first
+    // is shown again, and the active sheet is never a hidden one.
+    if (this.sheets.size > 0 && this.getVisibleSheetIds().length === 0) {
+      const first = this.sheets.values().next().value as SheetImpl;
+      first.config.visibility = undefined;
+    }
+    if (!this.isSheetVisible(this.activeSheetId)) this.activeSheetId = this.getVisibleSheetIds()[0] ?? this.activeSheetId;
 
     // Re-attach structure listeners. setData replaces every SheetImpl instance,
     // so the listeners are gone — without this, a structural edit (insert/delete
@@ -2077,6 +2238,9 @@ export class WorkbookImpl implements Workbook {
    * sheets) and addSheet (for new ones).
    */
   private attachStructureListenerIfNeeded(sheet: SheetImpl): void {
+    // (a workbook of thousands of empty sheets is not scanned cell by cell for a name on every add: only the sheets that held a formula are)
+    sheet.cells.onFirstFormula = () => this.formulaSheetIds.add(sheet.id);
+    if (sheet.cells.maybeFormulas) this.formulaSheetIds.add(sheet.id);
     sheet.__setStructureChangeListener((affectsFormulas, edit) =>
       this.onStructureChange(sheet, affectsFormulas, edit),
     );
@@ -2221,6 +2385,7 @@ export class WorkbookImpl implements Workbook {
       if (t.colOrder.get(colId) !== col) t.colOrder.set(colId, col);
 
       t.cells.set(stableKey, { ...cell });
+      if (cell.formulaAst) this.mirrorReferencedIds(sheetId, cell.formulaAst);
 
       // Pool sync — if the cell references a style/format we haven't
       // mirrored yet, push it now so peers don't render with stale ids.
@@ -2235,6 +2400,35 @@ export class WorkbookImpl implements Workbook {
         if (format && !yTypes.formatPool.has(cell.formatId)) {
           yTypes.formatPool.set(cell.formatId, { ...format });
         }
+      }
+    });
+  }
+
+  /**
+   * A reference to a cell nobody has written gives its row and column ids when the formula is entered (on the formula's sheet or on
+   * another one). Peers find a reference's cell by those ids in the order maps, so the ids go to the Y.Doc with the formula: without
+   * them a peer shows `=#REF!` and computes #REF! for `=B9`, `=Sheet2!B9` or a sheet that was added after the formula (a peer's copy
+   * of that text was lost for everyone). Ids a sheet does not know (the deleted-reference and whole-column markers, a 3D span) are skipped.
+   */
+  private mirrorReferencedIds(formulaSheetId: string, ast: StableFormulaNode): void {
+    const ydoc = (this.collabHandle as CollabHandle).ydoc;
+    const ySheets = getWorkbookYTypes(ydoc).sheets;
+    const mirror = (ref: StableCellRef): void => {
+      const targetId = ref.sheetName === undefined ? formulaSheetId : this.getSheetIdByName(ref.sheetName);
+      const target = targetId === undefined ? undefined : (this.sheets.get(targetId) as SheetImpl | undefined);
+      const yTarget = targetId === undefined ? undefined : ySheets.get(targetId);
+      if (!target || !yTarget) return;
+      const t = getSheetYTypes(yTarget);
+      const row = target.getRowIndex(ref.rowId);
+      if (row !== undefined && t.rowOrder.get(ref.rowId) !== row) t.rowOrder.set(ref.rowId, row);
+      const col = target.getColIndex(ref.colId);
+      if (col !== undefined && t.colOrder.get(ref.colId) !== col) t.colOrder.set(ref.colId, col);
+    };
+    walkStableAst(ast, (node) => {
+      if (node.cellRef) mirror(node.cellRef);
+      if (node.rangeRef) {
+        mirror(node.rangeRef.start);
+        mirror(node.rangeRef.end);
       }
     });
   }
@@ -2280,6 +2474,17 @@ export class WorkbookImpl implements Workbook {
       for (const key of Array.from(yTypes.threads.keys())) {
         if (key.startsWith(prefix)) yTypes.threads.delete(key);
       }
+    });
+  }
+
+  /** Echo the date system and the calculation settings into the workbook's `meta` map (flat keys; stamps schema 4 first). */
+  private mirrorWorkbookProperties(): void {
+    if (!this.collabHandle || this.isApplyingRemoteChange) return;
+    const ydoc = this.collabHandle.ydoc;
+    const meta = getWorkbookYTypes(ydoc).meta;
+    ydoc.transact(() => {
+      if (this.date1904 || this.calcSettings) stampSchemaVersion(ydoc);
+      writeWorkbookProperties(meta, { date1904: this.date1904, calcSettings: this.calcSettings });
     });
   }
 
@@ -2362,6 +2567,9 @@ export class WorkbookImpl implements Workbook {
       setOrDelete(t.meta, 'frozenRows', sheet.config.frozenRows);
       setOrDelete(t.meta, 'frozenCols', sheet.config.frozenCols);
       setOrDelete(t.meta, 'showGridLines', sheet.config.showGridLines);
+      // visibility, tab colour, zoom and right-to-left: flat keys of the meta map (schema 4: the version is stamped before the first of them is written)
+      if (hasSheetProperties(sheet.config)) stampSchemaVersion(ydoc);
+      writeSheetProperties(t.meta, sheet.config);
       setOrDelete(t.meta, 'sortOrder', sheet.config.sortOrder);
       // Merged regions: keyed by composite stable-ID key so concurrent
       // merges of different ranges by different peers both survive.

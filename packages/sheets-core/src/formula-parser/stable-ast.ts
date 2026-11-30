@@ -16,6 +16,7 @@ import { volatileFunctions } from './functions';
 import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from './types';
 import type { CellReference, ParsedFormulaNode } from './types';
 import { shiftPair, type StructuralEdit } from './ref-shift';
+import { foldSheetName } from '../sheet-names';
 
 export interface StableCellRef {
   rowId: string;
@@ -380,7 +381,7 @@ function isPlainSheetName(name: string): boolean {
 }
 
 /** `Sheet1!`, `'My Sheet'!` or the 3D `Sheet1:Sheet3!` / `'Sheet 1:Sheet 3'!`. */
-function sheetPrefix(first: string, last?: string): string {
+export function sheetPrefix(first: string, last?: string): string {
   const names = last === undefined ? [first] : [first, last];
   if (names.every(isPlainSheetName)) return `${names.join(':')}!`;
   return `'${names.map((n) => n.replace(/'/g, "''")).join(':')}'!`;
@@ -525,13 +526,24 @@ export function retargetRangesForDelete(root: StableFormulaNode, sheet: Sheet, e
 
 /** Point every reference to sheet `oldName` (including a 3D span's endpoints) at `newName`. */
 export function renameSheetInAst(root: StableFormulaNode, oldName: string, newName: string): void {
-  // sheet names are case-insensitive: `sheet2!A1` follows the rename of `Sheet2`
-  const lower = oldName.toLowerCase();
-  const named = (name: string | undefined): boolean => name !== undefined && name.toLowerCase() === lower;
+  renameSheetsInAst(root, new Map([[foldSheetName(oldName), newName]]));
+}
+
+/**
+ * Rename several sheets in one pass: `renames` maps a folded old name (`foldSheetName`) to its new name. One pass (not one per pair) so that a chain
+ * (`a (3)` to `a (2)` while `a (2)` goes to `a`) never moves a reference twice. Sheet names are case-insensitive: `sheet2!A1` follows the
+ * rename of `Sheet2`.
+ */
+export function renameSheetsInAst(root: StableFormulaNode, renames: ReadonlyMap<string, string>): void {
+  const renamed = (name: string | undefined): string | undefined => (name === undefined ? undefined : renames.get(foldSheetName(name)));
   walkStableAst(root, (n) => {
     const corners = [n.cellRef, n.rangeRef?.start, n.rangeRef?.end];
-    for (const ref of corners) if (ref && named(ref.sheetName)) ref.sheetName = newName;
-    if (named(n.sheetEnd)) n.sheetEnd = newName;
+    for (const ref of corners) {
+      const to = ref && renamed(ref.sheetName);
+      if (ref && to !== undefined) ref.sheetName = to;
+    }
+    const end = renamed(n.sheetEnd);
+    if (end !== undefined) n.sheetEnd = end;
   });
 }
 
@@ -543,15 +555,17 @@ export function renameSheetInAst(root: StableFormulaNode, oldName: string, newNa
  * names, which no longer resolve, so it evaluates to #REF!.
  */
 export function shrinkThreeDSpansForDelete(root: StableFormulaNode, deleted: string, order: string[]): void {
+  const keys = order.map(foldSheetName);
+  const deletedKey = foldSheetName(deleted);
   walkStableAst(root, (n) => {
     if (n.type !== 'ref3d' || n.sheetEnd === undefined) return;
     const firstRef = n.cellRef ?? (n.rangeRef as StableRangeRef).start;
-    const a = order.indexOf(firstRef.sheetName as string);
-    const b = order.indexOf(n.sheetEnd);
+    const a = keys.indexOf(foldSheetName(firstRef.sheetName as string));
+    const b = keys.indexOf(foldSheetName(n.sheetEnd));
     if (a < 0 || b < 0 || a === b) return;
     const inward = a < b ? 1 : -1; // from the first sheet towards the last
-    if (order[a] === deleted) setFirstSheet(n, order[a + inward]);
-    if (order[b] === deleted) n.sheetEnd = order[b - inward];
+    if (keys[a] === deletedKey) setFirstSheet(n, order[a + inward]);
+    if (keys[b] === deletedKey) n.sheetEnd = order[b - inward];
   });
 }
 
@@ -712,14 +726,19 @@ export function collectStableDependencies(node: StableFormulaNode): FormulaDepen
 /**
  * True when a formula must be recomputed on every pass: it contains a volatile
  * function (RAND, NOW, OFFSET, …), a 3D reference (whose span follows the sheet
- * order) or a `:` between computed references (`A1:INDEX(...)`, whose extent is
- * only known when it is evaluated).
+ * order), a reference to a sheet that did not exist when it was entered, or a
+ * `:` between computed references (`A1:INDEX(...)`, whose extent is only known
+ * when it is evaluated).
  */
 export function formulaIsVolatile(node: StableFormulaNode): boolean {
   if (node.functionName && volatileFunctions.has(node.functionName.toUpperCase())) {
     return true;
   }
   if (node.type === 'ref3d' || (node.type === 'operator' && node.operator === ':')) return true;
+  // A reference to a sheet that was not there when the formula was entered holds only a position (no ids to depend on): it is
+  // recomputed on every pass, so it follows the target on every peer, whichever of them added the sheet or typed the formula.
+  if (node.cellRef?.unresolvedRow !== undefined) return true;
+  if (node.rangeRef && (node.rangeRef.start.unresolvedRow !== undefined || node.rangeRef.end.unresolvedRow !== undefined)) return true;
   for (const a of node.args ?? []) {
     if (formulaIsVolatile(a)) return true;
   }

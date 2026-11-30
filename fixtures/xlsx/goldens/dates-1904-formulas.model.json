@@ -1,0 +1,171 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "date1904": true,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {
+      "f1": {
+        "dateFormat": "YYYY-MM-DD",
+        "type": "date"
+      }
+    },
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Start"
+          },
+          "A10": {
+            "value": "B2-A2"
+          },
+          "A11": {
+            "value": "TEXT(A2,\"yyyy-mm-dd\")"
+          },
+          "A12": {
+            "value": "NETWORKDAYS(A2,B2)"
+          },
+          "A13": {
+            "value": "WORKDAY(A2,5)"
+          },
+          "A14": {
+            "value": "DATEVALUE(\"2026-11-29\")"
+          },
+          "A15": {
+            "value": "DATE(1904,1,2)"
+          },
+          "A16": {
+            "value": "DAYS(B2,A2)"
+          },
+          "A2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 44893
+          },
+          "A3": {
+            "value": "YEAR(A2)"
+          },
+          "A4": {
+            "value": "MONTH(A2)"
+          },
+          "A5": {
+            "value": "DAY(A2)"
+          },
+          "A6": {
+            "value": "WEEKDAY(A2)"
+          },
+          "A7": {
+            "value": "EDATE(A2,3)"
+          },
+          "A8": {
+            "value": "EOMONTH(A2,0)"
+          },
+          "A9": {
+            "value": "DATEDIF(A2,B2,\"D\")"
+          },
+          "B1": {
+            "value": "End"
+          },
+          "B10": {
+            "formula": "=B2-A2",
+            "value": 106
+          },
+          "B11": {
+            "formula": "=TEXT(A2,\"yyyy-mm-dd\")",
+            "value": "2026-11-29"
+          },
+          "B12": {
+            "formula": "=NETWORKDAYS(A2,B2)",
+            "value": 76
+          },
+          "B13": {
+            "format": "f1",
+            "formula": "=WORKDAY(A2,5)",
+            "style": "s1",
+            "value": 44898
+          },
+          "B14": {
+            "format": "f1",
+            "formula": "=DATEVALUE(\"2026-11-29\")",
+            "style": "s1",
+            "value": 44893
+          },
+          "B15": {
+            "format": "f1",
+            "formula": "=DATE(1904,1,2)",
+            "style": "s1",
+            "value": 1
+          },
+          "B16": {
+            "formula": "=DAYS(B2,A2)",
+            "value": 106
+          },
+          "B2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 44999
+          },
+          "B3": {
+            "formula": "=YEAR(A2)",
+            "value": 2026
+          },
+          "B4": {
+            "formula": "=MONTH(A2)",
+            "value": 11
+          },
+          "B5": {
+            "formula": "=DAY(A2)",
+            "value": 29
+          },
+          "B6": {
+            "formula": "=WEEKDAY(A2)",
+            "value": 1
+          },
+          "B7": {
+            "format": "f1",
+            "formula": "=EDATE(A2,3)",
+            "style": "s1",
+            "value": 44984
+          },
+          "B8": {
+            "format": "f1",
+            "formula": "=EOMONTH(A2,0)",
+            "style": "s1",
+            "value": 44894
+          },
+          "B9": {
+            "formula": "=DATEDIF(A2,B2,\"D\")",
+            "value": 106
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {
+            "A": 173,
+            "B": 173
+          },
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Dates1904",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {
+      "s1": {
+        "fontFamily": "Calibri",
+        "fontSize": 11
+      }
+    }
+  }
+}

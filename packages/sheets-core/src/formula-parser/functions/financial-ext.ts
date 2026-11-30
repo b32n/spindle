@@ -6,7 +6,8 @@
 
 import type { EagerFn } from './helpers';
 import { checkArity, flatten, isErrorValue, liftScalar, strictNumbers, toNum } from './helpers';
-import { toSerial } from './date';
+import { systemOf, toSerial } from './date';
+import type { DateSystem } from '../../number-format/dates';
 
 /** A finite result, or `#NUM!`. */
 function finite(n: number): number {
@@ -25,10 +26,10 @@ function cashFlows(arg: unknown): number[] {
 }
 
 /** The whole-day serials of a dates argument in order (text dates are read, other text is `#VALUE!`). */
-function cashDates(arg: unknown): number[] {
+function cashDates(arg: unknown, system: DateSystem): number[] {
   return flatten([arg]).map((v) => {
     if (typeof v === 'boolean') throw new Error('#VALUE!');
-    const day = Math.floor(toSerial(v));
+    const day = Math.floor(toSerial(v, system));
     if (day < 0) throw new Error('#NUM!'); // a date before 1900-01-00
     return day;
   });
@@ -116,19 +117,19 @@ function solveXirr(values: number[], years: number[], guess: number): number {
 }
 
 export const financialExtFunctions: Record<string, EagerFn> = {
-  XNPV: (args) => {
+  XNPV: (args, ctx) => {
     checkArity(args, 3);
     const rate = toNum(args[0]);
     const values = cashFlows(args[1]);
-    const years = yearsFromStart(values, cashDates(args[2]));
+    const years = yearsFromStart(values, cashDates(args[2], systemOf(ctx)));
     if (rate <= -1) throw new Error('#NUM!');
     return finite(xnpv(rate, values, years));
   },
 
-  XIRR: (args) => {
+  XIRR: (args, ctx) => {
     checkArity(args, 2, 3);
     const values = cashFlows(args[0]);
-    const years = yearsFromStart(values, cashDates(args[1]));
+    const years = yearsFromStart(values, cashDates(args[1], systemOf(ctx)));
     const guess = args[2] === undefined ? 0.1 : toNum(args[2]);
     if (guess <= -1 || !values.some((v) => v > 0) || !values.some((v) => v < 0)) throw new Error('#NUM!');
     return finite(solveXirr(values, years, guess));

@@ -57,14 +57,13 @@ describe('inspectXlsx', () => {
     wb.setCellValue(undefined, 0, 0, 1);
     const bytes = await patchSheet(wb, (xml) =>
       xml
-        .replace('<dimension', '<sheetPr><tabColor rgb="FFFF0000"/></sheetPr><dimension')
-        .replace('</sheetData>', '</sheetData><autoFilter ref="A1:A2"/>')
+        .replace('</sheetData>', '</sheetData><autoFilter ref="A1:A2"/><pageSetup orientation="landscape"/>')
     );
     expect(ids(await inspectXlsx(bytes))).toEqual(['xlsx.autoFilter']);
     expect(ids(await inspectXlsx(bytes, { detail: 'summary' }))).toEqual(['xlsx.autoFilter']);
     expect(ids(await inspectXlsx(bytes, { detail: 'full' }))).toEqual([
       'xlsx.autoFilter',
-      'xlsx.sheet.tabColor',
+      'xlsx.print.setup',
     ]);
   });
 

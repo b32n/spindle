@@ -280,6 +280,20 @@ describe('importXlsx: the own reader', () => {
     expect(result.warnings.filter((w) => w.includes('more than one sheet'))).toHaveLength(3);
   });
 
+  it('compares names by upper-casing (Excel) and keeps a numbered name within 31 characters', async () => {
+    const names = ['Σ', 'ς', 'ß', 'SS', 'İ', 'i̇', 'a', 'a ', 'q'.repeat(31), 'q'.repeat(31), `${'😀'.repeat(15)}x`, `${'😀'.repeat(15)}x`];
+    const bytes = await book(
+      names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join(''),
+      names.map((_, i) => [`rId${i + 1}`, 'worksheet', `worksheets/sheet${i + 1}.xml`] as [string, string, string]),
+      Object.fromEntries(names.map((_, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml('')]))
+    );
+    const result = await importXlsx(bytes);
+    expect(result.sheets.map((s) => s.name)).toEqual([
+      'Σ', 'ς (2)', 'ß', 'SS (2)', 'İ', 'i̇', 'a', 'a ', 'q'.repeat(31), `${'q'.repeat(27)} (2)`, `${'😀'.repeat(15)}x`, `${'😀'.repeat(13)} (2)`,
+    ]);
+    for (const { name } of result.sheets) expect(name.length).toBeLessThanOrEqual(31);
+  });
+
   it('quotes sheet names, and the part of a repeated sheet, shortened in its warnings', async () => {
     const long = 'L'.repeat(200);
     const bytes = await book(
@@ -297,9 +311,22 @@ describe('importXlsx: the own reader', () => {
       { 'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>') }
     );
     const result = await importXlsx(bytes);
-    expect(result.warnings).toContain(`The workbook has more than one sheet named "${'l'.repeat(63)}…"; one was renamed "${'l'.repeat(63)}…".`);
+    expect(result.warnings).toContain(`The workbook has more than one sheet named "${'l'.repeat(63)}…"; one was renamed "${'l'.repeat(27)} (2)".`);
     expect(result.sheets).toHaveLength(3);
     expect((await importXlsx(repeated)).warnings).toEqual([`The sheet "${'L'.repeat(63)}…" names the part xl/worksheets/sheet1.xml, which another sheet already uses; it was not read.`].map((w) => w));
+  });
+
+  it('reads a t="d" date of a date1904 workbook in its system (the workbook flag reaches the sheet reader)', async () => {
+    const bytes = await book('<sheet name="S" sheetId="1" r:id="rId1"/></sheets><workbookPr date1904="1"/><sheets>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], {
+      'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1" t="d"><v>1904-01-02</v></c><c r="B1" t="d"><v>1903-01-02</v></c></row>'),
+    });
+    const result = await importXlsx(bytes);
+    expect(result.workbook?.date1904).toBe(true);
+    expect([...result.sheets[0].cells.values()].map((c) => c.value)).toEqual([1, '1903-01-02']);
+    const plain = await importXlsx(await book('<sheet name="S" sheetId="1" r:id="rId1"/>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], {
+      'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1" t="d"><v>1904-01-02</v></c></row>'),
+    }));
+    expect([...plain.sheets[0].cells.values()].map((c) => c.value)).toEqual([1463]);
   });
 
   it('keeps the whole warning text small for a 10 MB sheet name', async () => {
@@ -308,7 +335,7 @@ describe('importXlsx: the own reader', () => {
       'xl/worksheets/sheet2.xml': sheetXml('<row r="1"><c r="A1" t="d"><v>y</v></c></row>'),
     });
     const result = await importXlsx(bytes);
-    expect(result.sheets.map((s) => s.name.length)).toEqual([255, 255 + ' (2)'.length]);
+    expect(result.sheets.map((s) => s.name.length)).toEqual([255, 31]); // (the repeat's number is fitted in 31 characters)
     expect(result.warnings.reduce((n, w) => n + w.length, 0)).toBeLessThan(2_000);
   });
 
@@ -445,6 +472,23 @@ describe('importXlsx: the own reader', () => {
       expect((await active('4')).index).toBe(1);
       expect((await active('99')).index).toBe(1);
       expect((await active('-3')).index).toBe(0);
+    });
+
+    it('never makes a hidden or very hidden sheet the active one: the next sheet with a tab, else the last one with a tab', async () => {
+      const hidden = '<sheet name="A" sheetId="2" state="hidden" r:id="rId2"/><sheet name="B" sheetId="4" r:id="rId4"/><sheet name="C" sheetId="6" state="veryHidden" r:id="rId6"/>';
+      const hiddenRels: Array<[string, string, string]> = [['rId2', 'worksheet', 'worksheets/sheet1.xml'], ['rId4', 'worksheet', 'worksheets/sheet2.xml'], ['rId6', 'worksheet', 'worksheets/sheet3.xml']];
+      const hiddenParts = { ...parts, 'xl/worksheets/sheet3.xml': sheetXml('') };
+      const over = { sheets: hidden, rels: hiddenRels, parts: hiddenParts };
+      expect((await active('0', over)).index).toBe(1);
+      expect((await active('1', over)).index).toBe(1);
+      expect((await active('2', over)).index).toBe(1);
+      expect((await active('9', over)).index).toBe(1);
+    });
+
+    it('is 0 when every sheet is hidden (the editor then shows the first)', async () => {
+      const all = '<sheet name="A" sheetId="2" state="hidden" r:id="rId2"/><sheet name="B" sheetId="4" state="veryHidden" r:id="rId4"/>';
+      const r: Array<[string, string, string]> = [['rId2', 'worksheet', 'worksheets/sheet1.xml'], ['rId4', 'worksheet', 'worksheets/sheet2.xml']];
+      expect(await active('1', { sheets: all, rels: r })).toEqual({ index: 0, names: ['A', 'B'] });
     });
 
     it('leaves it unset when the workbook says nothing, and is 0 when no sheet was read', async () => {

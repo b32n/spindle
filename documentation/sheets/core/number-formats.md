@@ -33,7 +33,7 @@ Codes are compiled once and cached (500 entries). `compileFormat(code)` returns 
 | `@` | text placeholder |
 | `General` | Excel's General in an 11-character column: whole numbers up to 11 digits, otherwise as many decimals as fit, `E+nn` from 1e11 and below 1e-4, trailing zeros dropped |
 | Dates and times | `yy yyyy m mm mmm mmmm mmmmm d dd ddd dddd h hh s ss AM/PM am/pm A/P a/p`, `[h] [mm] [ss]` elapsed, fractional seconds `.0 .00 .000`, `m` is minutes after an hour token or before a seconds token (otherwise a month), `[$-F800]` and `[$-F400]` alone are the en-US long date and long time |
-| Date systems | 1900 (with Excel's 29 February 1900 = serial 60 and serial 0 = "1900-01-00") and 1904, `options.dateSystem` |
+| Date systems (the editor passes the workbook's: `WorkbookImpl.date1904`) | 1900 (with Excel's 29 February 1900 = serial 60 and serial 0 = "1900-01-00") and 1904, `options.dateSystem` |
 | Values | numbers; text (text section); booleans show `TRUE`/`FALSE`; error strings (`#N/A`...) pass through; `null` is empty; `NaN` and infinities are `#NUM!` |
 
 Rounding is half away from zero on the 15 significant digits of the number (so 1.005 with `0.00` is `1.01`).

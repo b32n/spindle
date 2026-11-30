@@ -11,6 +11,7 @@ import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, 
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
+import { dateSystemOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
 import { ContextMenu } from './ContextMenu';
 import { HeaderContextMenu } from './HeaderContextMenu';
@@ -202,6 +203,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   const formulaBarHeight = 32;
   const canvasAreaHeight = height - toolbarHeight - formulaBarHeight;
   const canvasAreaWidth = width;
+  // the sheet's zoom as a scale factor (the grid is laid out at 1/zoom of the area and scaled by the page: see sheetView.ts)
+  const zoom = zoomFactor(workbook.getSheet().getZoom());
   
   // Focus floating input when it appears, or EditOverlay when returning to original sheet
   // This effect runs when dimensionVersion changes (which happens after sheet switch)
@@ -217,29 +220,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           }
         }, 50);
         
-        // Calculate initial position below the editing cell (if not already set)
-        if (!floatingInputPos && editingCellPosRef.current) {
-          const cellPos = editingCellPosRef.current;
-          // Position below the cell, with some padding
-          const floatingWidth = 280;
-          let x = cellPos.x;
-          let y = cellPos.y + cellPos.height + 4; // 4px below the cell
-          
-          // Make sure it doesn't go off the right edge
-          if (x + floatingWidth > canvasAreaWidth - 8) {
-            x = Math.max(8, canvasAreaWidth - floatingWidth - 8);
-          }
-          
-          // Make sure it doesn't go off the bottom edge (leave room for ~80px height)
-          if (y + 80 > canvasAreaHeight - 8) {
-            // Position above the cell instead
-            y = Math.max(8, cellPos.y - 80 - 4);
-          }
-          
-          setFloatingInputPos({ x, y });
-        } else if (!floatingInputPos) {
-          // Fallback to top-left if no cell position stored
-          setFloatingInputPos({ x: 8, y: 8 });
+        // Calculate initial position below the editing cell (if not already set): the cell is in grid pixels, this input is outside the zoom layer
+        if (!floatingInputPos) {
+          setFloatingInputPos(floatingInputStart(editingCellPosRef.current, zoom, { width: canvasAreaWidth, height: canvasAreaHeight }));
         }
       } else {
         // Focus EditOverlay when back on original sheet
@@ -250,7 +233,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         }, 50);
       }
     }
-  }, [dimensionVersion, isOnDifferentSheet, isEditingFormula, editValue.length, floatingInputPos, canvasAreaWidth, canvasAreaHeight]);
+  }, [dimensionVersion, isOnDifferentSheet, isEditingFormula, editValue.length, floatingInputPos, canvasAreaWidth, canvasAreaHeight, zoom]);
   
   // Reset floating input position when editing ends
   useEffect(() => {
@@ -322,7 +305,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       }
       // Recognise a typed date and store it as an Excel serial with a date
       // format — matching how Excel / Google Sheets auto-detect on entry.
-      const dateSerial = parseDateString(raw);
+      const dateSerial = parseDateString(raw, dateSystemOf(workbook));
       if (dateSerial !== null) {
         // Pick a display pattern matching the user's input style: slashes
         // round-trip as MM/DD/YYYY, dashes/dots as DD-MM-YYYY, ISO as YYYY-MM-DD.
@@ -805,7 +788,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
               // If applying date formatting to a string value, try to parse it as a date
               if (format.type && ['date', 'time', 'datetime'].includes(format.type) &&
                   cell && typeof cell.value === 'string') {
-                const dateSerial = parseDateString(cell.value);
+                const dateSerial = parseDateString(cell.value, dateSystemOf(workbook));
                 if (dateSerial !== null) {
                   updatedCell.value = dateSerial;
                 }
@@ -1174,9 +1157,24 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           flexShrink: 0,
         }}
       >
+        {/* The grid and what is placed on it (the cell editor and its hints) are laid out at the size the sheet's zoom asks for and scaled by the page */}
+        <div
+          data-testid="sheet-zoom-layer"
+          data-zoom={Math.round(zoom * 100)}
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: layoutSize(canvasAreaWidth, zoom),
+            height: layoutSize(canvasAreaHeight, zoom),
+            transform: zoomTransform(zoom),
+            transformOrigin: '0 0',
+          }}
+        >
         <CanvasGrid
-          width={canvasAreaWidth}
-          height={canvasAreaHeight}
+          width={layoutSize(canvasAreaWidth, zoom)}
+          height={layoutSize(canvasAreaHeight, zoom)}
+          zoom={zoom}
           rowHeight={rowHeight}
           colWidth={colWidth}
           headerHeight={headerHeight}
@@ -1211,6 +1209,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             height={editPosition.height}
             isEditingFormula={isEditingFormula}
             cellFormat={editingCellFormat}
+            dateSystem={dateSystemOf(workbook)}
             interceptKeyDown={formulaAssist.onKeyDown}
             onSelectionChange={setCaret}
           />
@@ -1240,6 +1239,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             />
           )}
         
+        </div>
+
         {/* Floating Formula Input - shown when editing formula on a different sheet */}
         {isEditingFormula && isOnDifferentSheet && editingCell && floatingInputPos && (
           <div
@@ -1676,6 +1677,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           isOpen={formatModal.isOpen}
           currentFormat={formatModal.currentFormat}
           sampleValue={formatModal.sampleValue}
+          dateSystem={dateSystemOf(workbook)}
           onClose={() => setFormatModal(null)}
           onApply={(format) => {
             applyFormatToSelection(format);

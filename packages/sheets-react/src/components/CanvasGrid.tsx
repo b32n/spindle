@@ -13,6 +13,7 @@ import { formatSelectionLabel } from './selectionLabel';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
+import { canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
 import { FilterManager } from '@b32nio/spindle-sheets-core';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
@@ -50,6 +51,8 @@ export interface CanvasGridProps {
   onNavigateReady?: (navigate: (cell: CellPosition) => void) => void;
   /** Disables all mutating interactions (editing, paste, cut, fill, resize, context menu). */
   readOnly?: boolean;
+  /** The scale factor the grid is shown at (the sheet's zoom, `1` at 100%): the page scales the grid, the canvas is drawn at that many more pixels. */
+  zoom?: number;
 }
 
 export const CanvasGrid = memo(function CanvasGrid({
@@ -74,6 +77,7 @@ export const CanvasGrid = memo(function CanvasGrid({
   onClipboardReady,
   onNavigateReady,
   readOnly = false,
+  zoom = 1,
 }: CanvasGridProps) {
   const { workbook } = useWorkbook();
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -211,9 +215,11 @@ export const CanvasGrid = memo(function CanvasGrid({
   // Update renderer when size changes
   useEffect(() => {
     if (rendererRef.current) {
+      // a zoomed sheet is scaled by the page: the canvas is drawn at that many more pixels so the text stays sharp
+      rendererRef.current.setPixelRatio(fittedPixelRatio(width, height, canvasPixelRatio(zoom)));
       rendererRef.current.resize(width, height);
     }
-  }, [width, height]);
+  }, [width, height, zoom]);
   
   // Update viewport when scroll changes
   useEffect(() => {
@@ -363,6 +369,7 @@ export const CanvasGrid = memo(function CanvasGrid({
       filteredRows,
       commentedCells,
       mergedRegions: sheet.getMergedRegions(),
+      ...sheetViewState(sheet, workbook),
     };
 
     renderer.setState(renderState);
@@ -441,9 +448,7 @@ export const CanvasGrid = memo(function CanvasGrid({
     // selection alone so the context menu acts on the existing range.
     if (e.button !== 0) return;
     
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = pointerInCanvas(e, canvas);
     
     // Check for resize handle
     const resizeHandleHit = !readOnly && renderer.getResizeHandleAtPoint(x, y);
@@ -584,9 +589,7 @@ export const CanvasGrid = memo(function CanvasGrid({
     const renderer = rendererRef.current;
     if (!canvas || !renderer) return;
     
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = pointerInCanvas(e, canvas);
     
     // Update cursor
     const cursor = getCursor(x, y);
@@ -789,7 +792,7 @@ export const CanvasGrid = memo(function CanvasGrid({
           });
         const series = hasFormula
           ? { kind: 'copy' as const }
-          : detectSeries(sourceValues, { isDate });
+          : detectSeries(sourceValues, { isDate, dateSystem: dateSystemOf(workbook) });
 
         for (let pos = targetStart; pos <= targetEnd; pos++) {
           if (pos >= srcStart && pos <= srcEnd) continue; // leave the source intact
@@ -896,9 +899,7 @@ export const CanvasGrid = memo(function CanvasGrid({
     const renderer = rendererRef.current;
     if (!canvas || !renderer) return;
 
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = pointerInCanvas(e, canvas);
 
     const cell = renderer.getCellAtPoint(x, y);
     if (cell) {
@@ -919,9 +920,7 @@ export const CanvasGrid = memo(function CanvasGrid({
     const renderer = rendererRef.current;
     if (!canvas || !renderer || !onContextMenu) return;
     
-    const rect = canvas.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = e.clientY - rect.top;
+    const { x, y } = pointerInCanvas(e, canvas);
     
     // Check for header click first
     const header = renderer.getHeaderAtPoint(x, y);

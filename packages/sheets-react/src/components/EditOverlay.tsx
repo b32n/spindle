@@ -1,6 +1,6 @@
 import React, { memo, useRef, useEffect, useCallback, useState, useImperativeHandle, forwardRef } from 'react';
 import type { CellFormat } from '@b32nio/spindle-sheets-core';
-import { excelDateToJS, dateStringToExcelSerial, dateTimeStringToExcelSerial } from '@b32nio/spindle-sheets-core';
+import { pickerSerialOf, pickerValueOf } from './sheetView';
 
 export interface EditOverlayRef {
   insertAtCursor: (text: string, replaceExisting?: boolean) => void;
@@ -26,6 +26,8 @@ export interface EditOverlayProps {
   onBlurCapture?: () => void;
   isEditingFormula?: boolean;
   cellFormat?: CellFormat;
+  /** The workbook's date system (absent: 1900): the date picker reads and writes serials in it. */
+  dateSystem?: 1900 | 1904;
   /** Intercepts a keydown before the editor acts on it; return true if consumed. */
   interceptKeyDown?: (e: React.KeyboardEvent<HTMLInputElement>) => boolean;
   /** Reports the caret offset whenever it moves. */
@@ -48,6 +50,7 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
   onBlurCapture,
   isEditingFormula = false,
   cellFormat,
+  dateSystem,
   interceptKeyDown,
   onSelectionChange,
 }, ref) {
@@ -63,48 +66,10 @@ export const EditOverlay = memo(forwardRef<EditOverlayRef, EditOverlayProps>(fun
   const showTimePicker = cellFormat?.type === 'time';
   const showDateTimePicker = cellFormat?.type === 'datetime';
 
-  // Convert Excel date serial to HTML date/time input format
-  const getPickerValue = useCallback(() => {
-    if (!cellFormat) return '';
-
-    // Try to parse the current value as a number (Excel date serial)
-    const numValue = parseFloat(value);
-    if (isNaN(numValue)) return '';
-
-    const jsDate = excelDateToJS(numValue);
-
-    if (showDatePicker) {
-      return jsDate.toISOString().split('T')[0]; // YYYY-MM-DD
-    } else if (showTimePicker) {
-      return jsDate.toTimeString().slice(0, 5); // HH:MM
-    } else if (showDateTimePicker) {
-      return jsDate.toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM
-    }
-
-    return '';
-  }, [value, cellFormat, showDatePicker, showTimePicker, showDateTimePicker]);
-
-  // Convert an HTML date/time input value back to an Excel serial number.
-  // getPickerValue / excelDateToJS work in UTC (serial 0 = 1899-12-30 UTC), so
-  // this inverse must build the serial in UTC too — a local-time round trip
-  // drifts by a whole day in negative-UTC timezones (the picker showed the right
-  // date but committing it decremented the stored serial).
-  const convertPickerToSerial = useCallback((pickerValue: string) => {
-    if (!pickerValue) return '';
-    const DAY_MS = 24 * 60 * 60 * 1000;
-
-    if (showDatePicker) {
-      return String(dateStringToExcelSerial(pickerValue));
-    } else if (showTimePicker) {
-      // For time-only, assume today's date (behavior unchanged).
-      const today = new Date().toISOString().split('T')[0];
-      const jsDate = new Date(today + 'T' + pickerValue + ':00');
-      return String(Math.floor((jsDate.getTime() - new Date(1899, 11, 30).getTime()) / DAY_MS));
-    } else if (showDateTimePicker) {
-      return String(dateTimeStringToExcelSerial(pickerValue));
-    }
-    return pickerValue;
-  }, [showDatePicker, showTimePicker, showDateTimePicker]);
+  // The date/time input's value of the serial being edited, and the serial of what the user picked (the date system of the workbook: see sheetView.ts)
+  const pickerKind = showDatePicker ? 'date' : showTimePicker ? 'time' : showDateTimePicker ? 'datetime' : undefined;
+  const getPickerValue = useCallback(() => pickerValueOf(value, pickerKind, dateSystem), [value, dateSystem, pickerKind]);
+  const convertPickerToSerial = useCallback((pickerValue: string) => pickerSerialOf(pickerValue, pickerKind, dateSystem), [dateSystem, pickerKind]);
   
   // Track the last inserted reference position for replacement
   const lastInsertRef = useRef<{ start: number; end: number } | null>(null);

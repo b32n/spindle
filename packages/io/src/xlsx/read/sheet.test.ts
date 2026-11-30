@@ -17,7 +17,6 @@ interface Options {
   head?: string;
   tail?: string;
   strings?: Array<string | XlsxSharedString>;
-  date1904?: boolean;
   rels?: XlsxRelationship[];
   state?: XlsxSheetRef['state'];
   name?: string;
@@ -32,6 +31,8 @@ interface Options {
   budget?: ReadBudget;
   /** The cell formats' looks shared with other sheets read in the test. */
   formats?: LookCache;
+  /** The workbook counts days from 1904-01-01. */
+  date1904?: boolean;
 }
 
 const refOf = (over: Partial<XlsxSheetRef> = {}): XlsxSheetRef => ({
@@ -58,10 +59,10 @@ function run(xml: string | undefined, ref: XlsxSheetRef, o: Options, warnings: s
     styles: parseStyles(el(`<styleSheet ${MAIN_NS}>${STYLES}</styleSheet>`), DEFAULT_THEME_COLORS),
     sharedStrings: (o.strings ?? []).map((s) => (typeof s === 'string' ? { text: s } : s)),
     colors: { themeColors: DEFAULT_THEME_COLORS },
-    date1904: o.date1904 ?? false,
     maxSheetFormulaChars: o.maxFormulaChars,
     budget: o.budget ?? (o.ranges === undefined && o.rows === undefined && o.limits === undefined ? undefined : readBudget({ ...DEFAULT_IMPORT_LIMITS, maxRanges: o.ranges ?? DEFAULT_IMPORT_LIMITS.maxRanges, maxRows: o.rows ?? DEFAULT_IMPORT_LIMITS.maxRows, ...o.limits })),
     formats: o.formats,
+    date1904: o.date1904,
     warn: (m) => warnings.push(m),
   });
 }
@@ -107,6 +108,19 @@ describe('readSheet: values', () => {
     expect(cell(sheet, '0:2')?.value).toBe('nonsense');
     expect(warnings).toEqual(['S!C1: "nonsense" is not a date; imported as text']);
     expect(cell(sheet, '0:3')).toBeUndefined();
+  });
+
+  it('reads ISO dates (t="d") of a 1904 workbook as serials of that system, and keeps one before 1904-01-01 as text with a warning', () => {
+    const { sheet, warnings } = read(
+      row(1, '<c r="A1" t="d"><v>1904-01-01</v></c><c r="B1" t="d"><v>2024-03-15T12:00:00</v></c><c r="C1" t="d"><v>1903-12-31</v></c><c r="D1" t="d"><v>1900-01-01</v></c><c r="E1" t="d"><v>nonsense</v></c>'),
+      { date1904: true }
+    );
+    expect(cell(sheet, '0:0')?.value).toBe(0);
+    expect(cell(sheet, '0:1')?.value).toBe(45366.5 - 1462);
+    expect(cell(sheet, '0:2')?.value).toBe('1903-12-31');
+    expect(cell(sheet, '0:3')?.value).toBe('1900-01-01');
+    const why = ' is not a date on or after 1904-01-01 (the first day of this workbook\'s date system); imported as text';
+    expect(warnings).toEqual([`S!C1: "1903-12-31"${why}`, `S!D1: "1900-01-01"${why}`, `S!E1: "nonsense"${why}`]);
   });
 
   it('keeps a date that does not exist as text, with a warning', () => {
@@ -164,20 +178,10 @@ describe('readSheet: values', () => {
     expect(warnings).toEqual(['S: 6 cell(s) refer to a shared string the file does not have; imported as empty.']);
   });
 
-  it('moves 1904-system dates to 1900 serials, only where the number format shows a date', () => {
-    const { sheet } = read(row(1, '<c r="A1" s="2"><v>0</v></c><c r="B1"><v>5</v></c><c r="C1" s="3"><v>5</v></c><c r="D1" s="2"><f>NOW()</f><v>10</v></c><c r="E1" s="2" t="str"><v>text</v></c>'), { date1904: true });
-    expect(cell(sheet, '0:0')?.value).toBe(1462);
-    expect(cell(sheet, '0:1')?.value).toBe(5);
-    expect(cell(sheet, '0:2')?.value).toBe(5);
-    expect(cell(sheet, '0:3')?.value).toBe(1472);
-    expect(cell(sheet, '0:4')?.value).toBe('text');
-    expect(cell(read(row(1, '<c r="A1" s="2"><v>0</v></c>')).sheet, '0:0')?.value).toBe(0);
-  });
-
-  it('does not take an escaped letter for a date token: `0\\ \\d` in a 1904 workbook stays a number', () => {
-    const { sheet } = read(row(1, '<c r="A1" s="5"><v>7</v></c>'), { date1904: true });
-    expect(cell(sheet, '0:0')?.value).toBe(7);
-    expect(cell(sheet, '0:0')?.numberFormat).toEqual({ code: '0 \\d' });
+  it('keeps a serial as the file has it: a 1904 workbook counts from 1904-01-01 and says so with date1904, nothing is moved', () => {
+    const { sheet } = read(row(1, '<c r="A1" s="2"><v>0</v></c><c r="B1"><v>5</v></c><c r="C1" s="3"><v>5</v></c><c r="D1" s="2"><f>NOW()</f><v>10</v></c><c r="E1" s="2" t="str"><v>text</v></c>'));
+    expect([0, 1, 2, 3, 4].map((c) => cell(sheet, `0:${c}`)?.value)).toEqual([0, 5, 5, 10, 'text']);
+    expect(cell(sheet, '0:0')?.numberFormat).toEqual({ code: 'm/d/yyyy' });
   });
 });
 
@@ -224,6 +228,24 @@ describe('isoToSerial', () => {
     '2020-01-01T24:00', '2020-01-01T10:60', '2020-01-01T10:00:60', '1899-12-29', '1899-12-30', '1899-12-31', '0099-12-31', '0000-01-01', '0001-01-01',
   ])('%s is not a date: it does not exist or Excel has no serial for it (a year under 100 is not read as 19xx)', (text) => {
     expect(isoToSerial(text)).toBeUndefined();
+  });
+
+  // the 1904 system: serial 0 is 1904-01-01, which is serial 1462 of the 1900 system
+  it.each([
+    ['1904-01-01', 0],
+    ['1904-01-02', 1],
+    ['1904-02-29', 59],
+    ['2000-01-01', 36526 - 1462],
+    ['2000-01-01T06:00', 36526.25 - 1462],
+    ['2024-12-31T23:59', 45657 + 1439 / 1440 - 1462],
+    ['9999-12-31', 2958465 - 1462],
+  ])('%s is serial %p in a 1904 workbook', (text, serial) => {
+    expect(isoToSerial(text, true)).toBeCloseTo(serial, 9);
+    expect(isoToSerial(text, false)).toBeCloseTo(serial + 1462, 9);
+  });
+
+  it.each(['1903-12-31', '1903-12-31T23:59', '1900-03-01', '1900-01-01', '1899-12-31', '0001-01-01', '2020-02-30'])('%s has no serial in a 1904 workbook', (text) => {
+    expect(isoToSerial(text, true)).toBeUndefined();
   });
 
   it.each(['', 'x', '2000-1-1', '2000-01-01T6:00', '01/01/2000', '2000-13-45x'])('%j is not a date', (text) => {
@@ -641,6 +663,50 @@ describe('readSheet: views, properties, defaults, extensions', () => {
   });
 });
 
+describe('readSheet: sheet properties the editor keeps (S7)', () => {
+  const view = (attrs: string, extra = '') => read('', { head: `${extra}<sheetViews><sheetView ${attrs}/></sheetViews>` });
+
+  it('reads the zoom, hidden grid lines and the right-to-left view of the first view, and the tab colour as #rrggbb', () => {
+    const { sheet } = read('', { head: '<sheetPr><tabColor rgb="FF00B050"/></sheetPr><sheetViews><sheetView zoomScale="150" showGridLines="0" rightToLeft="1"/></sheetViews>' });
+    expect([sheet.zoom, sheet.showGridLines, sheet.rtl, sheet.tabColor]).toEqual([150, false, true, '#00b050']);
+    // a theme colour with a tint and an indexed colour are resolved to RGB
+    expect(read('', { head: '<sheetPr><tabColor theme="5" tint="0.4"/></sheetPr>' }).sheet.tabColor).toBe('#f4b183');
+    expect(read('', { head: '<sheetPr><tabColor indexed="10"/></sheetPr>' }).sheet.tabColor).toBe('#ff0000');
+  });
+
+  it('leaves out what is the default: 100% zoom, shown grid lines, left to right, no tab colour, a visible sheet', () => {
+    const { sheet } = view('zoomScale="100" showGridLines="1" rightToLeft="0"');
+    expect(Object.keys(sheet).filter((k) => ['zoom', 'showGridLines', 'rtl', 'tabColor', 'visibility'].includes(k))).toEqual([]);
+    expect(Object.keys(read('').sheet).filter((k) => ['zoom', 'showGridLines', 'rtl', 'tabColor', 'visibility'].includes(k))).toEqual([]);
+    expect(read('', { head: '<sheetPr><tabColor auto="1"/></sheetPr>' }).sheet.tabColor).toBeUndefined();
+  });
+
+  it('takes the state of the sheet: hidden and very hidden are kept, anything else the reader made visible is not carried', () => {
+    expect(read('', { state: 'hidden' }).sheet.visibility).toBe('hidden');
+    expect(read('', { state: 'veryHidden' }).sheet.visibility).toBe('veryHidden');
+    expect(read('', { state: 'visible' }).sheet.visibility).toBeUndefined();
+  });
+
+  it.each(['NaN', '-5', '0', '9', '401', '1e9', '99999999999999999999', 'abc', '', '0x40', 'Infinity'])('zoomScale="%s" is outside Excel\'s 10 to 400 or not a number: the sheet is shown at 100%, with one warning', (zoom) => {
+    const { sheet, warnings } = view(`zoomScale="${zoom}"`);
+    expect(sheet.zoom).toBeUndefined();
+    const parsed = Number(zoom);
+    if (zoom !== '' && Number.isFinite(parsed) && /^[-\d.e]+$/i.test(zoom)) expect(warnings.some((w) => /zoom .* outside Excel's range/.test(w))).toBe(true);
+  });
+
+  it('rounds a fractional zoom and keeps the bounds 10 and 400', () => {
+    expect(view('zoomScale="149.6"').sheet.zoom).toBe(150);
+    expect(view('zoomScale="10"').sheet.zoom).toBe(10);
+    expect(view('zoomScale="400"').sheet.zoom).toBe(400);
+  });
+
+  it('ignores a tab colour that cannot be resolved (garbage attributes)', () => {
+    expect(read('', { head: '<sheetPr><tabColor rgb="zzzzzzzz"/></sheetPr>' }).sheet.tabColor).toBeUndefined();
+    expect(read('', { head: '<sheetPr><tabColor theme="999"/></sheetPr>' }).sheet.tabColor).toBeUndefined();
+    expect(read('', { head: '<sheetPr><tabColor/></sheetPr>' }).sheet.tabColor).toBeUndefined();
+  });
+});
+
 describe('readSheet: damage', () => {
   it('reads an absent part as an empty sheet', () => {
     const sheet = run(undefined, refOf({ name: 'Gone' }), {}, []);
@@ -699,7 +765,7 @@ describe('readSheet: counts and sizes are bounded', () => {
   it('draws merges and hyperlinks on the same budget, and the budget on all the sheets that share it', () => {
     const budget = readBudget({ ...DEFAULT_IMPORT_LIMITS, maxRanges: 4 });
     const warnings: string[] = [];
-    const ctx = { styles: parseStyles(el(`<styleSheet ${MAIN_NS}/>`), DEFAULT_THEME_COLORS), sharedStrings: [], colors: { themeColors: DEFAULT_THEME_COLORS }, date1904: false, budget, warn: (m: string) => warnings.push(m) };
+    const ctx = { styles: parseStyles(el(`<styleSheet ${MAIN_NS}/>`), DEFAULT_THEME_COLORS), sharedStrings: [], colors: { themeColors: DEFAULT_THEME_COLORS }, budget, warn: (m: string) => warnings.push(m) };
     const xml = `<worksheet ${MAIN_NS} ${REL_NS}><sheetData/><mergeCells>${merge(0)}${merge(1)}${merge(2)}</mergeCells><hyperlinks>${link(0)}${link(1)}</hyperlinks></worksheet>`;
     const first = readSheet(xml, refOf({ name: 'One', rels }), ctx);
     expect(first.mergedRanges).toHaveLength(3);
@@ -1087,7 +1153,7 @@ describe('readSheet: rows with settings are bounded by the package budget (maxRo
   it('shares the budget over the sheets of a package', () => {
     const budget = readBudget({ ...DEFAULT_IMPORT_LIMITS, maxRows: 5 });
     const warnings: string[] = [];
-    const ctx = { styles: parseStyles(el(`<styleSheet ${MAIN_NS}/>`), DEFAULT_THEME_COLORS), sharedStrings: [], colors: { themeColors: DEFAULT_THEME_COLORS }, date1904: false, budget, warn: (m: string) => warnings.push(m) };
+    const ctx = { styles: parseStyles(el(`<styleSheet ${MAIN_NS}/>`), DEFAULT_THEME_COLORS), sharedStrings: [], colors: { themeColors: DEFAULT_THEME_COLORS }, budget, warn: (m: string) => warnings.push(m) };
     const xml = `<worksheet ${MAIN_NS}><sheetData>${rows(3)}</sheetData></worksheet>`;
     expect(readSheet(xml, refOf({ name: 'A' }), ctx).details?.rows).toHaveLength(3);
     expect(readSheet(xml, refOf({ name: 'B' }), ctx).details?.rows).toHaveLength(2);
@@ -1100,7 +1166,7 @@ describe('readSheet: rows and cells are read only directly in sheetData', () => 
   it('does not read a row, or a cell, of another top-level element', () => {
     const xml = `<worksheet ${MAIN_NS}><foo><row r="1" ht="9"><c r="A1"><v>1</v></c></row></foo><sheetData><row r="2"><c r="A2"><v>2</v></c></row></sheetData><bar><row r="3"><c r="A3"><v>3</v></c></row></bar></worksheet>`;
     const warnings: string[] = [];
-    const sheet = readSheet(xml, refOf(), { styles: parseStyles(undefined, DEFAULT_THEME_COLORS), sharedStrings: [], colors: { themeColors: DEFAULT_THEME_COLORS }, date1904: false, warn: (m) => warnings.push(m) });
+    const sheet = readSheet(xml, refOf(), { styles: parseStyles(undefined, DEFAULT_THEME_COLORS), sharedStrings: [], colors: { themeColors: DEFAULT_THEME_COLORS }, warn: (m) => warnings.push(m) });
     expect([...sheet.cells.keys()]).toEqual(['1:0']);
     expect(sheet.details?.rows).toEqual([]);
     expect(warnings).toEqual([]);

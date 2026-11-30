@@ -47,7 +47,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   const budget = readBudget(limits, pkg.loss);
   const readParts = new Set<string>();
   const formats = readFormats(parts.styles, budget, (message) => warnings.push(message));
-  // where each workbook sheet (by its place in the workbook) went in `sheets`, for the active tab
+  // where each workbook sheet that has a tab (by its place in the workbook) went in `sheets`, for the active tab: a hidden sheet is never the active one
   const placed = new Map<number, number>();
   for (const [position, ref] of parts.workbook.sheets.entries()) {
     // only worksheets are read (a chart sheet has no cells), and one whose part is missing was already reported by the package
@@ -88,7 +88,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
       names.forget(name);
       continue;
     }
-    placed.set(position, sheets.length);
+    if (sheet.visibility === undefined) placed.set(position, sheets.length);
     sheets.push(sheet);
   }
   sheetWarnings.close();
@@ -96,49 +96,73 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   // the package's own warnings (damaged parts, unresolvable relationships) come first, in the order they were met
   return {
     sheets,
-    activeSheetIndex: activeSheet(parts.workbook.activeTab, placed, sheets.length),
+    activeSheetIndex: activeSheet(parts.workbook.activeTab, placed),
     warnings: [...new Set([...pkg.warnings, ...warnings])],
     ...toImportExtras(parts),
     limitLoss: pkg.loss.items(),
   };
 }
 
+/** Excel's limit on a sheet name, in UTF-16 code units: the names the import gives a repeated name stay within it. */
+const SHEET_NAME_MAX = 31;
+
+/** Two sheet names are one name when their upper-cased forms are equal (Excel's rule: `ß` and `SS`, `σ` and `ς`; trailing spaces count). The editor's model folds the same way. */
+const fold = (name: string): string => name.toUpperCase();
+
+/** `name` and `suffix`, the end of `name` cut so the result has at most 31 code units (a surrogate pair is never split). */
+function withSuffix(name: string, suffix: string): string {
+  const room = SHEET_NAME_MAX - suffix.length;
+  if (name.length <= room) return name + suffix;
+  let cut = room;
+  const last = name.charCodeAt(cut - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut--;
+  return name.slice(0, cut) + suffix;
+}
+
 /**
  * Sheet names are unique without regard to case (Excel never writes a clash, other producers do): later ones get ` (2)`, ` (3)`, ...
- * and a warning. The next number for each name is kept, so naming many sheets alike costs no more than naming them apart.
+ * (the name is cut to leave room for it within 31 characters) and a warning. The next number for each name is kept, so naming many
+ * sheets alike costs no more than naming them apart.
  */
 class Names {
   private readonly taken = new Set<string>();
   private readonly next = new Map<string, number>();
 
   unique(name: string, warnings: CappedWarnings): string {
-    const key = name.toLowerCase();
+    const key = fold(name);
     let candidate = name;
     if (this.taken.has(key)) {
       let n = this.next.get(key) ?? 2;
-      do candidate = `${name} (${n++})`;
-      while (this.taken.has(candidate.toLowerCase()));
+      do candidate = withSuffix(name, ` (${n++})`);
+      while (this.taken.has(fold(candidate)));
       this.next.set(key, n);
       warnings.add(`The workbook has more than one sheet named "${abbreviate(name)}"; one was renamed "${abbreviate(candidate)}".`);
     }
-    this.taken.add(candidate.toLowerCase());
+    this.taken.add(fold(candidate));
     return candidate;
   }
 
   /** The name of a sheet that was not kept is free again. */
   forget(name: string): void {
-    this.taken.delete(name.toLowerCase());
+    this.taken.delete(fold(name));
   }
 }
 
 /**
  * The editor's active sheet for the workbook's `activeTab` (a place among all sheets, chart sheets and sheets without a part
- * included; none: the editor's default). When that sheet was not read, the next one that was; past the last one, the last. Never outside `sheets`.
+ * included; none: the editor's default), among the sheets that have a tab (`placed`: hidden and very hidden sheets are not in it). When the
+ * sheet at that place was not read or is hidden, the next one that is shown; past the last one, the last one shown. 0 when
+ * no sheet is shown (the consumer keeps one visible). Never outside `sheets`.
  */
-function activeSheet(activeTab: number | undefined, placed: ReadonlyMap<number, number>, count: number): number | undefined {
+function activeSheet(activeTab: number | undefined, placed: ReadonlyMap<number, number>): number | undefined {
   if (activeTab === undefined) return undefined;
+  if (placed.size === 0) return 0;
   const tab = Math.max(activeTab, 0);
   let best: number | undefined;
-  for (const position of placed.keys()) if (position >= tab && (best === undefined || position < best)) best = position;
-  return best === undefined ? Math.max(count - 1, 0) : (placed.get(best) as number);
+  let last = -1;
+  for (const position of placed.keys()) {
+    if (position >= tab && (best === undefined || position < best)) best = position;
+    if (position > last) last = position;
+  }
+  return placed.get(best ?? last) as number;
 }

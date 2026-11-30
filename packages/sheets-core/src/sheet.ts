@@ -9,7 +9,8 @@
 //     numeric index a cell appears at changes, but its identity does not.
 
 import { sanitizeLineFormat } from './line-format';
-import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat } from './types';
+import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
+import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
@@ -37,9 +38,14 @@ function rangesIntersect(a: Range, b: Range): boolean {
 export class CellMap extends Map<string, Cell> {
   maybeFormulas = false;
   maybeCachedOnly = false;
+  /** Told when the store first takes a formula (the workbook keeps the list of sheets that hold any, so it need not look at the others). */
+  onFirstFormula: (() => void) | undefined;
 
   override set(key: string, cell: Cell): this {
-    if (cell.formula !== undefined || cell.formulaAst !== undefined) this.maybeFormulas = true;
+    if (cell.formula !== undefined || cell.formulaAst !== undefined) {
+      if (!this.maybeFormulas) this.onFirstFormula?.();
+      this.maybeFormulas = true;
+    }
     if (cell.cachedOnly) this.maybeCachedOnly = true;
     return super.set(key, cell);
   }
@@ -47,7 +53,10 @@ export class CellMap extends Map<string, Cell> {
 
 export class SheetImpl implements Sheet {
   id: string;
+  /** The name formulas and tabs use (the effective name): `rawName`, made unique among the sheets by the workbook. */
   name: string;
+  /** The name as the user typed it (and as it is stored in a shared document); `name` is derived from it. */
+  rawName: string;
   cells: CellMap = new CellMap(); // key: "rowId:colId"
   config: SheetConfig;
   rowCount: number;
@@ -98,6 +107,7 @@ export class SheetImpl implements Sheet {
   constructor(id: string, name: string, config: Partial<SheetConfig> = {}) {
     this.id = id;
     this.name = name;
+    this.rawName = name;
     this.config = {
       defaultRowHeight: 20,
       defaultColWidth: 100,
@@ -267,11 +277,14 @@ export class SheetImpl implements Sheet {
     return height ?? this.config.defaultRowHeight ?? 20;
   }
 
+  /** Sets a row height; the bounds are those the reader applies (finite, above 0, at most `MAX_LINE_SIZE`), so a peer and a reload see what this model keeps. A value outside them changes nothing. */
   setRowHeight(row: number, height: number): void {
+    const size = sanitizeSize(height);
+    if (size === undefined) return;
     if (!this.config.rowHeights) {
       this.config.rowHeights = new Map();
     }
-    this.config.rowHeights.set(this.ensureRowId(row), height);
+    this.config.rowHeights.set(this.ensureRowId(row), size);
     this.notifyStructureChange();
   }
 
@@ -281,11 +294,14 @@ export class SheetImpl implements Sheet {
     return width ?? this.config.defaultColWidth ?? 100;
   }
 
+  /** Sets a column width, within the same bounds as {@link setRowHeight}. */
   setColWidth(col: number, width: number): void {
+    const size = sanitizeSize(width);
+    if (size === undefined) return;
     if (!this.config.colWidths) {
       this.config.colWidths = new Map();
     }
-    this.config.colWidths.set(this.ensureColId(col), width);
+    this.config.colWidths.set(this.ensureColId(col), size);
     this.notifyStructureChange();
   }
 
@@ -598,6 +614,65 @@ export class SheetImpl implements Sheet {
 
   hasFrozenPanes(): boolean {
     return (this.config.frozenRows ?? 0) > 0 || (this.config.frozenCols ?? 0) > 0;
+  }
+
+  // ============================================
+  // Sheet properties: visibility, tab colour, zoom, gridlines, right-to-left
+  // ============================================
+
+  getVisibility(): SheetVisibility {
+    return this.config.visibility ?? 'visible';
+  }
+
+  /** Show, hide or very-hide the sheet's tab. (Keeping one sheet visible is the workbook's rule: see `WorkbookImpl.setSheetVisibility`.) Anything but the three states is ignored. */
+  setVisibility(visibility: SheetVisibility): void {
+    const clean = sanitizeVisibility(visibility);
+    if (clean === undefined) return;
+    this.config.visibility = clean === 'visible' ? undefined : clean;
+    this.notifyStructureChange();
+  }
+
+  getTabColor(): string | undefined {
+    return this.config.tabColor;
+  }
+
+  /** `#rrggbb`, or `undefined` to clear it; anything else is ignored. */
+  setTabColor(color: string | undefined): void {
+    const clean = color === undefined ? undefined : sanitizeTabColor(color);
+    if (color !== undefined && clean === undefined) return;
+    this.config.tabColor = clean;
+    this.notifyStructureChange();
+  }
+
+  /** Percent (100 when none is set). */
+  getZoom(): number {
+    return this.config.zoom ?? 100;
+  }
+
+  /** A whole percent from 10 to 400 (100 clears it); anything else is ignored. */
+  setZoom(percent: number): void {
+    const clean = sanitizeZoom(percent);
+    if (clean === undefined) return;
+    this.config.zoom = clean === 100 ? undefined : clean;
+    this.notifyStructureChange();
+  }
+
+  getShowGridLines(): boolean {
+    return this.config.showGridLines !== false;
+  }
+
+  setShowGridLines(show: boolean): void {
+    this.config.showGridLines = show;
+    this.notifyStructureChange();
+  }
+
+  isRtl(): boolean {
+    return this.config.rtl === true;
+  }
+
+  setRtl(rtl: boolean): void {
+    this.config.rtl = rtl ? true : undefined;
+    this.notifyStructureChange();
   }
 
   // ============================================

@@ -6,6 +6,8 @@ interface FormatCellsModalProps {
   isOpen: boolean;
   currentFormat?: CellFormat;
   sampleValue?: number;
+  /** The workbook's date system: the sample of a date format is a serial of it. */
+  dateSystem?: 1900 | 1904;
   onClose: () => void;
   onApply: (format: CellFormat) => void;
 }
@@ -42,6 +44,7 @@ export const FormatCellsModal = memo(function FormatCellsModal({
   isOpen,
   currentFormat,
   sampleValue = 1234.56,
+  dateSystem,
   onClose,
   onApply,
 }: FormatCellsModalProps) {
@@ -156,7 +159,7 @@ export const FormatCellsModal = memo(function FormatCellsModal({
         ? { ...format, type: 'custom' as const, pattern: customPattern }
         : format;
 
-      return formatNumber(sampleValue, testFormat as CellFormat);
+      return formatNumber(sampleValue, testFormat as CellFormat, { dateSystem });
     } catch {
       return 'Invalid format';
     }

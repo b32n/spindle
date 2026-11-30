@@ -5,7 +5,7 @@
 // concrete values before calling exportXlsx.
 
 import type { ImportLossItem } from '../loss';
-import type { XlsxFormulaInfo, XlsxSharedString, XlsxSheetDetails, XlsxStyles, XlsxTheme, XlsxWorkbookInfo } from './package-types';
+import type { XlsxCalcProperties, XlsxFormulaInfo, XlsxSharedString, XlsxSheetDetails, XlsxSheetState, XlsxStyles, XlsxTheme, XlsxWorkbookInfo } from './package-types';
 
 export type SpreadsheetCellValue = string | number | boolean | null;
 
@@ -121,6 +121,16 @@ export interface SpreadsheetSheet {
   defaultRowHeight?: number;
   frozenRows?: number;
   frozenCols?: number;
+  /** `hidden` and `veryHidden` sheets have no tab in the editor; absent: visible. Read as the file's `state` allow-list (`visible | hidden | veryHidden`), written back only for those three. */
+  visibility?: XlsxSheetState;
+  /** `#rrggbb`: the colour of the sheet's tab (theme and indexed colours resolved by the reader). */
+  tabColor?: string;
+  /** Percent, a whole number from 10 to 400 (Excel's range); absent: 100. */
+  zoom?: number;
+  /** The grid lines are hidden when `false`; absent: shown. */
+  showGridLines?: boolean;
+  /** Right-to-left sheet view (`rightToLeft` of the sheet view). */
+  rtl?: boolean;
   mergedRanges?: SpreadsheetMergedRange[];
   /** What the own reader read besides the cells: properties, views, defaults, column and row formats, links, raw extensions (S2). */
   details?: XlsxSheetDetails;
@@ -129,6 +139,10 @@ export interface SpreadsheetSheet {
 export interface SpreadsheetExportInput {
   sheets: SpreadsheetSheet[];
   activeSheetIndex?: number;
+  /** The workbook uses the 1904 date system (`workbookPr date1904`): serials in `cells` are written as they are, never shifted. */
+  date1904?: boolean;
+  /** The calculation settings (`calcPr`) written back: only the fields the file format allows, in their ranges (the writer checks them). */
+  calc?: XlsxCalcProperties;
 }
 
 export interface SpreadsheetImportResult {

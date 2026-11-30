@@ -5,6 +5,7 @@ import type { Cell, Range, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { FormulaAutocomplete } from './FormulaAutocomplete';
 import { FormulaSignatureHint } from './FormulaSignatureHint';
 import { formatSelectionLabel } from './selectionLabel';
+import { dateSystemOf } from './sheetView';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 
 interface FormulaBarProps {
@@ -25,7 +26,7 @@ export const CACHED_ONLY_NOTICE =
  * their value using the cell's date pattern (so the user sees "1/12/2020",
  * not the underlying serial number).
  */
-function getFormulaBarText(cell: Cell | undefined, workbook: WorkbookImpl): string {
+export function getFormulaBarText(cell: Cell | undefined, workbook: WorkbookImpl): string {
   if (!cell) return '';
   if (cell.formula) return cell.formula;
   if (cell.value === null || cell.value === undefined) return '';
@@ -33,7 +34,7 @@ function getFormulaBarText(cell: Cell | undefined, workbook: WorkbookImpl): stri
     const format = workbook.getFormatPool().get(cell.formatId);
     if (format && (format.type === 'date' || format.type === 'datetime')) {
       try {
-        return formatJSDate(excelDateToJS(cell.value), format.dateFormat || 'MM/DD/YYYY');
+        return formatJSDate(excelDateToJS(cell.value, dateSystemOf(workbook)), format.dateFormat || 'MM/DD/YYYY');
       } catch {
         // fall through to raw value
       }

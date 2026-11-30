@@ -120,6 +120,50 @@ statistical, date/time, information, financial, reference and array categories
       comparison and arithmetic included) and on export the same bare-range rule only at the top level. The repros are `known divergence` tests in
       `xlsx-implicit-intersection.test.ts`. Named ranges and structured references are not intersected either.
 
+- [ ] **Calculation settings are stored, not applied** (S7; unowned: no later plan entry covers it). `calcPr` is kept and written back (`WorkbookImpl.calcSettings`),
+      but manual calculation, iterative calculation (`iterate`, `iterateCount`, `iterateDelta`), precision as displayed and R1C1 references are not applied: a
+      circular reference always takes the circular value (0 by default: `circularReferenceMode`), as `settleCircularMarkers` does. Repro: a file with
+      `<calcPr iterate="1" iterateCount="100"/>` and `A1: =A1+1` opens with A1 = 0, Excel shows 100 after a recalculation.
+- [ ] **Print areas and print titles are not stored** (S7 left the hook; S8, named ranges, owns them). The reader already returns `_xlnm.Print_Area` and
+      `_xlnm.Print_Titles` in `XlsxWorkbookInfo.definedNames` (`builtin: true`, with `localSheetId`) and the loss detector reports them (`xlsx.print.areas`,
+      `.titles`); nothing in the model holds them yet and a save drops them.
+- [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
+- [ ] **The cell editor's time picker shows and stores the wrong time** (found in the S7 review, not caused by it; unowned: no later plan entry covers it). `pickerValueOf(text, 'time')`
+      reads the serial through `excelDateToJS`, which drops the fraction of the day, and then formats it with `toTimeString()` (local time) while the date and date-time pickers use UTC; and
+      `pickerSerialOf(picked, 'time')` commits today's date and ignores the time that was picked. Repro: edit a cell holding `0.25` (6:00) with a time format: the picker shows `00:00` in UTC,
+      `19:00` with `TZ=America/New_York` and `09:00` with `TZ=Asia/Tokyo`; picking 13:30 commits today's date serial with no time. Fix: the picker value is the fraction of the day (`HH:MM` from
+      `(serial % 1) * 1440`, in no time zone) and the committed serial is the integer part of the edited value plus the picked fraction; test it in more than one `TZ`.
+- [ ] **Undo snapshots are full-workbook** (found in the S7 review; unowned: no later plan entry covers it). `recordHistory()` copies the whole workbook for each of the 50 undo steps, so any
+      recorded change costs a snapshot, `setSheetVisibility` (hide and unhide are undoable) included. Measured in the review: 100 hide/unhide operations on a 100,000-cell sheet filled the undo stack
+      (heap about 20 MB to 228 MB, then flat) and produced about 50 long tasks. Bounded by the stack size, not a leak; zoom and tab colour changes do not record history. Fix: record
+      per-change deltas (or share unchanged sheets between snapshots) instead of copies of the workbook.
+- [ ] **Peer-written values the collab reader takes without validation** (found in the S7 review; not S7 fields, they exist on master; unowned: no later plan entry covers it). `serializeSheetYMap`
+      (`collab/y-schema.ts`) reads `filters`, `mergedRegions`, `cells`, the row and column order-map indices and the `hiddenRows`/`hiddenCols` keys as the peer wrote them. The review found no hang:
+      the merged-region render loop is clipped to the viewport (`canvas/renderer.ts`). Fix: validate each against its type and range on read, as counts, sizes and sort keys are now.
+- [ ] **A formula that names a sheet by a name another peer's change makes stale points elsewhere** (S7; unowned: no later plan entry covers it). Sheet names are a pure function of the typed
+      names and the sheet order (`normaliseSheetNames`; the Y.Doc holds only the typed names, a repair is never written back), and a local rename or delete that frees a name gives it to the sheet
+      that was suffixed for it and rewrites the references to the suffixed name in the same pass (`='data (2)'!A1` becomes `=data!A1`, on every peer, as the rewritten text is what is shared). What is
+      not rewritten: text that referenced the repaired sheet by the name it was typed with (`=Sheet2!A1` typed on the sheet that was repaired to `Sheet2 (2)`, by a peer that did not see the other
+      sheet) points at the other sheet, and a reference to a deleted sheet that a suffixed sheet later takes the name of points at that sheet; a change that reaches a peer from the network never
+      rewrites text (every peer resolves the same text against the same names, so values agree). Repro: two peers add `Data` and `data` offline, one types `=data!A1` on the later one.
+- [ ] **The editor accepts sheet names the file format does not** (S7; decision for review). `renameSheet` and `addSheet` check uniqueness only: a name with `[ ] : * ? / \`, an apostrophe at either end,
+      an empty or blank name, or more than 31 characters is kept as typed (the export makes the name fit and reports it through `onWarning`; the editor keeps the typed name). A colon in a name also splits a
+      quoted reference into a 3D span (`'a:b'!A1` is the span `a` to `b`), so formulas cannot name such a sheet. Repro: rename a sheet `a:b`, then export: the file's sheet is `a_b`. Not added here: an editor-side
+      validation (refuse or sanitise on rename and on a remote name) changes what a peer's name may be and is left to review.
+- [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
+      view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too. Decision for now: it stays a document setting (the zoom button is
+      its only entry point); a per-user zoom (awareness or local state) is the better long-term design.
+- [ ] **Dates copied between workbooks with different date systems keep their serial** (S7; unowned: no later plan entry covers it). Excel pastes the date; the editor's
+      clipboard text carries the raw serial (`cell.value.toString()`), and a paste from the system clipboard stores it as a number with no date format, so no date system
+      can be applied to it. Within one workbook the internal clipboard keeps the format and the serial, which is right. Repro: copy a date cell (`2024-03-15`, serial 45366) of a
+      1900 workbook, paste it into a 1904 workbook: it holds 45366, which that workbook shows as 2028-03-16 once the cell has a date format (1462 days later). Fix: write the
+      date as text (or HTML with the number format) on copy and read it back through `parseDateString` and the workbook's system on paste, and carry the number format across
+      workbooks (the format ids of the internal clipboard belong to the source workbook's pool).
+- [ ] **A date in a negative serial and the oracle of the date range are unverified against Excel** (S7; unowned: no later plan entry covers it). `TEXT(-1,"yyyy-mm-dd")` and a
+      date number format on a negative serial show `####` in both date systems; Excel may return `#VALUE!` from `TEXT` there (unconfirmed: there is no Excel on the box).
+      The expectations of `date-range-oracle.test.ts` (the range of serials, `#NUM!` outside it, `TIME` and `TIMEVALUE`) come from Microsoft's documentation and were not measured
+      in Excel; `EOMONTH(0,-1)` in the 1900 system (0) is not confirmed even from the documentation. Fix: measure these cases in Excel and correct the table and `TEXT`.
+
 - [ ] **Alignment values the editor has no model for** (found in the S6 review; pre-existing and out of scope of S6; unowned: no later plan entry covers
       them, so they need a new follow-up entry). The reader silently drops valid `<alignment>` values: horizontal `fill`, `justify`, `centerContinuous`
       and `distributed`, vertical `justify` and `distributed`, and `textRotation="255"` (vertical text); there is no loss item for them, and they are not
@@ -158,7 +202,7 @@ Gaps against Excel / Google Sheets in the non-formula feature set.
       charts, conditional formatting and data validation are not carried over. A corpus of test workbooks
       with a construct manifest (`fixtures/xlsx/`) now defines what "carried over" has to cover, and the full
       loss report (`inspectXlsx(bytes, { detail: 'full' })`, ids in `documentation/import-loss.md`) lists what each
-      file holds that is still not carried over (tab colour, zoom, print setup, theme colours, array formulas...).
+      file holds that is still not carried over (print setup, theme colours, array formulas...; tab colour, zoom, hidden sheets, the date system and calculation settings are carried since S7).
       An unsafe file (encrypted, legacy `.xls`, a zip bomb, over the size limits) is refused with a named `ImportError`
       (`documentation/import-loss.md`, "Files that cannot be opened at all"); the DOCX reader does not use these limits yet.
 - [ ] **Print / page setup** for sheets (PDF output)

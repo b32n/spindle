@@ -1,6 +1,7 @@
 // Format utilities for advanced cell formatting
 import type { CellFormat, FormatType } from '../types';
 import { formatDisplay, formatGeneral, hasDatePart } from '../number-format';
+import type { DateSystem, FormatOptions } from '../number-format';
 import { toExcelNumberFormatCode } from '../export/xlsx-number-format';
 
 /**
@@ -19,7 +20,7 @@ function safeDecimals(decimalPlaces: number | undefined, fallback = 2): number {
 /**
  * Main number formatter that delegates to specific format handlers
  */
-export function formatNumber(value: number, format: CellFormat): string {
+export function formatNumber(value: number, format: CellFormat, options: FormatOptions = {}): string {
   if (!format.type) return formatGeneral(value);
   if (format.type === 'text') return String(value);
 
@@ -33,27 +34,27 @@ export function formatNumber(value: number, format: CellFormat): string {
     case 'percentage':
       return formatPercentage(value, format);
     case 'scientific':
-      return formatScientific(value, format);
+      return formatScientific(value, format, options);
     case 'fraction':
-      return formatFraction(value, format);
+      return formatFraction(value, format, options);
     case 'date':
-      return formatDate(value, format);
+      return formatDate(value, format, options);
     case 'time':
-      return formatTime(value, format);
+      return formatTime(value, format, options);
     case 'datetime':
-      return formatDateTime(value, format);
+      return formatDateTime(value, format, options);
     case 'duration':
-      return formatDuration(value, format);
+      return formatDuration(value, format, options);
     case 'custom':
-      return format.pattern ? formatCustomPattern(value, format.pattern) : formatGeneral(value);
+      return format.pattern ? formatCustomPattern(value, format.pattern, options) : formatGeneral(value);
     default:
       return String(value);
   }
 }
 
 /** Scientific, fraction, date, time and duration formats are Excel codes under the hood; the engine renders them. */
-function viaEngine(value: number, format: CellFormat): string {
-  return formatDisplay(value, toExcelNumberFormatCode(format));
+function viaEngine(value: number, format: CellFormat, options: FormatOptions): string {
+  return formatDisplay(value, toExcelNumberFormatCode(format), options);
 }
 
 /**
@@ -179,43 +180,43 @@ export function formatPercentage(value: number, format: CellFormat): string {
 /**
  * Format scientific notation
  */
-export function formatScientific(value: number, format: CellFormat): string {
-  return viaEngine(value, { ...format, type: 'scientific', decimalPlaces: safeDecimals(format.decimalPlaces) });
+export function formatScientific(value: number, format: CellFormat, options: FormatOptions = {}): string {
+  return viaEngine(value, { ...format, type: 'scientific', decimalPlaces: safeDecimals(format.decimalPlaces) }, options);
 }
 
 /**
  * Format fraction values
  */
-export function formatFraction(value: number, format: CellFormat): string {
-  return viaEngine(value, { ...format, type: 'fraction' });
+export function formatFraction(value: number, format: CellFormat, options: FormatOptions = {}): string {
+  return viaEngine(value, { ...format, type: 'fraction' }, options);
 }
 
 /**
  * Format date values from Excel date serial
  */
-export function formatDate(value: number, format: CellFormat): string {
-  return viaEngine(value, { ...format, type: 'date', dateFormat: format.dateFormat || 'MM/DD/YYYY' });
+export function formatDate(value: number, format: CellFormat, options: FormatOptions = {}): string {
+  return viaEngine(value, { ...format, type: 'date', dateFormat: format.dateFormat || 'MM/DD/YYYY' }, options);
 }
 
 /**
  * Format time values
  */
-export function formatTime(value: number, format: CellFormat): string {
-  return viaEngine(value, { ...format, type: 'time', timeFormat: format.timeFormat || 'HH:mm:ss' });
+export function formatTime(value: number, format: CellFormat, options: FormatOptions = {}): string {
+  return viaEngine(value, { ...format, type: 'time', timeFormat: format.timeFormat || 'HH:mm:ss' }, options);
 }
 
 /**
  * Format combined date and time
  */
-export function formatDateTime(value: number, format: CellFormat): string {
-  return viaEngine(value, { ...format, type: 'datetime', dateFormat: format.dateFormat || 'MM/DD/YYYY', timeFormat: format.timeFormat || 'HH:mm:ss' });
+export function formatDateTime(value: number, format: CellFormat, options: FormatOptions = {}): string {
+  return viaEngine(value, { ...format, type: 'datetime', dateFormat: format.dateFormat || 'MM/DD/YYYY', timeFormat: format.timeFormat || 'HH:mm:ss' }, options);
 }
 
 /**
  * Format duration values (the value is a number of days, as in a spreadsheet: 1.5 is 36 hours)
  */
-export function formatDuration(value: number, format: CellFormat): string {
-  return viaEngine(value, { ...format, type: 'duration' });
+export function formatDuration(value: number, format: CellFormat, options: FormatOptions = {}): string {
+  return viaEngine(value, { ...format, type: 'duration' }, options);
 }
 
 /** True for the date and datetime types and for a custom code that shows a year, month or day (an imported `d-mmm-yy`; not `h:mm` or `[h]:mm`): month and year autofill series apply. */
@@ -226,20 +227,24 @@ export function isDateFormat(format: CellFormat | undefined): boolean {
 /**
  * Format with an Excel number-format code (sections, conditions, dates, fractions ...); see ../number-format.
  */
-export function formatCustomPattern(value: number, pattern: string): string {
-  return formatDisplay(value, pattern);
+export function formatCustomPattern(value: number, pattern: string, options: FormatOptions = {}): string {
+  return formatDisplay(value, pattern, options);
 }
 
 /**
  * Convert Excel date serial to JavaScript Date
  */
-export function excelDateToJS(serial: number): Date {
+export function excelDateToJS(serial: number, system: DateSystem = 1900): Date {
   // Excel epoch is January 1, 1900
   // But Excel incorrectly treats 1900 as a leap year, so we adjust
-  const utcDays = Math.floor(serial - 25569);
+  const utcDays = Math.floor(serial + serialShift(system) - 25569);
   const utcValue = utcDays * 86400 * 1000;
   return new Date(utcValue);
 }
+
+/** Serial 0 of the 1904 system is serial 1462 of the 1900 one (from 1900-03-01 on, the two count the same days). */
+const DAYS_1904 = 1462;
+const serialShift = (system: DateSystem): number => (system === 1904 ? DAYS_1904 : 0);
 
 const EXCEL_EPOCH_UTC = Date.UTC(1899, 11, 30); // serial 0, matching excelDateToJS
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -249,35 +254,35 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * excelDateToJS), so the round trip is timezone-independent — a local-time
  * inverse drifts by a day in negative-UTC zones.
  */
-export function dateStringToExcelSerial(dateStr: string): number {
+export function dateStringToExcelSerial(dateStr: string, system: DateSystem = 1900): number {
   const [y, mo, d] = dateStr.split('-').map(Number);
-  return Math.round((Date.UTC(y, mo - 1, d) - EXCEL_EPOCH_UTC) / DAY_MS);
+  return Math.round((Date.UTC(y, mo - 1, d) - EXCEL_EPOCH_UTC) / DAY_MS) - serialShift(system);
 }
 
 /** Inverse of excelDateToJS for a `YYYY-MM-DDTHH:MM` string (UTC). */
-export function dateTimeStringToExcelSerial(dateTimeStr: string): number {
+export function dateTimeStringToExcelSerial(dateTimeStr: string, system: DateSystem = 1900): number {
   const [datePart, timePart = '00:00'] = dateTimeStr.split('T');
   const [y, mo, d] = datePart.split('-').map(Number);
   const [hh, mm] = timePart.split(':').map(Number);
-  return (Date.UTC(y, mo - 1, d, hh, mm) - EXCEL_EPOCH_UTC) / DAY_MS;
+  return (Date.UTC(y, mo - 1, d, hh, mm) - EXCEL_EPOCH_UTC) / DAY_MS - serialShift(system);
 }
 
 /**
  * Convert JavaScript Date to Excel date serial
  */
-export function jsToExcelDate(date: Date): number {
+export function jsToExcelDate(date: Date, system: DateSystem = 1900): number {
   // Excel epoch is January 1, 1900 (but Excel treats 1900 as leap year incorrectly)
   // We need to account for this by using 25569 as the offset
   const utcTime = date.getTime();
   const utcDays = utcTime / (86400 * 1000);
-  return Math.floor(utcDays + 25569);
+  return Math.floor(utcDays + 25569) - serialShift(system);
 }
 
 /**
  * Parse common date string formats and return Excel date serial
  * Supports formats like: YYYY/MM/DD, YYYY-MM-DD, DD-MM-YYYY, MM/DD/YYYY, etc.
  */
-export function parseDateString(dateStr: string): number | null {
+export function parseDateString(dateStr: string, system: DateSystem = 1900): number | null {
   const trimmed = dateStr.trim();
 
   // The separator picks the convention when start digits are ambiguous:
@@ -317,7 +322,9 @@ export function parseDateString(dateStr: string): number | null {
     date.getUTCMonth() === month - 1 &&
     date.getUTCDate() === day
   ) {
-    return jsToExcelDate(date);
+    const serial = jsToExcelDate(date, system);
+    // (the 1904 system starts at 1904-01-01: an earlier date has no serial there)
+    return serial >= 0 ? serial : null;
   }
   return null;
 }

@@ -47,15 +47,6 @@
       ]
     },
     {
-      "count": 1,
-      "effect": "approximated: become visible",
-      "id": "xlsx.hiddenSheets",
-      "label": "hidden sheet(s)",
-      "where": [
-        "Hidden"
-      ]
-    },
-    {
       "count": 2,
       "effect": "lost: not imported",
       "id": "xlsx.print.setup",
@@ -63,15 +54,6 @@
       "where": [
         "Data",
         "Hidden"
-      ]
-    },
-    {
-      "count": 1,
-      "effect": "lost: not imported",
-      "id": "xlsx.sheet.tabColor",
-      "label": "tab colour(s)",
-      "where": [
-        "Data"
       ]
     },
     {

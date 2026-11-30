@@ -207,6 +207,10 @@ interface SheetConfig {
 
   // Appearance
   showGridLines?: boolean;
+  visibility?: 'visible' | 'hidden' | 'veryHidden';  // absent: visible; a hidden sheet has no tab (S7)
+  tabColor?: string;                                  // #rrggbb
+  zoom?: number;                                      // percent, 10 to 400; absent: 100
+  rtl?: boolean;                                      // right-to-left view: stored, the grid is not mirrored
 
   // Data operations
   sortOrder?: SortOrder[];
@@ -261,7 +265,7 @@ interface Workbook {
   defaultColWidth: number;
 
   // Sheet management
-  addSheet(name: string): Sheet;
+  addSheet(name: string): Sheet;           // a name another sheet has (any case) gets ' (2)', ' (3)', ...
   deleteSheet(sheetId: string): void;
   getSheet(sheetId?: string): Sheet;
 
@@ -312,6 +316,8 @@ interface WorkbookData {
   activeSheetId: string;
   defaultRowHeight: number;
   defaultColWidth: number;
+  date1904?: boolean;                        // the 1904 date system: serial 0 is 1904-01-01 (S7)
+  calcSettings?: CalcSettings;               // calcPr: stored and written back, not applied
 
   // Pooled resources
   stylePool: Record<string, CellStyle>;      // styleId -> style object
@@ -348,6 +354,10 @@ interface SheetData {
     frozenRows?: number;
     frozenCols?: number;
     showGridLines?: boolean;
+    visibility?: 'visible' | 'hidden' | 'veryHidden';
+    tabColor?: string;
+    zoom?: number;
+    rtl?: boolean;
     sortOrder?: SortOrder[];
     filters?: Array<[number, ColumnFilter]>;  // [column, filter] pairs
   };

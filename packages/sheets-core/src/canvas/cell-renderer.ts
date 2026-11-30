@@ -6,6 +6,7 @@ import { TextRenderer } from './text-renderer';
 import { GridRenderer } from './grid-renderer';
 import { formatNumber } from '../utils/format-utils';
 import { fillColorOf } from './style-paint';
+import type { DateSystem } from '../number-format';
 
 /**
  * Renders cell content including backgrounds, text, and borders
@@ -29,13 +30,14 @@ export class CellRenderer {
     cell: Cell | undefined,
     bounds: Rect,
     style: CellStyle | undefined,
-    format: CellFormat | undefined
+    format: CellFormat | undefined,
+    dateSystem?: DateSystem
   ): void {
     // 1. Render background
     this.renderBackground(ctx, bounds, style);
     
     // 2. Render cell content (text/value)
-    this.renderContent(ctx, cell, bounds, style, format);
+    this.renderContent(ctx, cell, bounds, style, format, dateSystem);
     
     // 3. Render borders (if any)
     if (style) this.renderBorders(ctx, bounds, style);
@@ -50,10 +52,11 @@ export class CellRenderer {
     cell: Cell | undefined,
     bounds: Rect,
     style: CellStyle | undefined,
-    format: CellFormat | undefined
+    format: CellFormat | undefined,
+    dateSystem?: DateSystem
   ): void {
     if (cell) {
-      const displayValue = this.formatCellValue(cell, format);
+      const displayValue = this.formatCellValue(cell, format, dateSystem);
       if (displayValue) {
         const textStyle = this.cellStyleToTextStyle(style);
         
@@ -128,7 +131,7 @@ export class CellRenderer {
   /**
    * Format cell value for display
    */
-  private formatCellValue(cell: Cell, format: CellFormat | undefined): string {
+  private formatCellValue(cell: Cell, format: CellFormat | undefined, dateSystem?: DateSystem): string {
     const value = cell.value;
 
     if (value === null || value === undefined) {
@@ -139,7 +142,7 @@ export class CellRenderer {
     // The formula is shown in the formula bar, not in the cell
     
     if (typeof value === 'number') {
-      return this.formatNumber(value, format);
+      return this.formatNumber(value, format, dateSystem);
     }
     
     if (typeof value === 'boolean') {
@@ -152,10 +155,10 @@ export class CellRenderer {
   /**
    * Format a number according to the cell format
    */
-  private formatNumber(value: number, format: CellFormat | undefined): string {
+  private formatNumber(value: number, format: CellFormat | undefined, dateSystem?: DateSystem): string {
     // Use the comprehensive formatNumber function from format-utils
     // Pass an empty format object if none is provided
-    return formatNumber(value, format || {});
+    return formatNumber(value, format || {}, { dateSystem });
   }
   
   
@@ -205,13 +208,14 @@ export class CellRenderer {
     cell: Cell,
     bounds: Rect,
     style: CellStyle | undefined,
-    format: CellFormat | undefined
+    format: CellFormat | undefined,
+    dateSystem?: DateSystem
   ): void {
     // Render background
     this.renderBackground(ctx, bounds, style);
     
     // Render text with hyperlink styling
-    const displayValue = this.formatCellValue(cell, format);
+    const displayValue = this.formatCellValue(cell, format, dateSystem);
     if (displayValue) {
       const textStyle: Partial<TextStyle> = {
         ...this.cellStyleToTextStyle(style),

@@ -116,8 +116,9 @@
           "rowHeights": {
             "3": 53.333333333333336
           },
-          "showGridLines": true,
-          "sortOrder": []
+          "showGridLines": false,
+          "sortOrder": [],
+          "zoom": 130
         },
         "name": "Layout",
         "rowCount": 1000,
@@ -145,6 +146,7 @@
           "hiddenRows": [],
           "merges": [],
           "rowHeights": {},
+          "rtl": true,
           "showGridLines": true,
           "sortOrder": []
         },

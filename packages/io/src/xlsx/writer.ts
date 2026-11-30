@@ -1,6 +1,8 @@
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import { toFileFormula } from './future-functions';
+import { validZoom } from './read/sheet-props';
+import { calcPrAttributes } from './calc-properties';
 import { clampIndent, clampRotation, FILL_PATTERNS, isFontSize, LINE_STYLES, toArgb, UNDERLINE_KINDS } from './style-values';
 import type {
   SpreadsheetBorder,
@@ -17,6 +19,8 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   const dynamic = new Map<string, Set<string>>();
   // the rows (by part name) that carry a format and nothing else: exceljs leaves a row out unless it has a height, so such a row is written with one, which is taken out again
   const heightless = new Map<string, Set<number>>();
+  // the 1904 date system: the serials of the cells are written as they are (they already count from 1904-01-01)
+  if (input.date1904 === true) (workbook.properties as { date1904?: boolean }).date1904 = true;
   input.sheets.forEach((sheet) => {
     const worksheet = workbook.addWorksheet(sheet.name);
     const { addresses, formatOnlyRows } = writeSheet(worksheet, sheet);
@@ -26,14 +30,30 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
 
   // The sheet that was active in the editor is the one Excel opens on.
   const last = input.sheets.length - 1;
-  const active = Math.min(Math.max(input.activeSheetIndex ?? 0, 0), Math.max(last, 0));
+  let active = Math.min(Math.max(input.activeSheetIndex ?? 0, 0), Math.max(last, 0));
+  // the workbook opens on a sheet that has a tab: a hidden one is not it (the first visible sheet is)
+  if (isHiddenSheet(input.sheets[active])) active = Math.max(input.sheets.findIndex((sheet) => !isHiddenSheet(sheet)), 0);
   if (last >= 0) {
     workbook.views = [{ x: 0, y: 0, width: 28800, height: 17000, firstSheet: 0, activeTab: active, visibility: 'visible' }];
   }
   const buffer = await workbook.xlsx.writeBuffer();
   const bytes = new Uint8Array(buffer);
-  return dynamic.size > 0 || heightless.size > 0 ? patchPackage(bytes, dynamic, heightless) : bytes;
+  // a formula the engine could not compute keeps the value the file had: the program that opens the export is asked to calculate (see `calcPrAttributes`)
+  const calc = calcPrAttributes(input.calc, input.sheets.some((sheet) => hasCachedOnly(sheet)));
+  return dynamic.size > 0 || heightless.size > 0 || calc !== undefined ? patchPackage(bytes, dynamic, heightless, calc) : bytes;
 }
+
+/** Whether a sheet has a formula the engine could not compute (`cachedOnly`: an unsupported function, or a formula kept as the file had it). */
+function hasCachedOnly(sheet: SpreadsheetSheet): boolean {
+  for (const cell of sheet.cells.values()) if (cell.cachedOnly === true && cell.formula) return true;
+  return false;
+}
+
+/** A sheet whose tab is not shown (`hidden`, `veryHidden`). */
+const isHiddenSheet = (sheet: SpreadsheetSheet | undefined): boolean => sheet?.visibility === 'hidden' || sheet?.visibility === 'veryHidden';
+
+const SHEET_STATES: ReadonlySet<string> = new Set(['hidden', 'veryHidden']);
+const TAB_RGB = /^#[0-9a-fA-F]{6}$/;
 
 /** The metadata part Excel writes for dynamic-array formulas (`XLDAPR`): every cell marked `cm="1"` refers to its one entry. */
 const DYNAMIC_ARRAY_METADATA =
@@ -50,8 +70,13 @@ const ROW_HEIGHT = /<row r="(\d+)" ht="[^"]*" customHeight="1"/g;
  * What exceljs cannot write, added to the package: the dynamic-array metadata part with the given cells (addresses per sheet part)
  * marked with it, and the rows (numbers per sheet part) that were written with a height only to exist, without it.
  */
-async function patchPackage(bytes: Uint8Array, dynamic: Map<string, Set<string>>, heightless: Map<string, Set<number>>): Promise<Uint8Array> {
+async function patchPackage(bytes: Uint8Array, dynamic: Map<string, Set<string>>, heightless: Map<string, Set<number>>, calc?: string): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
+  if (calc !== undefined) {
+    // the calculation settings: exceljs writes only `calcId` (and `fullCalcOnLoad` when asked to)
+    const workbookXml = await zip.file('xl/workbook.xml')!.async('string');
+    zip.file('xl/workbook.xml', workbookXml.replace(/<calcPr[^>]*\/>/, `<calcPr ${calc}/>`));
+  }
   for (const [part, rows] of heightless) {
     const xml = await zip.file(part)!.async('string');
     zip.file(part, xml.replace(ROW_HEIGHT, (whole, row: string) => (rows.has(Number(row)) ? `<row r="${row}"` : whole)));
@@ -126,9 +151,16 @@ function writeSheet(worksheet: ExcelJS.Worksheet, sheet: SpreadsheetSheet): { ad
     worksheet.getRow(row + 1).hidden = true;
   });
 
-  if (sheet.frozenRows || sheet.frozenCols) {
-    worksheet.views = [{ state: 'frozen', xSplit: sheet.frozenCols || 0, ySplit: sheet.frozenRows || 0 }];
-  }
+  // the sheet view: frozen panes, zoom (10 to 400 percent), hidden grid lines and right-to-left; each only when the sheet has it
+  const view: Record<string, unknown> = {};
+  if (sheet.frozenRows || sheet.frozenCols) Object.assign(view, { state: 'frozen', xSplit: sheet.frozenCols || 0, ySplit: sheet.frozenRows || 0 });
+  const zoom = validZoom(sheet.zoom);
+  if (zoom !== undefined && zoom !== 100) view.zoomScale = zoom;
+  if (sheet.showGridLines === false) view.showGridLines = false;
+  if (sheet.rtl === true) view.rightToLeft = true;
+  if (Object.keys(view).length > 0) worksheet.views = [view as unknown as ExcelJS.WorksheetView];
+  if (sheet.visibility !== undefined && SHEET_STATES.has(sheet.visibility)) worksheet.state = sheet.visibility;
+  if (sheet.tabColor !== undefined && TAB_RGB.test(sheet.tabColor)) worksheet.properties.tabColor = { argb: `FF${sheet.tabColor.slice(1).toUpperCase()}` };
 
   sheet.mergedRanges?.forEach((range) => {
     worksheet.mergeCells(range.startRow + 1, range.startCol + 1, range.endRow + 1, range.endCol + 1);

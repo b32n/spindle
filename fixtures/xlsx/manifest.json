@@ -42,6 +42,42 @@
       "generator": "generators/build_core.py"
     },
     {
+      "id": "dates-1904-formulas",
+      "filename": "dates-1904-formulas.xlsx",
+      "title": "1904 date system: formulas",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "workbook.date1904",
+        "cells.dates",
+        "formulas.basic",
+        "formulas.cachedValues"
+      ],
+      "notes": "A workbook with date1904 set whose date formulas (YEAR, MONTH, DAY, WEEKDAY, EDATE, EOMONTH, DATEDIF, TEXT, NETWORKDAYS, WORKDAY, DATEVALUE, DATE, DAYS) carry the results Excel computes in the 1904 system, worked out from the real calendar. The values golden pins that the editor agrees.",
+      "generator": "generators/build_core.py"
+    },
+    {
+      "id": "all-sheets-hidden",
+      "filename": "all-sheets-hidden.xlsx",
+      "title": "Every sheet hidden",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "sheets.multiple",
+        "sheets.hidden",
+        "sheets.veryHidden",
+        "sheets.activeTab"
+      ],
+      "notes": "Three sheets, all hidden or very hidden, with the active tab on a very hidden one: the editor shows the first sheet and reports it.",
+      "generator": "generators/build_core.py"
+    },
+    {
       "id": "styles-basic",
       "filename": "styles-basic.xlsx",
       "title": "Basic styles",

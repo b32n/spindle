@@ -12,29 +12,12 @@
     },
     {
       "count": 1,
-      "effect": "lost: gridlines are shown",
-      "id": "xlsx.sheet.gridlines",
-      "label": "sheet(s) with gridlines turned off",
-      "where": [
-        "Layout"
-      ]
-    },
-    {
-      "count": 1,
-      "effect": "lost: shown left to right",
+      "effect": "approximated: the view is kept and written back, but the grid is not mirrored (it is shown left to right)",
       "id": "xlsx.sheet.rtl",
       "label": "right-to-left sheet(s)",
+      "state": "approximated",
       "where": [
         "RightToLeft"
-      ]
-    },
-    {
-      "count": 1,
-      "effect": "lost: shown at 100%",
-      "id": "xlsx.sheet.zoom",
-      "label": "sheet(s) with a zoom other than 100%",
-      "where": [
-        "Layout"
       ]
     }
   ]

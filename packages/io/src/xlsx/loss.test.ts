@@ -88,9 +88,9 @@ describe('plain content', () => {
   });
 
   it('defaults to the summary detail', async () => {
-    const bytes = await build({ sheets: [{ head: '<sheetPr><tabColor rgb="FFFF0000"/></sheetPr>', tail: '<autoFilter ref="A1:A2"/>' }] });
+    const bytes = await build({ sheets: [{ tail: '<autoFilter ref="A1:A2"/><pageSetup orientation="landscape"/>' }] });
     expect(ids(await detectXlsxLoss(bytes))).toEqual(['xlsx.autoFilter']);
-    expect(ids(await full(bytes))).toEqual(['xlsx.autoFilter', 'xlsx.sheet.tabColor']);
+    expect(ids(await full(bytes))).toEqual(['xlsx.autoFilter', 'xlsx.print.setup']);
   });
 });
 
@@ -126,14 +126,14 @@ describe('summary ids', () => {
     expect(item(report, 'xlsx.sparklines')).toMatchObject({ count: 2 });
   });
 
-  it('counts hidden and very hidden sheets, the names (not the built-in ones) and workbook protection', async () => {
+  it('counts the names (not the built-in ones) and workbook protection; hidden and very hidden sheets are kept, so they are not reported', async () => {
     const bytes = await build({
       sheets: [{ name: 'A' }, { name: 'B', state: 'hidden' }, { name: 'C', state: 'veryHidden' }, { name: 'D', state: 'visible' }],
       workbook:
         '<workbookProtection lockStructure="true"/><definedNames><definedName name="Rate">A!$A$1</definedName><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">A!$A$1</definedName><definedName name="_xlnm.Print_Area" localSheetId="0">A!$A$1</definedName></definedNames>',
     });
     const report = await detectXlsxLoss(bytes);
-    expect(item(report, 'xlsx.hiddenSheets')).toMatchObject({ count: 2, where: ['B', 'C'] });
+    expect(item(report, 'xlsx.hiddenSheets')).toBeUndefined();
     expect(item(report, 'xlsx.definedNames')).toMatchObject({ count: 1, where: ['Rate'] });
     expect(item(report, 'xlsx.workbookProtection')).toMatchObject({ count: 1 });
   });
@@ -155,12 +155,12 @@ describe('summary ids', () => {
     expect(ids(await detectXlsxLoss(foreign))).toEqual([]);
   });
 
-  it('counts a hidden sheet whose relationship does not resolve', async () => {
+  it('reports nothing for a hidden sheet whose relationship does not resolve (the sheet is kept as it is when it is read)', async () => {
     const bytes = await build({ sheets: [{ name: 'A' }, { name: 'Lost', state: 'hidden' }] });
     const zip = await JSZip.loadAsync(bytes);
     zip.file('xl/_rels/workbook.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"/>');
     const report = await detectXlsxLoss(await zip.generateAsync({ type: 'uint8array' }));
-    expect(item(report, 'xlsx.hiddenSheets')).toMatchObject({ count: 1, where: ['Lost'] });
+    expect(item(report, 'xlsx.hiddenSheets')).toBeUndefined();
   });
 
   it('counts a chart once, however many parts it has, and a chart sheet through its drawing', async () => {
@@ -294,7 +294,6 @@ const SUMMARY_IDS = [
   'xlsx.formulas.cachedOnly',
   'xlsx.formulas.structuredRefs',
   'xlsx.formulas.unsupported',
-  'xlsx.hiddenSheets',
   'xlsx.images',
   'xlsx.macros',
   'xlsx.numberFormats.approximated',
@@ -688,7 +687,7 @@ describe('styles and number formats', () => {
 });
 
 describe('sheet, print and workbook settings', () => {
-  it('reports tab colour, zoom, right to left, gridlines off and custom views', async () => {
+  it('reports custom views and the right-to-left view (kept, not mirrored); tab colour, zoom, hidden gridlines and hidden sheets are kept (S7), so they are not reported', async () => {
     const bytes = await build({
       sheets: [
         {
@@ -703,13 +702,11 @@ describe('sheet, print and workbook settings', () => {
       workbook: '<customWorkbookViews><customWorkbookView name="v" guid="g"/></customWorkbookViews>',
     });
     const report = await full(bytes);
-    expect(item(report, 'xlsx.sheet.tabColor')).toMatchObject({ count: 1, where: ['A'] });
-    expect(item(report, 'xlsx.sheet.zoom')).toMatchObject({ count: 1, where: ['A'] });
-    expect(item(report, 'xlsx.sheet.rtl')).toMatchObject({ count: 1, where: ['A'] });
-    expect(item(report, 'xlsx.sheet.gridlines')).toMatchObject({ count: 1, where: ['A'] });
-    expect(item(report, 'xlsx.sheet.veryHidden')).toMatchObject({ count: 1, where: ['D'] });
+    expect(ids(report)).toEqual(['xlsx.sheet.customViews', 'xlsx.sheet.rtl']);
+    expect(item(report, 'xlsx.sheet.rtl')).toMatchObject({ count: 1, where: ['A'], state: 'approximated' });
+    expect(item(report, 'xlsx.sheet.rtl')?.effect).toMatch(/^approximated: .*not mirrored/);
     expect(item(report, 'xlsx.sheet.customViews')).toMatchObject({ count: 3, where: ['A'] });
-    expect(ids(await detectXlsxLoss(bytes))).toEqual(['xlsx.hiddenSheets']);
+    expect(ids(await detectXlsxLoss(bytes))).toEqual([]);
   });
 
   it.each([
@@ -756,10 +753,11 @@ describe('sheet, print and workbook settings', () => {
     expect(ids(await detectXlsxLoss(bytes))).toEqual([]);
   });
 
-  it('reports 1904 dates and each non-default calculation setting', async () => {
+  it('reports each non-default calculation setting as approximated (stored, not applied); the 1904 date system is kept and not reported', async () => {
     const report = await full(await build({ workbookHead: '<workbookPr date1904="true"/>', workbook: '<calcPr calcMode="autoNoTable" iterate="1" fullPrecision="0" refMode="R1C1"/>' }));
-    expect(item(report, 'xlsx.workbook.date1904')).toMatchObject({ count: 1 });
-    expect(item(report, 'xlsx.workbook.calcSettings')).toMatchObject({ count: 4 });
+    expect(item(report, 'xlsx.workbook.date1904')).toBeUndefined();
+    expect(item(report, 'xlsx.workbook.calcSettings')).toMatchObject({ count: 4, state: 'approximated' });
+    expect(item(report, 'xlsx.workbook.calcSettings')?.effect).toMatch(/^approximated: .*does not apply them/);
     const defaults = await full(await build({ workbookHead: '<workbookPr date1904="0"/>', workbook: '<calcPr calcId="191029" calcMode="auto" iterate="0" fullPrecision="1" refMode="A1"/>' }));
     expect(ids(defaults)).toEqual([]);
     expect(item(await full(await build({ workbook: '<calcPr calcMode="manual"/>' })), 'xlsx.workbook.calcSettings')?.count).toBe(1);
@@ -1325,13 +1323,13 @@ describe('full id coverage', () => {
   const FULL_IDS = [
     'xlsx.formulas.array', 'xlsx.formulas.dynamicArray', 'xlsx.formulas.externalRef', 'xlsx.formulas.volatile',
     'xlsx.styles.patternFill', 'xlsx.styles.gradientFill', 'xlsx.styles.diagonalBorder', 'xlsx.styles.namedStyles',
-    'xlsx.sheet.tabColor', 'xlsx.sheet.zoom', 'xlsx.sheet.rtl', 'xlsx.sheet.gridlines', 'xlsx.sheet.veryHidden', 'xlsx.sheet.customViews',
+    'xlsx.sheet.rtl', 'xlsx.sheet.customViews',
     'xlsx.print.setup', 'xlsx.print.areas', 'xlsx.print.titles', 'xlsx.print.breaks', 'xlsx.print.headersFooters',
     'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt', 'xlsx.cf.formulaRule', 'xlsx.cf.stopIfTrue',
     'xlsx.dv.customFormula', 'xlsx.dv.messages', 'xlsx.dv.crossSheet',
     'xlsx.comments.threaded', 'xlsx.comments.richFormatting', 'xlsx.links.internal', 'xlsx.links.unsafeScheme',
     'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
-    'xlsx.workbook.date1904', 'xlsx.workbook.calcSettings', 'xlsx.workbook.externalData',
+    'xlsx.workbook.calcSettings', 'xlsx.workbook.externalData',
     'xlsx.package.unaccountedParts',
   ];
 
