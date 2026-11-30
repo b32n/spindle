@@ -1210,9 +1210,8 @@ export class WorkbookImpl implements Workbook {
         if (++nameReads > MAX_NAME_EXPANSIONS) throw new Error('#REF!');
         try {
           return expandNames(names.numeric(found), sheet.id, names);
-        } catch (e) {
-          if (e instanceof StableRefDeletedError) throw new Error('#REF!');
-          throw e;
+        } catch {
+          throw new Error('#REF!'); // (a reference of the name is gone)
         }
       };
       const evaluationContext = {
