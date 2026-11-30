@@ -148,6 +148,13 @@ describe('buildNameAst', () => {
     expect(text(wb, buildNameAst(parser, '{1,2;3,4}', resolver, home))).toBe('{1,2;3,4}');
   });
 
+  it('the print area and titles (`builtin`) are read as absolute whatever the text: there is no cell they are relative to', () => {
+    const { wb, home, resolver } = sheets();
+    expect(text(wb, buildNameAst(parser, 'A1:B2', resolver, home, true))).toBe('Sheet1!$A$1:$B$2');
+    expect(text(wb, buildNameAst(parser, '1:2,A:A', resolver, home, true))).toBe('Sheet1!$1:$2,Sheet1!$A:$A');
+    expect(buildNameAst(parser, 'A1:B2', resolver, home)).toBeUndefined();
+  });
+
   it('refuses a definition with a relative reference (Excel reads it relative to the active cell): it is kept as text, never made absolute', () => {
     const { wb, home, resolver } = sheets();
     for (const text of ['A1', 'Other!A1', '$A1', 'A$1', '$A$1:B2', 'SUM(B:B)*2', 'SUM($B$1:$B$3)+A1', '1:2', 'Sheet1!$A:B', 'Sheet1!$A$1,Sheet1!B2', 'Sheet1:Other!A1', 'A1#', '-A1', 'A1%']) {

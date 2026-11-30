@@ -201,6 +201,7 @@ describe('definedNameSupport', () => {
     expect(definedNameSupport('Sheet1!$1:$2,Sheet1!$A:$A')).toBe(true); // print titles
     expect(definedNameSupport('Sheet1!A1')).toBe('relative');
     expect(definedNameSupport('Sheet1!$A$1,Sheet1!B2')).toBe('relative');
+    expect(definedNameSupport('Sheet1!A1:B2', true)).toBe(true); // a print area is read as absolute
     expect(definedNameSupport('SUM(')).toBe(false);
     expect(definedNameSupport('Table1[Col]')).toBe(false);
     expect(definedNameSupport('NoSuchFunction(1)')).toBe(false);

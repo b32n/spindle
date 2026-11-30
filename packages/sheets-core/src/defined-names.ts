@@ -176,19 +176,23 @@ export function hasRoomForName(table: DefinedNameTable): boolean {
 // Definitions
 // ---------------------------------------------------------------------------
 
-/** Puts the sheet on every reference without one. */
-function qualify(node: ParsedFormulaNode, sheetName: string): void {
+/** Puts the sheet on every reference without one, and makes every reference absolute when `absolute` (the print area and titles: no cell they could be relative to). */
+function qualify(node: ParsedFormulaNode, sheetName: string, absolute: boolean): void {
   const fix = (ref: CellReference): void => {
     if (ref.sheetName === undefined) ref.sheetName = sheetName;
+    if (absolute) {
+      ref.rowAbsolute = true;
+      ref.colAbsolute = true;
+    }
   };
   if (node.cellRef) fix(node.cellRef);
   if (node.rangeRef) {
     fix(node.rangeRef.start);
     fix(node.rangeRef.end);
   }
-  node.args?.forEach((arg) => qualify(arg, sheetName));
-  if (node.left) qualify(node.left, sheetName);
-  if (node.right) qualify(node.right, sheetName);
+  node.args?.forEach((arg) => qualify(arg, sheetName, absolute));
+  if (node.left) qualify(node.left, sheetName, absolute);
+  if (node.right) qualify(node.right, sheetName, absolute);
 }
 
 /**
@@ -225,12 +229,13 @@ export function parseDefinition(parser: FormulaParser, text: string): ParsedForm
 /**
  * Reads the text a name refers to into a stable-id AST, or undefined when the formula engine cannot read it (a syntax it does not know,
  * a structured or external reference) or it has a relative reference (see `hasRelativeReference`). A reference without a sheet is on `home`
- * (the sheet the name is local to, or the first sheet).
+ * (the sheet the name is local to, or the first sheet). `builtin` (the print area and titles): no formula reads these, so there is no active
+ * cell a reference could be relative to, and a relative reference (`Sheet1!A1:B2`, how some programs write a print area) is the absolute one.
  */
-export function buildNameAst(parser: FormulaParser, text: string, resolver: SheetResolver, home: Sheet): StableFormulaNode | undefined {
+export function buildNameAst(parser: FormulaParser, text: string, resolver: SheetResolver, home: Sheet, builtin = false): StableFormulaNode | undefined {
   const ast = parseDefinition(parser, text);
-  if (ast === undefined || hasRelativeReference(ast)) return undefined;
-  qualify(ast, home.name);
+  if (ast === undefined || (!builtin && hasRelativeReference(ast))) return undefined;
+  qualify(ast, home.name, builtin);
   return toStableAst(ast, resolver, home, 0, 0);
 }
 

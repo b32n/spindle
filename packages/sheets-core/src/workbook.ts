@@ -579,7 +579,7 @@ export class WorkbookImpl implements Workbook {
    * same `#REF!`, in either order of arrival, since this is a function of the text and the sheets as they are).
    */
   private entryFrom(clean: DefinedNameData, home: SheetImpl, typed = false): NameEntry {
-    let ast = buildNameAst(this.formulaParser, clean.refersTo, this.buildSheetResolver(), home);
+    let ast = buildNameAst(this.formulaParser, clean.refersTo, this.buildSheetResolver(), home, isKeptBuiltin(clean.name));
     const entry: NameEntry = { ...clean };
     if (ast) {
       const found = refsToMissingSheets(ast, (name) => this.getSheetIdByName(name) !== undefined);

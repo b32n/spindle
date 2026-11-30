@@ -427,7 +427,7 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
     knownFunctions: getRegisteredFunctionNames(),
     isNumberFormatExact,
     isFormulaEvaluable: (formula, usableNames) => isFormulaEvaluable(io.fromFileFormula(formula), usableNames),
-    isDefinedNameSupported: ({ ref }) => definedNameSupport(io.fromFileFormula(ref)),
+    isDefinedNameSupported: ({ name, ref }) => definedNameSupport(io.fromFileFormula(ref), isKeptBuiltinName(name)),
   };
 }
 
