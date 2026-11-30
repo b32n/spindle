@@ -335,6 +335,15 @@ edits, and the inverse operations broadcast to peers like any other edit.
   a colour that is not `#rrggbb`, a zoom outside 10 to 400 or not a number, a `calcSettings` field outside its range) and dropped otherwise. A room in which peers
   have hidden every sheet at once shows the first one: a workbook always has a sheet to show. The date system and the calculation settings are not part of
   the collaborative undo stack (the visibility, tab colour, zoom and `rtl` of a sheet are).
+  Version 5 (S8) added defined names: the workbook has a top-level `names` Y.Map (like `threads`, every peer has the type and none creates it lazily) with one flat key
+  per name, `w:<NAME>` for the workbook and `s:<sheetId>:<NAME>` for a name local to a sheet (`<NAME>` in upper case, the fold sheet names use, so two peers adding
+  `Rate` and `RATE` write the same key: last writer wins and all converge), and as value `{ name, scope?, refersTo, hidden?, comment? }`; `refersTo` is the text of the
+  definition, and every peer reads it again when it loads (names hold no ids that peers must share). A v4 client would evaluate a formula that uses a name to `#NAME?`,
+  write the cell back with that result and export the workbook without its names, so a v5 client stamps `meta.schemaVersion` 5 when it joins and in the same transaction as
+  its first write of a name, and a v4 client is refused from then on. The map is under the collaborative undo manager. Deleting a sheet removes the names local to it and
+  rewrites the other names that referred to it to `#REF!` in one transaction; inserting or deleting rows and renaming a sheet rewrite the text of the names that follow. Every
+  value read from the room is validated (a valid name, the key its own name and scope give, a text definition of at most 8,192 characters, a scope that is a sheet of the
+  workbook), at most 20,000 names are read (in key order, the same on every peer), and the text of definitions read is bounded; anything else is left out.
 - **Content controls.** A Word content control is a ProseMirror node
   (`content_control` around blocks, `content_control_inline` in a paragraph), so it
   syncs like any other content and does not block attach. Concurrent edits merge as
