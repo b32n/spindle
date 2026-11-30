@@ -248,6 +248,18 @@ export function normalizeWorkbook(data: unknown): JsonObject {
   // workbook properties (S7): the 1904 date system and the calculation settings, only when the workbook has them
   if (wb.date1904 === true) out.date1904 = true;
   if (wb.calcSettings !== undefined) out.calcSettings = digestBinaries(wb.calcSettings);
+  // defined names (S8): the scope is the place of the sheet (ids are random), absent for the workbook's
+  const names = asArray(wb.names).map(asObj);
+  if (names.length > 0) {
+    out.names = names.map((n) => {
+      const scope = typeof n.scope === 'string' ? sheetsIn.findIndex((s) => s.id === n.scope) : undefined;
+      const entry: JsonObject = { name: String(n.name), refersTo: String(n.refersTo) };
+      if (scope !== undefined) entry.scope = scope;
+      if (n.hidden === true) entry.hidden = true;
+      if (typeof n.comment === 'string') entry.comment = n.comment;
+      return entry as Json;
+    });
+  }
   return out;
 }
 

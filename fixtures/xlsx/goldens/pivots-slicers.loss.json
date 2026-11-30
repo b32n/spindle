@@ -3,15 +3,6 @@
   "items": [
     {
       "count": 1,
-      "effect": "lost: not imported; formulas using them keep their saved value and do not update",
-      "id": "xlsx.definedNames",
-      "label": "named range(s)/name(s)",
-      "where": [
-        "Slicer_Region"
-      ]
-    },
-    {
-      "count": 1,
       "effect": "approximated: only the last computed values are kept",
       "id": "xlsx.pivotTables",
       "label": "pivot table(s)"

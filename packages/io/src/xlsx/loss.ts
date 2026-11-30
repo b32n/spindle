@@ -1,5 +1,18 @@
 import JSZip from 'jszip';
-import { createLossReport, type ImportLossItem, type ImportLossReport, type ImportLossState } from '@b32nio/spindle-shared';
+import {
+  DEFINED_NAME_MAX_REFERS_TO,
+  createLossReport,
+  definedNameProblem,
+  foldDefinedName,
+  hasBuiltinPrefix,
+  isKeptBuiltinName,
+  usableDefinedNames,
+  MAX_DEFINED_NAMES,
+  type DefinedNameSupport,
+  type ImportLossItem,
+  type ImportLossReport,
+  type ImportLossState,
+} from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
@@ -10,6 +23,9 @@ import { descendants, isMain, isOn, isTrue, kid, kids, parseXml, walk, type XmlE
 export type { DetectXlsxLossOptions };
 
 const MAX_WHERE = 5;
+
+/** The options of the scan of the sheets: what the host gave, and the defined names a formula may use and still be evaluated. */
+type ScanOptions = DetectXlsxLossOptions & { usableNames: ReadonlySet<string> };
 
 /**
  * Safety limits (uncompressed bytes). A part over `partBytes`, or one that would take the total over `totalBytes`, is
@@ -209,7 +225,7 @@ interface CellFacts {
   shared: Map<string, FormulaFacts & { cachedOnly: boolean }>;
 }
 
-async function scanSheetData(xml: string, options: DetectXlsxLossOptions): Promise<{ outer: string; cells: CellFacts; limited: boolean }> {
+async function scanSheetData(xml: string, options: ScanOptions): Promise<{ outer: string; cells: CellFacts; limited: boolean }> {
   const cells: CellFacts = {
     structuredRefs: 0,
     arrays: 0,
@@ -270,7 +286,7 @@ async function scanSheetData(xml: string, options: DetectXlsxLossOptions): Promi
   return { outer, cells, limited };
 }
 
-function readCell(c: XmlElement, cells: CellFacts, options: DetectXlsxLossOptions): void {
+function readCell(c: XmlElement, cells: CellFacts, options: ScanOptions): void {
   const known = options.knownFunctions;
   const style = Number(c.attrs.s);
   if (style >= 0) cells.styleIds.add(style);
@@ -287,7 +303,7 @@ function readCell(c: XmlElement, cells: CellFacts, options: DetectXlsxLossOption
     const scanned = scanFormula(f.text);
     // kept as the saved value: a function the editor lacks, or text its engine cannot evaluate (parse failure, a defined name...)
     const cachedOnly =
-      (known !== undefined && scanned.functions.some((fn) => !known.has(fn))) || (options.isFormulaEvaluable !== undefined && !options.isFormulaEvaluable(f.text));
+      (known !== undefined && scanned.functions.some((fn) => !known.has(fn))) || (options.isFormulaEvaluable !== undefined && !options.isFormulaEvaluable(f.text, options.usableNames));
     facts = { ...scanned, cachedOnly };
     if (f.attrs.t === 'shared' && f.attrs.si !== undefined) cells.shared.set(f.attrs.si, facts);
   } else if (f.attrs.t === 'shared') facts = cells.shared.get(f.attrs.si ?? '');
@@ -370,12 +386,11 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   const workbook = await pkg.xml('xl/workbook.xml');
   const sheets = await readSheets(pkg, workbook);
   // ---- per-sheet scan (also tells which cell formats are in use) ----------
-  const t = newTallies();
-  const scan = await scanSheets(pkg, sheets, options, t);
-  const styles = parseStyles(await pkg.xml('xl/styles.xml'));
-
   // ---- workbook level ----------------------------------------------------
-  const wb = scanWorkbook(workbook, sheets);
+  const wb = scanWorkbook(workbook, sheets, options);
+  const t = newTallies();
+  const scan = await scanSheets(pkg, sheets, { ...options, usableNames: wb.usableNames }, t);
+  const styles = parseStyles(await pkg.xml('xl/styles.xml'));
 
   // ---- summary ids that exist today (semantics kept, counts fixed) --------
   add('xlsx.conditionalFormatting', 'conditional formatting rule(s)', t.cf.total, 'lost: not imported', t.cf.where);
@@ -384,7 +399,23 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   add('xlsx.sheetProtection', 'protected sheet(s)', t.protect.total, 'lost: protection is dropped', t.protect.where);
   add('xlsx.outline', 'grouped (outlined) row/column(s)', t.outline.total, 'approximated: groups are flattened', t.outline.where);
   add('xlsx.sparklines', 'sparkline group(s)', t.spark.total, 'lost: not imported', t.spark.where);
-  add('xlsx.definedNames', 'named range(s)/name(s)', wb.names.length, 'lost: not imported; formulas using them keep their saved value and do not update', wb.names);
+  if (options.isDefinedNameSupported === undefined) {
+    add('xlsx.definedNames', 'named range(s)/name(s)', wb.names.length, 'lost: not imported; formulas using them keep their saved value and do not update', wb.names);
+  } else {
+    // names are kept and written back; the ones the engine cannot calculate are kept as text, the ones the editor's rules refuse are left out
+    const parts: string[] = [];
+    if (wb.textOnly.count > 0) parts.push(`${wb.textOnly.count} kept as text and written back, but not calculated (a formula that uses one shows its saved value)`);
+    if (wb.leftOut.count > 0) parts.push(`${wb.leftOut.count} left out (not a valid name, a repeated name, or a print setting of no sheet)`);
+    add(
+      'xlsx.definedNames',
+      'named range(s)/name(s)',
+      wb.textOnly.count + wb.leftOut.count,
+      `${wb.leftOut.count > 0 ? 'lost' : 'approximated'}: ${parts.join('; ')}`,
+      [...wb.leftOut.where, ...wb.textOnly.where],
+      false,
+      wb.leftOut.count > 0 ? 'lost' : 'approximated'
+    );
+  }
   add('xlsx.workbookProtection', 'workbook protection', wb.protected ? 1 : 0, 'lost: protection is dropped');
 
   // ---- parts that exist only when the feature is used ---------------------
@@ -451,8 +482,11 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
 
   // ---- print --------------------------------------------------------------
   addFull('xlsx.print.setup', 'sheet(s) with page setup (orientation, paper size, scale, margins, fit to page)', t.printSetup.total, 'lost: not imported', t.printSetup.where);
-  addFull('xlsx.print.areas', 'print area(s)', wb.printAreas.length, 'lost: not imported', wb.printAreas);
-  addFull('xlsx.print.titles', 'print title row/column(s)', wb.printTitles.length, 'lost: not imported', wb.printTitles);
+  // (print areas and titles are names the editor keeps and writes back when the host says it keeps names: no item then)
+  if (options.isDefinedNameSupported === undefined) {
+    addFull('xlsx.print.areas', 'print area(s)', wb.printAreas.length, 'lost: not imported', wb.printAreas);
+    addFull('xlsx.print.titles', 'print title row/column(s)', wb.printTitles.length, 'lost: not imported', wb.printTitles);
+  }
   addFull('xlsx.print.breaks', 'manual page break(s)', t.breaks.total, 'lost: not imported', t.breaks.where);
   addFull('xlsx.print.headersFooters', 'sheet(s) with header or footer text', t.headerFooter.total, 'lost: not imported', t.headerFooter.where);
 
@@ -506,24 +540,66 @@ async function readSheets(pkg: Package, workbook: XmlElement | undefined): Promi
 }
 
 interface WorkbookFacts {
+  /** The names that have no kept form (`isDefinedNameSupported` absent): as before. */
   names: string[];
   printAreas: string[];
   printTitles: string[];
+  /** With `isDefinedNameSupported`: how many names are kept as text only and how many are left out, and the first few of each (as the file has them). */
+  textOnly: { count: number; where: string[] };
+  leftOut: { count: number; where: string[] };
+  /** The upper-cased names a formula may use and still be evaluated: every definition of the name is supported. */
+  usableNames: ReadonlySet<string>;
   protected: boolean;
   calcSettings: number;
   customViews: number;
 }
 
-function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[]): WorkbookFacts {
+/** The most names the scan keeps facts about (the reader keeps `maxPartElements`; a count past it is one of its own limit items). */
+const MAX_SCANNED_NAMES = 1_000_000;
+
+function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[], options: DetectXlsxLossOptions): WorkbookFacts {
   const names: string[] = [];
   const printAreas: string[] = [];
   const printTitles: string[] = [];
+  const textOnly = { count: 0, where: [] as string[] };
+  const leftOut = { count: 0, where: [] as string[] };
+  const keep = options.isDefinedNameSupported;
+  const seen = new Set<string>();
+  const defs: Array<{ name: string; support: DefinedNameSupport }> = [];
+  let scanned = 0;
   for (const n of kids(kid(workbook, 'definedNames'), 'definedName')) {
+    if (scanned++ >= MAX_SCANNED_NAMES) break;
     const name = n.attrs.name ?? '';
-    const scope = n.attrs.localSheetId === undefined ? undefined : sheets[Number(n.attrs.localSheetId)]?.name;
-    if (name === '_xlnm.Print_Area') printAreas.push(scope ?? name);
-    else if (name === '_xlnm.Print_Titles') printTitles.push(scope ?? name);
-    else if (name && !name.startsWith('_xlnm.')) names.push(name);
+    const local = n.attrs.localSheetId === undefined ? undefined : Number(n.attrs.localSheetId);
+    const scope = local === undefined ? undefined : sheets[local]?.name;
+    // (a name local to a chart sheet has no worksheet to belong to)
+    const placed = local === undefined || sheets[local]?.kind === 'worksheet';
+    if (keep === undefined) {
+      if (name === '_xlnm.Print_Area') printAreas.push(scope ?? name);
+      else if (name === '_xlnm.Print_Titles') printTitles.push(scope ?? name);
+      else if (name && !name.startsWith('_xlnm.')) names.push(name);
+      continue;
+    }
+    if (name === '') continue;
+    const builtin = hasBuiltinPrefix(name);
+    // the built-ins the editor does not keep are not names to report (the autofilter's `_FilterDatabase` and the like belong to their own features)
+    if (builtin && !isKeptBuiltinName(name)) continue;
+    const ref = n.text.trim().replace(/^=/, '');
+    const key = `${local ?? 'w'}:${foldDefinedName(name)}`;
+    const valid = (builtin ? scope !== undefined : definedNameProblem(name) === undefined) && ref.length > 0 && ref.length <= DEFINED_NAME_MAX_REFERS_TO;
+    if (!valid || seen.has(key) || (local !== undefined && (scope === undefined || !placed)) || seen.size >= MAX_DEFINED_NAMES) {
+      leftOut.count++;
+      if (leftOut.where.length < MAX_WHERE) leftOut.where.push(name.slice(0, 64));
+      continue;
+    }
+    seen.add(key);
+    const support = keep({ name, ref, ...(scope === undefined ? {} : { scope }) });
+    if (builtin) {
+      if (support === false) {
+        textOnly.count++;
+        if (textOnly.where.length < MAX_WHERE) textOnly.where.push(name.slice(0, 64));
+      }
+    } else defs.push({ name, support });
   }
   const protection = kid(workbook, 'workbookProtection');
   const calc = kid(workbook, 'calcPr')?.attrs ?? {};
@@ -533,10 +609,20 @@ function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[]): W
     calc.fullPrecision !== undefined && !isOn(calc.fullPrecision),
     calc.refMode === 'R1C1',
   ].filter(Boolean).length;
+  // a name is calculated only when its definition is and so are the names it uses: the others are kept as text
+  const usableNames = usableDefinedNames(defs);
+  for (const { name } of defs) {
+    if (usableNames.has(foldDefinedName(name))) continue;
+    textOnly.count++;
+    if (textOnly.where.length < MAX_WHERE) textOnly.where.push(name.slice(0, 64));
+  }
   return {
     names,
     printAreas,
     printTitles,
+    textOnly,
+    leftOut,
+    usableNames,
     protected: isTrue(protection?.attrs.lockStructure) || isTrue(protection?.attrs.lockWindows),
     calcSettings,
     customViews: kids(kid(workbook, 'customWorkbookViews'), 'customWorkbookView').length,
@@ -552,7 +638,7 @@ interface SheetsScan {
   backgroundPictures: number;
 }
 
-async function scanSheets(pkg: Package, sheets: SheetEntry[], options: DetectXlsxLossOptions, t: Tallies): Promise<SheetsScan> {
+async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptions, t: Tallies): Promise<SheetsScan> {
   const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0 };
   for (const sheet of sheets) {
     if (!sheet.path || (sheet.kind !== 'worksheet' && sheet.kind !== 'chartsheet')) continue;

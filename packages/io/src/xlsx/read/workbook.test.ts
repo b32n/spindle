@@ -272,6 +272,14 @@ describe('readWorkbook: workbook-level properties', () => {
           <definedName name="">x</definedName>
           <definedName>y</definedName>
           <definedName name="Empty"/>
+          <definedName name="A1">Data!$A$1</definedName>
+          <definedName name="R1C1">Data!$A$1</definedName>
+          <definedName name="1st">Data!$A$1</definedName>
+          <definedName name="has space">Data!$A$1</definedName>
+          <definedName name="total">Data!$A$2</definedName>
+          <definedName name="TOTAL" localSheetId="1">Data!$A$3</definedName>
+          <definedName name="__proto__">Data!$A$4</definedName>
+          <definedName name="Long">${'1+'.repeat(5000)}1</definedName>
         </definedNames>`,
         [],
       ),
@@ -281,7 +289,9 @@ describe('readWorkbook: workbook-level properties', () => {
       { name: 'Rate', ref: '0.05', builtin: false, localSheetId: 1, hidden: true, comment: 'Interest' },
       { name: '_xlnm.Print_Area', ref: 'Data!$A$1:$C$9', builtin: true, localSheetId: 0 },
       { name: 'Shown', ref: 'Data!$A$1', builtin: false, hidden: false },
-      { name: 'Empty', ref: '', builtin: false },
+      // (a name repeated in its scope in any case is the first; the same name local to a sheet is another name)
+      { name: 'TOTAL', ref: 'Data!$A$3', builtin: false, localSheetId: 1 },
+      { name: '__proto__', ref: 'Data!$A$4', builtin: false },
     ]);
   });
   it('reads calcPr', async () => {
@@ -440,12 +450,12 @@ describe('readWorkbook: sheet names and what the warnings quote', () => {
 describe('readWorkbook: the workbook part is read once, defined names as a list under a cap, and a part that cannot be read in strict mode', () => {
   const book = (inner: string, rels: Array<[string, string, string]> = [['rId1', 'worksheet', 'worksheets/sheet1.xml']]) =>
     workbookZip(`<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>${inner}`, rels, { 'xl/worksheets/sheet1.xml': '<worksheet/>' });
-  const names = (n: number, tail = '') => `<definedNames>${Array.from({ length: n }, (_, i) => `<definedName name="n${i}">S!$A$${i + 1}</definedName>`).join('')}${tail}</definedNames>`;
+  const names = (n: number, tail = '') => `<definedNames>${Array.from({ length: n }, (_, i) => `<definedName name="n_${i}">S!$A$${i + 1}</definedName>`).join('')}${tail}</definedNames>`;
 
   it('keeps the first maxPartElements defined names, counts the rest in one warning and one loss item, and reads everything else of the workbook', async () => {
     const pkg = await XlsxPackage.open(await book(`${names(25)}<calcPr calcId="9"/>`), { limits: { maxPartElements: 10 } });
     const info = await readWorkbook(pkg);
-    expect(info.definedNames.map((n) => n.name)).toEqual(Array.from({ length: 10 }, (_, i) => `n${i}`));
+    expect(info.definedNames.map((n) => n.name)).toEqual(Array.from({ length: 10 }, (_, i) => `n_${i}`));
     expect(info.calc.calcId).toBe(9);
     expect(info.sheets).toHaveLength(1);
     expect(pkg.warnings).toEqual(['The workbook has more than 10 defined names (the import limit maxPartElements); 15 were not read.']);
@@ -463,14 +473,14 @@ describe('readWorkbook: the workbook part is read once, defined names as a list 
 
   it('reads only the first definedNames element as the list, takes the text of the name element itself (not its children) and skips nameless ones without counting them', async () => {
     const pkg = await XlsxPackage.open(await book(`${names(1)}<definedNames><definedName name="second">x</definedName></definedNames><definedNames/>`));
-    expect((await readWorkbook(pkg)).definedNames.map((n) => n.name)).toEqual(['n0']);
-    const nested = await XlsxPackage.open(await book('<definedNames><definedName name="a">A1<x>ignored</x>:B2</definedName><definedName>nameless</definedName><definedName name=""/><other><deep/></other></definedNames>'));
-    expect((await readWorkbook(nested)).definedNames).toMatchObject([{ name: 'a', ref: 'A1:B2' }]);
-    const capped = await XlsxPackage.open(await book('<definedNames><definedName>n</definedName><definedName name="a">1</definedName><definedName name="b">2</definedName><definedName name="c">3</definedName></definedNames>'), { limits: { maxPartElements: 5 } });
+    expect((await readWorkbook(pkg)).definedNames.map((n) => n.name)).toEqual(['n_0']);
+    const nested = await XlsxPackage.open(await book('<definedNames><definedName name="aa">A1<x>ignored</x>:B2</definedName><definedName>nameless</definedName><definedName name=""/><other><deep/></other></definedNames>'));
+    expect((await readWorkbook(nested)).definedNames).toMatchObject([{ name: 'aa', ref: 'A1:B2' }]);
+    const capped = await XlsxPackage.open(await book('<definedNames><definedName>n</definedName><definedName name="aa">1</definedName><definedName name="bb">2</definedName><definedName name="cc">3</definedName></definedNames>'), { limits: { maxPartElements: 5 } });
     // a nameless entry is not an entry, and the cap counts names (the list is not drawn on the tree's budget)
-    expect((await readWorkbook(capped)).definedNames.map((n) => n.name)).toEqual(['a', 'b', 'c']);
+    expect((await readWorkbook(capped)).definedNames.map((n) => n.name)).toEqual(['aa', 'bb', 'cc']);
     expect(capped.warnings).toEqual([]);
-    const over = await XlsxPackage.open(await book(`<definedNames><definedName>n</definedName>${Array.from({ length: 7 }, (_, i) => `<definedName name="d${i}">1</definedName>`).join('')}</definedNames>`), { limits: { maxPartElements: 5 } });
+    const over = await XlsxPackage.open(await book(`<definedNames><definedName>n</definedName>${Array.from({ length: 7 }, (_, i) => `<definedName name="d_${i}">1</definedName>`).join('')}</definedNames>`), { limits: { maxPartElements: 5 } });
     expect((await readWorkbook(over)).definedNames).toHaveLength(5);
     expect(over.warnings).toEqual(['The workbook has more than 5 defined names (the import limit maxPartElements); 2 were not read.']);
   });

@@ -1,0 +1,94 @@
+import JSZip from 'jszip';
+import { exportToXlsx, importFromXlsx, inspectXlsx } from './xlsx';
+import { WorkbookImpl } from '../workbook';
+
+const read = async (bytes: Uint8Array, name: string): Promise<string> => (await JSZip.loadAsync(bytes)).file(name)!.async('string');
+
+function book(): { wb: WorkbookImpl; one: string; two: string } {
+  const wb = new WorkbookImpl('w', 'W');
+  const one = wb.activeSheetId;
+  const two = wb.addSheet('Data').id;
+  wb.setCellValue(one, 0, 0, 10);
+  wb.setCellValue(two, 0, 0, 5);
+  return { wb, one, two };
+}
+
+describe('defined names through XLSX', () => {
+  it('writes names, local names, hidden and commented names, print area and titles, and reads them back identically', async () => {
+    const { wb, one, two } = book();
+    wb.addDefinedName({ name: 'Total', refersTo: 'Sheet1!$A$1', comment: 'the total' });
+    wb.addDefinedName({ name: 'Rate', refersTo: '0.05', hidden: true });
+    wb.addDefinedName({ name: 'Local', refersTo: 'Data!$A$1:$B$2', scope: two });
+    wb.addDefinedName({ name: 'Tax', refersTo: 'Sheet1!$A$1*Rate' });
+    wb.setPrintArea(one, 'Sheet1!$A$1:$D$20');
+    wb.setPrintTitles(two, 'Data!$1:$2,Data!$A:$A');
+    wb.setFormula(one, 0, 3, '=Total+Rate');
+    const bytes = await exportToXlsx(wb);
+    const xml = await read(bytes, 'xl/workbook.xml');
+    expect(xml).toContain('<definedName name="Total" comment="the total">Sheet1!$A$1</definedName>');
+    expect(xml).toContain('<definedName name="Rate" hidden="1">0.05</definedName>');
+    expect(xml).toContain('<definedName name="Local" localSheetId="1">Data!$A$1:$B$2</definedName>');
+    expect(xml).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!$A$1:$D$20</definedName>');
+    expect(xml).toContain('<definedName name="_xlnm.Print_Titles" localSheetId="1">Data!$1:$2,Data!$A:$A</definedName>');
+    // the order of the schema: sheets, definedNames, calcPr
+    expect(xml.indexOf('</sheets>')).toBeLessThan(xml.indexOf('<definedNames>'));
+
+    const back = new WorkbookImpl('b', 'B');
+    const { loss } = await importFromXlsx(bytes, back);
+    expect(loss.items.map((i) => i.id)).toEqual([]);
+    const ids = [...back.sheets.keys()];
+    const named = (n: ReturnType<WorkbookImpl['getDefinedNames']>[number]) => ({ ...n, scope: n.scope === undefined ? undefined : ids.indexOf(n.scope) });
+    expect(back.getDefinedNames().map(named)).toEqual(wb.getDefinedNames().map((n) => ({ ...n, scope: n.scope === undefined ? undefined : [...wb.sheets.keys()].indexOf(n.scope) })));
+    expect(back.getCellCalculatedValue(ids[0], 0, 3)).toBe(10.05);
+    expect(back.getPrintArea(ids[0])).toBe('Sheet1!$A$1:$D$20');
+    expect(back.getPrintTitles(ids[1])).toBe('Data!$1:$2,Data!$A:$A');
+  });
+
+  it('names that use names, and a name the editor cannot calculate stays text and keeps the saved value of the formula that uses it', async () => {
+    const { wb, one } = book();
+    wb.addDefinedName({ name: 'Base', refersTo: 'Sheet1!$A$1' });
+    wb.addDefinedName({ name: 'Doubled', refersTo: 'Base*2' });
+    wb.setFormula(one, 0, 2, '=Doubled');
+    const bytes = await exportToXlsx(wb);
+    const patched = await JSZip.loadAsync(bytes);
+    const xml = await patched.file('xl/workbook.xml')!.async('string');
+    patched.file('xl/workbook.xml', xml.replace('</definedNames>', '<definedName name="Odd">SUM(Table1[Col])</definedName><definedName name="UsesOdd">Odd+1</definedName></definedNames>'));
+    const sheet = await patched.file('xl/worksheets/sheet1.xml')!.async('string');
+    patched.file('xl/worksheets/sheet1.xml', sheet.replace('</sheetData>', '<row r="9"><c r="A9"><f>Odd+1</f><v>77</v></c><c r="B9"><f>UsesOdd</f><v>78</v></c><c r="C9"><f>Doubled+1</f><v>21</v></c></row></sheetData>'));
+    const file = await patched.generateAsync({ type: 'uint8array' });
+    const report = await inspectXlsx(file, { detail: 'full' });
+    expect(report.items.find((i) => i.id === 'xlsx.definedNames')).toMatchObject({ count: 2, state: 'approximated' });
+    expect(report.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')).toMatchObject({ count: 2 });
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(file, back);
+    const sheetId = [...back.sheets.keys()][0];
+    expect(back.getCellCalculatedValue(sheetId, 8, 0)).toBe(77);
+    expect(back.getCellCalculatedValue(sheetId, 8, 1)).toBe(78);
+    expect(back.getCellCalculatedValue(sheetId, 8, 2)).toBe(21);
+    expect(back.getCell(sheetId, 8, 0)?.cachedOnly).toBe(true);
+    expect(back.getCell(sheetId, 8, 2)?.cachedOnly).toBeUndefined();
+    expect(back.getDefinedName('Odd')).toMatchObject({ refersTo: 'SUM(Table1[Col])', evaluable: false });
+    // the text name is written back as it was
+    expect(await read(await exportToXlsx(back), 'xl/workbook.xml')).toContain('<definedName name="Odd">SUM(Table1[Col])</definedName>');
+  });
+
+  it('leaves out names the rules refuse: invalid, repeated, a built-in with no sheet; reports them as lost', async () => {
+    const { wb } = book();
+    const bytes = await exportToXlsx(wb);
+    const zip = await JSZip.loadAsync(bytes);
+    const xml = await zip.file('xl/workbook.xml')!.async('string');
+    zip.file(
+      'xl/workbook.xml',
+      xml.replace(
+        '</sheets>',
+        '</sheets><definedNames><definedName name="Good">Sheet1!$A$1</definedName><definedName name="A1">Sheet1!$A$1</definedName><definedName name="good">Sheet1!$A$2</definedName><definedName name="_xlnm.Print_Area">Sheet1!$A$1</definedName><definedName name="1bad">1</definedName></definedNames>'
+      )
+    );
+    const file = await zip.generateAsync({ type: 'uint8array' });
+    const report = await inspectXlsx(file);
+    expect(report.items.find((i) => i.id === 'xlsx.definedNames')).toMatchObject({ count: 4, state: 'lost' });
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(file, back);
+    expect(back.getDefinedNames().map((n) => n.name)).toEqual(['Good']);
+  });
+});

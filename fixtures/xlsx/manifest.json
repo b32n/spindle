@@ -307,6 +307,33 @@
       "generator": "generators/build_core.py"
     },
     {
+      "id": "names-scopes",
+      "filename": "names-scopes.xlsx",
+      "title": "Defined names: scopes, chains and 3D",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "names.defined",
+        "names.sheetScoped",
+        "names.printArea",
+        "names.printTitles",
+        "names.constants",
+        "names.formula",
+        "names.hidden",
+        "names.threeD",
+        "names.unsupported",
+        "names.invalid",
+        "sheets.multiple",
+        "formulas.basic",
+        "formulas.cachedValues"
+      ],
+      "notes": "A workbook name and a sheet-scoped name of the same name (the sheet's wins on its sheet), names that use names, a formula name, a name on a 3D reference, a text constant, a hidden name, a name with a comment, a deleted-reference name (#REF!), print area and titles (titles as a union), and the ones the editor refuses or keeps as text: a name that is a cell address (A1), a repeat in another case, and one that uses a table reference.",
+      "generator": "generators/build_core.py"
+    },
+    {
       "id": "cf-basic",
       "filename": "cf-basic.xlsx",
       "title": "Conditional formatting",

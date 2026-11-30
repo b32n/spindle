@@ -12,6 +12,7 @@ const lineOf = (wb: WorkbookImpl, line: { styleId?: string; formatId?: string } 
 
 /** The model the way e2e/support/sheets-dump.ts reads it in the browser: what S-FIO-04 compares between the first open and the re-open. */
 function dumpWorkbook(wb: WorkbookImpl): unknown {
+  const names = (wb.getData().names ?? []).map((n) => ({ ...n, scope: n.scope === undefined ? undefined : wb.getSheet(n.scope).name }));
   return wb.getData().sheets.map((sd) => {
     const sheet = wb.getSheet(sd.id)!;
     const cells: Record<string, unknown> = {};
@@ -41,6 +42,8 @@ function dumpWorkbook(wb: WorkbookImpl): unknown {
       // S7: the same fields e2e/support/sheets-dump.ts reads
       properties: { visibility: sheet.getVisibility(), tabColor: sheet.getTabColor(), zoom: sheet.getZoom(), showGridLines: sheet.getShowGridLines(), rtl: sheet.isRtl(), date1904: wb.date1904 },
       calcSettings: wb.calcSettings,
+      // S8: the defined names, as e2e/support/sheets-dump.ts reads them
+      names,
     };
   });
 }

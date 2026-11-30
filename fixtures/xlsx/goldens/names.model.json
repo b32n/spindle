@@ -6,6 +6,44 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "names": [
+      {
+        "name": "Greeting",
+        "refersTo": "\"Hello\""
+      },
+      {
+        "hidden": true,
+        "name": "HiddenName",
+        "refersTo": "Data!$A$1"
+      },
+      {
+        "name": "Lookup",
+        "refersTo": "{1,2,3}"
+      },
+      {
+        "name": "Quarter1",
+        "refersTo": "Data!$B$2:$B$6"
+      },
+      {
+        "name": "TaxRate",
+        "refersTo": "0.2"
+      },
+      {
+        "name": "_xlnm.Print_Area",
+        "refersTo": "Data!$A$1:$D$6",
+        "scope": 0
+      },
+      {
+        "name": "_xlnm.Print_Titles",
+        "refersTo": "Data!$1:$1",
+        "scope": 0
+      },
+      {
+        "name": "Local",
+        "refersTo": "Other!$C$2:$C$6",
+        "scope": 1
+      }
+    ],
     "sheets": [
       {
         "cells": {
@@ -52,12 +90,10 @@
             "value": 4
           },
           "B8": {
-            "cachedOnly": true,
             "formula": "=SUM(Quarter1)",
             "value": 27
           },
           "B9": {
-            "cachedOnly": true,
             "formula": "=B8*(1+TaxRate)",
             "value": 32.4
           },

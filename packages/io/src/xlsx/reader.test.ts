@@ -352,7 +352,7 @@ describe('importXlsx: the own reader', () => {
   });
 
   it('reads the defined names of a workbook as a list under a cap (one warning, one loss item), refuses a workbook whose other elements are over the budget with an error that says "too many elements", and reads a styles part over it as a skipped part', async () => {
-    const many = `<sheet name="S" sheetId="1" r:id="rId1"/></sheets><definedNames>${'<definedName name="n">A1</definedName>'.repeat(20)}</definedNames><sheets>`;
+    const many = `<sheet name="S" sheetId="1" r:id="rId1"/></sheets><definedNames>${Array.from({ length: 20 }, (_, i) => `<definedName name="n_${i}">A1</definedName>`).join('')}</definedNames><sheets>`;
     const bytes = await book(many, [['rId1', 'worksheet', 'worksheets/sheet1.xml']], { 'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>') });
     const capped = await importXlsx(bytes, { limits: { maxPartElements: 10 } });
     expect(capped.workbook?.definedNames).toHaveLength(10);

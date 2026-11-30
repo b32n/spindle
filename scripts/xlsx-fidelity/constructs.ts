@@ -352,6 +352,31 @@ export const CONSTRUCTS: XlsxConstruct[] = [
         .length,
   },
   {
+    id: 'names.formula',
+    label: 'Names holding a formula (an operator or a function call)',
+    count: (p) => [...workbook(p).matchAll(nameBody)].filter((m) => /[A-Za-z_]\(|[-+*/^&]/.test(m[2].replace(/^-/, ''))).length,
+  },
+  {
+    id: 'names.hidden',
+    label: 'Hidden names',
+    count: (p) => count(workbook(p), /<definedName\b[^>]*\bhidden="1"/g),
+  },
+  {
+    id: 'names.threeD',
+    label: 'Names on a 3D reference (Sheet1:Sheet3!A1)',
+    count: (p) => [...workbook(p).matchAll(nameBody)].filter((m) => /^[^!(]*[A-Za-z0-9_']:[A-Za-z0-9_' ]+!/.test(m[2])).length,
+  },
+  {
+    id: 'names.unsupported',
+    label: 'Names whose definition uses a structured (table) reference',
+    count: (p) => [...workbook(p).matchAll(nameBody)].filter((m) => m[2].includes('[')).length,
+  },
+  {
+    id: 'names.invalid',
+    label: 'Names that are cell addresses (Excel refuses them)',
+    count: (p) => count(workbook(p), /<definedName\b[^>]*\bname="[A-Za-z]{1,3}[0-9]+"/g),
+  },
+  {
     id: 'layout.colWidths',
     label: 'Custom column widths',
     count: (p) => inSheets(p, /<col\b[^>]*\bcustomWidth="1"/g),
