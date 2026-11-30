@@ -1715,7 +1715,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           onClose={handleCloseFindReplace}
         />
       )}
-      {nameManager && <NameManagerModal workbook={workbook} initialReference={nameManager.reference} readOnly={readOnly} onClose={() => { setNameManager(null); setDimensionVersion((v) => v + 1); requestAnimationFrame(() => focusGridCanvas(canvasGridRef.current)); }} />}
+      {nameManager && <NameManagerModal workbook={workbook} initialReference={nameManager.reference} readOnly={readOnly} onClose={() => { setNameManager(null); setDimensionVersion((v) => v + 1); focusGridCanvas(canvasGridRef.current); }} />}
       {importDialog}
     </div>
   );

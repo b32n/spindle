@@ -129,7 +129,9 @@ test.describe('sheets: defined names', () => {
     await expect(dialog.getByTestId('name-manager-list')).toBeFocused();
     await page.keyboard.press('Escape'); // closes the dialog
     await expect(dialog).toBeHidden();
-    // the focus is not stranded behind the dialog: a key typed now starts an edit of the selected cell, and Enter commits it
+    // the focus is not stranded behind the dialog: it is on the grid again (wait for it, not for a time), so a key typed now
+    // starts an edit of the selected cell, and Enter commits it
+    await expect(sheet.canvas).toBeFocused();
     await page.keyboard.type('7');
     await page.keyboard.press('Enter');
     await expect.poll(() => value(page, 2, 2)).toBe(7);
