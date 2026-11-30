@@ -34,6 +34,7 @@ test.describe('sheets: Format Cells dialog, colours, borders, font', () => {
     page,
   }) => {
     await sheet.enter(5, 0, '1234.5');
+    await sheet.expectValue(5, 0, 1234.5); // the dialog's sample is the model's value: wait until the typed one has reached it
     await openFormatCells(page, sheet, 5, 0);
     const decimals = page.locator('input[type="number"]').first();
     await decimals.fill('3');
@@ -49,6 +50,7 @@ test.describe('sheets: Format Cells dialog, colours, borders, font', () => {
 
   test('S-FMC-03 Date/Time category: a date pattern is stored on the cell', async ({ page }) => {
     await sheet.enter(5, 0, '45000');
+    await sheet.expectValue(5, 0, 45000); // the dialog's sample is the model's value: wait until the typed one has reached it
     await openFormatCells(page, sheet, 5, 0);
     await page.getByRole('button', { name: 'Date/Time', exact: true }).click();
     await page.locator('select').nth(1).selectOption('YYYY-MM-DD');
@@ -64,6 +66,7 @@ test.describe('sheets: Format Cells dialog, colours, borders, font', () => {
     page,
   }) => {
     await sheet.enter(5, 0, '1234.5');
+    await sheet.expectValue(5, 0, 1234.5); // the dialog's sample is the model's value: wait until the typed one has reached it
     await openFormatCells(page, sheet, 5, 0);
     await page.getByRole('button', { name: 'Custom', exact: true }).click();
     await page.getByPlaceholder(/Enter format pattern/).fill('#,##0.00');
@@ -78,6 +81,7 @@ test.describe('sheets: Format Cells dialog, colours, borders, font', () => {
     page,
   }) => {
     await sheet.enter(5, 0, '7');
+    await sheet.expectValue(5, 0, 7); // the dialog's sample is the model's value: wait until the typed one has reached it
     await openFormatCells(page, sheet, 5, 0);
     await page.getByRole('button', { name: 'Custom', exact: true }).click();
     await page.getByPlaceholder(/Enter format pattern/).fill('0.00" pts"');

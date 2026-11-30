@@ -29,10 +29,13 @@ async function loadXlsx(bytes: Buffer): Promise<ExcelJS.Workbook> {
 }
 
 // The XLSX reader is a lazy import: on a loaded machine the first open of a test can take much longer than the default
-// 7 s; every wait of the specs that open a file and then drive the tab strip waits on model or DOM state for up to 30 s.
-const slowExpect = expect.configure({ timeout: 30_000 });
+// 7 s; every wait of the specs that open a file and then drive the tab strip waits on model or DOM state for up to 60 s (the wait
+// for the import is bounded, never a fixed sleep). The test timeout below covers the hook too: `test.slow()` inside a test starts
+// after `beforeEach` has loaded the page, so a starved box could time out in the hook before it applied.
+const slowExpect = expect.configure({ timeout: 60_000 });
 
 test.describe('sheets: file open / download round-trips', () => {
+  test.describe.configure({ timeout: 120_000 });
   let sheet: SheetsPage;
   let pageErrors: string[];
   let alerts: string[];
@@ -273,7 +276,6 @@ test.describe('sheets: file open / download round-trips', () => {
   test('S-FIO-25 a hidden sheet has no tab; the tab menu unhides it and hides it again; the zoom menu scales the grid', async ({
     page,
   }) => {
-    test.slow(); // three times the default test timeout: the waits below are long
     // an .xlsx with a visible and a hidden sheet (written here: nothing to download or convert)
     const book = new ExcelJS.Workbook();
     book.addWorksheet('Open').getCell('A1').value = 'visible sheet';
@@ -338,7 +340,6 @@ test.describe('sheets: file open / download round-trips', () => {
   test('S-FIO-26 the tab menu opens from the keyboard: Hide, Unhide and the zoom menu work without a mouse', async ({
     page,
   }) => {
-    test.slow(); // three times the default test timeout: the waits below are long
     const book = new ExcelJS.Workbook();
     const open = book.addWorksheet('Open', { properties: { tabColor: { argb: 'FF00B050' } } });
     open.getCell('A1').value = 'first';
@@ -454,7 +455,6 @@ test.describe('sheets: file open / download round-trips', () => {
   test('S-FIO-27 a click on the grid at 150% and at 50% selects the cell under the pointer', async ({
     page,
   }) => {
-    test.slow(); // three times the default test timeout: the waits below are long
     const layer = page.getByTestId('sheet-zoom-layer');
     // the screen position of a cell's centre at a zoom: the grid is laid out at the unzoomed size and scaled by the page
     const at = async (zoom: number, row: number, col: number) => {
