@@ -3,6 +3,9 @@
 export * from './types';
 export * from './comments';
 export { WorkbookImpl } from './workbook';
+export type { NewDefinedName, DefinedNamePatch } from './workbook';
+export { DefinedNameError, sanitizeNameData } from './defined-names';
+export type { DefinedName, DefinedNameData, DefinedNameErrorCode } from './defined-names';
 export { SheetImpl } from './sheet';
 export { nextDefaultSheetName } from './sheet-names';
 export { getCollabBlockers, CollabBlockedError } from './collab/blockers';

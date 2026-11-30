@@ -32,6 +32,9 @@
 
 import * as Y from 'yjs';
 import { isLineId, sanitizeLineFormat } from '../line-format';
+import { MAX_DEFINED_NAMES } from '@b32nio/spindle-shared';
+import { nameKey, sanitizeNameData } from '../defined-names';
+import type { DefinedNameData } from '../defined-names';
 import {
   sanitizeCalcSettings,
   sanitizeColCount,
@@ -81,8 +84,15 @@ import type { SheetCommentThread } from '../comments';
  * in the wrong system and, on the next export from that client, write the workbook back without them, so it must not join a room holding
  * them: a v4 client stamps the version when it attaches and before its first write of one of these keys. All are flat keys in maps every room
  * already has (no lazily created nested map), so two peers writing the first of them at the same time both keep theirs.
+ *
+ * 5: S8 defined names. The workbook has a top-level `names` Y.Map (like `threads`: every peer has the type, none creates it lazily) with the
+ * flat keys `w:<NAME>` (workbook scope) and `s:<sheetId>:<NAME>` (local to a sheet), `<NAME>` the name in upper case, and as values
+ * `{ name, scope?, refersTo, hidden?, comment? }`: `refersTo` is the text of the definition, parsed again by each peer that loads it. A v4
+ * client does not read the map: it would evaluate a formula that uses a name to `#NAME?`, write the cell back with that result, and export the
+ * workbook without its names, so it must not join a room that holds them: a v5 client stamps the version when it attaches and in the same
+ * transaction as its first write of a name. Each peer's own entry is one key, so two peers adding different names at once keep both.
  */
-export const COLLAB_SCHEMA_VERSION = 4;
+export const COLLAB_SCHEMA_VERSION = 5;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -161,6 +171,8 @@ export interface WorkbookYTypes {
    * into the document undo stack. Comments are intentionally not undoable.
    */
   threads: Y.Map<SheetCommentThread>;
+  /** Defined names (schema 5), keyed `w:<NAME>` / `s:<sheetId>:<NAME>`; a top-level map for the same reason as `threads`. */
+  names: Y.Map<unknown>;
 }
 
 /** Return the named top-level Y types. Idempotent. */
@@ -172,6 +184,7 @@ export function getWorkbookYTypes(ydoc: Y.Doc): WorkbookYTypes {
     sheetIds: ydoc.getArray<string>('sheetIds'),
     sheets: ydoc.getMap<Y.Map<unknown>>('sheets'),
     threads: ydoc.getMap<SheetCommentThread>('threads'),
+    names: ydoc.getMap<unknown>('names'),
   };
 }
 
@@ -360,6 +373,11 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
       for (const [formatId, format] of Object.entries(data.formatPool)) {
         types.formatPool.set(formatId, format);
       }
+    }
+
+    for (const name of data.names ?? []) {
+      const clean = sanitizeNameData(name);
+      if (clean) types.names.set(nameKey(clean.name, clean.scope), clean);
     }
 
     for (const sheetData of data.sheets) {
@@ -553,7 +571,24 @@ export function serializeYDocToData(
     selection,
     date1904: t.meta.get('date1904') === true ? true : undefined,
     calcSettings: sanitizeCalcSettings(t.meta.get('calcSettings')),
+    names: readNames(t.names),
   };
+}
+
+/**
+ * The names of the `names` map, checked (a peer's value is data, never trusted): a value that is not a valid name, or whose key is not the key
+ * its own name and scope give, is left out; so is everything past `MAX_DEFINED_NAMES`. Sorted by key (not by the locale, not by the order this
+ * replica received them in), so every peer gets the same list. The scopes that are not sheets here are left out when the workbook loads them.
+ */
+export function readNames(map: Y.Map<unknown>): DefinedNameData[] | undefined {
+  const found: Array<[string, DefinedNameData]> = [];
+  for (const [key, value] of map.entries()) {
+    const clean = sanitizeNameData(value);
+    if (clean && key === nameKey(clean.name, clean.scope)) found.push([key, clean]);
+  }
+  if (found.length === 0) return undefined;
+  found.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  return found.slice(0, MAX_DEFINED_NAMES).map(([, data]) => data);
 }
 
 function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {

@@ -55,6 +55,8 @@ export interface ParsedFormulaNode {
   rangeRef?: RangeReference;
   /** Last sheet of a 3D reference (the first sheet is the ref's `sheetName`). */
   sheetEnd?: string;
+  /** A `variable` written with its sheet (`Sheet1!Total`): the sheet the name is local to. */
+  scope?: string;
   functionName?: string;
   args?: ParsedFormulaNode[];
   operator?: string;

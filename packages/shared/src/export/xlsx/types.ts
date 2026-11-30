@@ -136,8 +136,22 @@ export interface SpreadsheetSheet {
   details?: XlsxSheetDetails;
 }
 
+/** A defined name (named range, constant or formula) as the writer takes it. */
+export interface SpreadsheetDefinedName {
+  /** The name as the file has it: a name that passes `definedNameProblem`, or a built-in (`_xlnm.Print_Area`, `_xlnm.Print_Titles`). The writer checks it again. */
+  name: string;
+  /** The formula text the name refers to, in the file's form (sheet names as the file has them), no leading `=`. */
+  formula: string;
+  /** Index into `sheets` of the sheet the name is local to (`localSheetId`); absent: workbook scope. Required for a built-in. */
+  sheetIndex?: number;
+  hidden?: boolean;
+  comment?: string;
+}
+
 export interface SpreadsheetExportInput {
   sheets: SpreadsheetSheet[];
+  /** The workbook's defined names (names and print areas / titles), written as `definedNames` in the order given; ones the writer cannot write validly are left out. */
+  definedNames?: SpreadsheetDefinedName[];
   activeSheetIndex?: number;
   /** The workbook uses the 1904 date system (`workbookPr date1904`): serials in `cells` are written as they are, never shifted. */
   date1904?: boolean;
@@ -180,4 +194,10 @@ export interface DetectXlsxLossOptions {
    * saved value and reported as `xlsx.formulas.cachedOnly`. Without it only the functions `knownFunctions` lacks make a formula cached-only.
    */
   isFormulaEvaluable?: (formula: string) => boolean;
+  /**
+   * True when the editor keeps a defined name of the file as a name (a valid name whose definition it can hold; `scope` is the
+   * name of the sheet it is local to). The ones it does not keep are reported as `xlsx.definedNames`; without this option every
+   * name is (as before names were supported).
+   */
+  isDefinedNameSupported?: (name: { name: string; ref: string; scope?: string }) => boolean;
 }

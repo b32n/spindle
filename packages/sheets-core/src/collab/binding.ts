@@ -132,7 +132,7 @@ export async function attachCollabToWorkbook(
   // types — per-sheet cells/rowOrder/etc. — are tracked transitively.
   const yTypes = getWorkbookYTypes(ydoc);
   const undoManager = new Y.UndoManager(
-    [yTypes.meta, yTypes.stylePool, yTypes.formatPool, yTypes.sheetIds, yTypes.sheets],
+    [yTypes.meta, yTypes.stylePool, yTypes.formatPool, yTypes.sheetIds, yTypes.sheets, yTypes.names],
     { trackedOrigins: new Set([null, undefined]), captureTimeout: 500 },
   );
 
