@@ -111,6 +111,10 @@ describe('setData with hostile counts and sizes', () => {
     expect([...s.config.rowHeights!.values()]).toEqual([MAX_LINE_SIZE]);
     expect(s.config.colWidths!.size).toBe(0);
     expect(s.config.sortOrder).toBeUndefined();
+    data.defaultRowHeight = -1;
+    data.defaultColWidth = 1e12;
+    wb.setData(data);
+    expect([wb.defaultRowHeight, wb.defaultColWidth]).toEqual([20, MAX_LINE_SIZE]);
   });
 
   it('a huge count never reaches the editor: a layout loop over rowCount stays finite', () => {
