@@ -106,7 +106,7 @@ describe('a legacy formula that uses a name that can be more than one cell inter
     expect(wb.getCellCalculatedValue(id, 0, 9)).toBe('#VALUE!'); // row 1 is not in B2:B6
   });
 
-  it('exports the text the file had (no @), and the same file comes back byte for byte stable', async () => {
+  it('exports the text the file had (no @), and the same file comes back with the same parts', async () => {
     const bytes = await file(dn('Col', 'Data!$B$2:$B$6') + dn('One', 'Data!$B$2'), `<row r="3">${c('E3', 'Col*2', 10)}${c('F3', 'One*2', 4)}</row>`);
     const { wb } = await open(bytes);
     const out = await exportToXlsx(wb);
@@ -118,7 +118,9 @@ describe('a legacy formula that uses a name that can be more than one cell inter
     const again = await open(out);
     expect(again.cell('E3')?.formula).toBe('=@Col*2');
     expect(again.at('E3')).toBe(10);
-    expect(Buffer.from(await exportToXlsx(again.wb)).equals(Buffer.from(out))).toBe(true);
+    // (the parts, not the ZIP bytes: the writer stamps each entry with the time of the export)
+    const second = await exportToXlsx(again.wb);
+    for (const part of ['xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']) expect(await read(second, part)).toBe(await read(out, part));
   });
 
   it('a formula typed as =@Col*2 in the editor goes out as the legacy intersection; one with a single-cell name keeps its @ as a function', async () => {
