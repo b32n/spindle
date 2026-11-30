@@ -251,6 +251,10 @@ function indirectTarget(args: ParsedFormulaNode[], env: RefEnv): IndirectTarget 
   if (cell) {
     return { sheetName: cell.sheetName, r1: cell.row, c1: cell.col, r2: cell.row, c2: cell.col, isRange: false };
   }
+  // a defined name that is a reference (`INDIRECT("Total")`: Excel reads names here too; one that is a constant is not a reference: `#REF!`)
+  const named = env.ctx.resolveName?.(text.trim());
+  const ref = named && resolveReference(named, env);
+  if (ref) return { ...ref, isRange: ref.r1 !== ref.r2 || ref.c1 !== ref.c2 };
   throw new Error('#REF!');
 }
 
