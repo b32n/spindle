@@ -136,9 +136,15 @@ statistical, date/time, information, financial, reference and array categories
 - [ ] **An error as an operand gives `#VALUE!`, so a name that refers to a deleted sheet in `=Name+1` does too** (found in the S8 round 1, not caused by it; unowned). `=#REF!+1` gives `#VALUE!`
       (the engine reads an error literal as text in arithmetic); Excel gives `#REF!`. `=Name` alone gives `#REF!`. Repro: delete the sheet a name refers to, then `=Name+1`.
 - [ ] **A name that refers to a chart sheet is read as `#REF!`** (S8; unowned). A chart sheet is not in the model, so a definition that names it (`Chart1!$A$1`) refers to a sheet that is not
-      there, is `#REF!` and is written back so. Not reported on its own. Repro: a workbook with a chart sheet `Chart1` and `<definedName name="C">Chart1!$A$1</definedName>`.
+      there, is `#REF!` and is written back so (reported as `xlsx.definedNames`, approximated, like a name of a sheet the file does not have). Repro: a workbook with a chart sheet `Chart1` and `<definedName name="C">Chart1!$A$1</definedName>`.
 - [ ] **A name in an argument is not intersected in a legacy formula** (S8; unowned: it is the rule for literal ranges, see the implicit intersection item above). `=IF(Col>1,1,0)` with `Col` a range and no
       array mark is not intersected (nor is `=IF(A1:A3>1,1,0)`); a name at the top level of the formula (`=Col*2`) is.
+- [ ] **A multi-cell name inside a call that takes one value shows `#VALUE!` where the file had the saved value** (found in the S8 round 2; unowned: it is the same rule as for a literal range, `ROUND(Data!$B$2:$B$6,0)`).
+      `=ROUND(Col,0)` with `Col` = `Data!$B$2:$B$6` is evaluated, gives `#VALUE!`, and the cell is written back as an error where the file had the saved value (5). Keeping the saved value (cached-only) for every formula that uses a
+      name that can be more than one cell inside a call is not sound: `SUM(Col)` and `COUNT(Col)` take ranges and are right as evaluated, and the engine has no table of which arguments take a range. Fix: that table, then cached-only (or the
+      intersection) for the scalar arguments, for names and literal ranges alike. Repro: the file above, open it and export it.
+- [ ] **The collab names reader scans every key of the room's `names` map** (S8; the same as the other Y maps, unowned). `readNames` caps what it returns at 20,000 names, but a peer that writes millions of valid keys makes every peer
+      scan and sort all of them on each remote update; the other flat Y maps behave the same. Fix: bound the keys looked at before sorting (and refuse the room past a count), for all the maps together.
 - [ ] **The name box is not an input** (S8; unowned: no later plan entry covers it). It shows a defined name for the selected block, but typing a name or a reference in it does not select
       the cells, and a name cannot be made from it (the name manager is the way). Repro: click the name box and type `Total`.
 - [ ] **A cached-only formula that uses a name keeps its text when the name is renamed** (S8; unowned). Cached-only formulas keep no AST, so renaming `Base` in the name manager rewrites
