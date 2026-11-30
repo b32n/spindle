@@ -1,0 +1,283 @@
+import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import type { WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import { menuKeyAction, stepIndex } from './menuKeys';
+import { emptyForm, formOf, nameRows, removeName, saveName, type NameForm, type NameRow, type SaveTarget } from './nameManager';
+
+export interface NameManagerModalProps {
+  workbook: WorkbookImpl;
+  /** A reference (the selection) the dialog opens a new name for; without it the dialog opens on the list. */
+  initialReference?: string;
+  /** No name can be added, changed or deleted. */
+  readOnly?: boolean;
+  onClose: () => void;
+}
+
+interface FormState {
+  target: SaveTarget;
+  values: NameForm;
+  error?: string;
+  field?: 'name' | 'refersTo' | 'scope';
+}
+
+/**
+ * The name manager: the list of defined names (name, what it refers to, scope), and a form to add, change and delete one. Everything works from the
+ * keyboard: the list is a listbox (arrows, Home and End move, Enter changes the name, Delete deletes it), the form is submitted with Enter and left
+ * with Escape (Escape on the list closes the dialog), and Tab stays inside the dialog. What a save and a delete do is in `nameManager.ts`.
+ */
+export const NameManagerModal = memo(function NameManagerModal({ workbook, initialReference, readOnly = false, onClose }: NameManagerModalProps) {
+  const [version, setVersion] = useState(0);
+  const [selected, setSelected] = useState(0);
+  const [form, setForm] = useState<FormState | undefined>(
+    initialReference !== undefined && !readOnly ? { target: { kind: 'add' }, values: emptyForm(initialReference) } : undefined
+  );
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const nameInputRef = useRef<HTMLInputElement>(null);
+  const refersInputRef = useRef<HTMLInputElement>(null);
+
+  const rows = nameRows(workbook);
+  void version; // (a change to the workbook re-renders the list: `version` is bumped after each)
+  const current: NameRow | undefined = rows[Math.min(selected, rows.length - 1)];
+
+  // focus: the name of a new name, else the list
+  useEffect(() => {
+    const target = form ? (form.target.kind === 'add' ? nameInputRef.current : refersInputRef.current) : listRef.current;
+    const id = setTimeout(() => target?.focus(), 0);
+    return () => clearTimeout(id);
+  }, [form === undefined, form?.target.kind]);
+
+  const openAdd = useCallback(() => {
+    if (!readOnly) setForm({ target: { kind: 'add' }, values: emptyForm(initialReference ?? '') });
+  }, [readOnly, initialReference]);
+  const openEdit = useCallback(() => {
+    if (!readOnly && current) setForm({ target: { kind: 'edit', row: current }, values: formOf(current) });
+  }, [readOnly, current]);
+  const remove = useCallback(() => {
+    if (readOnly || !current) return;
+    removeName(workbook, current);
+    setSelected((i) => Math.max(0, Math.min(i, nameRows(workbook).length - 1)));
+    setVersion((v) => v + 1);
+    setTimeout(() => listRef.current?.focus(), 0);
+  }, [readOnly, current, workbook]);
+
+  const submit = useCallback(
+    (e?: { preventDefault: () => void }) => {
+      e?.preventDefault();
+      if (!form) return;
+      const result = saveName(workbook, form.target, form.values);
+      if (!result.ok) {
+        setForm({ ...form, error: result.error, field: result.field });
+        return;
+      }
+      const index = nameRows(workbook).findIndex((r) => r.name === result.name && (r.scopeId ?? '') === (form.target.kind === 'add' ? form.values.scope : form.target.row.scopeId ?? ''));
+      setSelected(Math.max(0, index));
+      setForm(undefined);
+      setVersion((v) => v + 1);
+    },
+    [form, workbook]
+  );
+
+  const onListKeyDown = (e: React.KeyboardEvent) => {
+    const action = menuKeyAction(e.key);
+    if (action === 'next' || action === 'prev' || action === 'first' || action === 'last') {
+      e.preventDefault();
+      setSelected(stepIndex(action, current ? rows.indexOf(current) : -1, rows.length));
+    } else if (action === 'activate' && e.key === 'Enter') {
+      e.preventDefault();
+      openEdit();
+    } else if (e.key === 'Delete') {
+      e.preventDefault();
+      remove();
+    }
+  };
+
+  // Escape leaves the form, or closes the dialog; Tab goes round inside the dialog
+  const onDialogKeyDown = (e: React.KeyboardEvent) => {
+    // the dialog owns the keyboard: the grid's shortcuts (Delete, Ctrl+Z...) behind it must not see these keys
+    e.stopPropagation();
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      if (form) setForm(undefined);
+      else onClose();
+    } else if (e.key === 'Tab') {
+      const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input, select, [tabindex="0"]') ?? []);
+      const at = items.indexOf(document.activeElement as HTMLElement);
+      if (items.length > 0 && ((e.shiftKey && at <= 0) || (!e.shiftKey && at === items.length - 1))) {
+        e.preventDefault();
+        items[e.shiftKey ? items.length - 1 : 0].focus();
+      }
+    }
+  };
+
+  const set = (patch: Partial<NameForm>) => form && setForm({ ...form, values: { ...form.values, ...patch }, error: undefined, field: undefined });
+  const sheets = Array.from(workbook.sheets.values());
+  const editing = form?.target.kind === 'edit' ? form.target.row : undefined;
+
+  return (
+    <div style={backdropStyle} onClick={onClose}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="name-manager-title"
+        data-testid="name-manager"
+        style={dialogStyle}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={onDialogKeyDown}
+      >
+        <h2 id="name-manager-title" style={titleStyle}>
+          Name manager
+        </h2>
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label="Defined names"
+          aria-activedescendant={current ? `name-row-${rows.indexOf(current)}` : undefined}
+          tabIndex={0}
+          data-testid="name-manager-list"
+          style={listStyle}
+          onKeyDown={onListKeyDown}
+        >
+          {rows.length === 0 && <div style={emptyStyle}>No names yet.</div>}
+          {rows.map((row, i) => (
+            <div
+              key={row.key}
+              id={`name-row-${i}`}
+              role="option"
+              aria-selected={row === current}
+              data-testid="name-row"
+              data-name={row.name}
+              style={{ ...rowStyle, ...(row === current ? rowSelectedStyle : {}) }}
+              onClick={() => setSelected(i)}
+              onDoubleClick={() => {
+                setSelected(i);
+                if (!readOnly) setForm({ target: { kind: 'edit', row }, values: formOf(row) });
+              }}
+            >
+              <span style={{ ...cellStyle, fontWeight: 600 }}>{row.name}</span>
+              <span style={{ ...cellStyle, flex: 2, fontFamily: 'ui-monospace, monospace' }}>{row.refersTo}</span>
+              <span style={cellStyle}>{row.scopeLabel}</span>
+              {!row.evaluable && <span style={noteStyle}>not calculated</span>}
+            </div>
+          ))}
+        </div>
+
+        {form ? (
+          <form onSubmit={submit} style={formStyle} aria-label={form.target.kind === 'add' ? 'New name' : 'Edit name'}>
+            <label style={labelStyle}>
+              Name
+              <input
+                ref={nameInputRef}
+                type="text"
+                data-testid="name-input"
+                value={form.values.name}
+                readOnly={!!editing?.builtin}
+                aria-invalid={form.field === 'name' ? true : undefined}
+                aria-describedby={form.error ? 'name-manager-error' : undefined}
+                onChange={(e) => set({ name: e.target.value })}
+                style={inputStyle}
+              />
+            </label>
+            <label style={labelStyle}>
+              Scope
+              <select
+                data-testid="name-scope"
+                value={form.values.scope}
+                disabled={form.target.kind === 'edit'}
+                onChange={(e) => set({ scope: e.target.value })}
+                style={inputStyle}
+              >
+                <option value="">Workbook</option>
+                {sheets.map((sheet) => (
+                  <option key={sheet.id} value={sheet.id}>
+                    {sheet.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label style={labelStyle}>
+              Refers to
+              <input
+                ref={refersInputRef}
+                type="text"
+                data-testid="name-refers-to"
+                value={form.values.refersTo}
+                aria-invalid={form.field === 'refersTo' ? true : undefined}
+                aria-describedby={form.error ? 'name-manager-error' : undefined}
+                onChange={(e) => set({ refersTo: e.target.value })}
+                placeholder="Sheet1!$A$1:$B$3, 0.05 or a formula"
+                style={{ ...inputStyle, fontFamily: 'ui-monospace, monospace' }}
+              />
+            </label>
+            <label style={labelStyle}>
+              Comment
+              <input type="text" data-testid="name-comment" value={form.values.comment} maxLength={255} onChange={(e) => set({ comment: e.target.value })} style={inputStyle} />
+            </label>
+            {form.error && (
+              <div id="name-manager-error" role="alert" data-testid="name-error" style={errorStyle}>
+                {form.error}
+              </div>
+            )}
+            <div style={buttonRowStyle}>
+              <button type="submit" data-testid="name-save" style={primaryButtonStyle}>
+                Save
+              </button>
+              <button type="button" data-testid="name-cancel" onClick={() => setForm(undefined)} style={buttonStyle}>
+                Cancel
+              </button>
+            </div>
+          </form>
+        ) : (
+          <div style={buttonRowStyle}>
+            <button type="button" data-testid="name-new" disabled={readOnly} onClick={openAdd} style={buttonStyle}>
+              New…
+            </button>
+            <button type="button" data-testid="name-edit" disabled={readOnly || !current} onClick={openEdit} style={buttonStyle}>
+              Edit…
+            </button>
+            <button type="button" data-testid="name-delete" disabled={readOnly || !current} onClick={remove} style={buttonStyle}>
+              Delete
+            </button>
+            <span style={{ flex: 1 }} />
+            <button type="button" data-testid="name-close" onClick={onClose} style={primaryButtonStyle}>
+              Close
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+});
+
+const backdropStyle: React.CSSProperties = {
+  position: 'fixed',
+  inset: 0,
+  backgroundColor: 'rgba(0, 0, 0, 0.5)',
+  display: 'flex',
+  alignItems: 'center',
+  justifyContent: 'center',
+  zIndex: 10000,
+};
+const dialogStyle: React.CSSProperties = {
+  backgroundColor: '#ffffff',
+  borderRadius: '8px',
+  boxShadow: '0 4px 16px rgba(0, 0, 0, 0.2)',
+  padding: '20px 24px',
+  width: 620,
+  maxWidth: '92vw',
+  fontFamily: 'inherit',
+};
+const titleStyle: React.CSSProperties = { margin: '0 0 12px 0', fontSize: '18px', fontWeight: 500, color: '#202124' };
+const listStyle: React.CSSProperties = { border: '1px solid #e8eaed', borderRadius: '4px', height: 180, overflowY: 'auto', marginBottom: 12 };
+const emptyStyle: React.CSSProperties = { padding: 12, color: '#5f6368', fontSize: 13 };
+const rowStyle: React.CSSProperties = { display: 'flex', gap: 8, padding: '6px 10px', fontSize: 13, color: '#202124', cursor: 'default', alignItems: 'center' };
+const rowSelectedStyle: React.CSSProperties = { backgroundColor: '#e8f0fe', outline: '1px solid #1a73e8' };
+const cellStyle: React.CSSProperties = { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+const noteStyle: React.CSSProperties = { fontSize: 11, color: '#92400e', backgroundColor: '#fef3c7', border: '1px solid #b45309', borderRadius: 999, padding: '0 6px' };
+const formStyle: React.CSSProperties = { display: 'grid', gap: 8 };
+const labelStyle: React.CSSProperties = { display: 'grid', gap: 4, fontSize: 13, color: '#5f6368', fontWeight: 500 };
+const inputStyle: React.CSSProperties = { padding: '6px 10px', border: '1px solid #e8eaed', borderRadius: 4, fontSize: 14, boxSizing: 'border-box', width: '100%' };
+const errorStyle: React.CSSProperties = { color: '#b91c1c', fontSize: 13 };
+const buttonRowStyle: React.CSSProperties = { display: 'flex', gap: 8, marginTop: 4 };
+const buttonStyle: React.CSSProperties = { padding: '7px 14px', border: '1px solid #e8eaed', borderRadius: 4, backgroundColor: '#ffffff', color: '#202124', cursor: 'pointer', fontSize: 13 };
+const primaryButtonStyle: React.CSSProperties = { ...buttonStyle, backgroundColor: '#1a73e8', color: '#ffffff', borderColor: '#1a73e8' };

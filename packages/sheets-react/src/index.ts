@@ -12,6 +12,9 @@ export * from './components/Toolbar';
 export * from './components/SheetTabs';
 export * from './components/ContextMenu';
 export * from './components/CommentsPanel';
+export * from './components/NameManagerModal';
+export { nameRows, saveName, removeName, selectionReference, referenceForSelection, nameBoxLabel, emptyForm, formOf } from './components/nameManager';
+export type { NameRow, NameForm, SaveResult, SaveTarget } from './components/nameManager';
 
 // Context
 export * from './context/WorkbookContext';

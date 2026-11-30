@@ -29,7 +29,7 @@ import {
   type NameEntry,
   type NameExpansionContext,
 } from './defined-names';
-import { DEFINED_NAME_MAX_REFERS_TO, MAX_DEFINED_NAMES, PRINT_AREA_NAME, PRINT_TITLES_NAME, foldDefinedName } from '@b32nio/spindle-shared';
+import { DEFINED_NAME_MAX_REFERS_TO, MAX_DEFINED_NAMES, PRINT_AREA_NAME, PRINT_TITLES_NAME, foldDefinedName, isKeptBuiltinName as isKeptBuiltin } from '@b32nio/spindle-shared';
 import * as Y from 'yjs';
 import { attachCollabToWorkbook } from './collab/binding';
 import { CollabBlockedError, getCollabBlockers } from './collab/blockers';
@@ -402,7 +402,7 @@ export class WorkbookImpl implements Workbook {
     const next = patch.name ?? old.name;
     const renamed = next !== old.name;
     if (renamed) {
-      if (foldDefinedName(old.name) === foldDefinedName(PRINT_AREA_NAME) || foldDefinedName(old.name) === foldDefinedName(PRINT_TITLES_NAME)) {
+      if (isKeptBuiltin(old.name)) {
         throw new DefinedNameError('invalid', 'A built-in name cannot be renamed.');
       }
       assertValidName(next);
@@ -435,6 +435,36 @@ export class WorkbookImpl implements Workbook {
     this.recordHistory();
     this.names.delete(old.name, old.scope);
     this.afterNamesChanged([], [nameKey(old.name, old.scope)]);
+  }
+
+  /**
+   * The name (as typed) whose definition is exactly this block of the sheet: a single cell or a range written as a reference (not a formula, not a
+   * whole column or row), on `sheetId` (default: the active sheet), that a formula there reads by that name (not hidden, not a built-in, and not
+   * hidden behind a sheet-local name of the same name). The first by list order when several names mean the block. Undefined when none does.
+   */
+  getNameForRange(range: Range, sheetId?: string): string | undefined {
+    if (this.names.size === 0) return undefined;
+    const sheet = this.getSheet(sheetId);
+    const [r1, r2] = [Math.min(range.startRow, range.endRow), Math.max(range.startRow, range.endRow)];
+    const [c1, c2] = [Math.min(range.startCol, range.endCol), Math.max(range.startCol, range.endCol)];
+    let best: NameEntry | undefined;
+    // (the first by list order: the workbook's names before the sheet's, each by name)
+    const before = (a: NameEntry, b: NameEntry): boolean =>
+      (a.scope === undefined) !== (b.scope === undefined) ? a.scope === undefined : foldDefinedName(a.name) < foldDefinedName(b.name);
+    for (const entry of this.names.values()) {
+      const ast = entry.ast;
+      if (!ast || entry.hidden || isKeptBuiltin(entry.name) || (best && !before(entry, best))) continue;
+      if (entry.scope !== undefined && entry.scope !== sheet.id) continue;
+      const refs = ast.type === 'cell' && ast.cellRef ? [ast.cellRef, ast.cellRef] : ast.type === 'range' && ast.rangeRef && !ast.rangeRef.whole ? [ast.rangeRef.start, ast.rangeRef.end] : undefined;
+      if (!refs || refs[0].sheetName === undefined || this.getSheetIdByName(refs[0].sheetName) !== sheet.id) continue;
+      if (this.names.resolve(entry.name, sheet.id) !== entry) continue;
+      const rows = refs.map((ref) => sheet.getRowIndex(ref.rowId));
+      const cols = refs.map((ref) => sheet.getColIndex(ref.colId));
+      if (rows.includes(undefined) || cols.includes(undefined)) continue;
+      const [a, b] = [rows as number[], cols as number[]];
+      if (Math.min(...a) === r1 && Math.max(...a) === r2 && Math.min(...b) === c1 && Math.max(...b) === c2) best = entry;
+    }
+    return best?.name;
   }
 
   /** The print area of a sheet (`Sheet1!$A$1:$D$20`), or undefined. */
