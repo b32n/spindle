@@ -153,7 +153,8 @@ describe('multiCellDefinedNames and the intersection text functions', () => {
         union: 'Data!$A$1,Data!$B$2',
         inter: 'Data!$A$1:$B$2 Data!$B$1:$C$2',
         user: 'R*2',
-        both: 'R+Data!$A$1:$A$2', // (a range itself, and uses one: seen as a user of R again)
+        s: 'Data!$C$1:$C$2',
+        two: 'R+S', // (uses two ranges: the second one finds it a range already)
         chain: 'USER+1',
         self: 'SELF+1',
         one: 'Data!$A$1',
@@ -167,7 +168,7 @@ describe('multiCellDefinedNames and the intersection text functions', () => {
         missing: 'Nothing+1',
       })
     );
-    expect([...multi].sort()).toEqual(['ARR', 'BOTH', 'CALL', 'CHAIN', 'COL', 'D3', 'INTER', 'R', 'ROW', 'UNION', 'USER']);
+    expect([...multi].sort()).toEqual(['ARR', 'CALL', 'CHAIN', 'COL', 'D3', 'INTER', 'R', 'ROW', 'S', 'TWO', 'UNION', 'USER']);
   });
 
   it('puts @ before a multi-cell name operand and takes it off again, the way it does for a range', () => {

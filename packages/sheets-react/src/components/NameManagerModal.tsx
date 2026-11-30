@@ -28,7 +28,6 @@ interface FormState {
  * with Escape (Escape on the list closes the dialog), and Tab stays inside the dialog. What a save and a delete do is in `nameManager.ts`.
  */
 export const NameManagerModal = memo(function NameManagerModal({ workbook, initialReference, readOnly = false, onClose }: NameManagerModalProps) {
-  const [version, setVersion] = useState(0);
   const [selected, setSelected] = useState(0);
   const [form, setForm] = useState<FormState | undefined>(
     initialReference !== undefined && !readOnly ? { target: { kind: 'add' }, values: emptyForm(initialReference) } : undefined
@@ -40,9 +39,9 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
 
   const [filter, setFilter] = useState('');
 
-  // (the rows are made again only when a name changes here (`version`), never on a keystroke in the form or the filter: with 20,000 names, rendering
-  // every definition's text again is what a keystroke must not cost; and the page holds at most MAX_NAME_ROWS rows, the filter narrows them)
-  const allRows = useMemo(() => nameRows(workbook), [workbook, version]);
+  // (the rows are made again only when a name changes here (a save, a delete), never on a keystroke in the form or the filter: with 20,000 names,
+  // rendering every definition's text again is what a keystroke must not cost; and the page holds at most MAX_NAME_ROWS rows, the filter narrows them)
+  const [allRows, setAllRows] = useState(() => nameRows(workbook));
   const shown = useMemo(() => visibleRows(allRows, filter), [allRows, filter]);
   const rows = shown.rows;
   const current: NameRow | undefined = rows[Math.min(selected, rows.length - 1)];
@@ -65,7 +64,7 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
     if (readOnly || !current) return;
     removeName(workbook, current);
     setSelected((i) => Math.max(0, Math.min(i, rows.length - 2)));
-    setVersion((v) => v + 1);
+    setAllRows(nameRows(workbook));
     setTimeout(() => listRef.current?.focus(), 0);
   }, [readOnly, current, workbook, rows]);
 
@@ -96,7 +95,7 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
       setFilter(next);
       setSelected(Math.max(0, at));
       setForm(undefined);
-      setVersion((v) => v + 1);
+      setAllRows(all);
     },
     [form, workbook, filter]
   );
