@@ -568,7 +568,7 @@ lockstep.
   systems keep their serial, not their date (`documentation/sheets/TODO.md`).
   Sheet names are unique without regard to case: the **+** button names the new sheet the first unused `SheetN` over every sheet (hidden ones too: with `Sheet2` hidden it made a second `Sheet2`),
   `addSheet` gives a taken name ` (2)`, ` (3)`, ... (as the importer does), `renameSheet` throws for a name another sheet has and the tab strip keeps the old name, and a load (a document, a file, or a collaborator that
-  added or renamed a sheet to a taken name at the same time) gives the later sheet of the shared order the suffix, so every peer ends with the same names. `nextDefaultSheetName` is new.
+  added or renamed a sheet to a taken name at the same time) gives the later sheet of the shared order the suffix. The names formulas and tabs use are a pure function of the typed names and the sheet order, recomputed after every add, rename, delete, undo and remote change (the shared document holds only the typed names, a repair is never written back), so a rename or a delete that frees a name gives it to the sheet that was suffixed for it on every peer, and the references to the suffixed name follow in the rewrite of the rename; every peer ends with the same names and values. `nextDefaultSheetName` is new.
 
 - **The nine remaining values-golden mismatches are gone (SA-gap).** (1) A circular reference met while a workbook is calculated on load (`recalculateOnLoad`, the
   values harness) is settled like one met by a full recalculation: the cells on the cycle take the circular value, 0 by default, instead of `#VALUE!`.

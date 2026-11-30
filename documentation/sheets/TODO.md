@@ -137,6 +137,16 @@ statistical, date/time, information, financial, reference and array categories
       recorded change costs a snapshot, `setSheetVisibility` (hide and unhide are undoable) included. Measured in the review: 100 hide/unhide operations on a 100,000-cell sheet filled the undo stack
       (heap about 20 MB to 228 MB, then flat) and produced about 50 long tasks. Bounded by the stack size, not a leak; zoom and tab colour changes do not record history. Fix: record
       per-change deltas (or share unchanged sheets between snapshots) instead of copies of the workbook.
+- [ ] **A formula that names a sheet by a name another peer's change makes stale points elsewhere** (S7; unowned: no later plan entry covers it). Sheet names are a pure function of the typed
+      names and the sheet order (`normaliseSheetNames`; the Y.Doc holds only the typed names, a repair is never written back), and a local rename or delete that frees a name gives it to the sheet
+      that was suffixed for it and rewrites the references to the suffixed name in the same pass (`='data (2)'!A1` becomes `=data!A1`, on every peer, as the rewritten text is what is shared). What is
+      not rewritten: text that referenced the repaired sheet by the name it was typed with (`=Sheet2!A1` typed on the sheet that was repaired to `Sheet2 (2)`, by a peer that did not see the other
+      sheet) points at the other sheet, and a reference to a deleted sheet that a suffixed sheet later takes the name of points at that sheet; a change that reaches a peer from the network never
+      rewrites text (every peer resolves the same text against the same names, so values agree). Repro: two peers add `Data` and `data` offline, one types `=data!A1` on the later one.
+- [ ] **A formula typed with a sheet name that does not exist yet is stored as `=#REF!` by some peers** (found while testing S7; reproduced on master `1d628e09` without any name clash, so not
+      caused by S7; unowned: no later plan entry covers it). Repro (`WorkbookImpl` on `InMemoryProvider`, two peers in one room): A sets `=foo!A1` on Sheet1 (no sheet `foo`), B calls
+      `addSheet('foo')`: B shows `=foo!A1`, A shows `=#REF!`, and a peer that joins afterwards loads `=#REF!`. The randomised convergence test
+      (`sheet-names-converge.test.ts`) leaves such cells out of its text and value comparison and compares every other cell.
 - [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
       view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too. Decision for now: it stays a document setting (the zoom button is
       its only entry point); a per-user zoom (awareness or local state) is the better long-term design.

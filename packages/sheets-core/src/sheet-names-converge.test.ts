@@ -189,3 +189,91 @@ describe('a local workbook (undo and redo, a load with a clash)', () => {
     expect(chain.getCell('a', 0, 0)?.formula).toBe("='x (2)'!A1+X!A1");
   });
 });
+
+describe('randomised convergence', () => {
+  /** A small seeded generator (mulberry32): the same seed is the same run. */
+  const random = (seed: number) => () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  // A formula whose text is `=#REF!` on one side only is a different, existing defect (a formula that names a sheet that is not there yet,
+  // or one a peer rewrote while receiving, is stored as `=#REF!` by some peers: reproduced on master without any name clash, see
+  // documentation/sheets/TODO.md): such a cell is left out of the comparison, every other cell must match in text and value.
+  const withoutLostText = (cells: string[], other: string[]): string[] => {
+    const lost = new Set(other.filter((c) => c.includes('==#REF!=>')).map((c) => c.slice(0, c.indexOf('=='))));
+    const lostHere = new Set(cells.filter((c) => c.includes('==#REF!=>')).map((c) => c.slice(0, c.indexOf('=='))));
+    return cells.filter((c) => !lost.has(c.slice(0, c.indexOf('='))) && !lostHere.has(c.slice(0, c.indexOf('='))));
+  };
+  const POOL = ['Data', 'data', 'DATA', 'Data (2)', 'data (3)', 'Sheet2', 'sheet2', 'Foo', 'foo'];
+
+  async function run(seed: number): Promise<void> {
+    const rnd = random(seed);
+    const pick = <T>(items: readonly T[]): T => items[Math.floor(rnd() * items.length)];
+    const room = `random-${seed}`;
+    const peers: Peer[] = [];
+    for (const name of ['A', 'B', 'C']) peers.push(await join(room, name));
+    const attempt = (fn: () => unknown): void => {
+      try {
+        fn();
+      } catch {
+        // a refusal (name in use, the last sheet) is part of the run
+      }
+    };
+    const operate = (wb: WorkbookImpl): void => {
+      const names = wb.getSheetNames();
+      const sheetId = (): string => wb.getSheetIdByName(pick(names)) as string;
+      switch (Math.floor(rnd() * 8)) {
+        case 0:
+        case 1:
+          attempt(() => wb.addSheet(pick(POOL)));
+          break;
+        case 2:
+        case 3:
+          attempt(() => wb.renameSheet(sheetId(), pick(POOL)));
+          break;
+        case 4:
+          attempt(() => wb.deleteSheet(sheetId()));
+          break;
+        case 5:
+          attempt(() => (rnd() < 0.5 ? wb.undo() : wb.redo()));
+          break;
+        case 6:
+          // a value for a formula to find, by sheet
+          attempt(() => wb.setCell(sheetId(), 0, 0, { value: Math.floor(rnd() * 100) }));
+          break;
+        default:
+          // a formula that names a sheet the way a user would type it (any case, with a suffix some of the time)
+          attempt(() => wb.setFormula(sheetId(), 1, 0, `='${pick(names)}'!A1`));
+      }
+    };
+    const same = async (round: number): Promise<void> => {
+      peers.forEach((p) => p.provider.release());
+      const late = await join(room, `D${round}`);
+      const reference = view(late.wb);
+      for (const p of peers) {
+        const shown = view(p.wb);
+        expect(shown.names).toEqual(reference.names);
+        expect(withoutLostText(shown.cells, reference.cells)).toEqual(withoutLostText(reference.cells, shown.cells));
+        expect(new Set(shown.names.map((n) => n.toLowerCase())).size).toBe(shown.names.length);
+      }
+      late.detach();
+    };
+    for (let round = 0; round < 12; round++) {
+      const gated = peers.filter(() => rnd() < 0.7);
+      gated.forEach((p) => p.provider.gate());
+      for (const p of peers) for (let i = Math.floor(rnd() * 3); i >= 0; i--) operate(p.wb);
+      // released in a random order, then compared with each other and with a peer that joins now (what the shared state alone gives)
+      [...gated].sort(() => rnd() - 0.5).forEach((p) => p.provider.release());
+      await same(round);
+    }
+    peers.forEach((p) => p.detach());
+  }
+
+  for (let seed = 1; seed <= 20; seed++) {
+    it(`peers adding, renaming, deleting, undoing and typing formulas end with the same names and values (seed ${seed})`, async () => {
+      await run(seed);
+    });
+  }
+});
