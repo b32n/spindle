@@ -29,7 +29,7 @@ import {
   mergedRegionKey,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
-import { SheetNames } from './sheet-names';
+import { SheetNames, foldSheetName } from './sheet-names';
 import { sameCalcSettings, sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import type { CommentStore, CommentMutationEvent, SheetCommentThread } from './comments';
 import {
@@ -111,6 +111,13 @@ export class WorkbookImpl implements Workbook {
   // Y.Doc update. Mirror calls in mutation methods short-circuit when set,
   // otherwise we'd echo every remote write back over the wire.
   private isApplyingRemoteChange = false;
+  /**
+   * The names the sheets hold, folded, as `normaliseSheetNames` left them: a sheet is added at the end of the order, and the names of the
+   * sheets before it do not depend on it, so `addSheet` claims its name here in O(1) instead of recomputing every name.
+   */
+  private claimedNames = new SheetNames();
+  /** The sheets whose cell store has held a formula (never stale-low: see `CellMap.maybeFormulas`), so the scan for a sheet's references does not visit the rest. */
+  private readonly formulaSheetIds = new Set<string>();
 
   constructor(id: string, name: string) {
     this.id = id;
@@ -126,7 +133,7 @@ export class WorkbookImpl implements Workbook {
   /** A sheet named `name`; a name another sheet has (any case) gets ` (2)`, ` (3)`, ... so names stay unique. */
   addSheet(requested: string): Sheet {
     // (the name this method gives is the name it stores: only a clash with a concurrent peer is repaired later, by `normaliseSheetNames`)
-    const name = new SheetNames(this.getSheetNames()).claim(requested);
+    const name = this.claimedNames.claim(requested);
     const id = `sheet_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const sheet = new SheetImpl(id, name);
     this.sheets.set(id, sheet);
@@ -151,12 +158,14 @@ export class WorkbookImpl implements Workbook {
    * that referenced it while it was absent stops being a permanent #REF!.
    */
   private rebindFormulasReferencingSheet(sheetName: string): void {
-    const needle = sheetName.toLowerCase();
+    const needle = foldSheetName(sheetName);
     // Collect first — setFormula mutates cells, so don't re-parse mid-iteration.
     const targets: Array<{ sheetId: string; row: number; col: number; formula: string }> = [];
-    for (const [sheetId, sheet] of this.sheets.entries()) {
+    for (const sheetId of this.formulaSheetIds) {
+      const sheet = this.sheets.get(sheetId);
+      if (!sheet) continue;
       for (const [row, col, cell] of sheet.entries()) {
-        if (cell.formula && !cell.cachedOnly && cell.formula.toLowerCase().includes(needle)) {
+        if (cell.formula && !cell.cachedOnly && foldSheetName(cell.formula).includes(needle)) {
           targets.push({ sheetId, row, col, formula: cell.formula });
         }
       }
@@ -197,6 +206,7 @@ export class WorkbookImpl implements Workbook {
       }
     }
     this.sheets.delete(sheetId);
+    this.formulaSheetIds.delete(sheetId);
     // A name the deleted sheet held may now go to a sheet that was suffixed for it: its references follow like a rename
     const repaired = this.normaliseSheetNames();
     this.rewriteSheetNamesInFormulas(repaired);
@@ -292,14 +302,14 @@ export class WorkbookImpl implements Workbook {
     const oldName = sheet.name;
     if (sheet.rawName === newName) return;
     // (another sheet's name, as it is shown, in any case is refused; a change of case of the sheet's own name is a rename)
-    const lower = newName.toLowerCase();
+    const folded = foldSheetName(newName);
     for (const other of this.sheets.values()) {
-      if (other.id !== sheetId && other.name.toLowerCase() === lower) throw new Error(`Sheet name already in use: ${newName}`);
+      if (other.id !== sheetId && foldSheetName(other.name) === folded) throw new Error(`Sheet name already in use: ${newName}`);
     }
     sheet.rawName = newName;
     // The renamed sheet may have held a name another sheet was suffixed for (and gets it): those names change too
     const renames = this.normaliseSheetNames();
-    renames.set(oldName.toLowerCase(), newName);
+    renames.set(foldSheetName(oldName), newName);
     // Rewrite cross-sheet references so they follow the rename instead of
     // breaking to #REF!, then recompute the affected formulas.
     this.rewriteSheetNamesInFormulas(renames);
@@ -313,7 +323,7 @@ export class WorkbookImpl implements Workbook {
    * its name, a later one whose name an earlier one already has (any case) gets ` (2)`, ` (3)`, ... A pure function of the shared state
    * (the Y.Doc holds only the typed names and the order), so every peer derives the same names after every change; a repair is never
    * written back. Called by everything that can change the names or the order: add, rename, delete, load, undo/redo and the remote reload.
-   * Returns the names that changed (lower-cased old name to new name), for the formula rewrite of a local change.
+   * Returns the names that changed (folded old name to new name), for the formula rewrite of a local change.
    */
   private normaliseSheetNames(): Map<string, string> {
     const claimed = new SheetNames();
@@ -321,9 +331,10 @@ export class WorkbookImpl implements Workbook {
     for (const entry of this.sheets.values()) {
       const sheet = entry as SheetImpl;
       const name = claimed.claim(sheet.rawName);
-      if (name !== sheet.name) changed.set(sheet.name.toLowerCase(), name);
+      if (name !== sheet.name) changed.set(foldSheetName(sheet.name), name);
       sheet.name = name;
     }
+    this.claimedNames = claimed;
     return changed;
   }
 
@@ -339,9 +350,9 @@ export class WorkbookImpl implements Workbook {
       }
     }
     // Sheet names are case-insensitive (Excel): `sheet2!A1` points at `Sheet2` when no sheet is named exactly so
-    const lower = sheetName.toLowerCase();
+    const folded = foldSheetName(sheetName);
     for (const [id, sheet] of this.sheets.entries()) {
-      if (sheet.name.toLowerCase() === lower) return id;
+      if (foldSheetName(sheet.name) === folded) return id;
     }
     return undefined;
   }
@@ -1140,7 +1151,7 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * Rewrite every formula's references to renamed sheets (lower-cased old name to new name, in one pass) so they follow the
+   * Rewrite every formula's references to renamed sheets (folded old name to new name, in one pass) so they follow the
    * new name (Excel behavior) instead of breaking to #REF!. The display string
    * is refreshed from the AST on the next evaluation.
    */
@@ -1342,6 +1353,7 @@ export class WorkbookImpl implements Workbook {
 
     // Clear existing sheets
     this.sheets.clear();
+    this.formulaSheetIds.clear();
 
     // Restore sheets
     for (const [sheetId, sheetSnapshot] of snapshot.sheets.entries()) {
@@ -1646,6 +1658,7 @@ export class WorkbookImpl implements Workbook {
   setData(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean } = {}): void {
     // Clear existing state
     this.sheets.clear();
+    this.formulaSheetIds.clear();
     this.formulaGraph = new FormulaGraphImpl();
     this.spillIndexes.clear();
     this.stylePool.clear();
@@ -2211,6 +2224,9 @@ export class WorkbookImpl implements Workbook {
    * sheets) and addSheet (for new ones).
    */
   private attachStructureListenerIfNeeded(sheet: SheetImpl): void {
+    // (a workbook of thousands of empty sheets is not scanned cell by cell for a name on every add: only the sheets that held a formula are)
+    sheet.cells.onFirstFormula = () => this.formulaSheetIds.add(sheet.id);
+    if (sheet.cells.maybeFormulas) this.formulaSheetIds.add(sheet.id);
     sheet.__setStructureChangeListener((affectsFormulas, edit) =>
       this.onStructureChange(sheet, affectsFormulas, edit),
     );

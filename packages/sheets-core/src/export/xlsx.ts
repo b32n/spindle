@@ -21,6 +21,8 @@ import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-
 import { isFaithfulFormatCode } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
+import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
+import { foldSheetName } from '../sheet-names';
 import { isFormulaEvaluable, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
@@ -70,6 +72,7 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
   const sheetIds = Array.from(workbook.sheets.keys());
   const sheets = sheetIds.map((id) => toSpreadsheetSheet(workbook, workbook.sheets.get(id)!, state));
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
+  nameSheetsForFile(sheets, options.onWarning);
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
   const { exportXlsx } = await loadIo();
   return exportXlsx({
@@ -79,6 +82,23 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     ...(workbook.date1904 ? { date1904: true } : {}),
     ...(workbook.calcSettings ? { calc: workbook.calcSettings } : {}),
   });
+}
+
+/**
+ * The file format allows fewer names than the model holds (31 characters, none of `[ ] : * ? / \`, no apostrophe at either end, not
+ * "History", no two alike in any case): each sheet gets a name that fits, the formulas of the file use the names the file has, and each
+ * change is reported to `onWarning` (the first 20 one by one, then counted). The workbook in the editor keeps its names.
+ */
+function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: string) => void): void {
+  const { names, renamed } = exportSheetNames(sheets.map((sheet) => sheet.name));
+  if (renamed.length === 0) return;
+  const renames = new Map(renamed.map(({ from, to }) => [foldSheetName(from), to]));
+  sheets.forEach((sheet, i) => {
+    sheet.name = names[i];
+    for (const cell of sheet.cells.values()) if (cell.formula) cell.formula = renameSheetsInFormulaText(cell.formula, renames);
+  });
+  renamed.slice(0, MAX_EXPORT_WARNINGS).forEach(({ from, to }) => onWarning?.(`The sheet "${from.slice(0, 64)}" is named "${to}" in the file: a name has at most 31 characters, none of [ ] : * ? / \\, no apostrophe at either end, is not "History" and differs from every other name in upper and lower case.`));
+  if (renamed.length > MAX_EXPORT_WARNINGS) onWarning?.(`${renamed.length - MAX_EXPORT_WARNINGS} more sheets were renamed in the file in the same way.`);
 }
 
 function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportArrayState): SpreadsheetSheet {

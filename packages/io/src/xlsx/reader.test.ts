@@ -280,6 +280,20 @@ describe('importXlsx: the own reader', () => {
     expect(result.warnings.filter((w) => w.includes('more than one sheet'))).toHaveLength(3);
   });
 
+  it('compares names by upper-casing (Excel) and keeps a numbered name within 31 characters', async () => {
+    const names = ['Σ', 'ς', 'ß', 'SS', 'İ', 'i̇', 'a', 'a ', 'q'.repeat(31), 'q'.repeat(31), `${'😀'.repeat(15)}x`, `${'😀'.repeat(15)}x`];
+    const bytes = await book(
+      names.map((n, i) => `<sheet name="${n}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join(''),
+      names.map((_, i) => [`rId${i + 1}`, 'worksheet', `worksheets/sheet${i + 1}.xml`] as [string, string, string]),
+      Object.fromEntries(names.map((_, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml('')]))
+    );
+    const result = await importXlsx(bytes);
+    expect(result.sheets.map((s) => s.name)).toEqual([
+      'Σ', 'ς (2)', 'ß', 'SS (2)', 'İ', 'i̇', 'a', 'a ', 'q'.repeat(31), `${'q'.repeat(27)} (2)`, `${'😀'.repeat(15)}x`, `${'😀'.repeat(13)} (2)`,
+    ]);
+    for (const { name } of result.sheets) expect(name.length).toBeLessThanOrEqual(31);
+  });
+
   it('quotes sheet names, and the part of a repeated sheet, shortened in its warnings', async () => {
     const long = 'L'.repeat(200);
     const bytes = await book(
@@ -297,7 +311,7 @@ describe('importXlsx: the own reader', () => {
       { 'xl/worksheets/sheet1.xml': sheetXml('<row r="1"><c r="A1"><v>1</v></c></row>') }
     );
     const result = await importXlsx(bytes);
-    expect(result.warnings).toContain(`The workbook has more than one sheet named "${'l'.repeat(63)}…"; one was renamed "${'l'.repeat(63)}…".`);
+    expect(result.warnings).toContain(`The workbook has more than one sheet named "${'l'.repeat(63)}…"; one was renamed "${'l'.repeat(27)} (2)".`);
     expect(result.sheets).toHaveLength(3);
     expect((await importXlsx(repeated)).warnings).toEqual([`The sheet "${'L'.repeat(63)}…" names the part xl/worksheets/sheet1.xml, which another sheet already uses; it was not read.`].map((w) => w));
   });
@@ -321,7 +335,7 @@ describe('importXlsx: the own reader', () => {
       'xl/worksheets/sheet2.xml': sheetXml('<row r="1"><c r="A1" t="d"><v>y</v></c></row>'),
     });
     const result = await importXlsx(bytes);
-    expect(result.sheets.map((s) => s.name.length)).toEqual([255, 255 + ' (2)'.length]);
+    expect(result.sheets.map((s) => s.name.length)).toEqual([255, 31]); // (the repeat's number is fitted in 31 characters)
     expect(result.warnings.reduce((n, w) => n + w.length, 0)).toBeLessThan(2_000);
   });
 

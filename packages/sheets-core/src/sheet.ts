@@ -38,9 +38,14 @@ function rangesIntersect(a: Range, b: Range): boolean {
 export class CellMap extends Map<string, Cell> {
   maybeFormulas = false;
   maybeCachedOnly = false;
+  /** Told when the store first takes a formula (the workbook keeps the list of sheets that hold any, so it need not look at the others). */
+  onFirstFormula: (() => void) | undefined;
 
   override set(key: string, cell: Cell): this {
-    if (cell.formula !== undefined || cell.formulaAst !== undefined) this.maybeFormulas = true;
+    if (cell.formula !== undefined || cell.formulaAst !== undefined) {
+      if (!this.maybeFormulas) this.onFirstFormula?.();
+      this.maybeFormulas = true;
+    }
     if (cell.cachedOnly) this.maybeCachedOnly = true;
     return super.set(key, cell);
   }

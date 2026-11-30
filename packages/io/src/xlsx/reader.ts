@@ -103,31 +103,48 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   };
 }
 
+/** Excel's limit on a sheet name, in UTF-16 code units: the names the import gives a repeated name stay within it. */
+const SHEET_NAME_MAX = 31;
+
+/** Two sheet names are one name when their upper-cased forms are equal (Excel's rule: `ß` and `SS`, `σ` and `ς`; trailing spaces count). The editor's model folds the same way. */
+const fold = (name: string): string => name.toUpperCase();
+
+/** `name` and `suffix`, the end of `name` cut so the result has at most 31 code units (a surrogate pair is never split). */
+function withSuffix(name: string, suffix: string): string {
+  const room = SHEET_NAME_MAX - suffix.length;
+  if (name.length <= room) return name + suffix;
+  let cut = room;
+  const last = name.charCodeAt(cut - 1);
+  if (last >= 0xd800 && last <= 0xdbff) cut--;
+  return name.slice(0, cut) + suffix;
+}
+
 /**
  * Sheet names are unique without regard to case (Excel never writes a clash, other producers do): later ones get ` (2)`, ` (3)`, ...
- * and a warning. The next number for each name is kept, so naming many sheets alike costs no more than naming them apart.
+ * (the name is cut to leave room for it within 31 characters) and a warning. The next number for each name is kept, so naming many
+ * sheets alike costs no more than naming them apart.
  */
 class Names {
   private readonly taken = new Set<string>();
   private readonly next = new Map<string, number>();
 
   unique(name: string, warnings: CappedWarnings): string {
-    const key = name.toLowerCase();
+    const key = fold(name);
     let candidate = name;
     if (this.taken.has(key)) {
       let n = this.next.get(key) ?? 2;
-      do candidate = `${name} (${n++})`;
-      while (this.taken.has(candidate.toLowerCase()));
+      do candidate = withSuffix(name, ` (${n++})`);
+      while (this.taken.has(fold(candidate)));
       this.next.set(key, n);
       warnings.add(`The workbook has more than one sheet named "${abbreviate(name)}"; one was renamed "${abbreviate(candidate)}".`);
     }
-    this.taken.add(candidate.toLowerCase());
+    this.taken.add(fold(candidate));
     return candidate;
   }
 
   /** The name of a sheet that was not kept is free again. */
   forget(name: string): void {
-    this.taken.delete(name.toLowerCase());
+    this.taken.delete(fold(name));
   }
 }
 

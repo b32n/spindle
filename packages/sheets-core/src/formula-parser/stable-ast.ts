@@ -16,6 +16,7 @@ import { volatileFunctions } from './functions';
 import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from './types';
 import type { CellReference, ParsedFormulaNode } from './types';
 import { shiftPair, type StructuralEdit } from './ref-shift';
+import { foldSheetName } from '../sheet-names';
 
 export interface StableCellRef {
   rowId: string;
@@ -380,7 +381,7 @@ function isPlainSheetName(name: string): boolean {
 }
 
 /** `Sheet1!`, `'My Sheet'!` or the 3D `Sheet1:Sheet3!` / `'Sheet 1:Sheet 3'!`. */
-function sheetPrefix(first: string, last?: string): string {
+export function sheetPrefix(first: string, last?: string): string {
   const names = last === undefined ? [first] : [first, last];
   if (names.every(isPlainSheetName)) return `${names.join(':')}!`;
   return `'${names.map((n) => n.replace(/'/g, "''")).join(':')}'!`;
@@ -525,16 +526,16 @@ export function retargetRangesForDelete(root: StableFormulaNode, sheet: Sheet, e
 
 /** Point every reference to sheet `oldName` (including a 3D span's endpoints) at `newName`. */
 export function renameSheetInAst(root: StableFormulaNode, oldName: string, newName: string): void {
-  renameSheetsInAst(root, new Map([[oldName.toLowerCase(), newName]]));
+  renameSheetsInAst(root, new Map([[foldSheetName(oldName), newName]]));
 }
 
 /**
- * Rename several sheets in one pass: `renames` maps a lower-cased old name to its new name. One pass (not one per pair) so that a chain
+ * Rename several sheets in one pass: `renames` maps a folded old name (`foldSheetName`) to its new name. One pass (not one per pair) so that a chain
  * (`a (3)` to `a (2)` while `a (2)` goes to `a`) never moves a reference twice. Sheet names are case-insensitive: `sheet2!A1` follows the
  * rename of `Sheet2`.
  */
 export function renameSheetsInAst(root: StableFormulaNode, renames: ReadonlyMap<string, string>): void {
-  const renamed = (name: string | undefined): string | undefined => (name === undefined ? undefined : renames.get(name.toLowerCase()));
+  const renamed = (name: string | undefined): string | undefined => (name === undefined ? undefined : renames.get(foldSheetName(name)));
   walkStableAst(root, (n) => {
     const corners = [n.cellRef, n.rangeRef?.start, n.rangeRef?.end];
     for (const ref of corners) {
@@ -554,15 +555,17 @@ export function renameSheetsInAst(root: StableFormulaNode, renames: ReadonlyMap<
  * names, which no longer resolve, so it evaluates to #REF!.
  */
 export function shrinkThreeDSpansForDelete(root: StableFormulaNode, deleted: string, order: string[]): void {
+  const keys = order.map(foldSheetName);
+  const deletedKey = foldSheetName(deleted);
   walkStableAst(root, (n) => {
     if (n.type !== 'ref3d' || n.sheetEnd === undefined) return;
     const firstRef = n.cellRef ?? (n.rangeRef as StableRangeRef).start;
-    const a = order.indexOf(firstRef.sheetName as string);
-    const b = order.indexOf(n.sheetEnd);
+    const a = keys.indexOf(foldSheetName(firstRef.sheetName as string));
+    const b = keys.indexOf(foldSheetName(n.sheetEnd));
     if (a < 0 || b < 0 || a === b) return;
     const inward = a < b ? 1 : -1; // from the first sheet towards the last
-    if (order[a] === deleted) setFirstSheet(n, order[a + inward]);
-    if (order[b] === deleted) n.sheetEnd = order[b - inward];
+    if (keys[a] === deletedKey) setFirstSheet(n, order[a + inward]);
+    if (keys[b] === deletedKey) n.sheetEnd = order[b - inward];
   });
 }
 

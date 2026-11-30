@@ -143,6 +143,10 @@ statistical, date/time, information, financial, reference and array categories
       not rewritten: text that referenced the repaired sheet by the name it was typed with (`=Sheet2!A1` typed on the sheet that was repaired to `Sheet2 (2)`, by a peer that did not see the other
       sheet) points at the other sheet, and a reference to a deleted sheet that a suffixed sheet later takes the name of points at that sheet; a change that reaches a peer from the network never
       rewrites text (every peer resolves the same text against the same names, so values agree). Repro: two peers add `Data` and `data` offline, one types `=data!A1` on the later one.
+- [ ] **The editor accepts sheet names the file format does not** (S7; decision for review). `renameSheet` and `addSheet` check uniqueness only: a name with `[ ] : * ? / \`, an apostrophe at either end,
+      an empty or blank name, or more than 31 characters is kept as typed (the export makes the name fit and reports it through `onWarning`; the editor keeps the typed name). A colon in a name also splits a
+      quoted reference into a 3D span (`'a:b'!A1` is the span `a` to `b`), so formulas cannot name such a sheet. Repro: rename a sheet `a:b`, then export: the file's sheet is `a_b`. Not added here: an editor-side
+      validation (refuse or sanitise on rename and on a remote name) changes what a peer's name may be and is left to review.
 - [ ] **A sheet's zoom is a document setting** (S7). It lives in the sheet's `meta` Y map, so a change reaches every collaborator (Excel stores it per user in the
       view). Repro: two clients on one room, one sets the zoom to 150%, the other's grid zooms too. Decision for now: it stays a document setting (the zoom button is
       its only entry point); a per-user zoom (awareness or local state) is the better long-term design.
