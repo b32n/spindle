@@ -554,9 +554,6 @@ interface WorkbookFacts {
   customViews: number;
 }
 
-/** The most names the scan keeps facts about (the reader keeps `maxPartElements`; a count past it is one of its own limit items). */
-const MAX_SCANNED_NAMES = 1_000_000;
-
 function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[], options: DetectXlsxLossOptions): WorkbookFacts {
   const names: string[] = [];
   const printAreas: string[] = [];
@@ -566,9 +563,7 @@ function scanWorkbook(workbook: XmlElement | undefined, sheets: SheetEntry[], op
   const keep = options.isDefinedNameSupported;
   const seen = new Set<string>();
   const defs: Array<{ name: string; support: DefinedNameSupport }> = [];
-  let scanned = 0;
   for (const n of kids(kid(workbook, 'definedNames'), 'definedName')) {
-    if (scanned++ >= MAX_SCANNED_NAMES) break;
     const name = n.attrs.name ?? '';
     const local = n.attrs.localSheetId === undefined ? undefined : Number(n.attrs.localSheetId);
     const scope = local === undefined ? undefined : sheets[local]?.name;

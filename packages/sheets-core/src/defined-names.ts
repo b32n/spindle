@@ -138,7 +138,7 @@ export class DefinedNameTable {
   sorted(sheetOrder: readonly string[]): NameEntry[] {
     const byName = (a: NameEntry, b: NameEntry): number => {
       const [x, y] = [foldDefinedName(a.name), foldDefinedName(b.name)];
-      return x < y ? -1 : x > y ? 1 : 0;
+      return x < y ? -1 : 1; // (two names of one scope never fold alike)
     };
     const workbook: NameEntry[] = [];
     const local = new Map<string, NameEntry[]>();

@@ -91,4 +91,32 @@ describe('defined names through XLSX', () => {
     await importFromXlsx(file, back);
     expect(back.getDefinedNames().map((n) => n.name)).toEqual(['Good']);
   });
+
+  it('writes the sheet names the file has into the definitions (a name the file format does not allow is changed), and reads the names back', async () => {
+    const { wb, one } = book();
+    wb.renameSheet(one, 'a/b');
+    wb.addDefinedName({ name: 'Colon', refersTo: "'a/b'!$A$1" });
+    wb.addDefinedName({ name: 'Fine', refersTo: 'Data!$A$1' });
+    const warnings: string[] = [];
+    const bytes = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    expect(warnings).toHaveLength(1);
+    const xml = await read(bytes, 'xl/workbook.xml');
+    expect(xml).toContain('<definedName name="Colon">a_b!$A$1</definedName>');
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(bytes, back);
+    expect(back.getDefinedName('Colon')?.refersTo).toBe('a_b!$A$1');
+    expect(back.getCellCalculatedValue(back.activeSheetId, 0, 0)).toBe(10);
+  });
+
+  it('leaves out a name local to a sheet that is not there, and keeps at most 20,000 names', async () => {
+    const { wb } = book();
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    const xml = await zip.file('xl/workbook.xml')!.async('string');
+    const many = Array.from({ length: 20_005 }, (_, i) => `<definedName name="n_${i}">1</definedName>`).join('');
+    zip.file('xl/workbook.xml', xml.replace('</sheets>', `</sheets><definedNames><definedName name="Stray" localSheetId="7">1</definedName>${many}</definedNames>`));
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), back);
+    expect(back.getDefinedNames()).toHaveLength(20_000);
+    expect(back.getDefinedName('Stray')).toBeUndefined();
+  });
 });

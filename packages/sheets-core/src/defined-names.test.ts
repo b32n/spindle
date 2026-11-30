@@ -113,6 +113,7 @@ describe('nameText', () => {
     ['((a,b),c)', '(a,b),c'],
     ['(f(a,b))', '(f(a,b))'],
     ['(a', '(a'],
+    ['((a,b)', '((a,b)'],
   ])('%s -> %s', (rendered, expected) => {
     expect(nameText(rendered)).toBe(expected);
   });
