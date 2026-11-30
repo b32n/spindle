@@ -264,7 +264,7 @@ export class WorkbookImpl implements Workbook {
       }
     }
     // The names local to the sheet go with it; a name that referred to it now refers to `#REF!` (Excel's rule)
-    const namesChanged = this.dropNamesOfDeletedSheet(sheetId, deletedName);
+    const namesChanged = this.dropNamesOfDeletedSheet(sheetId, deletedName, order);
     this.sheets.delete(sheetId);
     this.formulaSheetIds.delete(sheetId);
     // A name the deleted sheet held may now go to a sheet that was suffixed for it: its references follow like a rename
@@ -555,7 +555,7 @@ export class WorkbookImpl implements Workbook {
     if (text.length > DEFINED_NAME_MAX_REFERS_TO) throw new DefinedNameError('refersTo', `A definition has at most ${DEFINED_NAME_MAX_REFERS_TO} characters.`);
     const clean = sanitizeNameData({ ...data, refersTo: text });
     if (!clean) throw new DefinedNameError('invalid', 'This name cannot be stored.');
-    if (keep) return { ...keep, ...clean, ast: keep.ast, refersTo: keep.refersTo };
+    if (keep) return { ...clean, ast: keep.ast, refersTo: keep.refersTo };
     const home = data.scope === undefined ? (this.getSheet() as SheetImpl) : this.homeSheetOf(data.scope);
     const entry = this.entryFrom(clean, home);
     if (!entry.ast) throw new DefinedNameError('refersTo', 'The editor cannot read this definition. Use a reference such as Sheet1!$A$1:$B$3, a constant or a formula.');
@@ -614,8 +614,8 @@ export class WorkbookImpl implements Workbook {
     this.events.emit('workbookChange', { action: 'names' });
   }
 
-  /** The names a deleted sheet takes with it and the ones that now refer to `#REF!`; returns the entries that changed (for the peers). */
-  private dropNamesOfDeletedSheet(sheetId: string, sheetName: string): NameEntry[] {
+  /** The names a deleted sheet takes with it and the ones that now refer to `#REF!` (`order`: the sheet names before the delete); returns the entries that changed (for the peers). */
+  private dropNamesOfDeletedSheet(sheetId: string, sheetName: string, order: string[]): NameEntry[] {
     const changed: NameEntry[] = [];
     for (const entry of Array.from(this.names.values())) {
       if (entry.scope === sheetId) {
@@ -623,7 +623,10 @@ export class WorkbookImpl implements Workbook {
         continue;
       }
       if (!entry.ast) continue;
-      const ast = deleteSheetRefsInAst(entry.ast, sheetName);
+      // a 3D span that has the sheet as an endpoint shrinks inward, as it does in a formula
+      const shrunk = cloneStableAst(entry.ast);
+      shrinkThreeDSpansForDelete(shrunk, sheetName, order);
+      const ast = deleteSheetRefsInAst(shrunk, sheetName);
       const next = { ...entry, ast };
       const refersTo = this.refersToOf(next);
       if (refersTo === entry.refersTo) continue;
