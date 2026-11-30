@@ -1,4 +1,5 @@
-import type { CalcSettings, SheetVisibility } from './types';
+import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from './formula-parser/types';
+import type { CalcSettings, SheetVisibility, SortOrder } from './types';
 
 // Sheet and workbook properties (S7): visibility, tab colour, zoom, right-to-left, the 1904 date system and the calculation settings.
 // A value comes from a file, a collaborator or a saved document, so every one passes through these before it is stored, written to
@@ -59,4 +60,51 @@ export function sameCalcSettings(a: CalcSettings | undefined, b: CalcSettings | 
   const ka = a ? Object.keys(a) : [];
   const kb = b ? Object.keys(b) : [];
   return ka.length === kb.length && ka.every((k) => (a as Record<string, unknown>)[k] === (b as Record<string, unknown> | undefined)?.[k]);
+}
+
+/** The most a row height or column width may be, in pixels (a collaborator's value above it is cut to it). */
+export const MAX_LINE_SIZE = 10_000;
+
+/** A whole number from 0 to `max` (a count of rows or columns), or `undefined` for anything else (NaN, a float, a negative, a string, above `max`). */
+export function sanitizeCount(value: unknown, max: number): number | undefined {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= max ? value : undefined;
+}
+
+/** A row count: a whole number from 0 to Excel's row limit, or `undefined`. */
+export const sanitizeRowCount = (value: unknown): number | undefined => sanitizeCount(value, MAX_SHEET_ROWS);
+
+/** A column count: a whole number from 0 to Excel's column limit, or `undefined`. */
+export const sanitizeColCount = (value: unknown): number | undefined => sanitizeCount(value, MAX_SHEET_COLS);
+
+/** A frozen row/column count: a whole number kept below the sheet's own count (a sheet cannot freeze all its rows), `undefined` for 0 or anything else. */
+export function sanitizeFrozen(value: unknown, sheetCount: number): number | undefined {
+  const n = sanitizeCount(value, Number.MAX_SAFE_INTEGER);
+  if (n === undefined) return undefined;
+  const clamped = Math.min(n, sheetCount - 1);
+  return clamped > 0 ? clamped : undefined;
+}
+
+/** A row height or column width in pixels: a finite number above 0, cut to {@link MAX_LINE_SIZE}; `undefined` for anything else. */
+export function sanitizeSize(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.min(value, MAX_LINE_SIZE) : undefined;
+}
+
+/** The most sort keys a sheet keeps. */
+export const MAX_SORT_KEYS = 64;
+
+const SORT_DIRECTIONS: ReadonlySet<string> = new Set(['asc', 'desc']);
+
+/** The sort keys of a value: an array of up to {@link MAX_SORT_KEYS} `{ column, direction }` entries with a valid column and an `asc`/`desc` direction (others are dropped, fresh objects are returned); `undefined` when none remain. */
+export function sanitizeSortOrder(value: unknown): SortOrder[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: SortOrder[] = [];
+  for (let i = 0; i < value.length && i < MAX_SORT_KEYS; i++) {
+    const entry: unknown = value[i];
+    if (typeof entry !== 'object' || entry === null) continue;
+    const column = sanitizeCount((entry as { column?: unknown }).column, MAX_SHEET_COLS - 1);
+    const direction = (entry as { direction?: unknown }).direction;
+    if (column === undefined || typeof direction !== 'string' || !SORT_DIRECTIONS.has(direction)) continue;
+    out.push({ column, direction: direction as SortOrder['direction'] });
+  }
+  return out.length > 0 ? out : undefined;
 }

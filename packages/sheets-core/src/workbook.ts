@@ -30,7 +30,18 @@ import {
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
 import { SheetNames, foldSheetName } from './sheet-names';
-import { sameCalcSettings, sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
+import {
+  sameCalcSettings,
+  sanitizeCalcSettings,
+  sanitizeColCount,
+  sanitizeFrozen,
+  sanitizeRowCount,
+  sanitizeSize,
+  sanitizeSortOrder,
+  sanitizeTabColor,
+  sanitizeVisibility,
+  sanitizeZoom,
+} from './sheet-properties';
 import type { CommentStore, CommentMutationEvent, SheetCommentThread } from './comments';
 import {
   toStableAst,
@@ -1669,8 +1680,8 @@ export class WorkbookImpl implements Workbook {
     this.id = data.id;
     this.name = data.name;
     this.activeSheetId = data.activeSheetId;
-    this.defaultRowHeight = data.defaultRowHeight;
-    this.defaultColWidth = data.defaultColWidth;
+    this.defaultRowHeight = sanitizeSize(data.defaultRowHeight) ?? 20;
+    this.defaultColWidth = sanitizeSize(data.defaultColWidth) ?? 100;
     this.date1904 = data.date1904 === true;
     this.calcSettings = sanitizeCalcSettings(data.calcSettings);
 
@@ -1705,20 +1716,21 @@ export class WorkbookImpl implements Workbook {
       // 1. Create the sheet with only the config fields that don't need ID
       //    translation. The rest are filled in below.
       const sheet = new SheetImpl(sheetData.id, sheetName, {
-        defaultRowHeight: sheetData.config.defaultRowHeight,
-        defaultColWidth: sheetData.config.defaultColWidth,
+        defaultRowHeight: sanitizeSize(sheetData.config.defaultRowHeight),
+        defaultColWidth: sanitizeSize(sheetData.config.defaultColWidth),
         showGridLines: sheetData.config.showGridLines,
         // (a file, a peer or a saved document may carry anything: what is not a valid state, colour or zoom is left out)
         visibility: sanitizeVisibility(sheetData.config.visibility) === 'visible' ? undefined : sanitizeVisibility(sheetData.config.visibility),
         tabColor: sanitizeTabColor(sheetData.config.tabColor),
         zoom: sanitizeZoom(sheetData.config.zoom),
         rtl: sheetData.config.rtl === true ? true : undefined,
-        frozenRows: sheetData.config.frozenRows,
-        frozenCols: sheetData.config.frozenCols,
-        sortOrder: sheetData.config.sortOrder,
+        sortOrder: sanitizeSortOrder(sheetData.config.sortOrder),
       });
-      sheet.rowCount = sheetData.rowCount;
-      sheet.colCount = sheetData.colCount;
+      // (a count is a whole number up to Excel's limits, whoever wrote it; the frozen counts stay below it)
+      sheet.rowCount = sanitizeRowCount(sheetData.rowCount) ?? 1000;
+      sheet.colCount = sanitizeColCount(sheetData.colCount) ?? 100;
+      sheet.config.frozenRows = sanitizeFrozen(sheetData.config.frozenRows, sheet.rowCount);
+      sheet.config.frozenCols = sanitizeFrozen(sheetData.config.frozenCols, sheet.colCount);
 
       // 2. Populate the order maps. In stable form they're explicit; in
       //    legacy form they get materialized below as cells load.
@@ -1755,14 +1767,16 @@ export class WorkbookImpl implements Workbook {
         sheet.config.rowHeights = new Map();
         for (const [key, h] of sheetData.config.rowHeights) {
           const rowId = useStable ? (key as string) : sheet.ensureRowId(key as number);
-          sheet.config.rowHeights.set(rowId, h);
+          const height = sanitizeSize(h);
+          if (height !== undefined) sheet.config.rowHeights.set(rowId, height);
         }
       }
       if (sheetData.config.colWidths) {
         sheet.config.colWidths = new Map();
         for (const [key, w] of sheetData.config.colWidths) {
           const colId = useStable ? (key as string) : sheet.ensureColId(key as number);
-          sheet.config.colWidths.set(colId, w);
+          const width = sanitizeSize(w);
+          if (width !== undefined) sheet.config.colWidths.set(colId, width);
         }
       }
       if (sheetData.config.colStyles) {

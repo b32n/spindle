@@ -32,7 +32,17 @@
 
 import * as Y from 'yjs';
 import { isLineId, sanitizeLineFormat } from '../line-format';
-import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
+import {
+  sanitizeCalcSettings,
+  sanitizeColCount,
+  sanitizeFrozen,
+  sanitizeRowCount,
+  sanitizeSize,
+  sanitizeSortOrder,
+  sanitizeTabColor,
+  sanitizeVisibility,
+  sanitizeZoom,
+} from '../sheet-properties';
 import type {
   Cell,
   CellFormat,
@@ -42,7 +52,6 @@ import type {
   MergedRegion,
   Selection,
   SheetData,
-  SortOrder,
   WorkbookData,
 } from '../types';
 import type { SheetCommentThread } from '../comments';
@@ -312,16 +321,6 @@ function peerString(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-/** A whole number a peer wrote (a count, a frozen row/column): anything else reads as unset. */
-function peerCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : undefined;
-}
-
-/** A size a peer wrote: a finite number above 0, else unset. */
-function peerPositive(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
-}
-
 function readSheetProperties(meta: Y.Map<unknown>): Pick<SheetData['config'], 'visibility' | 'tabColor' | 'zoom' | 'rtl'> {
   const visibility = sanitizeVisibility(meta.get('visibility'));
   const tabColor = sanitizeTabColor(meta.get('tabColor'));
@@ -546,8 +545,8 @@ export function serializeYDocToData(
     id: peerString(t.meta.get('id')),
     name: peerString(t.meta.get('name')),
     activeSheetId: resolvedActive,
-    defaultRowHeight: peerPositive(t.meta.get('defaultRowHeight')) ?? 20,
-    defaultColWidth: peerPositive(t.meta.get('defaultColWidth')) ?? 100,
+    defaultRowHeight: sanitizeSize(t.meta.get('defaultRowHeight')) ?? 20,
+    defaultColWidth: sanitizeSize(t.meta.get('defaultColWidth')) ?? 100,
     stylePool,
     formatPool,
     sheets,
@@ -568,10 +567,19 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
     cells.push({ key, cell });
   }
 
+  // (a peer's size is data: one that is not a positive finite number is dropped, a huge one cut to the limit)
   const rowHeights: Array<[string, number]> = [];
-  for (const [k, v] of t.rowHeights.entries()) rowHeights.push([k, v]);
+  for (const [k, v] of t.rowHeights.entries()) {
+    const h = sanitizeSize(v);
+    if (h !== undefined) rowHeights.push([k, h]);
+  }
   const colWidths: Array<[string, number]> = [];
-  for (const [k, v] of t.colWidths.entries()) colWidths.push([k, v]);
+  for (const [k, v] of t.colWidths.entries()) {
+    const w = sanitizeSize(v);
+    if (w !== undefined) colWidths.push([k, w]);
+  }
+  const rowCount = sanitizeRowCount(t.meta.get('rowCount')) ?? 1000;
+  const colCount = sanitizeColCount(t.meta.get('colCount')) ?? 100;
 
   const hiddenRows: string[] = [];
   for (const k of t.hiddenRows.keys()) hiddenRows.push(k);
@@ -602,19 +610,19 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       colWidths: colWidths.length ? colWidths : undefined,
       hiddenRows: hiddenRows.length ? hiddenRows : undefined,
       hiddenCols: hiddenCols.length ? hiddenCols : undefined,
-      frozenRows: peerCount(t.meta.get('frozenRows')),
-      frozenCols: peerCount(t.meta.get('frozenCols')),
+      frozenRows: sanitizeFrozen(t.meta.get('frozenRows'), rowCount),
+      frozenCols: sanitizeFrozen(t.meta.get('frozenCols'), colCount),
       showGridLines: typeof t.meta.get('showGridLines') === 'boolean' ? (t.meta.get('showGridLines') as boolean) : undefined,
       ...readSheetProperties(t.meta),
-      defaultRowHeight: peerPositive(t.meta.get('defaultRowHeight')),
-      defaultColWidth: peerPositive(t.meta.get('defaultColWidth')),
-      sortOrder: t.meta.get('sortOrder') as SortOrder[] | undefined,
+      defaultRowHeight: sanitizeSize(t.meta.get('defaultRowHeight')),
+      defaultColWidth: sanitizeSize(t.meta.get('defaultColWidth')),
+      sortOrder: sanitizeSortOrder(t.meta.get('sortOrder')),
       filters: filters.length ? filters : undefined,
       colStyles: colStyles.length ? colStyles : undefined,
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
     },
-    rowCount: peerCount(t.meta.get('rowCount')) ?? 1000,
-    colCount: peerCount(t.meta.get('colCount')) ?? 100,
+    rowCount,
+    colCount,
   };
 }
