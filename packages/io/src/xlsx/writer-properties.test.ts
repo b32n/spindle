@@ -94,6 +94,14 @@ describe('exportXlsx: the date system and the calculation settings', () => {
     const back = (await importXlsx(bytes)).workbook?.calc;
     expect(back).toMatchObject({ calcMode: 'manual', iterate: true, iterateCount: 25, iterateDelta: 0.01, refMode: 'R1C1', fullCalcOnLoad: true });
     const hostile = await exportXlsx({ sheets: [sheet('A')], calc: { calcMode: 'x', iterateCount: 1e12, iterateDelta: -1, refMode: 'Z' } as never });
-    expect((await part(hostile, 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0]).toBe('<calcPr calcId="171027"/>');
+    expect((await part(hostile, 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0]).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+  });
+
+  it('asks Excel to recalculate on open in every file, unless the settings say fullCalcOnLoad false', async () => {
+    const calcPr = async (calc: Parameters<typeof exportXlsx>[0]['calc']) => (await part(await exportXlsx({ sheets: [sheet('A')], calc }), 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0];
+    expect(await calcPr(undefined)).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+    expect(await calcPr({ fullCalcOnLoad: true })).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+    expect(await calcPr({ calcMode: 'manual' })).toBe('<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="1"/>');
+    expect(await calcPr({ fullCalcOnLoad: false })).toBe('<calcPr calcId="171027" fullCalcOnLoad="0"/>');
   });
 });

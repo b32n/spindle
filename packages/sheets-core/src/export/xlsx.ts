@@ -449,6 +449,8 @@ function toWorkbookData(
 function calcSettingsOf(result: SpreadsheetImportResult): Pick<WorkbookData, 'calcSettings'> {
   // (the own reader always sets the workbook facts)
   const { calcId: _calcId, ...rest } = (result.workbook as XlsxWorkbookInfo).calc;
+  // (`fullCalcOnLoad` set is what the writer does unless told otherwise: only an explicit false is a setting, so a file reads back as it was read)
+  if (rest.fullCalcOnLoad === true) delete rest.fullCalcOnLoad;
   const calcSettings = sanitizeCalcSettings(rest);
   return calcSettings ? { calcSettings } : {};
 }

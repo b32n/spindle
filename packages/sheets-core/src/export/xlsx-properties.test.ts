@@ -44,7 +44,7 @@ describe('sheet and workbook properties through XLSX', () => {
     expect(workbookXml).toMatch(/<workbookPr[^>]*date1904="1"/);
     expect(workbookXml).toMatch(/<sheet [^>]*name="Two"[^>]*state="hidden"/);
     expect(workbookXml).toMatch(/<sheet [^>]*name="Three"[^>]*state="veryHidden"/);
-    expect(workbookXml).toMatch(/<calcPr calcId="171027" calcMode="manual" refMode="R1C1" iterate="1" calcOnSave="0" fullPrecision="0" iterateCount="20" iterateDelta="0.5"\/>/);
+    expect(workbookXml).toMatch(/<calcPr calcId="171027" calcMode="manual" refMode="R1C1" iterate="1" calcOnSave="0" fullPrecision="0" iterateCount="20" iterateDelta="0.5" fullCalcOnLoad="1"\/>/);
     const sheetXml = await read(bytes, 'xl/worksheets/sheet1.xml');
     expect(sheetXml).toMatch(/<tabColor rgb="FFFF8800"\/>/);
     expect(sheetXml).toMatch(/<sheetView[^>]*zoomScale="150"/);
@@ -65,11 +65,36 @@ describe('sheet and workbook properties through XLSX', () => {
     for (const part of ['xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']) expect(await read(again, part)).toBe(await read(bytes, part));
   });
 
+  it('asks Excel to recalculate on load unless the file said not to: a file that said nothing or 1 reads back without the setting, one that said 0 keeps it', async () => {
+    const through = async (settings: Parameters<WorkbookImpl['setCalcSettings']>[0]) => {
+      const wb = book();
+      wb.setCalcSettings(settings);
+      const bytes = await exportToXlsx(wb);
+      const back = new WorkbookImpl('x', 'X');
+      await importFromXlsx(bytes, back);
+      expect(await read(await exportToXlsx(back), 'xl/workbook.xml')).toBe(await read(bytes, 'xl/workbook.xml'));
+      return { xml: (await read(bytes, 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0], settings: back.calcSettings };
+    };
+    const silent = await through({ calcMode: 'manual' });
+    expect(silent.xml).toBe('<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="1"/>');
+    expect(silent.settings).toEqual({ calcMode: 'manual' });
+    const one = await through({ calcMode: 'manual', fullCalcOnLoad: true });
+    expect(one.xml).toBe(silent.xml);
+    expect(one.settings).toEqual({ calcMode: 'manual' });
+    const zero = await through({ calcMode: 'manual', fullCalcOnLoad: false });
+    expect(zero.xml).toBe('<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="0"/>');
+    expect(zero.settings).toEqual({ calcMode: 'manual', fullCalcOnLoad: false });
+    // a file whose only calc setting is the default reads back with none, and is written with it
+    const only = await through({ fullCalcOnLoad: true });
+    expect(only.settings).toBeUndefined();
+    expect(only.xml).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+  });
+
   it('writes nothing for a workbook without any of them (a sheet reads back without them)', async () => {
     const bytes = await exportToXlsx(book());
     const wbXml = await read(bytes, 'xl/workbook.xml');
     expect(wbXml).not.toMatch(/date1904|state="(?:hidden|veryHidden)"/);
-    expect(wbXml).toMatch(/<calcPr calcId="171027"\/>/);
+    expect(wbXml).toMatch(/<calcPr calcId="171027" fullCalcOnLoad="1"\/>/);
     const sheetXml = await read(bytes, 'xl/worksheets/sheet1.xml');
     expect(sheetXml).not.toMatch(/tabColor|zoomScale|showGridLines|rightToLeft/);
     const back = new WorkbookImpl('b', 'B');

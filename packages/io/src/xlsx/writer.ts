@@ -19,6 +19,8 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   const dynamic = new Map<string, Set<string>>();
   // the rows (by part name) that carry a format and nothing else: exceljs leaves a row out unless it has a height, so such a row is written with one, which is taken out again
   const heightless = new Map<string, Set<number>>();
+  // Excel recalculates the file when it opens it (the editor's values are its own); a `calcPr` written from the settings says otherwise only for an explicit `false`
+  workbook.calcProperties.fullCalcOnLoad = true;
   // the 1904 date system: the serials of the cells are written as they are (they already count from 1904-01-01)
   if (input.date1904 === true) (workbook.properties as { date1904?: boolean }).date1904 = true;
   input.sheets.forEach((sheet) => {

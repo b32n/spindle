@@ -3,9 +3,6 @@
   "warnings": [],
   "workbook": {
     "activeSheet": 0,
-    "calcSettings": {
-      "fullCalcOnLoad": true
-    },
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {
