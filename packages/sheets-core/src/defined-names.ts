@@ -218,6 +218,7 @@ export function nameText(rendered: string): string {
 function isUnionText(text: string): boolean {
   let depth = 0;
   let quote = '';
+  let comma = false;
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (quote !== '') {
@@ -226,7 +227,8 @@ function isUnionText(text: string): boolean {
     }
     if (ch === '"' || ch === "'") quote = ch;
     else if (ch === '(') depth++;
-    else if (ch === ')' && --depth === 0) return i === text.length - 1 && text.includes(',');
+    else if (ch === ',' && depth === 1) comma = true;
+    else if (ch === ')' && --depth === 0) return i === text.length - 1 && comma;
   }
   return false;
 }
