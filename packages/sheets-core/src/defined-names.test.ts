@@ -21,6 +21,11 @@ import {
 import { WorkbookImpl } from './workbook';
 
 describe('sanitizeNameData', () => {
+  it('gives the built-in names the case Excel writes', () => {
+    expect(sanitizeNameData({ name: '_xlnm.print_area', scope: 's', refersTo: '1' })?.name).toBe('_xlnm.Print_Area');
+    expect(sanitizeNameData({ name: '_XLNM.PRINT_TITLES', scope: 's', refersTo: '1' })?.name).toBe('_xlnm.Print_Titles');
+  });
+
   it('keeps the five known fields of a valid name, trims and strips the = of a definition', () => {
     expect(sanitizeNameData({ name: 'Total', refersTo: ' = Sheet1!$A$1 ', scope: 'sheet_1', hidden: true, comment: 'c' })).toEqual({
       name: 'Total',

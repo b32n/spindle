@@ -471,6 +471,21 @@ describe('readWorkbook: the workbook part is read once, defined names as a list 
     expect((await readWorkbook(small)).definedNames).toHaveLength(4);
   });
 
+  it('reads the print area and titles as `_xlnm.Print_Area` and `_xlnm.Print_Titles` whatever case the file wrote, and a repeat in another case is the same name', async () => {
+    const pkg = await XlsxPackage.open(
+      await book(
+        '<definedNames><definedName name="_xlnm.print_area" localSheetId="0">S!$A$1</definedName><definedName name="_XLNM.PRINT_TITLES" localSheetId="0">S!$1:$1</definedName>' +
+          '<definedName name="_XLNM.PRINT_AREA" localSheetId="0">S!$B$2</definedName><definedName name="_xlnm.Print_area" localSheetId="1">S!$C$3</definedName><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">S!$A$1</definedName></definedNames>'
+      )
+    );
+    expect((await readWorkbook(pkg)).definedNames).toEqual([
+      { name: '_xlnm.Print_Area', ref: 'S!$A$1', builtin: true, localSheetId: 0 },
+      { name: '_xlnm.Print_Titles', ref: 'S!$1:$1', builtin: true, localSheetId: 0 },
+      { name: '_xlnm.Print_Area', ref: 'S!$C$3', builtin: true, localSheetId: 1 },
+      { name: '_xlnm._FilterDatabase', ref: 'S!$A$1', builtin: true, localSheetId: 0, hidden: true },
+    ]);
+  });
+
   it('reads only the first definedNames element as the list, takes the text of the name element itself (not its children) and skips nameless ones without counting them', async () => {
     const pkg = await XlsxPackage.open(await book(`${names(1)}<definedNames><definedName name="second">x</definedName></definedNames><definedNames/>`));
     expect((await readWorkbook(pkg)).definedNames.map((n) => n.name)).toEqual(['n_0']);

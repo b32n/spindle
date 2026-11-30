@@ -153,6 +153,11 @@ export interface SpreadsheetExportInput {
   sheets: SpreadsheetSheet[];
   /** The workbook's defined names (names and print areas / titles), written as `definedNames` in the order given; ones the writer cannot write validly are left out. */
   definedNames?: SpreadsheetDefinedName[];
+  /**
+   * Told when the writer leaves something out that it cannot write validly (a defined name, or the comment of one): the first 20 one by one,
+   * then one message with the count of the others. Without it the omission is silent.
+   */
+  onWarning?: (message: string) => void;
   activeSheetIndex?: number;
   /** The workbook uses the 1904 date system (`workbookPr date1904`): serials in `cells` are written as they are, never shifted. */
   date1904?: boolean;

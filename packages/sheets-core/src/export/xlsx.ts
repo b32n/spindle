@@ -95,6 +95,7 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     ...(workbook.date1904 ? { date1904: true } : {}),
     ...(workbook.calcSettings ? { calc: workbook.calcSettings } : {}),
     ...(definedNames.length > 0 ? { definedNames } : {}),
+    ...(options.onWarning ? { onWarning: options.onWarning } : {}),
   });
 }
 
