@@ -31,10 +31,20 @@ function make(dpr = 1) {
 
 beforeAll(() => {
   (globalThis as unknown as { requestAnimationFrame: () => number }).requestAnimationFrame = () => 1;
+  (globalThis as unknown as { cancelAnimationFrame: () => void }).cancelAnimationFrame = () => undefined;
   (globalThis as unknown as { document: unknown }).document = { createElement: () => ({ getContext: () => recording().ctx }) };
 });
 
-const inner = (r: CanvasRenderer) => r as unknown as { renderGridLinesInRegion: (...a: unknown[]) => void; renderCellsInRegion: (...a: unknown[]) => void };
+const inner = (r: CanvasRenderer) => r as unknown as { renderGridLinesInRegion: (...a: unknown[]) => void };
+
+/** A whole frame through the real renderer: the texts it draws. */
+function paintedTexts(renderer: CanvasRenderer, calls: Call[], s: RenderState): string[] {
+  renderer.setViewport(0, 0);
+  renderer.calculateVisibleRangeForDimensions(3, 3, s.rowHeights, s.colWidths, new Set(), new Set(), 0, 0);
+  renderer.setState(s);
+  renderer.renderNow();
+  return calls.filter((c) => c.name === 'fillText').map((c) => String(c.args[0]));
+}
 
 describe('grid lines', () => {
   it('are drawn by default and not when the sheet has them turned off', () => {
@@ -52,8 +62,7 @@ describe('the date system of displayed dates', () => {
     const { renderer, calls, state } = make();
     const s = state({ dateSystem });
     s.cells = new Map([['0:0', { value: 0, formatId: 'f' }]]) as RenderState['cells'];
-    inner(renderer).renderCellsInRegion(s, 0, 2, 0, 2, 0, 0, 'main');
-    return calls.filter((c) => c.name === 'fillText').map((c) => String(c.args[0]));
+    return paintedTexts(renderer, calls, s);
   };
 
   it('serial 0 is 1904-01-01 in a 1904 workbook and 1900-01-00 in the 1900 one', () => {
@@ -68,17 +77,14 @@ describe('the date system reaches merged regions and cells without a format', ()
     const { renderer, calls, state } = make();
     const s = state({ dateSystem: 1904, mergedRegions: [{ startRow: 0, endRow: 0, startCol: 0, endCol: 1 }] });
     s.cells = new Map([['0:0', { value: 0, formatId: 'f' }]]) as RenderState['cells'];
-    renderer.setState(s);
-    (renderer as unknown as { renderMergedRegions: (s: RenderState) => void }).renderMergedRegions(s);
-    expect(calls.filter((c) => c.name === 'fillText').map((c) => String(c.args[0]))).toContain('1904-01-01');
+    expect(paintedTexts(renderer, calls, s)).toContain('1904-01-01');
   });
 
   it('shows a number without a format as it is', () => {
     const { renderer, calls, state } = make();
     const s = state({ dateSystem: 1904 });
     s.cells = new Map([['0:0', { value: 5 }]]) as RenderState['cells'];
-    inner(renderer).renderCellsInRegion(s, 0, 2, 0, 2, 0, 0, 'main');
-    expect(calls.filter((c) => c.name === 'fillText').map((c) => String(c.args[0]))).toContain('5');
+    expect(paintedTexts(renderer, calls, s)).toContain('5');
   });
 });
 
