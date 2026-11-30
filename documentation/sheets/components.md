@@ -516,7 +516,7 @@ export const HyperlinkModal = memo(function HyperlinkModal(props: HyperlinkModal
 The name manager (defined names, S8): a listbox of the names (hidden ones are kept but not listed), with New, Edit, Delete and Close, and a form (name, scope, refers
 to, comment). Opened by the toolbar's Name manager button (`onNameManager`) or Ctrl/Cmd+F3, on the New form with the selection as the reference. Keyboard: arrows, Home and
 End move in the list, Enter edits, Delete deletes, Enter in the form saves, Escape leaves the form and then closes the dialog, Tab stays inside; the dialog stops every key
-from reaching the grid's shortcuts. A refused save is an `alert` tied to the field (`aria-invalid`, `aria-describedby`). What it does is in `nameManager.ts` (`nameRows`,
+from reaching the grid's shortcuts, and closing it gives the keyboard back to the grid (`focusGridCanvas`: typing then edits the selected cell). The page holds at most 200 rows (`MAX_NAME_ROWS`): with more than eight names a filter box (words, any case, in the name, definition, comment or sheet) narrows the list and a status line says how many names there are; the list is made again only when a name changes, never on a keystroke in the form or the filter. A name kept as text only shows `not calculated` (with the reason on hover) and can be renamed or commented; changing its definition is checked like a new one. A refused save is an `alert` tied to the field (`aria-invalid`, `aria-describedby`). What it does is in `nameManager.ts` (`nameRows`,
 `saveName`, `removeName`, `selectionReference`). The name box (in `FormulaBar`) shows the name of exactly the selected block, as Excel does; it is not an input yet.
 
 ## Utility Components

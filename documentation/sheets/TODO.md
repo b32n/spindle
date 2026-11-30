@@ -126,9 +126,19 @@ statistical, date/time, information, financial, reference and array categories
       `<calcPr iterate="1" iterateCount="100"/>` and `A1: =A1+1` opens with A1 = 0, Excel shows 100 after a recalculation.
 - [ ] **Built-in names other than the print area and titles are dropped** (S8; unowned: no later plan entry covers it). `_xlnm._FilterDatabase` (belongs to the auto-filter, which is not kept),
       `_xlnm.Criteria`, `.Extract`, `.Consolidate_Area`, `.Database` and `.Sheet_Title` are neither read into the model nor reported by the detector. Repro: `filters-sort.xlsx`.
-- [ ] **Relative references in a name become absolute** (S8). Excel reads the relative references of a name relative to the active cell; the editor reads them as absolute (the cell
-      they name when the name is made). Repro: a file with `<definedName name="Left">Sheet1!A1</definedName>` used as `=Left` in B5 (Excel: the cell one row up and one to the left, for B5 it is A4 only
-      when the name was written relative to B5).
+- [ ] **Names with relative references are kept as text, not calculated** (S8; unowned: no later plan entry covers it). Excel reads the relative references of a name relative to the active cell
+      (the cell a formula using the name is on). The editor has no such cell for a name, so it never makes them absolute: a definition with one (`Sheet1!A1`, `$A1`, `Sheet1!A:A`) is kept as
+      text only, reported as `xlsx.definedNames` (`approximated`, counted separately), written back as the file had it, and a formula that uses it keeps its saved value. Typing such a name in
+      the name manager is refused. Repro: a file with `<definedName name="Rel">Data!A1</definedName>` (written on a sheet with `Data!A1` as the active cell) and `F3 = Rel+0` with the saved value 42:
+      the editor shows 42 and does not update it, Excel shows the value of the cell that is placed relative to F3 as `Data!A1` was to the cell the name was written on. Implementing it means evaluating the name once per formula cell.
+- [ ] **`INDIRECT` with a sheet-qualified name** (S8; unowned: no later plan entry covers it). `INDIRECT("Total")` reads a name that is a reference (the sheet's own name first, then the workbook's);
+      `INDIRECT("Sheet2!Total")` (a name written with its scope) is `#REF!`, where Excel reads Sheet2's name. Repro: a name `Total` local to Sheet2 and `=INDIRECT("Sheet2!Total")` on Sheet1.
+- [ ] **An error as an operand gives `#VALUE!`, so a name that refers to a deleted sheet in `=Name+1` does too** (found in the S8 round 1, not caused by it; unowned). `=#REF!+1` gives `#VALUE!`
+      (the engine reads an error literal as text in arithmetic); Excel gives `#REF!`. `=Name` alone gives `#REF!`. Repro: delete the sheet a name refers to, then `=Name+1`.
+- [ ] **A name that refers to a chart sheet is read as `#REF!`** (S8; unowned). A chart sheet is not in the model, so a definition that names it (`Chart1!$A$1`) refers to a sheet that is not
+      there, is `#REF!` and is written back so. Not reported on its own. Repro: a workbook with a chart sheet `Chart1` and `<definedName name="C">Chart1!$A$1</definedName>`.
+- [ ] **A name in an argument is not intersected in a legacy formula** (S8; unowned: it is the rule for literal ranges, see the implicit intersection item above). `=IF(Col>1,1,0)` with `Col` a range and no
+      array mark is not intersected (nor is `=IF(A1:A3>1,1,0)`); a name at the top level of the formula (`=Col*2`) is.
 - [ ] **The name box is not an input** (S8; unowned: no later plan entry covers it). It shows a defined name for the selected block, but typing a name or a reference in it does not select
       the cells, and a name cannot be made from it (the name manager is the way). Repro: click the name box and type `Total`.
 - [ ] **A cached-only formula that uses a name keeps its text when the name is renamed** (S8; unowned). Cached-only formulas keep no AST, so renaming `Base` in the name manager rewrites

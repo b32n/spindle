@@ -310,7 +310,7 @@ interface Workbook {
 Complete workbook serialization format.
 
 Defined names (S8) are `{ name, scope?, refersTo, hidden?, comment? }`: `scope` is the id of the sheet the name is local to (absent: workbook), `refersTo` the text of
-the definition without `=` (`Sheet1!$A$1:$B$3`, `0.05`, `Sheet1!$A$1*Rate`, `SUM(Col)`), with every reference absolute and on a named sheet. The model reads each
+the definition without `=` (`Sheet1!$A$1:$B$3`, `0.05`, `Sheet1!$A$1*Rate`, `SUM(Col)`), with every reference absolute and on a named sheet. A definition with a relative reference (`Sheet1!A1`: Excel reads it relative to the active cell) is never made absolute: a file's name is kept as text only (`evaluable: false`, written back as the file had it, a formula that uses it keeps its saved value), and one typed in the name manager is refused with the reason. A sheet the definition names that is not in the workbook is refused when typed, and is `#REF!` when read from a file, a peer or saved data. The model reads each
 definition into a stable-id AST (so it follows inserted and deleted rows, a renamed sheet, a deleted sheet (`#REF!`)) and renders the text again when it changes;
 `_xlnm.Print_Area` and `_xlnm.Print_Titles` are names local to a sheet. A name is valid by `definedNameProblem` (`@b32nio/spindle-shared`): 1 to 255 characters, starts
 with a letter, `_` or `\`, then letters, digits, `_` and `.`; not a cell address (`A1`, `XFD1048576`, `R1C1`, `R`, `C`), not `TRUE` or `FALSE`, not the reserved `_xlnm.`
@@ -318,7 +318,7 @@ prefix. Names are unique per scope without regard to case (the upper-case fold s
 `WorkbookImpl`: `getDefinedNames`, `getDefinedName`, `resolveDefinedName`, `addDefinedName`, `updateDefinedName` (a rename rewrites the formulas that use the name),
 `deleteDefinedName` (all throw `DefinedNameError` with a sentence for a dialog), `getPrintArea`/`setPrintArea`, `getPrintTitles`/`setPrintTitles`, `getNameForRange`.
 Resolution: a formula on a sheet means the sheet's own name before the workbook's; `Sheet1!Name` names the scope; a name may use other names (a cycle, a chain deeper than
-32 names, or more than 256 expansions in one formula is `#NAME?`); a name the engine cannot read is kept as text (`evaluable: false`), written back, and is `#NAME?` in a formula.
+32 names, or more than 256 expansions in one formula is `#NAME?`); a name the engine cannot read is kept as text (`evaluable: false`), written back, and is `#NAME?` in a formula; `INDIRECT("Name")` reads a name that is a reference (`EvaluationContext.resolveName`).
 
 ```typescript
 interface WorkbookData {
