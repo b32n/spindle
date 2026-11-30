@@ -34,6 +34,8 @@ const open = async (bytes: Uint8Array): Promise<{ wb: WorkbookImpl; id: string; 
 };
 
 const dn = (name: string, ref: string) => `<definedName name="${name}">${ref}</definedName>`;
+/** A cell whose saved result is `#VALUE!` (no cell of the name in its row or column): what Excel saves, so the import keeps the calculated formula. */
+const err = (ref: string, f: string) => `<c r="${ref}" t="e"><f>${f}</f><v>#VALUE!</v></c>`;
 const c = (ref: string, f: string, v: number, attrs = '') => `<c r="${ref}"><f${attrs}>${f}</f><v>${v}</v></c>`;
 
 describe('a legacy formula that uses a name that can be more than one cell intersects it, as for a literal range', () => {
@@ -59,7 +61,7 @@ describe('a legacy formula that uses a name that can be more than one cell inter
         dn('Out', 'Data!$B$9:$B$10'),
       ].join(''),
       `<row r="3">${c('A3', 'Whole*2', 10)}${c('B3', 'Alias*2', 10)}${c('C3', 'Calc*2', 10)}</row>` +
-        `<row r="4">${c('A4', 'Whole*2', 10)}${c('B4', 'Out+1', 1)}${c('C4', 'Wide+0', 3)}${c('D4', 'Wide+0', 4)}${c('F4', 'Wide+0', 0)}</row>` +
+        `<row r="4">${c('A4', 'Whole*2', 10)}${err('B4', 'Out+1')}${c('C4', 'Wide+0', 3)}${c('D4', 'Wide+0', 4)}${err('F4', 'Wide+0')}</row>` +
         `<row r="5">${c('A5', 'Span+1', 6)}</row>`
     );
     const { at, cell } = await open(bytes);

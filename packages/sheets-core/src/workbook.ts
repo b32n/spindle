@@ -1124,6 +1124,32 @@ export class WorkbookImpl implements Workbook {
     this.recalculateDependents(this.graphKey(sheetId, row, col), sheetId, members);
   }
 
+  /**
+   * For an import: a one-cell formula (not volatile) is evaluated now (an import that keeps the saved results has not) and held to the result the file saved:
+   * when `matches` says the engine's is not that one (or there is no `matches`: the formula is not evaluated), it becomes a cached-only formula (the file's text, the
+   * saved value, never recalculated) and true is returned. Otherwise the saved value stays (an import that recalculates keeps the engine's). With `recalculate` the
+   * formulas reading a cell that was kept are evaluated again. False when the cell is no calculated formula.
+   */
+  keepSavedFormula(sheetId: string | undefined, row: number, col: number, formula: string, saved: Cell['value'], matches: ((engine: unknown) => boolean) | undefined, recalculate: boolean): boolean {
+    const key = this.graphKey(sheetId, row, col);
+    const node = this.formulaGraph.nodes.get(key);
+    if (!node || node.volatile) return false;
+    if (matches) {
+      const engine = this.evaluateFormulaCell(sheetId, row, col);
+      if (matches(engine)) {
+        if (!recalculate) {
+          this.setCell(sheetId, row, col, { value: saved });
+          this.formulaGraph.markClean(key, saved);
+        }
+        return false;
+      }
+    }
+    this.formulaGraph.removeFormula(key);
+    this.setCell(sheetId, row, col, { formula, formulaAst: undefined, value: saved, cachedOnly: true });
+    if (recalculate) this.recalculateDependents(key, sheetId);
+    return true;
+  }
+
   /** The spill region a cell anchors (extent and values), or undefined when it does not spill. */
   getSpillRegion(sheetId: string | undefined, row: number, col: number): { rows: number; cols: number; values: unknown[][] } | undefined {
     const region = this.getSpillIndex(sheetId).regionAt(row, col);

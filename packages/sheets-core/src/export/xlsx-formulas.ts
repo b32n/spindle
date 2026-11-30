@@ -204,6 +204,21 @@ export function withoutImplicitIntersection(formula: string, multi?: ReadonlySet
 }
 
 /**
+ * Whether the formula uses a name in `multi` anywhere (an operand, or inside a call: `ROUND(Col,0)`, where the engine and Excel can differ on what
+ * a range stands for). `Total(` is a call, not a name; a formula the tokenizer rejects uses none (it is kept as saved elsewhere).
+ */
+export function usesMultiCellName(formula: string, multi: ReadonlySet<string>): boolean {
+  if (multi.size === 0) return false;
+  let tokens: Token[];
+  try {
+    tokens = tokenize(formula);
+  } catch {
+    return false;
+  }
+  return tokens.some((t, i) => t.kind === 'ident' && multi.has(foldDefinedName(t.text)) && !(tokens[i + 1]?.kind === 'op' && (tokens[i + 1] as { text: string }).text === '('));
+}
+
+/**
  * The multi-cell range operands (and the names in `multi`) outside every parenthesis and call, as the position of the range (with its sheet prefix) and whether an
  * `@` sits directly before it (so the `@` is at `pos - 1`); undefined when the formula has nothing to talk about: it has no colon,
  * the tokenizer rejects it, or it has a union, an intersection, a spill reference or a range of ranges.
