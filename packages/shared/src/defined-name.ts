@@ -31,6 +31,12 @@ export function isKeptBuiltinName(name: string): boolean {
   return key === foldDefinedName(PRINT_AREA_NAME) || key === foldDefinedName(PRINT_TITLES_NAME);
 }
 
+/** The name as Excel writes it: `_xlnm.Print_Area` and `_xlnm.Print_Titles` for the two built-ins the editor keeps in any case, any other name unchanged. */
+export function canonicalDefinedName(name: string): string {
+  const key = foldDefinedName(name);
+  return key === foldDefinedName(PRINT_AREA_NAME) ? PRINT_AREA_NAME : key === foldDefinedName(PRINT_TITLES_NAME) ? PRINT_TITLES_NAME : name;
+}
+
 /** Whether `name` starts with the reserved prefix (so a name the user types may not). */
 export function hasBuiltinPrefix(name: string): boolean {
   return name.slice(0, BUILTIN_NAME_PREFIX.length).toUpperCase() === BUILTIN_NAME_PREFIX.toUpperCase();

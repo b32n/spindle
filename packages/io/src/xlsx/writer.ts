@@ -49,7 +49,7 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   const bytes = new Uint8Array(buffer);
   // a formula the engine could not compute keeps the value the file had: the program that opens the export is asked to calculate (see `calcPrAttributes`)
   const calc = calcPrAttributes(input.calc, input.sheets.some((sheet) => hasCachedOnly(sheet)));
-  const names = definedNamesXml(input.definedNames, input.sheets.length);
+  const names = definedNamesXml(input.definedNames, input.sheets.length, input.onWarning);
   return dynamic.size > 0 || heightless.size > 0 || calc !== undefined || names !== undefined ? patchPackage(bytes, dynamic, heightless, calc, names) : bytes;
 }
 
@@ -60,37 +60,62 @@ const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\u
 const xmlText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const xmlAttr = (text: string): string => xmlText(text).replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;');
 
+/** How many names left out are worded one by one (the others are counted in one last message). */
+const MAX_NAME_WARNINGS = 20;
+
 /**
  * The `<definedNames>` element for the names given, or undefined when none can be written. Each name is checked again: a name the rules of
  * the file format and Excel refuse (`definedNameProblem`), a built-in other than the print area and titles, a name local to a sheet that
  * is not there (or a built-in with none), a definition empty, over the length limit or with a character XML cannot hold, and a name repeated
  * in its scope (the first stays) are left out, and so is everything past `MAX_DEFINED_NAMES`: the file is never one Excel would repair.
+ * Each name (and each comment) left out is reported to `warn` (the first `MAX_NAME_WARNINGS` by name, then a count).
  */
-function definedNamesXml(names: readonly SpreadsheetDefinedName[] | undefined, sheetCount: number): string | undefined {
+function definedNamesXml(names: readonly SpreadsheetDefinedName[] | undefined, sheetCount: number, warn?: (message: string) => void): string | undefined {
   if (!Array.isArray(names) || names.length === 0) return undefined;
   const seen = new Set<string>();
   const out: string[] = [];
+  let skipped = 0;
+  const skip = (name: unknown, why: string, what = 'is not in the file'): void => {
+    if (skipped++ < MAX_NAME_WARNINGS) warn?.(`The defined name "${String(name).slice(0, 64)}" ${what}: ${why}.`);
+  };
   for (const entry of names) {
-    if (out.length >= MAX_DEFINED_NAMES) break;
+    if (out.length >= MAX_DEFINED_NAMES) {
+      skip((entry as Partial<SpreadsheetDefinedName> | null)?.name, `a file holds at most ${MAX_DEFINED_NAMES} names`);
+      continue;
+    }
     if (typeof entry !== 'object' || entry === null) continue;
     const { name, formula, sheetIndex } = entry as Partial<SpreadsheetDefinedName>;
     if (typeof name !== 'string' || typeof formula !== 'string') continue;
     const local = sheetIndex !== undefined;
-    if (local && !(Number.isInteger(sheetIndex) && (sheetIndex as number) >= 0 && (sheetIndex as number) < sheetCount)) continue;
+    if (local && !(Number.isInteger(sheetIndex) && (sheetIndex as number) >= 0 && (sheetIndex as number) < sheetCount)) {
+      skip(name, 'the sheet it is local to is not in the file');
+      continue;
+    }
     const kept = isKeptBuiltinName(name);
-    if (hasBuiltinPrefix(name) ? !kept || !local : definedNameProblem(name) !== undefined) continue;
+    if (hasBuiltinPrefix(name) ? !kept || !local : definedNameProblem(name) !== undefined) {
+      skip(name, 'a name the file format does not allow');
+      continue;
+    }
     const text = toFileFormula(formula.trim().replace(/^=/, ''));
-    if (text.length === 0 || text.length > DEFINED_NAME_MAX_REFERS_TO || NOT_XML.test(text)) continue;
+    if (text.length === 0 || text.length > DEFINED_NAME_MAX_REFERS_TO || NOT_XML.test(text)) {
+      skip(name, text.length === 0 ? 'it refers to nothing' : text.length > DEFINED_NAME_MAX_REFERS_TO ? `what it refers to is over ${DEFINED_NAME_MAX_REFERS_TO} characters in the file` : 'what it refers to has a character the file format cannot hold');
+      continue;
+    }
     const key = `${sheetIndex ?? 'w'}:${foldDefinedName(name)}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key)) {
+      skip(name, 'another name of the same scope has it (names do not differ by case)');
+      continue;
+    }
     seen.add(key);
     // (cut to 255 characters without splitting a surrogate pair)
     const cut = typeof entry.comment === 'string' ? entry.comment.slice(0, 255).replace(/[\uD800-\uDBFF]$/, '') : '';
     const comment = cut.length > 0 && !NOT_XML.test(cut) ? cut : undefined;
+    if (cut.length > 0 && comment === undefined) skip(name, 'its comment has a character the file format cannot hold', 'is written without its comment');
     out.push(
       `<definedName name="${xmlAttr(name)}"${comment === undefined ? '' : ` comment="${xmlAttr(comment)}"`}${entry.hidden === true ? ' hidden="1"' : ''}${local ? ` localSheetId="${sheetIndex}"` : ''}>${xmlText(text)}</definedName>`
     );
   }
+  if (skipped > MAX_NAME_WARNINGS) warn?.(`${skipped - MAX_NAME_WARNINGS} more defined names or comments were left out of the file in the same way.`);
   return out.length === 0 ? undefined : `<definedNames>${out.join('')}</definedNames>`;
 }
 

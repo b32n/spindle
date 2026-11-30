@@ -11,6 +11,7 @@
 import {
   DEFINED_NAME_MAX_REFERS_TO,
   MAX_DEFINED_NAMES,
+  canonicalDefinedName,
   describeDefinedNameProblem,
   definedNameProblem,
   foldDefinedName,
@@ -88,7 +89,7 @@ export function sanitizeNameData(value: unknown): DefinedNameData | undefined {
   if (typeof rawRefers !== 'string') return undefined;
   const refersTo = rawRefers.trim().replace(/^=\s*/, '');
   if (refersTo.length === 0 || refersTo.length > DEFINED_NAME_MAX_REFERS_TO) return undefined;
-  const out: DefinedNameData = { name, refersTo };
+  const out: DefinedNameData = { name: canonicalDefinedName(name), refersTo };
   if (scope !== undefined) out.scope = scope;
   if (own(value, 'hidden') === true) out.hidden = true;
   const comment = own(value, 'comment');

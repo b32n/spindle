@@ -115,6 +115,30 @@ describe('defined names through XLSX', () => {
     expect(out).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!A1:B2</definedName>');
   });
 
+  it('a print area and titles written in lower or upper case are kept once, as `_xlnm.Print_Area` / `_xlnm.Print_Titles`, and written back so', async () => {
+    const { wb } = book();
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    const xml = await zip.file('xl/workbook.xml')!.async('string');
+    zip.file(
+      'xl/workbook.xml',
+      xml.replace(
+        '</sheets>',
+        '</sheets><definedNames><definedName name="_xlnm.print_area" localSheetId="0">Sheet1!$A$1:$B$2</definedName><definedName name="_XLNM.PRINT_TITLES" localSheetId="1">Data!$1:$1</definedName>' +
+          '<definedName name="_XLNM.PRINT_AREA" localSheetId="0">Sheet1!$C$3</definedName></definedNames>'
+      )
+    );
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), back);
+    const ids = [...back.sheets.keys()];
+    expect(back.getPrintArea(ids[0])).toBe('Sheet1!$A$1:$B$2');
+    expect(back.getPrintTitles(ids[1])).toBe('Data!$1:$1');
+    expect(back.getDefinedNames().map((n) => n.name)).toEqual(['_xlnm.Print_Area', '_xlnm.Print_Titles']);
+    const out = await read(await exportToXlsx(back), 'xl/workbook.xml');
+    expect(out).toContain('<definedName name="_xlnm.Print_Area" localSheetId="0">Sheet1!$A$1:$B$2</definedName>');
+    expect(out).toContain('<definedName name="_xlnm.Print_Titles" localSheetId="1">Data!$1:$1</definedName>');
+    expect(out).not.toMatch(/print_area|PRINT_/);
+  });
+
   it('refuses a relative reference typed in the name manager, with the reason', () => {
     const { wb } = book();
     expect(() => wb.addDefinedName({ name: 'Rel', refersTo: 'Sheet1!A1' })).toThrow(/relative reference/);
@@ -142,6 +166,22 @@ describe('defined names through XLSX', () => {
     const back = new WorkbookImpl('b', 'B');
     await importFromXlsx(file, back);
     expect(back.getDefinedNames().map((n) => n.name)).toEqual(['Good']);
+  });
+
+  it('reports a name the file cannot hold through onWarning, and writes the others', async () => {
+    const { wb } = book();
+    wb.addDefinedName({ name: 'Fine', refersTo: 'Sheet1!$A$1' });
+    wb.addDefinedName({ name: 'Ctl', refersTo: '"a\u0001b"', comment: 'note\u0002' });
+    wb.addDefinedName({ name: 'Note', refersTo: '1', comment: 'x\u0002' });
+    const messages: string[] = [];
+    const xml = await read(await exportToXlsx(wb, { onWarning: (m) => messages.push(m) }), 'xl/workbook.xml');
+    expect(messages).toEqual([
+      'The defined name "Ctl" is not in the file: what it refers to has a character the file format cannot hold.',
+      'The defined name "Note" is written without its comment: its comment has a character the file format cannot hold.',
+    ]);
+    expect(xml).toContain('<definedName name="Fine">Sheet1!$A$1</definedName>');
+    expect(xml).toContain('<definedName name="Note">1</definedName>');
+    expect(xml).not.toContain('Ctl');
   });
 
   it('writes the sheet names the file has into the definitions (a name the file format does not allow is changed), and reads the names back', async () => {

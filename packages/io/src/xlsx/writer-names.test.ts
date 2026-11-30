@@ -125,4 +125,59 @@ describe('exportXlsx: defined names', () => {
   it('writes a name that is a property of Object.prototype like any other', async () => {
     expect(await written([{ name: '__proto__', formula: '1' }, { name: 'constructor', formula: '2' }, { name: 'toString', formula: '3' }])).toHaveLength(3);
   });
+
+  describe('every name or comment left out is reported to onWarning', () => {
+    const run = async (definedNames: unknown, sheets = ['A', 'B']): Promise<string[]> => {
+      const messages: string[] = [];
+      await exportXlsx({ sheets: sheets.map(sheet), definedNames: definedNames as SpreadsheetDefinedName[], onWarning: (m) => messages.push(m) });
+      return messages;
+    };
+
+    it('says why, by name, for each reason (and is quiet when nothing is left out)', async () => {
+      expect(await run([{ name: 'Fine', formula: 'A!$A$1', comment: 'ok' }])).toEqual([]);
+      expect(
+        await run([
+          { name: 'Ctl', formula: '"a\u0001b"' },
+          { name: 'Empty', formula: '=' },
+          { name: 'Long', formula: `1${'+1'.repeat(5000)}` },
+          { name: 'A1', formula: '1' },
+          { name: 'Gone', formula: '1', sheetIndex: 7 },
+          { name: '_xlnm.Print_Area', formula: 'A!$A$1' },
+          { name: 'Rep', formula: '1' },
+          { name: 'rep', formula: '2' },
+          { name: 'Note', formula: '3', comment: 'bad\u0002' },
+        ])
+      ).toEqual([
+        'The defined name "Ctl" is not in the file: what it refers to has a character the file format cannot hold.',
+        'The defined name "Empty" is not in the file: it refers to nothing.',
+        'The defined name "Long" is not in the file: what it refers to is over 8192 characters in the file.',
+        'The defined name "A1" is not in the file: a name the file format does not allow.',
+        'The defined name "Gone" is not in the file: the sheet it is local to is not in the file.',
+        'The defined name "_xlnm.Print_Area" is not in the file: a name the file format does not allow.',
+        'The defined name "rep" is not in the file: another name of the same scope has it (names do not differ by case).',
+        'The defined name "Note" is written without its comment: its comment has a character the file format cannot hold.',
+      ]);
+    });
+
+    it('reports the first 20 one by one and counts the rest, and the names past MAX_DEFINED_NAMES are counted too', async () => {
+      const bad = Array.from({ length: 25 }, (_, i) => ({ name: `A${i + 1}`, formula: '1' }));
+      const messages = await run(bad);
+      expect(messages).toHaveLength(21);
+      expect(messages[20]).toBe('5 more defined names or comments were left out of the file in the same way.');
+      const many = Array.from({ length: 20_003 }, (_, i) => ({ name: `n_${i}`, formula: '1' }));
+      const cap = await run(many);
+      expect(cap).toEqual([
+        'The defined name "n_20000" is not in the file: a file holds at most 20000 names.',
+        'The defined name "n_20001" is not in the file: a file holds at most 20000 names.',
+        'The defined name "n_20002" is not in the file: a file holds at most 20000 names.',
+      ]);
+    });
+
+    it('a name that is a long text is cut to 64 characters in the message, and a missing callback is fine', async () => {
+      const long = `a${'b'.repeat(300)}`;
+      const messages = await run([{ name: long, formula: '1' }]);
+      expect(messages[0]).toBe(`The defined name "${long.slice(0, 64)}" is not in the file: a name the file format does not allow.`);
+      await expect(write([{ name: 'A1', formula: '1' }])).resolves.toBeInstanceOf(Uint8Array);
+    });
+  });
 });

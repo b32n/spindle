@@ -9,6 +9,7 @@ import {
   isStorableDefinedName,
   looksLikeCellReference,
   usableDefinedNames,
+  canonicalDefinedName,
   type DefinedNameProblem,
 } from './defined-name';
 
@@ -126,5 +127,13 @@ describe('usableDefinedNames', () => {
 
   it('does not fail on a name that is a property of Object.prototype', () => {
     expect(names(['__proto__', true], ['constructor', ['TOSTRING']], ['toString', true], ['hasOwnProperty', ['__PROTO__']])).toEqual(['CONSTRUCTOR', 'HASOWNPROPERTY', 'TOSTRING', '__PROTO__']);
+  });
+});
+
+describe('canonicalDefinedName', () => {
+  it('gives the print area and titles the case Excel writes, in any case, and leaves every other name alone', () => {
+    for (const name of ['_xlnm.print_area', '_XLNM.PRINT_AREA', '_xlnm.Print_Area']) expect(canonicalDefinedName(name)).toBe('_xlnm.Print_Area');
+    for (const name of ['_xlnm.print_titles', '_XLNM.PRINT_TITLES']) expect(canonicalDefinedName(name)).toBe('_xlnm.Print_Titles');
+    for (const name of ['_xlnm._FilterDatabase', 'Total', '_xlnm.Print_Areas', '', '__proto__']) expect(canonicalDefinedName(name)).toBe(name);
   });
 });

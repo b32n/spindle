@@ -10,6 +10,7 @@ import type {
 import {
   DEFINED_NAME_MAX_LENGTH,
   DEFINED_NAME_MAX_REFERS_TO,
+  canonicalDefinedName,
   definedNameProblem,
   foldDefinedName,
   hasBuiltinPrefix,
@@ -143,7 +144,8 @@ function toDefinedName(attrs: Readonly<Record<string, string>>, text: string): X
   if (builtin ? name.length > DEFINED_NAME_MAX_LENGTH : definedNameProblem(name) !== undefined) return undefined;
   const ref = text.trim().replace(/^=/, '');
   if (ref.length === 0 || ref.length > DEFINED_NAME_MAX_REFERS_TO) return undefined;
-  const dn: XlsxDefinedName = { name: flat(name), ref: flat(ref), builtin };
+  // (the print area and titles are `_xlnm.Print_Area` and `_xlnm.Print_Titles` whatever case the file wrote: one name, and written back as Excel has it)
+  const dn: XlsxDefinedName = { name: flat(canonicalDefinedName(name)), ref: flat(ref), builtin };
   put(dn, 'localSheetId', intAttr(attrs.localSheetId));
   put(dn, 'hidden', boolAttr(attrs.hidden));
   put(dn, 'comment', attrs.comment === undefined ? undefined : truncate(attrs.comment, DEFINED_NAME_MAX_COMMENT));
