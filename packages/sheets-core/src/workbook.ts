@@ -162,8 +162,8 @@ export class WorkbookImpl implements Workbook {
     // Collect first — setFormula mutates cells, so don't re-parse mid-iteration.
     const targets: Array<{ sheetId: string; row: number; col: number; formula: string }> = [];
     for (const sheetId of this.formulaSheetIds) {
-      const sheet = this.sheets.get(sheetId);
-      if (!sheet) continue;
+      // (every place that removes a sheet takes it out of `formulaSheetIds` too)
+      const sheet = this.sheets.get(sheetId) as SheetImpl;
       for (const [row, col, cell] of sheet.entries()) {
         if (cell.formula && !cell.cachedOnly && foldSheetName(cell.formula).includes(needle)) {
           targets.push({ sheetId, row, col, formula: cell.formula });
