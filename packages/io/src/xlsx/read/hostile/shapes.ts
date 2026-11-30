@@ -196,6 +196,13 @@ export const SHAPES = {
     'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS} ${REL_NS}><sheetData>${rep(120_000, (i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`)}</sheetData><hyperlinks>${rep(120_000, (i) => `<hyperlink ref="A${i + 1}" r:id="x${i}"/>`)}</hyperlinks></worksheet>`,
     'xl/worksheets/_rels/sheet1.xml.rels': relsOfKind(120_000, 'hyperlink').replace(/t(\d+)\.xml"/g, 'https://example.com/$1" TargetMode="External"'),
   }),
+  // names the rules refuse: 150,000 repeats of one name, 100,000 that are not names, and a hundred with a definition of 100,000 characters
+  'defined-names-hostile': () => ({
+    'xl/workbook.xml': workbook(
+      '<sheet name="S" sheetId="1" r:id="rId1"/>',
+      `<definedNames>${rep(150_000, (i) => `<definedName name="${i % 2 === 0 ? 'Dup' : 'DUP'}">S!$A$1</definedName>`)}${rep(100_000, (i) => `<definedName name="bad name ${i}">1</definedName>`)}${rep(100, (i) => `<definedName name="huge_${i}">${'1+'.repeat(50_000)}1</definedName>`)}</definedNames>`
+    ),
+  }),
   'defined-names-150k': () => ({ 'xl/workbook.xml': workbook('<sheet name="S" sheetId="1" r:id="rId1"/>', `<definedNames>${rep(150_000, (i) => `<definedName name="n_${i}">S!$A$${(i % 1000) + 1}</definedName>`)}</definedNames>`) }),
 } satisfies Record<string, () => Parts>;
 

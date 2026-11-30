@@ -61,15 +61,16 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
   }, [readOnly, current, workbook]);
 
   const submit = useCallback(
-    (e?: { preventDefault: () => void }) => {
-      e?.preventDefault();
-      if (!form) return;
-      const result = saveName(workbook, form.target, form.values);
+    (e: { preventDefault: () => void }) => {
+      e.preventDefault();
+      // (only the form's own submit gets here, so there is a form)
+      const open = form as FormState;
+      const result = saveName(workbook, open.target, open.values);
       if (!result.ok) {
-        setForm({ ...form, error: result.error, field: result.field });
+        setForm({ ...open, error: result.error, field: result.field });
         return;
       }
-      const index = nameRows(workbook).findIndex((r) => r.name === result.name && (r.scopeId ?? '') === (form.target.kind === 'add' ? form.values.scope : form.target.row.scopeId ?? ''));
+      const index = nameRows(workbook).findIndex((r) => r.name === result.name && (r.scopeId ?? '') === (open.target.kind === 'add' ? open.values.scope : open.target.row.scopeId ?? ''));
       setSelected(Math.max(0, index));
       setForm(undefined);
       setVersion((v) => v + 1);

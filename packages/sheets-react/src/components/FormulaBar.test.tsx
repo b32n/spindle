@@ -87,3 +87,19 @@ describe('FormulaBar cached-only indicator', () => {
     }
   });
 });
+
+describe('FormulaBar name box and defined names', () => {
+  const wb = new WorkbookImpl('wb', 'WB');
+  wb.addDefinedName({ name: 'Block', refersTo: 'Sheet1!$A$1:$B$2' });
+  wb.addDefinedName({ name: 'Cell', refersTo: 'Sheet1!$C$3' });
+  const box = (html: string) => />([^<]*)<\/div><div class="formula-input-container"/.exec(html)?.[1];
+
+  it('shows the name of exactly the selected block, and the A1 label otherwise', () => {
+    const at = (selectionRange: { startRow: number; startCol: number; endRow: number; endCol: number } | null, activeCell: { row: number; col: number }) =>
+      box(renderToStaticMarkup(<WorkbookProvider workbook={wb}><FormulaBar activeCell={activeCell} selectionRange={selectionRange} /></WorkbookProvider>));
+    expect(at({ startRow: 0, startCol: 0, endRow: 1, endCol: 1 }, { row: 0, col: 0 })).toBe('Block');
+    expect(at({ startRow: 0, startCol: 0, endRow: 2, endCol: 1 }, { row: 0, col: 0 })).toBe('A1:B3');
+    expect(at(null, { row: 2, col: 2 })).toBe('Cell');
+    expect(at(null, { row: 3, col: 3 })).toBe('D4');
+  });
+});

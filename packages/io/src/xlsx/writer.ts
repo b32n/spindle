@@ -72,6 +72,7 @@ function definedNamesXml(names: readonly SpreadsheetDefinedName[] | undefined, s
   const out: string[] = [];
   for (const entry of names) {
     if (out.length >= MAX_DEFINED_NAMES) break;
+    if (typeof entry !== 'object' || entry === null) continue;
     const { name, formula, sheetIndex } = entry as Partial<SpreadsheetDefinedName>;
     if (typeof name !== 'string' || typeof formula !== 'string') continue;
     const local = sheetIndex !== undefined;
