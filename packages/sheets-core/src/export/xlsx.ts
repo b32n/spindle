@@ -440,17 +440,20 @@ function toWorkbookData(
     formatPool: Object.fromEntries(formatPool.getAllFormats()),
     sheets,
     ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
-    ...calcSettingsOf(result),
+    ...calcSettingsOf(result, sheets),
   };
   return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, allHidden: noTab };
 }
 
 /** The calculation settings of the file as the model keeps them (`calcId`, the version stamp of the program that last calculated, is not kept: the writer always sets its own). */
-function calcSettingsOf(result: SpreadsheetImportResult): Pick<WorkbookData, 'calcSettings'> {
+function calcSettingsOf(result: SpreadsheetImportResult, sheets: WorkbookData['sheets']): Pick<WorkbookData, 'calcSettings'> {
   // (the own reader always sets the workbook facts)
   const { calcId: _calcId, ...rest } = (result.workbook as XlsxWorkbookInfo).calc;
-  // (`fullCalcOnLoad` set is what the writer does unless told otherwise: only an explicit false is a setting, so a file reads back as it was read)
-  if (rest.fullCalcOnLoad === true) delete rest.fullCalcOnLoad;
+  // (an explicit `fullCalcOnLoad="1"` is what the writer gives a workbook with formulas the engine could not compute, unless it is manual: there it is
+  // not kept, so that the export and the re-open of such a file are the same model; in every other case true and false are kept as the file said)
+  if (rest.fullCalcOnLoad === true && rest.calcMode !== 'manual' && sheets.some((sheet) => sheet.cells.some(({ cell }) => cell.cachedOnly === true && cell.formula))) {
+    delete rest.fullCalcOnLoad;
+  }
   const calcSettings = sanitizeCalcSettings(rest);
   return calcSettings ? { calcSettings } : {};
 }

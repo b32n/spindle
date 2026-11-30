@@ -94,14 +94,44 @@ describe('exportXlsx: the date system and the calculation settings', () => {
     const back = (await importXlsx(bytes)).workbook?.calc;
     expect(back).toMatchObject({ calcMode: 'manual', iterate: true, iterateCount: 25, iterateDelta: 0.01, refMode: 'R1C1', fullCalcOnLoad: true });
     const hostile = await exportXlsx({ sheets: [sheet('A')], calc: { calcMode: 'x', iterateCount: 1e12, iterateDelta: -1, refMode: 'Z' } as never });
-    expect((await part(hostile, 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0]).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+    expect((await part(hostile, 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0]).toBe('<calcPr calcId="171027"/>');
   });
 
-  it('asks Excel to recalculate on open in every file, unless the settings say fullCalcOnLoad false', async () => {
-    const calcPr = async (calc: Parameters<typeof exportXlsx>[0]['calc']) => (await part(await exportXlsx({ sheets: [sheet('A')], calc }), 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0];
-    expect(await calcPr(undefined)).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+  it('writes fullCalcOnLoad as the model has it, and otherwise only for a workbook with formulas the engine could not compute, never in manual mode', async () => {
+    const cachedOnly = new Map([['0:0', { value: 7, formula: 'FUTURE(1)', cachedOnly: true as const }]]);
+    const plain = new Map([['0:0', { value: 7, formula: 'SUM(1,2)' }]]);
+    const calcPr = async (calc: Parameters<typeof exportXlsx>[0]['calc'], cells = new Map<string, never>() as unknown as Map<string, never>) =>
+      (await part(await exportXlsx({ sheets: [sheet('A', { cells: cells as never })], calc }), 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0];
+    // an explicit value is written exactly, with or without such formulas
     expect(await calcPr({ fullCalcOnLoad: true })).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
-    expect(await calcPr({ calcMode: 'manual' })).toBe('<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="1"/>');
     expect(await calcPr({ fullCalcOnLoad: false })).toBe('<calcPr calcId="171027" fullCalcOnLoad="0"/>');
+    expect(await calcPr({ fullCalcOnLoad: false }, cachedOnly as never)).toBe('<calcPr calcId="171027" fullCalcOnLoad="0"/>');
+    expect(await calcPr({ calcMode: 'manual', fullCalcOnLoad: true })).toBe('<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="1"/>');
+    // nothing said, plain workbook: nothing is written
+    expect(await calcPr(undefined)).toBe('<calcPr calcId="171027"/>');
+    expect(await calcPr(undefined, plain as never)).toBe('<calcPr calcId="171027"/>');
+    expect(await calcPr({ calcMode: 'auto' }, plain as never)).toBe('<calcPr calcId="171027" calcMode="auto"/>');
+    // nothing said, formulas the engine could not compute: the program that opens the file calculates
+    expect(await calcPr(undefined, cachedOnly as never)).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+    expect(await calcPr({ calcMode: 'auto' }, cachedOnly as never)).toBe('<calcPr calcId="171027" calcMode="auto" fullCalcOnLoad="1"/>');
+    // manual mode is never overridden
+    expect(await calcPr({ calcMode: 'manual' }, cachedOnly as never)).toBe('<calcPr calcId="171027" calcMode="manual"/>');
+    // a cell without a formula that is marked cached-only does not count; a cached-only formula on a later sheet does
+    const marked = new Map([['0:0', { value: 7, cachedOnly: true as const }]]);
+    expect(await calcPr(undefined, marked as never)).toBe('<calcPr calcId="171027"/>');
+    const two = await exportXlsx({ sheets: [sheet('A'), sheet('B', { cells: cachedOnly as never })] });
+    expect((await part(two, 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0]).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+  });
+
+  it('re-exporting what was read gives the same workbook.xml byte for byte, and the same settings', async () => {
+    const cells = new Map([['0:0', { value: 7, formula: 'FUTURE(1)', cachedOnly: true as const }]]);
+    for (const calc of [undefined, { fullCalcOnLoad: true }, { fullCalcOnLoad: false }, { calcMode: 'manual' as const }]) {
+      const first = await exportXlsx({ sheets: [sheet('A', { cells })], calc });
+      const read = await importXlsx(first);
+      const second = await exportXlsx({ sheets: [sheet('A', { cells })], calc: read.workbook?.calc });
+      expect(await part(second, 'xl/workbook.xml')).toBe(await part(first, 'xl/workbook.xml'));
+      // (a file that said nothing reads back saying nothing: the recalculation it asks for is not a setting)
+      expect(read.workbook?.calc.fullCalcOnLoad).toBe(calc?.fullCalcOnLoad ?? (calc === undefined ? true : undefined));
+    }
   });
 });

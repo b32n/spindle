@@ -19,8 +19,6 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   const dynamic = new Map<string, Set<string>>();
   // the rows (by part name) that carry a format and nothing else: exceljs leaves a row out unless it has a height, so such a row is written with one, which is taken out again
   const heightless = new Map<string, Set<number>>();
-  // Excel recalculates the file when it opens it (the editor's values are its own); a `calcPr` written from the settings says otherwise only for an explicit `false`
-  workbook.calcProperties.fullCalcOnLoad = true;
   // the 1904 date system: the serials of the cells are written as they are (they already count from 1904-01-01)
   if (input.date1904 === true) (workbook.properties as { date1904?: boolean }).date1904 = true;
   input.sheets.forEach((sheet) => {
@@ -40,8 +38,15 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   }
   const buffer = await workbook.xlsx.writeBuffer();
   const bytes = new Uint8Array(buffer);
-  const calc = calcPrAttributes(input.calc);
+  // a formula the engine could not compute keeps the value the file had: the program that opens the export is asked to calculate (see `calcPrAttributes`)
+  const calc = calcPrAttributes(input.calc, input.sheets.some((sheet) => hasCachedOnly(sheet)));
   return dynamic.size > 0 || heightless.size > 0 || calc !== undefined ? patchPackage(bytes, dynamic, heightless, calc) : bytes;
+}
+
+/** Whether a sheet has a formula the engine could not compute (`cachedOnly`: an unsupported function, or a formula kept as the file had it). */
+function hasCachedOnly(sheet: SpreadsheetSheet): boolean {
+  for (const cell of sheet.cells.values()) if (cell.cachedOnly === true && cell.formula) return true;
+  return false;
 }
 
 /** A sheet whose tab is not shown (`hidden`, `veryHidden`). */
@@ -68,7 +73,7 @@ const ROW_HEIGHT = /<row r="(\d+)" ht="[^"]*" customHeight="1"/g;
 async function patchPackage(bytes: Uint8Array, dynamic: Map<string, Set<string>>, heightless: Map<string, Set<number>>, calc?: string): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
   if (calc !== undefined) {
-    // the calculation settings: exceljs writes only `calcId` and `fullCalcOnLoad`
+    // the calculation settings: exceljs writes only `calcId` (and `fullCalcOnLoad` when asked to)
     const workbookXml = await zip.file('xl/workbook.xml')!.async('string');
     zip.file('xl/workbook.xml', workbookXml.replace(/<calcPr[^>]*\/>/, `<calcPr ${calc}/>`));
   }

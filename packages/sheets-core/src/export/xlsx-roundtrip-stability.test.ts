@@ -40,6 +40,7 @@ function dumpWorkbook(wb: WorkbookImpl): unknown {
       rowFormats: Array.from({ length: DUMP_ROWS }, (_, r) => lineOf(wb, sheet.getRowFormat(r))),
       // S7: the same fields e2e/support/sheets-dump.ts reads
       properties: { visibility: sheet.getVisibility(), tabColor: sheet.getTabColor(), zoom: sheet.getZoom(), showGridLines: sheet.getShowGridLines(), rtl: sheet.isRtl(), date1904: wb.date1904 },
+      calcSettings: wb.calcSettings,
     };
   });
 }

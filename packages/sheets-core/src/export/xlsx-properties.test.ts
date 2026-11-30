@@ -44,7 +44,7 @@ describe('sheet and workbook properties through XLSX', () => {
     expect(workbookXml).toMatch(/<workbookPr[^>]*date1904="1"/);
     expect(workbookXml).toMatch(/<sheet [^>]*name="Two"[^>]*state="hidden"/);
     expect(workbookXml).toMatch(/<sheet [^>]*name="Three"[^>]*state="veryHidden"/);
-    expect(workbookXml).toMatch(/<calcPr calcId="171027" calcMode="manual" refMode="R1C1" iterate="1" calcOnSave="0" fullPrecision="0" iterateCount="20" iterateDelta="0.5" fullCalcOnLoad="1"\/>/);
+    expect(workbookXml).toMatch(/<calcPr calcId="171027" calcMode="manual" refMode="R1C1" iterate="1" calcOnSave="0" fullPrecision="0" iterateCount="20" iterateDelta="0.5"\/>/);
     const sheetXml = await read(bytes, 'xl/worksheets/sheet1.xml');
     expect(sheetXml).toMatch(/<tabColor rgb="FFFF8800"\/>/);
     expect(sheetXml).toMatch(/<sheetView[^>]*zoomScale="150"/);
@@ -65,36 +65,46 @@ describe('sheet and workbook properties through XLSX', () => {
     for (const part of ['xl/workbook.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']) expect(await read(again, part)).toBe(await read(bytes, part));
   });
 
-  it('asks Excel to recalculate on load unless the file said not to: a file that said nothing or 1 reads back without the setting, one that said 0 keeps it', async () => {
-    const through = async (settings: Parameters<WorkbookImpl['setCalcSettings']>[0]) => {
+  it('writes fullCalcOnLoad as the model has it (true as 1, false as 0), and when the model says nothing only for formulas the engine could not compute, never in manual mode', async () => {
+    const through = async (settings: Parameters<WorkbookImpl['setCalcSettings']>[0], cachedOnly: boolean) => {
       const wb = book();
       wb.setCalcSettings(settings);
+      // (the model stores true and false as they are)
+      expect(wb.calcSettings?.fullCalcOnLoad).toBe(settings?.fullCalcOnLoad);
+      if (cachedOnly) wb.setCell(undefined, 5, 5, { value: 7, formula: 'FUTUREFN(1)', cachedOnly: true });
       const bytes = await exportToXlsx(wb);
       const back = new WorkbookImpl('x', 'X');
       await importFromXlsx(bytes, back);
-      expect(await read(await exportToXlsx(back), 'xl/workbook.xml')).toBe(await read(bytes, 'xl/workbook.xml'));
+      // a re-export of what was read is the same workbook.xml, and a second read the same model
+      const again = await exportToXlsx(back);
+      expect(await read(again, 'xl/workbook.xml')).toBe(await read(bytes, 'xl/workbook.xml'));
+      const third = new WorkbookImpl('y', 'Y');
+      await importFromXlsx(again, third);
+      expect(third.calcSettings).toEqual(back.calcSettings);
       return { xml: (await read(bytes, 'xl/workbook.xml')).match(/<calcPr[^>]*\/>/)![0], settings: back.calcSettings };
     };
-    const silent = await through({ calcMode: 'manual' });
-    expect(silent.xml).toBe('<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="1"/>');
-    expect(silent.settings).toEqual({ calcMode: 'manual' });
-    const one = await through({ calcMode: 'manual', fullCalcOnLoad: true });
-    expect(one.xml).toBe(silent.xml);
-    expect(one.settings).toEqual({ calcMode: 'manual' });
-    const zero = await through({ calcMode: 'manual', fullCalcOnLoad: false });
-    expect(zero.xml).toBe('<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="0"/>');
-    expect(zero.settings).toEqual({ calcMode: 'manual', fullCalcOnLoad: false });
-    // a file whose only calc setting is the default reads back with none, and is written with it
-    const only = await through({ fullCalcOnLoad: true });
-    expect(only.settings).toBeUndefined();
-    expect(only.xml).toBe('<calcPr calcId="171027" fullCalcOnLoad="1"/>');
+    // explicit values, with and without such formulas
+    expect(await through({ fullCalcOnLoad: true }, false)).toEqual({ xml: '<calcPr calcId="171027" fullCalcOnLoad="1"/>', settings: { fullCalcOnLoad: true } });
+    expect(await through({ fullCalcOnLoad: false }, false)).toEqual({ xml: '<calcPr calcId="171027" fullCalcOnLoad="0"/>', settings: { fullCalcOnLoad: false } });
+    expect(await through({ fullCalcOnLoad: false }, true)).toEqual({ xml: '<calcPr calcId="171027" fullCalcOnLoad="0"/>', settings: { fullCalcOnLoad: false } });
+    expect(await through({ calcMode: 'manual', fullCalcOnLoad: true }, false)).toEqual({ xml: '<calcPr calcId="171027" calcMode="manual" fullCalcOnLoad="1"/>', settings: { calcMode: 'manual', fullCalcOnLoad: true } });
+    // an explicit true next to formulas the engine could not compute is what the writer gives such a file anyway: the same file, the same model after a re-open
+    expect(await through({ fullCalcOnLoad: true }, true)).toEqual({ xml: '<calcPr calcId="171027" fullCalcOnLoad="1"/>', settings: undefined });
+    // nothing said, a plain workbook: nothing is written
+    expect(await through(undefined, false)).toEqual({ xml: '<calcPr calcId="171027"/>', settings: undefined });
+    // nothing said, formulas the engine could not compute: asked for
+    expect(await through(undefined, true)).toEqual({ xml: '<calcPr calcId="171027" fullCalcOnLoad="1"/>', settings: undefined });
+    expect(await through({ iterate: true }, true)).toEqual({ xml: '<calcPr calcId="171027" iterate="1" fullCalcOnLoad="1"/>', settings: { iterate: true } });
+    // manual mode is never overridden
+    expect(await through({ calcMode: 'manual' }, true)).toEqual({ xml: '<calcPr calcId="171027" calcMode="manual"/>', settings: { calcMode: 'manual' } });
+    expect(await through({ calcMode: 'manual' }, false)).toEqual({ xml: '<calcPr calcId="171027" calcMode="manual"/>', settings: { calcMode: 'manual' } });
   });
 
   it('writes nothing for a workbook without any of them (a sheet reads back without them)', async () => {
     const bytes = await exportToXlsx(book());
     const wbXml = await read(bytes, 'xl/workbook.xml');
     expect(wbXml).not.toMatch(/date1904|state="(?:hidden|veryHidden)"/);
-    expect(wbXml).toMatch(/<calcPr calcId="171027" fullCalcOnLoad="1"\/>/);
+    expect(wbXml).toMatch(/<calcPr calcId="171027"\/>/);
     const sheetXml = await read(bytes, 'xl/worksheets/sheet1.xml');
     expect(sheetXml).not.toMatch(/tabColor|zoomScale|showGridLines|rightToLeft/);
     const back = new WorkbookImpl('b', 'B');
