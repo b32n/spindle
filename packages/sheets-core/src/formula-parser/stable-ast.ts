@@ -525,13 +525,24 @@ export function retargetRangesForDelete(root: StableFormulaNode, sheet: Sheet, e
 
 /** Point every reference to sheet `oldName` (including a 3D span's endpoints) at `newName`. */
 export function renameSheetInAst(root: StableFormulaNode, oldName: string, newName: string): void {
-  // sheet names are case-insensitive: `sheet2!A1` follows the rename of `Sheet2`
-  const lower = oldName.toLowerCase();
-  const named = (name: string | undefined): boolean => name !== undefined && name.toLowerCase() === lower;
+  renameSheetsInAst(root, new Map([[oldName.toLowerCase(), newName]]));
+}
+
+/**
+ * Rename several sheets in one pass: `renames` maps a lower-cased old name to its new name. One pass (not one per pair) so that a chain
+ * (`a (3)` to `a (2)` while `a (2)` goes to `a`) never moves a reference twice. Sheet names are case-insensitive: `sheet2!A1` follows the
+ * rename of `Sheet2`.
+ */
+export function renameSheetsInAst(root: StableFormulaNode, renames: ReadonlyMap<string, string>): void {
+  const renamed = (name: string | undefined): string | undefined => (name === undefined ? undefined : renames.get(name.toLowerCase()));
   walkStableAst(root, (n) => {
     const corners = [n.cellRef, n.rangeRef?.start, n.rangeRef?.end];
-    for (const ref of corners) if (ref && named(ref.sheetName)) ref.sheetName = newName;
-    if (named(n.sheetEnd)) n.sheetEnd = newName;
+    for (const ref of corners) {
+      const to = ref && renamed(ref.sheetName);
+      if (ref && to !== undefined) ref.sheetName = to;
+    }
+    const end = renamed(n.sheetEnd);
+    if (end !== undefined) n.sheetEnd = end;
   });
 }
 

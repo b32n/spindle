@@ -48,7 +48,10 @@ export class CellMap extends Map<string, Cell> {
 
 export class SheetImpl implements Sheet {
   id: string;
+  /** The name formulas and tabs use (the effective name): `rawName`, made unique among the sheets by the workbook. */
   name: string;
+  /** The name as the user typed it (and as it is stored in a shared document); `name` is derived from it. */
+  rawName: string;
   cells: CellMap = new CellMap(); // key: "rowId:colId"
   config: SheetConfig;
   rowCount: number;
@@ -99,6 +102,7 @@ export class SheetImpl implements Sheet {
   constructor(id: string, name: string, config: Partial<SheetConfig> = {}) {
     this.id = id;
     this.name = name;
+    this.rawName = name;
     this.config = {
       defaultRowHeight: 20,
       defaultColWidth: 100,

@@ -38,7 +38,7 @@ import {
   renderStableAst,
   collectStableDependencies,
   formulaIsVolatile,
-  renameSheetInAst,
+  renameSheetsInAst,
   shrinkThreeDSpansForDelete,
   StableRefDeletedError,
   retargetRangesForDelete,
@@ -123,6 +123,7 @@ export class WorkbookImpl implements Workbook {
 
   /** A sheet named `name`; a name another sheet has (any case) gets ` (2)`, ` (3)`, ... so names stay unique. */
   addSheet(requested: string): Sheet {
+    // (the name this method gives is the name it stores: only a clash with a concurrent peer is repaired later, by `normaliseSheetNames`)
     const name = new SheetNames(this.getSheetNames()).claim(requested);
     const id = `sheet_${Date.now()}_${Math.random().toString(36).substr(2, 9)}`;
     const sheet = new SheetImpl(id, name);
@@ -194,6 +195,9 @@ export class WorkbookImpl implements Workbook {
       }
     }
     this.sheets.delete(sheetId);
+    // A name the deleted sheet held may now go to a sheet that was suffixed for it: its references follow like a rename
+    const repaired = this.normaliseSheetNames();
+    this.rewriteSheetNamesInFormulas(repaired);
     if (this.activeSheetId === sheetId) {
       // Switch to first available visible sheet (local view state).
       // (the last sheet with a tab cannot be deleted, so one is left)
@@ -284,19 +288,41 @@ export class WorkbookImpl implements Workbook {
   renameSheet(sheetId: string, newName: string): void {
     const sheet = this.getSheet(sheetId);
     const oldName = sheet.name;
-    if (oldName === newName) return;
-    // (another sheet's name in any case is refused; a change of case of the sheet's own name is a rename)
+    if (sheet.rawName === newName) return;
+    // (another sheet's name, as it is shown, in any case is refused; a change of case of the sheet's own name is a rename)
     const lower = newName.toLowerCase();
     for (const other of this.sheets.values()) {
       if (other.id !== sheetId && other.name.toLowerCase() === lower) throw new Error(`Sheet name already in use: ${newName}`);
     }
-    sheet.name = newName;
+    sheet.rawName = newName;
+    // The renamed sheet may have held a name another sheet was suffixed for (and gets it): those names change too
+    const renames = this.normaliseSheetNames();
+    renames.set(oldName.toLowerCase(), newName);
     // Rewrite cross-sheet references so they follow the rename instead of
     // breaking to #REF!, then recompute the affected formulas.
-    this.rewriteSheetNameInFormulas(oldName, newName);
+    this.rewriteSheetNamesInFormulas(renames);
     this.mirrorSheetRename(sheetId, newName);
     this.recalculateAllFormulas();
     this.events.emit('sheetRename', { sheetId, oldName, newName });
+  }
+
+  /**
+   * The names formulas and tabs use, recomputed from the names as typed (`rawName`) and the sheet order: the first sheet of the order keeps
+   * its name, a later one whose name an earlier one already has (any case) gets ` (2)`, ` (3)`, ... A pure function of the shared state
+   * (the Y.Doc holds only the typed names and the order), so every peer derives the same names after every change; a repair is never
+   * written back. Called by everything that can change the names or the order: add, rename, delete, load, undo/redo and the remote reload.
+   * Returns the names that changed (lower-cased old name to new name), for the formula rewrite of a local change.
+   */
+  private normaliseSheetNames(): Map<string, string> {
+    const claimed = new SheetNames();
+    const changed = new Map<string, string>();
+    for (const entry of this.sheets.values()) {
+      const sheet = entry as SheetImpl;
+      const name = claimed.claim(sheet.rawName);
+      if (name !== sheet.name) changed.set(sheet.name.toLowerCase(), name);
+      sheet.name = name;
+    }
+    return changed;
   }
 
   /** Sheet names in workbook order (the order a 3D reference spans). */
@@ -1112,14 +1138,15 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * Rewrite every formula's references to a renamed sheet so they follow the
+   * Rewrite every formula's references to renamed sheets (lower-cased old name to new name, in one pass) so they follow the
    * new name (Excel behavior) instead of breaking to #REF!. The display string
    * is refreshed from the AST on the next evaluation.
    */
-  private rewriteSheetNameInFormulas(oldName: string, newName: string): void {
+  private rewriteSheetNamesInFormulas(renames: ReadonlyMap<string, string>): void {
+    if (renames.size === 0) return;
     for (const [, sheet] of this.sheets.entries()) {
       for (const [, , cell] of sheet.entries()) {
-        if (cell.formulaAst) renameSheetInAst(cell.formulaAst, oldName, newName);
+        if (cell.formulaAst) renameSheetsInAst(cell.formulaAst, renames);
       }
     }
   }
@@ -1283,7 +1310,7 @@ export class WorkbookImpl implements Workbook {
 
       sheets.set(sheetId, {
         id: sheet.id,
-        name: sheet.name,
+        name: (sheet as SheetImpl).rawName,
         cells,
         rowOrder,
         colOrder,
@@ -1336,6 +1363,7 @@ export class WorkbookImpl implements Workbook {
 
       this.sheets.set(sheetId, sheet);
     }
+    this.normaliseSheetNames();
 
     // Restore active sheet
     this.activeSheetId = snapshot.activeSheetId;
@@ -1652,12 +1680,11 @@ export class WorkbookImpl implements Workbook {
     //   2. Legacy form  — no rowOrder; cell keys are numeric "r:c". Convenient
     //      for hand- or AI-authored JSON. We materialize stable IDs as we
     //      load.
-    // A document, a file or two peers adding or renaming at once can hold one name twice: the later sheet in the order
-    // (the same on every peer) gets ` (2)`, ` (3)`, ... so every peer repairs it alike.
-    const loadedNames = new SheetNames();
+    // A document, a file or two peers adding or renaming at once can hold one name twice: `normaliseSheetNames` (below) gives the later
+    // sheet in the order ` (2)`, ` (3)`, ... the same way on every peer.
     for (const sheetData of data.sheets) {
       const useStable = !!(sheetData.rowOrder || sheetData.colOrder);
-      const sheetName = loadedNames.claim(sheetData.name);
+      const sheetName = sheetData.name;
 
       // 1. Create the sheet with only the config fields that don't need ID
       //    translation. The rest are filled in below.
@@ -1768,6 +1795,7 @@ export class WorkbookImpl implements Workbook {
 
       this.sheets.set(sheetData.id, sheet);
     }
+    this.normaliseSheetNames();
 
     // Defensive: activeSheetId must resolve to a real sheet. A collab race
     // (e.g. a sheet-delete update arriving before the meta update) could
