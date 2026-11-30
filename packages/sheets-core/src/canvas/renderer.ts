@@ -434,15 +434,19 @@ export class CanvasRenderer {
     // (the frozen ones and the visible range): a merge of a million rows costs what its visible part costs.
     this.mergedCellSet.clear();
     if (state.mergedRegions) {
-      const rowSpans = [[0, this.frozenRows], [this.viewport.startRow, this.viewport.endRow]];
-      const colSpans = [[0, this.frozenCols], [this.viewport.startCol, this.viewport.endCol]];
+      // [from, to) pairs: the frozen indexes, then the visible range
+      const rowSpans = [0, this.frozenRows, this.viewport.startRow, this.viewport.endRow];
+      const colSpans = [0, this.frozenCols, this.viewport.startCol, this.viewport.endCol];
       for (const region of state.mergedRegions) {
-        for (const [r0, r1] of rowSpans) {
-          for (const [c0, c1] of colSpans) {
-            const lastRow = Math.min(region.endRow, r1 - 1);
-            const lastCol = Math.min(region.endCol, c1 - 1);
-            for (let r = Math.max(region.startRow, r0); r <= lastRow; r++) {
-              for (let c = Math.max(region.startCol, c0); c <= lastCol; c++) this.mergedCellSet.add(`${r}:${c}`);
+        for (let i = 0; i < 4; i += 2) {
+          const firstRow = Math.max(region.startRow, rowSpans[i]);
+          const lastRow = Math.min(region.endRow, rowSpans[i + 1] - 1);
+          if (firstRow > lastRow) continue;
+          for (let j = 0; j < 4; j += 2) {
+            const firstCol = Math.max(region.startCol, colSpans[j]);
+            const lastCol = Math.min(region.endCol, colSpans[j + 1] - 1);
+            for (let r = firstRow; r <= lastRow; r++) {
+              for (let c = firstCol; c <= lastCol; c++) this.mergedCellSet.add(`${r}:${c}`);
             }
           }
         }
