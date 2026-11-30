@@ -392,6 +392,8 @@ export async function importFromXlsx(
   if (allHidden) loss.items.push(ALL_HIDDEN_ITEM);
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
   workbook.setData(data, { keepCachedValues: recalculateOnLoad !== true });
+  const toRef = namesBecomingRef(data.names ?? [], workbook);
+  if (toRef.count > 0) loss.items.push(missingSheetItem(toRef));
   // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
   const unfaithful = new Set<string>();
   let unfaithfulCount = 0;
@@ -518,6 +520,30 @@ function toDefinedNames(result: SpreadsheetImportResult, sheetIds: string[], io:
     if (!dn.builtin) defs.push({ name: dn.name, support: definedNameSupport(refersTo) });
   }
   return { names, usable: usableDefinedNames(defs) };
+}
+
+/** How many names the file gave a reference to a sheet it does not have (the model keeps them as `#REF!`), and the first few. */
+function namesBecomingRef(names: readonly DefinedNameData[], workbook: WorkbookImpl): { count: number; where: string[] } {
+  const out = { count: 0, where: [] as string[] };
+  for (const { name, scope, refersTo } of names) {
+    if (refersTo.toUpperCase().includes('#REF!')) continue;
+    if (!workbook.getDefinedName(name, scope)?.refersTo.includes('#REF!')) continue;
+    out.count++;
+    if (out.where.length < 5) out.where.push(name.slice(0, 64));
+  }
+  return out;
+}
+
+/** The loss item for names that refer to a sheet the file does not have: Excel shows `#REF!` for the reference of a name whose sheet was deleted, and so does the editor (it is written back so). */
+function missingSheetItem({ count, where }: { count: number; where: string[] }): ImportLossItem {
+  return {
+    id: 'xlsx.definedNames',
+    label: 'name(s) that refer to a sheet the file does not have',
+    count,
+    effect: 'approximated: the reference to the missing sheet is read as #REF! (as Excel shows it for a deleted sheet) and written back as #REF!, not as the text the file had; a formula that uses the name shows #REF!',
+    where,
+    state: 'approximated',
+  };
 }
 
 /** The calculation settings of the file as the model keeps them (`calcId`, the version stamp of the program that last calculated, is not kept: the writer always sets its own). */

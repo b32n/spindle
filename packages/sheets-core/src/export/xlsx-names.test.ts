@@ -212,4 +212,23 @@ describe('defined names through XLSX', () => {
     expect(back.getDefinedNames()).toHaveLength(20_000);
     expect(back.getDefinedName('Stray')).toBeUndefined();
   });
+
+  it('a name that refers to a sheet the file does not have is read as #REF! and reported (a name that already was #REF! or refers to a sheet there is is not)', async () => {
+    const { wb } = book();
+    wb.addDefinedName({ name: 'Fine', refersTo: 'Data!$A$1' });
+    wb.addDefinedName({ name: 'Already', refersTo: '#REF!' });
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+    const xml = await zip.file('xl/workbook.xml')!.async('string');
+    zip.file('xl/workbook.xml', xml.replace('</definedNames>', '<definedName name="Gone">Nope!$A$1</definedName><definedName name="GoneLocal" localSheetId="0">Nope!$A$1:$B$2+1</definedName></definedNames>'));
+    const back = new WorkbookImpl('b', 'B');
+    const { loss } = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), back);
+    const items = loss.items.filter((i) => i.id === 'xlsx.definedNames');
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ count: 2, state: 'approximated', where: ['Gone', 'GoneLocal'] });
+    expect(items[0].effect).toMatch(/#REF!/);
+    expect(back.getDefinedName('Gone')?.refersTo).toBe('#REF!');
+    expect(back.getDefinedName('GoneLocal', [...back.sheets.keys()][0])?.refersTo).toBe('#REF!+1');
+    const again = await read(await exportToXlsx(back), 'xl/workbook.xml');
+    expect(again).toContain('<definedName name="Gone">#REF!</definedName>');
+  });
 });
