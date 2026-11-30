@@ -551,3 +551,17 @@ describe('defined names: INDIRECT reads names as Excel does', () => {
     expect(val(wb, s1, 1, 0)).toBe('#REF!');
   });
 });
+
+describe('the dependency graph after an undo', () => {
+  it('is rebuilt for a cell that has a formula tree and no text of it (the graph is given an empty text for it)', () => {
+    const { wb, s1 } = book();
+    wb.setFormula(s1, 0, 0, '=1+1');
+    wb.getSheet(s1).setCell(0, 0, { formula: undefined, formulaAst: wb.getCell(s1, 0, 0)?.formulaAst });
+    expect(wb.getCell(s1, 0, 0)?.formula).toBeUndefined();
+    wb.addDefinedName({ name: 'Step', refersTo: '1' }); // (a step of its own in the history: it holds the cell as it is now)
+    expect(wb.undo()).toBe(true);
+    expect(wb.getDefinedName('Step')).toBeUndefined();
+    expect(wb.getCell(s1, 0, 0)?.formulaAst).toBeDefined();
+    expect(val(wb, s1, 0, 0)).toBe(2);
+  });
+});
