@@ -269,6 +269,22 @@ describe('the merged regions and the item pools of a frame', () => {
       }
     });
 
+    it('puts the scrolling indexes where getCellBounds does to the last bit (it adds the frozen extent to the header, not each frozen size)', () => {
+      // 20 + 0.3 + 0.6 is not 20 + (0.3 + 0.6) in floating point, nor is 40 + 0.1 + 0.7 the sum of the frozen widths added to 40
+      const extra = { rowHeights: new Map([[0, 0.3], [1, 0.6]]), colWidths: new Map([[0, 0.1], [1, 0.7]]) };
+      const merges = many(60).map((m) => ({ ...m, startRow: m.startRow + 2, endRow: m.endRow + 2 }));
+      const { ops, r } = render(merges, { frozen: 2, width: 700, height: 600, extra });
+      const merged = ops.filter((o) => o.kind === 'merged');
+      expect(merged.length).toBeGreaterThan(0);
+      const expected = new Set<string>();
+      for (const m of merges) {
+        const tl = r.getCellBounds(m.startRow, m.startCol);
+        const br = r.getCellBounds(m.endRow, m.endCol);
+        if (tl && br) expected.add([tl.x, tl.y, br.x + br.width - tl.x, br.y + br.height - tl.y].join(','));
+      }
+      for (const op of merged) expect(expected).toContain(op.rect?.join(','));
+    });
+
     it('does not paint a merge whose first or last cell is hidden or that has no size, as with a few merges', () => {
       const merges = many(30);
       const { ops } = render(merges, { width: 700, height: 600, extra: { hiddenRows: new Set([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]) } });
