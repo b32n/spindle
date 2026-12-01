@@ -32,3 +32,10 @@ describe('sheets Toolbar file actions', () => {
     expect(html).not.toContain('type="file"');
   });
 });
+
+describe('sheets Toolbar name manager button', () => {
+  it('is there only when the host gives onNameManager', () => {
+    expect(renderToStaticMarkup(<Toolbar />)).not.toContain('Name manager');
+    expect(renderToStaticMarkup(<Toolbar onNameManager={() => {}} />)).toContain('Name manager');
+  });
+});

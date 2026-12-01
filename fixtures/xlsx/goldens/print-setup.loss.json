@@ -2,15 +2,6 @@
   "format": "xlsx",
   "items": [
     {
-      "count": 1,
-      "effect": "lost: not imported",
-      "id": "xlsx.print.areas",
-      "label": "print area(s)",
-      "where": [
-        "Print"
-      ]
-    },
-    {
       "count": 2,
       "effect": "lost: not imported",
       "id": "xlsx.print.breaks",
@@ -33,15 +24,6 @@
       "effect": "lost: not imported",
       "id": "xlsx.print.setup",
       "label": "sheet(s) with page setup (orientation, paper size, scale, margins, fit to page)",
-      "where": [
-        "Print"
-      ]
-    },
-    {
-      "count": 1,
-      "effect": "lost: not imported",
-      "id": "xlsx.print.titles",
-      "label": "print title row/column(s)",
       "where": [
         "Print"
       ]

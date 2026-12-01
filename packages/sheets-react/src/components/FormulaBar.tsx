@@ -5,6 +5,7 @@ import type { Cell, Range, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { FormulaAutocomplete } from './FormulaAutocomplete';
 import { FormulaSignatureHint } from './FormulaSignatureHint';
 import { formatSelectionLabel } from './selectionLabel';
+import { nameBoxLabel } from './nameManager';
 import { dateSystemOf } from './sheetView';
 import { useFormulaAssist } from '../hooks/useFormulaAssist';
 
@@ -157,11 +158,18 @@ export const FormulaBar = memo(function FormulaBar({
     activeCell.row <= Math.max(selectionRange.startRow, selectionRange.endRow) &&
     activeCell.col >= Math.min(selectionRange.startCol, selectionRange.endCol) &&
     activeCell.col <= Math.max(selectionRange.startCol, selectionRange.endCol);
-  const cellReference = rangeIsCurrent && selectionRange
+  const block: Range | null = rangeIsCurrent && selectionRange
+    ? selectionRange
+    : activeCell
+      ? { startRow: activeCell.row, endRow: activeCell.row, startCol: activeCell.col, endCol: activeCell.col }
+      : null;
+  const a1Label = rangeIsCurrent && selectionRange
     ? formatSelectionLabel(selectionRange, sheet.rowCount, sheet.colCount)
     : activeCell
       ? `${columnIndexToLabel(activeCell.col)}${activeCell.row + 1}`
       : '';
+  // a defined name for exactly the selected block is what the name box shows, as in Excel
+  const cellReference = nameBoxLabel(workbook, block, a1Label);
 
   return (
     <div

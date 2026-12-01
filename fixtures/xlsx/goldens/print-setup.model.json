@@ -6,6 +6,18 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "names": [
+      {
+        "name": "_xlnm.Print_Area",
+        "refersTo": "Print!$A$1:$D$6",
+        "scope": 0
+      },
+      {
+        "name": "_xlnm.Print_Titles",
+        "refersTo": "Print!$1:$1",
+        "scope": 0
+      }
+    ],
     "sheets": [
       {
         "cells": {

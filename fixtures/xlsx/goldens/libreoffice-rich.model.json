@@ -12,6 +12,12 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "names": [
+      {
+        "name": "Quarter1",
+        "refersTo": "Data!$B$2:$B$5"
+      }
+    ],
     "sheets": [
       {
         "cells": {

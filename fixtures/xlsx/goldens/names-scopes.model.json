@@ -1,0 +1,271 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "names": [
+      {
+        "name": "Dead",
+        "refersTo": "#REF!"
+      },
+      {
+        "comment": "The first region",
+        "name": "Explained",
+        "refersTo": "Data!$A$2"
+      },
+      {
+        "name": "Greeting",
+        "refersTo": "\"Hello\""
+      },
+      {
+        "name": "Gross",
+        "refersTo": "Net*(1+TaxRate)"
+      },
+      {
+        "name": "Net",
+        "refersTo": "SUM(Quarter1)"
+      },
+      {
+        "name": "Odd",
+        "refersTo": "SUM(Table1[Col])"
+      },
+      {
+        "name": "Quarter1",
+        "refersTo": "Data!$B$2:$B$6"
+      },
+      {
+        "hidden": true,
+        "name": "Secret",
+        "refersTo": "Data!$A$1"
+      },
+      {
+        "name": "Span",
+        "refersTo": "Data:Extra!$B$2"
+      },
+      {
+        "name": "TaxRate",
+        "refersTo": "0.2"
+      },
+      {
+        "name": "Total",
+        "refersTo": "Data!$B$2"
+      },
+      {
+        "name": "_xlnm.Print_Area",
+        "refersTo": "Data!$A$1:$D$6",
+        "scope": 0
+      },
+      {
+        "name": "Total",
+        "refersTo": "Summary!$A$1",
+        "scope": 1
+      },
+      {
+        "name": "_xlnm.Print_Titles",
+        "refersTo": "Summary!$1:$2,Summary!$A:$A",
+        "scope": 1
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Region"
+          },
+          "A10": {
+            "value": "Gross"
+          },
+          "A11": {
+            "value": "3D name"
+          },
+          "A12": {
+            "value": "Text name"
+          },
+          "A13": {
+            "value": "Name kept as text"
+          },
+          "A14": {
+            "value": "Deleted reference"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "South"
+          },
+          "A4": {
+            "value": "East"
+          },
+          "A5": {
+            "value": "West"
+          },
+          "A6": {
+            "value": "Centre"
+          },
+          "A8": {
+            "value": "Total + 1"
+          },
+          "A9": {
+            "value": "Net"
+          },
+          "B1": {
+            "value": "Q1"
+          },
+          "B10": {
+            "formula": "=Gross",
+            "value": 32.4
+          },
+          "B11": {
+            "formula": "=SUM(Span)",
+            "value": 60
+          },
+          "B12": {
+            "formula": "=Greeting&\" world\"",
+            "value": "Hello world"
+          },
+          "B13": {
+            "cachedOnly": true,
+            "formula": "=Odd+1",
+            "value": 77
+          },
+          "B14": {
+            "formula": "=Dead",
+            "value": "#REF!"
+          },
+          "B2": {
+            "value": 10
+          },
+          "B3": {
+            "value": 5
+          },
+          "B4": {
+            "value": 7
+          },
+          "B5": {
+            "value": 1
+          },
+          "B6": {
+            "value": 4
+          },
+          "B8": {
+            "formula": "=Total+1",
+            "value": 11
+          },
+          "B9": {
+            "formula": "=Net",
+            "value": 27
+          },
+          "C1": {
+            "value": "Q2"
+          },
+          "C2": {
+            "value": 20
+          },
+          "C3": {
+            "value": 15
+          },
+          "C4": {
+            "value": 8
+          },
+          "C5": {
+            "value": 2
+          },
+          "C6": {
+            "value": 6
+          },
+          "D1": {
+            "value": "Q3"
+          },
+          "D2": {
+            "value": 30
+          },
+          "D3": {
+            "value": 25
+          },
+          "D4": {
+            "value": 9
+          },
+          "D5": {
+            "value": 3
+          },
+          "D6": {
+            "value": 8
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Data",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": 100
+          },
+          "A3": {
+            "formula": "=Total+1",
+            "value": 101
+          },
+          "B2": {
+            "value": 20
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Summary",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "B2": {
+            "value": 30
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Extra",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

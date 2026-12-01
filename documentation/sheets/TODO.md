@@ -118,15 +118,50 @@ statistical, date/time, information, financial, reference and array categories
       `F5 = IF(A1:A3>1,1,0)` gives 1 (Excel `#VALUE!`; F1 gives 0), `F2 = SUM(A1:A3*2)` gives 12 (Excel 4), `F2 = ABS(A1:A3)` gives `#VALUE!` (Excel 2). Fix: a
       scalar/array flag per parameter in the catalog, checked against Excel's documentation, then `@` before range operands in scalar slots on import (nested
       comparison and arithmetic included) and on export the same bare-range rule only at the top level. The repros are `known divergence` tests in
-      `xlsx-implicit-intersection.test.ts`. Named ranges and structured references are not intersected either.
+      `xlsx-implicit-intersection.test.ts`. Structured references are not intersected either. (A defined name that can be more than one cell is intersected like a range, at the top level of a legacy formula: S8.)
 
 - [ ] **Calculation settings are stored, not applied** (S7; unowned: no later plan entry covers it). `calcPr` is kept and written back (`WorkbookImpl.calcSettings`),
       but manual calculation, iterative calculation (`iterate`, `iterateCount`, `iterateDelta`), precision as displayed and R1C1 references are not applied: a
       circular reference always takes the circular value (0 by default: `circularReferenceMode`), as `settleCircularMarkers` does. Repro: a file with
       `<calcPr iterate="1" iterateCount="100"/>` and `A1: =A1+1` opens with A1 = 0, Excel shows 100 after a recalculation.
-- [ ] **Print areas and print titles are not stored** (S7 left the hook; S8, named ranges, owns them). The reader already returns `_xlnm.Print_Area` and
-      `_xlnm.Print_Titles` in `XlsxWorkbookInfo.definedNames` (`builtin: true`, with `localSheetId`) and the loss detector reports them (`xlsx.print.areas`,
-      `.titles`); nothing in the model holds them yet and a save drops them.
+- [ ] **Built-in names other than the print area and titles are dropped** (S8; unowned: no later plan entry covers it). `_xlnm._FilterDatabase` (belongs to the auto-filter, which is not kept),
+      `_xlnm.Criteria`, `.Extract`, `.Consolidate_Area`, `.Database` and `.Sheet_Title` are neither read into the model nor reported by the detector. Repro: `filters-sort.xlsx`.
+- [ ] **Names with relative references are kept as text, not calculated** (S8; unowned: no later plan entry covers it). Excel reads the relative references of a name relative to the active cell
+      (the cell a formula using the name is on). The editor has no such cell for a name, so it never makes them absolute: a definition with one (`Sheet1!A1`, `$A1`, `Sheet1!A:A`) is kept as
+      text only, reported as `xlsx.definedNames` (`approximated`, counted separately), written back as the file had it, and a formula that uses it keeps its saved value. The print area and titles are the exception (read as absolute, not reported). Typing such a name in
+      the name manager is refused. Repro: a file with `<definedName name="Rel">Data!A1</definedName>` (written on a sheet with `Data!A1` as the active cell) and `F3 = Rel+0` with the saved value 42:
+      the editor shows 42 and does not update it, Excel shows the value of the cell that is placed relative to F3 as `Data!A1` was to the cell the name was written on. Implementing it means evaluating the name once per formula cell.
+- [ ] **`INDIRECT` with a sheet-qualified name** (S8; unowned: no later plan entry covers it). `INDIRECT("Total")` reads a name that is a reference (the sheet's own name first, then the workbook's);
+      `INDIRECT("Sheet2!Total")` (a name written with its scope) is `#REF!`, where Excel reads Sheet2's name. Repro: a name `Total` local to Sheet2 and `=INDIRECT("Sheet2!Total")` on Sheet1.
+- [ ] **An error as an operand gives `#VALUE!`, so a name that refers to a deleted sheet in `=Name+1` does too** (found in the S8 round 1, not caused by it; unowned). `=#REF!+1` gives `#VALUE!`
+      (the engine reads an error literal as text in arithmetic); Excel gives `#REF!`. `=Name` alone gives `#REF!`. Repro: delete the sheet a name refers to, then `=Name+1`.
+- [ ] **A name that refers to a chart sheet is read as `#REF!`** (S8; unowned). A chart sheet is not in the model, so a definition that names it (`Chart1!$A$1`) refers to a sheet that is not
+      there, is `#REF!` and is written back so (reported as `xlsx.definedNames`, approximated, like a name of a sheet the file does not have). Repro: a workbook with a chart sheet `Chart1` and `<definedName name="C">Chart1!$A$1</definedName>`.
+- [ ] **A name in an argument is not intersected in a legacy formula** (S8; unowned: it is the rule for literal ranges, see the implicit intersection item above). `=IF(Col>1,1,0)` with `Col` a range and no
+      array mark is not intersected (nor is `=IF(A1:A3>1,1,0)`); a name at the top level of the formula (`=Col*2`) is.
+- [ ] **Typed values are lost when keys come before the grid has its focus back after an Enter (worst on WebKit); the grid can also be left unable to take keys** (pre-existing on master, found in S8 round 5; owner: **S23, a proposed new plan entry
+      "grid editing focus and keyboard input", not yet in the plan**: no existing entry covers the editor's keyboard path). `commitEdit` in `WorkbookCanvas.tsx` gives the canvas the focus back in a `requestAnimationFrame`;
+      until it runs the focus is on `body` and typed keys are lost, and if it runs after the next edit has begun it moves the focus from the edit input to the canvas, which ignores keys while a cell is being edited: the grid then
+      stays in that state (the edit input is mounted, the canvas has the focus, the selection no longer advances, every later key is dropped). Measured in CI on clean master (draft probe PRs, closed; 30 iterations per test, 10 tests
+      per browser per variant = 300 iterations, two runs): the plain loop (type `1`, Enter, nothing else, no waits) loses 90.3% of the values on WebKit (271/300), 6.3% on Chromium (19/300) and 6.0% on Firefox (18/300). The same loop
+      that waits for the canvas to have the focus after Enter loses 0/300 on each browser. S8's name manager only makes it visible with another sequence: type, Enter, Ctrl+F3, Escape, Escape, then wait for the dialog to be
+      hidden and the canvas to have the focus (the original S-NAM-04) loses 54.3% on WebKit at the PR head (326/600, 0 on Chromium and Firefox) and 13.3% with the dialog's old Escape handling (40/300), because closing the dialog
+      gives the canvas the focus itself, so the wait is satisfied before the commit's frame has run; the same loop with the dialog closed by its button (60 iterations) and the loop with a harmless key instead of Ctrl+F3 (600 iterations)
+      lost 0. So the loss does not come from the dialog's Escape code. Fix: the frame callback must not take the focus when an edit has begun (or the typed key must be kept until the canvas has the focus), with the test being
+      the plain loop above (30 times, a deterministic check on the model). Repro: that loop on WebKit. CI runs: 46641506692, 46645510171 (master), 46641521346, 46645529488, 46654731583, 46656832688 (PR head), 46641533041,
+      46645543771 (old Escape handling), all in b32n/spindle.
+- [ ] **A multi-cell literal range inside a call that takes one value shows `#VALUE!` where the file had the saved value** (S8 round 3; unowned: no later plan entry covers it). `=ROUND(Data!$B$2:$B$6,0)` is evaluated by
+      the engine to `#VALUE!` on a recalculation (or when a precedent changes) where Excel's legacy rule takes the cell of the range in the formula's row; the cell is then written back as an error where the file had the saved
+      value (5). The same formula with a name (`=ROUND(Col,0)`) keeps the saved value since S8: the import evaluates each formula that uses a name that can be more than one cell and keeps the saved value (cached-only,
+      reported under `xlsx.formulas.cachedOnly`) when the engine's result is not the saved one. Literal ranges are not held to the saved result: that would evaluate every formula that has a range on load. The check evaluates at most 2,000 such formulas per file (each is one evaluation of the name's range, and a file chooses how many there are): the others are not compared, stay calculated with the saved value and are reported (`xlsx.package.sizeLimit`, "not compared"), so one of them can show the engine's result after a recalculation where Excel's differs; a name or formula with `RAND`, `NOW`, `TODAY` or `INDIRECT` is never compared (its result differs by nature), one with `OFFSET` is. Fix: the table of which
+      function arguments take a range, then cached-only (or the intersection) for the scalar arguments. Repro: a file with that formula and the saved value 5; open it with `recalculateOnLoad`, or change `Data!B3`.
+- [ ] **The collab names reader scans every key of the room's `names` map** (S8; the same as the other Y maps, unowned). `readNames` caps what it returns at 20,000 names, but a peer that writes millions of valid keys makes every peer
+      scan and sort all of them on each remote update; the other flat Y maps behave the same. Fix: bound the keys looked at before sorting (and refuse the room past a count), for all the maps together.
+- [ ] **The name box is not an input** (S8; unowned: no later plan entry covers it). It shows a defined name for the selected block, but typing a name or a reference in it does not select
+      the cells, and a name cannot be made from it (the name manager is the way). Repro: click the name box and type `Total`.
+- [ ] **A cached-only formula that uses a name keeps its text when the name is renamed** (S8; unowned). Cached-only formulas keep no AST, so renaming `Base` in the name manager rewrites
+      the formulas the engine evaluates and the names, but not the text of a formula kept as saved. Repro: open a workbook whose cell `=LET(x,Base,x)` is kept as saved, rename `Base`.
+- [ ] **Data validation and conditional formatting do not use names yet** (S8 gives the engine the names; S17 and S18 consume them) and the import does not read either.
 - [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
 - [ ] **The cell editor's time picker shows and stores the wrong time** (found in the S7 review, not caused by it; unowned: no later plan entry covers it). `pickerValueOf(text, 'time')`
       reads the serial through `excelDateToJS`, which drops the fraction of the day, and then formats it with `toTimeString()` (local time) while the date and date-time pickers use UTC; and

@@ -148,6 +148,43 @@ def names(path):
     b.write(path)
 
 
+def names_scopes(path):
+    """Defined names of every supported form, and the ones the editor refuses or keeps as text."""
+    b = X.Book(title="Defined names: scopes, chains and 3D")
+    data = sample(b.sheet("Data"))
+    summary = b.sheet("Summary")
+    extra = b.sheet("Extra")
+    summary.set(1, 1, 100).set(2, 2, 20)
+    extra.set(2, 2, 30)
+    b.names = [
+        '<definedName name="_xlnm.Print_Area" localSheetId="0">Data!$A$1:$D$6</definedName>',
+        '<definedName name="_xlnm.Print_Titles" localSheetId="1">Summary!$1:$2,Summary!$A:$A</definedName>',
+        '<definedName name="Quarter1">Data!$B$2:$B$6</definedName>',
+        '<definedName name="TaxRate">0.2</definedName>',
+        '<definedName name="Net">SUM(Quarter1)</definedName>',
+        '<definedName name="Gross">Net*(1+TaxRate)</definedName>',
+        '<definedName name="Total">Data!$B$2</definedName>',
+        '<definedName name="Total" localSheetId="1">Summary!$A$1</definedName>',
+        '<definedName name="Span">Data:Extra!$B$2</definedName>',
+        '<definedName name="Greeting">"Hello"</definedName>',
+        '<definedName name="Secret" hidden="1">Data!$A$1</definedName>',
+        '<definedName name="Explained" comment="The first region">Data!$A$2</definedName>',
+        '<definedName name="Dead">#REF!</definedName>',
+        '<definedName name="Odd">SUM(Table1[Col])</definedName>',
+        '<definedName name="A1">Data!$B$3</definedName>',
+        '<definedName name="total">Data!$B$4</definedName>',
+    ]
+    data.set(8, 1, "Total + 1").set(8, 2, ("f", "Total+1", 11, ""))
+    data.set(9, 1, "Net").set(9, 2, ("f", "Net", 27, ""))
+    data.set(10, 1, "Gross").set(10, 2, ("f", "Gross", 32.4, ""))
+    data.set(11, 1, "3D name").set(11, 2, ("f", "SUM(Span)", 60, ""))
+    data.set(12, 1, "Text name").set(12, 2, ("f", 'Greeting&" world"', "Hello world", ""))
+    data.set(13, 1, "Name kept as text").set(13, 2, ("f", "Odd+1", 77, ""))
+    data.set(14, 1, "Deleted reference").set(14, 2, ("raw", "<f>Dead</f><v>#REF!</v>"), 0, t="e")
+    summary.set(3, 1, ("f", "Total+1", 101, ""))
+    b.write(path)
+
+
 def cf_basic(path):
     b = X.Book(title="Conditional formatting")
     st = b.styles

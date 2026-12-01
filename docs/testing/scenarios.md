@@ -94,6 +94,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-25 | a hidden sheet has no tab; the tab menu unhides it and hides it again; the zoom menu scales the grid | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-26 | the tab menu opens from the keyboard: Hide, Unhide and the zoom menu work without a mouse | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-27 | a click on the grid at 150% and at 50% selects the cell under the pointer | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-28 | a workbook with a defined name and a print area opens without a warning, the formula that uses the name follows its cell, and the download keeps both | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-07 | CSV with quotes, commas and newlines opens into the right cells | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-08 | CSV -> CSV: the downloaded text is valid CSV that re-opens to the same cells | covered | yes |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-09 | unicode CSV (accents, CJK, emoji, RTL, CRLF) round-trips byte for byte | covered |  |  | `e2e/sheets/file-io.spec.ts` |
@@ -154,6 +155,10 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-KBD-05 | Format Cells is reachable from the keyboard via the context menu | fixme + bug |  | the context menu items are not focusable and Format Cells does not take focus. https://github.com/b32n/spindle/issues/87 | `e2e/sheets/keyboard.spec.ts` |
 | S-KBD-06 | focus is not lost after closing a dialog | fixme + bug |  | closing a dialog leaves focus on <body>. https://github.com/b32n/spindle/issues/88 | `e2e/sheets/keyboard.spec.ts` |
 | S-BIG-01 | a 10,000-row CSV opens, scrolls to the bottom and an edit near the end reflects within budget | covered |  |  | `e2e/sheets/large-data.spec.ts` |
+| S-NAM-01 | the name manager adds a name for the selection, and =Total+1 evaluates and follows the cell | covered | yes |  | `e2e/sheets/names.spec.ts` |
+| S-NAM-02 | the name manager works from the keyboard: focus lands in the form, Enter saves, the list takes arrows and Delete, Escape closes | covered |  |  | `e2e/sheets/names.spec.ts` |
+| S-NAM-03 | Ctrl+F3 opens the name manager for the selection, Escape closes it, and the grid has the keyboard again | covered |  |  | `e2e/sheets/names.spec.ts` |
+| S-NAM-04 | Escape closes the dialog wherever the focus is: Enter after an edit, Ctrl+F3 and Escape sent at once, 30 times | covered |  |  | `e2e/sheets/names.spec.ts` |
 | S-FMC-06 | imported currency, date, time, elapsed, scaled and conditional formats show as Excel shows them, and the Custom tab edits a code live | covered |  |  | `e2e/sheets/number-formats.spec.ts` |
 | S-RES-01 | a dropped connection reconnects and edits sync both ways without duplication | covered |  |  | `e2e/sheets/resilience.spec.ts` |
 | S-RES-02 | edits made while offline on both sides merge on reconnect, nothing is lost | covered |  |  | `e2e/sheets/resilience.spec.ts` |
@@ -527,7 +532,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 463
+- covered: 468
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

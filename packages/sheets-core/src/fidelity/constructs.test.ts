@@ -197,6 +197,35 @@ const POSITIVE: Array<[string, OoxmlParts, number]> = [
     4,
   ],
   [
+    'names.formula',
+    mk(
+      wb(
+        '<definedName name="F">SUM(Data!$A$1:$A$3)</definedName><definedName name="G">N*(1+R)</definedName><definedName name="H">-1</definedName><definedName name="P">Data!$A$1</definedName><definedName name="Q">Data!$A$1:$B$2</definedName>'
+      )
+    ),
+    2,
+  ],
+  [
+    'names.hidden',
+    mk(wb('<definedName name="A" hidden="1">B!$A$1</definedName><definedName name="B" hidden="0">B!$A$1</definedName>')),
+    1,
+  ],
+  [
+    'names.threeD',
+    mk(wb("<definedName name=\"A\">Data:Extra!$B$2</definedName><definedName name=\"B\">'My Sheet:Other'!$A$1</definedName><definedName name=\"C\">Data!$B$2</definedName>")),
+    2,
+  ],
+  [
+    'names.unsupported',
+    mk(wb('<definedName name="A">SUM(Table1[Col])</definedName><definedName name="B">Data!$A$1</definedName>')),
+    1,
+  ],
+  [
+    'names.invalid',
+    mk(wb('<definedName name="A1">B!$A$1</definedName><definedName name="XFD9">B!$A$1</definedName><definedName name="Good">B!$A$1</definedName><definedName name="ABCD1">B!$A$1</definedName>')),
+    2,
+  ],
+  [
     'layout.colWidths',
     mk(
       sheet(
@@ -494,6 +523,8 @@ describe('XLSX construct probes', () => {
     none('formulas.dynamicArray', mk(f('1', 'A1', ' cm="1"')));
     none('formulas.dynamicArray', mk(f('1', 'A1', '', ' t="array"')));
     none('names.constants', mk(wb('<definedName name="R">Data!$A$1</definedName>')));
+    none('names.formula', mk(wb('<definedName name="R">Data!$A$1:$B$2</definedName><definedName name="S">Data!$1:$1</definedName>')));
+    none('names.threeD', mk(wb('<definedName name="R">Data!$A$1:$B$2</definedName>')));
     none('cells.numbers', mk(cells('<c r="A1" t="str"><v>x</v></c>')));
     none(
       'styles.namedStyles',

@@ -5,6 +5,7 @@
 // concrete values before calling exportXlsx.
 
 import type { ImportLossItem } from '../loss';
+import type { DefinedNameSupport } from '../../defined-name';
 import type { XlsxCalcProperties, XlsxFormulaInfo, XlsxSharedString, XlsxSheetDetails, XlsxSheetState, XlsxStyles, XlsxTheme, XlsxWorkbookInfo } from './package-types';
 
 export type SpreadsheetCellValue = string | number | boolean | null;
@@ -136,8 +137,27 @@ export interface SpreadsheetSheet {
   details?: XlsxSheetDetails;
 }
 
+/** A defined name (named range, constant or formula) as the writer takes it. */
+export interface SpreadsheetDefinedName {
+  /** The name as the file has it: a name that passes `definedNameProblem`, or a built-in (`_xlnm.Print_Area`, `_xlnm.Print_Titles`). The writer checks it again. */
+  name: string;
+  /** The formula text the name refers to, in the file's form (sheet names as the file has them), no leading `=`. */
+  formula: string;
+  /** Index into `sheets` of the sheet the name is local to (`localSheetId`); absent: workbook scope. Required for a built-in. */
+  sheetIndex?: number;
+  hidden?: boolean;
+  comment?: string;
+}
+
 export interface SpreadsheetExportInput {
   sheets: SpreadsheetSheet[];
+  /** The workbook's defined names (names and print areas / titles), written as `definedNames` in the order given; ones the writer cannot write validly are left out. */
+  definedNames?: SpreadsheetDefinedName[];
+  /**
+   * Told when the writer leaves something out that it cannot write validly (a defined name, or the comment of one): the first 20 one by one,
+   * then one message with the count of the others. Without it the omission is silent.
+   */
+  onWarning?: (message: string) => void;
   activeSheetIndex?: number;
   /** The workbook uses the 1904 date system (`workbookPr date1904`): serials in `cells` are written as they are, never shifted. */
   date1904?: boolean;
@@ -148,6 +168,11 @@ export interface SpreadsheetExportInput {
 export interface SpreadsheetImportResult {
   sheets: SpreadsheetSheet[];
   activeSheetIndex?: number;
+  /**
+   * For each entry of `sheets`, its place among the sheet entries of the workbook part (chart sheets and sheets that were not read count):
+   * what a defined name's `localSheetId` counts. Always set by the own reader.
+   */
+  sheetPositions?: number[];
   /** Non-fatal issues (unrecognized cell shape, unresolvable shared formula, etc.) — surfaced rather than silently dropped. */
   warnings: string[];
   /** Workbook-level facts from the own reader (S2): sheet states, defined names, calculation properties, `date1904`. Always set by `importXlsx` (the own reader). */
@@ -178,6 +203,15 @@ export interface DetectXlsxLossOptions {
   /**
    * True when the formula engine can evaluate a formula (the text as the file has it, no leading `=`); the rest are kept as their
    * saved value and reported as `xlsx.formulas.cachedOnly`. Without it only the functions `knownFunctions` lacks make a formula cached-only.
+   * `usableNames` is the set of defined names (upper-cased) a formula may use: the ones `isDefinedNameSupported` accepted (empty without it).
    */
-  isFormulaEvaluable?: (formula: string) => boolean;
+  isFormulaEvaluable?: (formula: string, usableNames: ReadonlySet<string>) => boolean;
+  /**
+   * Given for a host that keeps defined names: what it does with a name of the file (a valid, unrepeated one; `scope` is the name of the
+   * sheet it is local to): `true` it can calculate it, `false` it keeps it as text only, or the names the definition uses (see
+   * `DefinedNameSupport`: the formulas that use the name are calculated only when those are). The names it leaves out (invalid, repeated,
+   * a built-in of no sheet, past `MAX_DEFINED_NAMES`) and the ones kept as text are reported as `xlsx.definedNames`, the rest are not.
+   * Without this option every name is reported as not imported, and print areas and titles are reported as lost.
+   */
+  isDefinedNameSupported?: (name: { name: string; ref: string; scope?: string }) => DefinedNameSupport;
 }

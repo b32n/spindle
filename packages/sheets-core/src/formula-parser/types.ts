@@ -55,6 +55,8 @@ export interface ParsedFormulaNode {
   rangeRef?: RangeReference;
   /** Last sheet of a 3D reference (the first sheet is the ref's `sheetName`). */
   sheetEnd?: string;
+  /** A `variable` written with its sheet (`Sheet1!Total`): the sheet the name is local to. */
+  scope?: string;
   functionName?: string;
   args?: ParsedFormulaNode[];
   operator?: string;
@@ -75,6 +77,12 @@ export interface EvaluationContext {
   isCellFormula?: (row: number, col: number, sheetName?: string) => boolean; // Whether a cell holds a formula (for ISFORMULA)
   /** Sheet names in workbook order (resolves the span of a 3D reference). */
   getSheetNames?: () => string[];
+  /**
+   * What a defined name means to the formula being evaluated (a name local to its sheet wins over the workbook's), as the evaluator's tree
+   * (references as positions, the names it uses already replaced): for `INDIRECT("Total")`. Undefined when there is no such name, or the
+   * editor keeps it as text only; throws `#REF!` when its reference is gone.
+   */
+  resolveName?: (name: string) => ParsedFormulaNode | undefined;
   /** The workbook's date system for the date functions (`1904`: serial 0 is 1904-01-01); absent: 1900. */
   dateSystem?: 1900 | 1904;
   /** The spill region anchored at a cell (for `A1#`), or undefined when that cell is not a spill anchor. */

@@ -1,6 +1,6 @@
 // Workbook model
 
-import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler, CalcSettings, SheetVisibility } from './types';
+import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler, CalcSettings, SheetVisibility, FormulaDependencies } from './types';
 import { SheetImpl } from './sheet';
 import { EventEmitter } from './event-emitter';
 import { FormulaGraphImpl } from './formula-graph';
@@ -11,7 +11,28 @@ import { FormatPool } from './format-pool';
 import { SortManager } from './features/sort';
 import { getCellKey, getStableCellKey, parseCellKey, parseStableCellKey } from './utils/cell-key';
 import { FormulaParser } from './formula-parser';
-import type { RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
+import type { ParsedFormulaNode, RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
+import { getRegisteredFunctionNames } from './formula-parser/functions';
+import {
+  DefinedNameError,
+  DefinedNameTable,
+  assertValidName,
+  buildNameAst,
+  expandNames,
+  hasRelativeReference,
+  hasRoomForName,
+  lookupName,
+  nameKey,
+  nameText,
+  parseDefinition,
+  refsToMissingSheets,
+  sanitizeNameData,
+  type DefinedName,
+  type DefinedNameData,
+  type NameEntry,
+  type NameExpansionContext,
+} from './defined-names';
+import { DEFINED_NAME_MAX_REFERS_TO, MAX_DEFINED_NAMES, PRINT_AREA_NAME, PRINT_TITLES_NAME, foldDefinedName, isKeptBuiltinName as isKeptBuiltin } from '@b32nio/spindle-shared';
 import * as Y from 'yjs';
 import { attachCollabToWorkbook } from './collab/binding';
 import { CollabBlockedError, getCollabBlockers } from './collab/blockers';
@@ -21,6 +42,7 @@ import {
   getSheetYTypes,
   ensureSheetYMap,
   stampSchemaVersion,
+  dropOrphanNameKeys,
   syncLineFormats,
   hasSheetProperties,
   writeSheetProperties,
@@ -49,7 +71,10 @@ import {
   renderStableAst,
   collectStableDependencies,
   formulaIsVolatile,
+  formulaIsValueVolatile,
   renameSheetsInAst,
+  cloneStableAst,
+  deleteSheetRefsInAst,
   shrinkThreeDSpansForDelete,
   StableRefDeletedError,
   retargetRangesForDelete,
@@ -59,12 +84,37 @@ import {
 } from './formula-parser/stable-ast';
 import { shiftFormulaRefs, type StructuralEdit } from './formula-parser/ref-shift';
 
+/** The text of all the definitions of a workbook that is read: a hostile document or peer cannot make a load cost more. */
+const MAX_NAME_TEXT_TOTAL = 4_000_000;
+/** The most names one formula's graph entry expands (each name once; a chain of names must not cost more). */
+const MAX_NAME_EXPANSIONS = 256;
+
+/** What `addDefinedName` takes. */
+export interface NewDefinedName {
+  name: string;
+  /** What the name refers to (a reference, a constant or a formula; see `addDefinedName`). */
+  refersTo: string;
+  /** The id of the sheet the name is local to; absent: workbook scope. */
+  scope?: string;
+  hidden?: boolean;
+  comment?: string;
+}
+
+/** What `updateDefinedName` changes (a field that is not there is kept). */
+export interface DefinedNamePatch {
+  name?: string;
+  refersTo?: string;
+  hidden?: boolean;
+  comment?: string;
+}
+
 /** A whole-column/row range spanning more rows or columns than this is trimmed to the used range on its bounded axis too. */
 const WHOLE_AXIS_TRIM_SPAN = 1024;
 
 // Snapshot for undo/redo
 interface WorkbookSnapshot {
   sheets: Map<string, SheetSnapshot>;
+  names: NameEntry[];
   activeSheetId: string;
   selection: Selection;
 }
@@ -129,6 +179,8 @@ export class WorkbookImpl implements Workbook {
   private claimedNames = new SheetNames();
   /** The sheets whose cell store has held a formula (never stale-low: see `CellMap.maybeFormulas`), so the scan for a sheet's references does not visit the rest. */
   private readonly formulaSheetIds = new Set<string>();
+  /** The defined names (named ranges, constants, formulas, print areas and titles): see `defined-names.ts`. */
+  private readonly names = new DefinedNameTable();
 
   constructor(id: string, name: string) {
     this.id = id;
@@ -216,17 +268,20 @@ export class WorkbookImpl implements Workbook {
         if (cell.formulaAst) shrinkThreeDSpansForDelete(cell.formulaAst, deletedName, order);
       }
     }
+    // The names local to the sheet go with it; a name that referred to it now refers to `#REF!` (Excel's rule)
+    const namesChanged = this.dropNamesOfDeletedSheet(sheetId, deletedName, order);
     this.sheets.delete(sheetId);
     this.formulaSheetIds.delete(sheetId);
     // A name the deleted sheet held may now go to a sheet that was suffixed for it: its references follow like a rename
     const repaired = this.normaliseSheetNames();
-    this.rewriteSheetNamesInFormulas(repaired);
+    namesChanged.push(...this.rewriteSheetNamesInFormulas(repaired));
     if (this.activeSheetId === sheetId) {
       // Switch to first available visible sheet (local view state).
       // (the last sheet with a tab cannot be deleted, so one is left)
       this.activeSheetId = this.getVisibleSheetIds()[0];
     }
     this.mirrorSheetDelete(sheetId);
+    this.mirrorNames(namesChanged);
     // Formulas on other sheets that referenced the deleted one must now
     // recompute to #REF!.
     this.recalculateAllFormulas();
@@ -299,6 +354,398 @@ export class WorkbookImpl implements Workbook {
     this.events.emit('workbookChange', { action: 'calcSettings' });
   }
 
+  // ============================================
+  // Defined names
+  // ============================================
+
+  /**
+   * Every defined name (names, print areas and titles): the workbook's by name, then each sheet's in sheet order. `refersTo` is the text
+   * the name refers to as it stands now (sheet names as the workbook shows them).
+   */
+  getDefinedNames(): DefinedName[] {
+    return this.sortedNames().map((entry) => this.viewOf(entry));
+  }
+
+  /** The name `name` has in the given scope (`undefined`: the workbook), any case; undefined when there is none. */
+  getDefinedName(name: string, scopeSheetId?: string): DefinedName | undefined {
+    const entry = this.names.get(name, scopeSheetId);
+    return entry && this.viewOf(entry);
+  }
+
+  /** The name a formula on `sheetId` means by `name` (the sheet's own wins over the workbook's), or undefined. */
+  resolveDefinedName(name: string, sheetId?: string): DefinedName | undefined {
+    const entry = this.names.resolve(name, sheetId ?? this.activeSheetId);
+    return entry && this.viewOf(entry);
+  }
+
+  /**
+   * Adds a name. `refersTo` is a reference (`Sheet1!$A$1:$B$3`, `$A$1` on the active sheet, or on the sheet the name is local to), a
+   * constant (`0.05`, `"text"`, `{1,2,3}`) or a formula (`Sheet1!$A$1*2`, `SUM(Sheet1!$A:$A)`, `OtherName`); a leading `=` is allowed.
+   * Throws a `DefinedNameError` (invalid or reserved name, a name already in the scope, a definition the editor cannot read, an unknown
+   * sheet, too many names) and changes nothing then. One undo step.
+   */
+  addDefinedName(input: NewDefinedName): DefinedName {
+    assertValidName(input.name);
+    this.assertNameScope(input.scope);
+    if (this.names.has(input.name, input.scope)) throw new DefinedNameError('duplicate', `A name "${input.name}" already exists${input.scope === undefined ? '' : ' on this sheet'}.`);
+    if (!hasRoomForName(this.names)) throw new DefinedNameError('limit', `A workbook holds at most ${MAX_DEFINED_NAMES} names.`);
+    const entry = this.typedEntry({ name: input.name, scope: input.scope, refersTo: input.refersTo, hidden: input.hidden, comment: input.comment });
+    this.recordHistory();
+    this.names.set(entry);
+    this.afterNamesChanged([entry], []);
+    return this.viewOf(entry);
+  }
+
+  /**
+   * Changes a name: its name (formulas that use it follow: Excel's rename), what it refers to, whether it is hidden, its comment. The
+   * scope cannot change (delete the name and add it again). Throws a `DefinedNameError` and changes nothing when the name is not there or
+   * the change is not valid. The built-in names (print area and titles) keep their name. One undo step.
+   */
+  updateDefinedName(name: string, scopeSheetId: string | undefined, patch: DefinedNamePatch): DefinedName {
+    const old = this.names.get(name, scopeSheetId);
+    if (!old) throw new DefinedNameError('notFound', `There is no name "${name}".`);
+    const next = patch.name ?? old.name;
+    const renamed = next !== old.name;
+    if (renamed) {
+      if (isKeptBuiltin(old.name)) {
+        throw new DefinedNameError('invalid', 'A built-in name cannot be renamed.');
+      }
+      assertValidName(next);
+      const clash = this.names.get(next, old.scope);
+      if (clash && clash !== old) throw new DefinedNameError('duplicate', `A name "${next}" already exists${old.scope === undefined ? '' : ' on this sheet'}.`);
+    }
+    const entry = this.typedEntry({
+      name: next,
+      scope: old.scope,
+      refersTo: patch.refersTo ?? this.refersToOf(old),
+      hidden: 'hidden' in patch ? patch.hidden : old.hidden,
+      comment: 'comment' in patch ? patch.comment : old.comment,
+    }, patch.refersTo === undefined ? old : undefined);
+    this.recordHistory();
+    const removed: string[] = [];
+    if (renamed && foldDefinedName(old.name) !== foldDefinedName(next)) {
+      this.renameNameInFormulas(old, next);
+      this.names.delete(old.name, old.scope);
+      removed.push(nameKey(old.name, old.scope));
+    } else if (renamed) this.names.delete(old.name, old.scope);
+    this.names.set(entry);
+    this.afterNamesChanged([entry], removed);
+    return this.viewOf(entry);
+  }
+
+  /** Deletes a name (a formula that used it shows `#NAME?`). Throws a `DefinedNameError` when it is not there. One undo step. */
+  deleteDefinedName(name: string, scopeSheetId?: string): void {
+    const old = this.names.get(name, scopeSheetId);
+    if (!old) throw new DefinedNameError('notFound', `There is no name "${name}".`);
+    this.recordHistory();
+    this.names.delete(old.name, old.scope);
+    this.afterNamesChanged([], [nameKey(old.name, old.scope)]);
+  }
+
+  /**
+   * The name (as typed) whose definition is exactly this block of the sheet: a single cell or a range written as a reference (not a formula, not a
+   * whole column or row), on `sheetId` (default: the active sheet), that a formula there reads by that name (not hidden, not a built-in, and not
+   * hidden behind a sheet-local name of the same name). The first by list order when several names mean the block. Undefined when none does.
+   */
+  getNameForRange(range: Range, sheetId?: string): string | undefined {
+    if (this.names.size === 0) return undefined;
+    const sheet = this.getSheet(sheetId);
+    const [r1, r2] = [Math.min(range.startRow, range.endRow), Math.max(range.startRow, range.endRow)];
+    const [c1, c2] = [Math.min(range.startCol, range.endCol), Math.max(range.startCol, range.endCol)];
+    let best: NameEntry | undefined;
+    // (the first by list order: the workbook's names before the sheet's, each by name)
+    const before = (a: NameEntry, b: NameEntry): boolean =>
+      (a.scope === undefined) !== (b.scope === undefined) ? a.scope === undefined : foldDefinedName(a.name) < foldDefinedName(b.name);
+    for (const entry of this.names.values()) {
+      const ast = entry.ast;
+      if (!ast || entry.hidden || isKeptBuiltin(entry.name) || (best && !before(entry, best))) continue;
+      if (entry.scope !== undefined && entry.scope !== sheet.id) continue;
+      const refs = ast.type === 'cell' && ast.cellRef ? [ast.cellRef, ast.cellRef] : ast.type === 'range' && ast.rangeRef && !ast.rangeRef.whole ? [ast.rangeRef.start, ast.rangeRef.end] : undefined;
+      if (!refs || refs[0].sheetName === undefined || this.getSheetIdByName(refs[0].sheetName) !== sheet.id) continue;
+      if (this.names.resolve(entry.name, sheet.id) !== entry) continue;
+      const rows = refs.map((ref) => sheet.getRowIndex(ref.rowId));
+      const cols = refs.map((ref) => sheet.getColIndex(ref.colId));
+      if (rows.includes(undefined) || cols.includes(undefined)) continue;
+      const [a, b] = [rows as number[], cols as number[]];
+      if (Math.min(...a) === r1 && Math.max(...a) === r2 && Math.min(...b) === c1 && Math.max(...b) === c2) best = entry;
+    }
+    return best?.name;
+  }
+
+  /** The print area of a sheet (`Sheet1!$A$1:$D$20`), or undefined. */
+  getPrintArea(sheetId: string): string | undefined {
+    const entry = this.names.get(PRINT_AREA_NAME, sheetId);
+    return entry && this.refersToOf(entry);
+  }
+
+  /** Sets the print area of a sheet (a range reference such as `Sheet1!$A$1:$D$20`, or several separated by commas); `undefined` clears it. */
+  setPrintArea(sheetId: string, refersTo: string | undefined): void {
+    this.setBuiltinName(PRINT_AREA_NAME, sheetId, refersTo);
+  }
+
+  /** The rows and columns repeated on every printed page (`Sheet1!$1:$2`, `Sheet1!$A:$A`, or both separated by a comma), or undefined. */
+  getPrintTitles(sheetId: string): string | undefined {
+    const entry = this.names.get(PRINT_TITLES_NAME, sheetId);
+    return entry && this.refersToOf(entry);
+  }
+
+  setPrintTitles(sheetId: string, refersTo: string | undefined): void {
+    this.setBuiltinName(PRINT_TITLES_NAME, sheetId, refersTo);
+  }
+
+  private setBuiltinName(name: string, sheetId: string, refersTo: string | undefined): void {
+    this.assertNameScope(sheetId);
+    const old = this.names.get(name, sheetId);
+    if (refersTo === undefined) {
+      if (!old) return;
+      this.recordHistory();
+      this.names.delete(name, sheetId);
+      this.afterNamesChanged([], [nameKey(name, sheetId)]);
+      return;
+    }
+    const entry = this.typedEntry({ name, scope: sheetId, refersTo, hidden: old?.hidden, comment: old?.comment });
+    this.recordHistory();
+    this.names.set(entry);
+    this.afterNamesChanged([entry], []);
+  }
+
+  private assertNameScope(scope: string | undefined): void {
+    if (scope !== undefined && !this.sheets.has(scope)) throw new DefinedNameError('scope', 'The sheet this name is local to does not exist.');
+  }
+
+  /** The sheet a name's references are made on when they name none: the sheet it is local to, else the first. */
+  private homeSheetOf(scope: string | undefined): SheetImpl {
+    return (scope === undefined ? undefined : (this.sheets.get(scope) as SheetImpl | undefined)) ?? (this.sheets.values().next().value as SheetImpl);
+  }
+
+  /** The entries in list order (see `DefinedNameTable.sorted`). */
+  private sortedNames(): NameEntry[] {
+    return this.names.sorted(Array.from(this.sheets.keys()));
+  }
+
+  /** What a name refers to, as the workbook shows it now (rendered from the definition when the engine can read it). */
+  private refersToOf(entry: NameEntry): string {
+    if (!entry.ast) return entry.refersTo;
+    return nameText(renderStableAst(entry.ast, this.buildSheetResolver(), this.homeSheetOf(entry.scope)));
+  }
+
+  private dataOf(entry: NameEntry): DefinedNameData {
+    const out: DefinedNameData = { name: entry.name, refersTo: this.refersToOf(entry) };
+    if (entry.scope !== undefined) out.scope = entry.scope;
+    if (entry.hidden) out.hidden = true;
+    if (entry.comment !== undefined) out.comment = entry.comment;
+    return out;
+  }
+
+  private viewOf(entry: NameEntry): DefinedName {
+    return { ...this.dataOf(entry), evaluable: entry.ast !== undefined && this.functionsAreKnown(entry.ast) };
+  }
+
+  private functionsAreKnown(ast: StableFormulaNode): boolean {
+    const known = getRegisteredFunctionNames();
+    let all = true;
+    walkStableAst(ast, (node) => {
+      if (node.type === 'function' && !known.has(node.functionName as string)) all = false;
+    });
+    return all;
+  }
+
+  /**
+   * An entry for data a person typed: the definition must be readable by the engine (else a `DefinedNameError`), a reference without a
+   * sheet is on the sheet the name is local to (the active sheet for a workbook name). `keep`: the entry whose definition is unchanged.
+   */
+  private typedEntry(data: { name: string; scope?: string; refersTo: string; hidden?: boolean; comment?: string }, keep?: NameEntry): NameEntry {
+    const text = data.refersTo.trim().replace(/^=\s*/, '');
+    if (text.length === 0) throw new DefinedNameError('refersTo', 'Enter what the name refers to.');
+    if (text.length > DEFINED_NAME_MAX_REFERS_TO) throw new DefinedNameError('refersTo', `A definition has at most ${DEFINED_NAME_MAX_REFERS_TO} characters.`);
+    // (the name and the scope were checked by the caller, the definition above: nothing is left for the check to refuse)
+    const clean = sanitizeNameData({ ...data, refersTo: text }) as DefinedNameData;
+    if (keep) return { ...clean, ast: keep.ast, refersTo: keep.refersTo };
+    const home = data.scope === undefined ? (this.getSheet() as SheetImpl) : this.homeSheetOf(data.scope);
+    const entry = this.entryFrom(clean, home, true);
+    if (!entry.ast) {
+      const parsed = parseDefinition(this.formulaParser, text);
+      if (parsed !== undefined && hasRelativeReference(parsed)) {
+        throw new DefinedNameError('refersTo', 'A relative reference (A1) in a name depends on the active cell, which the editor does not apply. Use an absolute reference such as Sheet1!$A$1.');
+      }
+      throw new DefinedNameError('refersTo', 'The editor cannot read this definition. Use a reference such as Sheet1!$A$1:$B$3, a constant or a formula.');
+    }
+    return entry;
+  }
+
+  /**
+   * The entry for checked data: the definition read as an AST (kept as text only when the engine cannot read it). A sheet the definition names
+   * that is not in the workbook: refused when `typed` (a person types it: there is no such sheet), else the reference is `#REF!` (a file, a peer
+   * or saved data: the peers of a shared workbook that renamed the sheet and added a name that used its old name at the same time all derive the
+   * same `#REF!`, in either order of arrival, since this is a function of the text and the sheets as they are).
+   */
+  private entryFrom(clean: DefinedNameData, home: SheetImpl, typed = false): NameEntry {
+    let ast = buildNameAst(this.formulaParser, clean.refersTo, this.buildSheetResolver(), home, isKeptBuiltin(clean.name));
+    const entry: NameEntry = { ...clean };
+    if (ast) {
+      const found = refsToMissingSheets(ast, (name) => this.getSheetIdByName(name) !== undefined);
+      if (typed && found.first !== undefined) throw new DefinedNameError('refersTo', `There is no sheet named "${found.first.slice(0, 64)}".`);
+      ast = found.ast;
+      entry.ast = ast;
+      entry.refersTo = nameText(renderStableAst(ast, this.buildSheetResolver(), home));
+    }
+    return entry;
+  }
+
+  /** Loads the names of a document, a peer or a file: each is checked, one whose scope is not a sheet here or that repeats a name in its scope is left out, and the total is bounded. */
+  private loadNames(data: unknown): void {
+    this.names.clear();
+    if (!Array.isArray(data)) return;
+    let budget = MAX_NAME_TEXT_TOTAL;
+    const looked = Math.min(data.length, 4 * MAX_DEFINED_NAMES);
+    for (let i = 0; i < looked && this.names.size < MAX_DEFINED_NAMES; i++) {
+      const clean = sanitizeNameData(data[i]);
+      if (!clean || (clean.scope !== undefined && !this.sheets.has(clean.scope)) || this.names.has(clean.name, clean.scope)) continue;
+      budget -= clean.refersTo.length;
+      if (budget < 0) break;
+      this.names.set(this.entryFrom(clean, this.homeSheetOf(clean.scope)));
+    }
+  }
+
+  /** Renders every definition again (rows were inserted or deleted, a sheet was renamed, an undo came): returns the entries whose text changed. */
+  private refreshNameTexts(): NameEntry[] {
+    const changed: NameEntry[] = [];
+    for (const entry of Array.from(this.names.values())) {
+      if (!entry.ast) continue;
+      const refersTo = this.refersToOf(entry);
+      if (refersTo === entry.refersTo) continue;
+      const next = { ...entry, refersTo };
+      this.names.set(next);
+      changed.push(next);
+    }
+    return changed;
+  }
+
+  /** What happens after any change of the names: the peers get it (with the formulas that follow, in one step), the formulas that use names are bound again, and everything is recalculated. */
+  private afterNamesChanged(changed: readonly NameEntry[], removed: readonly string[]): void {
+    const run = (): void => {
+      this.mirrorNames(changed, removed);
+      this.bindNameDependents();
+      this.recalculateAllFormulas();
+    };
+    if (this.collabHandle && !this.isApplyingRemoteChange) this.collabHandle.ydoc.transact(run);
+    else run();
+    this.events.emit('workbookChange', { action: 'names' });
+  }
+
+  /** The names a deleted sheet takes with it and the ones that now refer to `#REF!` (`order`: the sheet names before the delete); returns the entries that changed (for the peers). */
+  private dropNamesOfDeletedSheet(sheetId: string, sheetName: string, order: string[]): NameEntry[] {
+    const changed: NameEntry[] = [];
+    for (const entry of Array.from(this.names.values())) {
+      if (entry.scope === sheetId) {
+        this.names.delete(entry.name, entry.scope);
+        continue;
+      }
+      if (!entry.ast) continue;
+      // a 3D span that has the sheet as an endpoint shrinks inward, as it does in a formula
+      const shrunk = cloneStableAst(entry.ast);
+      shrinkThreeDSpansForDelete(shrunk, sheetName, order);
+      const ast = deleteSheetRefsInAst(shrunk, sheetName);
+      const next = { ...entry, ast };
+      const refersTo = this.refersToOf(next);
+      if (refersTo === entry.refersTo) continue;
+      next.refersTo = refersTo;
+      this.names.set(next);
+      changed.push(next);
+    }
+    return changed;
+  }
+
+  /** Formulas that use `entry` by name follow its rename (Excel's behaviour), as do the other names' definitions. */
+  private renameNameInFormulas(entry: NameEntry, to: string): void {
+    const ctx = this.nameContext(this.buildSheetResolver());
+    const rewrite = (ast: StableFormulaNode, sheetId: string | undefined): StableFormulaNode | undefined => {
+      let hit = false;
+      walkStableAst(ast, (n) => {
+        if (n.type === 'variable' && lookupName(n, sheetId, ctx) === entry) hit = true;
+      });
+      if (!hit) return undefined;
+      const copy = cloneStableAst(ast);
+      walkStableAst(copy, (n) => {
+        if (n.type === 'variable' && lookupName(n, sheetId, ctx) === entry) n.value = to;
+      });
+      return copy;
+    };
+    for (const sheetId of this.formulaSheetIds) {
+      const sheet = this.sheets.get(sheetId) as SheetImpl;
+      for (const [row, col, cell] of sheet.entries()) {
+        const ast = cell.formulaAst && !cell.cachedOnly ? rewrite(cell.formulaAst, sheetId) : undefined;
+        if (ast) sheet.setCell(row, col, { formulaAst: ast });
+      }
+    }
+    for (const other of Array.from(this.names.values())) {
+      const ast = other !== entry && other.ast ? rewrite(other.ast, other.scope) : undefined;
+      if (ast) this.names.set({ ...other, ast });
+    }
+  }
+
+  /** What an evaluation needs to replace the names of a formula. */
+  private nameContext(resolver: SheetResolver): NameExpansionContext {
+    return {
+      table: this.names,
+      sheetIdOf: (name) => this.getSheetIdByName(name),
+      numeric: (entry) => fromStableAst(entry.ast as StableFormulaNode, resolver, this.homeSheetOf(entry.scope), 0, 0),
+    };
+  }
+
+  /**
+   * The graph entry of a formula: what it reads (the stable ids of its references, and of every name it uses, the names they use...) and
+   * whether it must be recalculated on every pass (a volatile function or a 3D reference in it or in a name it uses).
+   */
+  private formulaDependencies(ast: StableFormulaNode, sheetId: string): { deps: FormulaDependencies; volatile: boolean } {
+    const deps = collectStableDependencies(ast);
+    let volatile = formulaIsVolatile(ast);
+    this.forEachUsedName(ast, sheetId, (inner) => {
+      const cells = collectStableDependencies(inner);
+      for (const cell of cells.cells) deps.cells.add(cell);
+      deps.ranges.push(...cells.ranges);
+      volatile = volatile || formulaIsVolatile(inner);
+    });
+    return { deps, volatile };
+  }
+
+  /** Calls `fn` with the formula of every name (with a formula) that `ast` uses, once each, the names those use too (bounded by MAX_NAME_EXPANSIONS). */
+  private forEachUsedName(ast: StableFormulaNode, sheetId: string, fn: (nameAst: StableFormulaNode) => void): void {
+    if (this.names.size === 0) return;
+    const ctx = this.nameContext(this.buildSheetResolver());
+    const seen = new Set<string>();
+    const visit = (node: StableFormulaNode): void => {
+      walkStableAst(node, (n) => {
+        if (n.type !== 'variable' || seen.size >= MAX_NAME_EXPANSIONS) return;
+        const found = lookupName(n, sheetId, ctx);
+        if (found === undefined || found === 'ref' || found.ast === undefined) return;
+        const key = nameKey(found.name, found.scope);
+        if (seen.has(key)) return;
+        seen.add(key);
+        fn(found.ast);
+        visit(found.ast);
+      });
+    };
+    visit(ast);
+  }
+
+  /** After a name was added, changed or removed: every formula that uses a name is registered in the graph again with the cells the name now stands for. */
+  private bindNameDependents(): void {
+    for (const sheetId of this.formulaSheetIds) {
+      const sheet = this.sheets.get(sheetId) as SheetImpl;
+      for (const [row, col, cell] of sheet.entries()) {
+        if (!cell.formulaAst || cell.cachedOnly) continue;
+        let uses = false;
+        walkStableAst(cell.formulaAst, (n) => {
+          if (n.type === 'variable') uses = true;
+        });
+        if (!uses) continue;
+        const { deps, volatile } = this.formulaDependencies(cell.formulaAst, sheetId);
+        this.formulaGraph.addFormula(this.graphKey(sheetId, row, col), cell.formula as string, deps, volatile);
+      }
+    }
+  }
+
   setActiveSheet(sheetId: string): void {
     if (!this.sheets.has(sheetId)) {
       throw new Error(`Sheet not found: ${sheetId}`);
@@ -323,8 +770,8 @@ export class WorkbookImpl implements Workbook {
     renames.set(foldSheetName(oldName), newName);
     // Rewrite cross-sheet references so they follow the rename instead of
     // breaking to #REF!, then recompute the affected formulas.
-    this.rewriteSheetNamesInFormulas(renames);
-    this.mirrorSheetRename(sheetId, newName);
+    const namesChanged = this.rewriteSheetNamesInFormulas(renames);
+    this.mirrorSheetRename(sheetId, newName, namesChanged);
     this.recalculateAllFormulas();
     this.events.emit('sheetRename', { sheetId, oldName, newName });
   }
@@ -546,9 +993,9 @@ export class WorkbookImpl implements Workbook {
 
     const resolver = this.buildSheetResolver();
     const formulaAst = toStableAst(parseResult.ast, resolver, sheet, row, col);
-    const stableDeps = collectStableDependencies(formulaAst);
+    const { deps: stableDeps, volatile } = this.formulaDependencies(formulaAst, sheet.id);
 
-    this.formulaGraph.addFormula(cellKey, formula, stableDeps, formulaIsVolatile(formulaAst));
+    this.formulaGraph.addFormula(cellKey, formula, stableDeps, volatile);
 
     // Store both AST (truth) and input string (display cache; gets refreshed
     // from the AST on every evaluation).
@@ -685,6 +1132,39 @@ export class WorkbookImpl implements Workbook {
     this.recalculateDependents(this.graphKey(sheetId, row, col), sheetId, members);
   }
 
+  /**
+   * For an import: a one-cell formula (not value-volatile: no RAND, NOW, INDIRECT in it or in a name it uses; OFFSET is deterministic) is evaluated now (an import that keeps the saved results has not) and held to the result the file saved:
+   * when `matches` says the engine's is not that one, it becomes a cached-only formula (the file's text, the
+   * saved value, never recalculated) and true is returned. Otherwise the saved value stays (an import that recalculates keeps the engine's). With `recalculate` the
+   * formulas reading a cell that was kept are evaluated again. False when the cell is no calculated formula.
+   */
+  keepSavedFormula(sheetId: string | undefined, row: number, col: number, formula: string, saved: Cell['value'], matches: (engine: unknown) => boolean, recalculate: boolean): boolean {
+    const key = this.graphKey(sheetId, row, col);
+    const node = this.formulaGraph.nodes.get(key);
+    if (!node) return false;
+    if (node.volatile && this.isValueVolatile(sheetId, row, col)) return false;
+    const engine = this.evaluateFormulaCell(sheetId, row, col);
+    if (matches(engine)) {
+      if (!recalculate) {
+        this.setCell(sheetId, row, col, { value: saved });
+        this.formulaGraph.markClean(key, saved);
+      }
+      return false;
+    }
+    this.formulaGraph.removeFormula(key);
+    this.setCell(sheetId, row, col, { formula, formulaAst: undefined, value: saved, cachedOnly: true });
+    if (recalculate) this.recalculateDependents(key, sheetId);
+    return true;
+  }
+
+  /** Whether the formula of a cell (or a name it uses) calls a function whose result differs by nature from one calculation to the next (RAND, NOW, INDIRECT). */
+  private isValueVolatile(sheetId: string | undefined, row: number, col: number): boolean {
+    const ast = this.getCell(sheetId, row, col)?.formulaAst as StableFormulaNode; // (a graph node has one)
+    let volatile = formulaIsValueVolatile(ast);
+    if (!volatile) this.forEachUsedName(ast, this.getSheet(sheetId).id, (inner) => void (volatile = volatile || formulaIsValueVolatile(inner)));
+    return volatile;
+  }
+
   /** The spill region a cell anchors (extent and values), or undefined when it does not spill. */
   getSpillRegion(sheetId: string | undefined, row: number, col: number): { rows: number; cols: number; values: unknown[][] } | undefined {
     const region = this.getSpillIndex(sheetId).regionAt(row, col);
@@ -754,11 +1234,27 @@ export class WorkbookImpl implements Workbook {
         throw e;
       }
 
+      // A defined name in the formula is replaced by what it refers to (the display string below keeps the name)
+      if (this.names.size > 0) numericAst = expandNames(numericAst, sheet.id, this.nameContext(resolver));
+
       // Refresh the display string from the AST so the user sees A1
       // notation that tracks structural edits (insert/delete/sort).
       const refreshedFormula = renderStableAst(stableAst, resolver, sheet);
       refreshedText = refreshedFormula;
 
+      // INDIRECT("Total") reads the name as a formula would; a name that uses INDIRECT of itself is cut off after MAX_NAME_EXPANSIONS reads
+      let nameReads = 0;
+      const nameForIndirect = (text: string): ParsedFormulaNode | undefined => {
+        const names = this.nameContext(resolver);
+        const found = lookupName({ value: text }, sheet.id, names);
+        if (found === undefined || found === 'ref' || found.ast === undefined) return undefined;
+        if (++nameReads > MAX_NAME_EXPANSIONS) throw new Error('#REF!');
+        try {
+          return expandNames(names.numeric(found), sheet.id, names);
+        } catch {
+          throw new Error('#REF!'); // (a reference of the name is gone)
+        }
+      };
       const evaluationContext = {
         getCellValue: (r: number, c: number, sId?: string, sheetName?: string) => {
           let targetSheetId = sId ?? sheetId;
@@ -800,6 +1296,7 @@ export class WorkbookImpl implements Workbook {
           return !!(target && (target.formula || target.formulaAst));
         },
         getSheetNames: () => this.getSheetNames(),
+        ...(this.names.size > 0 ? { resolveName: nameForIndirect } : {}),
         dateSystem: this.date1904 ? (1904 as const) : (1900 as const),
         getSpillRegion: (r: number, c: number, sheetName?: string) => {
           // (A sheet that no longer exists never gets this far: its reference is #REF! already.)
@@ -1166,13 +1663,21 @@ export class WorkbookImpl implements Workbook {
    * new name (Excel behavior) instead of breaking to #REF!. The display string
    * is refreshed from the AST on the next evaluation.
    */
-  private rewriteSheetNamesInFormulas(renames: ReadonlyMap<string, string>): void {
-    if (renames.size === 0) return;
+  private rewriteSheetNamesInFormulas(renames: ReadonlyMap<string, string>): NameEntry[] {
+    if (renames.size === 0) return [];
     for (const [, sheet] of this.sheets.entries()) {
       for (const [, , cell] of sheet.entries()) {
         if (cell.formulaAst) renameSheetsInAst(cell.formulaAst, renames);
       }
     }
+    // the defined names follow too (a copy is edited: the history keeps the AST it has)
+    for (const entry of Array.from(this.names.values())) {
+      if (!entry.ast) continue;
+      const ast = cloneStableAst(entry.ast);
+      renameSheetsInAst(ast, renames);
+      this.names.set({ ...entry, ast });
+    }
+    return this.refreshNameTexts();
   }
 
   /** The spill overlay for a sheet, created lazily. */
@@ -1346,6 +1851,8 @@ export class WorkbookImpl implements Workbook {
 
     return {
       sheets,
+      // (the ASTs are copied: a sheet rename edits a name's AST in place)
+      names: Array.from(this.names.values(), (entry) => ({ ...entry, ast: entry.ast && cloneStableAst(entry.ast) })),
       activeSheetId: this.activeSheetId,
       selection: { ...this.selection },
     };
@@ -1390,6 +1897,11 @@ export class WorkbookImpl implements Workbook {
     }
     this.normaliseSheetNames();
 
+    // Restore the defined names (their ASTs hold ids and sheet names, which are back as they were)
+    this.names.clear();
+    for (const entry of snapshot.names) this.names.set({ ...entry, ast: entry.ast && cloneStableAst(entry.ast) });
+    this.refreshNameTexts();
+
     // Restore active sheet
     this.activeSheetId = snapshot.activeSheetId;
 
@@ -1412,8 +1924,8 @@ export class WorkbookImpl implements Workbook {
         }
         if (!ast) continue;
         const cellKey = this.graphKey(sheetId, row, col);
-        const deps = collectStableDependencies(ast);
-        this.formulaGraph.addFormula(cellKey, cell.formula ?? '', deps, formulaIsVolatile(ast));
+        const { deps, volatile } = this.formulaDependencies(ast, sheetId);
+        this.formulaGraph.addFormula(cellKey, cell.formula ?? '', deps, volatile);
       }
     }
 
@@ -1660,6 +2172,7 @@ export class WorkbookImpl implements Workbook {
       selection: { ...this.selection },
       date1904: this.date1904 ? true : undefined,
       calcSettings: this.calcSettings ? { ...this.calcSettings } : undefined,
+      names: this.names.size > 0 ? this.sortedNames().map((entry) => this.dataOf(entry)) : undefined,
     };
   }
 
@@ -1670,6 +2183,7 @@ export class WorkbookImpl implements Workbook {
     // Clear existing state
     this.sheets.clear();
     this.formulaSheetIds.clear();
+    this.names.clear();
     this.formulaGraph = new FormulaGraphImpl();
     this.spillIndexes.clear();
     this.stylePool.clear();
@@ -1842,6 +2356,9 @@ export class WorkbookImpl implements Workbook {
     }
     if (!this.isSheetVisible(this.activeSheetId)) this.activeSheetId = this.getVisibleSheetIds()[0] ?? this.activeSheetId;
 
+    // The defined names (after the sheets: a name is local to one, and its references are bound to their ids)
+    this.loadNames(data.names);
+
     // Re-attach structure listeners. setData replaces every SheetImpl instance,
     // so the listeners are gone — without this, a structural edit (insert/delete
     // row/col) after a load stops recalculating dependent formulas, and (in
@@ -1961,8 +2478,7 @@ export class WorkbookImpl implements Workbook {
         }
         if (!ast) continue;
         const cellKey = this.graphKey(sheetId, row, col);
-        const deps = collectStableDependencies(ast);
-        const volatile = formulaIsVolatile(ast);
+        const { deps, volatile } = this.formulaDependencies(ast, sheetId);
         this.formulaGraph.addFormula(cellKey, cell.formula ?? '', deps, volatile);
         // (a one-cell array formula is a plain formula here: its saved result is its value)
         const spills = cell.arraySpan !== undefined && cell.arraySpan.rows * cell.arraySpan.cols > 1;
@@ -2261,12 +2777,15 @@ export class WorkbookImpl implements Workbook {
     if (this.isApplyingRemoteChange) return;
     const sheetId = edited.id;
     const shifted = edit && edit.count > 0 ? this.shiftCachedOnlyFormulas(edited, edit) : [];
+    // (a name's text follows the rows: what it refers to is rendered again, and the names that changed go to the peers with the structure)
+    const namesChanged = this.refreshNameTexts();
     if (affectsFormulas) this.recalculateAllFormulas();
     if (this.collabHandle) {
       const ydoc = this.collabHandle.ydoc;
       ydoc.transact(() => {
         this.mirrorSheetStructure(sheetId);
         for (const { sheetId: id, row, col } of shifted) this.mirrorCellWrite(id, row, col);
+        this.mirrorNames(namesChanged);
       });
     }
   }
@@ -2279,6 +2798,11 @@ export class WorkbookImpl implements Workbook {
    */
   private retargetRangeCorners(edited: SheetImpl, edit: StructuralEdit): void {
     if (edit.count <= 0) return;
+    // a defined name's references are retargeted the same way (the name's own AST: `refreshNameTexts` renders it after the delete)
+    for (const entry of Array.from(this.names.values())) {
+      const ast = entry.ast && retargetRangesForDelete(entry.ast, edited, edit);
+      if (ast) this.names.set({ ...entry, ast });
+    }
     for (const [sheetId, sheet] of this.sheets) {
       const { cells } = sheet as SheetImpl;
       if (!cells.maybeFormulas) continue;
@@ -2289,12 +2813,8 @@ export class WorkbookImpl implements Workbook {
         const formulaAst = retargetRangesForDelete(cell.formulaAst, edited, edit);
         if (!formulaAst) continue;
         (sheet as SheetImpl).setCell(row, col, { formulaAst });
-        this.formulaGraph.addFormula(
-          this.graphKey(sheetId, row, col),
-          cell.formula ?? '',
-          collectStableDependencies(formulaAst),
-          formulaIsVolatile(formulaAst),
-        );
+        const { deps, volatile } = this.formulaDependencies(formulaAst, sheetId);
+        this.formulaGraph.addFormula(this.graphKey(sheetId, row, col), cell.formula ?? '', deps, volatile);
       }
       cells.maybeFormulas = anyFormula;
     }
@@ -2465,6 +2985,11 @@ export class WorkbookImpl implements Workbook {
     const yTypes = getWorkbookYTypes(ydoc);
     ydoc.transact(() => {
       yTypes.sheets.delete(sheetId);
+      // The names local to the sheet
+      const namePrefix = `s:${sheetId}:`;
+      for (const key of Array.from(yTypes.names.keys())) {
+        if (key.startsWith(namePrefix)) yTypes.names.delete(key);
+      }
       // Remove from sheetIds order
       const ids = yTypes.sheetIds.toArray();
       const idx = ids.indexOf(sheetId);
@@ -2474,6 +2999,29 @@ export class WorkbookImpl implements Workbook {
       for (const key of Array.from(yTypes.threads.keys())) {
         if (key.startsWith(prefix)) yTypes.threads.delete(key);
       }
+    });
+  }
+
+  /**
+   * Echo names into the workbook's `names` map (flat keys, see `nameKey`): the given entries are written when they differ from what the map
+   * holds, the given keys removed. Schema 5 is stamped first, in the same transaction, so a client that does not know names is refused
+   * before it can read the room.
+   */
+  private mirrorNames(changed: readonly NameEntry[], removed: readonly string[] = []): void {
+    if (!this.collabHandle || this.isApplyingRemoteChange) return;
+    if (changed.length === 0 && removed.length === 0) return;
+    const ydoc = this.collabHandle.ydoc;
+    const yNames = getWorkbookYTypes(ydoc).names;
+    ydoc.transact(() => {
+      if (changed.length > 0) stampSchemaVersion(ydoc);
+      for (const entry of changed) {
+        const data = this.dataOf(entry);
+        const key = nameKey(data.name, data.scope);
+        if (JSON.stringify(yNames.get(key)) !== JSON.stringify(data)) yNames.set(key, data);
+      }
+      for (const key of removed) if (yNames.has(key)) yNames.delete(key);
+      // (a sheet's names another peer added while it was deleted)
+      dropOrphanNameKeys(ydoc, new Set(this.sheets.keys()));
     });
   }
 
@@ -2489,7 +3037,7 @@ export class WorkbookImpl implements Workbook {
   }
 
   /** Echo a sheet rename. */
-  private mirrorSheetRename(sheetId: string, newName: string): void {
+  private mirrorSheetRename(sheetId: string, newName: string, namesChanged: readonly NameEntry[]): void {
     if (!this.collabHandle || this.isApplyingRemoteChange) return;
     const ydoc = this.collabHandle.ydoc;
     const yTypes = getWorkbookYTypes(ydoc);
@@ -2499,6 +3047,7 @@ export class WorkbookImpl implements Workbook {
     if (!meta) return;
     ydoc.transact(() => {
       meta.set('name', newName);
+      this.mirrorNames(namesChanged);
     });
   }
 

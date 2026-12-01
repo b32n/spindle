@@ -18,6 +18,8 @@ import { HeaderContextMenu } from './HeaderContextMenu';
 import { FilterModal } from './FilterModal';
 import { FormatCellsModal } from './FormatCellsModal';
 import { FindReplaceModal, type FindReplaceState } from './FindReplaceModal';
+import { NameManagerModal } from './NameManagerModal';
+import { focusGridCanvas, referenceForSelection } from './nameManager';
 import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder } from '@b32nio/spindle-sheets-core';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import { parseDateString } from '@b32nio/spindle-sheets-core';
@@ -126,6 +128,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   const [editingCellFormat, setEditingCellFormat] = useState<CellFormat | undefined>(undefined);
   const [dimensionVersion, setDimensionVersion] = useState(0);
   const [showComments, setShowComments] = useState(false);
+  // the name manager: open, with the reference (the selection) a new name starts from
+  const [nameManager, setNameManager] = useState<{ reference?: string } | null>(null);
   const [originalEditingSheetId, setOriginalEditingSheetId] = useState<string | null>(null);
   const canvasGridRef = useRef<HTMLDivElement>(null);
   const editOverlayRef = useRef<EditOverlayRef>(null);
@@ -913,6 +917,12 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             applyStyleToSelection(styleShortcut(key)!);
             break;
             
+          case 'f3':
+            // Ctrl+F3 to open the name manager (Excel's key)
+            e.preventDefault();
+            setNameManager({ reference: referenceForSelection(workbook, workbook.getSelection()) });
+            break;
+
           case 'f':
             // Ctrl+F to open find & replace
             e.preventDefault();
@@ -1059,6 +1069,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         }}
         onToggleComments={() => setShowComments((v) => !v)}
         commentsActive={showComments}
+        onNameManager={() => setNameManager({ reference: referenceForSelection(workbook, workbook.getSelection()) })}
         onBold={() => applyStyleToSelection((s) => ({ ...s, bold: !s?.bold }))}
         onItalic={() => applyStyleToSelection((s) => ({ ...s, italic: !s?.italic }))}
         onUnderline={() => applyStyleToSelection(toggleUnderline)}
@@ -1704,6 +1715,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           onClose={handleCloseFindReplace}
         />
       )}
+      {nameManager && <NameManagerModal workbook={workbook} initialReference={nameManager.reference} readOnly={readOnly} onClose={() => { setNameManager(null); setDimensionVersion((v) => v + 1); focusGridCanvas(canvasGridRef.current); }} />}
       {importDialog}
     </div>
   );

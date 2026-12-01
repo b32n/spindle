@@ -41,6 +41,7 @@ import {
   hydrateYDocFromData,
   readSchemaVersion,
   stampSchemaVersion,
+  dropOrphanNameKeys,
   serializeYDocToData,
 } from './y-schema';
 import type { WorkbookData } from '../types';
@@ -132,7 +133,7 @@ export async function attachCollabToWorkbook(
   // types — per-sheet cells/rowOrder/etc. — are tracked transitively.
   const yTypes = getWorkbookYTypes(ydoc);
   const undoManager = new Y.UndoManager(
-    [yTypes.meta, yTypes.stylePool, yTypes.formatPool, yTypes.sheetIds, yTypes.sheets],
+    [yTypes.meta, yTypes.stylePool, yTypes.formatPool, yTypes.sheetIds, yTypes.sheets, yTypes.names],
     { trackedOrigins: new Set([null, undefined]), captureTimeout: 500 },
   );
 
@@ -245,6 +246,10 @@ export async function attachCollabToWorkbook(
   // client is refused on its next join. Idempotent (a seeded room already says 3); under SEED_ORIGIN, out of the undo stack.
   if (readSchemaVersion(ydoc) < COLLAB_SCHEMA_VERSION && getWorkbookYTypes(ydoc).sheetIds.length > 0) {
     ydoc.transact(() => stampSchemaVersion(ydoc), SEED_ORIGIN);
+  }
+  // Names of a sheet that was deleted while another peer added one to it are removed (nobody reads them; out of the undo stack)
+  if (getWorkbookYTypes(ydoc).sheetIds.length > 0) {
+    ydoc.transact(() => dropOrphanNameKeys(ydoc, new Set(getWorkbookYTypes(ydoc).sheetIds.toArray())), SEED_ORIGIN);
   }
 
   // Contribute locally-restored state so a relay that never saw it gets it.

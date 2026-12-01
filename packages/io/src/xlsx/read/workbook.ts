@@ -7,6 +7,14 @@ import type {
   XlsxSheetState,
   XlsxWorkbookInfo,
 } from '@b32nio/spindle-shared/export/xlsx';
+import {
+  DEFINED_NAME_MAX_LENGTH,
+  DEFINED_NAME_MAX_REFERS_TO,
+  canonicalDefinedName,
+  definedNameProblem,
+  foldDefinedName,
+  hasBuiltinPrefix,
+} from '@b32nio/spindle-shared';
 import { ImportError } from '../../common/import-error';
 import { MAX_ITERATE_COUNT } from '../calc-properties';
 import { isTrue, kid, kids, type XmlElement } from '../xml';
@@ -123,14 +131,24 @@ async function readSheetRef(el: XmlElement, index: number, scan: SheetScan, pkg:
   };
 }
 
-/** A `<definedName>` as a name: `undefined` for one without a name. */
+/**
+ * A `<definedName>` as a name: `undefined` for one the editor's rules refuse (no name, a name that is not valid by ECMA-376 and Excel's rules
+ * (`definedNameProblem`: characters, length, a cell address like `A1` or `R1C1`), a built-in name other than `_xlnm.`-something with a sheet to
+ * belong to, a definition empty or over the length limit), so what is read is only what can be written back. Built-in names other than the print area
+ * and titles are kept as the reader's facts (the detector reports what is done with them).
+ */
 function toDefinedName(attrs: Readonly<Record<string, string>>, text: string): XlsxDefinedName | undefined {
   const name = attrs.name;
   if (name === undefined || name === '') return undefined;
-  const dn: XlsxDefinedName = { name, ref: flat(text.trim().replace(/^=/, '')), builtin: name.startsWith('_xlnm.') };
+  const builtin = hasBuiltinPrefix(name);
+  if (builtin ? name.length > DEFINED_NAME_MAX_LENGTH : definedNameProblem(name) !== undefined) return undefined;
+  const ref = text.trim().replace(/^=/, '');
+  if (ref.length === 0 || ref.length > DEFINED_NAME_MAX_REFERS_TO) return undefined;
+  // (the print area and titles are `_xlnm.Print_Area` and `_xlnm.Print_Titles` whatever case the file wrote: one name, and written back as Excel has it)
+  const dn: XlsxDefinedName = { name: flat(canonicalDefinedName(name)), ref: flat(ref), builtin };
   put(dn, 'localSheetId', intAttr(attrs.localSheetId));
   put(dn, 'hidden', boolAttr(attrs.hidden));
-  put(dn, 'comment', attrs.comment);
+  put(dn, 'comment', attrs.comment === undefined ? undefined : truncate(attrs.comment, DEFINED_NAME_MAX_COMMENT));
   return dn;
 }
 
@@ -148,6 +166,7 @@ interface WorkbookParse extends ParsedTree {
 function parseWorkbook(text: string, maxElements: number, maxNames: number): WorkbookParse {
   const builder = new TreeBuilder({ left: maxElements });
   const definedNames: XlsxDefinedName[] = [];
+  const seen = new Set<string>();
   let depth = 0;
   let listSeen = false;
   let inList = false;
@@ -170,16 +189,21 @@ function parseWorkbook(text: string, maxElements: number, maxNames: number): Wor
       else if (depth === 3 && attrs !== undefined) {
         const dn = toDefinedName(attrs, nameText);
         attrs = undefined;
-        if (dn !== undefined) {
-          if (definedNames.length < maxNames) definedNames.push(dn);
-          else namesLeftOut++;
+        // (a name repeated in its scope, in any case, is the first one: Excel refuses the file otherwise)
+        const key = dn === undefined ? undefined : `${dn.localSheetId ?? 'w'}:${foldDefinedName(dn.name)}`;
+        if (dn !== undefined && key !== undefined && !seen.has(key)) {
+          if (definedNames.length < maxNames) {
+            definedNames.push(dn);
+            seen.add(key);
+          } else namesLeftOut++;
         }
       } else if (depth === 2) inList = false;
       depth--;
     },
     text(chunk) {
       if (inList) {
-        if (depth === 3 && attrs !== undefined) nameText += chunk;
+        // (a definition over the limit is refused whatever its length: only the part that decides it is kept)
+        if (depth === 3 && attrs !== undefined && nameText.length <= DEFINED_NAME_MAX_REFERS_TO) nameText += chunk;
       } else builder.text(chunk);
     },
     halted: () => builder.dropped,
@@ -188,6 +212,9 @@ function parseWorkbook(text: string, maxElements: number, maxNames: number): Wor
   return { root: wellFormed ? builder.root : undefined, overLimit: false, definedNames, namesLeftOut };
 }
 
+
+/** The longest comment of a defined name Excel writes. */
+const DEFINED_NAME_MAX_COMMENT = 255;
 
 const CALC_MODES = new Set(['auto', 'manual', 'autoNoTable']);
 

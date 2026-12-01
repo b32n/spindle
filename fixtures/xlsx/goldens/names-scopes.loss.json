@@ -1,0 +1,27 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 3,
+      "effect": "lost: 1 kept as text and written back, but not calculated (a formula that uses one shows its saved value); 2 left out (not a valid name, a repeated name, or a print setting of no sheet)",
+      "id": "xlsx.definedNames",
+      "label": "named range(s)/name(s)",
+      "state": "lost",
+      "where": [
+        "A1",
+        "total",
+        "Odd"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: shown from the value saved in the file; the saved value and the formula are kept and written back, and the formula's cell references follow row and column insert and delete (they do not follow anything else, and the value does not update when the cells it refers to change, so it may be out of date; Excel recalculates the formula when the file is reopened, possibly to a different result)",
+      "id": "xlsx.formulas.cachedOnly",
+      "label": "formula(s) the editor cannot calculate (kept as saved)",
+      "state": "kept",
+      "where": [
+        "Data"
+      ]
+    }
+  ]
+}

@@ -38,15 +38,6 @@
       ]
     },
     {
-      "count": 1,
-      "effect": "lost: not imported; formulas using them keep their saved value and do not update",
-      "id": "xlsx.definedNames",
-      "label": "named range(s)/name(s)",
-      "where": [
-        "Quarter1"
-      ]
-    },
-    {
       "count": 2,
       "effect": "lost: not imported",
       "id": "xlsx.print.setup",

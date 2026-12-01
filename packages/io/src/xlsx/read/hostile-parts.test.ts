@@ -41,7 +41,7 @@ describe('hostile workbook-level parts: each costs what it keeps, not what its s
     ],
     ['300,000 shared strings', () => ({ 'xl/sharedStrings.xml': `<sst ${MAIN_NS}>${rep(N, (i) => `<si><t>${i}</t></si>`)}</sst>` }), (r) => expect(r.sharedStrings).toHaveLength(N)],
     ['one shared string of 100,000 rich runs', () => ({ 'xl/sharedStrings.xml': `<sst ${MAIN_NS}><si>${rep(100_000, () => '<r><rPr><b/></rPr><t>x</t></r>')}</si></sst>` }), (r) => expect(r.sharedStrings?.[0].runs).toHaveLength(100_000)],
-    ['300,000 defined names', () => ({ 'xl/workbook.xml': `<workbook ${MAIN_NS} ${REL_NS}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets><definedNames>${rep(N, (i) => `<definedName name="n${i}">A1</definedName>`)}</definedNames></workbook>` }), (r) => expect(r.workbook?.definedNames).toHaveLength(N)],
+    ['300,000 defined names', () => ({ 'xl/workbook.xml': `<workbook ${MAIN_NS} ${REL_NS}><sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets><definedNames>${rep(N, (i) => `<definedName name="n_${i}">A1</definedName>`)}</definedNames></workbook>` }), (r) => expect(r.workbook?.definedNames).toHaveLength(N)],
     [
       '300,000 workbook relationships',
       () => ({ 'xl/_rels/workbook.xml.rels': relsXml([['rId1', 'worksheet', 'worksheets/sheet1.xml'], ...Array.from({ length: N }, (_, i) => [`x${i}`, 'styles', `s${i}.xml`] as [string, string, string])]) }),

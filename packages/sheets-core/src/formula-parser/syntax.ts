@@ -322,8 +322,7 @@ class SyntaxParser {
     // TRUE / FALSE route through the registered TRUE()/FALSE() so AND/OR and
     // comparisons see a real boolean.
     if (upper === 'TRUE' || upper === 'FALSE') return { type: 'function', functionName: upper, args: [] };
-    // A defined name. Names are not resolved yet, so it evaluates to #NAME?, but
-    // it is kept as written so the formula text survives (a round trip, an export).
+    // A defined name, kept as written (the workbook resolves it when the formula is evaluated).
     return { type: 'variable', value: t.text };
   }
 
@@ -404,6 +403,10 @@ class SyntaxParser {
         break;
       case 'err':
         return { type: 'error', value: t.value };
+      case 'ident':
+        // `Sheet1!Total`: a defined name written with the sheet it is local to
+        if (sheet.end === undefined && this.peekOp() !== '(') return { type: 'variable', value: t.text, scope: sheet.start };
+        throw this.unexpected(t, `a reference must follow "${sheet.start}!"`);
       default:
         throw this.unexpected(t, `a reference must follow "${sheet.start}!"`);
     }

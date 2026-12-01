@@ -1338,3 +1338,99 @@ describe('full id coverage', () => {
     for (const id of FULL_IDS) expect(ids(report)).toContain(id);
   });
 });
+
+// ---------------------------------------------------------------------------
+// Defined names (S8): with a host that keeps names, only what it leaves out or keeps as text is reported
+// ---------------------------------------------------------------------------
+
+describe('defined names with isDefinedNameSupported', () => {
+  const names = (...els: string[]) => `<definedNames>${els.join('')}</definedNames>`;
+  const dn = (name: string, ref: string, attrs = '') => `<definedName name="${name}"${attrs}>${ref}</definedName>`;
+  const book = (inner: string, rows = '<row r="1"><c r="A1"><v>1</v></c></row>') => build({ sheets: [{ name: 'Data', rows }, { name: 'Two' }], workbook: inner });
+  const keeps = (text: string[] = []) => (n: { ref: string }): boolean | string[] => (text.includes(n.ref) ? false : true);
+
+  it('without the option every name, print area and print titles are reported as lost, as before', async () => {
+    const bytes = await book(names(dn('Total', 'Data!$A$1'), dn('_xlnm.Print_Area', 'Data!$A$1', ' localSheetId="0"'), dn('_xlnm.Print_Titles', 'Data!$1:$1', ' localSheetId="0"')));
+    const report = await full(bytes);
+    expect(item(report, 'xlsx.definedNames')).toMatchObject({ count: 1, where: ['Total'] });
+    expect(item(report, 'xlsx.print.areas')?.count).toBe(1);
+    expect(item(report, 'xlsx.print.titles')?.count).toBe(1);
+  });
+
+  it('reports nothing for names the host keeps, and no print area or titles item', async () => {
+    const bytes = await book(names(dn('Total', 'Data!$A$1'), dn('_xlnm.Print_Area', 'Data!$A$1', ' localSheetId="0"'), dn('_xlnm.Print_Titles', 'Data!$1:$1', ' localSheetId="1"'), dn('_xlnm._FilterDatabase', 'Data!$A$1:$B$2', ' localSheetId="0" hidden="1"')));
+    const report = await full(bytes, { isDefinedNameSupported: keeps() });
+    expect(ids(report)).toEqual([]);
+  });
+
+  it('reports the names kept as text (approximated) and the names left out (lost), counts them, and names the first few', async () => {
+    const bytes = await book(
+      names(
+        dn('Fine', 'Data!$A$1'),
+        dn('Text', 'SUM(T[c])'),
+        dn('A1', 'Data!$A$1'), // a cell address
+        dn('has space', '1'),
+        dn('fine', 'Data!$A$2'), // a repeat in another case
+        dn('Local', '1', ' localSheetId="1"'),
+        dn('Local', '2', ' localSheetId="1"'), // a repeat in its scope
+        dn('Local', '3', ' localSheetId="0"'), // the same name in another scope: fine
+        dn('_xlnm.Print_Area', 'Data!$A$1'), // a built-in of no sheet
+        dn('_xlnm.Print_Titles', 'Data!$1:$1', ' localSheetId="9"'), // a built-in of a sheet that is not there
+        dn('Empty', ''),
+        dn('Long', `1${'+1'.repeat(5000)}`)
+      )
+    );
+    const r = item(await full(bytes, { isDefinedNameSupported: keeps(['SUM(T[c])']) }), 'xlsx.definedNames');
+    expect(r).toMatchObject({ count: 9, state: 'lost' });
+    expect(r?.effect).toMatch(/^lost: 1 kept as text.*8 left out/);
+    expect(r?.where).toHaveLength(5);
+    expect(r?.where?.slice(0, 2)).toEqual(['A1', 'has space']);
+    // only text names: approximated
+    const soft = item(await full(await book(names(dn('Text', 'SUM(T[c])'))), { isDefinedNameSupported: keeps(['SUM(T[c])']) }), 'xlsx.definedNames');
+    expect(soft).toMatchObject({ count: 1, state: 'approximated', where: ['Text'] });
+    expect(soft?.effect).toMatch(/^approximated: 1 kept as text/);
+  });
+
+  it('names with a relative reference are kept as text (approximated) with the reason, and so are the names that use them', async () => {
+    const support = (n: { ref: string }): 'relative' | string[] | boolean => (n.ref === 'Data!A1' ? 'relative' : n.ref === 'Rel*2' ? ['REL'] : true);
+    const bytes = await book(names(dn('Rel', 'Data!A1'), dn('Dep', 'Rel*2'), dn('Fine', 'Data!$A$1'), dn('_xlnm.Print_Area', 'Data!A1', ' localSheetId="0"')));
+    const r = item(await full(bytes, { isDefinedNameSupported: support }), 'xlsx.definedNames');
+    expect(r).toMatchObject({ count: 3, state: 'approximated' });
+    expect(r?.where).toEqual(['_xlnm.Print_Area', 'Rel', 'Dep']);
+    expect(r?.effect).toContain('3 kept as text and written back');
+    expect(r?.effect).toContain('2 of those with a relative reference');
+  });
+
+  it('a nameless entry is not a name, and a print area the host keeps as text counts as text', async () => {
+    const bytes = await book(names(dn('', '1'), dn('_xlnm.Print_Area', 'Data!$A$1+', ' localSheetId="0"')));
+    const r = item(await full(bytes, { isDefinedNameSupported: keeps(['Data!$A$1+']) }), 'xlsx.definedNames');
+    expect(r).toMatchObject({ count: 1, state: 'approximated', where: ['_xlnm.Print_Area'] });
+  });
+
+  it('a name local to a chart sheet is left out', async () => {
+    const bytes = await build({ sheets: [{ name: 'Data' }, { name: 'Chart', kind: 'chartsheet', raw: '<chartsheet/>' }], workbook: names(dn('Local', '1', ' localSheetId="1"')) });
+    expect(item(await full(bytes, { isDefinedNameSupported: keeps() }), 'xlsx.definedNames')).toMatchObject({ count: 1, state: 'lost' });
+  });
+
+  it('keeps at most MAX_DEFINED_NAMES names; the rest are left out', async () => {
+    const many = Array.from({ length: 20_005 }, (_, i) => dn(`n_${i}`, '1'));
+    const r = item(await full(await book(names(...many)), { isDefinedNameSupported: keeps() }), 'xlsx.definedNames');
+    expect(r?.count).toBe(5);
+  });
+
+  it('a formula is evaluated only when every name it uses is usable (the host\'s answer, and the names that name uses, transitively)', async () => {
+    const rows = '<row r="1">' + cell('A1', '<f>Base+1</f><v>1</v>') + cell('A2', '<f>Chain</f><v>1</v>') + cell('A3', '<f>Broken+1</f><v>1</v>') + cell('A4', '<f>Missing</f><v>1</v>') + cell('A5', '<f>BASE*2</f><v>1</v>') + '</row>';
+    const bytes = await book(names(dn('Base', 'Data!$A$1'), dn('Chain', 'Base*2'), dn('Broken', 'Text+1'), dn('Text', 'SUM(T[c])')), rows);
+    const seen: string[][] = [];
+    const report = await full(bytes, {
+      isDefinedNameSupported: ({ ref }) => (ref === 'SUM(T[c])' ? false : /^[A-Za-z]+(?=[*+])/.exec(ref) ? [/^[A-Za-z]+/.exec(ref)![0].toUpperCase()] : true),
+      isFormulaEvaluable: (_text, usable) => {
+        seen.push([...usable].sort());
+        return !/Missing|Broken/.test(_text) || (/Broken/.test(_text) ? usable.has('BROKEN') : usable.has('MISSING'));
+      },
+    });
+    expect(seen[0]).toEqual(['BASE', 'CHAIN']);
+    expect(item(report, 'xlsx.formulas.cachedOnly')?.count).toBe(2);
+    expect(item(report, 'xlsx.definedNames')).toMatchObject({ count: 2, state: 'approximated' });
+  });
+});

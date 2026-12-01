@@ -126,7 +126,7 @@ export const SHAPES = {
   // theme, workbook, relationships, content types
   'theme-1m': () => ({ 'xl/theme/theme1.xml': `<a:theme xmlns:a="urn:a"><a:themeElements><a:clrScheme>${rep(1_000_000, (i) => `<a:accent${(i % 6) + 1}><a:srgbClr val="${(i % 0xffffff).toString(16).padStart(6, '0')}"/></a:accent${(i % 6) + 1}>`)}</a:clrScheme></a:themeElements></a:theme>` }),
   'sheet-rels-1m': () => ({ 'xl/_rels/workbook.xml.rels': relsXml([['rId1', 'worksheet', 'worksheets/sheet1.xml'], ...Array.from({ length: 1_000_000 }, (_, i) => [`x${i}`, 'worksheet', `worksheets/s${i}.xml`] as [string, string, string])]) }),
-  'defined-names-1m': () => ({ 'xl/workbook.xml': workbook('<sheet name="S" sheetId="1" r:id="rId1"/>', `<definedNames>${rep(1_000_000, (i) => `<definedName name="n${i}">S!$A$${(i % 1000) + 1}</definedName>`)}</definedNames>`) }),
+  'defined-names-1m': () => ({ 'xl/workbook.xml': workbook('<sheet name="S" sheetId="1" r:id="rId1"/>', `<definedNames>${rep(1_000_000, (i) => `<definedName name="n_${i}">S!$A$${(i % 1000) + 1}</definedName>`)}</definedNames>`) }),
   'content-types-1m': () => ({ '[Content_Types].xml': `${CT}${rep(1_000_000, (i) => `<Override PartName="/xl/p${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sharedStrings+xml"/>`)}</Types>` }),
   // entity-dense text, as one string (shared strings, which keep it) and as a cell value (which the reader decodes and drops)
   'entities-100mb': () => strings(`<si><t>${entityText(100_000_000)}</t></si>`),
@@ -196,7 +196,14 @@ export const SHAPES = {
     'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS} ${REL_NS}><sheetData>${rep(120_000, (i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`)}</sheetData><hyperlinks>${rep(120_000, (i) => `<hyperlink ref="A${i + 1}" r:id="x${i}"/>`)}</hyperlinks></worksheet>`,
     'xl/worksheets/_rels/sheet1.xml.rels': relsOfKind(120_000, 'hyperlink').replace(/t(\d+)\.xml"/g, 'https://example.com/$1" TargetMode="External"'),
   }),
-  'defined-names-150k': () => ({ 'xl/workbook.xml': workbook('<sheet name="S" sheetId="1" r:id="rId1"/>', `<definedNames>${rep(150_000, (i) => `<definedName name="n${i}">S!$A$${(i % 1000) + 1}</definedName>`)}</definedNames>`) }),
+  // names the rules refuse: 150,000 repeats of one name, 100,000 that are not names, and a hundred with a definition of 100,000 characters
+  'defined-names-hostile': () => ({
+    'xl/workbook.xml': workbook(
+      '<sheet name="S" sheetId="1" r:id="rId1"/>',
+      `<definedNames>${rep(150_000, (i) => `<definedName name="${i % 2 === 0 ? 'Dup' : 'DUP'}">S!$A$1</definedName>`)}${rep(100_000, (i) => `<definedName name="bad name ${i}">1</definedName>`)}${rep(100, (i) => `<definedName name="huge_${i}">${'1+'.repeat(50_000)}1</definedName>`)}</definedNames>`
+    ),
+  }),
+  'defined-names-150k': () => ({ 'xl/workbook.xml': workbook('<sheet name="S" sheetId="1" r:id="rId1"/>', `<definedNames>${rep(150_000, (i) => `<definedName name="n_${i}">S!$A$${(i % 1000) + 1}</definedName>`)}</definedNames>`) }),
 } satisfies Record<string, () => Parts>;
 
 export type ShapeName = keyof typeof SHAPES;

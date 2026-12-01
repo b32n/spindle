@@ -31,6 +31,7 @@ import {
   Minus,
   Plus,
   MessageSquare,
+  Tag,
   Type,
   ALargeSmall,
   FolderOpen,
@@ -611,6 +612,8 @@ export interface ToolbarProps {
   // Comments panel
   onToggleComments?: () => void;
   commentsActive?: boolean;
+  /** Opens the name manager (defined names). Providing this shows its button. */
+  onNameManager?: () => void;
   selectedFormat?: {
     bold?: boolean;
     italic?: boolean;
@@ -666,6 +669,7 @@ export const Toolbar = memo(function Toolbar({
   onFilterColumn,
   onToggleComments,
   commentsActive,
+  onNameManager,
   selectedFormat,
 }: ToolbarProps) {
   const [showRotationMenu, setShowRotationMenu] = useState(false);
@@ -1055,6 +1059,13 @@ export const Toolbar = memo(function Toolbar({
       <ToolbarButton onClick={onToggleComments} active={commentsActive} tooltip="Comments">
         <MessageSquare size={18} strokeWidth={2} />
       </ToolbarButton>
+
+      {/* Defined names */}
+      {onNameManager && (
+        <ToolbarButton onClick={onNameManager} tooltip="Name manager">
+          <Tag size={18} strokeWidth={2} />
+        </ToolbarButton>
+      )}
       </ResponsiveToolbar>
 
       {onOpenFile && (

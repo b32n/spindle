@@ -12,6 +12,8 @@ import type {
   SpreadsheetSheet,
 } from '@b32nio/spindle-shared/export/xlsx';
 import type { Cell, LineFormat, SheetData, Sheet, WorkbookData } from '../types';
+import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedNameSupport } from '@b32nio/spindle-shared';
+import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
 import { StylePool } from '../style-pool';
@@ -23,7 +25,7 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { foldSheetName } from '../sheet-names';
-import { isFormulaEvaluable, parseRange, spanRef, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
+import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
 
@@ -56,6 +58,8 @@ interface ExportArrayState {
   marking: number;
   cuts: number;
   onWarning?: (message: string) => void;
+  /** The names (upper-cased) that can be more than one cell: `@` goes before one in a legacy formula on import and comes off again here. */
+  multiCellNames: ReadonlySet<string>;
 }
 
 /** The warnings of one export that are worded one by one; the cuts after them are counted in one last message. */
@@ -68,12 +72,21 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     marking: options.maxTotalArrayCells ?? DEFAULT_MAX_ARRAY_CELLS,
     cuts: 0,
     onWarning: options.onWarning,
+    multiCellNames: multiCellDefinedNames(workbook.getDefinedNames()),
   };
   const sheetIds = Array.from(workbook.sheets.keys());
   const sheets = sheetIds.map((id) => toSpreadsheetSheet(workbook, workbook.sheets.get(id)!, state));
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
-  nameSheetsForFile(sheets, options.onWarning);
+  const sheetRenames = nameSheetsForFile(sheets, options.onWarning);
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
+  // the defined names (and print areas and titles): the formulas of the file use the sheet names the file has
+  const definedNames = workbook.getDefinedNames().map((name) => ({
+    name: name.name,
+    formula: sheetRenames ? renameSheetsInFormulaText(name.refersTo, sheetRenames) : name.refersTo,
+    ...(name.scope === undefined ? {} : { sheetIndex: sheetIds.indexOf(name.scope) }),
+    ...(name.hidden ? { hidden: true } : {}),
+    ...(name.comment === undefined ? {} : { comment: name.comment }),
+  }));
   const { exportXlsx } = await loadIo();
   return exportXlsx({
     sheets,
@@ -81,6 +94,8 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     // the date system and the calculation settings go back as the file had them (cell serials are never shifted)
     ...(workbook.date1904 ? { date1904: true } : {}),
     ...(workbook.calcSettings ? { calc: workbook.calcSettings } : {}),
+    ...(definedNames.length > 0 ? { definedNames } : {}),
+    ...(options.onWarning ? { onWarning: options.onWarning } : {}),
   });
 }
 
@@ -89,9 +104,9 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
  * "History", no two alike in any case): each sheet gets a name that fits, the formulas of the file use the names the file has, and each
  * change is reported to `onWarning` (the first 20 one by one, then counted). The workbook in the editor keeps its names.
  */
-function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: string) => void): void {
+function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: string) => void): Map<string, string> | undefined {
   const { names, renamed } = exportSheetNames(sheets.map((sheet) => sheet.name));
-  if (renamed.length === 0) return;
+  if (renamed.length === 0) return undefined;
   const renames = new Map(renamed.map(({ from, to }) => [foldSheetName(from), to]));
   sheets.forEach((sheet, i) => {
     sheet.name = names[i];
@@ -99,6 +114,7 @@ function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: str
   });
   renamed.slice(0, MAX_EXPORT_WARNINGS).forEach(({ from, to }) => onWarning?.(`The sheet "${from.slice(0, 64)}" is named "${to}" in the file: a name has at most 31 characters, none of [ ] : * ? / \\, no apostrophe at either end, is not "History" and differs from every other name in upper and lower case.`));
   if (renamed.length > MAX_EXPORT_WARNINGS) onWarning?.(`${renamed.length - MAX_EXPORT_WARNINGS} more sheets were renamed in the file in the same way.`);
+  return renames;
 }
 
 function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportArrayState): SpreadsheetSheet {
@@ -145,7 +161,7 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
       state.remaining = Math.max(0, state.remaining - cells);
     }
     // without an array or dynamic-array mark the `@` before a range operand (legacy intersection) goes out as the file had it: a bare range
-    if (!span && out.formula && !out.cachedOnly) out.formula = withoutImplicitIntersection(out.formula);
+    if (!span && out.formula && !out.cachedOnly) out.formula = withoutImplicitIntersection(out.formula, state.multiCellNames);
     if (span) {
       out.arrayRef = spanRef(row, col, span.rows, span.cols);
       // a dynamic array (one the file marked, or a formula typed here that spills) goes back as one; an array formula the file had
@@ -367,7 +383,7 @@ export async function importFromXlsx(
   const warnings = [...result.warnings];
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
     if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
   });
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
@@ -376,6 +392,8 @@ export async function importFromXlsx(
   if (allHidden) loss.items.push(ALL_HIDDEN_ITEM);
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
   workbook.setData(data, { keepCachedValues: recalculateOnLoad !== true });
+  const toRef = namesBecomingRef(data.names ?? [], workbook);
+  if (toRef.count > 0) loss.items.push(missingSheetItem(toRef));
   // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
   const unfaithful = new Set<string>();
   let unfaithfulCount = 0;
@@ -385,7 +403,17 @@ export async function importFromXlsx(
     unfaithfulCount++;
     unfaithful.add(result.sheets[sheetIndex].name);
   }
+  // the same for a one-cell formula that uses a name that can be a range: `ROUND(Col,0)` is `#VALUE!` in the engine, so it keeps the saved value
+  // (`SUM(Col)` is what the file saved, so it stays calculated). Literal ranges (`ROUND(A1:A3,0)`) are left to the engine's rule (TODO.md)
+  // (past the budget of evaluations the rest are not compared: they stay calculated, with the value the file saved until the host recalculates)
+  const notCompared = Math.max(0, named.length - MAX_NAMED_CHECKS);
+  for (const { sheetIndex, row, col, formula, saved } of named.slice(0, MAX_NAMED_CHECKS)) {
+    if (!workbook.keepSavedFormula(sheetIds[sheetIndex], row, col, formula, saved, (engine) => sameResult(saved, engine), recalculateOnLoad === true)) continue;
+    unfaithfulCount++;
+    unfaithful.add(result.sheets[sheetIndex].name);
+  }
   if (unfaithfulCount > 0) addCachedOnly(loss, unfaithfulCount, [...unfaithful]);
+  if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
   // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
   result.sheets.forEach((sheet, i) => {
@@ -410,7 +438,8 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
     detail,
     knownFunctions: getRegisteredFunctionNames(),
     isNumberFormatExact,
-    isFormulaEvaluable: (formula) => isFormulaEvaluable(io.fromFileFormula(formula)),
+    isFormulaEvaluable: (formula, usableNames) => isFormulaEvaluable(io.fromFileFormula(formula), usableNames),
+    isDefinedNameSupported: ({ name, ref }) => definedNameSupport(io.fromFileFormula(ref), isKeptBuiltinName(name)),
   };
 }
 
@@ -430,17 +459,21 @@ function toWorkbookData(
   maxArrayCells: number,
   maxStyles: number,
   warn: (message: string) => void
-): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; allHidden: boolean } {
+): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; named: Array<NamedFormula & { sheetIndex: number }>; allHidden: boolean } {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
   const sheetIds = result.sheets.map(() => generateId());
+  const { names, usable } = toDefinedNames(result, sheetIds, io);
+  const multi = multiCellDefinedNames(names);
   let spanBudgetCut = 0;
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
+  const named: Array<NamedFormula & { sheetIndex: number }> = [];
   const sheets: SheetData[] = result.sheets.map((sheet, i) => {
-    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn);
+    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi);
     spanBudgetCut += converted.spanBudgetCut;
     for (const array of converted.legacy) legacy.push({ ...array, sheetIndex: i });
+    for (const formula of converted.named) named.push({ ...formula, sheetIndex: i });
     return converted.data;
   });
 
@@ -461,8 +494,70 @@ function toWorkbookData(
     sheets,
     ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
     ...calcSettingsOf(result, sheets),
+    ...(names.length > 0 ? { names } : {}),
   };
-  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, allHidden: noTab };
+  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, allHidden: noTab };
+}
+
+/**
+ * The defined names of the file as the model keeps them (names, print areas and titles), and the names a formula may use and still be
+ * evaluated. The reader has refused the names the rules refuse and repeated ones; here a name local to a sheet that was not read (a chart
+ * sheet, one past the limits) goes, the built-ins the editor does not keep go, and at most `MAX_DEFINED_NAMES` are kept: the same rules the
+ * loss detector reports by, so the report and the import agree.
+ */
+function toDefinedNames(result: SpreadsheetImportResult, sheetIds: string[], io: IoXlsx): { names: DefinedNameData[]; usable: ReadonlySet<string> } {
+  const info = result.workbook as XlsxWorkbookInfo;
+  const placeOf = new Map<number, number>();
+  (result.sheetPositions as number[]).forEach((position, i) => placeOf.set(position, i));
+  const names: DefinedNameData[] = [];
+  const defs: Array<{ name: string; support: DefinedNameSupport }> = [];
+  for (const dn of info.definedNames) {
+    if (names.length >= MAX_DEFINED_NAMES) break;
+    if (dn.builtin && !isKeptBuiltinName(dn.name)) continue;
+    let scope: string | undefined;
+    if (dn.localSheetId !== undefined) {
+      const index = placeOf.get(dn.localSheetId);
+      if (index === undefined) continue;
+      scope = sheetIds[index];
+    }
+    if (dn.builtin && scope === undefined) continue;
+    const refersTo = io.fromFileFormula(dn.ref);
+    names.push({
+      name: dn.name,
+      ...(scope === undefined ? {} : { scope }),
+      refersTo,
+      ...(dn.hidden === true ? { hidden: true } : {}),
+      ...(dn.comment === undefined ? {} : { comment: dn.comment }),
+    });
+    if (!dn.builtin) defs.push({ name: dn.name, support: definedNameSupport(refersTo) });
+  }
+  return { names, usable: usableDefinedNames(defs) };
+}
+
+/** How many names the file gave a reference to a sheet it does not have (the model keeps them as `#REF!`), and the first few. */
+function namesBecomingRef(names: readonly DefinedNameData[], workbook: WorkbookImpl): { count: number; where: string[] } {
+  const out = { count: 0, where: [] as string[] };
+  for (const { name, scope, refersTo } of names) {
+    // (a name that already has `#REF!` in the file is not one the import turned: a `#REF!` inside a string constant (`"#ref!"+Data!A1`) skips the name too,
+    // so a name with such a string that also refers to a missing sheet is not counted: harmless, and not worth a parse of the definition)
+    if (refersTo.toUpperCase().includes('#REF!')) continue;
+    if (!workbook.getDefinedName(name, scope)?.refersTo.includes('#REF!')) continue;
+    out.count++;
+    if (out.where.length < 5) out.where.push(name.slice(0, 64));
+  }
+  return out;
+}
+
+/** The loss item for names that refer to a sheet the file does not have: Excel shows `#REF!` for the reference of a name whose sheet was deleted, and so does the editor (it is written back so). */
+function missingSheetItem({ count, where }: { count: number; where: string[] }): ImportLossItem {
+  return {
+    id: 'xlsx.definedNames',
+    label: 'name(s) that refer to a sheet the file does not have',
+    count,
+    effect: 'approximated: the reference to the missing sheet is read as #REF! (as Excel shows it for a deleted sheet) and written back as #REF!, not as the text the file had; a formula that uses the name shows #REF!',
+    where,
+    state: 'approximated',
+  };
 }
 
 /** The calculation settings of the file as the model keeps them (`calcId`, the version stamp of the program that last calculated, is not kept: the writer always sets its own). */
@@ -505,12 +600,15 @@ function toSheetData(
   styles: StyleImport,
   io: IoXlsx,
   maxArrayCells: number,
-  warn: (message: string) => void
-): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[] } {
+  warn: (message: string) => void,
+  usable: ReadonlySet<string>,
+  multi: ReadonlySet<string>
+): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[] } {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
   let maxCol = 0;
   const arrays: Array<{ row: number; col: number; rows: number; cols: number; cell: Cell }> = [];
+  const named: NamedFormula[] = [];
 
   for (const [key, spreadsheetCell] of sheet.cells) {
     const [rowStr, colStr] = key.split(':');
@@ -522,8 +620,12 @@ function toSheetData(
       // the editor form of the text (no `_xlfn.` and friends) when the engine can evaluate it; otherwise the file's text as it is
       const text = io.fromFileFormula(spreadsheetCell.formula);
       // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
-      if (isFormulaEvaluable(text)) cell.formula = `=${spreadsheetCell.formulaInfo?.type === 'array' ? text : withImplicitIntersection(text)}`;
-      else {
+      if (isFormulaEvaluable(text, usable)) {
+        const array = spreadsheetCell.formulaInfo?.type === 'array';
+        cell.formula = `=${array ? text : withImplicitIntersection(text, multi)}`;
+        // a legacy formula that uses a name that can be a range (in a call too: `ROUND(Col,0)`) is held to the result the file saved once the engine has evaluated it
+        if (!array && spreadsheetCell.value != null && usesMultiCellName(text, multi)) named.push({ row: Number(rowStr), col: Number(colStr), formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
+      } else {
         cell.formula = `=${spreadsheetCell.formula}`;
         cell.cachedOnly = true;
       }
@@ -637,6 +739,7 @@ function toSheetData(
     },
     spanBudgetCut,
     legacy,
+    named,
   };
 }
 
@@ -686,6 +789,28 @@ export function withinExtent<T extends [number, number] | number>(entries: Map<n
 /** The effect the detector words for `xlsx.formulas.cachedOnly` (the same text, for the formulas the import keeps as saved by itself: a test holds the two together). */
 const CACHED_ONLY_EFFECT =
   'kept: shown from the value saved in the file; the saved value and the formula are kept and written back, and the formula\'s cell references follow row and column insert and delete (they do not follow anything else, and the value does not update when the cells it refers to change, so it may be out of date; Excel recalculates the formula when the file is reopened, possibly to a different result)';
+
+/** The most formulas that use a name that can be a range the import evaluates to hold them to their saved result (a file chooses how many: each is one evaluation of a range). */
+const MAX_NAMED_CHECKS = 2000;
+
+/** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
+function notComparedItem(count: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'formula(s) that use a name for a range not compared with their saved result',
+    count,
+    effect: `approximated: the file has more than ${MAX_NAMED_CHECKS} such formulas, so the others (${count}) keep the value the file saved and are calculated by the editor from the first change on, which can differ from it where the engine reads the name's range differently from Excel (\`=ROUND(Col,0)\`)`,
+    state: 'approximated',
+  };
+}
+
+/** A one-cell formula that uses a name that can be a range: the file's text and the result it saved. */
+interface NamedFormula {
+  row: number;
+  col: number;
+  formula: string;
+  saved: Cell['value'];
+}
 
 /** A legacy (CSE) array formula as the file had it: its text and the results it saved over its range (the anchor's value, and the cells after it). */
 interface LegacyArray {
