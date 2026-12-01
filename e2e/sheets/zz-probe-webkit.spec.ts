@@ -31,9 +31,10 @@ const describeState = (page: Page, row: number) =>
 
 for (let rep = 1; rep <= REPEATS; rep++) {
   for (const variant of ['V1', 'V2', 'V3', 'V4'] as Variant[]) {
+    if (variant === 'V4' && rep > 2) continue;
     test(`probe ${variant} r${rep}`, async ({ page, browserName }) => {
       test.slow();
-      test.setTimeout(300_000);
+      test.setTimeout(variant === 'V4' ? 90_000 : 300_000);
       const sheet = new SheetsPage(page);
       await sheet.goto();
       await page.evaluate(() => {
@@ -49,6 +50,7 @@ for (let rep = 1; rep <= REPEATS; rep++) {
           true
         );
       });
+      if (variant === 'V4') page.setDefaultTimeout(4000);
       await sheet.select(0, 0);
       const dialog = page.getByRole('dialog', { name: 'Name manager' });
       const log: string[] = [];
@@ -81,13 +83,20 @@ for (let rep = 1; rep <= REPEATS; rep++) {
             )
             .catch(() => log.push(`i${i}: canvas not focused`));
         } else if (variant === 'V4') {
+          let opened = true;
           await sheet
             .toolbar('Name manager')
             .click()
-            .catch(() => log.push(`i${i}: toolbar click failed`));
-          await dialog
-            .waitFor({ state: 'visible', timeout: 3000 })
-            .catch(() => log.push(`i${i}: dialog not shown`));
+            .catch(() => {
+              opened = false;
+              log.push(`i${i}: toolbar click failed`);
+            });
+          if (opened)
+            await dialog.waitFor({ state: 'visible', timeout: 3000 }).catch(() => {
+              opened = false;
+              log.push(`i${i}: dialog not shown`);
+            });
+          if (!opened) break;
           await dialog
             .getByTestId('name-close')
             .click({ timeout: 3000 })
