@@ -76,8 +76,14 @@ jobs:
       - run: npm run check:network
 
   website:
-    name: Website (type-check · build)
+    name: Website (type-check · build · editors smoke)
     runs-on: ubuntu-latest
+    # Same pinned Playwright image as e2e.yml: Chromium and its system deps are
+    # preinstalled, so no browser download or cache step is needed.
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+    env:
+      HOME: /root
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -101,12 +107,9 @@ jobs:
         working-directory: website
       # Mount-check every embedded editor in the production build (catches a
       # duplicated React, which only breaks in the bundled site).
-      - name: Install Chromium
-        run: npx playwright install --with-deps chromium
+      # CI=true (set by Actions) enables retries=2 and failOnFlakyTests in the config.
       - name: Website editors smoke (Playwright)
         run: npm run test:e2e:website
-        env:
-          CI: 'true'
 
   examples:
     name: Examples (build)
