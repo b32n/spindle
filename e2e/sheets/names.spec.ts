@@ -148,6 +148,7 @@ test.describe('sheets: defined names', () => {
   test('S-NAM-04 Escape closes the dialog wherever the focus is: Enter, Ctrl+F3 and Escape sent at once, 30 times (the grid takes the canvas focus back in a frame after an edit)', async ({
     page,
   }) => {
+    test.slow(); // (150 key presses: about 12 s with a 30 ms delay on every call, three times the time limit is room for a loaded box)
     await sheet.select(0, 0);
     const dialog = page.getByRole('dialog', { name: 'Name manager' });
     for (let i = 0; i < 30; i++) {
