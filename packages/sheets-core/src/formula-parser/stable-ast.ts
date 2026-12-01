@@ -12,7 +12,7 @@
 
 import type { Sheet, FormulaDependencies, RangeDependency } from '../types';
 import { columnIndexToLabel } from './cell-reference';
-import { volatileFunctions } from './functions';
+import { valueVolatileFunctions, volatileFunctions } from './functions';
 import { MAX_SHEET_COLS, MAX_SHEET_ROWS } from './types';
 import type { CellReference, ParsedFormulaNode } from './types';
 import { shiftPair, type StructuralEdit } from './ref-shift';
@@ -783,4 +783,10 @@ export function formulaIsVolatile(node: StableFormulaNode): boolean {
   if (node.left && formulaIsVolatile(node.left)) return true;
   if (node.right && formulaIsVolatile(node.right)) return true;
   return false;
+}
+
+/** True when a formula calls a function whose result differs from one calculation to the next by nature (`valueVolatileFunctions`: RAND, NOW, INDIRECT...), not one that is only recalculated on every pass (OFFSET). */
+export function formulaIsValueVolatile(node: StableFormulaNode): boolean {
+  if (node.functionName && valueVolatileFunctions.has(node.functionName.toUpperCase())) return true;
+  return (node.args ?? []).some(formulaIsValueVolatile) || (!!node.left && formulaIsValueVolatile(node.left)) || (!!node.right && formulaIsValueVolatile(node.right));
 }

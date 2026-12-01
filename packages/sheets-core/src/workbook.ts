@@ -71,6 +71,7 @@ import {
   renderStableAst,
   collectStableDependencies,
   formulaIsVolatile,
+  formulaIsValueVolatile,
   renameSheetsInAst,
   cloneStableAst,
   deleteSheetRefsInAst,
@@ -699,7 +700,18 @@ export class WorkbookImpl implements Workbook {
   private formulaDependencies(ast: StableFormulaNode, sheetId: string): { deps: FormulaDependencies; volatile: boolean } {
     const deps = collectStableDependencies(ast);
     let volatile = formulaIsVolatile(ast);
-    if (this.names.size === 0) return { deps, volatile };
+    this.forEachUsedName(ast, sheetId, (inner) => {
+      const cells = collectStableDependencies(inner);
+      for (const cell of cells.cells) deps.cells.add(cell);
+      deps.ranges.push(...cells.ranges);
+      volatile = volatile || formulaIsVolatile(inner);
+    });
+    return { deps, volatile };
+  }
+
+  /** Calls `fn` with the formula of every name (with a formula) that `ast` uses, once each, the names those use too (bounded by MAX_NAME_EXPANSIONS). */
+  private forEachUsedName(ast: StableFormulaNode, sheetId: string, fn: (nameAst: StableFormulaNode) => void): void {
+    if (this.names.size === 0) return;
     const ctx = this.nameContext(this.buildSheetResolver());
     const seen = new Set<string>();
     const visit = (node: StableFormulaNode): void => {
@@ -710,15 +722,11 @@ export class WorkbookImpl implements Workbook {
         const key = nameKey(found.name, found.scope);
         if (seen.has(key)) return;
         seen.add(key);
-        const inner = collectStableDependencies(found.ast);
-        for (const cell of inner.cells) deps.cells.add(cell);
-        deps.ranges.push(...inner.ranges);
-        volatile = volatile || formulaIsVolatile(found.ast);
+        fn(found.ast);
         visit(found.ast);
       });
     };
     visit(ast);
-    return { deps, volatile };
   }
 
   /** After a name was added, changed or removed: every formula that uses a name is registered in the graph again with the cells the name now stands for. */
@@ -1125,29 +1133,36 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * For an import: a one-cell formula (not volatile) is evaluated now (an import that keeps the saved results has not) and held to the result the file saved:
-   * when `matches` says the engine's is not that one (or there is no `matches`: the formula is not evaluated), it becomes a cached-only formula (the file's text, the
+   * For an import: a one-cell formula (not value-volatile: no RAND, NOW, INDIRECT in it or in a name it uses; OFFSET is deterministic) is evaluated now (an import that keeps the saved results has not) and held to the result the file saved:
+   * when `matches` says the engine's is not that one, it becomes a cached-only formula (the file's text, the
    * saved value, never recalculated) and true is returned. Otherwise the saved value stays (an import that recalculates keeps the engine's). With `recalculate` the
    * formulas reading a cell that was kept are evaluated again. False when the cell is no calculated formula.
    */
-  keepSavedFormula(sheetId: string | undefined, row: number, col: number, formula: string, saved: Cell['value'], matches: ((engine: unknown) => boolean) | undefined, recalculate: boolean): boolean {
+  keepSavedFormula(sheetId: string | undefined, row: number, col: number, formula: string, saved: Cell['value'], matches: (engine: unknown) => boolean, recalculate: boolean): boolean {
     const key = this.graphKey(sheetId, row, col);
     const node = this.formulaGraph.nodes.get(key);
-    if (!node || node.volatile) return false;
-    if (matches) {
-      const engine = this.evaluateFormulaCell(sheetId, row, col);
-      if (matches(engine)) {
-        if (!recalculate) {
-          this.setCell(sheetId, row, col, { value: saved });
-          this.formulaGraph.markClean(key, saved);
-        }
-        return false;
+    if (!node) return false;
+    if (node.volatile && this.isValueVolatile(sheetId, row, col)) return false;
+    const engine = this.evaluateFormulaCell(sheetId, row, col);
+    if (matches(engine)) {
+      if (!recalculate) {
+        this.setCell(sheetId, row, col, { value: saved });
+        this.formulaGraph.markClean(key, saved);
       }
+      return false;
     }
     this.formulaGraph.removeFormula(key);
     this.setCell(sheetId, row, col, { formula, formulaAst: undefined, value: saved, cachedOnly: true });
     if (recalculate) this.recalculateDependents(key, sheetId);
     return true;
+  }
+
+  /** Whether the formula of a cell (or a name it uses) calls a function whose result differs by nature from one calculation to the next (RAND, NOW, INDIRECT). */
+  private isValueVolatile(sheetId: string | undefined, row: number, col: number): boolean {
+    const ast = this.getCell(sheetId, row, col)?.formulaAst as StableFormulaNode; // (a graph node has one)
+    let volatile = formulaIsValueVolatile(ast);
+    if (!volatile) this.forEachUsedName(ast, this.getSheet(sheetId).id, (inner) => void (volatile = volatile || formulaIsValueVolatile(inner)));
+    return volatile;
   }
 
   /** The spill region a cell anchors (extent and values), or undefined when it does not spill. */
