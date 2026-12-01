@@ -30,23 +30,41 @@ async function open(bytes: Uint8Array, recalculateOnLoad = false) {
 }
 
 describe('a formula that uses a multi-cell name inside a call keeps the saved value the engine would replace', () => {
-  const repro = () => file(row3(c('E3', 'ROUND(Col,0)', 5)));
+  const repro = () => file(row3(c('E3', 'ROUND(INDEX(Col,0),0)', 5)));
 
-  it('the reviewer repro: ROUND(Col,0) saved 5 stays 5 as a cached-only formula, reported, and a changed precedent does not turn it into #VALUE!', async () => {
+  it('S8b: ROUND(Col,0) saved 5 is intersected on import (a legacy formula): calculated, shown with @, follows a precedent, written back as the file had it', async () => {
+    const { wb, id, dataId, loss, at, cell } = await open(await file(row3(c('E3', 'ROUND(Col,0)', 5))), true);
+    expect(cell('E3')).toMatchObject({ formula: '=ROUND(@Col,0)', value: 5 });
+    expect(cell('E3')?.cachedOnly).toBeUndefined();
+    expect(at('E3')).toBe(5); // Col in row 3 is Data!B3
+    expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')).toBeUndefined();
+    wb.setCellValue(dataId, 2, 1, 99);
+    expect(wb.getCellCalculatedValue(id, 2, 4)).toBe(99);
+    expect(await read(await exportToXlsx(wb), 'xl/worksheets/sheet1.xml')).toMatch(/<f>ROUND\(Col,0\)<\/f>/);
+  });
+
+  it('the S8 comparison with the saved value stays as the net for what the rule does not reach: a name inside an array parameter or a call result', async () => {
+    // saved 5 where the engine says 28 (sum of the column): SUMPRODUCT takes the name whole, so no @ and the engine's result is held to the saved one
+    const { cell, at } = await open(await file(row3(c('E3', 'SUMPRODUCT(Col*1)', 5))));
+    expect(cell('E3')).toMatchObject({ formula: '=SUMPRODUCT(Col*1)', value: 5, cachedOnly: true });
+    expect(at('E3')).toBe(5);
+  });
+
+  it('the reviewer repro: ROUND(INDEX(Col,0),0) saved 5 stays 5 as a cached-only formula, reported, and a changed precedent does not turn it into #VALUE!', async () => {
     const { wb, id, dataId, loss, at, cell } = await open(await repro());
     expect(at('E3')).toBe(5);
-    expect(cell('E3')).toMatchObject({ formula: '=ROUND(Col,0)', value: 5, cachedOnly: true });
+    expect(cell('E3')).toMatchObject({ formula: '=ROUND(INDEX(Col,0),0)', value: 5, cachedOnly: true });
     expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')).toMatchObject({ count: 1, where: ['Sheet1'], state: 'kept' });
     wb.setCellValue(dataId, 2, 1, 99); // Data!B3 is a precedent of Col
     expect(wb.getCellCalculatedValue(id, 2, 4)).toBe(5);
     const out = await exportToXlsx(wb);
     const sheet = await read(out, 'xl/worksheets/sheet1.xml');
-    expect(sheet).toMatch(/<c r="E3"[^>]*><f>ROUND\(Col,0\)<\/f><v>5<\/v><\/c>/);
+    expect(sheet).toMatch(/<c r="E3"[^>]*><f>ROUND\(INDEX\(Col,0\),0\)<\/f><v>5<\/v><\/c>/);
     expect(sheet).not.toContain('t="e"');
   });
 
   it('with recalculateOnLoad it is the same, and a formula that reads it is evaluated again from the saved value', async () => {
-    const { at, cell, loss } = await open(await file(row3(c('E3', 'ROUND(Col,0)', 5), c('F3', 'E3+1', 6))), true);
+    const { at, cell, loss } = await open(await file(row3(c('E3', 'ROUND(INDEX(Col,0),0)', 5), c('F3', 'E3+1', 6))), true);
     expect(at('E3')).toBe(5);
     expect(cell('E3')?.cachedOnly).toBe(true);
     expect(at('F3')).toBe(6);
@@ -54,7 +72,7 @@ describe('a formula that uses a multi-cell name inside a call keeps the saved va
   });
 
   it('it joins the legacy arrays that keep their saved cells in one report item', async () => {
-    const bytes = await file(row3(c('E3', 'ROUND(Col,0)', 5)) + `<row r="4"><c r="E4"><f t="array" ref="E4:E5">ROUND(Data!B2:B3,0)+100</f><v>1</v></c><c r="E5"><v>2</v></c></row>`);
+    const bytes = await file(row3(c('E3', 'ROUND(INDEX(Col,0),0)', 5)) + `<row r="4"><c r="E4"><f t="array" ref="E4:E5">ROUND(Data!B2:B3,0)+100</f><v>1</v></c><c r="E5"><v>2</v></c></row>`);
     const { loss, cell } = await open(bytes);
     const item = loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly');
     expect(cell('E3')?.cachedOnly).toBe(true);
@@ -86,7 +104,7 @@ describe('a formula that uses a multi-cell name inside a call keeps the saved va
   });
 
   it('a formula the file saved no value for is calculated (there is nothing to keep)', async () => {
-    const { at, cell } = await open(await file(row3(c('E3', 'ROUND(Col,0)'))));
+    const { at, cell } = await open(await file(row3(c('E3', 'ROUND(INDEX(Col,0),0)'))));
     expect(cell('E3')?.cachedOnly).toBeUndefined();
     expect(at('E3')).toBe('#VALUE!');
   });
@@ -136,9 +154,9 @@ describe('a name that is volatile for the engine but gives the same result every
 
   it('Dyn = OFFSET(Data!$B$2,0,0,5,1), F3 = ROUND(Dyn,0) saved 5: kept on the first open, cached-only, reported', async () => {
     for (const recalculateOnLoad of [false, true]) {
-      const { at, cell, loss } = await open(await withName('Dyn', 'OFFSET(Data!$B$2,0,0,5,1)', row3(c('F3', 'ROUND(Dyn,0)', 5))), recalculateOnLoad);
+      const { at, cell, loss } = await open(await withName('Dyn', 'OFFSET(Data!$B$2,0,0,5,1)', row3(c('F3', 'ROUND(INDEX(Dyn,0),0)', 5))), recalculateOnLoad);
       expect(at('F3')).toBe(5);
-      expect(cell('F3')).toMatchObject({ formula: '=ROUND(Dyn,0)', value: 5, cachedOnly: true });
+      expect(cell('F3')).toMatchObject({ formula: '=ROUND(INDEX(Dyn,0),0)', value: 5, cachedOnly: true });
       expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')?.count).toBe(1);
     }
   });

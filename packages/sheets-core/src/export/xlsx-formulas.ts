@@ -6,6 +6,7 @@ import type { ParsedFormulaNode } from '../formula-parser/types';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { columnIndexToLabel, columnLabelToIndex } from '../formula-parser/cell-reference';
 import { tokenize, type Token } from '../formula-parser/tokenizer';
+import { rangeOperands } from './implicit-intersection';
 import { hasRelativeReference, parseDefinition } from '../defined-names';
 import { foldDefinedName, type DefinedNameSupport } from '@b32nio/spindle-shared';
 
@@ -167,39 +168,41 @@ export function spanRef(row: number, col: number, rows: number, cols: number): s
 }
 
 /**
- * A formula a file saved without the array or dynamic-array mark is a legacy one: where it uses a range of several cells as an
- * operand of its own operators (`=A1:A3*2`, `=A1:A3`), Excel takes the one cell of the range in the formula's row (or column), or
- * `#VALUE!` when there is none. Excel 365 shows that with `@` (`=@A1:A3*2`), and so does this: the `@` is put before each such range.
- * The export takes it out again (`withoutImplicitIntersection`), so the file keeps the text it had.
+ * A formula a file saved without the array or dynamic-array mark is a legacy one: where Excel works out a range of several cells for one value
+ * (an operand of its own operators, `=A1:A3*2`, `=A1:A3`; an argument of a function that takes a value, `=LEN(A1:A3)`; an operand inside such an
+ * argument, `=IF(A1:A3>1,1,0)`, or inside the arithmetic of a function that reads references, `=SUM(A1:A3*2)`), it takes the one cell of the range in the
+ * formula's row (or column), or `#VALUE!` when there is none. Excel 365 shows that with `@` (`=@A1:A3*2`), and so does this: the `@` is put before each such range.
+ * The export takes it out again (`withoutImplicitIntersection`), so the file keeps the text it had. The rule is `rangeOperands` in
+ * `implicit-intersection.ts` and the class of each parameter in `formula-parser/functions/arg-classes.ts`.
  *
- * Only a range outside every parenthesis and call is changed. What a function does with a range argument depends on the function
- * (SUM takes the whole range, ROUND the cell in its row), so a call's arguments, a group and an array constant are left as they are,
- * and so is a formula with a union, an intersection (space), a spill reference or anything the tokenizer rejects.
+ * A range that a function takes whole stays bare (`SUM(A1:A3)`, `VLOOKUP(x,A1:B3,2,0)`), and so does everything inside an array parameter
+ * (`SUMPRODUCT(A1:A3*2)`); a formula with a union (a comma in a group), an intersection (space), a spill reference or anything the tokenizer rejects is left as it is.
+ * This is applied to what a file's legacy formulas say, once, on import: a formula typed in the editor keeps array semantics (no `@` is added to it).
  *
  * A defined name that can be more than one cell (`multi`, see `multiCellDefinedNames`) is an operand like a range: `=Col*2` with `Col`
- * = `Data!$B$2:$B$6` is `=@Col*2`, the one cell of the name in the formula's row, as Excel has it. (A name that is one cell or a constant is left as it is.)
+ * = `Data!$B$2:$B$6` is `=@Col*2`, the one cell of the name in the formula's row, as Excel has it, and `=ROUND(Col,0)` is `=ROUND(@Col,0)`. (A name that is one cell or a constant is left as it is.)
  */
 export function withImplicitIntersection(formula: string, multi?: ReadonlySet<string>): string {
   const found = rangeOperands(formula, multi);
   if (found === undefined || found.some((r) => r.explicit)) return formula;
   let out = formula;
-  for (const { pos } of found.reverse()) out = `${out.slice(0, pos)}@${out.slice(pos)}`;
+  for (let i = found.length - 1; i >= 0; i--) if (found[i].intersect) out = `${out.slice(0, found[i].pos)}@${out.slice(found[i].pos)}`;
   return out;
 }
 
 /**
- * The export of a formula that goes out without the array or dynamic-array mark: an `@` directly before a range operand (the places
- * `withImplicitIntersection` puts it, or a user typed it) is dropped, because Excel applies the same intersection to that range in a
- * formula without the mark, and `_xlfn.SINGLE(A1:A3)` is a function Excel 2016 and earlier do not know (`#NAME?`). The same holds for a
- * defined name that can be a range (`multi`). An `@` before anything else (a call, any other name, a spill reference) and one inside a call
- * or group stays: there it is not the same as no `@`.
+ * The export of a formula that goes out without the array or dynamic-array mark: an `@` directly before a range operand that the legacy rule
+ * intersects (the places `withImplicitIntersection` puts it, or a user typed it) is dropped, because Excel applies the same intersection to that
+ * range in a formula without the mark, and `_xlfn.SINGLE(A1:A3)` is a function Excel 2016 and earlier do not know (`#NAME?`). The same holds for a
+ * defined name that can be a range (`multi`). An `@` before anything else (a call, any other name, a spill reference) and one where the rule would not
+ * intersect (`SUM(@A1:A3)`, inside an array parameter) stays: there it is not the same as no `@`.
  */
 export function withoutImplicitIntersection(formula: string, multi?: ReadonlySet<string>): string {
   if (!formula.includes('@')) return formula;
   const found = rangeOperands(formula, multi);
   if (found === undefined) return formula;
   let out = formula;
-  for (const { pos, explicit } of found.reverse()) if (explicit) out = `${out.slice(0, pos - 1)}${out.slice(pos)}`;
+  for (let i = found.length - 1; i >= 0; i--) if (found[i].explicit && found[i].intersect) out = `${out.slice(0, found[i].pos - 1)}${out.slice(found[i].pos)}`;
   return out;
 }
 
@@ -216,58 +219,4 @@ export function usesMultiCellName(formula: string, multi: ReadonlySet<string>): 
     return false;
   }
   return tokens.some((t, i) => t.kind === 'ident' && multi.has(foldDefinedName(t.text)) && !(tokens[i + 1]?.kind === 'op' && (tokens[i + 1] as { text: string }).text === '('));
-}
-
-/**
- * The multi-cell range operands (and the names in `multi`) outside every parenthesis and call, as the position of the range (with its sheet prefix) and whether an
- * `@` sits directly before it (so the `@` is at `pos - 1`); undefined when the formula has nothing to talk about: it has no colon,
- * the tokenizer rejects it, or it has a union, an intersection, a spill reference or a range of ranges.
- */
-function rangeOperands(formula: string, multi?: ReadonlySet<string>): Array<{ pos: number; explicit: boolean }> | undefined {
-  // every range has a colon: most formulas need no tokenizing
-  if (!formula.includes(':') && !(multi && multi.size > 0)) return undefined;
-  let tokens: Token[];
-  try {
-    tokens = tokenize(formula);
-  } catch {
-    return undefined;
-  }
-  const found: Array<{ pos: number; explicit: boolean }> = [];
-  let depth = 0;
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i];
-    if (t.kind === 'op') {
-      if (t.text === '(' || t.text === '{') depth++;
-      else if (t.text === ')' || t.text === '}') depth--;
-      else if (t.text === '#' || (t.text === ',' && depth === 0)) return undefined;
-      continue;
-    }
-    if (i > 0 && t.space && tokens[i - 1].kind !== 'op') return undefined;
-    if (depth !== 0) continue;
-    // an optional sheet prefix, then a range of more than one cell: A1:B2 is `cell : cell`, A:A and 1:1 are one token
-    const start = t.kind === 'sheet' ? i + 1 : i;
-    if (t.kind === 'sheet' && t.end !== undefined) {
-      i++; // a 3D reference is one operand: the cell after its prefix is not a range of its own
-      continue;
-    }
-    const first = tokens[start];
-    let length = 0;
-    if (first?.kind === 'colrange' || first?.kind === 'rowrange') length = 1;
-    // a defined name that can be a range (`Total`, or `Sheet1!Total`; `Total(` is a call)
-    else if (first?.kind === 'ident' && multi?.has(foldDefinedName(first.text)) && !(tokens[start + 1]?.kind === 'op' && (tokens[start + 1] as { text: string }).text === '(')) length = 1;
-    else if (first?.kind === 'cell') {
-      const colon = tokens[start + 1];
-      const last = tokens[start + 2];
-      if (colon?.kind === 'op' && colon.text === ':' && last?.kind === 'cell') {
-        if (last.row !== first.row || last.col !== first.col) length = 3;
-      }
-    }
-    if (length === 0) continue;
-    const before = tokens[i - 1];
-    const after = tokens[start + length];
-    if ((before?.kind === 'op' && before.text === ':') || (after?.kind === 'op' && after.text === ':')) return undefined;
-    found.push({ pos: t.pos, explicit: before?.kind === 'op' && before.text === '@' });
-    i = start + length - 1;
-  }
-  return found;
 }

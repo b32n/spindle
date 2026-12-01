@@ -31,11 +31,11 @@ describe('withImplicitIntersection: where the `@` goes', () => {
     ['A1:A1*2', 'A1:A1*2'],
     ['1+2', '1+2'],
     ['"A1:A3"', '"A1:A3"'],
-    // a call's arguments, a group and an array constant are left alone (what is done with a range depends on the function)
+    // a group is part of the place it stands in; a call's arguments follow the class of each parameter (arg-classes.ts)
     ['SUM(A1:A3)', 'SUM(A1:A3)'],
-    ['SUM(A1:A3*2)', 'SUM(A1:A3*2)'],
+    ['SUM(A1:A3*2)', 'SUM(@A1:A3*2)'],
     ['SUMPRODUCT((A1:A10>3)*1)', 'SUMPRODUCT((A1:A10>3)*1)'],
-    ['(A1:A3)*2', '(A1:A3)*2'],
+    ['(A1:A3)*2', '(@A1:A3)*2'],
     ['SUM({1,2;3,4})+A1:A3', 'SUM({1,2;3,4})+@A1:A3'],
     // already explicit, a spill reference, a union, an intersection, a 3D reference, a range of ranges
     ['@A1:A3*2', '@A1:A3*2'],
@@ -98,32 +98,33 @@ describe('a legacy formula over a multi-cell range is intersected with its own r
     ['C5', '1:1*2', 40],
     // a single cell, and a call's arguments, are as they were
     ['F9', 'A1:A1*2', 2],
-    ['F9', 'SUM(A1:A3*2)', 12],
+    ['F9', 'SUM(A1:A3*2)', '#VALUE!'],
     ['F9', 'SUMPRODUCT(A1:A3,A1:A3)', 14],
   ];
   it.each(table)('%s: =%s gives %p', async (at, f, expected) => {
     expect(await valueAt(at, f)).toEqual(expected);
   });
 
-  // KNOWN DIVERGENCE (documentation/sheets/TODO.md, Open items: unowned, no later plan entry): in a legacy formula Excel also intersects a range given to a scalar parameter
-  // or used inside the arithmetic of a call's argument; the engine has no table of which parameters are scalar, so it leaves the calls alone
-  // and returns a value where Excel gives the intersected cell or #VALUE!. The Excel column is from Excel's documented behaviour (and
-  // a LibreOffice recalculation of the same formulas agrees with every row of the Excel column); these cases pin what the engine does today, so a fix shows up as a failing test to update.
-  const divergent: Array<[string, string, unknown, unknown]> = [
-    // at, formula, Excel, engine today
-    ['F5', 'LEN(A1:A3)', '#VALUE!', 5],
-    ['F5', 'IF(A1:A3>1,1,0)', '#VALUE!', 1],
-    ['F2', 'LEN(A1:A3)', 1, 5],
-    ['F2', 'IF(A1:A3>1,1,0)', 1, 1],
-    ['F3', 'IF(A1:A3>1,1,0)', 1, 1],
-    ['F1', 'IF(A1:A3>1,1,0)', 0, 1],
-    ['F2', 'SUM(A1:A3*2)', 4, 12],
-    ['F9', 'SUM(A1:A3*2)', '#VALUE!', 12],
-    ['F2', 'ABS(A1:A3)', 2, '#VALUE!'], // the engine does not intersect a range for a scalar math parameter either: an error where Excel has the cell
-    ['F5', 'ABS(A1:A3)', '#VALUE!', '#VALUE!'],
+  // In a legacy formula Excel also intersects a range given to a scalar parameter or used inside the arithmetic of a call's argument (S8b: the class
+  // of each parameter is in formula-parser/functions/arg-classes.ts). The values are the plan's (Excel's documented behaviour; a LibreOffice recalculation of
+  // the same formulas agrees with every row); they are not produced by the engine.
+  const calls: Array<[string, string, unknown]> = [
+    ['F5', 'LEN(A1:A3)', '#VALUE!'],
+    ['F5', 'IF(A1:A3>1,1,0)', '#VALUE!'],
+    ['F2', 'LEN(A1:A3)', 1],
+    ['F2', 'IF(A1:A3>1,1,0)', 1],
+    ['F3', 'IF(A1:A3>1,1,0)', 1],
+    ['F1', 'IF(A1:A3>1,1,0)', 0],
+    ['F2', 'SUM(A1:A3*2)', 4],
+    ['F9', 'SUM(A1:A3*2)', '#VALUE!'],
+    ['F2', 'ABS(A1:A3)', 2],
+    ['F5', 'ABS(A1:A3)', '#VALUE!'],
+    // a bare range for a parameter that takes one stays whole
+    ['F5', 'SUM(A1:A3)', 6],
+    ['F5', 'SUMPRODUCT(A1:A3*2)', 12],
   ];
-  it.each(divergent)('known divergence: %s =%s is %p in Excel, the engine gives %p', async (at, f, _excel, engine) => {
-    expect(await valueAt(at, f)).toEqual(engine);
+  it.each(calls)('%s =%s gives %p in a legacy file, as in Excel', async (at, f, expected) => {
+    expect(await valueAt(at, f)).toEqual(expected);
   });
 
   it('shows the `@` in the formula bar and writes the bare range back, as the file had it', async () => {
@@ -173,7 +174,7 @@ describe('withoutImplicitIntersection: the `@` the export drops', () => {
     ['@Name*2', '@Name*2'],
     ['@Table1[Col]*2', '@Table1[Col]*2'],
     ['SUM(@A1:A3)', 'SUM(@A1:A3)'],
-    ['(@A1:A3)*2', '(@A1:A3)*2'],
+    ['(@A1:A3)*2', '(A1:A3)*2'],
     ['@A1:A3*2+@INDEX(B1:B3,1)', 'A1:A3*2+@INDEX(B1:B3,1)'],
     // nothing to drop
     ['A1:A3*2', 'A1:A3*2'],
