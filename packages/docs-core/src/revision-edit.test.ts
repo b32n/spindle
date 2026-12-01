@@ -12,6 +12,7 @@ const { insertion, deletion } = docsSchema.marks;
 const ADA = { revisionId: '1', author: 'Ada', date: '2024-01-01T00:00:00Z' };
 const BO = { revisionId: '2', author: 'Bo', date: null };
 
+const counter = () => { let n = 0; return () => `f${++n}`; };
 const text = (s: string, ...marks: ReturnType<typeof insertion.create>[]) => docsSchema.text(s, marks);
 const paragraph = (...children: ReturnType<typeof text>[]) => docsSchema.nodes.paragraph.create(null, children);
 const docOf = (...children: ReturnType<typeof text>[]) => docsSchema.node('doc', null, [paragraph(...children)]);
@@ -131,6 +132,20 @@ describe('freshRevisionIds', () => {
     const out = freshRevisionIds(new Slice(Fragment.from(para), 0, 0), () => 'f1');
     expect(out.content.firstChild!.attrs.revisionInsertion).toEqual({ id: 'f1', author: 'Ada' });
     expect(para.attrs.revisionInsertion.id).toBe(7);
+  });
+
+  it('a deletion made on top of an insertion follows that insertion\'s new id when both are in the slice, and loses the link when not', () => {
+    const deleted = { id: '8', author: 'Bo', onInsertion: '7' };
+    const both = freshRevisionIds(new Slice(Fragment.from([
+      docsSchema.nodes.paragraph.create({ revisionInsertion: { id: '7', author: 'Ada' } }, [text('x')]),
+      docsSchema.nodes.paragraph.create({ revisionInsertion: { id: '7', author: 'Ada' }, revisionDeletion: deleted }, [docsSchema.text('y', [docsSchema.marks.insertion.create({ revisionId: '7', author: 'Ada' })])]),
+    ]), 0, 0), counter());
+    const [one, two] = [both.content.child(0), both.content.child(1)];
+    expect(two.attrs.revisionDeletion.onInsertion).toBe(one.attrs.revisionInsertion.id);
+    expect(two.attrs.revisionDeletion.id).not.toBe('8');
+    const alone = freshRevisionIds(new Slice(Fragment.from(docsSchema.nodes.paragraph.create({ revisionDeletion: deleted }, [text('x')])), 0, 0), counter());
+    expect(alone.content.firstChild!.attrs.revisionDeletion).toEqual({ id: 'f1', author: 'Bo' });
+    expect(deleted.onInsertion).toBe('7');
   });
 
   it('makes ids that differ from call to call', () => {

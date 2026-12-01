@@ -374,13 +374,20 @@ edits, and the inverse operations broadcast to peers like any other edit.
     paragraph mark or row at once (one presses Enter, the other deletes the mark) both keep theirs, and each can be accepted
     or rejected alone. Two people suggesting the same kind on the same mark at once is last-writer-wins on that attribute:
     one stays, the same on every client.
+  - *Sequential and concurrent (the `onInsertion` field).* When Suggesting mode deletes a paragraph mark that carries a pending
+    insertion (Ada pressed Enter, Bo then deletes the break), it writes the id of that insertion into the deletion record
+    (`onInsertion`, an optional field of the free-form record, so the schema version is unchanged). Rejecting that insertion joins
+    the paragraphs and drops the deletions that were made on top of it, so nothing is left open on the joined mark; accepting it
+    keeps the deletion as an ordinary pending one. The field is only in the document the collaborators share: the DOCX reader never
+    sets it, the writer does not write it, and the painter ignores it.
   - *Concurrent split (residual limit).* When one person splits a paragraph while another marks its mark, Yjs keeps the
     original element for the first half, so the other person's record lands on the first half (next to the insertion that the
-    split recorded there), not on the second half that holds the original mark. Accepted together the two cancel (the
-    paragraphs are joined again), and each can still be rejected alone: rejecting the split joins the paragraphs and moves the
-    other person's deletion record to the joined mark (the original one), where it is still open. The same happens outside
-    collaboration when somebody deleted a mark that somebody else had inserted and the insertion is rejected: the deletion
-    record cannot be told from the concurrent-split case, so it stays open on the joined mark. Pressing Enter in a paragraph
+    split recorded there), not on the second half that holds the original mark. The deletion was made without knowing of the
+    insertion, so it has no `onInsertion`. Accepted together the two cancel (the paragraphs are joined again), and each can still
+    be rejected alone: rejecting the split joins the paragraphs and moves the other person's deletion record to the joined mark
+    (the original one), where it is still open. A record without the field is carried over like that wherever it came from: a DOCX
+    that has an insertion and a deletion on one paragraph mark (Word does not say which came first) keeps the same behaviour, and
+    so does a deletion made on a mark by a client that is older than this field. Pressing Enter in a paragraph
     that carries a record copies the record to both halves (ProseMirror copies a node's attributes on a split): both halves
     then show the same change, which is accepted or rejected as one.
   - *Colours.* Two people under one display name are one author, drawn in the smallest of their cursor colours (the name is

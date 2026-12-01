@@ -322,6 +322,53 @@ describe('offline suggestions', () => {
     expect(a.text()).toEqual(['one two', 'three']);
   });
 
+  it('Ada splits and Bo, who has seen it, deletes the new mark: rejecting Ada\'s split takes Bo\'s deletion with it, on every client', () => {
+    const [a, b, c] = room(['Ada', 'Bo', 'Cy'], [para('one two'), para('three')]);
+    a.suggest((tr) => tr.split(4));
+    sync(a, b, c);
+    b.suggest((tr) => tr.join(5));
+    sync(a, b, c);
+    same([a, b, c]);
+    // The field travelled with the record.
+    expect(c.pm().child(0).attrs.revisionDeletion).toMatchObject({ author: 'Bo', onInsertion: expect.any(String) });
+    expect(changesOf(c).map((x) => [x[0], x[1]])).toEqual([['paragraphInserted', 'Ada'], ['paragraphDeleted', 'Bo']]);
+    c.review('reject', 'Ada');
+    sync(a, b, c);
+    same([a, b, c]);
+    expect(a.text()).toEqual(['one two', 'three']);
+    expect(changesOf(a)).toEqual([]);
+  });
+
+  it('the same two changes, accepting Ada\'s split keeps Bo\'s deletion open, and accepting it joins the paragraphs', () => {
+    const [a, b, c] = room(['Ada', 'Bo', 'Cy'], [para('one two'), para('three')]);
+    a.suggest((tr) => tr.split(4));
+    sync(a, b, c);
+    b.suggest((tr) => tr.join(5));
+    sync(a, b, c);
+    c.review('accept', 'Ada');
+    sync(a, b, c);
+    same([a, b, c]);
+    expect(changesOf(a).map((x) => [x[0], x[1]])).toEqual([['paragraphDeleted', 'Bo']]);
+    c.review('accept');
+    sync(a, b, c);
+    same([a, b, c]);
+    expect(a.text()).toEqual(['one two', 'three']);
+  });
+
+  it('a concurrent split and deletion carry no field, so rejecting the split keeps Bo\'s deletion on the joined mark', () => {
+    const [a, b, c] = room(['Ada', 'Bo', 'Cy'], [para('one two'), para('three')]);
+    a.suggest((tr) => tr.split(4));
+    b.suggest((tr) => tr.join(9));
+    sync(a, b, c);
+    same([a, b, c]);
+    expect(c.pm().child(0).attrs.revisionDeletion).not.toHaveProperty('onInsertion');
+    c.review('reject', 'Ada');
+    sync(a, b, c);
+    same([a, b, c]);
+    expect(a.text()).toEqual(['one two', 'three']);
+    expect(changesOf(a).map((x) => [x[0], x[1]])).toEqual([['paragraphDeleted', 'Bo']]);
+  });
+
   it('a change of paragraph formatting and the deletion of its mark by another person both survive and settle alone', () => {
     const [a, b, c] = room(['Ada', 'Bo', 'Cy'], [para('one'), para('two')]);
     a.suggest((tr) => tr.setNodeAttribute(0, 'alignment', 'center'));

@@ -448,6 +448,15 @@ lockstep.
 
 ### Fixed
 
+- **Rejecting an inserted paragraph mark that somebody else later deleted no longer leaves a deletion nobody suggested.** When Ada
+  presses Enter in Suggesting mode and Bo then deletes that break, Bo's deletion record now says which insertion it was made on top
+  of (`onInsertion`, an optional field of the free-form record; the collaboration schema stays at version 7). Rejecting Ada's
+  insertion joins the paragraphs and drops that deletion, so a later Accept all no longer merges two paragraphs that nobody suggested
+  merging. Accepting Ada's insertion keeps Bo's deletion as an ordinary pending change. A deletion record without the field (a split
+  and a deletion made at the same time by two people, or a DOCX that has both records on one paragraph mark) still moves to the
+  joined mark when the insertion is rejected, so both stay open and can be settled one by one; that is the remaining known limit
+  (`documentation/collaboration.md`). The DOCX reader never sets the field and the writer does not write it, so files are unchanged.
+
 - **Editing no longer lays the document out with the settings the editor first rendered with.** After a keystroke the editor used
   the layout function from its first render, so later changes of `footnotesAtPageBottom`, `revisionView` or `authorColors` were
   undone as soon as the user typed (the Final view showed its markup again). It uses the current one now.

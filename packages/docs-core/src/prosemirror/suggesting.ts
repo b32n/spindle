@@ -186,11 +186,15 @@ function replaceStep(ctx: Context, step: ReplaceStep, docBefore: PmNode, after: 
       ctx.out.setNodeMarkup(
         merged.before(),
         undefined,
-        withBlockRevision(merged.parent.attrs, {
-          ...(second.insertion && { insertion: second.insertion }),
-          ...(second.deletion && { deletion: second.deletion }),
-          ...(first.formatChange && { formatChange: first.formatChange }),
-        })
+        // The second mark's deletion record is kept as stored (it may say which insertion it was made on top of).
+        withBlockRevisionKind(
+          withBlockRevision(merged.parent.attrs, {
+            ...(second.insertion && { insertion: second.insertion }),
+            ...(first.formatChange && { formatChange: first.formatChange }),
+          }),
+          'deletion',
+          second.deletion ? secondParent.attrs.revisionDeletion : null
+        )
       );
       return start;
     }
@@ -211,7 +215,12 @@ function replaceStep(ctx: Context, step: ReplaceStep, docBefore: PmNode, after: 
     }
     for (const { pos, node } of paragraphMarksIn(out.doc, start, start + size)) {
       // A mark already deleted (by anyone) keeps its record: deleting it again is not a new change.
-      if (!node.attrs.revisionDeletion) setMarkRecord(ctx, pos, 'deletion', meta);
+      // A mark that carries a pending insertion: the record says which, so rejecting that insertion takes the deletion with it
+      // (Enter by one person, the mark deleted by another), which a record left by a concurrent split cannot tell.
+      if (!node.attrs.revisionDeletion) {
+        const onInsertion = readBlockRevision(node.attrs)?.insertion?.id;
+        setMarkRecord(ctx, pos, 'deletion', onInsertion === undefined ? meta : { ...meta, onInsertion });
+      }
     }
     // The caret stays after what was typed over the deleted text; with nothing typed it is after text deleted forward, before text backspaced.
     if (slice.size === 0) caretAt = caret.forward ? start + size : start;

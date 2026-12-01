@@ -82,6 +82,17 @@ function sanitizeMeta(raw: unknown): RevisionMeta | undefined {
 }
 
 /**
+ * The id of the insertion a deletion record was made on top of (`onInsertion`: Suggesting mode writes it when a paragraph mark
+ * that carries a pending insertion is deleted), or undefined. It lives in the node attribute only: the model, the DOCX
+ * reader and writer and the painter do not know it, so a record that came from a file never has it.
+ */
+export function readOnInsertion(raw: unknown): string | undefined {
+  if (!isRecord(raw)) return undefined;
+  const id = raw.onInsertion;
+  return typeof id === 'string' && id.length > 0 && id.length <= MAX_ID ? id : undefined;
+}
+
+/**
  * The model revision of a node's attributes, or undefined when it has none. The attributes may come from another client's
  * Y document, so each record is rebuilt from the fields it should have (an id, an author, a date, a move name, the
  * formatting before); a record without a usable id is ignored, and one without `previous` has an empty one. Always a copy.
