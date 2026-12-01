@@ -139,6 +139,7 @@ test.describe('sheets: defined names', () => {
     await page.keyboard.press('ControlOrMeta+F3');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('name-refers-to')).toHaveValue('Sheet1!$C$4'); // Enter moved the selection down
+    await expect(dialog.getByTestId('name-input')).toBeFocused(); // (wait for the form to have the focus, as the first time: an Escape sent before is the grid's)
     await page.keyboard.press('Escape');
     await expect(dialog.getByTestId('name-manager-list')).toBeFocused();
     await page.keyboard.press('Escape');
