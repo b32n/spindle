@@ -17,6 +17,15 @@ const describeState = (page: Page, row: number) =>
         : 'none',
       dialog: !!document.querySelector('[role="dialog"]'),
       cell: wb.getCell(undefined, r, 0)?.value ?? null,
+      hasFocus: document.hasFocus(),
+      inputs: Array.from(document.querySelectorAll('input,textarea,[contenteditable]'))
+        .filter((e) => !e.closest('[role="dialog"]'))
+        .map(
+          (e) =>
+            `${e.tagName.toLowerCase()}[${e.getAttribute('data-testid') ?? e.getAttribute('placeholder') ?? ''}]`
+        )
+        .join(','),
+      keys: ((window as any).__probeKeys as string[] | undefined)?.splice(0).join(' ') ?? '',
     };
   }, row);
 
@@ -36,6 +45,19 @@ for (let rep = 1; rep <= REPEATS; rep++) {
           });
         return;
       }
+      await page.evaluate(() => {
+        (window as any).__probeKeys = [];
+        window.addEventListener(
+          'keydown',
+          (e) => {
+            const t = e.target as HTMLElement;
+            (window as any).__probeKeys.push(
+              `${e.key}@${t.tagName.toLowerCase()}${e.defaultPrevented ? '!' : ''}`
+            );
+          },
+          true
+        );
+      });
       await sheet.select(0, 0);
       const dialog = page.getByRole('dialog', { name: 'Name manager' });
       const log: string[] = [];
@@ -82,7 +104,7 @@ for (let rep = 1; rep <= REPEATS; rep++) {
         }
         const s = await describeState(page, i);
         log.push(
-          `i${i}: sel=${s.nameBox} active=${s.active} dialog=${s.dialog} cell(A${i + 1})=${JSON.stringify(s.cell)}`
+          `i${i}: sel=${s.nameBox} active=${s.active} dialog=${s.dialog} cell(A${i + 1})=${JSON.stringify(s.cell)} focus=${s.hasFocus} inputs=[${s.inputs}] keys=${s.keys}`
         );
       }
       // let any pending commit settle, then count
