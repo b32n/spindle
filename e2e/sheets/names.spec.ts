@@ -164,28 +164,4 @@ test.describe('sheets: defined names', () => {
     }
     expect(await names(page)).toEqual([]);
   });
-
-  test('S-NAM-07 DIAGNOSTIC (temporary)', async ({ page }) => {
-    await sheet.select(0, 0);
-    const dialog = page.getByRole('dialog', { name: 'Name manager' });
-    for (let i = 0; i < 30; i++) {
-      await page.keyboard.type('1');
-      await page.keyboard.press('Enter');
-      await page.keyboard.press('ControlOrMeta+F3');
-      await expect(dialog).toBeVisible();
-      await dialog.getByTestId('name-cancel').click();
-      await dialog.getByTestId('name-close').click();
-      await expect(dialog).toBeHidden();
-      await expect(sheet.canvas).toBeFocused();
-    }
-    await expect
-      .poll(() =>
-        page.evaluate(() =>
-          Array.from({ length: 30 }, (_, r) =>
-            (window as any).__spindle.workbook.getCellCalculatedValue(undefined, r, 0)
-          )
-        )
-      )
-      .toEqual(Array.from({ length: 30 }, () => 1));
-  });
 });

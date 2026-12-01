@@ -159,7 +159,6 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-NAM-02 | the name manager works from the keyboard: focus lands in the form, Enter saves, the list takes arrows and Delete, Escape closes | covered |  |  | `e2e/sheets/names.spec.ts` |
 | S-NAM-03 | Ctrl+F3 opens the name manager for the selection, Escape closes it, and the grid has the keyboard again | covered |  |  | `e2e/sheets/names.spec.ts` |
 | S-NAM-04 | Escape closes the dialog wherever the focus is: Enter after an edit, Ctrl+F3 and Escape sent at once, 30 times | covered |  |  | `e2e/sheets/names.spec.ts` |
-| S-NAM-07 | DIAGNOSTIC (temporary) | covered |  |  | `e2e/sheets/names.spec.ts` |
 | S-FMC-06 | imported currency, date, time, elapsed, scaled and conditional formats show as Excel shows them, and the Custom tab edits a code live | covered |  |  | `e2e/sheets/number-formats.spec.ts` |
 | S-RES-01 | a dropped connection reconnects and edits sync both ways without duplication | covered |  |  | `e2e/sheets/resilience.spec.ts` |
 | S-RES-02 | edits made while offline on both sides merge on reconnect, nothing is lost | covered |  |  | `e2e/sheets/resilience.spec.ts` |
@@ -533,7 +532,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 469
+- covered: 468
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

@@ -139,6 +139,11 @@ statistical, date/time, information, financial, reference and array categories
       there, is `#REF!` and is written back so (reported as `xlsx.definedNames`, approximated, like a name of a sheet the file does not have). Repro: a workbook with a chart sheet `Chart1` and `<definedName name="C">Chart1!$A$1</definedName>`.
 - [ ] **A name in an argument is not intersected in a legacy formula** (S8; unowned: it is the rule for literal ranges, see the implicit intersection item above). `=IF(Col>1,1,0)` with `Col` a range and no
       array mark is not intersected (nor is `=IF(A1:A3>1,1,0)`); a name at the top level of the formula (`=Col*2`) is.
+- [ ] **WebKit: typed values can be lost after many fast Enter, Ctrl+F3, Escape, Escape sequences** (S8 round 5; unowned: no later plan entry covers it). Seen in CI on WebKit only (Chrome: 0 in 90 runs plain and
+      with a 30 ms delay; WebKit cannot be run here). A first version of S-NAM-04 typed `1`, pressed Enter, Ctrl+F3, Escape, Escape (waiting for the dialog to close and the canvas to have the focus) 30 times and then compared
+      column A with 30 ones: the dialog closed every time, but on WebKit (three attempts, three different results) only the first 2, 6 or 16 rows had their value. The same loop with the dialog closed by its button
+      (waiting for it to be visible first), and a loop of typed value + Enter with no dialog, both gave all 30 on WebKit. Cause not found (the Escape that arrives before the dialog is mounted, or a commit still pending
+      when the dialog takes the focus, are the guesses). S-NAM-04 asserts only that the dialog closes and the canvas gets the focus back. Repro: that loop on WebKit.
 - [ ] **A multi-cell literal range inside a call that takes one value shows `#VALUE!` where the file had the saved value** (S8 round 3; unowned: no later plan entry covers it). `=ROUND(Data!$B$2:$B$6,0)` is evaluated by
       the engine to `#VALUE!` on a recalculation (or when a precedent changes) where Excel's legacy rule takes the cell of the range in the formula's row; the cell is then written back as an error where the file had the saved
       value (5). The same formula with a name (`=ROUND(Col,0)`) keeps the saved value since S8: the import evaluates each formula that uses a name that can be more than one cell and keeps the saved value (cached-only,
