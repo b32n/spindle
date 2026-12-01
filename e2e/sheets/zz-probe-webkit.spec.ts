@@ -98,6 +98,10 @@ for (let rep = 1; rep <= REPEATS; rep++) {
             });
           if (!opened) break;
           await dialog
+            .getByTestId('name-cancel')
+            .click({ timeout: 3000 })
+            .catch(() => log.push(`i${i}: cancel failed`));
+          await dialog
             .getByTestId('name-close')
             .click({ timeout: 3000 })
             .catch(() => log.push(`i${i}: close failed`));
