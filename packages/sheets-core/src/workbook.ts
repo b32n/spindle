@@ -4,7 +4,7 @@ import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, 
 import { SheetImpl } from './sheet';
 import { EventEmitter } from './event-emitter';
 import { FormulaGraphImpl } from './formula-graph';
-import { SpillIndex, fitToExtent } from './spill';
+import { SpillIndex, blanksAsZero, fitToExtent, isPlainReference } from './spill';
 import type { SpillRegion } from './spill';
 import { StylePool } from './style-pool';
 import { FormatPool } from './format-pool';
@@ -1317,6 +1317,8 @@ export class WorkbookImpl implements Workbook {
       // A legacy (CSE) array formula keeps the extent it was entered over: its result is cut to it, or padded with #N/A (a scalar
       // fills it), so a one-cell one is its first value
       if (cell.arraySpan && !cell.arraySpan.spill) result = fitToExtent(result, cell.arraySpan);
+      // a reference that spills (`=A1:A3`) shows its blank cells as 0, as Excel does; the result of any other formula keeps its blanks
+      else if (Array.isArray(result) && isPlainReference(numericAst)) result = blanksAsZero(result as unknown[][]);
       // An array result spills into a block of cells.
       if (Array.isArray(result)) {
         return this.applySpill(sheetId, row, col, cellKey, result as unknown[][], refreshedFormula);

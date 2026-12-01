@@ -6,6 +6,8 @@
 // re-evaluating anchor formulas, so they never sync over the collaboration
 // CRDT (only the anchor's formula does).
 
+import type { ParsedFormulaNode } from './formula-parser/types';
+
 export interface SpillRegion {
   anchorRow: number;
   anchorCol: number;
@@ -109,4 +111,19 @@ export function fitToExtent(result: unknown, span: { rows: number; cols: number 
       return value === undefined ? '#N/A' : (value ?? 0);
     })
   );
+}
+
+/**
+ * Whether a formula's whole result is a reference to cells (`=A1:A3`, `=Data!A:A`, a name that is a range, `=A1:A3 B2:C2`): where such a result
+ * spills, Excel shows a blank cell of it as 0, as it shows `=B1` with B1 empty. A range inside anything else (an operator, a call:
+ * `=A1:A3*1`, `=FILTER(A1:A3,...)`, `=INDEX(A1:A3,0)`) is not a plain reference and keeps blank as the engine returns it. A name is already replaced
+ * by its definition when this is asked.
+ */
+export function isPlainReference(node: ParsedFormulaNode): boolean {
+  return node.type === 'range' || (node.type === 'operator' && (node.operator === ':' || node.operator === ' '));
+}
+
+/** A copy of a spilling reference's values with each blank cell (`null`) read as 0; text, errors and numbers are as they are. */
+export function blanksAsZero(matrix: unknown[][]): unknown[][] {
+  return matrix.map((row) => (Array.isArray(row) ? row.map((v) => (v === null || v === undefined ? 0 : v)) : row));
 }
