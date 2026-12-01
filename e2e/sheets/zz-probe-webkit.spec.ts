@@ -36,15 +36,6 @@ for (let rep = 1; rep <= REPEATS; rep++) {
       test.setTimeout(300_000);
       const sheet = new SheetsPage(page);
       await sheet.goto();
-      if (variant === 'V4' && (await sheet.toolbar('Name manager').count()) === 0) {
-        test
-          .info()
-          .annotations.push({
-            type: 'probe',
-            description: `${browserName} ${variant} r${rep}: skipped (no Names button)`,
-          });
-        return;
-      }
       await page.evaluate(() => {
         (window as any).__probeKeys = [];
         window.addEventListener(
@@ -90,7 +81,10 @@ for (let rep = 1; rep <= REPEATS; rep++) {
             )
             .catch(() => log.push(`i${i}: canvas not focused`));
         } else if (variant === 'V4') {
-          await sheet.toolbar('Name manager').click();
+          await sheet
+            .toolbar('Name manager')
+            .click()
+            .catch(() => log.push(`i${i}: toolbar click failed`));
           await dialog
             .waitFor({ state: 'visible', timeout: 3000 })
             .catch(() => log.push(`i${i}: dialog not shown`));
