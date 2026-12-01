@@ -18,6 +18,9 @@ const isTaggedError = (v: unknown): v is { error: string } => typeof v === 'obje
 /** Ranges larger than this are not expanded into the best-effort `dependencies` set. */
 const MAX_RANGE_DEP_CELLS = 100_000;
 
+/** The longest formula the parser reads (a longer one is refused as `#ERROR! Formula too long`); the implicit-intersection rewrite reads no more than that either. */
+export const MAX_FORMULA_LENGTH = 10_000;
+
 export class FormulaParser {
   private functions: Map<string, EagerFn> = new Map();
   private lazyFunctions: Map<string, LazyFn> = new Map();
@@ -46,7 +49,7 @@ export class FormulaParser {
     try {
       // Guard against a pathologically long formula, which would freeze the
       // main thread; reject it instead.
-      if (formula.length > 10_000) {
+      if (formula.length > MAX_FORMULA_LENGTH) {
         throw new Error('#ERROR! Formula too long');
       }
 

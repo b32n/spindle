@@ -6,7 +6,7 @@ import type { ParsedFormulaNode } from '../formula-parser/types';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { columnIndexToLabel, columnLabelToIndex } from '../formula-parser/cell-reference';
 import { tokenize, type Token } from '../formula-parser/tokenizer';
-import { rangeOperands } from './implicit-intersection';
+import { editAt, rangeOperands } from './implicit-intersection';
 import { hasRelativeReference, parseDefinition } from '../defined-names';
 import { foldDefinedName, type DefinedNameSupport } from '@b32nio/spindle-shared';
 
@@ -185,9 +185,7 @@ export function spanRef(row: number, col: number, rows: number, cols: number): s
 export function withImplicitIntersection(formula: string, multi?: ReadonlySet<string>): string {
   const found = rangeOperands(formula, multi);
   if (found === undefined || found.some((r) => r.explicit)) return formula;
-  let out = formula;
-  for (let i = found.length - 1; i >= 0; i--) if (found[i].intersect) out = `${out.slice(0, found[i].pos)}@${out.slice(found[i].pos)}`;
-  return out;
+  return editAt(formula, found.filter((r) => r.intersect).map((r) => r.pos), false);
 }
 
 /**
@@ -201,9 +199,7 @@ export function withoutImplicitIntersection(formula: string, multi?: ReadonlySet
   if (!formula.includes('@')) return formula;
   const found = rangeOperands(formula, multi);
   if (found === undefined) return formula;
-  let out = formula;
-  for (let i = found.length - 1; i >= 0; i--) if (found[i].explicit && found[i].intersect) out = `${out.slice(0, found[i].pos - 1)}${out.slice(found[i].pos)}`;
-  return out;
+  return editAt(formula, found.filter((r) => r.explicit && r.intersect).map((r) => r.pos), true);
 }
 
 /**

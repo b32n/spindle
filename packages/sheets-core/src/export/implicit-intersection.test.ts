@@ -1,5 +1,6 @@
 import { withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 import { rangeOperands } from './implicit-intersection';
+import { MAX_FORMULA_LENGTH } from '../formula-parser/parser';
 
 // Where the legacy rule puts `@` (S8b): a range given to a parameter that takes one value, and a range operand in a value context anywhere inside a
 // call, are intersected with the formula's row or column; a range a function takes whole, and anything inside an array parameter, are not. The
@@ -73,6 +74,12 @@ describe('withImplicitIntersection: a call\'s arguments', () => {
     ['IF(TRUE,A1:A3,0)', 'IF(TRUE,@A1:A3,0)'],
     ['IF(TRUE,A1:A3,B1:B3)', 'IF(TRUE,@A1:A3,@B1:B3)'],
     ['IFERROR(A1:A3,0)', 'IFERROR(@A1:A3,0)'],
+    ['IFERROR(0,A1:A3)', 'IFERROR(0,@A1:A3)'],
+    ['IFNA(A1:A3,0)', 'IFNA(@A1:A3,0)'],
+    ['SUM(IFERROR(A1:A3,0))', 'SUM(IFERROR(@A1:A3,0))'],
+    ['SUM(IFERROR(0,A1:A3))', 'SUM(IFERROR(0,@A1:A3))'],
+    ['SUM(IFNA(A1:A3,0))', 'SUM(IFNA(@A1:A3,0))'],
+    ['SUMPRODUCT(IFERROR(A1:A3,0))', 'SUMPRODUCT(IFERROR(A1:A3,0))'],
     ['CHOOSE(1,A1:A3,B1:B3)', 'CHOOSE(1,@A1:A3,@B1:B3)'],
     ['CHOOSE(A1:A3,B1:B3)', 'CHOOSE(@A1:A3,@B1:B3)'],
     ['LEN(IF(TRUE,A1:A3,0))', 'LEN(IF(TRUE,@A1:A3,0))'],
@@ -178,7 +185,7 @@ describe('withoutImplicitIntersection: the `@` that stays', () => {
 
 describe('hostile formulas', () => {
   it('a formula nested thousands deep is read by a loop, not recursion', () => {
-    const depth = 20_000;
+    const depth = 1_800; // the longest formula the parser reads is 10,000 characters
     const groups = `${'('.repeat(depth)}A1:A3${')'.repeat(depth)}*2`;
     expect(withImplicitIntersection(groups)).toBe(`${'('.repeat(depth)}@A1:A3${')'.repeat(depth)}*2`);
     const calls = `${'ABS('.repeat(depth)}A1:A3${')'.repeat(depth)}`;
@@ -189,12 +196,26 @@ describe('hostile formulas', () => {
   });
 
   it('many operands and many arguments are one pass', () => {
-    const n = 20_000;
+    const n = 1_600;
     const args = Array.from({ length: n }, () => 'A1:A3').join(',');
     expect(withImplicitIntersection(`LEN(${args})`)).toBe(`LEN(@A1:A3,${args.slice(6)})`);
     expect(withImplicitIntersection(`SUM(${args})`)).toBe(`SUM(${args})`);
     const sum = Array.from({ length: n }, () => 'A1:A3').join('+');
     expect(withImplicitIntersection(sum)).toBe(Array.from({ length: n }, () => '@A1:A3').join('+'));
+  });
+
+  it('a formula longer than the parser reads is left as it is, on import and on export', () => {
+    const operands = (n: number, mark: string) => Array.from({ length: n }, () => `${mark}A1:A3`).join('+');
+    const long = operands(2_000, ''); // 12,000 characters
+    expect(long.length).toBeGreaterThan(MAX_FORMULA_LENGTH);
+    expect(withImplicitIntersection(long)).toBe(long);
+    expect(withoutImplicitIntersection(operands(2_000, '@'))).toBe(operands(2_000, '@'));
+    expect(rangeOperands(long)).toBeUndefined();
+    // the same formula cut to the limit is read
+    const fits = operands(1_400, ''); // 8,399 characters
+    expect(fits.length).toBeLessThanOrEqual(MAX_FORMULA_LENGTH);
+    expect(withImplicitIntersection(fits)).toBe(operands(1_400, '@'));
+    expect(withoutImplicitIntersection(operands(1_400, '@'))).toBe(fits);
   });
 
   it('an array constant is skipped to its end, closed or not', () => {

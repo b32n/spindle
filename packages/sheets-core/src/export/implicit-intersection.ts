@@ -8,9 +8,11 @@
 // exporter takes the same `@` off again, so the file keeps the text it had.
 //
 // It reads tokens, never builds a tree, and keeps its own stack of open calls in an array: a formula nested thousands deep costs a loop, not
-// recursion. The formula is at most 10,000 characters where it comes from a file (the parser refuses more), and the work is linear in its tokens.
+// recursion. A formula longer than the parser's limit (10,000 characters: the parser refuses it, so an import keeps it as the file's text) is left alone on import and on export (a collab
+// peer's long formula costs an export nothing), and the work is linear in its tokens; `editAt` builds the result from pieces.
 
 import { argClass, type ArgClass } from '../formula-parser/functions/arg-classes';
+import { MAX_FORMULA_LENGTH } from '../formula-parser/parser';
 import { tokenize, type Token } from '../formula-parser/tokenizer';
 import { foldDefinedName } from '@b32nio/spindle-shared';
 
@@ -42,12 +44,12 @@ const isOp = (t: Token | undefined, text: string): boolean => t?.kind === 'op' &
 /**
  * The multi-cell range operands (and the names in `multi`) of the formula, in order, each with whether the legacy rule intersects it; undefined when the
  * formula has nothing to talk about: it has no colon (and no name in `multi`), the tokenizer rejects it, its parentheses do not match, or it has a union
- * at the top, an intersection (space), a spill reference or a range of ranges (what Excel does there is not decided by one operand).
+ * at the top, an intersection (space), a spill reference or a range of ranges (what Excel does there is not decided by one operand), or it is longer than the parser's limit.
  * A group with a comma inside is a union and is skipped (`SUM((A1:A2,C1))`), and so is an array constant.
  */
 export function rangeOperands(formula: string, multi?: ReadonlySet<string>): RangeOperand[] | undefined {
   // every range has a colon: most formulas need no tokenizing
-  if (!formula.includes(':') && !(multi && multi.size > 0)) return undefined;
+  if (formula.length > MAX_FORMULA_LENGTH || (!formula.includes(':') && !(multi && multi.size > 0))) return undefined;
   let tokens: Token[];
   try {
     tokens = tokenize(formula);
@@ -148,4 +150,17 @@ export function rangeOperands(formula: string, multi?: ReadonlySet<string>): Ran
     i = start + length - 1;
   }
   return found;
+}
+
+/** The formula with `@` put in at each of the positions (ascending), or with the character before each one taken out (`remove`): one pass, the result joined from pieces. */
+export function editAt(formula: string, positions: readonly number[], remove: boolean): string {
+  const pieces: string[] = [];
+  let from = 0;
+  for (const pos of positions) {
+    pieces.push(formula.slice(from, remove ? pos - 1 : pos));
+    if (!remove) pieces.push('@');
+    from = pos;
+  }
+  pieces.push(formula.slice(from));
+  return pieces.join('');
 }

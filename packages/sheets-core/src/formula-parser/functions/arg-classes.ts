@@ -8,7 +8,8 @@
 //      worked out in a value context, so each range operand in it is intersected (`SUM(A1:A3*2)` in F2 is SUM(A2*2): the classic function
 //      that needs Ctrl+Shift+Enter)
 //   a  an array: the whole argument, and everything inside it, is worked out as an array (`SUMPRODUCT(A1:A3*2)`, `INDEX(A1:A3*2,2)`, `LOOKUP(2,1/(A1:A3<>""),B1:B3)`)
-//   p  the argument is passed through as the result of the call (`IF`'s branches, `CHOOSE`'s values): it has the class of the call's own place
+//   p  the argument is passed through as the result of the call: it has the class of the call's own place. Only functions that return a reference have it
+//      (`IF`'s branches, `CHOOSE`'s values: `SUM(CHOOSE(1,A1:A3,B1:B3))` sums the range without Ctrl+Shift+Enter); IFERROR and IFNA return a value (`s` for both)
 //
 // A spec is the classes of the leading arguments, then `+` and the classes of the group that repeats for the rest (`sr+r`: a value and a reference, then more
 // references; `rrs+rs` is SUMIFS: a range, a criteria range and criterion, then pairs). An argument the spec does not reach is an array (nothing is intersected).
@@ -46,9 +47,9 @@ const MATH: Record<string, string> = {
   SQRTPI: 's', QUOTIENT: 'ss',
 };
 
-/** Logical: AND, OR and XOR read references; the tests are values; the results of IF and its kin pass through. */
+/** Logical: AND, OR and XOR read references; the tests are values; the branches of IF pass through (IF returns a reference: `SUM(IF(c,A1:A3,B1:B3))` is a classic non-array formula); IFERROR and IFNA return a value, so both of their arguments are values. */
 const LOGICAL: Record<string, string> = {
-  AND: 'r+r', OR: 'r+r', XOR: 'r+r', NOT: 's', TRUE: '', FALSE: '', IF: 'spp', IFERROR: 'pp', IFNA: 'pp', IFS: 'aa+aa', SWITCH: 'aaa+aa',
+  AND: 'r+r', OR: 'r+r', XOR: 'r+r', NOT: 's', TRUE: '', FALSE: '', IF: 'spp', IFERROR: 'ss', IFNA: 'ss', IFS: 'aa+aa', SWITCH: 'aaa+aa',
 };
 
 /** Text: every argument is text or a number (a value), except CONCAT and TEXTJOIN, which take ranges (their pages say so, and Excel's docs do not settle how a legacy formula reads them). */
