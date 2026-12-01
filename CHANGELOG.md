@@ -346,8 +346,8 @@ lockstep.
   panel listing the changes (author, date, what it did, the text) with Accept and Reject for each, for all of them and for all of
   one author's (a filter), a next and a previous change (the caret goes there and the page scrolls to it), and a choice of how
   changes show: **All markup**, **Final** (as if every change were accepted: deleted text left out, no markup) and **Original**
-  (as if every change were rejected: inserted text left out, the formatting before a change back). The panel has no Accept or
-  Reject in a read-only editor, and the Review button is on the toolbar, which a read-only editor does not show (open the panel with the `ReviewPanel` component there). **The Final and Original views are read-only**: a banner ("Showing final text: switch to All markup to edit" / "Showing original text: ...") offers a one-click switch back to All markup (`RevisionViewBanner`), and the toolbar and rulers are hidden while a view is showing, as in a read-only editor; Accept and Reject in the panel still work there (they are explicit commands). The colours in the panel and the legend are shared out among every author of the document, as on the page (also for the author of the other end of a move). New prop `DocumentEditor.revisionView` (the view to begin with, of the type `RevisionView`, exported) and `TrueLayoutEditor.revisionView`;
+  (as if every change were rejected: inserted text left out, the formatting before a change back). In a read-only editor
+  the panel has Accept and Reject disabled (see Changed). **The Final and Original views are read-only**: a banner ("Showing final text: switch to All markup to edit" / "Showing original text: ...") offers a one-click switch back to All markup (`RevisionViewBanner`), and the toolbar and rulers are hidden while a view is showing, as in a read-only editor; Accept and Reject in the panel still work there (they are explicit commands). The colours in the panel and the legend are shared out among every author of the document, as on the page (also for the author of the other end of a move). New prop `DocumentEditor.revisionView` (the view to begin with, of the type `RevisionView`, exported) and `TrueLayoutEditor.revisionView`;
   `proseMirrorToFlowBlocks` takes `revisionView` in its options (text a view leaves out keeps its length as zero-width spaces,
   so positions stay in step; in the Final and Original views rows and paragraph formatting are not shown as they were, only text and
   character formatting, a paragraph whose text a view hides stays as an empty line, and paragraph breaks are not hidden: a deleted mark still splits paragraphs in Final, an inserted one in Original). New optional `TrueLayoutEditorHandle.goTo(pos)` (optional, so code that implements or mocks the handle keeps compiling). The Next and Previous buttons of the panel step through the changes in document order, also through changes that start at one position or a move whose old place is above its new one; a move with several ends covers all of them; a settle that changes nothing no longer puts an empty step on the undo history. Accepting the deletion of the mark of an empty paragraph keeps the first paragraph's type.
@@ -403,6 +403,15 @@ lockstep.
   back to the current user). Comments still carry the provider's `currentUser`, not the name the user joined under.
 
 ### Changed
+
+- **A read-only `DocumentEditor` shows a Review-only toolbar.** With `readOnly` (or `mode="viewing"`) the toolbar used to be
+  hidden, so reviewers had no way to open the review panel. It now shows the Review changes button alone (nothing else is
+  offered, and nothing in the document can be edited); the button is there as in an editable editor (whenever `showToolbar` is
+  not `false`). In the panel opened from a read-only editor the Accept / Reject buttons (one change, all, all of one author's)
+  are shown but disabled (`disabled` and `aria-disabled`) and do nothing, while the next and previous change and the All markup /
+  Final / Original switch work; the document stays read-only. New optional `ReviewPanel` prop `resolveDisabled`, and a
+  `ReviewToolbar` component (the Review button alone) for hosts that build their own toolbar. Before, such a panel hid Accept and
+  Reject. Scenario D-REV-11.
 
 - **DOCX loss report: `docx.trackedInsertions`, `docx.trackedDeletions` and `docx.trackedMoves` are gone, and `docx.formattingRevisions`
   counts only what is still lost**: insertions, deletions and moves of text, of paragraph marks (also in a table cell of one

@@ -6,7 +6,7 @@ export { DocumentProvider, useDocument, useSelection, useSections, useHistory } 
 
 // Components
 export { DocumentEditor } from './components/DocumentEditor';
-export { Toolbar } from './components/Toolbar';
+export { Toolbar, ReviewToolbar } from './components/Toolbar';
 export { CommentsSidebar } from './components/CommentsSidebar';
 export { RevisionLegend } from './components/RevisionLegend';
 export { ModeSwitch } from './components/ModeSwitch';

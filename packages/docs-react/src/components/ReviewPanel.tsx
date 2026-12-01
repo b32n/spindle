@@ -13,11 +13,13 @@ export interface ReviewPanelProps {
   changes: readonly ReviewChange[];
   view: RevisionView;
   onViewChange: (view: RevisionView) => void;
-  /** Accept or reject one change, or all of them (all of one author's with `author`). Absent in a read-only editor. */
+  /** Accept or reject one change, or all of them (all of one author's with `author`). Without it the buttons are not shown. */
   onResolve?: (action: 'accept' | 'reject', target: { change: ReviewChange } | { author?: string }) => void;
   /** Go to a change in the document. */
   onGoTo: (change: ReviewChange) => void;
   onClose: () => void;
+  /** The buttons that accept or reject are shown but disabled and do nothing (a read-only editor: reviewers still navigate and switch views). */
+  resolveDisabled?: boolean;
   /** Every author of the document, whose colours are shared out (default: the authors of `changes`). */
   palette?: readonly string[];
   /** Colours some authors are shown in (as the markup is); the others share out the palette. */
@@ -57,6 +59,8 @@ const button: React.CSSProperties = {
   cursor: 'pointer',
 };
 
+const disabledButton: React.CSSProperties = { opacity: 0.5, cursor: 'not-allowed' };
+
 const EXCERPT = 80;
 const excerpt = (text: string) => {
   const flat = text.replace(new RegExp('[\\u200B\\s]+', 'g'), ' ').trim();
@@ -88,7 +92,14 @@ export function neighbourChange(
   return (from === null ? undefined : [...changes].reverse().find((c) => c.from < from)) ?? changes[changes.length - 1];
 }
 
-export const ReviewPanel = memo(function ReviewPanel({ changes, view, onViewChange, onResolve, onGoTo, onClose, palette, authorColors }: ReviewPanelProps) {
+/** `onResolve` as the buttons call it: it does nothing while resolving is disabled (a read-only editor), however it is invoked. */
+export function guardedResolve(onResolve: ReviewPanelProps['onResolve'], disabled: boolean): NonNullable<ReviewPanelProps['onResolve']> {
+  return (action, target) => {
+    if (!disabled) onResolve?.(action, target);
+  };
+}
+
+export const ReviewPanel = memo(function ReviewPanel({ changes, view, onViewChange, onResolve: onResolveProp, onGoTo, onClose, resolveDisabled = false, palette, authorColors }: ReviewPanelProps) {
   // The author whose changes are shown; null: all of them (an empty author name is an author like another).
   const [author, setAuthor] = useState<string | null>(null);
   const authorSelectId = useId();
@@ -103,6 +114,10 @@ export const ReviewPanel = memo(function ReviewPanel({ changes, view, onViewChan
     if (author !== null && !authors.includes(author)) setAuthor(null);
   }, [author, authors]);
   const shown = useMemo(() => (author !== null ? changes.filter((c) => c.author === author) : changes), [changes, author]);
+
+  // Accept and Reject never run while disabled, whatever invokes them (a click, Enter or Space on the focused button).
+  const resolve = guardedResolve(onResolveProp, resolveDisabled);
+  const resolveButtons = onResolveProp !== undefined;
 
   const go = (change: ReviewChange | undefined) => {
     if (!change) return;
@@ -159,12 +174,12 @@ export const ReviewPanel = memo(function ReviewPanel({ changes, view, onViewChan
             <ChevronDown size={16} />
           </button>
         </div>
-        {onResolve && (
+        {resolveButtons && (
           <div style={{ display: 'flex', gap: 6 }}>
-            <button type="button" disabled={shown.length === 0} onClick={() => onResolve('accept', { author: author ?? undefined })} style={button}>
+            <button type="button" disabled={resolveDisabled || shown.length === 0} aria-disabled={resolveDisabled || shown.length === 0} onClick={() => resolve('accept', { author: author ?? undefined })} style={resolveDisabled ? { ...button, ...disabledButton } : button}>
               {author !== null ? `Accept all by ${author || 'Unknown'}` : 'Accept all'}
             </button>
-            <button type="button" disabled={shown.length === 0} onClick={() => onResolve('reject', { author: author ?? undefined })} style={button}>
+            <button type="button" disabled={resolveDisabled || shown.length === 0} aria-disabled={resolveDisabled || shown.length === 0} onClick={() => resolve('reject', { author: author ?? undefined })} style={resolveDisabled ? { ...button, ...disabledButton } : button}>
               {author !== null ? `Reject all by ${author || 'Unknown'}` : 'Reject all'}
             </button>
           </div>
@@ -206,27 +221,31 @@ export const ReviewPanel = memo(function ReviewPanel({ changes, view, onViewChan
               </div>
               <div style={{ color: '#5f6368' }}>{KIND_LABEL[change.kind]}</div>
               {text && <div style={{ marginTop: 2, wordBreak: 'break-word' }}>“{text}”</div>}
-              {onResolve && (
+              {resolveButtons && (
                 <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                   <button
                     type="button"
                     aria-label="Accept change"
+                    disabled={resolveDisabled}
+                    aria-disabled={resolveDisabled}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onResolve('accept', { change });
+                      resolve('accept', { change });
                     }}
-                    style={{ ...button, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    style={{ ...button, ...(resolveDisabled ? disabledButton : {}), display: 'inline-flex', alignItems: 'center', gap: 4 }}
                   >
                     <Check size={14} /> Accept
                   </button>
                   <button
                     type="button"
                     aria-label="Reject change"
+                    disabled={resolveDisabled}
+                    aria-disabled={resolveDisabled}
                     onClick={(e) => {
                       e.stopPropagation();
-                      onResolve('reject', { change });
+                      resolve('reject', { change });
                     }}
-                    style={{ ...button, display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                    style={{ ...button, ...(resolveDisabled ? disabledButton : {}), display: 'inline-flex', alignItems: 'center', gap: 4 }}
                   >
                     <X size={14} /> Reject
                   </button>

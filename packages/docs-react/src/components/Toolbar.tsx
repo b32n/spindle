@@ -340,6 +340,20 @@ const ToolbarButton = memo(function ToolbarButton({
   );
 });
 
+/** The toolbar of a read-only editor: the Review button alone, so the review panel can be opened (nothing else is offered). */
+export const ReviewToolbar = memo(function ReviewToolbar({ onToggleReview, reviewOpen }: { onToggleReview: () => void; reviewOpen?: boolean }) {
+  useEffect(() => {
+    injectStyles();
+  }, []);
+  return (
+    <div className="docs-toolbar" data-testid="review-toolbar" style={styles.toolbar}>
+      <ToolbarButton onClick={onToggleReview} active={reviewOpen} tooltip="Review changes">
+        <FileDiff size={18} strokeWidth={2} />
+      </ToolbarButton>
+    </div>
+  );
+});
+
 const Divider = memo(function Divider() {
   return <div style={styles.divider} />;
 });

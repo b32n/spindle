@@ -22,6 +22,7 @@ module.exports = {
           // resolver handles the runtime require via the same map.
           paths: {
             '@b32nio/spindle-shared/react': ['../shared/src/react/index.ts'],
+            '@b32nio/spindle-docs-core/collab': ['../docs-core/src/collab/index.ts'],
           },
         },
       },

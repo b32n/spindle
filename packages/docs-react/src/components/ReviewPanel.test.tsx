@@ -1,7 +1,7 @@
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { assignAuthorColors, type ReviewChange } from '@b32nio/spindle-docs-core';
-import { ReviewPanel, neighbourChange, type ReviewPanelProps } from './ReviewPanel';
+import { ReviewPanel, neighbourChange, guardedResolve, type ReviewPanelProps } from './ReviewPanel';
 
 const unit = { key: 'ins:1', kind: 'insertion', id: '1', author: 'Ada', from: 1, to: 4, text: 'abc' } as const;
 const change = (over: Partial<ReviewChange>): ReviewChange => ({ id: 'c', kind: 'insertion', author: 'Ada', text: 'abc', from: 1, to: 4, units: [unit], ...over });
@@ -91,6 +91,35 @@ describe('ReviewPanel', () => {
     expect(readOnly).not.toContain('Accept');
     expect(readOnly).not.toContain('Reject');
     expect(readOnly).toContain('data-testid="review-change"');
+  });
+
+  it('shows Accept and Reject disabled in a read-only editor, while navigation and the view switch stay enabled', () => {
+    const changes = [change({ id: 'a' }), change({ id: 'b', author: 'Bo' })];
+    const html = render({ changes, resolveDisabled: true });
+    // Per change (2 x 2), plus Accept all / Reject all
+    const accept = html.split('<button').filter((b) => /(Accept|Reject)/.test(b.split('</button>')[0]));
+    expect(accept).toHaveLength(6);
+    for (const b of accept) {
+      expect(b).toContain(' disabled=""');
+      expect(b).toContain('aria-disabled="true"');
+    }
+    expect(html).toMatch(/aria-label="Next change"(?![^>]*disabled)/);
+    expect(html).toMatch(/aria-label="Previous change"(?![^>]*disabled)/);
+    expect(html).not.toMatch(/aria-pressed="(?:true|false)"[^>]*disabled/);
+    expect(html).toContain('data-testid="review-change"');
+    // Enabled otherwise
+    expect(render({ changes })).not.toContain('aria-disabled="true"');
+  });
+
+  it('does not run Accept or Reject while disabled, however they are invoked', () => {
+    const calls: unknown[] = [];
+    const onResolve = (a: string, t: unknown) => calls.push([a, t]);
+    guardedResolve(onResolve, true)('accept', { author: undefined });
+    guardedResolve(onResolve, true)('reject', { change: change({ id: 'a' }) });
+    expect(calls).toEqual([]);
+    guardedResolve(onResolve, false)('accept', { author: 'Ada' });
+    expect(calls).toEqual([['accept', { author: 'Ada' }]]);
+    expect(() => guardedResolve(undefined, false)('reject', {})).not.toThrow();
   });
 
   it('marks the view that is showing, and disables going through the changes when there are none', () => {
