@@ -396,9 +396,10 @@ describe('differential: own reader against the exceljs reader, over the corpus',
       if ('r' in o && 'r' in n) seen.push(...compare(o.r, n.r).seen);
     }
     // (falsyResult was 7 until the xlsxwriter-rich SORT probe saved its real result "N" instead of xlsxwriter's placeholder 0)
+    // (S8b: the implicit-intersection fixture saves two formulas whose Excel result is 0, IF(A1:A3>1,1,0) in F1 and IF(Col>1,1,0) in H1: 6 became 8)
     // (S6: the styles-theme and styles-basic files carry the pattern fills, border styles, indent and shrink-to-fit the old reader dropped; a pattern
     // or gradient fill's colours count as resolved colours too)
-    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, date1904Kept: 12, falsyResult: 6, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
+    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, date1904Kept: 12, falsyResult: 8, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
   });
 
   it('lists the files the old reader could not read: the own reader reads them or refuses them with an ImportError', async () => {
