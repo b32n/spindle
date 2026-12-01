@@ -158,6 +158,7 @@ test.describe('sheets: defined names', () => {
       await page.keyboard.press('Escape'); // leaves the form
       await page.keyboard.press('Escape'); // closes the dialog
       await expect(dialog).toBeHidden();
+      await expect(sheet.canvas).toBeFocused(); // (the next key starts an edit only once the grid has the focus back: WebKit gives it a moment later, as in S-NAM-03)
     }
     // nothing was left of it: no name, and the grid has the keyboard (the 30 values are in)
     expect(await names(page)).toEqual([]);
