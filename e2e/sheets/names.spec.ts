@@ -173,6 +173,7 @@ test.describe('sheets: defined names', () => {
       await page.keyboard.press('Enter');
       await page.keyboard.press('ControlOrMeta+F3');
       await expect(dialog).toBeVisible();
+      await dialog.getByTestId('name-cancel').click();
       await dialog.getByTestId('name-close').click();
       await expect(dialog).toBeHidden();
       await expect(sheet.canvas).toBeFocused();
