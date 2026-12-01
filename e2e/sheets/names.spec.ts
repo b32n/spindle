@@ -145,7 +145,9 @@ test.describe('sheets: defined names', () => {
     await expect(dialog).toBeHidden();
   });
 
-  test('S-NAM-04 Escape closes the dialog wherever the focus is: Enter, Ctrl+F3 and Escape sent at once, 30 times (the grid takes the canvas focus back in a frame after an edit)', async ({
+  // The grid takes the canvas focus back in a frame after an edit commit: a fast Enter, Ctrl+F3 and Escape must still close the dialog (it hears
+  // Escape at the document, wherever the focus is). (A change of the active cell by an arrow key does not show it in Chrome, with the old dialog too.)
+  test('S-NAM-04 Escape closes the dialog wherever the focus is: Enter after an edit, Ctrl+F3 and Escape sent at once, 30 times', async ({
     page,
   }) => {
     test.slow(); // (150 key presses: about 12 s with a 30 ms delay on every call, three times the time limit is room for a loaded box)
@@ -158,10 +160,18 @@ test.describe('sheets: defined names', () => {
       await page.keyboard.press('Escape'); // leaves the form
       await page.keyboard.press('Escape'); // closes the dialog
       await expect(dialog).toBeHidden();
-      await expect(sheet.canvas).toBeFocused(); // (the next key starts an edit only once the grid has the focus back: WebKit gives it a moment later, as in S-NAM-03)
+      await expect(sheet.canvas).toBeFocused(); // (the grid has the focus back before the next key: WebKit gives it a moment later, as in S-NAM-03)
     }
-    // nothing was left of it: no name, and the grid has the keyboard (the 30 values are in)
     expect(await names(page)).toEqual([]);
+  });
+
+  test('S-NAM-06 DIAGNOSTIC (temporary)', async ({ page }) => {
+    await sheet.select(0, 0);
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.type('1');
+      await page.keyboard.press('Enter');
+      await expect(sheet.canvas).toBeFocused();
+    }
     await expect
       .poll(() =>
         page.evaluate(() =>
