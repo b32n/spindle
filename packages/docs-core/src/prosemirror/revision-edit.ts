@@ -37,6 +37,13 @@ export function freshRevisionIds(slice: Slice, makeId: () => string = newRevisio
     }
     return fresh;
   };
+  // The ids of the insertions in the slice (a deletion made on top of one of them is renewed together with it).
+  const inserted = new Set<string>();
+  slice.content.descendants((node) => {
+    for (const m of node.marks) if (m.type.name === 'insertion') inserted.add(String(m.attrs.revisionId));
+    const record = node.attrs.revisionInsertion;
+    if (record && typeof record === 'object' && 'id' in record) inserted.add(String((record as { id: unknown }).id));
+  });
   const moves = new Map<string, string>();
   const freshMove = (name: string): string => {
     let fresh = moves.get(name);
@@ -73,7 +80,13 @@ export function freshRevisionIds(slice: Slice, makeId: () => string = newRevisio
       // `readBlockRevision` accepts a number id from another client's document, so a number is renewed too.
       if (typeof id !== 'string' && typeof id !== 'number') continue;
       out ??= { ...node.attrs };
-      out[attr] = { ...(record as object), id: freshId(kind, String(id)) };
+      const renewed: Record<string, unknown> = { ...(record as object), id: freshId(kind, String(id)) };
+      // A deletion made on top of an insertion follows that insertion's new id when it is in the slice too; otherwise the link is dropped.
+      if (kind === 'deletion' && typeof renewed.onInsertion === 'string') {
+        if (inserted.has(renewed.onInsertion)) renewed.onInsertion = freshId('insertion', renewed.onInsertion);
+        else delete renewed.onInsertion;
+      }
+      out[attr] = renewed;
     }
     return out;
   };

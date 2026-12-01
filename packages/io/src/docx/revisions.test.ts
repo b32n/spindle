@@ -555,3 +555,28 @@ describe('a paragraph that would be a structural block, with a tracked change of
     expect((await detectDocxLoss(text.bytes)).items.some((i) => i.id === 'docx.trackedStructureChanges')).toBe(false);
   });
 });
+
+describe('the onInsertion field of a deletion record (collaboration only)', () => {
+  const both = (deletion: object): DocBlock => ({ type: 'paragraph', content: [{ type: 'text', text: 'x' }], revision: { insertion: A, deletion } }) as DocBlock;
+  const documentXml = async (block: DocBlock) => {
+    const out = await exportDocx({ title: 'T', sections: [{ ...BASE, blocks: [block] }] });
+    return (await JSZip.loadAsync(out.bytes)).file('word/document.xml')!.async('string');
+  };
+
+  it('the writer does not emit it: the file is the same with or without', async () => {
+    const withField = await documentXml(both({ ...B, onInsertion: '1' }));
+    expect(withField).not.toContain('onInsertion');
+    expect(withField).toBe(await documentXml(both(B)));
+    expect(withField).toMatch(/<w:rPr><w:ins [^>]*w:author="Ada"[^>]*\/><w:del [^>]*w:author="Bo"/);
+  });
+
+  it('the reader never sets it, and a mark with both records reads back as it was written', async () => {
+    const { bytes } = await importBody(`<w:p ${W}><w:pPr><w:rPr><w:ins w:id="1" w:author="Ada"/><w:del w:id="2" w:author="Bo"/></w:rPr></w:pPr>${r(t('x'))}</w:p><w:p>${r(t('y'))}</w:p>`);
+    const result = await importDocx(bytes);
+    const revision = (result.sections[0].blocks[0] as Paragraph).revision;
+    expect(revision).toMatchObject({ insertion: { author: 'Ada' }, deletion: { author: 'Bo' } });
+    expect(JSON.stringify(revision)).not.toContain('onInsertion');
+    const again = await importDocx((await exportDocx({ title: 'T', sections: result.sections })).bytes);
+    expect((again.sections[0].blocks[0] as Paragraph).revision).toEqual(revision);
+  });
+});

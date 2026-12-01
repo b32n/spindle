@@ -833,6 +833,30 @@ describe('paragraph marks with changes of other people', () => {
     }
   });
 
+  it('deleting a mark that carries a pending insertion records which insertion, on the deletion; a mark without one records nothing extra', () => {
+    const ada = { id: 'p', type: 'paragraph', content: [run('abcd')], revision: { insertion: { id: 'x', author: 'Ada' } } } as Block;
+    setup.author = 'Bo';
+    const over = doCommand(stateOf([ada, para(run('next'))], 5), joinForward);
+    expect(over.doc.child(0).attrs.revisionDeletion).toMatchObject({ author: 'Bo', onInsertion: 'x' });
+    // The model, and so the DOCX writer, does not see it.
+    expect(readBlockRevision(over.doc.child(0).attrs)!.deletion).toEqual({ id: expect.any(String), author: 'Bo', date: T0 });
+    // Rejecting the insertion joins the paragraphs and leaves no deletion behind.
+    const rejected = settleAll(over, 'reject');
+    expect(texts(rejected.doc)).toEqual(['abcdnext']);
+    expect(listChanges(rejected.doc)).toEqual([]);
+    // A mark nobody inserted gets a plain record.
+    const plain = doCommand(stateOf([para(run('abcd')), para(run('next'))], 5), joinForward);
+    expect(plain.doc.child(0).attrs.revisionDeletion).not.toHaveProperty('onInsertion');
+  });
+
+  it('Enter by Ada, then Backspace by the same author, leaves the old mark\'s deletion record as stored', () => {
+    const bo = { id: 'p', type: 'paragraph', content: [run('abcd')], revision: { deletion: { id: 'd', author: 'Bo' } } } as Block;
+    let state = stateOf([bo, para(run('next'))], 3);
+    state = doCommand(state, splitBlock);
+    state = doCommand(state, joinBackward);
+    expect(state.doc.child(0).attrs.revisionDeletion).toEqual({ id: 'd', author: 'Bo' });
+  });
+
   it('Enter then Backspace in a paragraph with Bo’s insertion and formatting change keeps both records', () => {
     const both = { id: 'p', type: 'paragraph', content: [run('abcd')], revision: { insertion: { id: 'a', author: 'Bo' }, formatChange: { id: 'f', author: 'Cy', previous: { alignment: 'right' } } } } as Block;
     let state = stateOf([both, para(run('next'))], 3);

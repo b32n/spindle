@@ -5,7 +5,7 @@ import type { Node as PmNode } from 'prosemirror-model';
 import { docsSchema } from './prosemirror/schema';
 import { blocksToPmDoc } from './prosemirror/sync';
 import { createPlugins } from './prosemirror/plugins';
-import { readBlockRevision } from './prosemirror/block-revision';
+import { readBlockRevision, readOnInsertion } from './prosemirror/block-revision';
 import { changeUnits, listChanges, resolveAll, resolveChange, resolveSelection, settle } from './prosemirror/review';
 import { assignAuthorColors, documentRevisionAuthors, revisionAuthors } from './revisions';
 import type { Block, InlineContent, RevisionMeta } from './types';
@@ -309,6 +309,87 @@ describe('changes of paragraph marks', () => {
     const byAda = apply(stateOf(blocks), resolveAll('accept', 'Ada'));
     expect(readBlockRevision(byAda.doc.child(0).attrs)).toEqual({ deletion: { id: '2', author: 'Bo' } });
     expect(texts(apply(stateOf(blocks), resolveAll('accept')).doc)).toEqual(['onetwo']);
+  });
+});
+
+describe('a deleted mark made on top of an inserted one (onInsertion)', () => {
+  /** The first paragraph's mark holds Ada's insertion and Bo's deletion; `onInsertion` says what the deletion was made on top of. */
+  const marked = (onInsertion?: unknown, extra: object = {}) => {
+    const state = stateOf([para([run('one')], { revision: { insertion: ADA, deletion: BO, ...extra } }), para([run('two')])]);
+    const tr = state.tr.setNodeMarkup(0, undefined, { ...state.doc.child(0).attrs, revisionDeletion: { ...BO, ...(onInsertion !== undefined && { onInsertion }) } });
+    return state.apply(tr);
+  };
+
+  it('rejecting the insertion takes the deletion with it: the paragraphs join and nothing is left open', () => {
+    const next = apply(marked('1'), resolveAll('reject', 'Ada'));
+    expect(texts(next.doc)).toEqual(['onetwo']);
+    expect(next.doc.child(0).attrs.revisionDeletion).toBeNull();
+    expect(listChanges(next.doc)).toEqual([]);
+    // One change at a time, and everything at once, end the same.
+    const insertion = listChanges(marked('1').doc).find((c) => c.kind === 'paragraphInserted')!;
+    expect(texts(apply(marked('1'), resolveChange(insertion.id, 'reject')).doc)).toEqual(['onetwo']);
+    expect(listChanges(apply(marked('1'), resolveChange(insertion.id, 'reject')).doc)).toEqual([]);
+    expect(listChanges(apply(marked('1'), resolveAll('reject')).doc)).toEqual([]);
+    expect(texts(apply(marked('1'), resolveAll('reject')).doc)).toEqual(['onetwo']);
+  });
+
+  it('a record without the field (a concurrent split, or a DOCX) keeps the carry-over, whichever is settled first', () => {
+    const next = apply(marked(), resolveAll('reject', 'Ada'));
+    expect(texts(next.doc)).toEqual(['onetwo']);
+    expect(listChanges(next.doc).map((c) => [c.kind, c.author])).toEqual([['paragraphDeleted', 'Bo']]);
+    const kept = apply(marked(), resolveAll('reject', 'Bo'));
+    expect(texts(kept.doc)).toEqual(['one', 'two']);
+    expect(listChanges(kept.doc).map((c) => [c.kind, c.author])).toEqual([['paragraphInserted', 'Ada']]);
+    expect(texts(apply(kept, resolveAll('reject')).doc)).toEqual(['onetwo']);
+    expect(listChanges(apply(kept, resolveAll('reject')).doc)).toEqual([]);
+  });
+
+  it('a record made on top of another insertion is carried over when this one is rejected, field and all', () => {
+    const next = apply(marked('9'), resolveAll('reject', 'Ada'));
+    expect(texts(next.doc)).toEqual(['onetwo']);
+    expect(next.doc.child(0).attrs.revisionDeletion).toEqual({ ...BO, onInsertion: '9' });
+    expect(listChanges(next.doc).map((c) => c.kind)).toEqual(['paragraphDeleted']);
+  });
+
+  it('the second mark\'s own deletion is kept, with its field', () => {
+    const state = marked('1');
+    const second = { id: '3', author: 'Cy', onInsertion: '5' };
+    const tr = state.tr.setNodeMarkup(state.doc.child(0).nodeSize, undefined, { ...state.doc.child(1).attrs, revisionDeletion: second });
+    const next = apply(state.apply(tr), resolveAll('reject', 'Ada'));
+    expect(texts(next.doc)).toEqual(['onetwo']);
+    expect(next.doc.child(0).attrs.revisionDeletion).toEqual(second);
+  });
+
+  it('two marks sharing one insertion id: rejecting the first alone keeps the deletion on the second', () => {
+    const second = { id: '2', author: 'Bo', onInsertion: '1' };
+    const state = stateOf([para([run('one')], { revision: { insertion: ADA } }), para([run('two')], { revision: { insertion: ADA } }), para([run('three')])]);
+    const withDeletion = state.apply(state.tr.setNodeMarkup(state.doc.child(0).nodeSize, undefined, { ...state.doc.child(1).attrs, revisionDeletion: second }));
+    const first = listChanges(withDeletion.doc).find((c) => c.kind === 'paragraphInserted')!;
+    const next = apply(withDeletion, resolveChange(first.id, 'reject'));
+    expect(texts(next.doc)).toEqual(['onetwo', 'three']);
+    expect(next.doc.child(0).attrs.revisionDeletion).toEqual(second);
+    expect(readBlockRevision(next.doc.child(0).attrs)).toEqual({ insertion: ADA, deletion: { id: '2', author: 'Bo' } });
+  });
+
+  it('accepting the insertion keeps the deletion as an ordinary pending one, and accepting that joins the paragraphs', () => {
+    const accepted = apply(marked('1'), resolveAll('accept', 'Ada'));
+    expect(texts(accepted.doc)).toEqual(['one', 'two']);
+    expect(listChanges(accepted.doc).map((c) => [c.kind, c.author])).toEqual([['paragraphDeleted', 'Bo']]);
+    expect(texts(apply(accepted, resolveAll('accept')).doc)).toEqual(['onetwo']);
+    expect(texts(apply(accepted, resolveAll('reject')).doc)).toEqual(['one', 'two']);
+    // Accepting everything, or the selection, does the same.
+    expect(texts(apply(marked('1'), resolveAll('accept')).doc)).toEqual(['onetwo']);
+    const start = marked('1');
+    const caret = start.apply(start.tr.setSelection(TextSelection.create(start.doc, 2)));
+    expect(texts(apply(caret, resolveSelection('reject')).doc)).toEqual(['onetwo']);
+    expect(listChanges(apply(caret, resolveSelection('reject')).doc)).toEqual([]);
+  });
+
+  it('reads only a usable id', () => {
+    expect(readOnInsertion({ onInsertion: 'x' })).toBe('x');
+    for (const bad of [undefined, null, 'x', [], {}, { onInsertion: '' }, { onInsertion: 5 }, { onInsertion: 'x'.repeat(201) }]) expect(readOnInsertion(bad)).toBeUndefined();
+    // The model never has it.
+    expect(readBlockRevision(marked('1').doc.child(0).attrs)!.deletion).toEqual(BO);
   });
 });
 

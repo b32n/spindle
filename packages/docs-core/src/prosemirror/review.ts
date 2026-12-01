@@ -11,7 +11,7 @@ import { type Mark, type MarkType, type Node as PmNode, type NodeType } from 'pr
 import type { Command, EditorState, Transaction } from 'prosemirror-state';
 import type { BlockRevision, ParagraphFormat, RunFormat } from '../types';
 import { docsSchema, sanitizeRunFormat } from './schema';
-import { readBlockRevision, withBlockRevision, withBlockRevisionKind } from './block-revision';
+import { cloneJson, readBlockRevision, readOnInsertion, withBlockRevision, withBlockRevisionKind } from './block-revision';
 import { paragraphFormatAttrs, runFormatMarks } from './sync';
 
 /** What one unit of change is: text (an insertion, a deletion, a change of formatting), a paragraph mark, a paragraph's formatting, a table row. */
@@ -210,8 +210,9 @@ const FORMAT_MARKS = ['bold', 'italic', 'underline', 'strikethrough', 'superscri
  * Join the node at `pos` with the one after it, when both are paragraphs or headings of one parent: the mark between them
  * goes. The paragraph that results ends with the second one's mark, so it takes that mark's changes (inserted, deleted) and
  * keeps the first one's formatting and the change of it (the second one's formatting is not kept, so neither is its change).
+ * `rejected` is the id of an insertion that is being rejected: a deletion that was made on top of it (`onInsertion`) goes with it.
  */
-function joinWithNext(tr: Transaction, pos: number): void {
+function joinWithNext(tr: Transaction, pos: number, rejected?: string): void {
   const node = tr.doc.nodeAt(pos);
   if (!node) return;
   const end = pos + node.nodeSize;
@@ -219,16 +220,21 @@ function joinWithNext(tr: Transaction, pos: number): void {
   if (!next || !isTextblock(node) || !isTextblock(next)) return;
   const first = readBlockRevision(node.attrs) ?? {};
   const second = readBlockRevision(next.attrs) ?? {};
+  // The deletion record as stored (it may carry `onInsertion`, which the model does not). The second mark's deletion moves on
+  // unchanged: its own insertion is not the one being rejected, even when both marks share an insertion id. A deletion that only
+  // the first mark has was made by somebody else (the one being settled is cleared before the join): after a concurrent split it
+  // is meant for the original mark, which is the second one, so it moves on too, unless it was made on top of the rejected insertion.
+  const firstDeletionGoes = !second.deletion && first.deletion && rejected !== undefined && readOnInsertion(node.attrs.revisionDeletion) === rejected;
+  const carried = second.deletion ? next.attrs.revisionDeletion : first.deletion && !firstDeletionGoes ? node.attrs.revisionDeletion : null;
   const revision: BlockRevision = {
     ...(second.insertion && { insertion: second.insertion }),
-    // A deletion the first mark still has was made by somebody else (the one being settled is cleared before the join): after
-    // a concurrent split it is meant for the original mark, which is the second one, so it moves on to the joined mark.
-    ...((second.deletion ?? first.deletion) && { deletion: (second.deletion ?? first.deletion)! }),
+    ...(carried && { deletion: (second.deletion ?? first.deletion)! }),
     ...(first.formatChange && { formatChange: first.formatChange }),
   };
   tr.join(end);
   const joined = tr.doc.nodeAt(pos);
-  if (joined) tr.setNodeMarkup(pos, undefined, withBlockRevision(joined.attrs, revision));
+  if (!joined) return;
+  tr.setNodeMarkup(pos, undefined, withBlockRevisionKind(withBlockRevision(joined.attrs, revision), 'deletion', cloneJson(carried)));
 }
 
 /** The type and attrs a paragraph gets back when its formatting change is rejected. */
@@ -301,7 +307,7 @@ function settleUnit(tr: Transaction, unit: ChangeUnit, action: 'accept' | 'rejec
       // The mark is accepted when it stays: an inserted mark stays when accepted, a deleted one when rejected.
       const stays = (kind === 'insertion') === accept;
       tr.setNodeMarkup(unit.from, undefined, withBlockRevisionKind(node.attrs, kind, null));
-      if (!stays) joinWithNext(tr, unit.from);
+      if (!stays) joinWithNext(tr, unit.from, kind === 'insertion' ? unit.id : undefined);
       return;
     }
     case 'paragraphFormat': {
