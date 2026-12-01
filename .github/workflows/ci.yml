@@ -76,7 +76,7 @@ jobs:
       - run: npm run check:network
 
   website:
-    name: Website (type-check · build · editors smoke)
+    name: Website (type-check · build)
     runs-on: ubuntu-latest
     # Same pinned Playwright image as e2e.yml: Chromium and its system deps are
     # preinstalled, so no browser download or cache step is needed.
