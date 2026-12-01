@@ -167,3 +167,14 @@ describe('a name that is volatile for the engine but gives the same result every
     expect(cell('F3')?.cachedOnly).toBeUndefined();
   });
 });
+
+describe('keepSavedFormula on a cell that is no calculated formula', () => {
+  it('is false and changes nothing: a value, an empty cell', () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const id = [...wb.sheets.keys()][0];
+    wb.setCellValue(id, 0, 0, 7);
+    expect(wb.keepSavedFormula(id, 0, 0, '=A2', 5, () => false, false)).toBe(false);
+    expect(wb.keepSavedFormula(id, 4, 4, '=A2', 5, () => false, false)).toBe(false);
+    expect(wb.getCellCalculatedValue(id, 0, 0)).toBe(7);
+  });
+});
