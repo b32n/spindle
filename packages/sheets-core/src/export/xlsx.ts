@@ -405,14 +405,15 @@ export async function importFromXlsx(
   }
   // the same for a one-cell formula that uses a name that can be a range: `ROUND(Col,0)` is `#VALUE!` in the engine, so it keeps the saved value
   // (`SUM(Col)` is what the file saved, so it stays calculated). Literal ranges (`ROUND(A1:A3,0)`) are left to the engine's rule (TODO.md)
-  // (past the budget of evaluations the rest keep what the file saved without being evaluated)
-  for (const [i, { sheetIndex, row, col, formula, saved }] of named.entries()) {
-    const matches = i < MAX_NAMED_CHECKS ? (engine: unknown) => sameResult(saved, engine) : undefined;
-    if (!workbook.keepSavedFormula(sheetIds[sheetIndex], row, col, formula, saved, matches, recalculateOnLoad === true)) continue;
+  // (past the budget of evaluations the rest are not compared: they stay calculated, with the value the file saved until the host recalculates)
+  const notCompared = Math.max(0, named.length - MAX_NAMED_CHECKS);
+  for (const { sheetIndex, row, col, formula, saved } of named.slice(0, MAX_NAMED_CHECKS)) {
+    if (!workbook.keepSavedFormula(sheetIds[sheetIndex], row, col, formula, saved, (engine) => sameResult(saved, engine), recalculateOnLoad === true)) continue;
     unfaithfulCount++;
     unfaithful.add(result.sheets[sheetIndex].name);
   }
   if (unfaithfulCount > 0) addCachedOnly(loss, unfaithfulCount, [...unfaithful]);
+  if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
   // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
   result.sheets.forEach((sheet, i) => {
@@ -791,6 +792,17 @@ const CACHED_ONLY_EFFECT =
 
 /** The most formulas that use a name that can be a range the import evaluates to hold them to their saved result (a file chooses how many: each is one evaluation of a range). */
 const MAX_NAMED_CHECKS = 2000;
+
+/** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
+function notComparedItem(count: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'formula(s) that use a name for a range not compared with their saved result',
+    count,
+    effect: `approximated: the file has more than ${MAX_NAMED_CHECKS} such formulas, so the others (${count}) keep the value the file saved and are calculated by the editor from the first change on, which can differ from it where the engine reads the name's range differently from Excel (\`=ROUND(Col,0)\`)`,
+    state: 'approximated',
+  };
+}
 
 /** A one-cell formula that uses a name that can be a range: the file's text and the result it saved. */
 interface NamedFormula {

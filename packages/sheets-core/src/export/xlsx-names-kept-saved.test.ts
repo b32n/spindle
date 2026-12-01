@@ -101,12 +101,69 @@ describe('a formula that uses a multi-cell name inside a call keeps the saved va
     expect(usesMultiCellName('=Col', multiCellDefinedNames([{ name: 'Col', refersTo: 'Data!$B$2:$B$6' }]))).toBe(true);
   });
 
-  it('past the budget of evaluations the rest keep what the file saved without being evaluated (a file chooses how many there are)', async () => {
+  it('past the budget of evaluations the rest are not compared: they stay calculated with the saved value, and the count is reported (a file chooses how many there are)', async () => {
     const rows = Array.from({ length: 2001 }, (_, i) => `<row r="${i + 3}">${c(`E${i + 3}`, 'SUM(Col)', 28)}</row>`).join('');
-    const { cell, loss } = await open(await file(rows));
+    const { wb, id, dataId, cell, at, loss } = await open(await file(rows));
     expect(cell('E3')?.cachedOnly).toBeUndefined();
     expect(cell('E2002')?.cachedOnly).toBeUndefined();
-    expect(cell('E2003')).toMatchObject({ cachedOnly: true, value: 28 });
-    expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')?.count).toBe(1);
+    expect(cell('E2003')?.cachedOnly).toBeUndefined();
+    expect(at('E2003')).toBe(28);
+    expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')).toBeUndefined();
+    expect(loss.items.find((i) => i.label.includes('not compared'))).toMatchObject({ id: 'xlsx.package.sizeLimit', count: 1, state: 'approximated' });
+    wb.setCellValue(dataId, 1, 1, 100); // Data!B2 is a precedent of Col: the formula past the budget is still live
+    expect(wb.getCellCalculatedValue(id, 2002, 4)).toBe(126);
+  });
+
+  it('100,000 SUM(Col) formulas that saved 5 (the engine says 28): none past the budget is frozen, the count is reported', async () => {
+    const rows = Array.from({ length: 100000 }, (_, i) => `<row r="${i + 3}">${c(`E${i + 3}`, 'SUM(Col)', 5)}</row>`).join('');
+    const { cell, at, loss } = await open(await file(rows));
+    expect(cell('E2002')).toMatchObject({ cachedOnly: true, value: 5 });
+    expect(cell('E2003')?.cachedOnly).toBeUndefined();
+    expect(at('E2003')).toBe(5);
+    expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')?.count).toBe(2000);
+    expect(loss.items.find((i) => i.label.includes('not compared'))?.count).toBe(98000);
+  }, 60000);
+});
+
+describe('a name that is volatile for the engine but gives the same result every time is still held to the saved value', () => {
+  /** A file with `Dyn` = `OFFSET(Data!$B$2,0,0,5,1)` and the cells given. */
+  async function withName(name: string, refersTo: string, rows: string): Promise<Uint8Array> {
+    const zip = await JSZip.loadAsync(await file(rows));
+    const xml = await zip.file('xl/workbook.xml')!.async('string');
+    zip.file('xl/workbook.xml', xml.replace('</definedNames>', `<definedName name="${name}">${refersTo}</definedName></definedNames>`));
+    return zip.generateAsync({ type: 'uint8array' });
+  }
+
+  it('Dyn = OFFSET(Data!$B$2,0,0,5,1), F3 = ROUND(Dyn,0) saved 5: kept on the first open, cached-only, reported', async () => {
+    for (const recalculateOnLoad of [false, true]) {
+      const { at, cell, loss } = await open(await withName('Dyn', 'OFFSET(Data!$B$2,0,0,5,1)', row3(c('F3', 'ROUND(Dyn,0)', 5))), recalculateOnLoad);
+      expect(at('F3')).toBe(5);
+      expect(cell('F3')).toMatchObject({ formula: '=ROUND(Dyn,0)', value: 5, cachedOnly: true });
+      expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')?.count).toBe(1);
+    }
+  });
+
+  it('SUM(Dyn) that saved what the engine gets stays calculated (and live)', async () => {
+    const { wb, id, dataId, at, cell } = await open(await withName('Dyn', 'OFFSET(Data!$B$2,0,0,5,1)', row3(c('F3', 'SUM(Dyn)', 28))));
+    expect(cell('F3')?.cachedOnly).toBeUndefined();
+    expect(at('F3')).toBe(28);
+    wb.setCellValue(dataId, 1, 1, 100);
+    expect(wb.getCellCalculatedValue(id, 2, 5)).toBe(126);
+  });
+
+  it('a name with RAND (or one that refers to another that does) is not held to a saved value: it stays live', async () => {
+    for (const formula of ['Rnd*0+Col', 'Rnd2*0+1']) {
+      const zip = await JSZip.loadAsync(await withName('Rnd', 'RAND()', row3(c('F3', formula, 99))));
+      const xml = await zip.file('xl/workbook.xml')!.async('string');
+      zip.file('xl/workbook.xml', xml.replace('</definedNames>', '<definedName name="Rnd2">Rnd+1</definedName></definedNames>'));
+      const { cell, loss } = await open(await zip.generateAsync({ type: 'uint8array' }));
+      expect(cell('F3')?.cachedOnly).toBeUndefined();
+      expect(loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')).toBeUndefined();
+    }
+  });
+
+  it('a formula that calls RAND itself and uses a multi-cell name is live too', async () => {
+    const { cell } = await open(await file(row3(c('F3', 'ROUND(RAND()*0+Col,0)', 99))));
+    expect(cell('F3')?.cachedOnly).toBeUndefined();
   });
 });
