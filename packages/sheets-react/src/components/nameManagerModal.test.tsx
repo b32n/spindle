@@ -14,14 +14,24 @@ jest.mock('react', () => {
 import { NameManagerModal } from './NameManagerModal';
 
 const activeElement: { current: unknown } = { current: null };
+/** The keydown listeners the dialog has on the document: [listener, capture]. */
+const documentListeners: Array<[(e: unknown) => void, boolean]> = [];
 beforeAll(() => {
-  (globalThis as unknown as { document: unknown }).document = { get activeElement() { return activeElement.current; } };
+  (globalThis as unknown as { document: unknown }).document = {
+    get activeElement() { return activeElement.current; },
+    addEventListener: (type: string, fn: (e: unknown) => void, capture: boolean) => { if (type === 'keydown') documentListeners.push([fn, capture]); },
+    removeEventListener: (type: string, fn: (e: unknown) => void, capture: boolean) => {
+      const at = documentListeners.findIndex(([f, c]) => type === 'keydown' && f === fn && c === capture);
+      if (at >= 0) documentListeners.splice(at, 1);
+    },
+  };
   void mockHooks;
   jest.useFakeTimers();
 });
 afterAll(() => jest.useRealTimers());
 afterEach(() => {
   reset();
+  documentListeners.length = 0;
   activeElement.current = null;
 });
 
@@ -38,6 +48,12 @@ function key(k: string, extra: { shiftKey?: boolean } = {}) {
 const press = (el: MiniElement, k: string, extra: { shiftKey?: boolean } = {}) => {
   const { event, log } = key(k, extra);
   call(el, 'onKeyDown', event);
+  return log;
+};
+/** A key that reaches the document (what the dialog hears wherever the focus is, even on the grid's canvas behind it). */
+const pressOnDocument = (k: string) => {
+  const { event, log } = key(k);
+  for (const [fn] of [...documentListeners]) fn(event);
   return log;
 };
 const type = (tree: unknown, id: string, value: string) => call(one(tree, id), 'onChange', { target: { value } });
@@ -267,15 +283,33 @@ describe('the name manager: keys of the dialog', () => {
     let t = tree();
     call(one(t, 'name-new'), 'onClick');
     t = tree();
-    const first = press(one(t, 'name-manager'), 'Escape');
+    const first = pressOnDocument('Escape');
     expect(first).toEqual({ prevented: 1, stopped: 1 });
     t = tree();
     expect(byId(t, 'name-input')).toHaveLength(0);
     expect(closed).toEqual([]);
-    press(one(t, 'name-manager'), 'Escape');
+    pressOnDocument('Escape');
     expect(closed).toEqual([1]);
     // a key that is none of its own is still kept from the grid, and not prevented
     expect(press(one(t, 'name-manager'), 'z')).toEqual({ prevented: 0, stopped: 1 });
+    // (and the dialog itself no longer handles Escape: the document does, once)
+    expect(press(one(t, 'name-manager'), 'Escape')).toEqual({ prevented: 0, stopped: 1 });
+    expect(closed).toEqual([1]);
+  });
+
+  it('Escape is heard at the document in the capture phase, only while the dialog is open: a key that is not Escape is left alone, and the listener goes when the dialog is gone', () => {
+    const { tree, closed } = setup();
+    tree();
+    expect(documentListeners).toHaveLength(1);
+    expect(documentListeners[0][1]).toBe(true);
+    expect(pressOnDocument('a')).toEqual({ prevented: 0, stopped: 0 });
+    expect(closed).toEqual([]);
+    // the focus is on the grid's canvas, not in the dialog (the grid took it back in a frame): Escape still closes the dialog
+    activeElement.current = { tagName: 'CANVAS' };
+    expect(pressOnDocument('Escape')).toEqual({ prevented: 1, stopped: 1 });
+    expect(closed).toEqual([1]);
+    reset();
+    expect(documentListeners).toHaveLength(0);
   });
 
   it('clicking the backdrop closes; clicking inside does not', () => {

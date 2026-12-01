@@ -139,10 +139,27 @@ test.describe('sheets: defined names', () => {
     await page.keyboard.press('ControlOrMeta+F3');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('name-refers-to')).toHaveValue('Sheet1!$C$4'); // Enter moved the selection down
-    await expect(dialog.getByTestId('name-input')).toBeFocused(); // (wait for the form to have the focus, as the first time: an Escape sent before is the grid's)
     await page.keyboard.press('Escape');
     await expect(dialog.getByTestId('name-manager-list')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog).toBeHidden();
+  });
+
+  test('S-NAM-04 Escape closes the dialog wherever the focus is: Enter, Ctrl+F3 and Escape sent at once, 30 times (the grid takes the canvas focus back in a frame after an edit)', async ({
+    page,
+  }) => {
+    await sheet.select(0, 0);
+    const dialog = page.getByRole('dialog', { name: 'Name manager' });
+    for (let i = 0; i < 30; i++) {
+      await page.keyboard.type('1'); // starts an edit of the selected cell
+      await page.keyboard.press('Enter'); // commits it: the grid focuses its canvas in the next frame
+      await page.keyboard.press('ControlOrMeta+F3');
+      await page.keyboard.press('Escape'); // leaves the form
+      await page.keyboard.press('Escape'); // closes the dialog
+      await expect(dialog).toBeHidden();
+    }
+    // nothing was left of it: no name, and the grid has the keyboard (the 30 values are in)
+    expect(await names(page)).toEqual([]);
+    await expect.poll(() => value(page, 29, 0)).toBe(1);
   });
 });
