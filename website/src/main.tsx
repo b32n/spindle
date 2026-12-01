@@ -1,6 +1,6 @@
 import React, { lazy, Suspense } from 'react';
 import ReactDOM from 'react-dom/client';
-import { BrowserRouter, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import App from './App';
 import '@fontsource-variable/bricolage-grotesque';
 import './styles.css';
@@ -25,6 +25,8 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
             </Suspense>
           }
         />
+        {/* /demo has no page of its own: send it to the first demo. */}
+        <Route path="/demo" element={<Navigate to="/demo/sheets" replace />} />
         <Route
           path="/demo/sheets"
           element={
