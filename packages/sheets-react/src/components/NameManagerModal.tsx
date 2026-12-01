@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { menuKeyAction, stepIndex } from './menuKeys';
 import { MAX_NAME_ROWS, emptyForm, formOf, nameRows, removeName, saveName, visibleRows, type NameForm, type NameRow, type SaveTarget } from './nameManager';
@@ -114,15 +114,31 @@ export const NameManagerModal = memo(function NameManagerModal({ workbook, initi
     }
   };
 
-  // Escape leaves the form, or closes the dialog; Tab goes round inside the dialog
+  // Escape leaves the form, or closes the dialog. It is taken at the document, in the capture phase, while the dialog is open, not only on the dialog:
+  // the grid gives the canvas the focus again in a frame after an edit commit or a change of the active cell, so after a fast Enter and Ctrl+F3 the
+  // focus can be pulled out of the dialog, and an Escape on the dialog's own keydown would then go to the grid with the dialog still open.
+  // (the latest handler is in a ref: the listener is added once and removed when the dialog closes)
+  const escapeRef = useRef<() => void>(() => {});
+  escapeRef.current = () => {
+    if (form) setForm(undefined);
+    else onClose();
+  };
+  useEffect(() => {
+    const onDocumentKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      escapeRef.current();
+    };
+    document.addEventListener('keydown', onDocumentKeyDown, true);
+    return () => document.removeEventListener('keydown', onDocumentKeyDown, true);
+  }, []);
+
+  // Tab goes round inside the dialog
   const onDialogKeyDown = (e: React.KeyboardEvent) => {
     // the dialog owns the keyboard: the grid's shortcuts (Delete, Ctrl+Z...) behind it must not see these keys
     e.stopPropagation();
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      if (form) setForm(undefined);
-      else onClose();
-    } else if (e.key === 'Tab') {
+    if (e.key === 'Tab') {
       const items = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input, select, [tabindex="0"]') ?? []);
       const at = items.indexOf(document.activeElement as HTMLElement);
       if (items.length > 0 && ((e.shiftKey && at <= 0) || (!e.shiftKey && at === items.length - 1))) {
