@@ -10,6 +10,7 @@ coverage/
 
 # Playwright
 e2e/.results/
+website/e2e/.results/
 e2e/.report/
 blob-report/
 playwright-report/
