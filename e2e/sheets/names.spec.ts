@@ -162,6 +162,14 @@ test.describe('sheets: defined names', () => {
     }
     // nothing was left of it: no name, and the grid has the keyboard (the 30 values are in)
     expect(await names(page)).toEqual([]);
-    await expect.poll(() => value(page, 29, 0)).toBe(1);
+    await expect
+      .poll(() =>
+        page.evaluate(() =>
+          Array.from({ length: 30 }, (_, r) =>
+            (window as any).__spindle.workbook.getCellCalculatedValue(undefined, r, 0)
+          )
+        )
+      )
+      .toEqual(Array.from({ length: 30 }, () => 1));
   });
 });
