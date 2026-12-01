@@ -1,0 +1,138 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "names": [
+      {
+        "name": "Col",
+        "refersTo": "Legacy!$A$1:$A$3"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": 1
+          },
+          "A2": {
+            "value": 2
+          },
+          "A3": {
+            "value": 3
+          },
+          "F1": {
+            "formula": "=IF(@A1:A3>1,1,0)",
+            "value": 0
+          },
+          "F2": {
+            "formula": "=SUM(@A1:A3*2)",
+            "value": 4
+          },
+          "F3": {
+            "formula": "=IF(@A1:A3>1,1,0)",
+            "value": 1
+          },
+          "F4": {
+            "formula": "=SUM(A1:A3)",
+            "value": 6
+          },
+          "F5": {
+            "formula": "=LEN(@A1:A3)",
+            "value": "#VALUE!"
+          },
+          "G2": {
+            "formula": "=ABS(@A1:A3)",
+            "value": 2
+          },
+          "G4": {
+            "formula": "=SUMPRODUCT(A1:A3*2)",
+            "value": 12
+          },
+          "G5": {
+            "formula": "=IF(@A1:A3>1,1,0)",
+            "value": "#VALUE!"
+          },
+          "H1": {
+            "formula": "=IF(@Col>1,1,0)",
+            "value": 0
+          },
+          "H2": {
+            "formula": "=LEN(@A1:A3)",
+            "value": 1
+          },
+          "H3": {
+            "formula": "=ROUND(@Col,0)",
+            "value": 3
+          },
+          "H4": {
+            "formula": "=INDEX(A1:A3,2)",
+            "value": 2
+          },
+          "H5": {
+            "formula": "=ABS(@A1:A3)",
+            "value": "#VALUE!"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Legacy",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": 1
+          },
+          "A3": {
+            "value": 3
+          },
+          "B1": {
+            "arraySpan": {
+              "cols": 1,
+              "rows": 3
+            },
+            "formula": "=A1:A3",
+            "value": 1
+          },
+          "D1": {
+            "formula": "=B2&\"x\"",
+            "value": "0x"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Spill",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

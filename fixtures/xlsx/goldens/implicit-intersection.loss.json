@@ -1,0 +1,14 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "approximated: spills like Excel's and is saved back as a dynamic array (with the range it spilled and Excel's dynamic-array metadata), so Excel shows it as a dynamic array",
+      "id": "xlsx.formulas.dynamicArray",
+      "label": "dynamic-array formula(s)",
+      "where": [
+        "Spill"
+      ]
+    }
+  ]
+}

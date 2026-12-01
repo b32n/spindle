@@ -241,18 +241,27 @@ range) or column (a row range), and `#VALUE!` when the formula is outside the ra
 (`@INDEX(...)`, `@A1#`, a name or a table reference, an `@` inside a call or a group, and any `@` in a formula that is written as a dynamic array, where a bare range would spill).
 Structural edits shift the references inside `@A1:A3*2` like any other (the `@` stays).
 
-Only operands outside every call and group are intersected on import. What a function does with a range argument depends on the function (`SUM(A1:A3*2)` in a
-legacy formula is also intersected in Excel; here it still sums the array), and the engine has no table of which parameters of its functions are scalar, so
-**these are known differences, where the engine can return a wrong value** (not only a missing intersection): `SUM(A1:A3*2)` sums the array (Excel: the cell's double, `#VALUE!` outside the range's rows),
-`LEN(A1:A3)` is 5 (Excel: the length of the cell in the row, `#VALUE!` outside), `IF(A1:A3>1,1,0)` is 1 (Excel: the cell's result, `#VALUE!` outside), `ABS(A1:A3)` is `#VALUE!` inside the range's rows (Excel: the cell's absolute value).
-Named ranges and structured (table) references are not intersected either. A formula typed in the editor, and an array formula, still spill. The cases are pinned as known
-divergences in `xlsx-implicit-intersection.test.ts` and listed in `documentation/sheets/TODO.md`.
+A range inside a call is intersected too (S8b), by the class of the parameter it is given to (`formula-parser/functions/arg-classes.ts`, one entry for each of the
+229 catalog functions; the sources by family and the functions Excel's documentation does not settle are in that file's header): a parameter that takes a value
+(`LEN`, `ABS`, `ROUND`, `IF`'s test, `VLOOKUP`'s lookup value, `ISNUMBER`) intersects a range given to it and every range operand inside it (`LEN(A1:A3)` is `LEN(@A1:A3)`,
+`IF(A1:A3>1,1,0)` is `IF(@A1:A3>1,1,0)`); a parameter that reads references (`SUM`, `AVERAGE`, `MATCH`'s array, `LARGE`, `AND`) lets a bare range through, but works an expression over it out
+for one value (`SUM(A1:A3)` is as it was, `SUM(A1:A3*2)` is `SUM(@A1:A3*2)`); an array parameter (`SUMPRODUCT`, `INDEX`'s array, `LOOKUP`'s vectors, `CORREL`, `FREQUENCY`) works out everything inside it as an
+array (nothing is intersected); the branches of `IF`, `IFERROR`, `IFNA` and the values of `CHOOSE` take the class of the place of the call. A group is part of the place it stands in. In a formula that
+has a union (a comma in a group), an intersection (space), a spill reference or text the tokenizer rejects, only the other operands are read (a union group is skipped) or, for the last three, the formula is left as it is.
+**What the import marks as a legacy formula**: a cell of the file's `<f>` that is not `t="array"` (so not a legacy array formula, and not a dynamic array: those have `cm`
+and `t="array"`), after its text is read in the editor's form; the `@` is written into the formula text of the cell, once, on import. A formula typed in the editor is not changed: it keeps dynamic-array
+semantics (`=LEN(A1:A3)` is the engine's array result, `=@A1:A3` is typed to intersect). On export the same rule decides which `@` goes: only an `@` on an operand the rule intersects is dropped
+(`LEN(@A1:A3)` is `LEN(A1:A3)` in the file); `SUM(@A1:A3)` or `@` inside an array parameter keeps `_xlfn.SINGLE(...)` because a bare range there would not mean the same. Where Excel's documentation does not settle a
+parameter (the dynamic-array era functions: `XLOOKUP`, `XMATCH`, `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `SEQUENCE`, `TEXTJOIN`, `CONCAT`, `IFS`, `SWITCH`, `MAXIFS`, `MINIFS`; and `AGGREGATE`, `N`, `T`, `TRANSPOSE`, `SPLIT`) nothing is
+intersected (the safe side: the engine's result is what it was). A call that returns a range (`INDEX(A1:A3,0)`, `OFFSET`) is not intersected where its result is given to a value (see the sheets TODO). A name that can be more than one cell is
+an operand like a range (`ROUND(Col,0)` is `ROUND(@Col,0)`); structured (table) references are not evaluated by the engine, so a formula that uses one keeps its saved value. The cases are the tables in
+`xlsx-implicit-intersection.test.ts` and `implicit-intersection.test.ts`, and the `implicit-intersection` fixture (`fixtures/xlsx`, values saved as Excel gives them: all 15 formula cells match).
 
 An array formula read from an .xlsx file carries `arraySpan` (`{ rows, cols, spill? }`): a legacy (CSE) array formula keeps that
 extent (its result is cut to it or padded with `#N/A`), a dynamic one (`spill: true`) spills freely and keeps `arraySpan` at the extent
-it spilled. A blank source cell inside the result of a legacy array reads 0 (as Excel shows it for `=A1:A3`); a dynamic array does not yet: the engine
-spills a blank source cell as blank (`=A1:A3` over a blank cell, and `=C2&"x"` on that spill gives `"x"` where Excel gives `"0x"`), a known
-divergence on master too (see the sheets TODO). See [import-loss](../../import-loss.md#formula-interchange-and-cached-values-s4) for how files are read and written.
+it spilled. A blank source cell inside the result of a legacy array reads 0 (as Excel shows it for `=A1:A3`), and so does one in a dynamic array whose whole result is a plain
+reference (S8b: `=A1:A3`, `=Data!A:A`, a name that is a range): `=A1:A3` over a blank cell spills 0 there and `=C2&"x"` on that spill gives `"0x"`. A range inside an operator or a call keeps blank as the
+engine returns it (`=A1:A3*1` is 0 for the blank cell by arithmetic; `SORT` and `UNIQUE` spill it blank; `TRANSPOSE` already gave 0): Excel's rule for those is not established here (see the sheets TODO). See [import-loss](../../import-loss.md#formula-interchange-and-cached-values-s4) for how files are read and written.
 
 Recalculation runs to a fixed point: when a recomputed formula spills (or
 stops spilling), its footprint cells are fed back as recalc seeds, so a

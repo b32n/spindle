@@ -510,6 +510,16 @@ lockstep.
 
 ### Sheets and slides fidelity
 
+- **Sheets: implicit intersection inside calls of legacy formulas, and blank cells in a range spill (S8b).** A formula an .xlsx file saved without the array or dynamic-array mark is intersected by
+  Excel wherever it works a range out for one value, not only for a range outside every call: `=LEN(A1:A3)` is the length of the cell in the formula's row (`#VALUE!` outside the range's rows),
+  `=IF(A1:A3>1,1,0)` the result for that cell, `=ABS(A1:A3)` its absolute value, `=SUM(A1:A3*2)` the sum of that one cell's double, and `=ROUND(Col,0)` the same through a name. The import now
+  writes the `@` Excel 365 shows (`=LEN(@A1:A3)`, `=SUM(@A1:A3*2)`, `=ROUND(@Col,0)`) by a table of how each of the 229 catalog functions takes each argument (`arg-classes.ts`: a value,
+  a reference, an array, or passed through, with the sources by family; where Excel's documentation does not settle a parameter, as for the dynamic-array era functions, nothing is intersected). A range a
+  function takes whole (`SUM(A1:A3)`) and everything inside an array parameter (`SUMPRODUCT(A1:A3*2)`, `INDEX`, `LOOKUP`) stay as they were. The export drops the `@` the rule added (the file keeps its bare range;
+  no `_xlfn.SINGLE` is written for it) and keeps `_xlfn.SINGLE` for any other. A formula typed in the editor is not changed. The S8 comparison with the saved result stays as a net for what the table does not reach
+  and the S8 TODO items for a name or a literal range in a one-value call are closed. A range reference that spills (`=A1:A3`, a name that is a range) now shows a blank source cell as 0, as Excel does
+  (`=B2&"x"` on that spill gives `"0x"`); `=A1:A3*1`, `SORT`, `UNIQUE` and `FILTER` are as before. New fixture `implicit-intersection` (results as Excel saves them); no existing golden changes; no new loss
+  item; no collaboration change (no new Y data, schema version stays 5). Details: `documentation/import-loss.md`, `documentation/sheets/core/formulas.md`, `documentation/sheets/TODO.md`.
 - **Sheets: defined names (S8).** Named ranges, constants and formulas, workbook-scoped and sheet-scoped (the sheet's own name wins), print areas and print titles. The engine
   resolves a name in a formula (`=Total+1`, `=SUM(Rates)`, `Sheet1!Local`), a name may refer to other names and to 3D references (a cycle, a chain deeper than 32 names or more than
   256 expansions in one formula is `#NAME?`, never a hang), a rename of a sheet rewrites the names that refer to it, deleting a sheet removes the names local to it and turns the others'
