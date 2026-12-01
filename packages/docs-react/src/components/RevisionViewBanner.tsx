@@ -14,6 +14,17 @@ export interface RevisionViewBannerProps {
 }
 
 /** True when the editor cannot be edited: the host asked for it, or the document shows only its final or original text. */
+/**
+ * What the toolbar row shows: the whole toolbar when the editor can be edited, only the Review button when the host made the
+ * editor read-only (so reviewers can still open the panel; nothing there changes the document), nothing in the Final and
+ * Original views of an editable editor (the banner offers the way back) or when the host hides the toolbar.
+ */
+export function toolbarMode(showToolbar: boolean, hostReadOnly: boolean, locked: boolean): 'full' | 'review' | 'none' {
+  if (!showToolbar) return 'none';
+  if (hostReadOnly) return 'review';
+  return locked ? 'none' : 'full';
+}
+
 export function isEditLocked(readOnly: boolean, view: RevisionView): boolean {
   return readOnly || view !== 'markup';
 }

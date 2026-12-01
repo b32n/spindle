@@ -2,7 +2,7 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { DocumentImpl } from '@b32nio/spindle-docs-core';
 import { DocumentProvider } from '../context/DocumentContext';
-import { Toolbar, type ToolbarProps } from './Toolbar';
+import { Toolbar, ReviewToolbar, type ToolbarProps } from './Toolbar';
 
 function render(props: ToolbarProps): string {
   return renderToStaticMarkup(
@@ -116,5 +116,28 @@ describe('docs Toolbar review control', () => {
     const pressed = 'inset 0 1px 2px rgba(99, 102, 241, 0.15)';
     const count = (html: string) => html.split(pressed).length - 1;
     expect(count(open)).toBe(count(closed) + 1);
+  });
+});
+
+describe('docs ReviewToolbar (read-only editor)', () => {
+  beforeAll(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
+  it('offers the Review button and nothing else', () => {
+    const html = renderToStaticMarkup(<ReviewToolbar onToggleReview={() => {}} />);
+    expect(html).toContain('data-testid="review-toolbar"');
+    expect(html).toContain('Review changes');
+    expect((html.match(/<button/g) ?? []).length).toBe(1);
+    for (const other of ['Undo', 'Redo', 'Comment', 'Page setup', 'Download', 'Open file', 'Zoom', 'Bold']) expect(html).not.toContain(other);
+  });
+
+  it('is drawn as pressed while the panel is open', () => {
+    const pressed = 'inset 0 1px 2px rgba(99, 102, 241, 0.15)';
+    const count = (open: boolean) => renderToStaticMarkup(<ReviewToolbar onToggleReview={() => {}} reviewOpen={open} />).split(pressed).length - 1;
+    expect(count(true)).toBe(count(false) + 1);
   });
 });

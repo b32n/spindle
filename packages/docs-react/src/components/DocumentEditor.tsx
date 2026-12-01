@@ -17,9 +17,9 @@ import { activeMarksPluginKey, createCommands, docsSchema, documentRevisionAutho
 import { EditorState } from 'prosemirror-state';
 import { EditorView } from 'prosemirror-view';
 import { useDocument, useSections } from '../context/DocumentContext';
-import { Toolbar } from './Toolbar';
+import { Toolbar, ReviewToolbar } from './Toolbar';
 import { CommentsSidebar } from './CommentsSidebar';
-import { RevisionViewBanner, isEditLocked } from './RevisionViewBanner';
+import { RevisionViewBanner, isEditLocked, toolbarMode } from './RevisionViewBanner';
 import { RevisionLegend } from './RevisionLegend';
 import { authorsWithColors, sameAuthorColors, suggestionAuthor, watchAuthorColors } from '../core/collab-authors';
 import { ReviewPanel } from './ReviewPanel';
@@ -299,6 +299,12 @@ export const DocumentEditor = memo(function DocumentEditor({
     if (readOnly) return;
     editorRef.current?.tableOfContents(action);
   }, [readOnly]);
+
+  const toggleReview = useCallback(() => {
+    setShowReview((v) => !v);
+    setShowComments(false);
+  }, []);
+  const barMode = toolbarMode(showToolbar, hostReadOnly, readOnly);
 
   const handleResolve = useCallback((action: 'accept' | 'reject', target: { change: ReviewChange } | { author?: string }) => {
     // An explicit command by the reader: allowed in the Final and Original views too, not when the host made the editor read-only.
@@ -622,8 +628,8 @@ export const DocumentEditor = memo(function DocumentEditor({
         overflow: 'hidden',
       }}
     >
-      {/* Floating Toolbar — hidden in read-only mode, since every action it exposes mutates the document */}
-      {showToolbar && !readOnly && (
+      {/* Floating Toolbar — in a read-only editor only the Review button is shown, since every other action mutates the document */}
+      {barMode !== 'none' && (
         <div style={{ 
           position: 'relative', 
           zIndex: 200, 
@@ -633,6 +639,9 @@ export const DocumentEditor = memo(function DocumentEditor({
           padding: '8px 16px',
           background: 'linear-gradient(180deg, #f8fafc 0%, #f1f5f9 100%)',
         }}>
+          {barMode === 'review' ? (
+            <ReviewToolbar onToggleReview={toggleReview} reviewOpen={showReview} />
+          ) : (
           <Toolbar
             fontSource={fontSource}
             onPageSetup={() => setShowPageSetup(true)}
@@ -642,10 +651,7 @@ export const DocumentEditor = memo(function DocumentEditor({
             onAddComment={startComment}
             onInsertNote={handleInsertNote}
             onTableOfContents={handleTableOfContents}
-            onToggleReview={() => {
-              setShowReview((v) => !v);
-              setShowComments(false);
-            }}
+            onToggleReview={toggleReview}
             reviewOpen={showReview}
             onInsertSectionBreak={handleInsertSectionBreak}
             onRemoveSectionBreak={handleRemoveSectionBreak}
@@ -654,6 +660,7 @@ export const DocumentEditor = memo(function DocumentEditor({
             onDownload={fileActions ? handleDownload : undefined}
             downloadFormats={downloadFormats}
           />
+          )}
         </div>
       )}
       
@@ -765,7 +772,8 @@ export const DocumentEditor = memo(function DocumentEditor({
               palette={palette}
               view={revisionView}
               onViewChange={setRevisionView}
-              onResolve={hostReadOnly ? undefined : handleResolve}
+              onResolve={handleResolve}
+              resolveDisabled={hostReadOnly}
               onGoTo={handleGoToChange}
               onClose={() => setShowReview(false)}
               authorColors={presence}

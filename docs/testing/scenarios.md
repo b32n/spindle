@@ -330,6 +330,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | D-REV-06 | next and previous go through the changes, scrolling to each | covered |  |  | `e2e/docs/revisions.spec.ts` |
 | D-REV-07 | the Final and Original views are read-only, with a banner that switches back to All markup | covered |  |  | `e2e/docs/revisions.spec.ts` |
 | D-REV-10 | edits and accepted changes made before a read-only view are still there after it | covered |  |  | `e2e/docs/revisions.spec.ts` |
+| D-REV-11 | a read-only editor shows only the Review button; the panel navigates and switches views, Accept and Reject are disabled, and the text stays | covered |  |  | `e2e/docs/revisions.spec.ts` |
 | D-SEC-01 | a .docx with four sections shows each with its own page size and headers | covered | yes |  | `e2e/docs/sections.spec.ts` |
 | D-SEC-02 | a next-page section break starts a new page and downloads as a second section | covered | yes |  | `e2e/docs/sections.spec.ts` |
 | D-SEC-03 | a continuous section break keeps the text on the page and is written as a continuous section | covered |  |  | `e2e/docs/sections.spec.ts` |
@@ -532,7 +533,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 468
+- covered: 469
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

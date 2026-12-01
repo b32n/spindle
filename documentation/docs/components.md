@@ -27,7 +27,7 @@ import { DocumentEditor } from '@b32nio/spindle-docs-react';
 | `height` | `number \| string` | `'100%'` | Container height |
 | `showToolbar` | `boolean` | `true` | Show the formatting toolbar |
 | `showRuler` | `boolean` | `true` | Show horizontal and vertical rulers |
-| `readOnly` | `boolean` | `false` | View-only: hides the toolbar, rulers and comments |
+| `readOnly` | `boolean` | `false` | View-only: hides the editing toolbar, rulers and comments; the toolbar keeps the **Review changes** button alone, so the review panel can still be opened (its Accept and Reject are disabled; `showToolbar={false}` hides that button too) |
 | `mode` | `'editing' \| 'suggesting' \| 'viewing'` | uncontrolled, starts `'editing'` | What typing does: `editing` changes the document, `suggesting` records what the user does as tracked changes (Word's Track Changes) by the current user (`currentUser` of `DocumentProvider`), `viewing` cannot change it. Give it to control the mode |
 | `onModeChange` | `(mode) => void` | — | Called when the user picks another mode in the Editing / Suggesting / Viewing switch |
 | `showModeSwitch` | `boolean` | `true` | Show the Editing / Suggesting / Viewing switch above the page (never with `readOnly`) |
@@ -49,7 +49,7 @@ joined away is recorded, and character and paragraph formatting changes record w
 (a list, table or image inserted or deleted, wrapping text in a list…) is done directly and a notice says so; changes from
 collaborators and undo and redo are not touched. The commands (`listChanges`, `resolveChange`, `resolveAll`, `resolveSelection`)
 and the plugin (`suggestingPlugin`) are exported from `@b32nio/spindle-docs-core` for hosts with their own UI. The **Final** and **Original**
-views are read-only: a banner offers the switch back to All markup. With a controlled `mode="viewing"` and `showModeSwitch={false}`
+views are read-only: a banner offers the switch back to All markup. In a read-only editor (`readOnly`, or `mode="viewing"`) the toolbar shows only the Review changes button; the panel opened from it has Accept and Reject disabled (they do nothing), and next / previous and the view switch work. The standalone `ReviewPanel` takes `resolveDisabled` for the same, and `ReviewToolbar` is the Review button alone. With a controlled `mode="viewing"` and `showModeSwitch={false}`
 the reader has no way to leave Viewing from the UI: the host has to change `mode`. Edits in headers and footers are made directly in
 Suggesting mode (a notice says so once); `TrueLayoutEditor` without `suggestAuthor` writes suggestions as "Unknown", while
 `DocumentEditor` uses the name of `currentUser`. Known limits: text composed with an IME is recorded like typing, but every composition update replaces the composed text (the author's own

@@ -400,4 +400,79 @@ test.describe('docs: tracked changes in a .docx', () => {
     await expect(doc.pages.first()).toContainText('WQQTotal tonnage');
     await expect(items).toHaveCount(before - 1);
   });
+
+  test('D-REV-11 a read-only editor shows only the Review button; the panel navigates and switches views, Accept and Reject are disabled, and the text stays', async ({
+    page,
+  }) => {
+    const before = await doc.pages.first().innerText();
+    await page.getByRole('button', { name: /Read-only: OFF/ }).click();
+    await expect(page.getByRole('button', { name: /Read-only: ON/ })).toBeVisible();
+    await expect(doc.editor.locator('[contenteditable="true"]')).toHaveCount(0);
+
+    // The toolbar is the Review button alone: nothing else is offered.
+    const bar = page.getByTestId('review-toolbar');
+    await expect(bar).toBeVisible();
+    await expect(bar.getByRole('button')).toHaveCount(1);
+    await expect(doc.toolbar('Review changes')).toBeVisible();
+    await expect(doc.toolbar('Bold')).toBeHidden();
+    await expect(doc.toolbar('Undo')).toBeHidden();
+    await expect(doc.toolbar('Page setup')).toBeHidden();
+
+    await openPanel(page);
+    const items = panel(page).getByTestId('review-change');
+    const count = await items.count();
+    expect(count).toBeGreaterThan(15);
+
+    // Accept and Reject are shown, disabled for the reader, and do nothing, also from the keyboard.
+    const resolve = panel(page).getByRole('button', { name: /^(Accept|Reject)/ });
+    expect(await resolve.count()).toBe(count * 2 + 2);
+    for (const button of await resolve.all()) {
+      await expect(button).toBeDisabled();
+      await expect(button).toHaveAttribute('aria-disabled', 'true');
+    }
+
+    // Next and previous move through the changes.
+    await panel(page).getByRole('button', { name: 'Next change' }).click();
+    await expect(items.first()).toHaveAttribute('aria-current', 'true');
+    await panel(page).getByRole('button', { name: 'Next change' }).click();
+    await expect(items.nth(1)).toHaveAttribute('aria-current', 'true');
+    await panel(page).getByRole('button', { name: 'Previous change' }).click();
+    await expect(items.first()).toHaveAttribute('aria-current', 'true');
+
+    // Enter and Space on the rows and the buttons in the panel resolve nothing.
+    await items.first().focus();
+    for (const key of ['Enter', 'Space', 'Tab', 'Enter', 'Space', 'Tab', 'Enter'])
+      await page.keyboard.press(key);
+    await expect(items).toHaveCount(count);
+
+    // The view switch works, also here the document stays read-only; the buttons stay disabled.
+    const view = panel(page).getByRole('group', { name: 'Show changes as' });
+    await view.getByRole('button', { name: 'Final' }).click();
+    await expect(view.getByRole('button', { name: 'Final' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await expect(markup(doc)).toHaveCount(0);
+    await expect(doc.pages.first()).not.toContainText('This sentence was judged redundant');
+    await expect(
+      panel(page).getByRole('button', { name: 'Accept all', exact: true })
+    ).toBeDisabled();
+    await view.getByRole('button', { name: 'Original' }).click();
+    await expect(view.getByRole('button', { name: 'Original' })).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
+    await view.getByRole('button', { name: 'All markup' }).click();
+    await expect(markup(doc).first()).toBeVisible();
+
+    // Typing changes nothing, no change was resolved, and the Review button still closes the panel.
+    await doc.pages.getByText('Total tonnage handled in').first().click();
+    await page.keyboard.type('ZZ');
+    await page.keyboard.press('Delete');
+    await expect(doc.pages.first()).not.toContainText('ZZ');
+    await expect(items).toHaveCount(count);
+    expect(await doc.pages.first().innerText()).toBe(before);
+    await doc.toolbar('Review changes').click();
+    await expect(panel(page)).toHaveCount(0);
+  });
 });
