@@ -76,6 +76,20 @@ describe('the comments panel actions that take their own button away', () => {
   });
 });
 
+describe('the comments panel and a resolved thread', () => {
+  it('reopens it from its own button', () => {
+    thread.status = 'resolved';
+    try {
+      const tree = settle(<CommentsPanel activeCell={{ row: 0, col: 0 }} onClose={() => {}} />);
+      expect(findAll(tree, (el) => el.props['aria-label'] === 'Resolve thread')).toHaveLength(0);
+      (findAll(tree, (el) => el.props['aria-label'] === 'Reopen thread')[0].props.onClick as () => void)();
+      expect(calls).toEqual(['reopenThread t1']);
+    } finally {
+      thread.status = 'open';
+    }
+  });
+});
+
 describe('the comments panel and an unsent comment', () => {
   const setup = () => {
     const closed: boolean[] = [];
