@@ -112,7 +112,7 @@ statistical, date/time, information, financial, reference and array categories
       shared state at all: a file opened into a shared workbook (cells, sheets and threads) is in the opener's copy only, it is not shared with the others, and the next change by another collaborator replaces
       the copy with the shared state (already so for cells before S9; the file's notes vanish with its cells, and nothing tells the opener). In that copy a file open keeps at most 10,000 threads, 20,000 comments and
       4,000,000 characters in all and 100 comments in a thread; what is left out is reported (`xlsx.package.sizeLimit`: `comment thread(s) over the limit of a shared workbook, left out of this copy`,
-      `comment(s) cut from long threads, over the limit of a shared workbook`). The limits are written for `importThreads` on a sheet the room holds (about 370 bytes of shared state for a note; 8.5 MB at the
+      `comment(s) cut from long threads, over the limit of a shared workbook`). The limits are written for `importThreads` on a sheet the room holds (about 340 to 390 bytes of shared state for a note; 8.5 MB at the
       limits); attaching collaboration to a workbook that already holds comments writes all of them (a workbook opened with 100,000 notes while it was not shared and shared afterwards), and the users' own
       comments are not limited. Repros: open a file with 10,001 notes in a shared workbook; open any file in a shared workbook, then edit a cell in the other window.
 - [ ] **The toolbar's "More tools" menu cannot be operated from the keyboard** (found in the S9 review; unowned: no later plan entry covers it). The menu is `ResponsiveToolbar` (`packages/shared`, used by sheets, docs and slides): it is
