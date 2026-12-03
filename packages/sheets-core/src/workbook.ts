@@ -43,6 +43,8 @@ import {
   ensureSheetYMap,
   stampSchemaVersion,
   dropOrphanNameKeys,
+  dropOrphanThreadKeys,
+  threadsOfRoomSheets,
   syncLineFormats,
   hasSheetProperties,
   writeSheetProperties,
@@ -64,7 +66,7 @@ import {
   sanitizeVisibility,
   sanitizeZoom,
 } from './sheet-properties';
-import { MAX_SHARED_THREADS, type CommentStore, type CommentMutationEvent, type SheetCommentThread } from './comments';
+import { sharedHolding, takeWithinSharedLimits, type CommentStore, type CommentMutationEvent, type SheetCommentThread } from './comments';
 import {
   toStableAst,
   fromStableAst,
@@ -90,6 +92,15 @@ const MAX_NAME_TEXT_TOTAL = 4_000_000;
 const MAX_NAME_EXPANSIONS = 256;
 
 /** What `addDefinedName` takes. */
+/** The comment threads of an imported sheet, each with the 0-based cell it is anchored to. */
+export type ThreadEntries = ReadonlyArray<{ row: number; col: number; thread: Omit<SheetCommentThread, 'anchor'> }>;
+
+/** What a file open left out of a shared workbook's comment limits (`comments.ts`): whole threads, and comments cut from long threads. */
+export interface ThreadsLeftOut {
+  threadsLeftOut: number;
+  commentsCut: number;
+}
+
 export interface NewDefinedName {
   name: string;
   /** What the name refers to (a reference, a constant or a formula; see `addDefinedName`). */
@@ -2669,21 +2680,43 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * Add the comment threads of an imported file to a sheet, each at its cell (0-based `row`, `col`; the sheet gets row and column ids
-   * there). A load: no history step, no `commentEvent` (these are not the user's own comments); the threads are mirrored to collab and the
-   * UI told once. In a shared workbook only `MAX_SHARED_THREADS` threads in all are taken (each is about 270 bytes of the shared state,
-   * and every peer reloads the whole of it on each change): the number left out is returned, so the importer can report it.
+   * Add the comment threads of an imported file to a sheet (see `importThreadsOfSheets`).
    */
-  importThreads(sheetId: string, entries: ReadonlyArray<{ row: number; col: number; thread: Omit<SheetCommentThread, 'anchor'> }>): number {
-    const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
-    if (!sheet) return 0;
-    const room = this.collabHandle ? Math.max(0, MAX_SHARED_THREADS - getWorkbookYTypes(this.collabHandle.ydoc).threads.size) : entries.length;
-    const taken = entries.slice(0, room);
-    const threads = taken.map(({ row, col, thread }) => ({ ...thread, anchor: { rowId: sheet.ensureRowId(row), colId: sheet.ensureColId(col) } }));
-    sheet.comments.addImported(threads);
-    this.mirrorThreads(sheetId, threads.map((t) => t.id));
-    this.events.emit('commentChange', { sheetId });
-    return entries.length - taken.length;
+  importThreads(sheetId: string, entries: ThreadEntries): ThreadsLeftOut {
+    return this.importThreadsOfSheets([{ sheetId, entries }]);
+  }
+
+  /**
+   * Add the comment threads of an imported file to its sheets, each at its cell (0-based `row`, `col`; the sheet gets row and column ids
+   * there). A load: no history step, no `commentEvent` (these are not the user's own comments); the threads are mirrored to collab and the
+   * UI told once a sheet. In a shared workbook the file adds, over all its sheets, only what the limits of `comments.ts` leave room for after
+   * the threads the shared state holds (every peer reloads the whole of it on each change): what was left out is returned, so the importer
+   * can report it. A thread of a sheet the room does not hold (every sheet of a file opened into a shared workbook, as its cells) stays in
+   * this copy only: writing it would leave a key nobody reads that counts against the limits.
+   */
+  importThreadsOfSheets(sheets: ReadonlyArray<{ sheetId: string; entries: ThreadEntries }>): ThreadsLeftOut {
+    const held = this.collabHandle ? sharedHolding(threadsOfRoomSheets(this.collabHandle.ydoc)) : undefined;
+    const left = { threadsLeftOut: 0, commentsCut: 0 };
+    for (const { sheetId, entries } of sheets) {
+      const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
+      if (!sheet || entries.length === 0) continue;
+      let taken = entries;
+      if (held) {
+        const take = takeWithinSharedLimits(entries, held);
+        taken = take.taken;
+        left.threadsLeftOut += take.threadsLeftOut;
+        left.commentsCut += take.commentsCut;
+        const added = sharedHolding(taken.map((e) => e.thread));
+        held.threads += added.threads;
+        held.comments += added.comments;
+        held.chars += added.chars;
+      }
+      const threads = taken.map(({ row, col, thread }) => ({ ...thread, anchor: { rowId: sheet.ensureRowId(row), colId: sheet.ensureColId(col) } }));
+      sheet.comments.addImported(threads);
+      this.mirrorThreads(sheetId, threads.map((t) => t.id));
+      this.events.emit('commentChange', { sheetId });
+    }
+    return left;
   }
 
   /** Remove any merged regions intersecting the range (records history). */
@@ -3188,8 +3221,10 @@ export class WorkbookImpl implements Workbook {
     const ydoc = this.collabHandle.ydoc;
     const yTypes = getWorkbookYTypes(ydoc);
     const ySheetMap = yTypes.sheets.get(sheetId);
+    // a sheet the room does not hold (a file opened into the shared workbook) has no thread there: a key would be one nobody reads
+    if (!ySheetMap) return;
     ydoc.transact(() => {
-      const sheetT = ySheetMap ? getSheetYTypes(ySheetMap) : undefined;
+      const sheetT = getSheetYTypes(ySheetMap);
       for (const id of threadIds) {
         const thread = sheet.comments.snapshotThread(id);
         if (!thread) {
@@ -3199,13 +3234,13 @@ export class WorkbookImpl implements Workbook {
         yTypes.threads.set(threadKey(sheetId, id), thread);
         // Ensure the anchored cell's row/col positions reach peers, so the
         // anchor still resolves when the commented cell is otherwise empty.
-        if (sheetT) {
-          const r = sheet.getRowIndex(thread.anchor.rowId);
-          const c = sheet.getColIndex(thread.anchor.colId);
-          if (r !== undefined) sheetT.rowOrder.set(thread.anchor.rowId, r);
-          if (c !== undefined) sheetT.colOrder.set(thread.anchor.colId, c);
-        }
+        const r = sheet.getRowIndex(thread.anchor.rowId);
+        const c = sheet.getColIndex(thread.anchor.colId);
+        if (r !== undefined) sheetT.rowOrder.set(thread.anchor.rowId, r);
+        if (c !== undefined) sheetT.colOrder.set(thread.anchor.colId, c);
       }
+      // (the threads another peer wrote to a sheet that was deleted at the same time)
+      dropOrphanThreadKeys(ydoc);
     });
   }
 }

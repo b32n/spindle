@@ -17,7 +17,7 @@ import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedN
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
-import { MAX_SHARED_THREADS } from '../comments';
+import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT_CHARS, MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
@@ -433,13 +433,15 @@ export async function importFromXlsx(
   if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
   // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
-  let notShared = 0;
   result.sheets.forEach((sheet, i) => {
     if (sheet.mergedRanges) workbook.mergeCellsBulk(sheet.mergedRanges, sheetIds[i], { history: false });
-    // the notes and threaded comments, anchored to their cells now that the sheet's rows and columns have ids
-    if (sheet.threads?.length) notShared += workbook.importThreads(sheetIds[i], sheet.threads.map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })));
   });
-  if (notShared > 0) loss.items.push(threadsNotSharedItem(notShared));
+  // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
+  const shared = workbook.importThreadsOfSheets(
+    result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
+  );
+  if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
+  if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
   return { warnings, loss };
 }
 
@@ -831,17 +833,29 @@ const CACHED_ONLY_EFFECT =
 /** The most formulas that use a name that can be a range the import evaluates to hold them to their saved result (a file chooses how many: each is one evaluation of a range). */
 const MAX_NAMED_CHECKS = 2000;
 
-/** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
+/** The loss item for the comment threads a file open left out of a shared workbook (the limits of `comments.ts`: threads, comments and characters in all). */
 function threadsNotSharedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',
-    label: 'comment(s) not imported into a shared workbook',
+    label: 'comment thread(s) not imported into a shared workbook',
     count,
-    effect: `lost: a shared workbook holds at most ${MAX_SHARED_THREADS} comment threads, so the ${count} others of the file were not imported (open the file in a workbook that is not shared to import them all)`,
+    effect: `lost: a shared workbook holds at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (every collaborator reloads all of it on each change), so the ${count} threads of the file that did not fit were not imported (open the file in a workbook that is not shared to import them all)`,
     state: 'lost',
   };
 }
 
+/** The loss item for the comments cut from the end of a long thread in a shared workbook (`MAX_SHARED_COMMENTS_PER_THREAD`). */
+function commentsCutSharedItem(count: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'comment(s) cut from long threads in a shared workbook',
+    count,
+    effect: `lost: a thread in a shared workbook holds at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments, so the last ${count} comments of the threads that are longer were not imported (open the file in a workbook that is not shared to import them all)`,
+    state: 'lost',
+  };
+}
+
+/** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
 function notComparedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',

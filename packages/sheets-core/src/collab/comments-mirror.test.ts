@@ -9,6 +9,7 @@ import { getWorkbookYTypes } from './y-schema';
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const by = { id: 'u', name: 'U' };
+const NOTHING_LEFT_OUT = { threadsLeftOut: 0, commentsCut: 0 };
 const note = (row: number, text: string) => ({ row, col: 0, thread: toEditorThread({ row, col: 0, kind: 'note', comments: [{ author: 'Ann', text }] }) });
 
 class GatedProvider extends InMemoryProvider {
@@ -38,7 +39,7 @@ describe('mirroring comment threads to the shared document', () => {
     const wb = new WorkbookImpl('w', 'W');
     const id = wb.getSheet().id;
     const h = await wb.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'mirror-one' });
-    expect(wb.importThreads(id, [note(0, 'a'), note(1, 'b'), note(2, 'c')])).toBe(0);
+    expect(wb.importThreads(id, [note(0, 'a'), note(1, 'b'), note(2, 'c')])).toEqual(NOTHING_LEFT_OUT);
     const threads = getWorkbookYTypes(h.ydoc).threads;
     const [t0, t1, t2] = wb.getSheet(id).comments.getThreads();
     const changed: string[][] = [];
@@ -73,19 +74,19 @@ describe('mirroring comment threads to the shared document', () => {
   it('takes the threads of a file up to the shared limit in all, returns how many it left out, and takes all of them in a workbook that is not shared', async () => {
     const many = Array.from({ length: MAX_SHARED_THREADS + 5 }, (_, i) => note(i, `n${i}`));
     const local = new WorkbookImpl('l', 'L');
-    expect(local.importThreads(local.getSheet().id, many)).toBe(0);
+    expect(local.importThreads(local.getSheet().id, many)).toEqual(NOTHING_LEFT_OUT);
     expect(local.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS + 5);
 
     const wb = new WorkbookImpl('w', 'W');
     const id = wb.getSheet().id;
     const h = await wb.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'mirror-cap' });
-    expect(wb.importThreads(id, many)).toBe(5);
+    expect(wb.importThreads(id, many)).toEqual({ threadsLeftOut: 5, commentsCut: 0 });
     expect(wb.getSheet(id).comments.getThreads()).toHaveLength(MAX_SHARED_THREADS);
     expect(getWorkbookYTypes(h.ydoc).threads.size).toBe(MAX_SHARED_THREADS);
     // the document is full: the next file brings none, a deletion makes room for exactly that many
-    expect(wb.importThreads(id, [note(0, 'x'), note(1, 'y')])).toBe(2);
+    expect(wb.importThreads(id, [note(0, 'x'), note(1, 'y')]).threadsLeftOut).toBe(2);
     wb.getSheet(id).comments.deleteThread(wb.getSheet(id).comments.getThreads()[0].id);
-    expect(wb.importThreads(id, [note(0, 'x'), note(1, 'y')])).toBe(1);
+    expect(wb.importThreads(id, [note(0, 'x'), note(1, 'y')]).threadsLeftOut).toBe(1);
     expect(getWorkbookYTypes(h.ydoc).threads.size).toBe(MAX_SHARED_THREADS);
     h.detach();
   }, 60_000);
@@ -118,6 +119,9 @@ async function peers(room: string) {
   };
   return { a, b, c, s1, s2, release, idOf, join, detach: (...more: Array<{ detach(): void }>) => [ha, hb, hc, ...more].forEach((h) => h.detach()) };
 }
+
+/** The keys of the shared `threads` map a peer holds. */
+const threadKeys = (wb: WorkbookImpl): string[] => [...getWorkbookYTypes((wb.getCollabHandle() as { ydoc: import('yjs').Doc }).ydoc).threads.keys()];
 
 describe.each([['B then C'], ['C then B']])('two peers act on comments at the same time (released %s)', (order) => {
   afterEach(() => __resetInMemoryRooms());
@@ -152,7 +156,7 @@ describe.each([['B then C'], ['C then B']])('two peers act on comments at the sa
     detach(hd);
   });
 
-  it('a sheet with threads is deleted by one peer while another comments on it: the sheet and its threads are gone everywhere, the other sheet keeps its threads', async () => {
+  it('a sheet with threads is deleted by one peer while another comments on it: the sheet and its threads are gone everywhere (the model and the shared state), the other sheet keeps its threads', async () => {
     const { a, b, c, s1, s2, release, idOf, join, detach } = await peers(`mirror-sheet-${order}`);
     b.deleteSheet(s2);
     c.getSheet(s2).comments.addReply(idOf(c, s2, 'on two'), 'late', by);
@@ -162,9 +166,37 @@ describe.each([['B then C'], ['C then B']])('two peers act on comments at the sa
       expect(wb.getVisibleSheetIds()).toEqual([s1]);
       expect(summary(wb, s1)).toEqual(['open:two', 'resolved:one']);
     }
+    // C's reply arrived after the deletion and is a key nobody reads, until the next write of a thread or a join removes it
+    expect(threadKeys(a).some((k) => k.startsWith(`${s2}/`))).toBe(true);
     const { d, hd } = await join();
     expect(d.getVisibleSheetIds()).toEqual([s1]);
     expect(summary(d, s1)).toEqual(['open:two', 'resolved:one']);
+    for (const wb of [a, b, c, d]) expect(threadKeys(wb).every((k) => k.startsWith(`${s1}/`))).toBe(true);
+    detach(hd);
+  });
+
+  it('the next write of a thread removes the keys of a deleted sheet, on every peer', async () => {
+    const { a, b, c, s1, s2, release, idOf, detach } = await peers(`mirror-orphan-write-${order}`);
+    b.deleteSheet(s2);
+    c.getSheet(s2).comments.addReply(idOf(c, s2, 'on two'), 'late', by);
+    release(order);
+    expect(threadKeys(b).filter((k) => k.startsWith(`${s2}/`))).toHaveLength(1);
+    a.getSheet(s1).comments.resolveThread(idOf(a, s1, 'two'), by);
+    for (const wb of [a, b, c]) expect(threadKeys(wb).every((k) => k.startsWith(`${s1}/`))).toBe(true);
+    expect(threadKeys(a)).toHaveLength(2);
+    detach();
+  });
+
+  it('a thread is deleted by one peer while another replies to it: the thread stays, with the reply, on every peer and on one that joins afterwards (the write of the thread is the unit)', async () => {
+    const { a, b, c, s1, release, idOf, join, detach } = await peers(`mirror-deleted-${order}`);
+    b.getSheet(s1).comments.deleteThread(idOf(b, s1, 'one'));
+    c.getSheet(s1).comments.addReply(idOf(c, s1, 'one'), 'reply from C', by);
+    release(order);
+    const want = ['open:one|reply from C', 'open:two'];
+    for (const wb of [a, b, c]) expect(summary(wb, s1)).toEqual(want);
+    const { d, hd } = await join();
+    expect(summary(d, s1)).toEqual(want);
+    for (const wb of [a, b, c, d]) expect(threadKeys(wb)).toHaveLength(3);
     detach(hd);
   });
 });

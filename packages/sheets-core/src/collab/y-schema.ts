@@ -615,6 +615,40 @@ export function dropOrphanNameKeys(ydoc: Y.Doc, sheetIds: ReadonlySet<string>): 
   return orphans.length;
 }
 
+/** The sheet a thread key belongs to (`"sheetId/threadId"`), or undefined for a key that has no sheet part. */
+function sheetOfThreadKey(key: string): string | undefined {
+  const slash = key.indexOf('/');
+  return slash === -1 ? undefined : key.slice(0, slash);
+}
+
+/** The threads of the room whose sheet the room holds (what a file open adds to; a key of a deleted sheet is nobody's thread). */
+export function threadsOfRoomSheets(ydoc: Y.Doc): SheetCommentThread[] {
+  const { threads, sheets } = getWorkbookYTypes(ydoc);
+  const held: SheetCommentThread[] = [];
+  for (const [key, thread] of threads.entries()) {
+    const sheetId = sheetOfThreadKey(key);
+    if (sheetId !== undefined && sheets.has(sheetId)) held.push(thread);
+  }
+  return held;
+}
+
+/**
+ * Removes the thread keys of a sheet that is no longer in the room. Deleting a sheet removes its threads, but a thread another peer wrote to it
+ * at the same moment (a reply, a resolve) arrives after that and stays as a key nobody reads (`serializeYDocToData` leaves it out: its sheet is
+ * not there), and it counts against what a file open may add. Runs when a client joins and with the next write of a thread; idempotent (peers
+ * that both remove a key converge), and it creates nothing. Returns how many were removed.
+ */
+export function dropOrphanThreadKeys(ydoc: Y.Doc): number {
+  const { threads, sheets } = getWorkbookYTypes(ydoc);
+  const orphans: string[] = [];
+  for (const key of threads.keys()) {
+    const sheetId = sheetOfThreadKey(key);
+    if (sheetId === undefined || !sheets.has(sheetId)) orphans.push(key);
+  }
+  if (orphans.length > 0) ydoc.transact(() => orphans.forEach((key) => threads.delete(key)));
+  return orphans.length;
+}
+
 function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
   const t = getSheetYTypes(sheetMap);
 

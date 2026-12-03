@@ -27,13 +27,13 @@ describe('comments through XLSX', () => {
     const local = new WorkbookImpl('l', 'L');
     const plain = await importFromXlsx(bytes, local);
     expect(local.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS + 7);
-    expect(plain.loss.items.filter((i) => i.label.startsWith('comment(s) not imported'))).toEqual([]);
+    expect(plain.loss.items.filter((i) => i.label.startsWith('comment thread(s) not imported'))).toEqual([]);
 
     const shared = new WorkbookImpl('w', 'W');
     const handle = await shared.attachCollab(new InMemoryProvider(), { userId: 'A', displayName: 'A', color: '#123456' }, { roomId: 'xlsx-threads-cap' });
     const { loss } = await importFromXlsx(bytes, shared);
     expect(shared.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS);
-    expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit' && i.label.startsWith('comment(s) not imported'))).toMatchObject([{ count: 7, state: 'lost' }]);
+    expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit' && i.label.startsWith('comment thread(s) not imported'))).toMatchObject([{ count: 7, state: 'lost' }]);
     handle.detach();
   }, 60_000);
 

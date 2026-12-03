@@ -52,8 +52,72 @@ function now(): string {
   return new Date().toISOString();
 }
 
-/** Most comment threads a file open adds to a shared workbook (the shared state holds at most this many in all after it; see `WorkbookImpl.importThreads`). */
+/**
+ * What a shared workbook holds of imported comments, all three counted over the room's threads (see `WorkbookImpl.importThreads`): at most
+ * this many threads, at most this many comments in all and at most this many characters of comment text in all, and at most
+ * `MAX_SHARED_COMMENTS_PER_THREAD` comments in a thread. Every peer reloads the whole shared state on each change, so what a file can add
+ * to it is bounded: a thread of one short note is about 370 bytes of encoded shared state (10,000 of them 3.7 MB), and the limits together hold it
+ * to about 8.5 MB in the largest shape measured (10,000 threads of two comments, 4,000,000 characters; both measured with `Y.encodeStateAsUpdate`). A workbook that is not
+ * shared takes everything the reader read. What a file open leaves out is counted in the import report.
+ */
 export const MAX_SHARED_THREADS = 10_000;
+export const MAX_SHARED_COMMENTS = 20_000;
+export const MAX_SHARED_COMMENT_CHARS = 4_000_000;
+export const MAX_SHARED_COMMENTS_PER_THREAD = 100;
+
+/** What the shared state already holds, in the units of the limits above. */
+export interface SharedHolding {
+  threads: number;
+  comments: number;
+  chars: number;
+}
+
+/** What `takeWithinSharedLimits` took, and how much of the file it left out. */
+export interface SharedTake<T> {
+  taken: T[];
+  /** Threads left out whole: the room was full of threads, comments or characters. */
+  threadsLeftOut: number;
+  /** Comments cut from the end of the threads that were taken (a thread keeps its first `MAX_SHARED_COMMENTS_PER_THREAD`). */
+  commentsCut: number;
+}
+
+/** The holding of a set of threads (a peer's value is not trusted: a thread without a list of comments holds none). */
+export function sharedHolding(threads: Iterable<{ comments?: unknown }>): SharedHolding {
+  const held: SharedHolding = { threads: 0, comments: 0, chars: 0 };
+  for (const t of threads) {
+    held.threads++;
+    if (!Array.isArray(t.comments)) continue;
+    held.comments += t.comments.length;
+    for (const c of t.comments as Array<{ body?: unknown }>) if (typeof c?.body === 'string') held.chars += c.body.length;
+  }
+  return held;
+}
+
+/**
+ * The entries of a file a shared workbook that holds `held` can still take, in file order. A thread is kept whole or left out whole, except
+ * that a thread of more than `MAX_SHARED_COMMENTS_PER_THREAD` comments keeps its first ones; a thread that does not fit the room left in
+ * comments or characters is left out and a later, smaller one may still fit.
+ */
+export function takeWithinSharedLimits<E extends { thread: { comments: Comment[] } }>(entries: readonly E[], held: SharedHolding): SharedTake<E> {
+  let { threads, comments, chars } = held;
+  const taken: E[] = [];
+  let threadsLeftOut = 0;
+  let commentsCut = 0;
+  for (const entry of entries) {
+    const kept = entry.thread.comments.slice(0, MAX_SHARED_COMMENTS_PER_THREAD);
+    const size = kept.reduce((n, c) => n + c.body.length, 0);
+    if (threads >= MAX_SHARED_THREADS || comments + kept.length > MAX_SHARED_COMMENTS || chars + size > MAX_SHARED_COMMENT_CHARS) {
+      threadsLeftOut++;
+      continue;
+    }
+    threads++;
+    comments += kept.length;
+    chars += size;
+    commentsCut += entry.thread.comments.length - kept.length;
+    taken.push(kept.length === entry.thread.comments.length ? entry : { ...entry, thread: { ...entry.thread, comments: kept } });
+  }
+  return { taken, threadsLeftOut, commentsCut };
+}
 
 function cloneThread(t: SheetCommentThread): SheetCommentThread {
   return { ...t, anchor: { ...t.anchor }, comments: t.comments.map((c) => ({ ...c })) };
