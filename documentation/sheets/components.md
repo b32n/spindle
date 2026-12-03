@@ -511,6 +511,10 @@ export const HyperlinkModal = memo(function HyperlinkModal(props: HyperlinkModal
 - Preview of hyperlink
 - Edit existing hyperlinks
 
+### CommentsPanel (S9 keyboard and names)
+
+The comments panel (toolbar button or the cell's context menu) is a labelled region (`role="complementary"`, "Comments"): the "This cell" / "All" and the Open / Resolved / All choices are groups of buttons with `aria-pressed`, each thread is an `article` named by `threadLabel` ("Comment thread on C4, 2 comments, resolved, started by Reviewer One"), the icon buttons have names (`Close comments`, `Resolve thread`, `Reopen thread`, `Delete thread`, `Delete comment by Ann`), the delete button of a comment is shown while it has the focus, Escape closes the panel (unless the @-mention list used it) and the grid gets the keyboard back. A comment with no date (a note of a file) shows no time. The words are in `commentsPanelText.ts`, tested directly; imported notes and threads are the editor's `threads` (`WorkbookImpl.importThreads`).
+
 ### NameManagerModal
 
 The name manager (defined names, S8): a listbox of the names (hidden ones are kept but not listed), with New, Edit, Delete and Close, and a form (name, scope, refers

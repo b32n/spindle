@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SheetCommentThread } from '@b32nio/spindle-sheets-core';
-import { commentActionLabel, commentTime, threadLabel } from './commentsPanelText';
+import { closesPanel, commentActionLabel, commentTime, threadLabel } from './commentsPanelText';
 
 const NOW = Date.parse('2026-06-15T12:00:00.000Z');
 const iso = (msAgo: number): string => new Date(NOW - msAgo).toISOString();
@@ -13,6 +13,16 @@ describe('commentTime', () => {
     expect(commentTime(iso(3 * 3_600_000), NOW)).toBe('3h ago');
     expect(commentTime(iso(2 * 86_400_000), NOW)).toBe('2d ago');
     expect(commentTime(iso(30 * 86_400_000), NOW, 'en-US')).toBe('5/16/2026');
+  });
+
+  it('counts from now when no time is given', () => {
+    expect(commentTime(new Date().toISOString())).toBe('just now');
+  });
+
+  it('closes the panel on an Escape nothing used, and on no other key', () => {
+    expect(closesPanel({ key: 'Escape', defaultPrevented: false })).toBe(true);
+    expect(closesPanel({ key: 'Escape', defaultPrevented: true })).toBe(false);
+    expect(closesPanel({ key: 'Enter', defaultPrevented: false })).toBe(false);
   });
 
   it('shows nothing for a date that is not one, or the unknown date of a note that has none', () => {
@@ -50,9 +60,9 @@ describe('comments panel wiring', () => {
   const panel = fs.readFileSync(path.join(__dirname, 'CommentsPanel.tsx'), 'utf8');
   const canvas = fs.readFileSync(path.join(__dirname, 'WorkbookCanvas.tsx'), 'utf8');
 
-  it('is a labelled region, closes on Escape unless the key was already used, and its icon buttons have names', () => {
+  it('is a labelled region, closes by the tested Escape rule, and its icon buttons have names', () => {
     expect(panel).toMatch(/role="complementary"\s+aria-label="Comments"/);
-    expect(panel).toMatch(/e\.key === 'Escape' && !e\.defaultPrevented\) onClose\(\)/);
+    expect(panel).toContain('onKeyDown={(e) => closesPanel(e) && onClose()}');
     for (const name of ['Close comments', 'Resolve thread', 'Reopen thread', 'Delete thread']) expect(panel).toContain(`aria-label="${name}"`);
     expect(panel).toContain("aria-label={commentActionLabel('Delete', comment.authorName)}");
     expect(panel).toContain('aria-label={placeholder}');

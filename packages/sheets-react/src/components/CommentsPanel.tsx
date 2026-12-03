@@ -4,7 +4,7 @@ import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import type { Comment, CommentAuthor, SheetCommentThread } from '@b32nio/spindle-sheets-core';
 import { useComments } from '../hooks/useComments';
 import { useWorkbook } from '../context/WorkbookContext';
-import { commentActionLabel, commentTime, threadLabel } from './commentsPanelText';
+import { closesPanel, commentActionLabel, commentTime, threadLabel } from './commentsPanelText';
 
 // ============================================================================
 // Helpers
@@ -599,9 +599,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
       role="complementary"
       aria-label="Comments"
       // Escape closes the panel from anywhere in it, unless it is closing an @-mention list (which stops the event itself)
-      onKeyDown={(e) => {
-        if (e.key === 'Escape' && !e.defaultPrevented) onClose();
-      }}
+      onKeyDown={(e) => closesPanel(e) && onClose()}
       style={{
         height: '100%',
         display: 'flex',

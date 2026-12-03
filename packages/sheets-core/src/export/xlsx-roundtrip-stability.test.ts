@@ -44,6 +44,12 @@ function dumpWorkbook(wb: WorkbookImpl): unknown {
       calcSettings: wb.calcSettings,
       // S8: the defined names, as e2e/support/sheets-dump.ts reads them
       names,
+      // S9: the comment threads, as e2e/support/sheets-dump.ts reads them
+      threads: sheet.comments.getThreads().map((t) => ({
+        cell: `${String.fromCharCode(65 + (sheet.getColIndex(t.anchor.colId) as number))}${(sheet.getRowIndex(t.anchor.rowId) as number) + 1}`,
+        status: t.status,
+        comments: t.comments.map((c) => [c.authorName, c.body]),
+      })),
     };
   });
 }
@@ -65,13 +71,32 @@ describe('open -> export -> re-open', () => {
     expect(corpusFixtures.length).toBeGreaterThan(10);
   });
 
-  it.each(cases)('%s: the re-opened model equals the first open (what S-FIO-04 asserts in the browser)', async (_name, bytes) => {
+  // A threaded comment is written as one note until the package writer can write threaded parts (S14): its file reads back with the thread
+  // flattened (see the next test); every other file is the same model after the round trip.
+  const THREADED = new Set(['fixtures/xlsx/comments.xlsx']);
+
+  it.each(cases.filter(([name]) => !THREADED.has(name)))('%s: the re-opened model equals the first open (what S-FIO-04 asserts in the browser)', async (_name, bytes) => {
     const wb = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(bytes(), wb);
     const first = dumpWorkbook(wb);
     const second = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(await exportToXlsx(wb), second);
     expect(dumpWorkbook(second)).toEqual(first);
+  });
+
+  it('comments.xlsx: the threaded comment reads back as one note holding the thread, and the model is stable from then on', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(read('fixtures/xlsx/comments.xlsx'), wb);
+    const first = dumpWorkbook(wb) as Array<{ threads: unknown[] }>;
+    const second = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(await exportToXlsx(wb), second);
+    const again = dumpWorkbook(second) as Array<{ threads: unknown[] }>;
+    expect(again[0].threads.slice(0, 2)).toEqual(first[0].threads.slice(0, 2));
+    expect(again[0].threads[2]).toEqual({ cell: 'C4', status: 'open', comments: [['Reviewer One', 'Reviewer One:\nPlease confirm this figure.\n\nReviewer Two:\nConfirmed.']] });
+    expect({ ...again[0], threads: undefined }).toEqual({ ...first[0], threads: undefined });
+    const third = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(await exportToXlsx(second), third);
+    expect(dumpWorkbook(third)).toEqual(again);
   });
 
   it('keeps no explicit default text rotation (a file that says textRotation="0" is the same style as one that says nothing)', async () => {

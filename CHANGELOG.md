@@ -510,6 +510,15 @@ lockstep.
 
 ### Sheets and slides fidelity
 
+- **Sheets: notes and threaded comments (S9).** The notes (`comments*.xml`) and the threaded comments (`threadedComments/*.xml` with their `persons`) of an .xlsx file are imported as the
+  editor's comment threads (author, date, replies, resolved from `done`): a note is a thread of one comment with no date, a reply joins the thread of the root its `parentId` chain ends at (a
+  missing parent or a loop makes a comment a thread of its own), a person the file does not list is `Unknown author`, and the placeholder note Excel keeps for each threaded comment is left out.
+  Download writes each thread as a legacy note (comments part, VML drawing, `legacyDrawing`, relationships, content types): a thread with replies becomes one note holding every comment, and
+  a resolved thread is no longer marked, both reported as warnings until the package writer can write threaded parts (S14). Reading is bounded (`maxComments` 100,000 and `maxCommentChars`
+  16 Mi per package, a comment cut at Excel's 32,767 characters, each part read once; every cut is an `xlsx.package.sizeLimit` loss item) and so is writing (at most 100,000 notes, text cleaned of
+  characters XML cannot hold). The comments panel is a labelled region with named buttons, Escape closes it and the grid gets the keyboard back. No change to the collab schema (the `threads` map is
+  used as it is). Loss delta: `xlsx.comments` removed; `xlsx.comments.threaded` and `.richFormatting` now say `approximated` (imported, written as notes without replies' structure and formatting).
+
 - **Sheets: implicit intersection inside calls of legacy formulas, and blank cells in a range spill (S8b).** A formula an .xlsx file saved without the array or dynamic-array mark is intersected by
   Excel wherever it works a range out for one value, not only for a range outside every call: `=LEN(A1:A3)` is the length of the cell in the formula's row (`#VALUE!` outside the range's rows),
   `=IF(A1:A3>1,1,0)` the result for that cell, `=ABS(A1:A3)` its absolute value, `=SUM(A1:A3*2)` the sum of that one cell's double, and `=ROUND(Col,0)` the same through a name. The import now

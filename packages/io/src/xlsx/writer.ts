@@ -151,10 +151,10 @@ async function patchPackage(
   bytes: Uint8Array,
   dynamic: Map<string, Set<string>>,
   heightless: Map<string, Set<number>>,
-  calc?: string,
-  names?: string,
-  notes: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }> = [],
-  warn?: (message: string) => void
+  calc: string | undefined,
+  names: string | undefined,
+  notes: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }>,
+  warn: ((message: string) => void) | undefined
 ): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
   if (notes.length > 0) for (const message of noteWarnings(await addNotes(zip, notes))) warn?.(message);

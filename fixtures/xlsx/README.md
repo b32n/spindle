@@ -98,7 +98,7 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
   X5) exists; the runner already has the hook.
 - `dropped`: not imported, and the loss report covers it. A rule only applies when the file's loss report contains
   one of the rule's ids (`xlsx.charts` for charts and chart sheets, `xlsx.images` and the `xlsx.objects.*` ids for
-  media and drawings, `xlsx.comments` and `xlsx.comments.threaded` for notes, threads and legacy drawings,
+  media and drawings; notes, threaded comments and their persons are `mapped` since S9 (as is the VML drawing of notes, unless the file reports form controls or pictures, which drop it),
   `xlsx.tables`, `xlsx.pivotTables`, `xlsx.slicers`, `xlsx.externalLinks`, `xlsx.macros`, `xlsx.print.setup` for
   printer settings, `xlsx.workbook.richData` and
   `xlsx.workbook.externalData`); the covering id is listed. A part no rule names (custom XML, dialog sheets, SmartArt)

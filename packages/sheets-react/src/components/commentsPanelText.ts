@@ -35,3 +35,6 @@ export function threadLabel(thread: SheetCommentThread, cellLabel: string | unde
 
 /** The accessible name of a button that acts on one comment (`Delete comment by Ann`). */
 export const commentActionLabel = (action: string, authorName: string): string => `${action} comment by ${authorName || 'unknown author'}`;
+
+/** Whether a key press closes the panel: Escape that nothing inside it used already (the @-mention list closes itself on Escape and says so by preventing the default). */
+export const closesPanel = (e: { key: string; defaultPrevented: boolean }): boolean => e.key === 'Escape' && !e.defaultPrevented;

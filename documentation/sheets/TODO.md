@@ -98,6 +98,18 @@ statistical, date/time, information, financial, reference and array categories
 
 ## Known limitations — import
 
+- [ ] **Threaded comments are saved as notes** (S9; owner S14, the writer without `exceljs`, which can write the `threadedComments` and `persons` parts). A thread with replies is written as one legacy
+      note whose text holds every comment, and a resolved thread loses its mark. Repro: open `fixtures/xlsx/comments.xlsx`, Download, open the file: C4 is one note by Reviewer One whose text
+      is both comments. Reported on export through `onWarning`, and `xlsx.comments.threaded` on import.
+- [ ] **The grid draws no mark on a cell that has a comment** (S9; unowned: no later plan entry covers it). Notes and threads are only in the comments panel (This cell, All); Excel's red corner and
+      the hover text are not drawn. Repro: open `fixtures/xlsx/comments.xlsx`: A2, B3 and C4 look like any cell.
+- [ ] **A note's formatting, size and place are not kept** (S9; unowned: no later plan entry covers it). The text is imported plain (`xlsx.comments.richFormatting`), and the box Excel draws for a note is
+      written at a default size and place (hidden until hovered). Repro: a note with a bold run, resized in Excel, opened and saved.
+- [ ] **The notes the writer produces have not been opened in Excel** (S9; deferred real-app check D8). The package validates against ECMA-376 as far as the tests check it and LibreOffice reads all of
+      them (authors, texts, sheets), but Excel itself has not opened one.
+- [ ] **Changing 100,000 comments in a shared workbook is slow** (S9; unowned: no later plan entry covers it). The editor mirrors a sheet's threads to the Y document by rewriting all of them on every change
+      (`mirrorSheetThreads`, existing behaviour), so a sheet with very many threads makes each edit cost all of them; an import of 100,000 notes is one mirror.
+
 - [ ] **Loading a formula-heavy file into the editor is slow** (found in the S2b review; engine code, outside the reader, so not fixed there;
       candidate owner S20, the scale and worker work). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s
       recalculation takes: 20,000 array formulas, each `<f t="array" ref="A{i}:Z{i+999}">` (a 276 KB zip), 110 s (5,000 took 5.8 s: quadratic;
