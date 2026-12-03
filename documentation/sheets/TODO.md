@@ -108,12 +108,17 @@ statistical, date/time, information, financial, reference and array categories
       in a note stays in the text. No loss item names this (the plan has none for plain notes). Repro: a note with a bold run, resized and set to "Show comment" in Excel, opened and saved.
 - [ ] **The notes the writer produces have not been opened in Excel** (S9; deferred real-app check D8). They are checked structurally by `packages/io/src/xlsx/validate-notes.ts` (element order, ids,
       relationships, content types; not against the ECMA-376 schemas) and LibreOffice reads them (authors, texts, sheets), but Excel itself has not opened one.
-- [ ] **A shared workbook takes at most 10,000 imported comment threads** (S9; unowned: no later plan entry covers it). A file opened into a workbook that is shared adds at most 10,000 threads in
-      all (about 330 bytes of shared state each); the others are reported (`xlsx.package.sizeLimit`, `comment(s) not imported into a shared workbook`) and not imported. A workbook that is not shared
-      takes up to 100,000, and attaching collaboration afterwards writes them all (as it writes every cell). Repro: open a file with 10,001 notes in a shared workbook.
-- [ ] **The comments panel is last in the tab order and the toolbar's "More tools" menu is not a tab stop** (S9; unowned: no later plan entry covers it). Opening the panel from the toolbar button
-      moves the keyboard into it (so Tab, Shift+Tab and Escape work), but at a window narrower than about 1,900 px the Comments button is in the "More tools" menu, which Tab does not enter, and the
-      grid keeps Tab for its cells. Repro: window 1280 px wide, Tab from the Open button: the focus reaches "More tools" and then the grid; Enter on "More tools" opens a menu no key reaches.
+- [ ] **A shared workbook takes only some of a big file's comments; a file opened into it is not shared with the others** (S9; unowned: no later plan entry covers it). A file open into a workbook that is shared
+      takes at most 10,000 threads, 20,000 comments and 4,000,000 characters in all and 100 comments in a thread (about 370 bytes of shared state for a note; 8.5 MB at the limits); what is left out is
+      reported (`xlsx.package.sizeLimit`: `comment thread(s) not imported into a shared workbook`, `comment(s) cut from long threads in a shared workbook`). The limits are for the file open: a workbook opened
+      with 100,000 notes while it was not shared and shared afterwards writes all of them when collaboration is attached (as it writes every cell). And `setData` does not write to the shared state at all: a file
+      opened into a shared workbook (cells, sheets and threads) replaces this client's copy only, and the next change by another collaborator replaces it with the shared state again (already so for cells before S9;
+      the threads no longer leave a key under the file's sheets). Repros: open a file with 10,001 notes in a shared workbook; open any file in a shared workbook, then edit a cell in the other window.
+- [ ] **The toolbar's "More tools" menu cannot be operated from the keyboard** (found in the S9 review; unowned: no later plan entry covers it). The menu is `ResponsiveToolbar` (`packages/shared`, used by sheets, docs and slides): it is
+      portaled to the end of the page, Tab from its button does not enter it, and its rows hold whole controls (some open popups of their own), so arrow-key movement over them (as `menuKeys.ts` does for the tab
+      strip's menus) is a change to a shared component and to the three apps, not a small one. S9 gives the comments panel its own way in, at any width of the window: Shift+F2 on the grid opens it (documented in
+      `components.md`, S-CMT-05 at 1,280 px); the other buttons that are in the menu at a narrow window have none. Repro: window 1280 px wide, Tab from the Open button: the focus reaches "More tools" and then the
+      grid; Enter on "More tools" opens a menu no key reaches.
 
 - [ ] **Loading a formula-heavy file into the editor is slow** (found in the S2b review; engine code, outside the reader, so not fixed there;
       candidate owner S20, the scale and worker work). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s
