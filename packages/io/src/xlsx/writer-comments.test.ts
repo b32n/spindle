@@ -73,16 +73,23 @@ describe('exportXlsx: notes', () => {
     expect(back[0]).toEqual({ row: 0, col: 0, kind: 'note', comments: [{ author: 'Ann', text: 'Ann:\nQuestion?\n\nBob:\nAnswer.' }] });
     expect(back[1].comments[0].text).toBe('Question?');
     expect(back[2].comments[0].text).toBe(`${UNKNOWN_AUTHOR}:\nanon one\n\n${UNKNOWN_AUTHOR}:\nanon two`);
-    expect(warnings).toEqual(['3 comment thread(s) were saved as notes: replies are in the note\'s text and a resolved thread is no longer marked (threaded comments are not written yet).']);
+    expect(warnings).toEqual(['3 comment thread(s) were saved as notes: replies are in the note\'s text, each with its author, a resolved thread is no longer marked, and the threads of one cell are one note (threaded comments are not written yet).']);
     // and the second generation is the same file text (a note is stable)
     const again = await exportXlsx({ sheets: [{ name: 'A', cells: new Map(), threads: back }] });
     expect((await importXlsx(again)).sheets[0].threads).toEqual(back);
   });
 
-  it('joins two threads on one cell into one note', () => {
-    const { notes, flattened } = notesOf([thread(1, 1, ['A', 'one']), thread(1, 1, ['B', 'two'])]);
-    expect(notes).toEqual([{ row: 1, col: 1, author: 'A', text: 'one\n\ntwo' }]);
-    expect(flattened).toBe(0);
+  it('joins two threads on one cell into one note, every comment naming its author, and counts both threads as flattened', () => {
+    const { notes, flattened } = notesOf([thread(1, 1, ['A', 'one']), thread(1, 1, ['B', 'two']), thread(2, 2, ['C', 'alone'])]);
+    expect(notes).toEqual([
+      { row: 1, col: 1, author: 'A', text: 'A:\none\n\nB:\ntwo' },
+      { row: 2, col: 2, author: 'C', text: 'alone' },
+    ]);
+    expect(flattened).toBe(2);
+    // a thread that was flattened already is counted once, not twice, when it is joined
+    const both = notesOf([thread(1, 1, ['A', 'q'], ['B', 'a']), { ...thread(1, 1, ['C', 'x']), resolved: true }, thread(1, 1, ['', 'y'])]);
+    expect(both.flattened).toBe(3);
+    expect(both.notes[0].text).toBe(`A:\nq\n\nB:\na\n\nC:\nx\n\n${UNKNOWN_AUTHOR}:\ny`);
   });
 
   it('leaves out what cannot be written, checking every value again, and never reads a prototype', () => {

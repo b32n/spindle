@@ -14,7 +14,7 @@ import { stripNotXml } from './xml';
 // A threaded comment cannot be written until the package writer does not depend on `exceljs` (S14): a thread is written as ONE note whose
 // text holds every comment of it (`Author:` and the text, a blank line between), the author of the note is the root's, and the resolved
 // state is not kept. Each such thread is counted and reported to the caller. Two threads on one cell (Excel has one note a cell) are joined
-// into one note the same way.
+// into one note the same way, every comment of it naming its author, and each of the threads is counted as one that lost something.
 // ---------------------------------------------------------------------------
 
 /** Most notes written over a file (the import limit `maxComments` by default: a file written here opens whole). */
@@ -42,7 +42,7 @@ interface Note {
 /** What `notesOf` found in a sheet. */
 export interface SheetNotes {
   notes: Note[];
-  /** Threads written as a note with a reply in its text, or marked resolved: what a note cannot keep. */
+  /** Threads written as a note with a reply in its text, marked resolved, or joined with another thread of the cell: what a note cannot keep. */
   flattened: number;
   /** Threads (or comments of them) left out because they cannot be written. */
   invalid: number;
@@ -63,7 +63,7 @@ const clean = (value: unknown, max: number): string | undefined => {
 export function notesOf(threads: readonly SpreadsheetCommentThread[] | undefined): SheetNotes {
   const out: SheetNotes = { notes: [], flattened: 0, invalid: 0 };
   if (!Array.isArray(threads)) return out;
-  const byCell = new Map<number, { row: number; col: number; blocks: string[]; author: string }>();
+  const byCell = new Map<number, { row: number; col: number; threads: Array<Array<{ author: string; text: string }>>; flat: boolean[] }>();
   for (const thread of threads) {
     const row = (thread as Partial<SpreadsheetCommentThread> | null)?.row;
     const col = (thread as Partial<SpreadsheetCommentThread> | null)?.col;
@@ -83,16 +83,23 @@ export function notesOf(threads: readonly SpreadsheetCommentThread[] | undefined
       out.invalid++;
       continue;
     }
-    if (lines.length > 1 || thread.resolved === true || thread.kind === 'threaded') out.flattened++;
-    const body = lines.length === 1 ? lines[0].text : lines.map((l) => `${l.author === '' ? UNKNOWN_AUTHOR : l.author}:\n${l.text}`).join('\n\n');
+    const flat = lines.length > 1 || thread.resolved === true || thread.kind === 'threaded';
     const key = (row as number) * MAX_COL + (col as number);
     const known = byCell.get(key);
-    if (known === undefined) byCell.set(key, { row: row as number, col: col as number, blocks: [body], author: lines[0].author });
-    else known.blocks.push(body);
+    if (known === undefined) byCell.set(key, { row: row as number, col: col as number, threads: [lines], flat: [flat] });
+    else {
+      known.threads.push(lines);
+      known.flat.push(flat);
+    }
   }
   for (const [, cell] of [...byCell].sort((a, b) => a[0] - b[0])) {
-    const text = cell.blocks.length === 1 ? cell.blocks[0] : cell.blocks.join('\n\n');
-    out.notes.push({ row: cell.row, col: cell.col, author: cell.author, text: clean(text, MAX_COMMENT_CHARS) as string });
+    // a cell's threads become one note (Excel has one note a cell): every comment then names its author (the note's own author is the first's)
+    // and every thread of it is counted as flattened, the first as well as those joined to it
+    const joined = cell.threads.length > 1;
+    out.flattened += cell.flat.filter((f) => f || joined).length;
+    const label = (l: { author: string; text: string }): string => `${l.author === '' ? UNKNOWN_AUTHOR : l.author}:\n${l.text}`;
+    const blocks = cell.threads.map((lines) => (lines.length === 1 && !joined ? lines[0].text : lines.map(label).join('\n\n')));
+    out.notes.push({ row: cell.row, col: cell.col, author: cell.threads[0][0].author, text: clean(blocks.join('\n\n'), MAX_COMMENT_CHARS) as string });
   }
   return out;
 }
@@ -218,7 +225,7 @@ export async function addNotes(zip: JSZip, sheets: ReadonlyArray<{ part: string;
 /** The writer's warnings about what the notes could not keep. */
 export function noteWarnings(report: NoteReport): string[] {
   const out: string[] = [];
-  if (report.flattened > 0) out.push(`${report.flattened} comment thread(s) were saved as notes: replies are in the note's text and a resolved thread is no longer marked (threaded comments are not written yet).`);
+  if (report.flattened > 0) out.push(`${report.flattened} comment thread(s) were saved as notes: replies are in the note's text, each with its author, a resolved thread is no longer marked, and the threads of one cell are one note (threaded comments are not written yet).`);
   if (report.invalid > 0) out.push(`${report.invalid} comment(s) were left out of the file: no cell of the sheet, or no text.`);
   if (report.overLimit > 0) out.push(`${report.overLimit} note(s) were left out of the file (at most ${MAX_NOTES} are written).`);
   return out;

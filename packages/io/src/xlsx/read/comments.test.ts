@@ -123,7 +123,9 @@ describe('readThreaded and readDate', () => {
     expect(readDate('2024-05-01T10:15:00')).toBe('2024-05-01T10:15:00.000Z');
     expect(readDate('2024-05-01T10:15:00.5Z')).toBe('2024-05-01T10:15:00.500Z');
     expect(readDate('2024-05-01T10:15:00.123456789+02:00')).toBe('2024-05-01T08:15:00.123Z');
-    for (const bad of [undefined, '', 'yesterday', '2024-13-45T10:15:00', '2024-05-01T10:15:00 '.repeat(5), '2024-05-01']) expect(readDate(bad)).toBeUndefined();
+    expect(readDate('2024-02-29T10:00:00')).toBe('2024-02-29T10:00:00.000Z');
+    expect(readDate('2024-12-31T23:59:59-23:59')).toBe('2025-01-01T23:58:59.000Z');
+    for (const bad of [undefined, '', 'yesterday', '2024-13-45T10:15:00', '2024-05-01T10:15:00 '.repeat(5), '2024-05-01', '2024-02-30T10:00:00', '2023-02-29T10:00:00Z', '2024-04-31T10:00:00', '2024-05-01T24:00:00', '2024-05-01T10:60:00', '2024-05-01T10:00:60']) expect(readDate(bad)).toBeUndefined();
   });
 });
 
@@ -172,9 +174,10 @@ describe('buildThreads', () => {
     ]);
   });
 
-  it('treats a missing parent, a self parent and a loop as roots of their own (counted), without looping', () => {
-    const { threads, promoted } = buildThreads([], [T('m', 'ghost'), T('s', 's'), T('a', 'b'), T('b', 'a'), T('c', 'a')], persons);
-    expect(promoted).toBe(3);
+  it('treats a missing parent and a self parent as roots of their own and opens a loop at one comment (each counted), without looping', () => {
+    const { threads, promoted, looped } = buildThreads([], [T('m', 'ghost'), T('s', 's'), T('a', 'b'), T('b', 'a'), T('c', 'a')], persons);
+    expect(promoted).toBe(2);
+    expect(looped).toBe(1);
     expect(threads.map((t) => t.comments.map((c) => c.text))).toEqual([['m'], ['s'], ['a', 'b', 'c']]);
   });
 
@@ -229,16 +232,17 @@ describe('CommentReader', () => {
     const long = 'a'.repeat(MAX_COMMENT_CHARS + 5);
     const pkg = await open({
       'xl/comments1.xml': notesXml(['A'], note('A1', 0, `<t>${long}</t>`) + note('A2', 0, '<t>b</t>') + note('??', 0, '<t>c</t>')).replace('</comments>', '<broken'),
-      'xl/threadedComments/t1.xml': tcXml(tc('ref="B1" id="1" parentId="2"') + tc('ref="B1" id="2" parentId="1"')),
+      'xl/threadedComments/t1.xml': tcXml(tc('ref="B2" id="3" parentId="9"') + tc('ref="B1" id="1" parentId="2"') + tc('ref="B1" id="2" parentId="1"') + tc('ref="B4" id="4"')),
     });
     const warnings: string[] = [];
-    const reader = new CommentReader(pkg, budget({ maxComments: 3 }), undefined, (m) => warnings.push(m));
+    const reader = new CommentReader(pkg, budget({ maxComments: 5 }), undefined, (m) => warnings.push(m));
     await reader.read(ref({ comments: 'xl/comments1.xml', threadedComments: ['xl/threadedComments/t1.xml'] }));
     reader.close();
     expect(warnings.join('\n')).toMatch(/1 comment\(s\) were not imported/);
     expect(warnings.join('\n')).toMatch(/cut at 32767/);
     expect(warnings.join('\n')).toMatch(/name no cell/);
-    expect(warnings.join('\n')).toMatch(/shown as comments of their own/);
+    expect(warnings.join('\n')).toMatch(/1 loop\(s\) of replies/);
+    expect(warnings.join('\n')).toMatch(/1 reply\(ies\) name a comment that is not in the file and are shown as comments of their own/);
     expect(warnings.join('\n')).toMatch(/not well-formed/);
     expect(pkg.loss.items().map((i) => i.label).sort()).toEqual(['comment(s) cut at 32,767 characters', 'comment(s) not imported']);
   });

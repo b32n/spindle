@@ -175,6 +175,9 @@ export function readDate(text: string | undefined): string | undefined {
   if (text === undefined || text.length > 40) return undefined;
   const m = DATE.exec(text);
   if (m === null) return undefined;
+  // a date the calendar does not have (`2024-02-30`, hour 24, second 60) is rolled over by the parser: refuse it by reading its parts back
+  const naive = new Date(`${m[1]}T${m[2]}Z`);
+  if (Number.isNaN(naive.getTime()) || naive.toISOString().slice(0, 19) !== `${m[1]}T${m[2]}`) return undefined;
   const ms = Date.parse(`${m[1]}T${m[2]}${m[3] === undefined ? '' : `.${m[3].slice(0, 3).padEnd(3, '0')}`}${m[4] ?? 'Z'}`);
   return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
 }
@@ -246,7 +249,7 @@ export function readPersons(xml: string): Map<string, string> {
  * The threads of one sheet from its notes and threaded comments: notes (in file order) first, then the threads in the order of their
  * roots; replies follow their root in file order. Notes that are the placeholder of a threaded comment present are left out.
  */
-export function buildThreads(notes: readonly Note[], threaded: readonly Threaded[], persons: ReadonlyMap<string, string>): { threads: SpreadsheetCommentThread[]; promoted: number; placeholders: number } {
+export function buildThreads(notes: readonly Note[], threaded: readonly Threaded[], persons: ReadonlyMap<string, string>): { threads: SpreadsheetCommentThread[]; promoted: number; looped: number; placeholders: number } {
   const threads: SpreadsheetCommentThread[] = [];
   const placeholders = new Set<string>();
   for (const t of threaded) if (t.id !== '') placeholders.add(`tc=${t.id}`.toLowerCase());
@@ -263,7 +266,9 @@ export function buildThreads(notes: readonly Note[], threaded: readonly Threaded
   for (const t of threaded) if (t.id !== '' && !byId.has(t.id)) byId.set(t.id, t);
   // each comment's root: the end of its parent chain; a chain that loops, or names a comment that is not there, ends at the comment where it was met
   const rootOf = new Map<Threaded, Threaded>();
+  // replies that name no comment of the file (or themselves): roots of their own; loops of replies: broken at the comment where the chain was met
   let promoted = 0;
+  let looped = 0;
   for (const start of threaded) {
     if (rootOf.has(start)) continue;
     const path: Threaded[] = [];
@@ -278,7 +283,7 @@ export function buildThreads(notes: readonly Note[], threaded: readonly Threaded
       }
       if (onPath.has(cur)) {
         root = cur;
-        promoted++;
+        looped++;
         break;
       }
       path.push(cur);
@@ -309,7 +314,7 @@ export function buildThreads(notes: readonly Note[], threaded: readonly Threaded
     }
     thread.comments.push(comment);
   }
-  return { threads, promoted, placeholders: skipped };
+  return { threads, promoted, looped, placeholders: skipped };
 }
 
 const authorOf = (t: Threaded, persons: ReadonlyMap<string, string>): string => {
@@ -367,7 +372,7 @@ export class CommentReader {
       const text = await this.pkg.text(part);
       if (text !== undefined) threaded.push(...readThreaded(text, this.budget, outcome));
     }
-    const { threads, promoted } = buildThreads(notes, threaded, threaded.length > 0 ? await this.personNames() : new Map());
+    const { threads, promoted, looped } = buildThreads(notes, threaded, threaded.length > 0 ? await this.personNames() : new Map());
     if (outcome.lost > 0) {
       this.pkg.loss.add('comments', ref.name, outcome.lost);
       this.problems.add(`"${label}": ${outcome.lost} comment(s) were not imported (the import limits maxComments and maxCommentChars).`);
@@ -377,7 +382,8 @@ export class CommentReader {
       this.problems.add(`"${label}": ${outcome.cut} comment(s) were cut at ${MAX_COMMENT_CHARS} characters.`);
     }
     if (outcome.badRef > 0) this.problems.add(`"${label}": ${outcome.badRef} comment(s) name no cell of the sheet and were not imported.`);
-    if (promoted > 0) this.problems.add(`"${label}": ${promoted} reply(ies) name a comment that is not in the thread (missing or in a loop) and are shown as comments of their own.`);
+    if (promoted > 0) this.problems.add(`"${label}": ${promoted} reply(ies) name a comment that is not in the file and are shown as comments of their own.`);
+    if (looped > 0) this.problems.add(`"${label}": ${looped} loop(s) of replies (each names the next as its parent) were opened at one comment, which is the first of its thread.`);
     if (outcome.damaged) this.problems.add(`The comments of "${label}" are not well-formed XML; they were read as far as the damage.`);
     return threads;
   }
