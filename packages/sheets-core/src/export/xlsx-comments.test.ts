@@ -5,6 +5,7 @@ import { exportToXlsx, importFromXlsx } from './xlsx';
 import { fileAuthorId, toEditorThread, toFileThread, UNKNOWN_DATE } from './xlsx-comments';
 import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
 import { WorkbookImpl } from '../workbook';
+import { validateNotesPackage } from '../../../io/src/xlsx/validate-notes';
 import { MAX_SHARED_THREADS } from '../comments';
 
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(resolve(__dirname, '../../../../fixtures/xlsx', name)));
@@ -99,6 +100,24 @@ describe('comments through XLSX', () => {
     const zip = await JSZip.loadAsync(await exportToXlsx(wb));
     expect(zip.file('xl/comments1.xml')).not.toBeNull();
     expect(zip.file('xl/drawings/vmlDrawing1.vml')).not.toBeNull();
+    expect(await validateNotesPackage(await exportToXlsx(wb))).toEqual([]);
+  });
+
+  it('writes a package the structural check accepts from hostile threads that have a cell: control characters, lone surrogates, huge text, odd authors, two threads on one cell', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const s = wb.getSheet();
+    const at = (r: number, c: number) => ({ rowId: s.ensureRowId(r), colId: s.ensureColId(c) });
+    const c = (authorName: string, body: string) => ({ id: `c${authorName.length}${body.length}`, authorId: 'x', authorName, body, createdAt: 'x' });
+    s.comments.loadJSON([
+      { id: 'a', anchor: at(0, 0), status: 'open', createdAt: 'x', comments: [c('__proto__', 'a\u0001b\ud800c\r\nd'), c('constructor', 'x'.repeat(40_000))] },
+      { id: 'b', anchor: at(0, 0), status: 'resolved', createdAt: 'x', comments: [c('', 'second thread on the cell')] },
+      { id: 'd', anchor: at(1048575, 16383), status: 'open', createdAt: 'x', comments: [c('Z'.repeat(400), '<&>')] },
+    ]);
+    const bytes = await exportToXlsx(wb);
+    expect(await validateNotesPackage(bytes)).toEqual([]);
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(bytes, back);
+    expect(back.getSheet().comments.getThreads()).toHaveLength(2);
   });
 
   it('survives hostile peer threads on export: values that are not strings are left out, nothing is thrown', async () => {

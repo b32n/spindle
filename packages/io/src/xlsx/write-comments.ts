@@ -2,7 +2,7 @@ import type JSZip from 'jszip';
 import type { SpreadsheetCommentThread, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { columnLetters, MAX_COL, MAX_ROW } from './read/cell-ref';
 import { MAX_COMMENT_CHARS, UNKNOWN_AUTHOR } from './read/comments';
-import { stripNotXml } from './xml';
+import { NOT_XML, stripNotXml } from './xml';
 
 // ---------------------------------------------------------------------------
 // Notes (S9): the comment threads of a sheet written as legacy notes: `xl/comments<N>.xml` (author list, one `<comment>` per cell) and the
@@ -160,12 +160,17 @@ export function vmlXml(notes: readonly Note[], blocks: readonly number[]): strin
   );
 }
 
+/** True when any of the texts holds a character XML cannot hold (the notes are stripped of them: this is the check that nothing slipped through). */
+export const refusesXml = (...texts: string[]): boolean => texts.some((t) => NOT_XML.test(t));
+
 /** What `addNotes` reports: the threads written as notes that lost something, those left out, and notes past the file's limit. */
 export interface NoteReport {
   written: number;
   flattened: number;
   invalid: number;
   overLimit: number;
+  /** Notes the writer would not write because their parts could not be written safely (a part of that name already there, a character XML cannot hold). */
+  refused: number;
 }
 
 /**
@@ -173,7 +178,7 @@ export interface NoteReport {
  * order), with the content types and relationships that tie them to it. Sheets without a note are not touched.
  */
 export async function addNotes(zip: JSZip, sheets: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }>): Promise<NoteReport> {
-  const report: NoteReport = { written: 0, flattened: 0, invalid: 0, overLimit: 0 };
+  const report: NoteReport = { written: 0, flattened: 0, invalid: 0, overLimit: 0, refused: 0 };
   const blocks = new ShapeBlocks();
   let written = 0;
   let needsVml = false;
@@ -188,14 +193,21 @@ export async function addNotes(zip: JSZip, sheets: ReadonlyArray<{ part: string;
       notes = notes.slice(0, Math.max(MAX_NOTES - written, 0));
     }
     if (notes.length === 0) continue;
-    written += notes.length;
-    needsVml = true;
     const number = /sheet(\d+)\.xml$/.exec(part)?.[1];
-    if (number === undefined) continue;
     const commentsPart = `xl/comments${number}.xml`;
     const vmlPart = `xl/drawings/vmlDrawing${number}.vml`;
-    zip.file(commentsPart, commentsXml(notes));
-    zip.file(vmlPart, vmlXml(notes, blocks.take(notes.length)));
+    const ids = blocks.take(notes.length);
+    const comments = commentsXml(notes);
+    const vml = vmlXml(notes, ids);
+    // the guard: a part that is already there is not written over (a package never names a part twice), and nothing XML cannot hold is written
+    if (number === undefined || zip.file(commentsPart) !== null || zip.file(vmlPart) !== null || refusesXml(comments, vml)) {
+      report.refused += notes.length;
+      continue;
+    }
+    written += notes.length;
+    needsVml = true;
+    zip.file(commentsPart, comments);
+    zip.file(vmlPart, vml);
     overrides.push(`<Override PartName="/${commentsPart}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>`);
     // the sheet: its relationships (exceljs wrote some for a hyperlink, perhaps) gain the two, and `<legacyDrawing>` goes where the schema has it
     const relsPart = part.replace(/([^/]+)$/, '_rels/$1.rels');
@@ -228,6 +240,7 @@ export function noteWarnings(report: NoteReport): string[] {
   if (report.flattened > 0) out.push(`${report.flattened} comment thread(s) were saved as notes: replies are in the note's text, each with its author, a resolved thread is no longer marked, and the threads of one cell are one note (threaded comments are not written yet).`);
   if (report.invalid > 0) out.push(`${report.invalid} comment(s) were left out of the file: no cell of the sheet, or no text.`);
   if (report.overLimit > 0) out.push(`${report.overLimit} note(s) were left out of the file (at most ${MAX_NOTES} are written).`);
+  if (report.refused > 0) out.push(`${report.refused} note(s) were left out of the file: they could not be written safely.`);
   return out;
 }
 

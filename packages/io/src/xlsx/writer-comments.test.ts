@@ -1,7 +1,8 @@
 import JSZip from 'jszip';
-import { exportXlsx } from './writer';
+import { exportXlsx as exportRaw } from './writer';
+import { validateNotesPackage } from './validate-notes';
 import { importXlsx } from './reader';
-import { addNotes, commentsXml, MAX_NOTES, noteWarnings, notesOf, ShapeBlocks, vmlXml } from './write-comments';
+import { addNotes, commentsXml, MAX_NOTES, noteWarnings, notesOf, refusesXml, ShapeBlocks, vmlXml } from './write-comments';
 import { MAX_COMMENT_CHARS, UNKNOWN_AUTHOR } from './read/comments';
 import type { SpreadsheetCommentThread, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 
@@ -14,6 +15,12 @@ const thread = (row: number, col: number, ...comments: Array<[string, string]>):
   comments: comments.map(([author, text]) => ({ author, text })),
 });
 const sheetOf = (name: string, threads?: unknown, extra: Partial<SpreadsheetSheet> = {}): SpreadsheetSheet => ({ name, cells: new Map([['0:0', { value: name }]]), threads: threads as SpreadsheetCommentThread[], ...extra });
+/** Every package these tests write is checked structurally (validate-notes.ts) as well as read back. */
+const exportXlsx = async (options: Parameters<typeof exportRaw>[0]): Promise<Uint8Array> => {
+  const bytes = await exportRaw(options);
+  expect(await validateNotesPackage(bytes)).toEqual([]);
+  return bytes;
+};
 const files = async (bytes: Uint8Array): Promise<JSZip> => JSZip.loadAsync(bytes);
 const text = async (zip: JSZip, name: string): Promise<string> => (zip.file(name) as JSZip.JSZipObject).async('string');
 
@@ -150,17 +157,43 @@ describe('exportXlsx: notes', () => {
     expect(commentsXml([{ row: 0, col: 0, author: UNKNOWN_AUTHOR, text: 't' }])).toContain('authorId="0"');
   });
 
-  it('skips a sheet whose part has no number', async () => {
+  it('refuses to write the notes of a sheet whose part has no number, counts them and writes nothing', async () => {
     const zip = new JSZip().file('[Content_Types].xml', '<Types></Types>');
-    expect(await addNotes(zip, [{ part: 'xl/worksheets/odd.xml', sheet: sheetOf('A', [thread(0, 0, ['a', 't'])]) }])).toMatchObject({ written: 1 });
+    expect(await addNotes(zip, [{ part: 'xl/worksheets/odd.xml', sheet: sheetOf('A', [thread(0, 0, ['a', 't'])]) }])).toMatchObject({ written: 0, refused: 1 });
     expect(Object.keys(zip.files)).toEqual(['[Content_Types].xml']);
+  });
+
+  it('refuses to write over a part that is there (a package names a part once), leaving it, the sheet and its relationships as they were', async () => {
+    const zip = new JSZip()
+      .file('[Content_Types].xml', '<Types></Types>')
+      .file('xl/worksheets/sheet1.xml', '<worksheet><sheetData/></worksheet>')
+      .file('xl/comments1.xml', '<mine/>')
+      .file('xl/worksheets/sheet2.xml', '<worksheet><sheetData/></worksheet>')
+      .file('xl/drawings/vmlDrawing2.vml', '<mine/>');
+    const report = await addNotes(zip, [
+      { part: 'xl/worksheets/sheet1.xml', sheet: sheetOf('A', [thread(0, 0, ['a', 't'])]) },
+      { part: 'xl/worksheets/sheet2.xml', sheet: sheetOf('B', [thread(0, 0, ['a', 't']), thread(1, 0, ['a', 'u'])]) },
+    ]);
+    expect(report).toMatchObject({ written: 0, refused: 3 });
+    expect(noteWarnings(report)).toEqual(['3 note(s) were left out of the file: they could not be written safely.']);
+    expect(await text(zip, 'xl/comments1.xml')).toBe('<mine/>');
+    expect(await text(zip, 'xl/drawings/vmlDrawing2.vml')).toBe('<mine/>');
+    expect(await text(zip, 'xl/worksheets/sheet1.xml')).toBe('<worksheet><sheetData/></worksheet>');
+    expect(zip.file('xl/worksheets/_rels/sheet1.xml.rels')).toBeNull();
+    expect(await text(zip, '[Content_Types].xml')).toBe('<Types></Types>');
+  });
+
+  it('knows a text that holds a character XML cannot hold (the guard behind the stripping)', () => {
+    expect(refusesXml('fine', 'also <fine> &amp;\n\t\r')).toBe(false);
+    for (const bad of ['a\u0000b', 'a\u0008', 'a\u000b', 'a\u001f', 'a\ufffe', 'a\ud800b', 'a\udc00']) expect(refusesXml('fine', bad)).toBe(true);
   });
 
   it('writes nothing for a sheet with no threads, and reports each kind of omission', async () => {
     const bytes = await exportXlsx({ sheets: [sheetOf('A', [])] });
     expect(Object.keys((await files(bytes)).files).some((n) => n.includes('comments'))).toBe(false);
-    expect(noteWarnings({ written: 0, flattened: 0, invalid: 2, overLimit: 0 })).toEqual(['2 comment(s) were left out of the file: no cell of the sheet, or no text.']);
-    expect(noteWarnings({ written: 0, flattened: 0, invalid: 0, overLimit: 0 })).toEqual([]);
+    expect(noteWarnings({ written: 0, flattened: 0, invalid: 2, overLimit: 0, refused: 0 })).toEqual(['2 comment(s) were left out of the file: no cell of the sheet, or no text.']);
+    expect(noteWarnings({ written: 0, flattened: 0, invalid: 0, overLimit: 0, refused: 0 })).toEqual([]);
+    expect(noteWarnings({ written: 0, flattened: 0, invalid: 0, overLimit: 0, refused: 3 })).toEqual(['3 note(s) were left out of the file: they could not be written safely.']);
   });
 
   it('keeps a sheet with a hyperlink (relationships by exceljs) and notes together', async () => {

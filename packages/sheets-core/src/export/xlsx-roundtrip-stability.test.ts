@@ -2,6 +2,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { WorkbookImpl } from '../workbook';
+// the structural check of the notes the writer produces (what it checks: io/src/xlsx/validate-notes.ts)
+import { validateNotesPackage } from '../../../io/src/xlsx/validate-notes';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 const DUMP_ROWS = 12;
@@ -80,7 +82,10 @@ describe('open -> export -> re-open', () => {
     await importFromXlsx(bytes(), wb);
     const first = dumpWorkbook(wb);
     const second = new WorkbookImpl('wb', 'WB');
-    await importFromXlsx(await exportToXlsx(wb), second);
+    const exported = await exportToXlsx(wb);
+    // (the package written for every fixture: notes, drawings, relationships, content types, sheet order)
+    expect(await validateNotesPackage(exported)).toEqual([]);
+    await importFromXlsx(exported, second);
     expect(dumpWorkbook(second)).toEqual(first);
   });
 
@@ -89,13 +94,17 @@ describe('open -> export -> re-open', () => {
     await importFromXlsx(read('fixtures/xlsx/comments.xlsx'), wb);
     const first = dumpWorkbook(wb) as Array<{ threads: unknown[] }>;
     const second = new WorkbookImpl('wb', 'WB');
-    await importFromXlsx(await exportToXlsx(wb), second);
+    const exported = await exportToXlsx(wb);
+    expect(await validateNotesPackage(exported)).toEqual([]);
+    await importFromXlsx(exported, second);
     const again = dumpWorkbook(second) as Array<{ threads: unknown[] }>;
     expect(again[0].threads.slice(0, 2)).toEqual(first[0].threads.slice(0, 2));
     expect(again[0].threads[2]).toEqual({ cell: 'C4', status: 'open', comments: [['Reviewer One', 'Reviewer One:\nPlease confirm this figure.\n\nReviewer Two:\nConfirmed.']] });
     expect({ ...again[0], threads: undefined }).toEqual({ ...first[0], threads: undefined });
     const third = new WorkbookImpl('wb', 'WB');
-    await importFromXlsx(await exportToXlsx(second), third);
+    const reexported = await exportToXlsx(second);
+    expect(await validateNotesPackage(reexported)).toEqual([]);
+    await importFromXlsx(reexported, third);
     expect(dumpWorkbook(third)).toEqual(again);
   });
 
