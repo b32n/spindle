@@ -179,7 +179,7 @@ describe('runXlsxFixture with a scripted API', () => {
     };
     const ok = await runXlsxFixture(api({ exportToXlsx: warns('a thread became a note', 'another') }), bytes);
     expect(ok.roundtrip).toMatchObject({ status: 'ok', exportWarnings: ['a thread became a note', 'another'] });
-    const crash = async (wb: WorkbookLike, options?: { onWarning?: (m: string) => void }) => {
+    const crash = async (_wb: WorkbookLike, options?: { onWarning?: (m: string) => void }) => {
       options?.onWarning?.('before the failure');
       throw new Error('export broke');
     };

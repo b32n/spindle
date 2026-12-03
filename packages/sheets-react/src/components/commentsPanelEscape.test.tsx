@@ -21,11 +21,12 @@ const thread: SheetCommentThread = {
   createdAt: '2024-01-01T00:00:00.000Z',
   comments: [{ id: 'c1', authorId: 'u', authorName: 'Ann', body: 'a note', createdAt: '2024-01-01T00:00:00.000Z' }],
 };
+const current = { thread };
 const calls: string[] = [];
 jest.mock('../hooks/useComments', () => ({
   useComments: () => ({
-    threads: [thread],
-    getThreadsForCell: () => [thread],
+    threads: [current.thread],
+    getThreadsForCell: () => [current.thread],
     cellLabelForThread: () => 'A1',
     addThreadAtCell: () => {},
     addReply: () => {},
@@ -149,5 +150,35 @@ describe('the comments panel and an unsent comment', () => {
     (deleteButton().props.onBlur as () => void)();
     tree = settle(root);
     expect((deleteButton().props.style as { opacity: number }).opacity).toBe(0);
+  });
+});
+
+describe('the comments panel and a thread of many comments', () => {
+  const long: SheetCommentThread = {
+    ...thread,
+    id: 'long',
+    comments: Array.from({ length: 120 }, (_, i) => ({ id: `c${i}`, authorId: 'u', authorName: 'Ann', body: `comment ${i}`, createdAt: '2024-01-01T00:00:00.000Z' })),
+  };
+
+  it('draws a page of its comments with a button that adds a page at a time, until none is left out', () => {
+    current.thread = long;
+    try {
+      const root = <CommentsPanel activeCell={{ row: 0, col: 0 }} onClose={() => {}} />;
+      let tree = settle(root);
+      const rows = () => findAll(tree, (el) => typeof el.props['aria-label'] === 'string' && (el.props['aria-label'] as string).startsWith('Delete comment by')).length;
+      const more = () => findAll(tree, (el) => el.type === 'button' && /^Show \d+ more comment/.test(textOf(el)))[0];
+      expect(rows()).toBe(50);
+      expect(textOf(more())).toBe('Show 50 more comments (70 not shown)');
+      (more().props.onClick as () => void)();
+      tree = settle(root);
+      expect(rows()).toBe(100);
+      expect(textOf(more())).toBe('Show 20 more comments');
+      (more().props.onClick as () => void)();
+      tree = settle(root);
+      expect(rows()).toBe(120);
+      expect(more()).toBeUndefined();
+    } finally {
+      current.thread = thread;
+    }
   });
 });
