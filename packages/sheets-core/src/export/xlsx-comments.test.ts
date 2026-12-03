@@ -76,8 +76,12 @@ describe('comments through XLSX', () => {
     const lost = wb.getSheet().comments.addThread({ rowId: wb.getSheet().ensureRowId(4), colId: wb.getSheet().ensureColId(1) }, 'gone', { id: 'u', name: 'U' });
     wb.getSheet().deleteRows(4, 1);
     const back = new WorkbookImpl('b', 'B');
-    await importFromXlsx(await exportToXlsx(wb), back);
+    const warnings: string[] = [];
+    await importFromXlsx(await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) }), back);
     expect(cellsOf(back).map((t) => t[3])).toEqual([[['U', 'kept', UNKNOWN_DATE]]]);
+    // the thread that was dropped is told, once and counted; the store still holds it
+    expect(warnings.filter((m) => m.includes('are not in the file'))).toEqual([expect.stringMatching(/^1 comment thread\(s\) are not in the file: the row or column/)]);
+    expect(wb.getSheet().comments.getThreads()).toHaveLength(2);
     expect(keep.id).not.toBe(lost.id);
   });
 
@@ -130,7 +134,8 @@ describe('comments through XLSX', () => {
     ]);
     const warnings: string[] = [];
     await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
-    expect(warnings).toEqual(['2 comment(s) were left out of the file: no cell of the sheet, or no text.']);
+    // t2's anchor names no row or column of the sheet: it is counted as an orphan thread too
+    expect(warnings).toEqual([expect.stringMatching(/^1 comment thread\(s\) are not in the file/), '2 comment(s) were left out of the file: no cell of the sheet, or no text.']);
   });
 });
 

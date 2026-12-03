@@ -60,6 +60,8 @@ interface ExportArrayState {
   /** What is left of the work the export may do to find the stored cells inside array ranges (the file chooses the ranges): the workbook's budget again. */
   marking: number;
   cuts: number;
+  /** The comment threads whose row or column was deleted (they have no cell to be written at): counted over every sheet and reported once. */
+  orphanThreads: number;
   onWarning?: (message: string) => void;
   /** The names (upper-cased) that can be more than one cell: `@` goes before one in a legacy formula on import and comes off again here. */
   multiCellNames: ReadonlySet<string>;
@@ -74,12 +76,14 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     remaining: options.maxTotalArrayCells ?? DEFAULT_MAX_ARRAY_CELLS,
     marking: options.maxTotalArrayCells ?? DEFAULT_MAX_ARRAY_CELLS,
     cuts: 0,
+    orphanThreads: 0,
     onWarning: options.onWarning,
     multiCellNames: multiCellDefinedNames(workbook.getDefinedNames()),
   };
   const sheetIds = Array.from(workbook.sheets.keys());
   const sheets = sheetIds.map((id) => toSpreadsheetSheet(workbook, workbook.sheets.get(id)!, state));
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
+  if (state.orphanThreads > 0) state.onWarning?.(`${state.orphanThreads} comment thread(s) are not in the file: the row or column they were on has been deleted, so they have no cell to be written at (the workbook in the editor still holds them).`);
   const sheetRenames = nameSheetsForFile(sheets, options.onWarning);
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
   // the defined names (and print areas and titles): the formulas of the file use the sheet names the file has
@@ -221,12 +225,13 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     endCol: r.endCol,
   }));
 
-  // the comment threads, by the cells their anchors now name (a thread whose row or column was deleted has no cell and is not written)
+  // the comment threads, by the cells their anchors now name (a thread whose row or column was deleted has no cell: it is not written and is counted for one warning)
   const threads: SpreadsheetCommentThread[] = [];
   for (const thread of sheet.comments.getThreads()) {
     const row = sheet.getRowIndex(thread.anchor.rowId);
     const col = sheet.getColIndex(thread.anchor.colId);
     if (row !== undefined && col !== undefined) threads.push(toFileThread(thread, row, col));
+    else state.orphanThreads++;
   }
 
   return {
