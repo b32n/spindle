@@ -93,7 +93,18 @@
         },
         "name": "Data",
         "rowCount": 1000,
-        "threads": []
+        "threads": [
+          {
+            "anchor": "A2",
+            "comments": [
+              {
+                "authorName": "Unknown author",
+                "body": "A note on the first region."
+              }
+            ],
+            "status": "open"
+          }
+        ]
       }
     ],
     "styles": {}

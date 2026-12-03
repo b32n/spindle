@@ -207,6 +207,11 @@ export class CommentStore {
     }));
   }
 
+  /** Add threads read from a file, already anchored. Does NOT notify listeners (the workbook mirrors and announces them once). */
+  addImported(threads: readonly SheetCommentThread[]): void {
+    for (const t of threads) this.threads.set(t.id, t);
+  }
+
   /** Replace all threads from serialized data. Does NOT notify listeners. */
   loadJSON(threads: SheetCommentThread[] | undefined): void {
     this.threads.clear();

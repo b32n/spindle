@@ -107,7 +107,18 @@
         },
         "name": "Data",
         "rowCount": 1000,
-        "threads": []
+        "threads": [
+          {
+            "anchor": "B2",
+            "comments": [
+              {
+                "authorName": "Reviewer",
+                "body": "Check this figure."
+              }
+            ],
+            "status": "open"
+          }
+        ]
       }
     ],
     "styles": {}

@@ -2,17 +2,8 @@
   "format": "xlsx",
   "items": [
     {
-      "count": 1,
-      "effect": "lost: comments are dropped",
-      "id": "xlsx.comments",
-      "label": "sheet(s) with comments/notes",
-      "where": [
-        "Notes"
-      ]
-    },
-    {
       "count": 2,
-      "effect": "lost: not imported, replies included",
+      "effect": "approximated: imported as comment threads with their replies; saved as a note holding the whole thread (the replies in its text, the resolved state not kept) until the writer can write threaded comments",
       "id": "xlsx.comments.threaded",
       "label": "threaded comment(s)",
       "where": [

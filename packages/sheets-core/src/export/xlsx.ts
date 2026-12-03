@@ -6,6 +6,7 @@ import type { ImportXlsxOptions } from '@b32nio/spindle-io/xlsx';
 const loadIo = () => import('@b32nio/spindle-io/xlsx');
 import type {
   SpreadsheetCell,
+  SpreadsheetCommentThread,
   SpreadsheetDefaultFormat,
   SpreadsheetImportResult,
   SpreadsheetMergedRange,
@@ -23,6 +24,7 @@ import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-
 import { isFaithfulFormatCode } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
+import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
@@ -218,6 +220,14 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     endCol: r.endCol,
   }));
 
+  // the comment threads, by the cells their anchors now name (a thread whose row or column was deleted has no cell and is not written)
+  const threads: SpreadsheetCommentThread[] = [];
+  for (const thread of sheet.comments.getThreads()) {
+    const row = sheet.getRowIndex(thread.anchor.rowId);
+    const col = sheet.getColIndex(thread.anchor.colId);
+    if (row !== undefined && col !== undefined) threads.push(toFileThread(thread, row, col));
+  }
+
   return {
     name: sheet.name,
     cells,
@@ -239,6 +249,7 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     ...(sheet.config.showGridLines === false ? { showGridLines: false } : {}),
     ...(sheet.config.rtl === true ? { rtl: true } : {}),
     mergedRanges,
+    ...(threads.length > 0 ? { threads } : {}),
   };
 }
 
@@ -423,6 +434,8 @@ export async function importFromXlsx(
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
   result.sheets.forEach((sheet, i) => {
     if (sheet.mergedRanges) workbook.mergeCellsBulk(sheet.mergedRanges, sheetIds[i], { history: false });
+    // the notes and threaded comments, anchored to their cells now that the sheet's rows and columns have ids
+    if (sheet.threads?.length) workbook.importThreads(sheetIds[i], sheet.threads.map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })));
   });
   return { warnings, loss };
 }
@@ -666,6 +679,12 @@ function toSheetData(
       if (formatId) cell.formatId = formatId;
     }
     cells.push({ key, cell });
+  }
+
+  // a comment's cell is part of the sheet's extent too (a note on an empty cell far from the data)
+  for (const t of sheet.threads ?? []) {
+    maxRow = Math.max(maxRow, t.row);
+    maxCol = Math.max(maxCol, t.col);
   }
 
   // The cells an evaluable array formula covers hold the result the file saved; the engine spills its own there, so they go

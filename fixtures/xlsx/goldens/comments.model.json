@@ -97,7 +97,42 @@
         },
         "name": "Notes",
         "rowCount": 1000,
-        "threads": []
+        "threads": [
+          {
+            "anchor": "A2",
+            "comments": [
+              {
+                "authorName": "Reviewer One",
+                "body": "Plain note on the first region."
+              }
+            ],
+            "status": "open"
+          },
+          {
+            "anchor": "B3",
+            "comments": [
+              {
+                "authorName": "Reviewer Two",
+                "body": "Second note, with <markup> & an ampersand."
+              }
+            ],
+            "status": "open"
+          },
+          {
+            "anchor": "C4",
+            "comments": [
+              {
+                "authorName": "Reviewer One",
+                "body": "Please confirm this figure."
+              },
+              {
+                "authorName": "Reviewer Two",
+                "body": "Confirmed."
+              }
+            ],
+            "status": "open"
+          }
+        ]
       }
     ],
     "styles": {}

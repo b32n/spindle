@@ -25,8 +25,11 @@ export interface LedgerRule {
   /** Stable name of the rule, recorded next to each part so a golden diff says why a status changed. */
   id: string;
   match: RegExp;
-  /** `mapped`, or the loss ids that would cover the part if reported (the first one present wins). */
-  outcome: 'mapped' | { dropped: string[] };
+  /**
+   * `mapped`; or the loss ids that would cover the part if reported (the first one present wins); or `mappedUnless`: mapped, but dropped when
+   * the file reports one of these ids (a part that can hold more than one thing: the VML drawing of notes also holds form controls).
+   */
+  outcome: 'mapped' | { dropped: string[] } | { mappedUnless: string[] };
 }
 
 export const LEDGER_RULES: readonly LedgerRule[] = [
@@ -55,7 +58,8 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
   {
     id: 'vmlDrawing',
     match: /^xl\/drawings\/[^/]*\.vml$/,
-    outcome: { dropped: ['xlsx.comments', 'xlsx.objects.formControls', 'xlsx.images'] },
+    // the VML of notes is read as notes (S9: the cell is the note's `ref`); one that also holds form controls or pictures is dropped with them
+    outcome: { mappedUnless: ['xlsx.objects.formControls', 'xlsx.images'] },
   },
   {
     id: 'drawing',
@@ -77,10 +81,11 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
     outcome: { dropped: ['xlsx.images', 'xlsx.objects.cellImages'] },
   },
   { id: 'chart', match: /^xl\/charts\//, outcome: { dropped: ['xlsx.charts'] } },
+  // notes, threaded comments and their persons are read into the comment threads (S9); what threaded comments lose on export is `xlsx.comments.threaded`
   {
     id: 'comments',
     match: /^xl\/(comments[^/]*\.xml|comments\/|threadedComments\/|persons\/)/,
-    outcome: { dropped: ['xlsx.comments', 'xlsx.comments.threaded'] },
+    outcome: 'mapped',
   },
   { id: 'table', match: /^xl\/tables\//, outcome: { dropped: ['xlsx.tables'] } },
   {
@@ -164,6 +169,11 @@ export function classifyPart(
   if (!rule) return { name, status: 'unaccounted', rule: 'none' };
   if (rule.outcome === 'mapped')
     return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
+  if ('mappedUnless' in rule.outcome) {
+    const covering = rule.outcome.mappedUnless.filter((id) => input.lossIds.includes(id));
+    if (covering.length === 0) return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
+    return { name, status: 'dropped', rule: rule.id, loss: [covering[0]] };
+  }
   const covering = rule.outcome.dropped.filter((id) => input.lossIds.includes(id));
   if (covering.length === 0) return { name, status: 'unaccounted', rule: rule.id };
   return { name, status: 'dropped', rule: rule.id, loss: [covering[0]] };

@@ -19,9 +19,11 @@
     },
     "byField": {
       "added sheets[].config.colWidths.*": 4,
-      "added sheets[].config.rowHeights.*": 6
+      "added sheets[].config.rowHeights.*": 6,
+      "changed sheets[].threads[].comments[].body": 1,
+      "removed sheets[].threads[].comments[]": 1
     },
-    "changed": 0,
+    "changed": 1,
     "entries": [
       {
         "after": "100",
@@ -72,10 +74,21 @@
         "after": "20",
         "kind": "added",
         "path": "sheets[0].config.rowHeights.6"
+      },
+      {
+        "after": "\"Reviewer One:\\nPlease confirm this figure.\\n\\nReviewer Two:\\nConfirmed.\"",
+        "before": "\"Please confirm this figure.\"",
+        "kind": "changed",
+        "path": "sheets[0].threads[2].comments[0].body"
+      },
+      {
+        "before": "{\"authorName\":\"Reviewer Two\",\"body\":\"Confirmed.\"}",
+        "kind": "removed",
+        "path": "sheets[0].threads[2].comments[1]"
       }
     ],
-    "removed": 0,
-    "total": 10,
+    "removed": 1,
+    "total": 12,
     "truncated": false
   },
   "exportWarnings": [],

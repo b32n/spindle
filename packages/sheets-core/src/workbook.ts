@@ -2668,6 +2668,19 @@ export class WorkbookImpl implements Workbook {
     (sheet as SheetImpl).mergeCellsBulk(ranges);
   }
 
+  /**
+   * Add the comment threads of an imported file to a sheet, each at its cell (0-based `row`, `col`; the sheet gets row and column ids
+   * there). A load: no history step, no `commentEvent` (these are not the user's own comments); the threads are mirrored to collab and the
+   * UI told once.
+   */
+  importThreads(sheetId: string, entries: ReadonlyArray<{ row: number; col: number; thread: Omit<SheetCommentThread, 'anchor'> }>): void {
+    const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
+    if (!sheet) return;
+    sheet.comments.addImported(entries.map(({ row, col, thread }) => ({ ...thread, anchor: { rowId: sheet.ensureRowId(row), colId: sheet.ensureColId(col) } })));
+    this.mirrorSheetThreads(sheetId);
+    this.events.emit('commentChange', { sheetId });
+  }
+
   /** Remove any merged regions intersecting the range (records history). */
   unmergeCells(range: Range, sheetId?: string): void {
     const sheet = this.sheets.get(sheetId ?? this.activeSheetId);
