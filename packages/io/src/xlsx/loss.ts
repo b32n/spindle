@@ -78,7 +78,7 @@ class Tally {
 }
 
 const TALLY_KEYS = [
-  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'comments', 'charts', 'images',
+  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
@@ -426,8 +426,6 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   const pictures = t.images.total + scan.backgroundPictures + cellImages.images;
   add('xlsx.charts', 'chart(s)', t.charts.total > 0 ? t.charts.total : count(/^xl\/charts\/chart\d*\.xml$/), 'lost: not imported', t.charts.where);
   add('xlsx.images', 'image(s)', pictures > 0 ? pictures : mediaParts, 'lost: not imported', t.images.where);
-  const comments = t.comments.total > 0 ? t.comments.total : Math.max(count(/^xl\/comments[^/]*\.xml$/), count(/^xl\/threadedComments\/[^/]+\.xml$/));
-  add('xlsx.comments', 'sheet(s) with comments/notes', comments, 'lost: comments are dropped', t.comments.where);
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'approximated: imported as plain cells (no table styling or structured references)');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'approximated: only the last computed values are kept');
   add('xlsx.macros', 'macro project', count(/^xl\/vbaProject\.bin$/), 'lost: macros are dropped');
@@ -499,8 +497,8 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.dv.customFormula', 'custom-formula validation rule(s)', t.dvCustom.total, 'lost: not imported', t.dvCustom.where);
   addFull('xlsx.dv.messages', 'validation rule(s) with an input or error message', t.dvMessages.total, 'lost: not imported', t.dvMessages.where);
   addFull('xlsx.dv.crossSheet', 'validation rule(s) referring to another sheet', t.dvCrossSheet.total, 'lost: not imported', t.dvCrossSheet.where);
-  addFull('xlsx.comments.threaded', 'threaded comment(s)', t.commentsThreaded.total, 'lost: not imported, replies included', t.commentsThreaded.where);
-  addFull('xlsx.comments.richFormatting', 'comment(s) with formatted text', t.commentsRich.total, 'lost: comments are not imported, so their formatting is not either', t.commentsRich.where);
+  addFull('xlsx.comments.threaded', 'threaded comment(s)', t.commentsThreaded.total, 'approximated: imported as comment threads with their replies; saved as a note holding the whole thread (the replies in its text, the resolved state not kept) until the writer can write threaded comments', t.commentsThreaded.where);
+  addFull('xlsx.comments.richFormatting', 'comment(s) with formatted text', t.commentsRich.total, 'approximated: the text is imported without its formatting (bold, italics, colours, sizes)', t.commentsRich.where);
   addFull('xlsx.links.internal', 'internal hyperlink(s) (to a cell or a name)', t.linksInternal.total, 'lost: not imported', t.linksInternal.where);
   addFull('xlsx.links.unsafeScheme', 'hyperlink(s) with a script or file scheme (javascript:, vbscript:, data:, file:)', t.linksUnsafe.total, 'kept: the target is imported as written and is never opened or run by the library', t.linksUnsafe.where);
 
@@ -674,18 +672,11 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
       }
     }
 
-    let hasComments = false;
     for (const rel of rels) {
       if (rel.type === 'drawing') await scanDrawing(pkg, rel.target, name, owned, t);
-      else if (rel.type === 'comments') {
-        hasComments = true;
-        await scanComments(pkg, rel.target, name, t);
-      } else if (rel.type === 'threadedComment') {
-        hasComments = true;
-        t.commentsThreaded.add(name, descendants(await pkg.xml(rel.target), 'threadedComment').length);
-      }
+      else if (rel.type === 'comments') await scanComments(pkg, rel.target, name, t);
+      else if (rel.type === 'threadedComment') t.commentsThreaded.add(name, descendants(await pkg.xml(rel.target), 'threadedComment').length);
     }
-    if (hasComments) t.comments.add(name);
   }
   return scan;
 }

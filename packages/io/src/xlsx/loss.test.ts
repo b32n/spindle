@@ -208,25 +208,14 @@ describe('summary ids', () => {
     expect(item(await detectXlsxLoss(orphan), 'xlsx.images')).toMatchObject({ count: 2 });
   });
 
-  it('counts the sheets with comments once (notes plus threaded comments), and falls back to the parts', async () => {
+  it('reports no loss for notes and threaded comments as such (they are imported): the id xlsx.comments is gone', async () => {
     const bytes = await build({
-      sheets: [
-        { name: 'A', rels: [rel('rId1', 'comments', '../comments1.xml'), rel('rId2', 'threadedComment', '../threadedComments/threadedComment1.xml')] },
-        { name: 'B', rels: [rel('rId1', 'threadedComment', '../threadedComments/threadedComment2.xml')] },
-        { name: 'C' },
-      ],
-      files: {
-        'xl/comments1.xml': '<comments/>',
-        'xl/threadedComments/threadedComment1.xml': '<ThreadedComments/>',
-        'xl/threadedComments/threadedComment2.xml': '<ThreadedComments/>',
-      },
+      sheets: [{ name: 'A', rels: [rel('rId1', 'comments', '../comments1.xml'), rel('rId2', 'threadedComment', '../threadedComments/threadedComment1.xml')] }],
+      files: { 'xl/comments1.xml': '<comments/>', 'xl/threadedComments/threadedComment1.xml': '<ThreadedComments/>' },
     });
-    expect(item(await detectXlsxLoss(bytes), 'xlsx.comments')).toMatchObject({ count: 2, where: ['A', 'B'] });
-
-    const orphan = await build({ files: { 'xl/comments1.xml': '<comments/>', 'xl/comments2.xml': '<comments/>' } });
-    expect(item(await detectXlsxLoss(orphan), 'xlsx.comments')).toMatchObject({ count: 2 });
-    const orphanThreaded = await build({ files: { 'xl/threadedComments/t1.xml': '<x/>' } });
-    expect(item(await detectXlsxLoss(orphanThreaded), 'xlsx.comments')).toMatchObject({ count: 1 });
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.comments')).toBeUndefined();
+    const orphan = await build({ files: { 'xl/comments1.xml': '<comments/>', 'xl/threadedComments/t1.xml': '<x/>' } });
+    expect(item(await detectXlsxLoss(orphan), 'xlsx.comments')).toBeUndefined();
   });
 
   it('counts tables, pivot tables, macros, external links and slicers from their parts', async () => {
@@ -286,7 +275,6 @@ describe('effect text convention', () => {
 const SUMMARY_IDS = [
   'xlsx.autoFilter',
   'xlsx.charts',
-  'xlsx.comments',
   'xlsx.conditionalFormatting',
   'xlsx.dataValidation',
   'xlsx.definedNames',
@@ -833,7 +821,7 @@ describe('conditional formatting, validation, comments and links', () => {
     const report = await full(bytes);
     expect(item(report, 'xlsx.comments.threaded')).toMatchObject({ count: 2, where: ['N'] });
     expect(item(report, 'xlsx.comments.richFormatting')).toMatchObject({ count: 1, where: ['N'] });
-    expect(item(report, 'xlsx.comments')).toMatchObject({ count: 2, where: ['N', 'M'] });
+    expect(item(report, 'xlsx.comments')).toBeUndefined();
   });
 
   it('reports internal links and script schemes, and not ordinary external links', async () => {
