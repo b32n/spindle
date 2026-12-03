@@ -2,9 +2,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { WorkbookImpl } from '../workbook';
-// the structural check of the notes the writer produces (what it checks: io/src/xlsx/validate-notes.ts)
-// Deliberately the io package's source, not its build: the structural check of the notes the writer produces is a test aid (io/src/xlsx/validate-notes.ts, imported by tests only; it is in no bundle and is left out of the io tsconfig, so not even its declaration ships), and the
-// round trips here are where the sheets-core export meets the real writer. A copy would drift from the writer's own tests; the package does not export it.
+// The structural check of the notes the writer produces (io/src/xlsx/validate-notes.ts) is a test aid: no bundle contains it, and the io tsconfig
+// leaves it out, so not even its declaration ships. It is imported from the io source on purpose: the round trips here are where the sheets-core
+// export meets the real writer, and a copy would drift from the writer's own tests.
 import { validateNotesPackage } from '../../../io/src/xlsx/validate-notes';
 
 const ROOT = path.resolve(__dirname, '../../../..');
