@@ -185,3 +185,12 @@ export const isTrue = (v: string | undefined): boolean => v === '1' || v === 'tr
 
 /** An OOXML boolean attribute that defaults to true: anything but `0` or `false`. */
 export const isOn = (v: string | undefined): boolean => v !== '0' && v !== 'false';
+
+/** Characters XML 1.0 cannot hold (controls other than tab, line feed and carriage return, the two non-characters, a lone surrogate). */
+// eslint-disable-next-line no-control-regex -- the point of the expression: the characters XML 1.0 forbids
+export const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+const NOT_XML_ALL = new RegExp(NOT_XML.source, 'g');
+
+/** `text` without the characters XML 1.0 cannot hold (a numeric reference such as `&#1;` decodes to one, and the editor's text can have them). */
+export const stripNotXml = (text: string): string => (NOT_XML.test(text) ? text.replace(NOT_XML_ALL, '') : text);

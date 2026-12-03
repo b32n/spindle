@@ -9,6 +9,7 @@ import {
   isKeptBuiltinName,
 } from '@b32nio/spindle-shared';
 import { toFileFormula } from './future-functions';
+import { NOT_XML } from './xml';
 import { validZoom } from './read/sheet-props';
 import { calcPrAttributes } from './calc-properties';
 import { clampIndent, clampRotation, FILL_PATTERNS, isFontSize, LINE_STYLES, toArgb, UNDERLINE_KINDS } from './style-values';
@@ -52,10 +53,6 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   const names = definedNamesXml(input.definedNames, input.sheets.length, input.onWarning);
   return dynamic.size > 0 || heightless.size > 0 || calc !== undefined || names !== undefined ? patchPackage(bytes, dynamic, heightless, calc, names) : bytes;
 }
-
-/** Characters XML 1.0 cannot hold (controls other than tab, line feed and carriage return, the two non-characters, a lone surrogate). */
-// eslint-disable-next-line no-control-regex -- the point of the expression: the characters XML 1.0 forbids
-const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 const xmlText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const xmlAttr = (text: string): string => xmlText(text).replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;');

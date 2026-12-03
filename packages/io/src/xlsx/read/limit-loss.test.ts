@@ -1,7 +1,7 @@
 import { DEFAULT_IMPORT_LIMITS } from '../../common/safe-zip';
 import { LimitLoss, type CutKind } from './limit-loss';
 
-const ALL: CutKind[] = ['cells', 'scan', 'sheets', 'rows', 'ranges', 'columns', 'extLst', 'formulas', 'parts', 'sharedStrings', 'relationships', 'definedNames', 'sheetNames', 'elements', 'numberFormats'];
+const ALL: CutKind[] = ['cells', 'scan', 'sheets', 'rows', 'ranges', 'columns', 'extLst', 'formulas', 'parts', 'sharedStrings', 'relationships', 'definedNames', 'sheetNames', 'elements', 'numberFormats', 'comments', 'commentText'];
 
 describe('LimitLoss', () => {
   it('has no items when nothing was cut', () => {
@@ -39,7 +39,7 @@ describe('LimitLoss', () => {
   });
 
   it('names the limit and the option that raises it in every kind that is a limit, with the value of the limits it was made with, and starts with lost or approximated', () => {
-    const limits = { ...DEFAULT_IMPORT_LIMITS, maxTotalCells: 111, maxScannedElements: 222, maxSheets: 3, maxRows: 4, maxRanges: 5, maxColumns: 6, maxExtensionChars: 7, maxSheetFormulaChars: 8, maxFormulaChars: 9, maxPartElements: 10, maxRelationships: 11 };
+    const limits = { ...DEFAULT_IMPORT_LIMITS, maxTotalCells: 111, maxScannedElements: 222, maxSheets: 3, maxRows: 4, maxRanges: 5, maxColumns: 6, maxExtensionChars: 7, maxSheetFormulaChars: 8, maxFormulaChars: 9, maxPartElements: 10, maxRelationships: 11, maxComments: 12, maxCommentChars: 13 };
     const loss = new LimitLoss(limits);
     for (const kind of ALL) loss.add(kind, 'there');
     const items = loss.items();
@@ -50,8 +50,8 @@ describe('LimitLoss', () => {
       expect(item.state === 'approximated').toBe(item.effect.startsWith('approximated'));
     }
     const text = items.map((i) => i.effect).join('\n');
-    for (const value of ['111', '222', '(3)', '(4)', '(5)', '(6)', '(7)', '(8)', '(9)', '(10)', '(11)']) expect(text).toContain(value);
-    for (const option of ['maxTotalCells', 'maxScannedElements', 'maxSheets', 'maxRows', 'maxRanges', 'maxColumns', 'maxExtensionChars', 'maxSheetFormulaChars', 'maxFormulaChars', 'maxPartElements', 'maxRelationships']) expect(text).toContain(option);
-    expect(items.filter((i) => /limits` option/.test(i.effect))).toHaveLength(ALL.length - 3);
+    for (const value of ['111', '222', '(3)', '(4)', '(5)', '(6)', '(7)', '(8)', '(9)', '(10)', '(11)', '(12)', '(13)']) expect(text).toContain(value);
+    for (const option of ['maxTotalCells', 'maxScannedElements', 'maxSheets', 'maxRows', 'maxRanges', 'maxColumns', 'maxExtensionChars', 'maxSheetFormulaChars', 'maxFormulaChars', 'maxPartElements', 'maxRelationships', 'maxComments', 'maxCommentChars']) expect(text).toContain(option);
+    expect(items.filter((i) => /limits` option/.test(i.effect))).toHaveLength(ALL.length - 4);
   });
 });

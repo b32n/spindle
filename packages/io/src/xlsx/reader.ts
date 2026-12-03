@@ -2,6 +2,7 @@ import type { SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-
 import { ImportError, toImportError } from '../common/import-error';
 import { resolveLimits, type ImportLimits } from '../common/safe-zip';
 import { abbreviate, CappedWarnings } from './read/capped';
+import { CommentReader } from './read/comments';
 import { XlsxPackage } from './read/package';
 import { readWorkbookParts, toImportExtras } from './read';
 import { readBudget, readFormats, readSheet } from './read/sheet';
@@ -46,6 +47,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   // what the whole package may still spend, shared by all its sheets, and the parts read so far (a part is read once)
   const budget = readBudget(limits, pkg.loss);
   const readParts = new Set<string>();
+  const commentReader = new CommentReader(pkg, budget, parts.workbook.parts.persons, (message) => warnings.push(message));
   const formats = readFormats(parts.styles, budget, (message) => warnings.push(message));
   // where each workbook sheet that has a tab (by its place in the workbook) went in `sheets`, for the active tab: a hidden sheet is never the active one
   const placed = new Map<number, number>();
@@ -89,11 +91,14 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
       names.forget(name);
       continue;
     }
+    const threads = await commentReader.read(ref);
+    if (threads.length > 0) sheet.threads = threads;
     if (sheet.visibility === undefined) placed.set(position, sheets.length);
     positions.push(position);
     sheets.push(sheet);
   }
   sheetWarnings.close();
+  commentReader.close();
   formatWarnings.close();
   // the package's own warnings (damaged parts, unresolvable relationships) come first, in the order they were met
   return {

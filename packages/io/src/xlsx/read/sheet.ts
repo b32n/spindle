@@ -98,6 +98,9 @@ export interface ReadBudget {
   columns: number;
   extensionChars: number;
   scanned: number;
+  /** Comments and characters of comment text still to be kept (`maxComments`, `maxCommentChars`). */
+  comments: number;
+  commentChars: number;
   /** Sheets so far that a cell or scan limit cut (the reader of a package drops a sheet that is cut before it keeps anything). */
   cuts: number;
   readonly limits: ImportLimits;
@@ -112,6 +115,8 @@ export const readBudget = (limits: ImportLimits, loss: LimitLoss = new LimitLoss
   columns: limits.maxColumns,
   extensionChars: limits.maxExtensionChars,
   scanned: limits.maxScannedElements,
+  comments: limits.maxComments,
+  commentChars: limits.maxCommentChars,
   cuts: 0,
   limits,
   loss,

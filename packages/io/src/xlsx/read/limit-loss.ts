@@ -25,7 +25,9 @@ export type CutKind =
   | 'definedNames'
   | 'sheetNames'
   | 'elements'
-  | 'numberFormats';
+  | 'numberFormats'
+  | 'comments'
+  | 'commentText';
 
 interface Kind {
   label: string;
@@ -50,6 +52,8 @@ const KINDS: Record<CutKind, Kind> = {
   definedNames: { label: 'defined name(s) not kept', effect: (l) => `lost: the names past maxPartElements (${l.maxPartElements}) were not read; ${RAISE}` },
   sheetNames: { label: 'sheet name(s) cut at 255 characters', effect: () => 'approximated: the name is shortened (Excel allows 31 characters)' },
   elements: { label: 'sheet element(s) not read', effect: () => 'lost: a sheet element (properties, dimension, views, format) over 64 KiB was not read, so its defaults are used' },
+  comments: { label: 'comment(s) not imported', effect: (l) => `lost: the comments past maxComments (${l.maxComments}) or maxCommentChars (${l.maxCommentChars}) characters of text over the workbook were not imported; ${RAISE}` },
+  commentText: { label: 'comment(s) cut at 32,767 characters', effect: () => 'approximated: the text is cut at Excel\'s limit of 32,767 characters' },
   numberFormats: { label: 'number format code(s) over 255 characters', effect: () => 'approximated: kept as written, but not read as a date or time (Excel allows 255 characters)' },
 };
 

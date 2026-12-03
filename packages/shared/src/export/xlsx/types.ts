@@ -105,6 +105,32 @@ export interface SpreadsheetMergedRange {
   endCol: number;
 }
 
+/** One comment of a thread: a note's text, or a threaded comment or a reply. */
+export interface SpreadsheetComment {
+  /** The author's display name; empty when the file has none (the editor shows it as unknown). */
+  author: string;
+  /** Stable identity of the author in the file (the person id of a threaded comment); absent for a note, whose author is its name. */
+  authorId?: string;
+  /** Plain text (rich runs of a note joined); no XML-illegal characters, at most 32,767 characters. */
+  text: string;
+  /** ISO-8601 (UTC) date of a threaded comment; a note has none. */
+  date?: string;
+}
+
+/**
+ * The comments of one cell: a legacy note (one comment) or a threaded comment with its replies (the first is the root). `row` and `col`
+ * are 0-based. Read from `comments*.xml` and `threadedComments/*.xml` (S9), written as one legacy note whose text holds the whole thread.
+ */
+export interface SpreadsheetCommentThread {
+  row: number;
+  col: number;
+  /** `note`: a legacy note; `threaded`: a threaded comment (Excel 365). */
+  kind: 'note' | 'threaded';
+  /** The thread is marked done (`done` of the root threaded comment). */
+  resolved?: true;
+  comments: SpreadsheetComment[];
+}
+
 export interface SpreadsheetSheet {
   name: string;
   /** Sparse. Key `${row}:${col}`, 0-based. */
@@ -133,6 +159,8 @@ export interface SpreadsheetSheet {
   /** Right-to-left sheet view (`rightToLeft` of the sheet view). */
   rtl?: boolean;
   mergedRanges?: SpreadsheetMergedRange[];
+  /** Notes and threaded comments, in file order (the notes first, then the threads). Absent: none. */
+  threads?: SpreadsheetCommentThread[];
   /** What the own reader read besides the cells: properties, views, defaults, column and row formats, links, raw extensions (S2). */
   details?: XlsxSheetDetails;
 }
