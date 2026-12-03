@@ -59,7 +59,7 @@ export function focusPanelOnOpen(root: { contains(node: unknown): boolean; focus
   if (root !== null && !root.contains(active)) root.focus();
 }
 
-/** The key that opens the comments panel from the grid, at any width of the window (the toolbar's Comments button can be in the "More tools" menu, which Tab does not enter). */
+/** The key that opens the comments panel from the grid, at any width of the window (the toolbar's Comments button can be in the "More tools" menu, which Tab does not enter). It is ignored while a cell or the formula bar is being edited: the focus moving to the panel would end the edit (an input commits on blur), which a key for comments must not do; Escape or Enter first. The app has no shortcut list: the Comments button's tooltip names it. */
 export const COMMENTS_SHORTCUT = 'Shift+F2';
 
 /** The panel's element under the workbook (the region `CommentsPanel` renders). */

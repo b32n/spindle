@@ -108,7 +108,7 @@ test.describe('sheets: notes and threaded comments of a file', () => {
         ],
       },
     ]);
-    await sheet.toolbar('Comments').click();
+    await sheet.toolbar(/^Comments \(Shift\+F2\)$/).click();
     await page.getByRole('button', { name: 'All', exact: true }).click();
     const panel = page.getByRole('complementary', { name: 'Comments' });
     await expect(panel.getByRole('article')).toHaveCount(3);
@@ -132,7 +132,9 @@ test.describe('sheets: notes and threaded comments of a file', () => {
       page,
     }) => {
       // the toolbar has no Comments button at this width: the shortcut is the way to the panel without a mouse
-      await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
+      await expect(
+        page.getByRole('button', { name: 'Comments (Shift+F2)', exact: true })
+      ).toHaveCount(0);
       await sheet.select(0, 0);
       await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('CANVAS');
       await page.keyboard.press('Shift+F2');
@@ -172,8 +174,10 @@ test.describe('sheets: notes and threaded comments of a file', () => {
     page,
   }) => {
     // the toolbar button is a tab stop of the toolbar (at this width it is not in the "More tools" menu)
-    await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(1);
-    await tabUntil(page, (f) => f.name === 'Comments');
+    await expect(
+      page.getByRole('button', { name: 'Comments (Shift+F2)', exact: true })
+    ).toHaveCount(1);
+    await tabUntil(page, (f) => f.name === 'Comments (Shift+F2)');
     await page.keyboard.press('Enter');
     const panel = page.getByRole('complementary', { name: 'Comments' });
     await expect(panel).toBeVisible();
@@ -237,7 +241,7 @@ test.describe('sheets: notes and threaded comments of a file', () => {
   test('S-CMT-07 Escape over an unsent comment keeps it and the panel and says so; the next Escape closes', async ({
     page,
   }) => {
-    await tabUntil(page, (f) => f.name === 'Comments');
+    await tabUntil(page, (f) => f.name === 'Comments (Shift+F2)');
     await page.keyboard.press('Enter');
     const panel = page.getByRole('complementary', { name: 'Comments' });
     await expect(panel).toBeVisible();
@@ -260,7 +264,7 @@ test.describe('sheets: notes and threaded comments of a file', () => {
     await expect(panel).toBeHidden();
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('CANVAS');
     // an empty composer does not hold the panel: it opens again, empty, and one Escape closes it
-    await sheet.toolbar('Comments').click();
+    await sheet.toolbar(/^Comments \(Shift\+F2\)$/).click();
     await expect(panel).toBeVisible();
     await expect(composer).toHaveValue('');
     await expect(composer).toBeFocused();

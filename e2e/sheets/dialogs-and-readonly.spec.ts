@@ -53,7 +53,7 @@ test.describe('sheets: filter, comments, hyperlinks, format dialog', () => {
 
   test('S-CMT-01 add a comment from the panel @smoke', async ({ page }) => {
     await sheet.select(1, 1);
-    await sheet.toolbar('Comments').click();
+    await sheet.toolbar(/^Comments \(Shift\+F2\)$/).click();
     await page.getByPlaceholder(/Add a comment/).fill('Looks good');
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(page.getByText('Looks good')).toBeVisible();
@@ -61,7 +61,7 @@ test.describe('sheets: filter, comments, hyperlinks, format dialog', () => {
 
   test('S-CMT-02 comments are per-cell; the All tab lists every thread', async ({ page }) => {
     await sheet.select(1, 1);
-    await sheet.toolbar('Comments').click();
+    await sheet.toolbar(/^Comments \(Shift\+F2\)$/).click();
     await page.getByPlaceholder(/Add a comment/).fill('on B2');
     await page.getByRole('button', { name: 'Comment', exact: true }).click();
     await expect(page.getByText('on B2')).toBeVisible();
@@ -73,7 +73,7 @@ test.describe('sheets: filter, comments, hyperlinks, format dialog', () => {
 
   test('S-CMT-03 Comments panel closes', async ({ page }) => {
     await sheet.select(1, 1);
-    await sheet.toolbar('Comments').click();
+    await sheet.toolbar(/^Comments \(Shift\+F2\)$/).click();
     await expect(page.getByText('Comment on')).toBeVisible();
     await page.getByRole('button', { name: 'Close' }).click();
     await expect(page.getByText('Comment on')).toBeHidden();

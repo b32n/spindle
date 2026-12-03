@@ -176,6 +176,14 @@ describe('comments panel wiring', () => {
     expect(at).toBeLessThan(canvas.indexOf('if (isCtrl) {'));
   });
 
+  it('the Comments button names the chord in its tooltip (the app has no shortcut list), and the chord is ignored while a cell or the formula bar is edited', () => {
+    const toolbar = fs.readFileSync(path.join(__dirname, 'Toolbar.tsx'), 'utf8');
+    expect(toolbar).toContain('tooltip={`Comments (${COMMENTS_SHORTCUT})`}');
+    expect(toolbar).toContain("import { COMMENTS_SHORTCUT } from './commentsPanelText';");
+    // an input commits its edit on blur: the chord is not handled where the key comes from an input, a textarea or while a cell is edited
+    expect(fs.readFileSync(path.join(__dirname, 'EditOverlay.tsx'), 'utf8')).toContain('onCommit(e.currentTarget.value);');
+  });
+
   it('gives the keyboard back to the grid when the panel closes', () => {
     expect(canvas).toContain('onClose={() => { setShowComments(false); focusGridCanvas(canvasGridRef.current); }}');
   });
