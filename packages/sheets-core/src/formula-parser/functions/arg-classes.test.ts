@@ -326,7 +326,7 @@ const ORACLE: Array<[string, Array<[string, string, string[], string[]?]>]> = [
     ['SORTBY', 'formulabase.cxx:883 SORTBY { RO, RO, VR } (MACROCALL_NEW) | PARAMPAIRS', ['unverified', 'unverified', 'unverified'], ['unverified', 'unverified']],
     ['FILTER', 'formulabase.cxx:881 FILTER { VR, VA } (MACROCALL_NEW)', ['unverified', 'array', 'unverified']],
     ['SPLIT', 'not in LibreOffice\'s tables (not an Excel function): UNVERIFIED', ['unverified', 'unverified', 'unverified', 'unverified']],
-    ['TRANSPOSE', 'formulabase.cxx:317 TRANSPOSE { VO }', ['value']],
+    ['TRANSPOSE', 'formulabase.cxx:317 TRANSPOSE { VO }: LibreOffice says a value, the safe side is no @ (UNVERIFIED, see arg-classes.ts)', ['unverified']],
   ]],
 ];
 

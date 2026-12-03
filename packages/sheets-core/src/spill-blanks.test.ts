@@ -2,9 +2,8 @@ import { blanksAsZero, isPlainReference } from './spill';
 import { FormulaParser } from './formula-parser/parser';
 import { WorkbookImpl } from './workbook';
 
-// A blank cell in a range reference that spills shows 0 in Excel (A1 = 1, A2 empty, A3 = 3: `=A1:A3` gives 1, 0, 3, and `=B2&"x"` over the
-// spilled B2 gives "0x"). The same range inside an operator or a call keeps the engine's blank. Expected values are from Excel's behaviour as
-// the plan (S8b) states it, not from the engine.
+// A blank cell in a range reference that spills shows 0 in the plan's Excel values (A1 = 1, A2 empty, A3 = 3: `=A1:A3` gives 1, 0, 3, and `=B2&"x"` over the
+// spilled B2 gives "0x"). The same range inside an operator or a call keeps the engine's blank. Expected values are the plan's (S8b), not run in Excel here and not from the engine.
 
 function sheetWith(data: Record<string, unknown>): WorkbookImpl {
   const wb = new WorkbookImpl('wb', 'WB');

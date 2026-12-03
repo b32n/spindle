@@ -14,9 +14,9 @@
 // A spec is the classes of the leading arguments, then `+` and the classes of the group that repeats for the rest (`sr+r`: a value and a reference, then more
 // references; `rrs+rs` is SUMIFS: a range, a criteria range and criterion, then pairs). An argument the spec does not reach is an array (nothing is intersected).
 //
-// SOURCE of every class: the parameter tables of LibreOffice's Excel filters, which carry Excel's own token classes per parameter (downloaded 2026-12-01, both
+// SOURCE of every class: the parameter tables of LibreOffice's Excel filters, which carry a token class per parameter for the Excel file format (LibreOffice's, not checked against Excel: no run in Excel was done; downloaded 2026-12-01, both
 // files of LibreOffice's `sc/source/filter`):
-//   - `excel/xlformula.cxx` (the third field of the macros at lines 57-65: `VO VV VA VR VX` have it `true`, a value parameter, in which Excel intersects a range in a legacy
+//   - `excel/xlformula.cxx` (the third field of the macros at lines 57-65: `VO VV VA VR VX` have it `true`, a value parameter, which LibreOffice's table says takes one value, so the import intersects a range in a legacy
 //     formula; `RO RA RR RX` have it `false`, a reference parameter, taken whole; `VA` and `RA` convert to an array: `a`), described in `excel/xlformula.hxx` (`XclFuncParamConv`);
 //   - `oox/formulabase.cxx`, which holds the same macros per function name (the rows are what the tests cite: `formulabase.cxx:<line> NAME { params }`).
 // A function's last parameter entry repeats for the arguments past the list, and `FuncFlags::PARAMPAIRS` repeats the last two as a pair (`COUNTIFS`, `SUMIFS`).
@@ -34,6 +34,9 @@
 //     would intersect where Excel's own use is to give a range (`TEXTJOIN(",",1,A1:A3)` as `{ VR }`, `FILTER(A1:A3,...)` as `{ VR, VA }`). They are used only where they leave the
 //     entry as it is (an `a` position that is `VA`), or for the renamed twin of a function whose classic row says the same (`IFNA` is `IFERROR`, `MODE.SNGL` is `MODE`);
 //     the others of the family (STDEV.S, CEILING.MATH, ISOWEEKNUM ...) agree with the table and have a row of their own;
+//   - TRANSPOSE: LibreOffice's row `TRANSPOSE { VO }` (formulabase.cxx:317; `V` is a value, but the `A` before it is the return class, and Excel's own functions that take an array are array class,
+//     as is `MMULT { VA }` here). The first S8b round read it as a value; the safe side is no `@`: a legacy `{=TRANSPOSE(A1:A3)}` always has `t="array"` (so it is never rewritten, whatever the class),
+//     and only a cell without the array mark is affected, where nothing is added, as before S8b. Pending the same Excel check;
 //   - SPLIT: not an Excel function (the file's result is `#NAME?`) and not in LibreOffice's table.
 // DECISION (Bharat, 2026-12-03, option a): these positions stay as before S8b (no `@`) and are PENDING a check in real Excel (a verification pack is being run in
 // desktop Excel 365); a follow-up PR adjusts the classes if Excel shows an `@` there. The same run spot-checks the add-in `{ RR }` functions that pass a bare range
@@ -106,9 +109,9 @@ const REFERENCE: Record<string, string> = {
   ROW: 'r', COLUMN: 'r', OFFSET: 'rssss', INDIRECT: 'ss', ISREF: 'r', ISFORMULA: 'r', CELL: 'sr',
 };
 
-/** The functions that make arrays: `TRANSPOSE { VO }` (formulabase.cxx:317, a classic row: a value). SEQUENCE, UNIQUE, SORT, SORTBY, FILTER and SPLIT: see UNVERIFIED (nothing is intersected). */
+/** The functions that make arrays: SEQUENCE, UNIQUE, SORT, SORTBY, FILTER, SPLIT and TRANSPOSE (`{ VO }` in LibreOffice's table, formulabase.cxx:317): see UNVERIFIED (nothing is intersected). */
 const ARRAY: Record<string, string> = {
-  SEQUENCE: 'aaaa', UNIQUE: 'aaa', SORT: 'aaaa', SORTBY: 'aaa+aa', FILTER: 'aaa', SPLIT: 'aaaa', TRANSPOSE: 's',
+  SEQUENCE: 'aaaa', UNIQUE: 'aaa', SORT: 'aaaa', SORTBY: 'aaa+aa', FILTER: 'aaa', SPLIT: 'aaaa', TRANSPOSE: 'a',
 };
 
 export const ARG_CLASS_FAMILIES: ReadonlyArray<readonly [string, Readonly<Record<string, string>>]> = [
@@ -133,6 +136,7 @@ export const UNVERIFIED: ReadonlyMap<string, ReadonlyArray<readonly [number, num
   ['SPLIT', [[0, Infinity]]],
   ['SWITCH', [[0, Infinity]]],
   ['TEXTJOIN', [[0, Infinity]]],
+  ['TRANSPOSE', [[0, 0]]],
   ['UNIQUE', [[0, Infinity]]],
   ['XLOOKUP', [[0, 0], [2, Infinity]]],
   ['XMATCH', [[0, 0], [2, Infinity]]],

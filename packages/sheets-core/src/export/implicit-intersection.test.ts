@@ -91,7 +91,7 @@ describe('withImplicitIntersection: a call\'s arguments', () => {
     ['SUM((IF(TRUE,A1:A3,0)))', 'SUM((IF(TRUE,A1:A3,0)))'],
     ['SUM(IF(TRUE,A1:A3,0)+1)', 'SUM(IF(TRUE,@A1:A3,0)+1)'],
     ['SUMPRODUCT(IF(TRUE,A1:A3*2,0))', 'SUMPRODUCT(IF(TRUE,A1:A3*2,0))'],
-    // functions Excel's documentation does not settle, and unknown ones, are left as they are
+    // functions LibreOffice's table does not settle (UNVERIFIED), and unknown ones, are left as they are
     ['XLOOKUP(A1:A3,B1:B3,C1:C3)', 'XLOOKUP(A1:A3,B1:B3,C1:C3)'],
     ['FILTER(A1:A3,B1:B3>1)', 'FILTER(A1:A3,B1:B3>1)'],
     ['CONCAT(A1:A3)', 'CONCAT(A1:A3)'],

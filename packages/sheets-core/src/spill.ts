@@ -115,7 +115,7 @@ export function fitToExtent(result: unknown, span: { rows: number; cols: number 
 
 /**
  * Whether a formula's whole result is a reference to cells (`=A1:A3`, `=Data!A:A`, a name that is a range, `=A1:A3 B2:C2`): where such a result
- * spills, Excel shows a blank cell of it as 0, as it shows `=B1` with B1 empty. A range inside anything else (an operator, a call:
+ * spills, a blank cell of it reads 0 (the plan's Excel values: as `=B1` with B1 empty gives 0). A range inside anything else (an operator, a call:
  * `=A1:A3*1`, `=FILTER(A1:A3,...)`, `=INDEX(A1:A3,0)`) is not a plain reference and keeps blank as the engine returns it. A name is already replaced
  * by its definition when this is asked.
  */

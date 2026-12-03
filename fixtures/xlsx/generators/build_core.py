@@ -186,7 +186,7 @@ def names_scopes(path):
 
 
 def implicit_intersection(path):
-    """Legacy formulas (no array mark, no cm) over a range in a scalar slot, with the results Excel saves, and a dynamic-array reference over a blank cell."""
+    """Legacy formulas (no array mark, no cm) over a range in a scalar slot, with the results hand-authored from the plan's Excel values (not saved by Excel), and a dynamic-array reference over a blank cell."""
     b = X.Book(title="Implicit intersection in legacy formulas")
     X.dynamic_array_metadata(b)
     legacy = b.sheet("Legacy")

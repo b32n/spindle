@@ -106,8 +106,8 @@ describe('a legacy formula over a multi-cell range is intersected with its own r
     expect(await valueAt(at, f)).toEqual(expected);
   });
 
-  // In a legacy formula Excel also intersects a range given to a scalar parameter or used inside the arithmetic of a call's argument (S8b: the class
-  // of each parameter is in formula-parser/functions/arg-classes.ts). The values are the plan's (Excel's documented behaviour; a LibreOffice recalculation of
+  // In a legacy formula Excel intersects a range given to a scalar parameter or used inside the arithmetic of a call's argument (S8b: the class
+  // of each parameter is in formula-parser/functions/arg-classes.ts). The values are the plan's (given by Bharat, not run in Excel here; a LibreOffice recalculation of
   // the same formulas agrees with every row); they are not produced by the engine.
   const calls: Array<[string, string, unknown]> = [
     ['F5', 'LEN(A1:A3)', '#VALUE!'],
@@ -124,7 +124,7 @@ describe('a legacy formula over a multi-cell range is intersected with its own r
     ['F5', 'SUM(A1:A3)', 6],
     ['F5', 'SUMPRODUCT(A1:A3*2)', 12],
   ];
-  it.each(calls)('%s =%s gives %p in a legacy file, as in Excel', async (at, f, expected) => {
+  it.each(calls)('%s =%s gives %p in a legacy file, the plan\'s value', async (at, f, expected) => {
     expect(await valueAt(at, f)).toEqual(expected);
   });
 

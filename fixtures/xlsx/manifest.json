@@ -349,7 +349,7 @@
         "names.defined",
         "sheets.multiple"
       ],
-      "notes": "Data A1:A3 = 1, 2, 3 and legacy formulas (no array mark, no cm) with a range in a scalar slot: IF(A1:A3>1,1,0), LEN, ABS and SUM(A1:A3*2) in rows 1 to 3 (the cell of the range in the formula's row) and in row 5 (#VALUE!), the same through a name, and SUM, SUMPRODUCT and INDEX that take the range whole. The results are what Excel saves. A second sheet has a dynamic-array B1 = A1:A3 over a blank cell (shown as 0) and D1 = B2&\"x\" (0x).",
+      "notes": "Data A1:A3 = 1, 2, 3 and legacy formulas (no array mark, no cm) with a range in a scalar slot: IF(A1:A3>1,1,0), LEN, ABS and SUM(A1:A3*2) in rows 1 to 3 (the cell of the range in the formula's row) and in row 5 (#VALUE!), the same through a name, and SUM, SUMPRODUCT and INDEX that take the range whole. The results are hand-authored from the plan's Excel values, not saved by Excel. A second sheet has a dynamic-array B1 = A1:A3 over a blank cell (shown as 0) and D1 = B2&\"x\" (0x).",
       "generator": "generators/build_core.py"
     },
     {
