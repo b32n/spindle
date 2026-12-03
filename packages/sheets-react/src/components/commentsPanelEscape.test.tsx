@@ -130,6 +130,33 @@ describe('the comments panel and an unsent comment', () => {
     expect(closed).toEqual([]);
   });
 
+  it('keeps the warning through other keys (Tab, Shift), so the next Escape closes; only typing takes it away', () => {
+    const { root, closed } = setup();
+    let tree = settle(root);
+    press(tree, 'Escape', ['draft']);
+    for (const key of ['Tab', 'Shift']) {
+      tree = settle(root);
+      expect(press(tree, key, ['draft'])).toBe(false);
+    }
+    tree = settle(root);
+    expect(textOf(findAll(tree, (el) => el.props.role === 'status'))).toMatch(/unsent comment/);
+    expect(press(tree, 'Escape', ['draft'])).toBe(false);
+    expect(closed).toEqual([true]);
+  });
+
+  it('warns again at the Escape after typing (Escape, type, Escape)', () => {
+    const { root, closed } = setup();
+    let tree = settle(root);
+    press(tree, 'Escape', ['draft']);
+    tree = settle(root);
+    (panelOf(tree).props.onInput as () => void)();
+    tree = settle(root);
+    press(tree, 'a', ['draft a']);
+    tree = settle(root);
+    expect(press(tree, 'Escape', ['draft a'])).toBe(true);
+    expect(closed).toEqual([]);
+  });
+
   it('leaves an Escape that something inside used (the @-mention list), and every other key, alone', () => {
     const { root, closed } = setup();
     const tree = settle(root);

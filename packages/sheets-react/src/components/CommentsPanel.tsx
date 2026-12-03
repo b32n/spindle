@@ -589,6 +589,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
   const rootRef = useRef<HTMLDivElement>(null);
   useEffect(() => focusPanelOnOpen(rootRef.current, document.activeElement), []);
   const handleEscape = (action: EscapeAction, e: React.KeyboardEvent): void => {
+    if (action === 'ignore') return;
     if (action === 'warn') e.preventDefault();
     setDraftWarning(action === 'warn');
     if (action === 'close') onClose();
@@ -626,7 +627,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
       role="complementary"
       aria-label="Comments"
       // Escape closes the panel from anywhere in it, unless it is closing an @-mention list (which stops the event itself), and the first
-      // one over an unsent comment only says so (`escapeAction`); typing clears the warning
+      // one over an unsent comment only says so (`escapeAction`); other keys leave the warning, typing clears it
       onKeyDown={(e) => handleEscape(escapeAction(e, draftsOf(e.currentTarget), draftWarning), e)}
       onInput={() => setDraftWarning(false)}
       style={{
