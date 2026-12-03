@@ -330,6 +330,11 @@ describe('import -> export -> import: the text of a legacy formula the importer 
     // two `@`: 10,000 characters without them, 10,002 with
     const two = padded(MAX_FORMULA_LENGTH, 'A1:A3*B1:B3');
     expect(withoutImplicitIntersection(`@A1:A3*@B1:B3${two.slice(11)}`)).toBe(two);
+    // an `@` inside a text literal is counted but is not one that goes: 10,001 characters without the one that goes, so it stays
+    const quoted = `@${padded(MAX_FORMULA_LENGTH - 3)}&"@"`;
+    expect(quoted.length).toBe(MAX_FORMULA_LENGTH + 2);
+    expect(withoutImplicitIntersection(quoted)).toBe(quoted);
+    expect(withoutImplicitIntersection(`@${padded(MAX_FORMULA_LENGTH - 4)}&"@"`)).toBe(`${padded(MAX_FORMULA_LENGTH - 4)}&"@"`);
     // a text with more than half the limit in `@` is not read
     expect(withoutImplicitIntersection(`@A1:A3*2${'@'.repeat(2 * MAX_FORMULA_LENGTH)}`)).toBe(`@A1:A3*2${'@'.repeat(2 * MAX_FORMULA_LENGTH)}`);
   });
