@@ -38,9 +38,8 @@
 //     as is `MMULT { VA }` here). The first S8b round read it as a value; the safe side is no `@`: a legacy `{=TRANSPOSE(A1:A3)}` always has `t="array"` (so it is never rewritten, whatever the class),
 //     and only a cell without the array mark is affected, where nothing is added, as before S8b. Pending the same Excel check;
 //   - SPLIT: not an Excel function (the file's result is `#NAME?`) and not in LibreOffice's table.
-// DECISION (Bharat, 2026-12-03, option a): these positions stay as before S8b (no `@`) and are PENDING a check in real Excel (a verification pack is being run in
-// desktop Excel 365); a follow-up PR adjusts the classes if Excel shows an `@` there. The same run spot-checks the add-in `{ RR }` functions that pass a bare range
-// through and the `IF`/`CHOOSE` derivation. The list is `UNVERIFIED` below and in `documentation/sheets/core/formulas.md`.
+// DECISION (Bharat, 2026-12-03, option a): these positions stay as before S8b (no `@`) and are PENDING a check in real Excel (not yet run); a follow-up PR adjusts the classes
+// if Excel shows an `@` there. That check also covers the add-in `{ RR }` functions that pass a bare range through and the `IF`/`CHOOSE` derivation. The list is `UNVERIFIED` below and in `documentation/sheets/core/formulas.md`.
 
 export type ArgClass = 's' | 'r' | 'a' | 'p';
 
