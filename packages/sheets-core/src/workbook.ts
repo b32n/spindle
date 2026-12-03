@@ -91,16 +91,16 @@ const MAX_NAME_TEXT_TOTAL = 4_000_000;
 /** The most names one formula's graph entry expands (each name once; a chain of names must not cost more). */
 const MAX_NAME_EXPANSIONS = 256;
 
-/** What `addDefinedName` takes. */
 /** The comment threads of an imported sheet, each with the 0-based cell it is anchored to. */
 export type ThreadEntries = ReadonlyArray<{ row: number; col: number; thread: Omit<SheetCommentThread, 'anchor'> }>;
 
-/** What a file open left out of a shared workbook's comment limits (`comments.ts`): whole threads, and comments cut from long threads. */
+/** What a file open left out of its copy by a shared workbook's comment limits (`comments.ts`): whole threads, and comments cut from long threads. */
 export interface ThreadsLeftOut {
   threadsLeftOut: number;
   commentsCut: number;
 }
 
+/** What `addDefinedName` takes. */
 export interface NewDefinedName {
   name: string;
   /** What the name refers to (a reference, a constant or a formula; see `addDefinedName`). */

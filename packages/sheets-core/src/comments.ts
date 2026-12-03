@@ -52,19 +52,22 @@ function now(): string {
   return new Date().toISOString();
 }
 
-/**
- * What `WorkbookImpl.importThreads` takes in a shared workbook, all three counted over the room's threads: at most this many threads, at most
- * this many comments in all and at most this many characters of comment text in all, and at most `MAX_SHARED_COMMENTS_PER_THREAD` comments in a
- * thread. Every peer reloads the whole shared state on each change, so what an import can write to it is bounded: a thread of one short note is
- * about 370 bytes of encoded shared state (10,000 of them 3.7 MB), and the limits together hold it to about 8.5 MB in the largest shape measured
- * (10,000 threads of two comments, 4,000,000 characters; both measured with `Y.encodeStateAsUpdate`). A workbook that is not shared takes
- * everything the reader read. A file open writes no thread to the room (its sheets are not the room's, as for its cells): for it the limits
- * cut only the opener's own copy, which the next change by another collaborator replaces with the shared state, and what they cut is counted in
- * the import report. They do not bound what attaching collaboration to a workbook that holds threads writes, nor a user's own comments.
- */
+// What `WorkbookImpl.importThreads` takes in a shared workbook, all three counted over the room's threads: at most this many threads, at most
+// this many comments in all and at most this many characters of comment text in all, and at most `MAX_SHARED_COMMENTS_PER_THREAD` comments in a
+// thread. Every peer reloads the whole shared state on each change, so what an import can write to it is bounded: a thread of one short note is
+// about 370 bytes of encoded shared state (10,000 of them 3.7 MB), and the limits together hold it to about 8.5 MB in the largest shape measured
+// (10,000 threads of two comments, 4,000,000 characters; both measured with `Y.encodeStateAsUpdate`). A workbook that is not shared takes
+// everything the reader read. A file open writes no thread to the room (its sheets are not the room's, as for its cells): for it the limits
+// cut only the opener's own copy, which the next change by another collaborator replaces with the shared state, and what they cut is counted in
+// the import report. They do not bound what attaching collaboration to a workbook that holds threads writes, nor a user's own comments.
+
+/** The most comment threads `importThreads` leaves in a shared workbook, counted with the room's own. */
 export const MAX_SHARED_THREADS = 10_000;
+/** The most comments in all (see `MAX_SHARED_THREADS`). */
 export const MAX_SHARED_COMMENTS = 20_000;
+/** The most characters of comment text in all (see `MAX_SHARED_THREADS`). */
 export const MAX_SHARED_COMMENT_CHARS = 4_000_000;
+/** The most comments one thread keeps (the first ones). */
 export const MAX_SHARED_COMMENTS_PER_THREAD = 100;
 
 /** What the shared state already holds, in the units of the limits above. */
