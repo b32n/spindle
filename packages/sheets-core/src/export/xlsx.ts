@@ -838,24 +838,27 @@ const CACHED_ONLY_EFFECT =
 /** The most formulas that use a name that can be a range the import evaluates to hold them to their saved result (a file chooses how many: each is one evaluation of a range). */
 const MAX_NAMED_CHECKS = 2000;
 
-/** The loss item for the comment threads a file open left out of a shared workbook (the limits of `comments.ts`: threads, comments and characters in all). */
+/**
+ * The loss item for the comment threads a file open left out of its copy in a shared workbook (the limits of `comments.ts`: threads, comments and
+ * characters in all). A file open writes nothing to the shared state (as for its cells), so this is a cut of the opener's own copy.
+ */
 function threadsNotSharedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',
-    label: 'comment thread(s) not imported into a shared workbook',
+    label: 'comment thread(s) over the limit of a shared workbook, left out of this copy',
     count,
-    effect: `lost: a shared workbook holds at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (every collaborator reloads all of it on each change), so the ${count} threads of the file that did not fit were not imported (open the file in a workbook that is not shared to import them all)`,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (counted with the threads the shared state already holds), so the ${count} threads of the file that did not fit are not in this copy; the notes of a file opened into a shared workbook are in your copy only (they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
     state: 'lost',
   };
 }
 
-/** The loss item for the comments cut from the end of a long thread in a shared workbook (`MAX_SHARED_COMMENTS_PER_THREAD`). */
+/** The loss item for the comments cut from the end of a long thread in a copy in a shared workbook (`MAX_SHARED_COMMENTS_PER_THREAD`). */
 function commentsCutSharedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',
-    label: 'comment(s) cut from long threads in a shared workbook',
+    label: 'comment(s) cut from long threads, over the limit of a shared workbook',
     count,
-    effect: `lost: a thread in a shared workbook holds at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments, so the last ${count} comments of the threads that are longer were not imported (open the file in a workbook that is not shared to import them all)`,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments of a thread, so the last ${count} comments of the threads that are longer are not in this copy (the notes of a file opened into a shared workbook are in your copy only: they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
     state: 'lost',
   };
 }

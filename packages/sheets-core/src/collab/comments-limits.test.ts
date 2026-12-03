@@ -129,7 +129,7 @@ describe('the limits of a shared workbook on a file open', () => {
     expect(getWorkbookYTypes(hb.ydoc).threads.size).toBe(MAX_SHARED_THREADS);
     // the next opening in the full room: the file's threads are left out of this copy and reported, the room is untouched
     const full = await importFromXlsx(bytes, a);
-    expect(full.loss.items.filter((item) => item.id === 'xlsx.package.sizeLimit')).toMatchObject([{ label: 'comment thread(s) not imported into a shared workbook', count: 3, state: 'lost' }]);
+    expect(full.loss.items.filter((item) => item.id === 'xlsx.package.sizeLimit')).toMatchObject([{ label: 'comment thread(s) over the limit of a shared workbook, left out of this copy', count: 3, state: 'lost' }]);
     expect(getWorkbookYTypes(ha.ydoc).threads.size).toBe(MAX_SHARED_THREADS);
     ha.detach();
     hb.detach();
@@ -151,7 +151,7 @@ describe('the limits of a shared workbook on a file open', () => {
     const h = await wb.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'limits-cut-report' });
     const { loss } = await importFromXlsx(bytes, wb);
     expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit')).toMatchObject([
-      { label: 'comment(s) cut from long threads in a shared workbook', count: 30, state: 'lost' },
+      { label: 'comment(s) cut from long threads, over the limit of a shared workbook', count: 30, state: 'lost' },
     ]);
     expect(loss.items.find((i) => i.count === 30)?.effect).toContain(`at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments`);
     expect(wb.getSheet().comments.getThreads().map((t) => t.comments.length).sort((x, y) => x - y)).toEqual([1, 1, 1, 100]);

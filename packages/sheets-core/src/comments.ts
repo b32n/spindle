@@ -53,12 +53,14 @@ function now(): string {
 }
 
 /**
- * What a shared workbook holds of imported comments, all three counted over the room's threads (see `WorkbookImpl.importThreads`): at most
- * this many threads, at most this many comments in all and at most this many characters of comment text in all, and at most
- * `MAX_SHARED_COMMENTS_PER_THREAD` comments in a thread. Every peer reloads the whole shared state on each change, so what a file can add
- * to it is bounded: a thread of one short note is about 370 bytes of encoded shared state (10,000 of them 3.7 MB), and the limits together hold it
- * to about 8.5 MB in the largest shape measured (10,000 threads of two comments, 4,000,000 characters; both measured with `Y.encodeStateAsUpdate`). A workbook that is not
- * shared takes everything the reader read. What a file open leaves out is counted in the import report.
+ * What `WorkbookImpl.importThreads` takes in a shared workbook, all three counted over the room's threads: at most this many threads, at most
+ * this many comments in all and at most this many characters of comment text in all, and at most `MAX_SHARED_COMMENTS_PER_THREAD` comments in a
+ * thread. Every peer reloads the whole shared state on each change, so what an import can write to it is bounded: a thread of one short note is
+ * about 370 bytes of encoded shared state (10,000 of them 3.7 MB), and the limits together hold it to about 8.5 MB in the largest shape measured
+ * (10,000 threads of two comments, 4,000,000 characters; both measured with `Y.encodeStateAsUpdate`). A workbook that is not shared takes
+ * everything the reader read. A file open writes no thread to the room (its sheets are not the room's, as for its cells): for it the limits
+ * cut only the opener's own copy, which the next change by another collaborator replaces with the shared state, and what they cut is counted in
+ * the import report. They do not bound what attaching collaboration to a workbook that holds threads writes, nor a user's own comments.
  */
 export const MAX_SHARED_THREADS = 10_000;
 export const MAX_SHARED_COMMENTS = 20_000;

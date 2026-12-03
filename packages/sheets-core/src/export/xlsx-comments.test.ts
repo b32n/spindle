@@ -27,13 +27,17 @@ describe('comments through XLSX', () => {
     const local = new WorkbookImpl('l', 'L');
     const plain = await importFromXlsx(bytes, local);
     expect(local.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS + 7);
-    expect(plain.loss.items.filter((i) => i.label.startsWith('comment thread(s) not imported'))).toEqual([]);
+    expect(plain.loss.items.filter((i) => i.label.startsWith('comment thread(s) over the limit'))).toEqual([]);
 
     const shared = new WorkbookImpl('w', 'W');
     const handle = await shared.attachCollab(new InMemoryProvider(), { userId: 'A', displayName: 'A', color: '#123456' }, { roomId: 'xlsx-threads-cap' });
     const { loss } = await importFromXlsx(bytes, shared);
     expect(shared.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS);
-    expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit' && i.label.startsWith('comment thread(s) not imported'))).toMatchObject([{ count: 7, state: 'lost' }]);
+    expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit' && i.label.startsWith('comment thread(s) over the limit'))).toMatchObject([{ count: 7, state: 'lost' }]);
+    // the report says exactly what happens: the limit, that the notes are in this copy only, and that a peer's change replaces it
+    const effect = loss.items.find((i) => i.count === 7)?.effect ?? '';
+    expect(effect).toContain('at most 10,000 comment threads, 20,000 comments and 4,000,000 characters');
+    expect(effect).toContain('in your copy only (they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state)');
     handle.detach();
   }, 60_000);
 

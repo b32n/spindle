@@ -108,12 +108,13 @@ statistical, date/time, information, financial, reference and array categories
       in a note stays in the text. No loss item names this (the plan has none for plain notes). Repro: a note with a bold run, resized and set to "Show comment" in Excel, opened and saved.
 - [ ] **The notes the writer produces have not been opened in Excel** (S9; deferred real-app check D8). They are checked structurally by `packages/io/src/xlsx/validate-notes.ts` (element order, ids,
       relationships, content types; not against the ECMA-376 schemas) and LibreOffice reads them (authors, texts, sheets), but Excel itself has not opened one.
-- [ ] **A shared workbook takes only some of a big file's comments; a file opened into it is not shared with the others** (S9; unowned: no later plan entry covers it). A file open into a workbook that is shared
-      takes at most 10,000 threads, 20,000 comments and 4,000,000 characters in all and 100 comments in a thread (about 370 bytes of shared state for a note; 8.5 MB at the limits); what is left out is
-      reported (`xlsx.package.sizeLimit`: `comment thread(s) not imported into a shared workbook`, `comment(s) cut from long threads in a shared workbook`). The limits are for the file open: a workbook opened
-      with 100,000 notes while it was not shared and shared afterwards writes all of them when collaboration is attached (as it writes every cell). And `setData` does not write to the shared state at all: a file
-      opened into a shared workbook (cells, sheets and threads) replaces this client's copy only, and the next change by another collaborator replaces it with the shared state again (already so for cells before S9;
-      the threads no longer leave a key under the file's sheets). Repros: open a file with 10,001 notes in a shared workbook; open any file in a shared workbook, then edit a cell in the other window.
+- [ ] **A file opened into a shared workbook shares none of its comments, and keeps only some of a big file's in the opener's copy** (S9; unowned: no later plan entry covers it). `setData` does not write to the
+      shared state at all: a file opened into a shared workbook (cells, sheets and threads) is in the opener's copy only, it is not shared with the others, and the next change by another collaborator replaces
+      the copy with the shared state (already so for cells before S9; the file's notes vanish with its cells, and nothing tells the opener). In that copy a file open keeps at most 10,000 threads, 20,000 comments and
+      4,000,000 characters in all and 100 comments in a thread; what is left out is reported (`xlsx.package.sizeLimit`: `comment thread(s) over the limit of a shared workbook, left out of this copy`,
+      `comment(s) cut from long threads, over the limit of a shared workbook`). The limits are written for `importThreads` on a sheet the room holds (about 370 bytes of shared state for a note; 8.5 MB at the
+      limits); attaching collaboration to a workbook that already holds comments writes all of them (a workbook opened with 100,000 notes while it was not shared and shared afterwards), and the users' own
+      comments are not limited. Repros: open a file with 10,001 notes in a shared workbook; open any file in a shared workbook, then edit a cell in the other window.
 - [ ] **The toolbar's "More tools" menu cannot be operated from the keyboard** (found in the S9 review; unowned: no later plan entry covers it). The menu is `ResponsiveToolbar` (`packages/shared`, used by sheets, docs and slides): it is
       portaled to the end of the page, Tab from its button does not enter it, and its rows hold whole controls (some open popups of their own), so arrow-key movement over them (as `menuKeys.ts` does for the tab
       strip's menus) is a change to a shared component and to the three apps, not a small one. S9 gives the comments panel its own way in, at any width of the window: Shift+F2 on the grid opens it (documented in
