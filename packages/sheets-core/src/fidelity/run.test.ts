@@ -172,6 +172,42 @@ describe('runXlsxFixture with a scripted API', () => {
     expect(result.roundtrip.diff?.total).toBe(0);
   });
 
+  it('carries the warnings the export gave, also when the export or the second import then fails (the real export names a thread it writes as a note)', async () => {
+    const warns = (...messages: string[]) => async (_wb: WorkbookLike, options?: { onWarning?: (m: string) => void }) => {
+      messages.forEach((m) => options?.onWarning?.(m));
+      return new Uint8Array([1]);
+    };
+    const ok = await runXlsxFixture(api({ exportToXlsx: warns('a thread became a note', 'another') }), bytes);
+    expect(ok.roundtrip).toMatchObject({ status: 'ok', exportWarnings: ['a thread became a note', 'another'] });
+    const crash = async (wb: WorkbookLike, options?: { onWarning?: (m: string) => void }) => {
+      options?.onWarning?.('before the failure');
+      throw new Error('export broke');
+    };
+    const failed = await runXlsxFixture(api({ exportToXlsx: crash }), bytes);
+    expect(failed.roundtrip).toMatchObject({ status: 'export-error', exportWarnings: ['before the failure'] });
+    let calls = 0;
+    const second = await runXlsxFixture(
+      api({
+        exportToXlsx: warns('kept'),
+        importFromXlsx: async () => (++calls === 1 ? { warnings: [], loss: okLoss } : Promise.reject(new Error('second import broke'))),
+      }),
+      bytes
+    );
+    expect(second.roundtrip).toMatchObject({ status: 'reimport-error', exportWarnings: ['kept'] });
+    // the adapter over the real core passes the option on
+    const real = new WorkbookImpl('w', 'W');
+    real.getSheet().comments.addImported([
+      { id: 't', status: 'open', createdAt: '2026-01-01T00:00:00.000Z', anchor: { rowId: real.getSheet().ensureRowId(0), colId: real.getSheet().ensureColId(0) }, comments: [
+        { id: 'c1', authorId: 'a', authorName: 'A', body: 'q', createdAt: '2026-01-01T00:00:00.000Z', mentions: [] },
+        { id: 'c2', authorId: 'b', authorName: 'B', body: 'a', createdAt: '2026-01-02T00:00:00.000Z', mentions: [] },
+      ] } as never,
+    ]);
+    const via: string[] = [];
+    await sourceApi.exportToXlsx(real, { onWarning: (m) => via.push(m) });
+    expect(via).toHaveLength(1);
+    expect(via[0]).toMatch(/1 comment thread\(s\) were saved as notes/);
+  });
+
   it('removes the checkout path from error messages', async () => {
     const result = await runXlsxFixture(
       api({

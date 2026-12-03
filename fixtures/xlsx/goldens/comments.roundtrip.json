@@ -112,7 +112,9 @@
     "total": 15,
     "truncated": false
   },
-  "exportWarnings": [],
+  "exportWarnings": [
+    "1 comment thread(s) were saved as notes: replies are in the note's text, each with its author, a resolved thread is no longer marked, the dates of the comments are not written, and the threads of one cell are one note (threaded comments are not written yet)."
+  ],
   "reimportWarnings": [],
   "status": "ok"
 }
