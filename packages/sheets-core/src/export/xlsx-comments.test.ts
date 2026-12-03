@@ -121,7 +121,9 @@ describe('thread conversion', () => {
     expect(fileAuthorId('Ann', '{p}')).toBe('xlsx:{p}');
     const t = toEditorThread({ row: 0, col: 0, kind: 'threaded', resolved: true, comments: [{ author: '', text: 'a', date: '2024-01-01T00:00:00.000Z' }, { author: 'B', text: 'b' }] });
     expect(t.status).toBe('resolved');
-    expect(t.resolvedAt).toBe('2024-01-01T00:00:00.000Z');
+    // the file does not say when a thread was resolved: nothing is made up
+    expect(t).not.toHaveProperty('resolvedAt');
+    expect(t).not.toHaveProperty('resolvedBy');
     expect(t.comments.map((c) => [c.authorName, c.createdAt])).toEqual([['Unknown author', '2024-01-01T00:00:00.000Z'], ['B', UNKNOWN_DATE]]);
     expect(new Set([t.id, ...t.comments.map((c) => c.id)]).size).toBe(3);
     expect(toEditorThread({ row: 0, col: 0, kind: 'note', comments: [] })).toMatchObject({ createdAt: UNKNOWN_DATE, status: 'open' });
@@ -130,6 +132,9 @@ describe('thread conversion', () => {
   it('turns a thread back into the file shape, leaving the unknown date out', () => {
     const thread = { id: 't', anchor: { rowId: 'r', colId: 'c' }, status: 'resolved' as const, createdAt: 'x', comments: [{ id: 'a', authorId: 'u', authorName: 'A', body: 'one', createdAt: UNKNOWN_DATE }, { id: 'b', authorId: 'u', authorName: 'B', body: 'two', createdAt: '2024-01-01T00:00:00.000Z' }] };
     expect(toFileThread(thread, 3, 4)).toEqual({ row: 3, col: 4, kind: 'threaded', resolved: true, comments: [{ author: 'A', text: 'one' }, { author: 'B', text: 'two', date: '2024-01-01T00:00:00.000Z' }] });
+    // the unknown date of an undated note is never written, nor is anything of a resolved state beyond the flag
+    const undated = toEditorThread({ row: 0, col: 0, kind: 'threaded', resolved: true, comments: [{ author: 'A', text: 'x' }, { author: 'B', text: 'y' }] });
+    expect(JSON.stringify(toFileThread({ ...undated, anchor: thread.anchor }, 0, 0))).not.toMatch(/1970|resolvedAt|date/);
     expect(toFileThread({ ...thread, status: 'open', comments: [thread.comments[0]] }, 0, 0)).toEqual({ row: 0, col: 0, kind: 'note', comments: [{ author: 'A', text: 'one' }] });
   });
 });

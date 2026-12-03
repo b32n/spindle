@@ -1,4 +1,4 @@
-import { LEDGER_RULES, buildLedger, classifyPart } from '../../../../scripts/xlsx-fidelity/ledger';
+import { LEDGER_RULES, buildLedger, classifyPart, unreferencedComments } from '../../../../scripts/xlsx-fidelity/ledger';
 
 const base = { lossIds: [] as string[], importFailed: false };
 
@@ -72,6 +72,24 @@ describe('classifyPart', () => {
     expect(classifyPart('xl/drawings/vmlDrawing1.vml', { ...base, lossIds: ['xlsx.comments.threaded'] })).toEqual({ name: 'xl/drawings/vmlDrawing1.vml', status: 'mapped', rule: 'vmlDrawing' });
     expect(classifyPart('xl/drawings/vmlDrawing1.vml', { ...base, lossIds: ['xlsx.images', 'xlsx.objects.formControls'] })).toEqual({ name: 'xl/drawings/vmlDrawing1.vml', status: 'dropped', rule: 'vmlDrawing', loss: ['xlsx.objects.formControls'] });
     expect(classifyPart('xl/drawings/vmlDrawing1.vml', { lossIds: [], importFailed: true }).status).toBe('unaccounted');
+  });
+
+  it('a notes or threaded comments part that no sheet names is never read: dropped under the catch-all when it is reported, unaccounted when not', () => {
+    const unreferenced = new Set(['xl/comments2.xml', 'xl/threadedComments/t9.xml']);
+    expect(classifyPart('xl/comments2.xml', { ...base, unreferenced })).toEqual({ name: 'xl/comments2.xml', status: 'unaccounted', rule: 'comments' });
+    expect(classifyPart('xl/comments2.xml', { ...base, unreferenced, lossIds: ['xlsx.package.unaccountedParts'] })).toEqual({ name: 'xl/comments2.xml', status: 'dropped', rule: 'comments', loss: ['xlsx.package.unaccountedParts'] });
+    // one that a sheet names stays mapped, as does a persons part (the workbook names it)
+    expect(classifyPart('xl/comments1.xml', { ...base, unreferenced })).toMatchObject({ status: 'mapped' });
+    expect(classifyPart('xl/persons/person.xml', { ...base, unreferenced })).toMatchObject({ status: 'mapped' });
+  });
+
+  it('finds the comments parts no worksheet relationship names', () => {
+    const rels = (...targets: string[]) => `<Relationships>${targets.map((t, i) => `<Relationship Id="r${i}" Type="x/comments" Target="${t}"/>`).join('')}</Relationships>`;
+    const names = ['xl/worksheets/_rels/sheet1.xml.rels', 'xl/worksheets/_rels/sheet2.xml.rels', 'xl/comments1.xml', 'xl/comments2.xml', 'xl/comments/c3.xml', 'xl/threadedComments/t1.xml', 'xl/persons/person.xml', 'xl/worksheets/sheet1.xml'];
+    const xml = { 'xl/worksheets/_rels/sheet1.xml.rels': rels('../comments1.xml', '../threadedComments/t1.xml', 'http://x'), 'xl/worksheets/_rels/sheet2.xml.rels': '<Relationships><Relationship Id="r" Type="x/hyperlink" Target="http://x" TargetMode="External"/></Relationships>' };
+    expect([...unreferencedComments({ names, xml })].sort()).toEqual(['xl/comments/c3.xml', 'xl/comments2.xml']);
+    // a rels part that was not read (over the size cap) names nothing
+    expect([...unreferencedComments({ names: ['xl/worksheets/_rels/sheet1.xml.rels', 'xl/comments1.xml'], xml: {} })]).toEqual(['xl/comments1.xml']);
   });
 
   it('is unaccounted when no reported loss covers a part a rule knows about', () => {

@@ -214,8 +214,17 @@ describe('summary ids', () => {
       files: { 'xl/comments1.xml': '<comments/>', 'xl/threadedComments/threadedComment1.xml': '<ThreadedComments/>' },
     });
     expect(item(await detectXlsxLoss(bytes), 'xlsx.comments')).toBeUndefined();
+    expect(item(await full(bytes), 'xlsx.package.unaccountedParts')).toBeUndefined();
     const orphan = await build({ files: { 'xl/comments1.xml': '<comments/>', 'xl/threadedComments/t1.xml': '<x/>' } });
     expect(item(await detectXlsxLoss(orphan), 'xlsx.comments')).toBeUndefined();
+  });
+
+  it('reports a notes or threaded comments part that no sheet names (it is never read) like any part the importer does not know', async () => {
+    const bytes = await build({
+      sheets: [{ name: 'A', rels: [rel('rId1', 'comments', '../comments1.xml')] }, { name: 'B', rels: [] }],
+      files: { 'xl/comments1.xml': '<comments/>', 'xl/comments2.xml': '<comments/>', 'xl/threadedComments/t1.xml': '<x/>', 'xl/persons/person.xml': '<x/>' },
+    });
+    expect(item(await full(bytes), 'xlsx.package.unaccountedParts')).toMatchObject({ count: 2, where: ['xl/comments2.xml', 'xl/threadedComments/t1.xml'] });
   });
 
   it('counts tables, pivot tables, macros, external links and slicers from their parts', async () => {

@@ -16,7 +16,7 @@ import {
 import type { DetectXlsxLossOptions } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
-import { isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
+import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
 import { parseStyles } from './styles-scan';
 import { descendants, isMain, isOn, isTrue, kid, kids, parseXml, walk, type XmlElement } from './xml';
 
@@ -519,7 +519,8 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
 
   // ---- package ------------------------------------------------------------
   if (workbook) {
-    const unaccounted = names.filter((n) => !isKnownPart(n));
+    // (a notes or threaded comments part that no sheet names is never read: it is reported like any part the importer does not know)
+    const unaccounted = names.filter((n) => !isKnownPart(n) || (isCommentsPart(n) && !scan.commentParts.has(n)));
     addFull('xlsx.package.unaccountedParts', 'package part(s) the importer neither reads nor reports', unaccounted.length, 'lost: dropped without a more specific report', unaccounted);
   }
   addFull('xlsx.package.sizeLimit', 'package part(s) over the size limit', pkg.skipped.length, 'lost: not scanned, so their content is not reported', pkg.skipped);
@@ -638,10 +639,12 @@ interface SheetsScan {
   usedStyles: Set<number>;
   richInline: number;
   backgroundPictures: number;
+  /** The notes and threaded comment parts a sheet's relationships name (the only ones the importer reads). */
+  commentParts: Set<string>;
 }
 
 async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptions, t: Tallies): Promise<SheetsScan> {
-  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0 };
+  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set() };
   for (const sheet of sheets) {
     if (!sheet.path || (sheet.kind !== 'worksheet' && sheet.kind !== 'chartsheet')) continue;
     const name = sheet.name;
@@ -674,8 +677,13 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
 
     for (const rel of rels) {
       if (rel.type === 'drawing') await scanDrawing(pkg, rel.target, name, owned, t);
-      else if (rel.type === 'comments') await scanComments(pkg, rel.target, name, t);
-      else if (rel.type === 'threadedComment') t.commentsThreaded.add(name, descendants(await pkg.xml(rel.target), 'threadedComment').length);
+      else if (rel.type === 'comments') {
+        scan.commentParts.add(rel.target);
+        await scanComments(pkg, rel.target, name, t);
+      } else if (rel.type === 'threadedComment') {
+        scan.commentParts.add(rel.target);
+        t.commentsThreaded.add(name, descendants(await pkg.xml(rel.target), 'threadedComment').length);
+      }
     }
   }
   return scan;

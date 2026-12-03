@@ -8,7 +8,7 @@ import type { HarnessAdapter } from '../fidelity-core/harness';
 import { readParts } from '../fidelity-core/ooxml-package';
 import type { Json, LossSnapshot, RoundtripSnapshot } from '../fidelity-core/types';
 import type { WorkbookLike, XlsxEditorApi } from './api';
-import { buildLedger, type LedgerSnapshot } from './ledger';
+import { buildLedger, unreferencedComments, type LedgerSnapshot } from './ledger';
 import {
   countWorkbook,
   diffField,
@@ -139,7 +139,7 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array): Pro
     loss,
     model,
     roundtrip: roundtripResult,
-    ledger: buildLedger({ parts, lossIds: loss.items.map((i) => i.id), importFailed }),
+    ledger: buildLedger({ parts, lossIds: loss.items.map((i) => i.id), importFailed, unreferenced: unreferencedComments(parts) }),
     values:
       parts.kind === 'zip'
         ? compareValues(readFileFormulas(parts), recalculated, importFailed)

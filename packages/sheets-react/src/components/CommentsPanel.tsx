@@ -4,7 +4,7 @@ import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import type { Comment, CommentAuthor, SheetCommentThread } from '@b32nio/spindle-sheets-core';
 import { useComments } from '../hooks/useComments';
 import { useWorkbook } from '../context/WorkbookContext';
-import { closesPanel, commentActionLabel, commentTime, threadLabel } from './commentsPanelText';
+import { commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, threadLabel, type EscapeAction } from './commentsPanelText';
 
 // ============================================================================
 // Helpers
@@ -574,6 +574,12 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
   const comments = useComments();
   const [tab, setTab] = useState<CommentTab>('cell');
   const [filter, setFilter] = useState<CommentFilter>('open');
+  const [draftWarning, setDraftWarning] = useState(false);
+  const handleEscape = (action: EscapeAction, e: React.KeyboardEvent): void => {
+    if (action === 'warn') e.preventDefault();
+    setDraftWarning(action === 'warn');
+    if (action === 'close') onClose();
+  };
 
   const cellThreads = activeCell
     ? comments.getThreadsForCell(activeCell.row, activeCell.col)
@@ -598,8 +604,10 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
     <div
       role="complementary"
       aria-label="Comments"
-      // Escape closes the panel from anywhere in it, unless it is closing an @-mention list (which stops the event itself)
-      onKeyDown={(e) => closesPanel(e) && onClose()}
+      // Escape closes the panel from anywhere in it, unless it is closing an @-mention list (which stops the event itself), and the first
+      // one over an unsent comment only says so (`escapeAction`); typing clears the warning
+      onKeyDown={(e) => handleEscape(escapeAction(e, draftsOf(e.currentTarget), draftWarning), e)}
+      onInput={() => setDraftWarning(false)}
       style={{
         height: '100%',
         display: 'flex',
@@ -636,6 +644,12 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
           <X size={16} strokeWidth={2} />
         </button>
       </div>
+
+      {draftWarning && (
+        <div role="status" style={{ padding: '8px 14px', fontSize: '12px', color: '#92400e', background: '#fef3c7' }}>
+          {DRAFT_WARNING}
+        </div>
+      )}
 
       {/* Tab switcher */}
       <div style={{ padding: '10px 14px 0' }}>

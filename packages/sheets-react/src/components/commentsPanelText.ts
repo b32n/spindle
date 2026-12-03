@@ -38,3 +38,18 @@ export const commentActionLabel = (action: string, authorName: string): string =
 
 /** Whether a key press closes the panel: Escape that nothing inside it used already (the @-mention list closes itself on Escape and says so by preventing the default). */
 export const closesPanel = (e: { key: string; defaultPrevented: boolean }): boolean => e.key === 'Escape' && !e.defaultPrevented;
+
+/** What an Escape pressed in the panel does: nothing (something inside used it), a warning that an unsent comment would be lost, or the close. */
+export type EscapeAction = 'ignore' | 'warn' | 'close';
+
+/** Escape closes the panel only when no composer holds an unsent comment; the first Escape over one says so (`warned`), the next closes. */
+export function escapeAction(e: { key: string; defaultPrevented: boolean }, drafts: readonly string[], warned: boolean): EscapeAction {
+  if (!closesPanel(e)) return 'ignore';
+  return !warned && drafts.some((d) => d.trim() !== '') ? 'warn' : 'close';
+}
+
+/** The text of every composer (a `textarea`) under the panel. */
+export const draftsOf = (root: { querySelectorAll(selector: string): ArrayLike<{ value: string }> }): string[] => Array.from(root.querySelectorAll('textarea'), (t) => t.value);
+
+/** What the panel says after the first Escape over an unsent comment. */
+export const DRAFT_WARNING = 'You have an unsent comment. Press Escape again to discard it and close, or send it first.';

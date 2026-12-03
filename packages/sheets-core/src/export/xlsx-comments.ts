@@ -12,7 +12,7 @@ export const UNKNOWN_DATE = new Date(0).toISOString();
 /** The author id of a comment read from a file: its person id, else its name, never one of the editor's own user ids. */
 export const fileAuthorId = (author: string, authorId: string | undefined): string => `xlsx:${authorId ?? author}`;
 
-/** A thread of a file as the editor's thread (without its cell): fresh ids, the file's authors, dates and resolved state. */
+/** A thread of a file as the editor's thread (without its cell): fresh ids, the file's authors, dates and resolved state (a file does not say when or by whom: no `resolvedAt`, no `resolvedBy`). */
 export function toEditorThread(thread: SpreadsheetCommentThread): Omit<SheetCommentThread, 'anchor'> {
   const comments: Comment[] = thread.comments.map((c) => ({
     id: generateId(),
@@ -27,7 +27,6 @@ export function toEditorThread(thread: SpreadsheetCommentThread): Omit<SheetComm
     status: thread.resolved === true ? 'resolved' : 'open',
     createdAt,
     comments,
-    ...(thread.resolved === true ? { resolvedAt: createdAt } : {}),
   };
 }
 
