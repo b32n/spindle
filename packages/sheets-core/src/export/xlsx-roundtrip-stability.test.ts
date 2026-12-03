@@ -3,6 +3,8 @@ import path from 'node:path';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { WorkbookImpl } from '../workbook';
 // the structural check of the notes the writer produces (what it checks: io/src/xlsx/validate-notes.ts)
+// Deliberately the io package's source, not its build: the structural check of the notes the writer produces is a test aid (io/src/xlsx/validate-notes.ts, imported by tests only; it is in no bundle and is left out of the io tsconfig, so not even its declaration ships), and the
+// round trips here are where the sheets-core export meets the real writer. A copy would drift from the writer's own tests; the package does not export it.
 import { validateNotesPackage } from '../../../io/src/xlsx/validate-notes';
 
 const ROOT = path.resolve(__dirname, '../../../..');
