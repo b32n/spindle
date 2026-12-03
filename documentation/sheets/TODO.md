@@ -103,12 +103,17 @@ statistical, date/time, information, financial, reference and array categories
       is both comments. Reported on export through `onWarning`, and `xlsx.comments.threaded` on import.
 - [ ] **The grid draws no mark on a cell that has a comment** (S9; unowned: no later plan entry covers it). Notes and threads are only in the comments panel (This cell, All); Excel's red corner and
       the hover text are not drawn. Repro: open `fixtures/xlsx/comments.xlsx`: A2, B3 and C4 look like any cell.
-- [ ] **A note's formatting, size and place are not kept** (S9; unowned: no later plan entry covers it). The text is imported plain (`xlsx.comments.richFormatting`), and the box Excel draws for a note is
-      written at a default size and place (hidden until hovered). Repro: a note with a bold run, resized in Excel, opened and saved.
-- [ ] **The notes the writer produces have not been opened in Excel** (S9; deferred real-app check D8). The package validates against ECMA-376 as far as the tests check it and LibreOffice reads all of
-      them (authors, texts, sheets), but Excel itself has not opened one.
-- [ ] **Changing 100,000 comments in a shared workbook is slow** (S9; unowned: no later plan entry covers it). The editor mirrors a sheet's threads to the Y document by rewriting all of them on every change
-      (`mirrorSheetThreads`, existing behaviour), so a sheet with very many threads makes each edit cost all of them; an import of 100,000 notes is one mirror.
+- [ ] **A note's formatting, size, place and visibility are not kept** (S9; unowned: no later plan entry covers it). The text is imported plain (`xlsx.comments.richFormatting`), and the box Excel
+      draws for a note (its size, its place, and whether Excel shows it all the time) is not read: every note is written hidden at a default size and place. The bold `Author:` line Excel puts first
+      in a note stays in the text. No loss item names this (the plan has none for plain notes). Repro: a note with a bold run, resized and set to "Show comment" in Excel, opened and saved.
+- [ ] **The notes the writer produces have not been opened in Excel** (S9; deferred real-app check D8). They are checked structurally by `packages/io/src/xlsx/validate-notes.ts` (element order, ids,
+      relationships, content types; not against the ECMA-376 schemas) and LibreOffice reads them (authors, texts, sheets), but Excel itself has not opened one.
+- [ ] **A shared workbook takes at most 10,000 imported comment threads** (S9; unowned: no later plan entry covers it). A file opened into a workbook that is shared adds at most 10,000 threads in
+      all (about 330 bytes of shared state each); the others are reported (`xlsx.package.sizeLimit`, `comment(s) not imported into a shared workbook`) and not imported. A workbook that is not shared
+      takes up to 100,000, and attaching collaboration afterwards writes them all (as it writes every cell). Repro: open a file with 10,001 notes in a shared workbook.
+- [ ] **The comments panel is last in the tab order and the toolbar's "More tools" menu is not a tab stop** (S9; unowned: no later plan entry covers it). Opening the panel from the toolbar button
+      moves the keyboard into it (so Tab, Shift+Tab and Escape work), but at a window narrower than about 1,900 px the Comments button is in the "More tools" menu, which Tab does not enter, and the
+      grid keeps Tab for its cells. Repro: window 1280 px wide, Tab from the Open button: the focus reaches "More tools" and then the grid; Enter on "More tools" opens a menu no key reaches.
 
 - [ ] **Loading a formula-heavy file into the editor is slow** (found in the S2b review; engine code, outside the reader, so not fixed there;
       candidate owner S20, the scale and worker work). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s

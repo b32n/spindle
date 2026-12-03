@@ -31,6 +31,10 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-COL-06 | row/column clears propagate | covered |  |  | `e2e/sheets/collab.spec.ts` |
 | S-COL-07 | separate rooms are isolated | covered |  |  | `e2e/sheets/collab.spec.ts` |
 | S-COL-08 | the in-process two-pane demo mounts two independent editors | covered |  |  | `e2e/sheets/collab.spec.ts` |
+| S-CMT-04 | a workbook with notes and a threaded comment opens, and the panel lists them all | covered | yes |  | `e2e/sheets/comments.spec.ts` |
+| S-CMT-05 | the panel opens, lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again | covered |  |  | `e2e/sheets/comments.spec.ts` |
+| S-CMT-06 | Download writes the threads as notes, and opening that file again lists them (a threaded comment as one note) | covered |  |  | `e2e/sheets/comments.spec.ts` |
+| S-CMT-07 | Escape over an unsent comment keeps it and the panel and says so; the next Escape closes | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-FMC-02 | Number category: decimal places apply to the cell and the preview shows them | covered |  |  | `e2e/sheets/depth.spec.ts` |
 | S-FMC-03 | Date/Time category: a date pattern is stored on the cell | covered |  |  | `e2e/sheets/depth.spec.ts` |
 | S-FMC-04 | Custom category: a supported pattern is stored and previewed | covered |  |  | `e2e/sheets/depth.spec.ts` |
@@ -51,9 +55,6 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-CMT-01 | add a comment from the panel | covered | yes |  | `e2e/sheets/dialogs-and-readonly.spec.ts` |
 | S-CMT-02 | comments are per-cell; the All tab lists every thread | covered |  |  | `e2e/sheets/dialogs-and-readonly.spec.ts` |
 | S-CMT-03 | Comments panel closes | covered |  |  | `e2e/sheets/dialogs-and-readonly.spec.ts` |
-| S-CMT-04 | a workbook with notes and a threaded comment opens, and the panel lists them all | covered | yes |  | `e2e/sheets/comments.spec.ts` |
-| S-CMT-05 | the panel lists and resolves a thread and closes by the keyboard, and the focus goes back to the grid | covered |  |  | `e2e/sheets/comments.spec.ts` |
-| S-CMT-06 | Download writes the threads as notes, and opening that file again lists them | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-LNK-01 | insert a hyperlink on a cell | covered |  |  | `e2e/sheets/dialogs-and-readonly.spec.ts` |
 | S-FMC-01 | Format Cells dialog opens from the context menu and cancels | covered |  |  | `e2e/sheets/dialogs-and-readonly.spec.ts` |
 | S-RO-01 | typing does not change cells | covered | yes |  | `e2e/sheets/dialogs-and-readonly.spec.ts` |
@@ -536,7 +537,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 469
+- covered: 473
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5
