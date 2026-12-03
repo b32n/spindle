@@ -4,6 +4,7 @@ import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import type { Comment, CommentAuthor, SheetCommentThread } from '@b32nio/spindle-sheets-core';
 import { useComments } from '../hooks/useComments';
 import { useWorkbook } from '../context/WorkbookContext';
+import { commentActionLabel, commentTime, threadLabel } from './commentsPanelText';
 
 // ============================================================================
 // Helpers
@@ -27,19 +28,6 @@ function initials(name: string): string {
   if (parts.length === 0) return '?';
   if (parts.length === 1) return parts[0][0].toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.floor(diff / 1000);
-  if (s < 45) return 'just now';
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString();
 }
 
 const mentionStyle: React.CSSProperties = {
@@ -201,6 +189,7 @@ function Composer({ placeholder, submitLabel, autoFocus, onSubmit }: ComposerPro
           value={value}
           autoFocus={autoFocus}
           placeholder={placeholder}
+          aria-label={placeholder}
           onChange={(e) => {
             setValue(e.target.value);
             syncMentionQuery(e.target.value, e.target.selectionStart ?? e.target.value.length);
@@ -355,12 +344,16 @@ function CommentRow({
             {comment.authorName}
           </span>
           <span style={{ fontSize: '11px', color: '#94a3b8' }}>
-            {relativeTime(comment.createdAt)}
+            {commentTime(comment.createdAt)}
             {comment.editedAt ? ' (edited)' : ''}
           </span>
           <button
             onClick={onDelete}
             title="Delete comment"
+            aria-label={commentActionLabel('Delete', comment.authorName)}
+            // (shown on hover and while it has the keyboard focus: it is a tab stop)
+            onFocus={() => setHovered(true)}
+            onBlur={() => setHovered(false)}
             style={{
               ...iconButton,
               width: 22,
@@ -408,6 +401,8 @@ const ThreadCard = memo(function ThreadCard({
   const resolved = thread.status === 'resolved';
   return (
     <div
+      role="article"
+      aria-label={threadLabel(thread, cellLabel)}
       style={{
         border: '1px solid rgba(15, 23, 42, 0.08)',
         borderRadius: '12px',
@@ -464,6 +459,7 @@ const ThreadCard = memo(function ThreadCard({
           <button
             onClick={onReopen}
             title="Reopen thread"
+            aria-label="Reopen thread"
             style={{ ...iconButton, width: 'auto', padding: '0 10px', gap: 5, color: '#475569' }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(99,102,241,0.08)')}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -475,6 +471,7 @@ const ThreadCard = memo(function ThreadCard({
           <button
             onClick={onResolve}
             title="Resolve thread"
+            aria-label="Resolve thread"
             style={{ ...iconButton, width: 'auto', padding: '0 10px', gap: 5, color: '#475569' }}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = 'rgba(16,185,129,0.1)';
@@ -492,6 +489,7 @@ const ThreadCard = memo(function ThreadCard({
         <button
           onClick={onDeleteThread}
           title="Delete thread"
+          aria-label="Delete thread"
           style={{ ...iconButton, marginLeft: 'auto' }}
           onMouseEnter={(e) => {
             e.currentTarget.style.backgroundColor = '#fef2f2';
@@ -517,11 +515,15 @@ interface SegmentedProps<T extends string> {
   options: Array<{ value: T; label: string }>;
   value: T;
   onChange: (value: T) => void;
+  /** The accessible name of the group of buttons. */
+  label: string;
 }
 
-function Segmented<T extends string>({ options, value, onChange }: SegmentedProps<T>) {
+function Segmented<T extends string>({ options, value, onChange, label }: SegmentedProps<T>) {
   return (
     <div
+      role="group"
+      aria-label={label}
       style={{
         display: 'flex',
         gap: 2,
@@ -536,6 +538,7 @@ function Segmented<T extends string>({ options, value, onChange }: SegmentedProp
           <button
             key={o.value}
             onClick={() => onChange(o.value)}
+            aria-pressed={active}
             style={{
               flex: 1,
               padding: '5px 10px',
@@ -593,6 +596,12 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
 
   return (
     <div
+      role="complementary"
+      aria-label="Comments"
+      // Escape closes the panel from anywhere in it, unless it is closing an @-mention list (which stops the event itself)
+      onKeyDown={(e) => {
+        if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+      }}
       style={{
         height: '100%',
         display: 'flex',
@@ -621,6 +630,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
         <button
           onClick={onClose}
           title="Close"
+          aria-label="Close comments"
           style={{ ...iconButton, marginLeft: 'auto' }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(15,23,42,0.06)')}
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -632,6 +642,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
       {/* Tab switcher */}
       <div style={{ padding: '10px 14px 0' }}>
         <Segmented
+          label="Show comments of"
           value={tab}
           onChange={setTab}
           options={[
@@ -679,6 +690,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
         ) : (
           <>
             <Segmented
+              label="Filter comments by state"
               value={filter}
               onChange={setFilter}
               options={[

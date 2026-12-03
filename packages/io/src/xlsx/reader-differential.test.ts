@@ -45,6 +45,7 @@ import { exportXlsx } from './writer';
 //                           reader had no such fields)
 //   sizePastLastCell        a column's width or hidden state, or a row's height or hidden state, past the last cell: the old reader dropped
 //                           them (it stopped at the last cell), the own reader keeps them as it keeps the default formats of the same columns and rows
+//   comments                a sheet's notes and threaded comments (S9, `threads`): the old reader imported no comments at all
 //   newWarning              a warning the old reader did not have, of one of the kinds listed in NEW_WARNINGS (a missing
 //                           relationship, a duplicate sheet name, a damaged sheet, a cell that is not a number or a date); any
 //                           other new warning is a difference that fails the test
@@ -81,6 +82,7 @@ type Category =
   | 'date1904Kept'
   | 'sheetProperties'
   | 'hiddenActive'
+  | 'comments'
   | 'newWarning';
 
 /**
@@ -281,6 +283,8 @@ function compare(o: SpreadsheetImportResult, n: SpreadsheetImportResult): { unex
       }
     }
     // (the 15 points / 20 pixels every file spells out is the editor's own default, not a difference)
+    if ((os as SpreadsheetSheet).threads === undefined && ns.threads !== undefined) seen.push('comments');
+    else if (asJsonThreads(os.threads) !== asJsonThreads(ns.threads)) unexplained.push(`${os.name}.threads differ`);
     if (ns.visibility !== undefined || ns.tabColor !== undefined || ns.zoom !== undefined || ns.showGridLines !== undefined || ns.rtl !== undefined) seen.push('sheetProperties');
     if (ns.columnStyles || ns.rowStyles || ns.defaultColumnWidth !== undefined || (ns.defaultRowHeight !== undefined && ns.defaultRowHeight !== 20)) seen.push('lineFormats');
     const asJson = (v: unknown) => JSON.stringify(v, (_k, x) => (x instanceof Map ? [...x] : x instanceof Set ? [...x] : x));
@@ -318,6 +322,8 @@ function compare(o: SpreadsheetImportResult, n: SpreadsheetImportResult): { unex
   }
   return { unexplained, seen };
 }
+
+const asJsonThreads = (v: unknown): string => JSON.stringify(v ?? null);
 
 const tally = (seen: Category[]): Record<string, number> => {
   const out: Record<string, number> = {};
@@ -399,7 +405,7 @@ describe('differential: own reader against the exceljs reader, over the corpus',
     // (S8b: the implicit-intersection fixture saves two formulas whose result in the plan's Excel values is 0, IF(A1:A3>1,1,0) in F1 and IF(Col>1,1,0) in H1: 6 became 8)
     // (S6: the styles-theme and styles-basic files carry the pattern fills, border styles, indent and shrink-to-fit the old reader dropped; a pattern
     // or gradient fill's colours count as resolved colours too)
-    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, date1904Kept: 12, falsyResult: 8, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
+    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, comments: 3, date1904Kept: 12, falsyResult: 8, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
   });
 
   it('lists the files the old reader could not read: the own reader reads them or refuses them with an ImportError', async () => {

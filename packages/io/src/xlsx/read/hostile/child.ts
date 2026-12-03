@@ -188,6 +188,9 @@ export interface SheetProbe {
   extLst: number;
   dimension?: string;
   formulaChars: number;
+  /** Threads and comments kept (S9). */
+  threads: number;
+  comments: number;
 }
 
 export interface Probe {

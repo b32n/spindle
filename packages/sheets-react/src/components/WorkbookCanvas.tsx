@@ -1394,7 +1394,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             zIndex: 30,
           }}
         >
-          <CommentsPanel activeCell={activeCell} onClose={() => setShowComments(false)} />
+          <CommentsPanel activeCell={activeCell} onClose={() => { setShowComments(false); focusGridCanvas(canvasGridRef.current); }} />
         </div>
       )}
 

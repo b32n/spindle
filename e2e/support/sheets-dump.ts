@@ -38,6 +38,8 @@ export interface DumpedSheet {
   };
   /** The workbook's defined names (S8; the same list on every sheet): name, the name of the sheet it is local to, what it refers to. */
   names: Array<{ name: string; scope?: string; refersTo: string; hidden?: true; comment?: string }>;
+  /** The comment threads (S9) in the order the sheet holds them: A1 address of the cell, state, and each comment's author and text. */
+  threads: Array<{ cell: string; status: string; comments: Array<[string, string]> }>;
 }
 
 /** Read every sheet of the demo's workbook (model, not pixels) for the first `rows` x `cols` cells. */
@@ -112,6 +114,19 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
             date1904: wb.date1904,
           },
           names,
+          threads: sheet.comments
+            .getThreads()
+            .map(
+              (t: {
+                anchor: { rowId: string; colId: string };
+                status: string;
+                comments: Array<{ authorName: string; body: string }>;
+              }) => ({
+                cell: `${label(sheet.getColIndex(t.anchor.colId))}${sheet.getRowIndex(t.anchor.rowId) + 1}`,
+                status: t.status,
+                comments: t.comments.map((c) => [c.authorName, c.body]),
+              })
+            ),
         };
       });
     },

@@ -43,6 +43,8 @@ importXlsx(bytes, { limits }).then(
           extLst: s.details?.extLst?.length ?? 0,
           dimension: s.details?.dimension,
           formulaChars: [...s.cells.values()].reduce((n, c) => n + (c.formula?.length ?? 0), 0),
+          threads: s.threads?.length ?? 0,
+          comments: (s.threads ?? []).reduce((n, t) => n + t.comments.length, 0),
         })),
         sharedStrings: result.sharedStrings?.length ?? 0,
         definedNames: result.workbook?.definedNames.length ?? 0,

@@ -1,0 +1,37 @@
+import type { SheetCommentThread } from '@b32nio/spindle-sheets-core';
+
+// The words of the comments panel that a screen reader and the keyboard rely on, as plain functions (the panel's own markup is not
+// mounted under Jest): the accessible names of its regions, threads and icon buttons, and the time a comment shows.
+
+/** The date an imported note has when its file gives none (`UNKNOWN_DATE` of sheets-core): no time is shown for it. */
+const UNKNOWN_DATE_MS = 0;
+
+/** The time shown next to a comment: `''` for a date that is not one or that is the unknown date of a note, else the relative form. */
+export function commentTime(iso: string, now: number = Date.now(), locale?: string): string {
+  const at = new Date(iso).getTime();
+  if (!Number.isFinite(at) || at === UNKNOWN_DATE_MS) return '';
+  const s = Math.floor((now - at) / 1000);
+  if (s < 45) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 7) return `${d}d ago`;
+  return new Date(at).toLocaleDateString(locale);
+}
+
+/** The accessible name of a thread: where it is, how many comments, whether it is resolved, and who started it. */
+export function threadLabel(thread: SheetCommentThread, cellLabel: string | undefined): string {
+  const count = thread.comments.length;
+  const first = thread.comments[0]?.authorName;
+  return [
+    cellLabel ? `Comment thread on ${cellLabel}` : 'Comment thread',
+    `${count} ${count === 1 ? 'comment' : 'comments'}`,
+    ...(thread.status === 'resolved' ? ['resolved'] : []),
+    ...(first ? [`started by ${first}`] : []),
+  ].join(', ');
+}
+
+/** The accessible name of a button that acts on one comment (`Delete comment by Ann`). */
+export const commentActionLabel = (action: string, authorName: string): string => `${action} comment by ${authorName || 'unknown author'}`;

@@ -163,3 +163,46 @@ describeHeavy('hyperlinks and their relationships: the detector looks each up, i
     // (the time limit of the child, 40 s, is the failure for a search per link: it took 45 s)
   }, 100_000);
 });
+
+describeHeavy('comments (S9): bounded in time and memory from a small zip', () => {
+  const sum = (p: Probe, key: 'threads' | 'comments'): number => p.sheets.reduce((n, s) => n + s[key], 0);
+
+  it('comments-100k: a hundred thousand notes are all kept (the default limit), within 768 MB', async () => {
+    const { run, zipBytes } = await build('comments-100k', 768, 60_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(zipBytes).toBeLessThan(4 * MB);
+    expect([sum(run.probe, 'threads'), sum(run.probe, 'comments')]).toEqual([100_000, 100_000]);
+    expect(run.probe.warnings).toBe(0);
+    expect(run.probe.limitLoss).toEqual([]);
+  }, 150_000);
+
+  it('comments-text-64mb: 64 MB of text in one note is cut at 32,767 characters and reported, within 512 MB', async () => {
+    const { run } = await build('comments-text-64mb', 512, 60_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(sum(run.probe, 'comments')).toBe(1);
+    expect(run.probe.limitLoss?.map((i) => [i.label, i.count])).toEqual([['comment(s) cut at 32,767 characters', 1]]);
+  }, 150_000);
+
+  it('threaded-200k-loops: 200,000 threaded comments whose parents loop are read in linear time, the ones past the limit reported', async () => {
+    const { run } = await build('threaded-200k-loops', 768, 60_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    // a hundred thousand are kept, in two-comment loops: one thread of each pair (the loop's first is promoted to the root)
+    expect([sum(run.probe, 'threads'), sum(run.probe, 'comments')]).toEqual([50_000, 100_000]);
+    expect(run.probe.limitLoss?.map((i) => [i.label, i.count])).toEqual([['comment(s) not imported', 100_000]]);
+    expect(run.probe.warnings).toBeLessThan(5);
+  }, 150_000);
+
+  it('comments-1000-sheets-one-part: a comments part that a thousand sheets name is read once', async () => {
+    const { run } = await build('comments-1000-sheets-one-part', 768, 60_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(sum(run.probe, 'comments')).toBe(1000);
+    expect(run.probe.warnings).toBe(21);
+  }, 150_000);
+
+  it('comments-100k: the loss detector looks at a hundred thousand notes in seconds, within 768 MB', async () => {
+    const bytes = await buildShape('comments-100k');
+    const run = importInChild(bytes, { heapMb: 768, timeoutMs: 60_000, script: DETECT_PROBE });
+    expect(survived(run)).toEqual(SURVIVED);
+    expect((run.probe as unknown as { items: unknown[] }).items).toEqual([]);
+  }, 150_000);
+});
