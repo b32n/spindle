@@ -7,6 +7,7 @@ import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
 import { WorkbookImpl } from '../workbook';
 import { validateNotesPackage } from '../../../io/src/xlsx/validate-notes';
 import { MAX_SHARED_THREADS } from '../comments';
+import { columnIndexToLabel } from '../formula-parser/cell-reference';
 
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(resolve(__dirname, '../../../../fixtures/xlsx', name)));
 const cellsOf = (wb: WorkbookImpl) => {
@@ -70,6 +71,48 @@ describe('comments through XLSX', () => {
     const again = new WorkbookImpl('c', 'C');
     await importFromXlsx(await exportToXlsx(back), again);
     expect(cellsOf(again)).toEqual(cellsOf(back));
+  });
+
+  // A note on a cell of a merged range that is not the range's top-left cell (the plan's risk "comment on a merged cell"). Decision: the note stays at its
+  // own `ref`, as the file has it (nothing moves it to the anchor on import or export); a note Excel itself creates on a merged range is on the top-left cell
+  // as far as is known, which is not checked against the app (D8).
+  describe('a note on a merged cell that is not its anchor', () => {
+    const withMerge = async (): Promise<Uint8Array> => {
+      const zip = await JSZip.loadAsync(fixture('comments.xlsx'));
+      const sheetPart = 'xl/worksheets/sheet1.xml';
+      const xml = await zip.file(sheetPart)!.async('string');
+      // A2:C3 holds the note of A2 (the anchor) and the note of B3 (inside the range, not the anchor); C4 is outside
+      zip.file(sheetPart, xml.replace('</sheetData>', '</sheetData><mergeCells count="1"><mergeCell ref="A2:C3"/></mergeCells>'));
+      return zip.generateAsync({ type: 'uint8array' });
+    };
+    const refsOf = async (bytes: Uint8Array): Promise<string[]> => [...(await JSZip.loadAsync(bytes).then((z) => z.file('xl/comments1.xml')!.async('string'))).matchAll(/<comment ref="([A-Z]+\d+)"/g)].map((m) => m[1]);
+
+    it('is imported at its own cell, lists under that cell, is written at its own ref, and a re-open gives the same threads and the same merge', async () => {
+      const wb = new WorkbookImpl('w', 'W');
+      const { loss } = await importFromXlsx(await withMerge(), wb);
+      expect(loss.items.map((i) => i.id)).not.toContain('xlsx.comments');
+      const sheet = wb.getSheet();
+      expect(sheet.getMergedRegions()).toEqual([{ startRow: 1, startCol: 0, endRow: 2, endCol: 2 }]);
+      // imported: the anchor's note and the inner cell's note are both there, each on its own cell (B3 is row 2, column 1)
+      expect(cellsOf(wb).map((t) => [t[0], t[1]])).toEqual([[1, 0], [2, 1], [3, 2]]);
+      // the panel's listing (`useComments`: the label from the anchor's row and column indexes, "This cell" from the cell's ids) names B3 and finds it by B3
+      const labels = sheet.comments.getThreads().map((t) => `${columnIndexToLabel(sheet.getColIndex(t.anchor.colId)!)}${sheet.getRowIndex(t.anchor.rowId)! + 1}`);
+      expect(labels).toEqual(['A2', 'B3', 'C4']);
+      expect(sheet.comments.getThreadsForCell(sheet.getRowId(2)!, sheet.getColId(1)!).map((t) => t.comments[0].body)).toEqual(['Second note, with <markup> & an ampersand.']);
+      // exported: at its own ref, the merge as it was
+      const bytes = await exportToXlsx(wb);
+      expect(await refsOf(bytes)).toEqual(['A2', 'B3', 'C4']);
+      expect(await validateNotesPackage(bytes)).toEqual([]);
+      // re-open: the same threads (the thread with replies as the one note it is written as), the same merge, and the same again one generation later
+      const back = new WorkbookImpl('b', 'B');
+      await importFromXlsx(bytes, back);
+      expect(back.getSheet().getMergedRegions()).toEqual(sheet.getMergedRegions());
+      expect(cellsOf(back).map((t) => [t[0], t[1], t[2]])).toEqual(cellsOf(wb).map((t) => [t[0], t[1], t[2]]));
+      const again = new WorkbookImpl('c', 'C');
+      await importFromXlsx(await exportToXlsx(back), again);
+      expect(cellsOf(again)).toEqual(cellsOf(back));
+      expect(again.getSheet().getMergedRegions()).toEqual(sheet.getMergedRegions());
+    });
   });
 
   it('does not write a thread whose row was deleted', async () => {
