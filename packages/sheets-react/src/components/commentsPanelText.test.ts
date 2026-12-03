@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SheetCommentThread } from '@b32nio/spindle-sheets-core';
-import { closesPanel, commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, threadLabel } from './commentsPanelText';
+import { closesPanel, commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, focusPanelOnOpen, threadLabel } from './commentsPanelText';
 
 const NOW = Date.parse('2026-06-15T12:00:00.000Z');
 const iso = (msAgo: number): string => new Date(NOW - msAgo).toISOString();
@@ -68,6 +68,18 @@ describe('threadLabel and commentActionLabel', () => {
 
 // CommentsPanel.tsx is not mounted under Jest: this reads the source and guards the attributes that make it usable without a mouse and by a
 // screen reader (their words are the tested functions above); the keyboard path itself is e2e S-CMT-05.
+describe('focusPanelOnOpen', () => {
+  it('puts the keyboard in the panel unless it is in it already (a composer that took it), and does nothing without the panel', () => {
+    const log: string[] = [];
+    const root = { contains: (n: unknown) => n === 'inside', focus: () => log.push('focus') };
+    focusPanelOnOpen(root, 'grid');
+    focusPanelOnOpen(root, null);
+    focusPanelOnOpen(root, 'inside');
+    focusPanelOnOpen(null, 'grid');
+    expect(log).toEqual(['focus', 'focus']);
+  });
+});
+
 describe('comments panel wiring', () => {
   const panel = fs.readFileSync(path.join(__dirname, 'CommentsPanel.tsx'), 'utf8');
   const canvas = fs.readFileSync(path.join(__dirname, 'WorkbookCanvas.tsx'), 'utf8');
@@ -76,6 +88,8 @@ describe('comments panel wiring', () => {
     expect(panel).toMatch(/role="complementary"\s+aria-label="Comments"/);
     expect(panel).toContain('onKeyDown={(e) => handleEscape(escapeAction(e, draftsOf(e.currentTarget), draftWarning), e)}');
     expect(panel).toContain('onInput={() => setDraftWarning(false)}');
+    expect(panel).toContain('useEffect(() => focusPanelOnOpen(rootRef.current, document.activeElement), []);');
+    expect(panel).toMatch(/ref=\{rootRef\}\s+tabIndex=\{-1\}\s+role="complementary"/);
     expect(panel).toMatch(/\{draftWarning && \(\s+<div role="status"/);
     for (const name of ['Close comments', 'Resolve thread', 'Reopen thread', 'Delete thread']) expect(panel).toContain(`aria-label="${name}"`);
     expect(panel).toContain("aria-label={commentActionLabel('Delete', comment.authorName)}");

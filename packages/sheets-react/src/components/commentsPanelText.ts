@@ -53,3 +53,8 @@ export const draftsOf = (root: { querySelectorAll(selector: string): ArrayLike<{
 
 /** What the panel says after the first Escape over an unsent comment. */
 export const DRAFT_WARNING = 'You have an unsent comment. Press Escape again to discard it and close, or send it first.';
+
+/** Opening the panel (it comes after the grid in the tab order, and the grid keeps Tab for its cells) puts the keyboard in it, unless a composer took it already. */
+export function focusPanelOnOpen(root: { contains(node: unknown): boolean; focus(): void } | null, active: unknown): void {
+  if (root !== null && !root.contains(active)) root.focus();
+}

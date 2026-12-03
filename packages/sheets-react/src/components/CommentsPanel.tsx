@@ -1,10 +1,10 @@
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { X, Check, RotateCcw, Trash2, MessageSquare } from 'lucide-react';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import type { Comment, CommentAuthor, SheetCommentThread } from '@b32nio/spindle-sheets-core';
 import { useComments } from '../hooks/useComments';
 import { useWorkbook } from '../context/WorkbookContext';
-import { commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, threadLabel, type EscapeAction } from './commentsPanelText';
+import { commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, focusPanelOnOpen, threadLabel, type EscapeAction } from './commentsPanelText';
 
 // ============================================================================
 // Helpers
@@ -575,6 +575,8 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
   const [tab, setTab] = useState<CommentTab>('cell');
   const [filter, setFilter] = useState<CommentFilter>('open');
   const [draftWarning, setDraftWarning] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => focusPanelOnOpen(rootRef.current, document.activeElement), []);
   const handleEscape = (action: EscapeAction, e: React.KeyboardEvent): void => {
     if (action === 'warn') e.preventDefault();
     setDraftWarning(action === 'warn');
@@ -592,16 +594,24 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
     .filter((t) => filter === 'all' || t.status === filter)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+  // an action that takes its own button away (a resolved thread leaves the "Open" list, a deleted comment goes) first moves the keyboard to
+  // the panel, so it is not lost to the page
+  const keepFocus = (action: () => void) => (): void => {
+    rootRef.current?.focus();
+    action();
+  };
   const threadCallbacks = (thread: SheetCommentThread) => ({
     onReply: (body: string, mentions: string[]) => comments.addReply(thread.id, body, mentions),
-    onResolve: () => comments.resolveThread(thread.id),
-    onReopen: () => comments.reopenThread(thread.id),
-    onDeleteThread: () => comments.deleteThread(thread.id),
-    onDeleteComment: (commentId: string) => comments.deleteComment(thread.id, commentId),
+    onResolve: keepFocus(() => comments.resolveThread(thread.id)),
+    onReopen: keepFocus(() => comments.reopenThread(thread.id)),
+    onDeleteThread: keepFocus(() => comments.deleteThread(thread.id)),
+    onDeleteComment: (commentId: string) => keepFocus(() => comments.deleteComment(thread.id, commentId))(),
   });
 
   return (
     <div
+      ref={rootRef}
+      tabIndex={-1}
       role="complementary"
       aria-label="Comments"
       // Escape closes the panel from anywhere in it, unless it is closing an @-mention list (which stops the event itself), and the first
@@ -618,6 +628,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
         borderLeft: '1px solid rgba(15, 23, 42, 0.1)',
         boxShadow: '-8px 0 24px -12px rgba(15, 23, 42, 0.15)',
         fontFamily: FONT,
+        outline: 'none',
       }}
     >
       {/* Header */}

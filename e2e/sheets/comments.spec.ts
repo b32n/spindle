@@ -32,8 +32,39 @@ const threads = (page: Page) =>
     }));
   });
 
+/** What has the keyboard focus: its name (label, title or text), the thread it is in and whether it is in the comments panel. */
+const focused = (page: Page) =>
+  page.evaluate(() => {
+    const el = document.activeElement as HTMLElement | null;
+    return {
+      name:
+        el?.getAttribute('aria-label') ??
+        el?.getAttribute('title') ??
+        el?.textContent?.trim() ??
+        '',
+      article: el?.closest('[role=article]')?.getAttribute('aria-label') ?? '',
+      inPanel: el?.closest('[role=complementary]') != null,
+    };
+  });
+
+/** Press `key` (Tab by default) until the focus is on what `test` accepts: the same presses a person makes, at most 60 of them. */
+async function tabUntil(
+  page: Page,
+  test: (f: Awaited<ReturnType<typeof focused>>) => boolean,
+  key = 'Tab'
+): Promise<Awaited<ReturnType<typeof focused>>> {
+  for (let i = 0; i < 60; i++) {
+    await page.keyboard.press(key);
+    const f = await focused(page);
+    if (test(f)) return f;
+  }
+  throw new Error(`the keyboard focus never reached the control after 60 presses of ${key}`);
+}
+
 test.describe('sheets: notes and threaded comments of a file', () => {
   test.describe.configure({ timeout: 120_000 });
+  // wide enough for the Comments button to be in the toolbar (below that it is in the "More tools" menu, which the keyboard does not open)
+  test.use({ viewport: { width: 1920, height: 1000 } });
   let sheet: SheetsPage;
   let pageErrors: string[];
   let alerts: string[];
@@ -94,31 +125,39 @@ test.describe('sheets: notes and threaded comments of a file', () => {
     await expect(threaded).toContainText('Confirmed.');
   });
 
-  test('S-CMT-05 the panel lists and resolves a thread and closes by the keyboard, and the focus goes back to the grid', async ({
+  test('S-CMT-05 the panel opens, lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again', async ({
     page,
   }) => {
-    // (the toolbar button can sit in the "More tools" menu at this width, so it is opened the way the other specs do; the panel is driven by keys)
-    await sheet.toolbar('Comments').click();
+    // the toolbar button is a tab stop of the toolbar (at this width it is not in the "More tools" menu)
+    await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(1);
+    await tabUntil(page, (f) => f.name === 'Comments');
+    await page.keyboard.press('Enter');
     const panel = page.getByRole('complementary', { name: 'Comments' });
     await expect(panel).toBeVisible();
-    const all = panel
-      .getByRole('group', { name: 'Show comments of' })
-      .getByRole('button', { name: 'All', exact: true });
-    await all.focus();
+    // opening it put the keyboard in it (here in the composer of the empty cell A1)
+    expect((await focused(page)).inPanel).toBe(true);
+    // back to the tab buttons and on to "All" with Shift+Tab, then Enter
+    await tabUntil(page, (f) => f.name === 'All' && f.inPanel, 'Shift+Tab');
     await page.keyboard.press('Enter');
-    await expect(all).toHaveAttribute('aria-pressed', 'true');
+    await expect(
+      panel
+        .getByRole('group', { name: 'Show comments of' })
+        .getByRole('button', { name: 'All', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
     await expect(panel.getByRole('article')).toHaveCount(3);
-    // resolve the threaded comment: its button is reached and pressed with the keyboard
-    const threaded = panel.getByRole('article', { name: /C4, 2 comments/ });
-    await threaded.getByRole('button', { name: 'Resolve thread' }).focus();
+    // forward with Tab to the resolve button of the threaded comment, and press it
+    const resolve = await tabUntil(
+      page,
+      (f) => f.name === 'Resolve thread' && /C4, 2 comments/.test(f.article)
+    );
+    expect(resolve.inPanel).toBe(true);
     await page.keyboard.press('Enter');
     await expect
       .poll(async () => (await threads(page)).map((t: { status: string }) => t.status))
       .toEqual(['open', 'open', 'resolved']);
     // (the "Open" filter no longer lists it)
     await expect(panel.getByRole('article')).toHaveCount(2);
-    // Escape closes the panel and the grid has the keyboard again
-    await panel.getByRole('button', { name: 'Close comments' }).focus();
+    // Escape, from wherever the keyboard is in the panel, closes it (no unsent comment): the grid has the keyboard again
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('CANVAS');
@@ -150,5 +189,39 @@ test.describe('sheets: notes and threaded comments of a file', () => {
     const again = (await dumpWorkbook(page))[0].threads;
     expect(again.map((t) => [t.cell, t.status])).toEqual(first.map((t) => [t.cell, 'open']));
     expect(again.slice(0, 2)).toEqual(first.slice(0, 2));
+  });
+
+  test('S-CMT-07 Escape over an unsent comment keeps it and the panel and says so; the next Escape closes', async ({
+    page,
+  }) => {
+    await tabUntil(page, (f) => f.name === 'Comments');
+    await page.keyboard.press('Enter');
+    const panel = page.getByRole('complementary', { name: 'Comments' });
+    await expect(panel).toBeVisible();
+    // the cell A1 (it has no thread) is selected: the panel offers its composer, and the person starts a comment in it
+    await sheet.select(0, 0);
+    const composer = panel.getByRole('textbox', { name: /Add a comment/ });
+    await composer.click();
+    await expect(composer).toBeFocused();
+    await page.keyboard.type('half a thought');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeVisible();
+    await expect(composer).toHaveValue('half a thought');
+    await expect(panel.getByRole('status')).toContainText('unsent comment');
+    // typing again takes the warning away; the next Escape says it again, and one after that closes
+    await page.keyboard.type('!');
+    await expect(panel.getByRole('status')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    await expect(panel.getByRole('status')).toContainText('unsent comment');
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('CANVAS');
+    // an empty composer does not hold the panel: it opens again, empty, and one Escape closes it
+    await sheet.toolbar('Comments').click();
+    await expect(panel).toBeVisible();
+    await expect(composer).toHaveValue('');
+    await expect(composer).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
   });
 });
