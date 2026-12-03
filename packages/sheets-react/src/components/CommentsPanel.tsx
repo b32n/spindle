@@ -4,7 +4,7 @@ import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import type { Comment, CommentAuthor, SheetCommentThread } from '@b32nio/spindle-sheets-core';
 import { useComments } from '../hooks/useComments';
 import { useWorkbook } from '../context/WorkbookContext';
-import { commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, focusPanelOnOpen, threadLabel, type EscapeAction } from './commentsPanelText';
+import { COMMENTS_PAGE, commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, focusPanelOnOpen, showMoreLabel, threadLabel, visibleComments, type EscapeAction } from './commentsPanelText';
 
 // ============================================================================
 // Helpers
@@ -399,6 +399,8 @@ const ThreadCard = memo(function ThreadCard({
   onDeleteComment,
 }: ThreadCardProps) {
   const resolved = thread.status === 'resolved';
+  const [limit, setLimit] = useState(COMMENTS_PAGE);
+  const { shown, hidden } = visibleComments(thread.comments, limit);
   return (
     <div
       role="article"
@@ -435,9 +437,18 @@ const ThreadCard = memo(function ThreadCard({
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {thread.comments.map((c) => (
+        {shown.map((c) => (
           <CommentRow key={c.id} comment={c} onDelete={() => onDeleteComment(c.id)} />
         ))}
+        {hidden > 0 && (
+          <button
+            type="button"
+            onClick={() => setLimit((n) => n + COMMENTS_PAGE)}
+            style={{ ...iconButton, width: 'auto', padding: '0 10px', color: '#475569', fontSize: '12px', fontWeight: 500 }}
+          >
+            {showMoreLabel(hidden)}
+          </button>
+        )}
       </div>
 
       {!resolved && (

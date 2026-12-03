@@ -63,7 +63,7 @@ async function tabUntil(
 
 test.describe('sheets: notes and threaded comments of a file', () => {
   test.describe.configure({ timeout: 120_000 });
-  // wide enough for the Comments button to be in the toolbar (below that it is in the "More tools" menu, which the keyboard does not open)
+  // wide enough for the Comments button to be in the toolbar (below that it is in the "More tools" menu: see S-CMT-05 and sheets TODO)
   test.use({ viewport: { width: 1920, height: 1000 } });
   let sheet: SheetsPage;
   let pageErrors: string[];
@@ -125,7 +125,50 @@ test.describe('sheets: notes and threaded comments of a file', () => {
     await expect(threaded).toContainText('Confirmed.');
   });
 
-  test('S-CMT-05 the panel opens, lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again', async ({
+  test.describe('at 1,280 px (the Comments button is in the "More tools" menu, which Tab does not enter)', () => {
+    test.use({ viewport: { width: 1280, height: 800 } });
+
+    test('S-CMT-05 Shift+F2 on the grid opens the panel, which lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again', async ({
+      page,
+    }) => {
+      // the toolbar has no Comments button at this width: the shortcut is the way to the panel without a mouse
+      await expect(page.getByRole('button', { name: 'Comments', exact: true })).toHaveCount(0);
+      await sheet.select(0, 0);
+      await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('CANVAS');
+      await page.keyboard.press('Shift+F2');
+      const panel = page.getByRole('complementary', { name: 'Comments' });
+      await expect(panel).toBeVisible();
+      // opening it put the keyboard in it (here in the composer of the empty cell A1)
+      expect((await focused(page)).inPanel).toBe(true);
+      // back to the tab buttons and on to "All" with Shift+Tab, then Enter
+      await tabUntil(page, (f) => f.name === 'All' && f.inPanel, 'Shift+Tab');
+      await page.keyboard.press('Enter');
+      await expect(
+        panel
+          .getByRole('group', { name: 'Show comments of' })
+          .getByRole('button', { name: 'All', exact: true })
+      ).toHaveAttribute('aria-pressed', 'true');
+      await expect(panel.getByRole('article')).toHaveCount(3);
+      // forward with Tab to the resolve button of the threaded comment, and press it
+      const resolve = await tabUntil(
+        page,
+        (f) => f.name === 'Resolve thread' && /C4, 2 comments/.test(f.article)
+      );
+      expect(resolve.inPanel).toBe(true);
+      await page.keyboard.press('Enter');
+      await expect
+        .poll(async () => (await threads(page)).map((t: { status: string }) => t.status))
+        .toEqual(['open', 'open', 'resolved']);
+      // (the "Open" filter no longer lists it)
+      await expect(panel.getByRole('article')).toHaveCount(2);
+      // Escape, from wherever the keyboard is in the panel, closes it (no unsent comment): the grid has the keyboard again
+      await page.keyboard.press('Escape');
+      await expect(panel).toBeHidden();
+      await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('CANVAS');
+    });
+  });
+
+  test('S-CMT-08 the Comments button of the toolbar is a tab stop (wide window): Enter opens the panel, which lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again', async ({
     page,
   }) => {
     // the toolbar button is a tab stop of the toolbar (at this width it is not in the "More tools" menu)

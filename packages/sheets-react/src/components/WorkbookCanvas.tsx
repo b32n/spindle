@@ -13,6 +13,7 @@ import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
 import { dateSystemOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
+import { COMMENTS_PANEL_SELECTOR, openCommentsFromKey } from './commentsPanelText';
 import { ContextMenu } from './ContextMenu';
 import { HeaderContextMenu } from './HeaderContextMenu';
 import { FilterModal } from './FilterModal';
@@ -865,6 +866,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         return;
       }
       
+      // Shift+F2 opens the comments panel without a mouse, at any width of the window (`openCommentsFromKey`)
+      if (openCommentsFromKey(e, readOnly, containerRef.current?.querySelector<HTMLElement>(COMMENTS_PANEL_SELECTOR) ?? null, () => setShowComments(true))) return;
+
       // Handle modifier key shortcuts (Ctrl/Cmd + key)
       if (isCtrl) {
         switch (key) {

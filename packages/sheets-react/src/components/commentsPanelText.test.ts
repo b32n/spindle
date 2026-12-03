@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { SheetCommentThread } from '@b32nio/spindle-sheets-core';
-import { closesPanel, commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, focusPanelOnOpen, threadLabel } from './commentsPanelText';
+import { closesPanel, COMMENTS_PANEL_SELECTOR, COMMENTS_PAGE, COMMENTS_SHORTCUT, commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, focusPanelOnOpen, openCommentsFromKey, showMoreLabel, threadLabel, visibleComments } from './commentsPanelText';
 
 const NOW = Date.parse('2026-06-15T12:00:00.000Z');
 const iso = (msAgo: number): string => new Date(NOW - msAgo).toISOString();
@@ -80,6 +80,68 @@ describe('focusPanelOnOpen', () => {
   });
 });
 
+describe('openCommentsFromKey', () => {
+  const key = (over: Partial<{ key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean }> = {}) => {
+    const e = { key: 'F2', shiftKey: true, ctrlKey: false, metaKey: false, altKey: false, prevented: 0, preventDefault() { this.prevented++; }, ...over };
+    return e;
+  };
+
+  it('opens the panel on Shift+F2, or puts the keyboard in it when it is open, and stops the browser from using the key', () => {
+    const log: string[] = [];
+    const open = () => log.push('open');
+    const e1 = key();
+    expect(openCommentsFromKey(e1, false, null, open)).toBe(true);
+    const e2 = key();
+    expect(openCommentsFromKey(e2, false, { focus: () => log.push('focus') }, open)).toBe(true);
+    expect(log).toEqual(['open', 'focus']);
+    expect([e1.prevented, e2.prevented]).toEqual([1, 1]);
+  });
+
+  it('leaves every other key alone: F2 by itself, other keys with Shift, a chord with Ctrl, Cmd or Alt, and any key of a read-only workbook (it has no panel)', () => {
+    const log: string[] = [];
+    const open = () => log.push('open');
+    const others = [key({ shiftKey: false }), key({ key: 'F3' }), key({ key: 'f' }), key({ ctrlKey: true }), key({ metaKey: true }), key({ altKey: true })];
+    for (const e of others) {
+      expect(openCommentsFromKey(e, false, null, open)).toBe(false);
+      expect(e.prevented).toBe(0);
+    }
+    const readOnly = key();
+    expect(openCommentsFromKey(readOnly, true, null, open)).toBe(false);
+    expect([log, readOnly.prevented]).toEqual([[], 0]);
+  });
+
+  it('is a documented chord, and the panel is found by the region the panel renders', () => {
+    expect(COMMENTS_SHORTCUT).toBe('Shift+F2');
+    expect(fs.readFileSync(path.join(__dirname, '../../../../documentation/sheets/components.md'), 'utf8')).toContain(`**${COMMENTS_SHORTCUT} on the grid**`);
+    const panel = fs.readFileSync(path.join(__dirname, 'CommentsPanel.tsx'), 'utf8');
+    expect(panel).toMatch(/role="complementary"\s+aria-label="Comments"/);
+    expect(COMMENTS_PANEL_SELECTOR).toBe('[role="complementary"][aria-label="Comments"]');
+  });
+});
+
+describe('long threads', () => {
+  it('draws a page of comments at first and says how many are left out, a page more at a time (the last page whatever is left)', () => {
+    const all = Array.from({ length: 120 }, (_, i) => i);
+    expect(visibleComments(all, COMMENTS_PAGE)).toEqual({ shown: all.slice(0, 50), hidden: 70 });
+    expect(visibleComments(all, 100)).toEqual({ shown: all.slice(0, 100), hidden: 20 });
+    expect(visibleComments(all, 150)).toEqual({ shown: all, hidden: 0 });
+    expect(visibleComments([], COMMENTS_PAGE)).toEqual({ shown: [], hidden: 0 });
+    expect(showMoreLabel(120)).toBe('Show 50 more comments (120 not shown)');
+    expect(showMoreLabel(51)).toBe('Show 50 more comments (51 not shown)');
+    expect(showMoreLabel(50)).toBe('Show 50 more comments');
+    expect(showMoreLabel(1)).toBe('Show 1 more comment');
+  });
+
+  it('the card is wired to them: a button, so the keyboard reaches it, adds a page', () => {
+    const panel = fs.readFileSync(path.join(__dirname, 'CommentsPanel.tsx'), 'utf8');
+    expect(panel).toContain('const [limit, setLimit] = useState(COMMENTS_PAGE);');
+    expect(panel).toContain('const { shown, hidden } = visibleComments(thread.comments, limit);');
+    expect(panel).toMatch(/\{hidden > 0 && \(\s+<button\s+type="button"\s+onClick=\{\(\) => setLimit\(\(n\) => n \+ COMMENTS_PAGE\)\}/);
+    expect(panel).toContain('{showMoreLabel(hidden)}');
+    expect(panel).toContain('{shown.map((c) => (');
+  });
+});
+
 describe('comments panel wiring', () => {
   const panel = fs.readFileSync(path.join(__dirname, 'CommentsPanel.tsx'), 'utf8');
   const canvas = fs.readFileSync(path.join(__dirname, 'WorkbookCanvas.tsx'), 'utf8');
@@ -103,6 +165,15 @@ describe('comments panel wiring', () => {
     expect(panel).toContain('role="article"');
     expect(panel).toContain('aria-label={threadLabel(thread, cellLabel)}');
     expect(panel).toContain('{commentTime(comment.createdAt)}');
+  });
+
+  it('the grid\'s global key handler opens the panel with the tested chord, after the checks that keep it out of text fields and cell editing', () => {
+    const call = 'if (openCommentsFromKey(e, readOnly, containerRef.current?.querySelector<HTMLElement>(COMMENTS_PANEL_SELECTOR) ?? null, () => setShowComments(true))) return;';
+    expect(canvas).toContain(call);
+    const at = canvas.indexOf(call);
+    expect(at).toBeGreaterThan(canvas.indexOf('target.isContentEditable'));
+    expect(at).toBeGreaterThan(canvas.indexOf('if (editingCell) {'));
+    expect(at).toBeLessThan(canvas.indexOf('if (isCtrl) {'));
   });
 
   it('gives the keyboard back to the grid when the panel closes', () => {

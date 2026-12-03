@@ -32,7 +32,8 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-COL-07 | separate rooms are isolated | covered |  |  | `e2e/sheets/collab.spec.ts` |
 | S-COL-08 | the in-process two-pane demo mounts two independent editors | covered |  |  | `e2e/sheets/collab.spec.ts` |
 | S-CMT-04 | a workbook with notes and a threaded comment opens, and the panel lists them all | covered | yes |  | `e2e/sheets/comments.spec.ts` |
-| S-CMT-05 | the panel opens, lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again | covered |  |  | `e2e/sheets/comments.spec.ts` |
+| S-CMT-05 | Shift+F2 on the grid opens the panel, which lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again | covered |  |  | `e2e/sheets/comments.spec.ts` |
+| S-CMT-08 | the Comments button of the toolbar is a tab stop (wide window): Enter opens the panel, which lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-CMT-06 | Download writes the threads as notes, and opening that file again lists them (a threaded comment as one note) | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-CMT-07 | Escape over an unsent comment keeps it and the panel and says so; the next Escape closes | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-FMC-02 | Number category: decimal places apply to the cell and the preview shows them | covered |  |  | `e2e/sheets/depth.spec.ts` |
@@ -537,7 +538,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 473
+- covered: 474
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

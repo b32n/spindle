@@ -58,3 +58,41 @@ export const DRAFT_WARNING = 'You have an unsent comment. Press Escape again to 
 export function focusPanelOnOpen(root: { contains(node: unknown): boolean; focus(): void } | null, active: unknown): void {
   if (root !== null && !root.contains(active)) root.focus();
 }
+
+/** The key that opens the comments panel from the grid, at any width of the window (the toolbar's Comments button can be in the "More tools" menu, which Tab does not enter). */
+export const COMMENTS_SHORTCUT = 'Shift+F2';
+
+/** The panel's element under the workbook (the region `CommentsPanel` renders). */
+export const COMMENTS_PANEL_SELECTOR = '[role="complementary"][aria-label="Comments"]';
+
+/**
+ * Shift+F2 on the grid opens the comments panel (which puts the keyboard in it), or puts the keyboard in it when it is open already; nothing in a
+ * read-only workbook, which has no panel. Returns whether the key was used (the caller then stops).
+ */
+export function openCommentsFromKey(
+  e: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; altKey: boolean; preventDefault(): void },
+  readOnly: boolean,
+  panel: { focus(): void } | null,
+  open: () => void,
+): boolean {
+  if (readOnly || e.key !== 'F2' || !e.shiftKey || e.ctrlKey || e.metaKey || e.altKey) return false;
+  e.preventDefault();
+  if (panel) panel.focus();
+  else open();
+  return true;
+}
+
+/** The comments of a thread a card draws at first, and how many more each press of "Show more" adds (a thread can hold thousands: the card would draw all of them). */
+export const COMMENTS_PAGE = 50;
+
+/** The first `limit` comments of a thread, and how many are left out. */
+export function visibleComments<T>(comments: readonly T[], limit: number): { shown: readonly T[]; hidden: number } {
+  const shown = comments.slice(0, limit);
+  return { shown, hidden: comments.length - shown.length };
+}
+
+/** The label of the control that shows more of a long thread (`Show 50 more comments`: a page at a time, the last page whatever is left). */
+export const showMoreLabel = (hidden: number): string => {
+  const next = Math.min(hidden, COMMENTS_PAGE);
+  return `Show ${next} more ${next === 1 ? 'comment' : 'comments'}${hidden > next ? ` (${hidden} not shown)` : ''}`;
+};
