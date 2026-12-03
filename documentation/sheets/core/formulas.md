@@ -237,8 +237,8 @@ cells as an operand of its own operators (`=A1:A3*2`, `=-A1:A3`, `=A1:A3&"x"`), 
 range) or column (a row range), and `#VALUE!` when the formula is outside the range. The import does the same by writing the `@` Excel 365 shows
 (`=@A1:A3*2`; in a shared formula each cell gets its own range, `G3` reading `A2:A4` shows `=@A2:A4`). The export takes that `@` out again: a formula written without
 `t="array"` and `cm` has the bare range in the file (`A1:A3*2`), because Excel applies the same intersection to it, in Excel 2016, 365 and LibreOffice, and the old
-`_xlfn.SINGLE(A1:A3)` would show `#NAME?` in Excel 2016. The same holds for a formula typed in the editor as `=@A1:A3*2`. An `@` before anything else keeps `_xlfn.SINGLE(...)`
-(`@INDEX(...)`, `@A1#`, a name or a table reference, an `@` inside a call or a group, and any `@` in a formula that is written as a dynamic array, where a bare range would spill).
+`_xlfn.SINGLE(A1:A3)` would show `#NAME?` in Excel 2016. The same holds for a formula typed in the editor as `=@A1:A3*2`. A TYPED `@` before anything else keeps `_xlfn.SINGLE(...)`
+(`@INDEX(...)`, `@A1#`, a name or a table reference, a typed `@` where the rule would not intersect, and any `@` in a formula that is written as a dynamic array, where a bare range would spill); an `@` the import added never does.
 Structural edits shift the references inside `@A1:A3*2` like any other (the `@` stays).
 
 A range inside a call is intersected too (S8b), by the class of the parameter it is given to (`formula-parser/functions/arg-classes.ts`, one entry for each of the
@@ -260,10 +260,12 @@ Excel's reading of a legacy formula; they are used only where they leave the ent
 `AGGREGATE` (arguments 2 and on), `CONCAT`, `TEXTJOIN`, `IFS`, `SWITCH`, `MAXIFS`, `MINIFS`, `SEQUENCE`, `UNIQUE`, `SORT`, `SORTBY` (every argument), `FILTER` (1st and 3rd), `XLOOKUP` and `XMATCH` (all but the 2nd), and `SPLIT` (not an Excel function and not in LibreOffice's table). The list is
 `UNVERIFIED` in `arg-classes.ts`.
 
+**Unverified positions: decision.** On Bharat's decision of 2026-12-03 (option a), the `UNVERIFIED` positions above are left as before S8b (no `@`), and they are PENDING a check in real Excel: a verification pack is being run in desktop Excel 365. A follow-up PR adjusts the classes if Excel shows an `@` at any of them. Two sourced groups are doubtful and are spot-checked in the same run: the add-in `{ RR }` functions that now let a bare range through (`EDATE`, `EOMONTH`, `WEEKNUM`, `YEARFRAC`, `MROUND`, `QUOTIENT`, `RANDBETWEEN`, `FACTDOUBLE`, `SQRTPI`, `ISEVEN`, `ISODD`, `EFFECT`, `NOMINAL`, `NETWORKDAYS`, `WORKDAY`, `XNPV` first, `XIRR` third, `FVSCHEDULE` first), and the `IF` branches and `CHOOSE` values (derived from their return class, not a table entry).
+
 **What the import marks as a legacy formula**: a cell of the file's `<f>` that is not `t="array"` (so not a legacy array formula, and not a dynamic array: those have `cm`
 and `t="array"`), after its text is read in the editor's form; the `@` is written into the formula text of the cell, once, on import. A formula typed in the editor is not changed: it keeps dynamic-array
 semantics (`=LEN(A1:A3)` is the engine's array result, `=@A1:A3` is typed to intersect). On export the same rule decides which `@` goes: only an `@` on an operand the rule intersects is dropped
-(`LEN(@A1:A3)` is `LEN(A1:A3)` in the file); `SUM(@A1:A3)` or `@` inside an array parameter keeps `_xlfn.SINGLE(...)` because a bare range there would not mean the same. Where Excel's documentation does not settle a
+(`LEN(@A1:A3)` is `LEN(A1:A3)` in the file). An `@` the import added is always dropped and never becomes `_xlfn.SINGLE` (a formula over the parser's limit is not read on import, so it gets no `@`). Only an `@` the user TYPED, at a place where the rule would not intersect (`SUM(@A1:A3)`, or `@` inside an array parameter), keeps `_xlfn.SINGLE(...)`, because a bare range there would not mean the same; so does a typed `@` in a formula over the limit, which the export does not rewrite. Where Excel's documentation does not settle a
 parameter (the dynamic-array era functions: `XLOOKUP`, `XMATCH`, `FILTER`, `SORT`, `SORTBY`, `UNIQUE`, `SEQUENCE`, `TEXTJOIN`, `CONCAT`, `IFS`, `SWITCH`, `MAXIFS`, `MINIFS`; and `AGGREGATE`, `N`, `T`, `TRANSPOSE`, `SPLIT`) nothing is
 intersected (the safe side: the engine's result is what it was). A call that returns a range (`INDEX(A1:A3,0)`, `OFFSET`) is not intersected where its result is given to a value (see the sheets TODO). A name that can be more than one cell is
 an operand like a range (`ROUND(Col,0)` is `ROUND(@Col,0)`); structured (table) references are not evaluated by the engine, so a formula that uses one keeps its saved value. The cases are the tables in

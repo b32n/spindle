@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { fcell, ncell, xlsxWith } from './test-xlsx';
 import { WorkbookImpl } from '../workbook';
+import { MAX_FORMULA_LENGTH } from '../formula-parser/parser';
 
 // SA-gap: a formula a file saved without the array mark is a legacy one, and Excel intersects a range it uses as an operand with the
 // formula's own row (a column range) or column (a row range): the cell, or #VALUE! when the formula is outside the range. Excel 365 shows
@@ -280,6 +281,45 @@ describe('import -> export -> import: the text of a legacy formula the importer 
     await importFromXlsx(file, wb);
     expect(wb.getCell(undefined, 4, 5)?.cachedOnly).toBe(true);
     expect((await formulaTexts(await exportToXlsx(wb))).F5).toBe('_xlfn.SINGLE(A1:A3)*_xlfn.NOSUCHFN(B1)');
+  });
+
+  it('a formula over the parser limit is imported as its saved value (no `@` is added), so the export writes no formula, no `@` and no `_xlfn.SINGLE` for it', async () => {
+    const tail = '+1'.repeat(5_000);
+    const file = await xlsxWith({
+      ...base(),
+      5: [fcell('F5', `A1:A3*2${tail}`, 2), fcell('G5', `LEN(A1:A3)${tail}`, 1)],
+    });
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(file, wb);
+    // the engine does not take a formula over the limit: the cell keeps its saved value and the file's text is not carried, so no `@` is ever added
+    for (const [c, v] of [[5, 2], [6, 1]]) expect(wb.getCell(undefined, 4, c)).toEqual({ value: v });
+    const texts = await formulaTexts(await exportToXlsx(wb));
+    expect(Object.keys(texts)).toEqual([]);
+  });
+
+  it('a TYPED `@` in a formula over the parser limit is not rewritten (the limit applies on export): it goes out as `_xlfn.SINGLE`, which only an import-added `@` never does', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    for (let r = 0; r < 3; r++) wb.setCellValue(undefined, r, 0, r + 1);
+    const tail = '+1'.repeat(5_000);
+    wb.setFormula(undefined, 1, 5, `=@A1:A3*2${tail}`);
+    expect((wb.getCell(undefined, 1, 5)?.formula ?? '').length).toBeGreaterThan(MAX_FORMULA_LENGTH);
+    const texts = await formulaTexts(await exportToXlsx(wb));
+    expect(texts.F2).toBe(`_xlfn.SINGLE(A1:A3)*2${tail}`);
+  });
+
+  it('an `@` the import added never becomes `_xlfn.SINGLE`: a call and a top-level operand both go out bare', async () => {
+    const file = await xlsxWith({
+      ...base(),
+      5: [fcell('F5', 'LEN(A1:A3)', 1), fcell('G5', 'SUM(A1:A3*2)', 12), fcell('H5', 'A1:A3*2', 2)],
+    });
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(file, wb);
+    expect(wb.getCell(undefined, 4, 5)?.formula).toBe('=LEN(@A1:A3)');
+    expect(wb.getCell(undefined, 4, 6)?.formula).toBe('=SUM(@A1:A3*2)');
+    expect(wb.getCell(undefined, 4, 7)?.formula).toBe('=@A1:A3*2');
+    const texts = await formulaTexts(await exportToXlsx(wb));
+    expect(texts).toMatchObject({ F5: 'LEN(A1:A3)', G5: 'SUM(A1:A3*2)', H5: 'A1:A3*2' });
+    for (const t of Object.values(texts)) expect(t).not.toMatch(/SINGLE|@/);
   });
 
   it('structural edits shift the references inside `@A1:A3*2`, and the export is still the bare range', async () => {

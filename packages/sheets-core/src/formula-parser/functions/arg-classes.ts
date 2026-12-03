@@ -35,7 +35,9 @@
 //     entry as it is (an `a` position that is `VA`), or for the renamed twin of a function whose classic row says the same (`IFNA` is `IFERROR`, `MODE.SNGL` is `MODE`);
 //     the others of the family (STDEV.S, CEILING.MATH, ISOWEEKNUM ...) agree with the table and have a row of their own;
 //   - SPLIT: not an Excel function (the file's result is `#NAME?`) and not in LibreOffice's table.
-// The supervisor decides each as a product question; the list is `UNVERIFIED` below and in `documentation/sheets/core/formulas.md`.
+// DECISION (Bharat, 2026-12-03, option a): these positions stay as before S8b (no `@`) and are PENDING a check in real Excel (a verification pack is being run in
+// desktop Excel 365); a follow-up PR adjusts the classes if Excel shows an `@` there. The same run spot-checks the add-in `{ RR }` functions that pass a bare range
+// through and the `IF`/`CHOOSE` derivation. The list is `UNVERIFIED` below and in `documentation/sheets/core/formulas.md`.
 
 export type ArgClass = 's' | 'r' | 'a' | 'p';
 
