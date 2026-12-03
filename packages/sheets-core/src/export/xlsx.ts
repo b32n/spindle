@@ -383,7 +383,7 @@ export async function importFromXlsx(
   const warnings = [...result.warnings];
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
     if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
   });
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
@@ -397,6 +397,11 @@ export async function importFromXlsx(
   // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
   const unfaithful = new Set<string>();
   let unfaithfulCount = 0;
+  // a legacy formula whose `@` would pass the parser's limit was kept as saved (above): counted with the others
+  for (const [sheetIndex, count] of limited) {
+    unfaithfulCount += count;
+    unfaithful.add(result.sheets[sheetIndex].name);
+  }
   for (const { sheetIndex, row, col, rows, cols, formula, anchor, saved } of legacy) {
     if (engineMatchesSaved(workbook, sheetIds[sheetIndex], row, col, rows, cols, anchor, saved)) continue;
     workbook.keepSavedArray(sheetIds[sheetIndex], row, col, formula, anchor, saved, recalculateOnLoad === true);
@@ -459,7 +464,7 @@ function toWorkbookData(
   maxArrayCells: number,
   maxStyles: number,
   warn: (message: string) => void
-): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; named: Array<NamedFormula & { sheetIndex: number }>; allHidden: boolean } {
+): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; named: Array<NamedFormula & { sheetIndex: number }>; limited: Map<number, number>; allHidden: boolean } {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
@@ -467,11 +472,13 @@ function toWorkbookData(
   const { names, usable } = toDefinedNames(result, sheetIds, io);
   const multi = multiCellDefinedNames(names);
   let spanBudgetCut = 0;
+  const limited = new Map<number, number>();
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
   const named: Array<NamedFormula & { sheetIndex: number }> = [];
   const sheets: SheetData[] = result.sheets.map((sheet, i) => {
     const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi);
     spanBudgetCut += converted.spanBudgetCut;
+    if (converted.limited > 0) limited.set(i, converted.limited);
     for (const array of converted.legacy) legacy.push({ ...array, sheetIndex: i });
     for (const formula of converted.named) named.push({ ...formula, sheetIndex: i });
     return converted.data;
@@ -496,7 +503,7 @@ function toWorkbookData(
     ...calcSettingsOf(result, sheets),
     ...(names.length > 0 ? { names } : {}),
   };
-  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, allHidden: noTab };
+  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, limited, allHidden: noTab };
 }
 
 /**
@@ -603,12 +610,13 @@ function toSheetData(
   warn: (message: string) => void,
   usable: ReadonlySet<string>,
   multi: ReadonlySet<string>
-): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[] } {
+): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number } {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
   let maxCol = 0;
   const arrays: Array<{ row: number; col: number; rows: number; cols: number; cell: Cell }> = [];
   const named: NamedFormula[] = [];
+  let limited = 0;
 
   for (const [key, spreadsheetCell] of sheet.cells) {
     const [rowStr, colStr] = key.split(':');
@@ -622,9 +630,16 @@ function toSheetData(
       // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
       if (isFormulaEvaluable(text, usable)) {
         const array = spreadsheetCell.formulaInfo?.type === 'array';
-        cell.formula = `=${array ? text : withImplicitIntersection(text, multi)}`;
+        // (with its `@` the text would pass the parser's limit: the formula is kept as saved, like one over the limit as it is)
+        let overLimit = false;
+        cell.formula = `=${array ? text : withImplicitIntersection(text, multi, () => (overLimit = true))}`;
+        if (overLimit) {
+          cell.formula = `=${spreadsheetCell.formula}`;
+          cell.cachedOnly = true;
+          limited++;
+        }
         // a legacy formula that uses a name that can be a range (in a call too: `ROUND(Col,0)`) is held to the result the file saved once the engine has evaluated it
-        if (!array && spreadsheetCell.value != null && usesMultiCellName(text, multi)) named.push({ row: Number(rowStr), col: Number(colStr), formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
+        else if (!array && spreadsheetCell.value != null && usesMultiCellName(text, multi)) named.push({ row: Number(rowStr), col: Number(colStr), formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
       } else {
         cell.formula = `=${spreadsheetCell.formula}`;
         cell.cachedOnly = true;
@@ -740,6 +755,7 @@ function toSheetData(
     spanBudgetCut,
     legacy,
     named,
+    limited,
   };
 }
 

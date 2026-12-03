@@ -185,6 +185,38 @@ def names_scopes(path):
     b.write(path)
 
 
+def implicit_intersection(path):
+    """Legacy formulas (no array mark, no cm) over a range in a scalar slot, with the results hand-authored from the plan's Excel values (not saved by Excel), and a dynamic-array reference over a blank cell."""
+    b = X.Book(title="Implicit intersection in legacy formulas")
+    X.dynamic_array_metadata(b)
+    legacy = b.sheet("Legacy")
+    spill = b.sheet("Spill")
+    for r, v in enumerate([1, 2, 3], 1):
+        legacy.set(r, 1, v)
+    b.names = ['<definedName name="Col">Legacy!$A$1:$A$3</definedName>']
+    f = lambda text, v: ("f", text, v, "")
+    # in a cell of the data's rows Excel takes the cell of the range in the formula's own row; outside them the result is #VALUE!
+    legacy.set(1, 6, f("IF(A1:A3>1,1,0)", 0))
+    legacy.set(2, 6, f("SUM(A1:A3*2)", 4))
+    legacy.set(2, 7, f("ABS(A1:A3)", 2))
+    legacy.set(2, 8, f("LEN(A1:A3)", 1))
+    legacy.set(3, 6, f("IF(A1:A3>1,1,0)", 1))
+    legacy.set(3, 8, f("ROUND(Col,0)", 3))
+    legacy.set(1, 8, f("IF(Col>1,1,0)", 0))
+    legacy.set(5, 6, ("raw", "<f>LEN(A1:A3)</f><v>#VALUE!</v>"), t="e")
+    legacy.set(5, 7, ("raw", "<f>IF(A1:A3>1,1,0)</f><v>#VALUE!</v>"), t="e")
+    legacy.set(5, 8, ("raw", "<f>ABS(A1:A3)</f><v>#VALUE!</v>"), t="e")
+    # ranges a function takes whole, and array parameters, are not intersected
+    legacy.set(4, 6, f("SUM(A1:A3)", 6))
+    legacy.set(4, 7, f("SUMPRODUCT(A1:A3*2)", 12))
+    legacy.set(4, 8, f("INDEX(A1:A3,2)", 2))
+    # a dynamic-array reference over a blank cell shows 0 there, and a reader of the spilled cell gets 0
+    spill.set(1, 1, 1).set(3, 1, 3)
+    spill.set(1, 2, ("f", "A1:A3", 1, ' t="array" ref="B1:B3"'), cm="1").set(2, 2, 0).set(3, 2, 3)
+    spill.set(1, 4, ("f", 'B2&"x"', "0x", ""))
+    b.write(path)
+
+
 def cf_basic(path):
     b = X.Book(title="Conditional formatting")
     st = b.styles
