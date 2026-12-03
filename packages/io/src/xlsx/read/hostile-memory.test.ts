@@ -167,8 +167,14 @@ describeHeavy('hyperlinks and their relationships: the detector looks each up, i
 describeHeavy('comments (S9): bounded in time and memory from a small zip', () => {
   const sum = (p: Probe, key: 'threads' | 'comments'): number => p.sheets.reduce((n, s) => n + s[key], 0);
 
+  // the zip of a hundred thousand notes is built once for the two tests that read it (building is in the jest process, so a run under coverage on a loaded box pays for it twice)
+  let notes100k: Promise<Uint8Array> | undefined;
+  const notes100kZip = (): Promise<Uint8Array> => (notes100k ??= buildShape('comments-100k'));
+
   it('comments-100k: a hundred thousand notes are all kept (the default limit), within 768 MB', async () => {
-    const { run, zipBytes } = await build('comments-100k', 768, 60_000);
+    const bytes = await notes100kZip();
+    const run = importInChild(bytes, { heapMb: 768, timeoutMs: 60_000 });
+    const zipBytes = bytes.length;
     expect(survived(run)).toEqual(SURVIVED);
     expect(zipBytes).toBeLessThan(4 * MB);
     expect([sum(run.probe, 'threads'), sum(run.probe, 'comments')]).toEqual([100_000, 100_000]);
@@ -200,9 +206,9 @@ describeHeavy('comments (S9): bounded in time and memory from a small zip', () =
   }, 150_000);
 
   it('comments-100k: the loss detector looks at a hundred thousand notes in seconds, within 768 MB', async () => {
-    const bytes = await buildShape('comments-100k');
-    const run = importInChild(bytes, { heapMb: 768, timeoutMs: 60_000, script: DETECT_PROBE });
+    const run = importInChild(await notes100kZip(), { heapMb: 768, timeoutMs: 60_000, script: DETECT_PROBE });
     expect(survived(run)).toEqual(SURVIVED);
     expect((run.probe as unknown as { items: unknown[] }).items).toEqual([]);
-  }, 150_000);
+    // 300 s like the other heavy shapes here: the shape builds in 0.3 s, but a jest run under coverage on a loaded box stalled this test past 150 s once
+  }, 300_000);
 });
