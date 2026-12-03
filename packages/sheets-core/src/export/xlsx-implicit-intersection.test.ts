@@ -307,6 +307,59 @@ describe('import -> export -> import: the text of a legacy formula the importer 
     expect(texts.F2).toBe(`_xlfn.SINGLE(A1:A3)*2${tail}`);
   });
 
+  // `A1:A3*2` plus `+1` terms, exactly `length` characters long
+  const padded = (length: number, head = 'A1:A3*2'): string => {
+    const rest = length - head.length;
+    return head + (rest % 2 === 0 ? '+1'.repeat(rest / 2) : `+12${'+1'.repeat((rest - 3) / 2)}`);
+  };
+
+  it('the limit is on the text without the `@`: import adds none that would push the formula (with its `=`) over it (9,998 / 9,999 / 10,000 / 10,001 characters)', () => {
+    expect(withImplicitIntersection(padded(MAX_FORMULA_LENGTH - 2))).toBe(`@${padded(MAX_FORMULA_LENGTH - 2)}`);
+    for (const length of [MAX_FORMULA_LENGTH - 1, MAX_FORMULA_LENGTH, MAX_FORMULA_LENGTH + 1]) expect(withImplicitIntersection(padded(length))).toBe(padded(length));
+    // two operands: the text with both `@` is over, so neither is added
+    const two = padded(MAX_FORMULA_LENGTH - 2, 'A1:A3*B1:B3');
+    expect(withImplicitIntersection(two)).toBe(two);
+    const fits = padded(MAX_FORMULA_LENGTH - 3, 'A1:A3*B1:B3');
+    expect(withImplicitIntersection(fits)).toBe(`@A1:A3*@B1:B3${fits.slice(11)}`);
+  });
+
+  it('the export drops an `@` whatever the length with it, as long as the text without it fits (9,999 / 10,000 / 10,001 without; a typed one over keeps it)', () => {
+    for (const without of [MAX_FORMULA_LENGTH - 1, MAX_FORMULA_LENGTH]) expect(withoutImplicitIntersection(`@${padded(without)}`)).toBe(padded(without));
+    expect(withoutImplicitIntersection(`@${padded(MAX_FORMULA_LENGTH + 1)}`)).toBe(`@${padded(MAX_FORMULA_LENGTH + 1)}`);
+    expect(withoutImplicitIntersection(`@${padded(MAX_FORMULA_LENGTH + 2)}`)).toBe(`@${padded(MAX_FORMULA_LENGTH + 2)}`);
+    // two `@`: 10,000 characters without them, 10,002 with
+    const two = padded(MAX_FORMULA_LENGTH, 'A1:A3*B1:B3');
+    expect(withoutImplicitIntersection(`@A1:A3*@B1:B3${two.slice(11)}`)).toBe(two);
+    // a text with more than half the limit in `@` is not read
+    expect(withoutImplicitIntersection(`@A1:A3*2${'@'.repeat(2 * MAX_FORMULA_LENGTH)}`)).toBe(`@A1:A3*2${'@'.repeat(2 * MAX_FORMULA_LENGTH)}`);
+  });
+
+  it('a file formula under Excel\'s 8,192 characters that the `@` would take over 10,000 stays as it is: no `@`, no `_xlfn.SINGLE`, the same text out', async () => {
+    const text = `CONCATENATE(${Array.from({ length: 2_040 }, () => 'A:A').join(',')})`;
+    expect(text.length).toBe(8_172);
+    const file = await xlsxWith({ ...base(), 5: [fcell('F5', text, 0)] });
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(file, wb);
+    expect(wb.getCell(undefined, 4, 5)?.formula).toBe(`=${text}`);
+    const texts = await formulaTexts(await exportToXlsx(wb));
+    expect(texts.F5).toBe(text);
+    expect(texts.F5).not.toMatch(/SINGLE|@/);
+    // the same file's formula with one operand fewer per 3 characters fits with its `@`: it is intersected, and goes out as it came
+    const fits = `CONCATENATE(${Array.from({ length: 1_600 }, () => 'A:A').join(',')})`;
+    const again = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(await xlsxWith({ ...base(), 5: [fcell('F5', fits, 0)] }), again);
+    expect(again.getCell(undefined, 4, 5)?.formula).toBe(`=CONCATENATE(${Array.from({ length: 1_600 }, () => '@A:A').join(',')})`);
+    expect((await formulaTexts(await exportToXlsx(again))).F5).toBe(fits);
+  });
+
+  it('an `@` in a model formula over the limit that is under it without the `@` goes out bare (an import-added `@` is never `_xlfn.SINGLE`)', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    const bare = `CONCATENATE(${Array.from({ length: 2_040 }, () => 'A:A').join(',')})`;
+    wb.setFormula(undefined, 4, 5, `=CONCATENATE(${Array.from({ length: 2_040 }, () => '@A:A').join(',')})`);
+    expect((wb.getCell(undefined, 4, 5)?.formula ?? '').length).toBeGreaterThan(MAX_FORMULA_LENGTH);
+    expect((await formulaTexts(await exportToXlsx(wb))).F5).toBe(bare);
+  });
+
   it('an `@` the import added never becomes `_xlfn.SINGLE`: a call and a top-level operand both go out bare', async () => {
     const file = await xlsxWith({
       ...base(),

@@ -199,7 +199,7 @@ describe('hostile formulas', () => {
   });
 
   it('many operands and many arguments are one pass', () => {
-    const n = 1_600;
+    const n = 1_400; // with its `@` each the longest formula that fits the limit
     const args = Array.from({ length: n }, () => 'A1:A3').join(',');
     expect(withImplicitIntersection(`LEN(${args})`)).toBe(`LEN(@A1:A3,${args.slice(6)})`);
     expect(withImplicitIntersection(`SUM(${args})`)).toBe(`SUM(${args})`);

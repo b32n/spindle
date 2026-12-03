@@ -10,6 +10,8 @@
 // It reads tokens, never builds a tree, and keeps its own stack of open calls in an array: a formula nested thousands deep costs a loop, not
 // recursion. A formula longer than the parser's limit (10,000 characters: the parser refuses it, so an import keeps it as the file's text) is left alone on import and on export (a collab
 // peer's long formula costs an export nothing), and the work is linear in its tokens; `editAt` builds the result from pieces.
+// The limit is on the formula without the `@` this adds: an import leaves a formula alone when its `@` would push it (with its `=`) to the limit, and an export measures the length it
+// has with the import's `@` taken off, so a file formula the import left alone or one that fits only without `@` never goes out as `_xlfn.SINGLE`.
 
 import { argClass, type ArgClass } from '../formula-parser/functions/arg-classes';
 import { MAX_FORMULA_LENGTH } from '../formula-parser/parser';
@@ -44,12 +46,13 @@ const isOp = (t: Token | undefined, text: string): boolean => t?.kind === 'op' &
 /**
  * The multi-cell range operands (and the names in `multi`) of the formula, in order, each with whether the legacy rule intersects it; undefined when the
  * formula has nothing to talk about: it has no colon (and no name in `multi`), the tokenizer rejects it, its parentheses do not match, or it has a union
- * at the top, an intersection (space), a spill reference or a range of ranges (what Excel does there is not decided by one operand), or it is longer than the parser's limit.
+ * at the top, an intersection (space), a spill reference or a range of ranges (what Excel does there is not decided by one operand), or it is longer than
+ * `maxLength` (the parser's limit unless the caller measures a longer text that the limit applies to without its `@`).
  * A group with a comma inside is a union and is skipped (`SUM((A1:A2,C1))`), and so is an array constant.
  */
-export function rangeOperands(formula: string, multi?: ReadonlySet<string>): RangeOperand[] | undefined {
+export function rangeOperands(formula: string, multi?: ReadonlySet<string>, maxLength: number = MAX_FORMULA_LENGTH): RangeOperand[] | undefined {
   // every range has a colon: most formulas need no tokenizing
-  if (formula.length > MAX_FORMULA_LENGTH || (!formula.includes(':') && !(multi && multi.size > 0))) return undefined;
+  if (formula.length > maxLength || (!formula.includes(':') && !(multi && multi.size > 0))) return undefined;
   let tokens: Token[];
   try {
     tokens = tokenize(formula);

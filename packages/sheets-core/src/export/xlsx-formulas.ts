@@ -1,7 +1,7 @@
 // What the XLSX adapter needs to know about a formula: whether the engine can evaluate it, and an array formula's extent.
 // The file's text goes in as the editor form (future-function prefixes already removed, see `fromFileFormula` in the io package).
 
-import { FormulaParser } from '../formula-parser/parser';
+import { FormulaParser, MAX_FORMULA_LENGTH } from '../formula-parser/parser';
 import type { ParsedFormulaNode } from '../formula-parser/types';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { columnIndexToLabel, columnLabelToIndex } from '../formula-parser/cell-reference';
@@ -185,7 +185,15 @@ export function spanRef(row: number, col: number, rows: number, cols: number): s
 export function withImplicitIntersection(formula: string, multi?: ReadonlySet<string>): string {
   const found = rangeOperands(formula, multi);
   if (found === undefined || found.some((r) => r.explicit)) return formula;
-  return editAt(formula, found.filter((r) => r.intersect).map((r) => r.pos), false);
+  const positions = found.filter((r) => r.intersect).map((r) => r.pos);
+  // the cell's formula (this text after the `=`) with its `@` must still fit the parser's limit, or the cell would stop being evaluable and export as `_xlfn.SINGLE`: it stays as the file had it
+  return formula.length + positions.length >= MAX_FORMULA_LENGTH ? formula : editAt(formula, positions, false);
+}
+
+function countAt(formula: string): number {
+  let n = 0;
+  for (let i = formula.indexOf('@'); i >= 0; i = formula.indexOf('@', i + 1)) n++;
+  return n;
 }
 
 /**
@@ -196,10 +204,13 @@ export function withImplicitIntersection(formula: string, multi?: ReadonlySet<st
  * intersect (`SUM(@A1:A3)`, inside an array parameter) stays: there it is not the same as no `@`.
  */
 export function withoutImplicitIntersection(formula: string, multi?: ReadonlySet<string>): string {
-  if (!formula.includes('@')) return formula;
-  const found = rangeOperands(formula, multi);
+  const at = countAt(formula);
+  if (at === 0) return formula;
+  // the limit is on the text without the `@` that goes: an import's `@` never makes a formula too long to be taken off (a typed `@` over the limit stays, as `_xlfn.SINGLE`; an import adds at most one `@` per four characters, so a text with more than half the limit in `@` is never read)
+  const found = rangeOperands(formula, multi, MAX_FORMULA_LENGTH + Math.min(at, MAX_FORMULA_LENGTH / 2));
   if (found === undefined) return formula;
-  return editAt(formula, found.filter((r) => r.explicit && r.intersect).map((r) => r.pos), true);
+  const positions = found.filter((r) => r.explicit && r.intersect).map((r) => r.pos);
+  return formula.length - positions.length > MAX_FORMULA_LENGTH ? formula : editAt(formula, positions, true);
 }
 
 /**
