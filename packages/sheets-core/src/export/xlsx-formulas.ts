@@ -182,12 +182,15 @@ export function spanRef(row: number, col: number, rows: number, cols: number): s
  * A defined name that can be more than one cell (`multi`, see `multiCellDefinedNames`) is an operand like a range: `=Col*2` with `Col`
  * = `Data!$B$2:$B$6` is `=@Col*2`, the one cell of the name in the formula's row, as Excel has it, and `=ROUND(Col,0)` is `=ROUND(@Col,0)`. (A name that is one cell or a constant is left as it is.)
  */
-export function withImplicitIntersection(formula: string, multi?: ReadonlySet<string>): string {
+export function withImplicitIntersection(formula: string, multi?: ReadonlySet<string>, onLimit?: () => void): string {
   const found = rangeOperands(formula, multi);
   if (found === undefined || found.some((r) => r.explicit)) return formula;
   const positions = found.filter((r) => r.intersect).map((r) => r.pos);
-  // the cell's formula (this text after the `=`) with its `@` must still fit the parser's limit, or the cell would stop being evaluable and export as `_xlfn.SINGLE`: it stays as the file had it
-  return formula.length + positions.length >= MAX_FORMULA_LENGTH ? formula : editAt(formula, positions, false);
+  // the cell's formula (this text after the `=`) with its `@` must still fit the parser's limit, or the cell would stop being evaluable and export as `_xlfn.SINGLE`: it stays as the file had it,
+  // and `onLimit` says so (the import keeps such a cell as saved: left to the engine it would be calculated with array semantics, where Excel intersects)
+  if (formula.length + positions.length < MAX_FORMULA_LENGTH) return editAt(formula, positions, false);
+  if (positions.length > 0) onLimit?.();
+  return formula;
 }
 
 function countAt(formula: string): number {

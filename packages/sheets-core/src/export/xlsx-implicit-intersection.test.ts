@@ -339,22 +339,51 @@ describe('import -> export -> import: the text of a legacy formula the importer 
     expect(withoutImplicitIntersection(`@A1:A3*2${'@'.repeat(2 * MAX_FORMULA_LENGTH)}`)).toBe(`@A1:A3*2${'@'.repeat(2 * MAX_FORMULA_LENGTH)}`);
   });
 
-  it('a file formula under Excel\'s 8,192 characters that the `@` would take over 10,000 stays as it is: no `@`, no `_xlfn.SINGLE`, the same text out', async () => {
+  it('a file formula under Excel\'s 8,192 characters that the `@` would take over 10,000 is kept as saved (cachedOnly, counted in the loss report): no `@`, no `_xlfn.SINGLE`, the saved value after an edit, the same text out', async () => {
     const text = `CONCATENATE(${Array.from({ length: 2_040 }, () => 'A:A').join(',')})`;
     expect(text.length).toBe(8_172);
-    const file = await xlsxWith({ ...base(), 5: [fcell('F5', text, 0)] });
+    const file = await xlsxWith({ ...base(), 5: [fcell('F5', text, 7)] });
     const wb = new WorkbookImpl('wb', 'WB');
-    await importFromXlsx(file, wb);
-    expect(wb.getCell(undefined, 4, 5)?.formula).toBe(`=${text}`);
-    const texts = await formulaTexts(await exportToXlsx(wb));
+    const { loss } = await importFromXlsx(file, wb);
+    expect(wb.getCell(undefined, 4, 5)).toMatchObject({ formula: `=${text}`, cachedOnly: true, value: 7 });
+    const item = loss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly');
+    expect(item?.count).toBe(1);
+    // the engine would calculate it with array semantics (a 6,120-character concatenation of the column): a cachedOnly formula is not recalculated
+    wb.setCellValue(undefined, 0, 0, 99);
+    expect(wb.getCell(undefined, 4, 5)?.value).toBe(7);
+    const out = await exportToXlsx(wb);
+    const texts = await formulaTexts(out);
     expect(texts.F5).toBe(text);
     expect(texts.F5).not.toMatch(/SINGLE|@/);
-    // the same file's formula with one operand fewer per 3 characters fits with its `@`: it is intersected, and goes out as it came
-    const fits = `CONCATENATE(${Array.from({ length: 1_600 }, () => 'A:A').join(',')})`;
+    // and it is the same after a second import
     const again = new WorkbookImpl('wb', 'WB');
-    await importFromXlsx(await xlsxWith({ ...base(), 5: [fcell('F5', fits, 0)] }), again);
-    expect(again.getCell(undefined, 4, 5)?.formula).toBe(`=CONCATENATE(${Array.from({ length: 1_600 }, () => '@A:A').join(',')})`);
-    expect((await formulaTexts(await exportToXlsx(again))).F5).toBe(fits);
+    await importFromXlsx(out, again);
+    expect(again.getCell(undefined, 4, 5)).toMatchObject({ formula: `=${text}`, cachedOnly: true, value: 7 });
+    // the same formula with fewer operands fits with its `@`: it is intersected (not cachedOnly), and goes out as it came
+    const fits = `CONCATENATE(${Array.from({ length: 1_600 }, () => 'A:A').join(',')})`;
+    const fitting = new WorkbookImpl('wb', 'WB');
+    const { loss: fitLoss } = await importFromXlsx(await xlsxWith({ ...base(), 5: [fcell('F5', fits, 0)] }), fitting);
+    expect(fitting.getCell(undefined, 4, 5)?.formula).toBe(`=CONCATENATE(${Array.from({ length: 1_600 }, () => '@A:A').join(',')})`);
+    expect(fitting.getCell(undefined, 4, 5)?.cachedOnly).toBeUndefined();
+    expect(fitLoss.items.find((i) => i.id === 'xlsx.formulas.cachedOnly')).toBeUndefined();
+    expect((await formulaTexts(await exportToXlsx(fitting))).F5).toBe(fits);
+  });
+
+  it('withImplicitIntersection says when the limit stopped the rewrite (only where there was an `@` to add)', () => {
+    const limited = jest.fn();
+    withImplicitIntersection(padded(MAX_FORMULA_LENGTH - 2), undefined, limited);
+    expect(limited).not.toHaveBeenCalled();
+    for (const length of [MAX_FORMULA_LENGTH - 1, MAX_FORMULA_LENGTH - 5]) {
+      const at = jest.fn();
+      withImplicitIntersection(padded(length), undefined, at);
+      expect(at).toHaveBeenCalledTimes(length === MAX_FORMULA_LENGTH - 1 ? 1 : 0);
+    }
+    // nothing to intersect: over the limit, but no `@` was blocked
+    const none = jest.fn();
+    withImplicitIntersection(padded(MAX_FORMULA_LENGTH, 'A1+1'), undefined, none);
+    expect(none).not.toHaveBeenCalled();
+    // (no callback given: the same text)
+    expect(withImplicitIntersection(padded(MAX_FORMULA_LENGTH - 1))).toBe(padded(MAX_FORMULA_LENGTH - 1));
   });
 
   it('an `@` in a model formula over the limit that is under it without the `@` goes out bare (an import-added `@` is never `_xlfn.SINGLE`)', async () => {
