@@ -64,7 +64,7 @@ import {
   sanitizeVisibility,
   sanitizeZoom,
 } from './sheet-properties';
-import type { CommentStore, CommentMutationEvent, SheetCommentThread } from './comments';
+import { MAX_SHARED_THREADS, type CommentStore, type CommentMutationEvent, type SheetCommentThread } from './comments';
 import {
   toStableAst,
   fromStableAst,
@@ -2671,14 +2671,19 @@ export class WorkbookImpl implements Workbook {
   /**
    * Add the comment threads of an imported file to a sheet, each at its cell (0-based `row`, `col`; the sheet gets row and column ids
    * there). A load: no history step, no `commentEvent` (these are not the user's own comments); the threads are mirrored to collab and the
-   * UI told once.
+   * UI told once. In a shared workbook only `MAX_SHARED_THREADS` threads in all are taken (each is about 270 bytes of the shared state,
+   * and every peer reloads the whole of it on each change): the number left out is returned, so the importer can report it.
    */
-  importThreads(sheetId: string, entries: ReadonlyArray<{ row: number; col: number; thread: Omit<SheetCommentThread, 'anchor'> }>): void {
+  importThreads(sheetId: string, entries: ReadonlyArray<{ row: number; col: number; thread: Omit<SheetCommentThread, 'anchor'> }>): number {
     const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
-    if (!sheet) return;
-    sheet.comments.addImported(entries.map(({ row, col, thread }) => ({ ...thread, anchor: { rowId: sheet.ensureRowId(row), colId: sheet.ensureColId(col) } })));
-    this.mirrorSheetThreads(sheetId);
+    if (!sheet) return 0;
+    const room = this.collabHandle ? Math.max(0, MAX_SHARED_THREADS - getWorkbookYTypes(this.collabHandle.ydoc).threads.size) : entries.length;
+    const taken = entries.slice(0, room);
+    const threads = taken.map(({ row, col, thread }) => ({ ...thread, anchor: { rowId: sheet.ensureRowId(row), colId: sheet.ensureColId(col) } }));
+    sheet.comments.addImported(threads);
+    this.mirrorThreads(sheetId, threads.map((t) => t.id));
     this.events.emit('commentChange', { sheetId });
+    return entries.length - taken.length;
   }
 
   /** Remove any merged regions intersecting the range (records history). */
@@ -3165,32 +3170,33 @@ export class WorkbookImpl implements Workbook {
    * host app can hook for notifications.
    */
   private onCommentChange(sheetId: string, event: CommentMutationEvent): void {
-    this.mirrorSheetThreads(sheetId);
+    this.mirrorThreads(sheetId, [event.threadId]);
     this.events.emit('commentChange', { sheetId });
     this.events.emit('commentEvent', { ...event, sheetId });
   }
 
   /**
-   * Re-sync a sheet's comment threads into the Y.Doc. Threads live in a flat
-   * top-level `threads` map keyed "sheetId/threadId"; drop the sheet's
-   * existing entries and repopulate from the store. No-op when collab is
-   * detached or a remote update is being applied.
+   * Write the given threads of a sheet into the Y.Doc (or remove them there when the store no longer has them). Threads live in a flat
+   * top-level `threads` map keyed "sheetId/threadId"; only the threads that changed are written, so an action costs its own thread
+   * (not every thread of the sheet) and does not overwrite what a peer did to another thread meanwhile. No-op when collab is detached or
+   * a remote update is being applied.
    */
-  private mirrorSheetThreads(sheetId: string): void {
+  private mirrorThreads(sheetId: string, threadIds: readonly string[]): void {
     if (!this.collabHandle || this.isApplyingRemoteChange) return;
     const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
     if (!sheet) return;
     const ydoc = this.collabHandle.ydoc;
     const yTypes = getWorkbookYTypes(ydoc);
     const ySheetMap = yTypes.sheets.get(sheetId);
-    const prefix = `${sheetId}/`;
     ydoc.transact(() => {
-      for (const key of Array.from(yTypes.threads.keys())) {
-        if (key.startsWith(prefix)) yTypes.threads.delete(key);
-      }
       const sheetT = ySheetMap ? getSheetYTypes(ySheetMap) : undefined;
-      for (const thread of sheet.comments.toJSON()) {
-        yTypes.threads.set(threadKey(sheetId, thread.id), thread);
+      for (const id of threadIds) {
+        const thread = sheet.comments.snapshotThread(id);
+        if (!thread) {
+          yTypes.threads.delete(threadKey(sheetId, id));
+          continue;
+        }
+        yTypes.threads.set(threadKey(sheetId, id), thread);
         // Ensure the anchored cell's row/col positions reach peers, so the
         // anchor still resolves when the commented cell is otherwise empty.
         if (sheetT) {

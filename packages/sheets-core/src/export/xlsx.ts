@@ -17,6 +17,7 @@ import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedN
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
+import { MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
@@ -432,11 +433,13 @@ export async function importFromXlsx(
   if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
   // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
+  let notShared = 0;
   result.sheets.forEach((sheet, i) => {
     if (sheet.mergedRanges) workbook.mergeCellsBulk(sheet.mergedRanges, sheetIds[i], { history: false });
     // the notes and threaded comments, anchored to their cells now that the sheet's rows and columns have ids
-    if (sheet.threads?.length) workbook.importThreads(sheetIds[i], sheet.threads.map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })));
+    if (sheet.threads?.length) notShared += workbook.importThreads(sheetIds[i], sheet.threads.map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })));
   });
+  if (notShared > 0) loss.items.push(threadsNotSharedItem(notShared));
   return { warnings, loss };
 }
 
@@ -829,6 +832,16 @@ const CACHED_ONLY_EFFECT =
 const MAX_NAMED_CHECKS = 2000;
 
 /** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
+function threadsNotSharedItem(count: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'comment(s) not imported into a shared workbook',
+    count,
+    effect: `lost: a shared workbook holds at most ${MAX_SHARED_THREADS} comment threads, so the ${count} others of the file were not imported (open the file in a workbook that is not shared to import them all)`,
+    state: 'lost',
+  };
+}
+
 function notComparedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',

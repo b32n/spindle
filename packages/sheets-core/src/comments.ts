@@ -52,6 +52,13 @@ function now(): string {
   return new Date().toISOString();
 }
 
+/** Most comment threads a file open adds to a shared workbook (the shared state holds at most this many in all after it; see `WorkbookImpl.importThreads`). */
+export const MAX_SHARED_THREADS = 10_000;
+
+function cloneThread(t: SheetCommentThread): SheetCommentThread {
+  return { ...t, anchor: { ...t.anchor }, comments: t.comments.map((c) => ({ ...c })) };
+}
+
 export class CommentStore {
   private threads: Map<string, SheetCommentThread> = new Map();
   private changeListener: ((event: CommentMutationEvent) => void) | undefined;
@@ -200,11 +207,13 @@ export class CommentStore {
 
   /** Snapshot the threads as plain JSON (for getData / Y.Doc mirroring). */
   toJSON(): SheetCommentThread[] {
-    return this.getThreads().map((t) => ({
-      ...t,
-      anchor: { ...t.anchor },
-      comments: t.comments.map((c) => ({ ...c })),
-    }));
+    return this.getThreads().map(cloneThread);
+  }
+
+  /** A copy of one thread (what the Y.Doc keeps, so a later edit of the store cannot change the shared value behind its back). */
+  snapshotThread(threadId: string): SheetCommentThread | undefined {
+    const thread = this.threads.get(threadId);
+    return thread ? cloneThread(thread) : undefined;
   }
 
   /** Add threads read from a file, already anchored. Does NOT notify listeners (the workbook mirrors and announces them once). */

@@ -3,7 +3,9 @@ import { resolve } from 'path';
 import JSZip from 'jszip';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { fileAuthorId, toEditorThread, toFileThread, UNKNOWN_DATE } from './xlsx-comments';
+import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
 import { WorkbookImpl } from '../workbook';
+import { MAX_SHARED_THREADS } from '../comments';
 
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(resolve(__dirname, '../../../../fixtures/xlsx', name)));
 const cellsOf = (wb: WorkbookImpl) => {
@@ -12,6 +14,28 @@ const cellsOf = (wb: WorkbookImpl) => {
 };
 
 describe('comments through XLSX', () => {
+  afterEach(() => __resetInMemoryRooms());
+
+  it('takes every note into a workbook that is not shared, and reports what a shared one leaves out (xlsx.package.sizeLimit with the count)', async () => {
+    const source = new WorkbookImpl('s', 'S');
+    const sheet = source.getSheet();
+    source.getSheet().comments.addImported(
+      Array.from({ length: MAX_SHARED_THREADS + 7 }, (_, i) => ({ ...toEditorThread({ row: i, col: 0, kind: 'note', comments: [{ author: 'A', text: `n${i}` }] }), anchor: { rowId: sheet.ensureRowId(i), colId: sheet.ensureColId(0) } })),
+    );
+    const bytes = await exportToXlsx(source);
+    const local = new WorkbookImpl('l', 'L');
+    const plain = await importFromXlsx(bytes, local);
+    expect(local.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS + 7);
+    expect(plain.loss.items.filter((i) => i.label.startsWith('comment(s) not imported'))).toEqual([]);
+
+    const shared = new WorkbookImpl('w', 'W');
+    const handle = await shared.attachCollab(new InMemoryProvider(), { userId: 'A', displayName: 'A', color: '#123456' }, { roomId: 'xlsx-threads-cap' });
+    const { loss } = await importFromXlsx(bytes, shared);
+    expect(shared.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS);
+    expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit' && i.label.startsWith('comment(s) not imported'))).toMatchObject([{ count: 7, state: 'lost' }]);
+    handle.detach();
+  }, 60_000);
+
   it('imports the notes and the threaded comment of a file as threads, and nothing is reported as lost for them', async () => {
     const wb = new WorkbookImpl('w', 'W');
     const { loss } = await importFromXlsx(fixture('comments.xlsx'), wb);
