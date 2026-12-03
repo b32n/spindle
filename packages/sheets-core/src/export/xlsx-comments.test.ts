@@ -145,6 +145,9 @@ describe('thread conversion', () => {
     expect(t).not.toHaveProperty('resolvedBy');
     expect(t.comments.map((c) => [c.authorName, c.createdAt])).toEqual([['Unknown author', '2024-01-01T00:00:00.000Z'], ['B', UNKNOWN_DATE]]);
     expect(new Set([t.id, ...t.comments.map((c) => c.id)]).size).toBe(3);
+    // an empty author name: the name shown and the author id agree (what a save and re-open gives)
+    expect(t.comments[0].authorId).toBe('xlsx:Unknown author');
+    expect(t.comments[1].authorId).toBe('xlsx:B');
     expect(toEditorThread({ row: 0, col: 0, kind: 'note', comments: [] })).toMatchObject({ createdAt: UNKNOWN_DATE, status: 'open' });
   });
 

@@ -20,10 +20,13 @@
     "byField": {
       "added sheets[].config.colWidths.*": 4,
       "added sheets[].config.rowHeights.*": 6,
+      "changed sheets[].threads[].comments[].authorId": 1,
       "changed sheets[].threads[].comments[].body": 1,
+      "changed sheets[].threads[].comments[].createdAt": 1,
+      "changed sheets[].threads[].createdAt": 1,
       "removed sheets[].threads[].comments[]": 1
     },
-    "changed": 1,
+    "changed": 4,
     "entries": [
       {
         "after": "100",
@@ -76,19 +79,37 @@
         "path": "sheets[0].config.rowHeights.6"
       },
       {
+        "after": "\"xlsx:Reviewer One\"",
+        "before": "\"xlsx:{00000000-0000-0000-0000-000000000001}\"",
+        "kind": "changed",
+        "path": "sheets[0].threads[2].comments[0].authorId"
+      },
+      {
         "after": "\"Reviewer One:\\nPlease confirm this figure.\\n\\nReviewer Two:\\nConfirmed.\"",
         "before": "\"Please confirm this figure.\"",
         "kind": "changed",
         "path": "sheets[0].threads[2].comments[0].body"
       },
       {
-        "before": "{\"authorName\":\"Reviewer Two\",\"body\":\"Confirmed.\"}",
+        "after": "\"1970-01-01T00:00:00.000Z\"",
+        "before": "\"2026-01-15T09:00:00.000Z\"",
+        "kind": "changed",
+        "path": "sheets[0].threads[2].comments[0].createdAt"
+      },
+      {
+        "before": "{\"authorId\":\"xlsx:{00000000-0000-0000-0000-000000000002}\",\"authorName\":\"Revie...",
         "kind": "removed",
         "path": "sheets[0].threads[2].comments[1]"
+      },
+      {
+        "after": "\"1970-01-01T00:00:00.000Z\"",
+        "before": "\"2026-01-15T09:00:00.000Z\"",
+        "kind": "changed",
+        "path": "sheets[0].threads[2].createdAt"
       }
     ],
     "removed": 1,
-    "total": 12,
+    "total": 15,
     "truncated": false
   },
   "exportWarnings": [],

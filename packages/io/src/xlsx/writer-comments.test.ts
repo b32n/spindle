@@ -80,7 +80,7 @@ describe('exportXlsx: notes', () => {
     expect(back[0]).toEqual({ row: 0, col: 0, kind: 'note', comments: [{ author: 'Ann', text: 'Ann:\nQuestion?\n\nBob:\nAnswer.' }] });
     expect(back[1].comments[0].text).toBe('Question?');
     expect(back[2].comments[0].text).toBe(`${UNKNOWN_AUTHOR}:\nanon one\n\n${UNKNOWN_AUTHOR}:\nanon two`);
-    expect(warnings).toEqual(['3 comment thread(s) were saved as notes: replies are in the note\'s text, each with its author, a resolved thread is no longer marked, and the threads of one cell are one note (threaded comments are not written yet).']);
+    expect(warnings).toEqual(['3 comment thread(s) were saved as notes: replies are in the note\'s text, each with its author, a resolved thread is no longer marked, the dates of the comments are not written, and the threads of one cell are one note (threaded comments are not written yet).']);
     // and the second generation is the same file text (a note is stable)
     const again = await exportXlsx({ sheets: [{ name: 'A', cells: new Map(), threads: back }] });
     expect((await importXlsx(again)).sheets[0].threads).toEqual(back);

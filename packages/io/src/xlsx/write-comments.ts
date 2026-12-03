@@ -237,7 +237,7 @@ export async function addNotes(zip: JSZip, sheets: ReadonlyArray<{ part: string;
 /** The writer's warnings about what the notes could not keep. */
 export function noteWarnings(report: NoteReport): string[] {
   const out: string[] = [];
-  if (report.flattened > 0) out.push(`${report.flattened} comment thread(s) were saved as notes: replies are in the note's text, each with its author, a resolved thread is no longer marked, and the threads of one cell are one note (threaded comments are not written yet).`);
+  if (report.flattened > 0) out.push(`${report.flattened} comment thread(s) were saved as notes: replies are in the note's text, each with its author, a resolved thread is no longer marked, the dates of the comments are not written, and the threads of one cell are one note (threaded comments are not written yet).`);
   if (report.invalid > 0) out.push(`${report.invalid} comment(s) were left out of the file: no cell of the sheet, or no text.`);
   if (report.overLimit > 0) out.push(`${report.overLimit} note(s) were left out of the file (at most ${MAX_NOTES} are written).`);
   if (report.refused > 0) out.push(`${report.refused} note(s) were left out of the file: they could not be written safely.`);

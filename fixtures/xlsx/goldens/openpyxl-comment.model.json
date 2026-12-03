@@ -112,10 +112,13 @@
             "anchor": "B2",
             "comments": [
               {
+                "authorId": "xlsx:Reviewer",
                 "authorName": "Reviewer",
-                "body": "Check this figure."
+                "body": "Check this figure.",
+                "createdAt": "1970-01-01T00:00:00.000Z"
               }
             ],
+            "createdAt": "1970-01-01T00:00:00.000Z",
             "status": "open"
           }
         ]

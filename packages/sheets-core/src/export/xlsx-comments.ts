@@ -9,6 +9,9 @@ import { generateId } from '../utils/id';
 /** The date a comment has when the file gives none (a legacy note has no date): the panel shows no time for it. */
 export const UNKNOWN_DATE = new Date(0).toISOString();
 
+/** The name shown for a comment whose file names no author (the reader's own `UNKNOWN_AUTHOR`). */
+const UNKNOWN_AUTHOR_NAME = 'Unknown author';
+
 /** The author id of a comment read from a file: its person id, else its name, never one of the editor's own user ids. */
 export const fileAuthorId = (author: string, authorId: string | undefined): string => `xlsx:${authorId ?? author}`;
 
@@ -16,8 +19,9 @@ export const fileAuthorId = (author: string, authorId: string | undefined): stri
 export function toEditorThread(thread: SpreadsheetCommentThread): Omit<SheetCommentThread, 'anchor'> {
   const comments: Comment[] = thread.comments.map((c) => ({
     id: generateId(),
-    authorId: fileAuthorId(c.author, c.authorId),
-    authorName: c.author === '' ? 'Unknown author' : c.author,
+    // (the author id follows the name shown: a file that names no author is read back, after a save, as `Unknown author`)
+    authorId: fileAuthorId(c.author === '' ? UNKNOWN_AUTHOR_NAME : c.author, c.authorId),
+    authorName: c.author === '' ? UNKNOWN_AUTHOR_NAME : c.author,
     body: c.text,
     createdAt: c.date ?? UNKNOWN_DATE,
   }));
