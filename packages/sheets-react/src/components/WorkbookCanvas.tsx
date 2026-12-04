@@ -15,6 +15,7 @@ import { dateSystemOf, filterDisplayOf, floatingInputStart, layoutSize, zoomFact
 import { CommentsPanel } from './CommentsPanel';
 import { COMMENTS_PANEL_SELECTOR, openCommentsFromKey } from './commentsPanelText';
 import { LinkBar } from './LinkBar';
+import { FilterLimitNotice } from './FilterLimitNotice';
 import { nextLink } from './linkActions';
 import { useLinkFollow } from './useLinkFollow';
 import { ContextMenu } from './ContextMenu';
@@ -27,6 +28,7 @@ import { focusGridCanvas, referenceForSelection } from './nameManager';
 import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder } from '@b32nio/spindle-sheets-core';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import { parseDateString } from '@b32nio/spindle-sheets-core';
+import { filterLimitNotice } from '@b32nio/spindle-sheets-core';
 import { findMatches, computeReplacement } from '@b32nio/spindle-sheets-core';
 import { downloadFile } from '@b32nio/spindle-shared/react';
 import {
@@ -1382,6 +1384,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           </div>
         )}
       </div>
+
+      {/* The filter has more rows than the editor checks (always in the page, so a screen reader hears it when it appears) */}
+      <FilterLimitNotice text={filterLimitNotice(workbook.getSheet())} />
 
       {/* The link of the selected cell, where it goes and a button that follows it */}
       {links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} idBase={`link-bar-${linkBarId}`} onFollow={links.follow} />}

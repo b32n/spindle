@@ -61,6 +61,11 @@ describe('WorkbookCanvas wires the link following', () => {
     expect(source.slice(open, at)).toContain('ref={canvasGridRef}');
   });
 
+  it('renders the filter limit notice once, always in the page, from the active sheet', () => {
+    expect(count(source, '<FilterLimitNotice')).toBe(1);
+    expect(flat).toContain('<FilterLimitNotice text={filterLimitNotice(workbook.getSheet())} />');
+  });
+
   it('renders <LinkBar only when links.link is defined and the cell is not being edited', () => {
     expect(count(source, '<LinkBar')).toBe(1);
     expect(flat).toContain('{links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} idBase={`link-bar-${linkBarId}`} onFollow={links.follow} />}');

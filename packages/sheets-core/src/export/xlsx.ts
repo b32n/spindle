@@ -15,6 +15,7 @@ import type {
 import type { Cell, LineFormat, Range, SheetData, Sheet, WorkbookData } from '../types';
 import { sanitizeHyperlink } from '../filters';
 import { filtersIn, filtersOut, type FiltersIn } from './xlsx-filters';
+import { MAX_FILTER_EVALUATIONS } from '../features/filter';
 import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedNameSupport } from '@b32nio/spindle-shared';
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
@@ -458,6 +459,9 @@ export async function importFromXlsx(
     if (f.range) sheet.setAutoFilter(f.range, f.incomplete);
     if (f.sortRegion) sheet.setSortRegion(f.sortRegion);
   });
+  // a filter over more rows than the editor checks (rows times filtered columns, `filterRowLimit`): the rows past the limit are not filtered
+  const unfiltered = filtered.reduce((n, f) => n + f.rowsPast, 0);
+  if (unfiltered > 0) loss.items.push(filterLimitItem(unfiltered, filtered.filter((f) => f.rowsPast > 0).length));
   // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
   const shared = workbook.importThreadsOfSheets(
     result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
@@ -890,6 +894,16 @@ function commentsCutSharedItem(count: number): ImportLossItem {
 }
 
 /** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
+function filterLimitItem(rows: number, filters: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'filtered row(s) past the limit of the editor’s filter, not filtered',
+    count: rows,
+    effect: `approximated: the editor checks at most ${MAX_FILTER_EVALUATIONS.toLocaleString('en-US')} cells for one filter (data rows times filtered columns: 1,000,000 rows with 5 filtered columns, 5,000,000 with one), so in ${filters} filter(s) of the file the last ${rows} data row(s) are not checked and stay visible; a row the file hid among them stays hidden by hand (clearing the filter does not show it)`,
+    state: 'approximated',
+  };
+}
+
 function notComparedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',

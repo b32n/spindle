@@ -24,10 +24,35 @@ export function filterDisplayText(value: CellValue | undefined, format: CellForm
 }
 
 /**
- * Most criteria checks of one pass over a filter range (a hostile range of a million rows with thousands of filtered columns must not freeze the editor):
- * a pass over a million rows and one filtered column takes about 2 s, 5,000,000 checks about 10 s at the most, and a pass is made once per change of the sheet (`cachedHiddenRows`).
+ * Most criteria checks of one pass over a filter range, counted as rows times filtered columns (a hostile range of a million rows with thousands of
+ * filtered columns must not freeze the editor): a pass over a million rows and one filtered column takes about 1 to 1.5 s, five columns about 4.5 s (the reads of the cells cost most: a memo of the answers per value measured no faster), and a pass is
+ * made once per change of the sheet (`cachedHiddenRows`). The count does not depend on the data (a row that the first column hides costs the same as one
+ * that passes), so the limit is a number of rows that a file and the editor agree on and can report: `filterRowLimit`. Rows past it are not checked and
+ * stay visible (and a row the file hid there stays hidden by hand), and the import report and the editor's filter status say so.
  */
 export const MAX_FILTER_EVALUATIONS = 5_000_000;
+
+/** The data rows a filter of that many filtered columns checks: `MAX_FILTER_EVALUATIONS` divided by the columns (a filter with no column checks nothing). */
+export function filterRowLimit(columns: number): number {
+  return columns < 1 ? 0 : Math.floor(MAX_FILTER_EVALUATIONS / columns);
+}
+
+/** The data rows past the limit of a filter range of `rows` data rows and `columns` filtered columns: they are not filtered. */
+export function filterRowsPast(rows: number, columns: number): number {
+  return columns < 1 ? 0 : Math.max(0, rows - filterRowLimit(columns));
+}
+
+/**
+ * What the editor tells a person when a filter has more rows than it checks (`filterRowLimit`), or `undefined` when every row is checked. Shown as a
+ * status line next to the grid, so the rows that stay visible are not mistaken for rows that passed the filter.
+ */
+export function filterLimitNotice(sheet: Sheet): string | undefined {
+  const past = FilterManager.rowsPastLimit(sheet, sheet.getFilters());
+  if (past === 0) return undefined;
+  const region = sheet.getAutoFilter?.() as { range: { startRow: number; endRow: number } };
+  const rows = region.range.endRow - region.range.startRow;
+  return `The filter checks ${(rows - past).toLocaleString('en-US')} of ${rows.toLocaleString('en-US')} rows (at most ${MAX_FILTER_EVALUATIONS.toLocaleString('en-US')} cells: rows times filtered columns). The last ${past.toLocaleString('en-US')} rows are not filtered and stay visible.`;
+}
 
 /**
  * The key two texts are compared by in a filter: invariant upper-casing, the fold the engine uses for sheet names (`foldSheetName`). Not locale-dependent,
@@ -169,11 +194,12 @@ export class FilterManager {
       active.push({ ...filter, column });
     }
     if (active.length === 0) return hidden;
-    // (a filter range is as big as a file says: the evaluations of one pass are bounded, and the rows past the budget stay visible)
-    let budget = MAX_FILTER_EVALUATIONS;
-    for (let row = startRow; row <= endRow && budget > 0; row++) {
+    // (a filter range is as big as a file says: the checks of one pass are bounded, rows times columns, and the rows past `filterRowLimit` stay visible)
+    // the cheap criteria first: a row that one of them hides never has its display text made for a list
+    active.sort((x, y) => Number(x.criteria.type === 'custom') - Number(y.criteria.type === 'custom'));
+    const lastRow = Math.min(endRow, startRow + filterRowLimit(active.length) - 1);
+    for (let row = startRow; row <= lastRow; row++) {
       for (const filter of active) {
-        budget--;
         const cell = sheet.getCell(row, filter.column);
         const shown = display && filter.criteria.type === 'custom' ? filterDisplayText(cell?.value, cell?.formatId ? display.formats.get(cell.formatId) : undefined, display.dateSystem) : undefined;
         if (!this.matchesFilter(cell?.value ?? null, filter.criteria, shown)) {
@@ -183,6 +209,18 @@ export class FilterManager {
       }
     }
     return hidden;
+  }
+
+  /**
+   * How many data rows of the sheet's filter are past the limit of one pass (`filterRowLimit`) and so not filtered: 0 for a sheet with no filter range
+   * or no filter inside it. Arithmetic only: no pass over the rows.
+   */
+  static rowsPastLimit(sheet: Sheet, filters: Map<number, ColumnFilter>): number {
+    const region = sheet.getAutoFilter?.();
+    if (!region) return 0;
+    let columns = 0;
+    for (const column of filters.keys()) if (column >= region.range.startCol && column <= region.range.endCol) columns++;
+    return filterRowsPast(region.range.endRow - region.range.startRow, columns);
   }
 
   /**

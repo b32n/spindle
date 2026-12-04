@@ -215,7 +215,7 @@ describe('import: ranges clamp to the sheet extent', () => {
     expect(out.hiddenRows).toEqual(new Set());
     expect(out.sortRegion).toEqual(R(0, 0, 9, 4));
     expect(out.sortDropped).toBe(0);
-    expect(filtersIn({ name: 'S', cells: new Map() }, 10, 5)).toEqual({ extras: 0, hiddenRows: undefined, sortDropped: 0 });
+    expect(filtersIn({ name: 'S', cells: new Map() }, 10, 5)).toEqual({ extras: 0, hiddenRows: undefined, rowsPast: 0, sortDropped: 0 });
     expect(filtersIn({ ...sheet, sortState: { range: R(0, 0, 3, 3), conditions: [] } }, 10, 5).sortDropped).toBe(0);
     expect(filtersIn({ ...sheet, sortState: { range: R(0, 0, 3, 3), conditions: [], columnSort: true } }, 10, 5).sortDropped).toBe(1);
   });

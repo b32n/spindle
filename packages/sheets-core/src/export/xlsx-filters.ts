@@ -1,5 +1,5 @@
 import type { SpreadsheetAutoFilter, SpreadsheetMergedRange, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
-import { FilterManager, filterDisplayText, type FilterDisplay } from '../features/filter';
+import { FilterManager, filterDisplayText, filterRowLimit, filterRowsPast, type FilterDisplay } from '../features/filter';
 import { formatValue, type DateSystem } from '../number-format';
 import { criteriaFromSpec, specFromCriteria } from '../filters';
 import { fromExcelNumberFormatCode } from './xlsx-number-format';
@@ -25,6 +25,8 @@ export interface FiltersIn {
   incomplete?: true;
   /** Filter columns kept as extras. */
   extras: number;
+  /** Data rows of the filter past the editor's limit of checks (`filterRowLimit`): not filtered, and the rows the file hid among them stay hidden by hand. */
+  rowsPast: number;
   /** The rows the file hid, less the ones the filters hide: the same set when nothing could be explained. */
   hiddenRows: Set<number> | undefined;
   sortOrder?: SortOrder[];
@@ -37,7 +39,7 @@ const clamp = (r: SpreadsheetMergedRange, rows: number, cols: number): Range | u
   r.startRow >= rows || r.startCol >= cols ? undefined : { startRow: r.startRow, startCol: r.startCol, endRow: Math.min(r.endRow, rows - 1), endCol: Math.min(r.endCol, cols - 1) };
 
 export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: number, dateSystem?: DateSystem): FiltersIn {
-  const out: FiltersIn = { extras: 0, hiddenRows: sheet.hiddenRows, sortDropped: 0 };
+  const out: FiltersIn = { extras: 0, hiddenRows: sheet.hiddenRows, rowsPast: 0, sortDropped: 0 };
   const af = sheet.autoFilter;
   const range = af && clamp(af.range, rowCount, colCount);
   if (af && range) {
@@ -53,7 +55,10 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
         filters.push([column, { column, type: 'text', criteria: { type: 'extra', spec: criteria } }]);
       }
     }
-    if (filters.length > 0) out.filters = filters;
+    if (filters.length > 0) {
+      out.filters = filters;
+      out.rowsPast = filterRowsPast(range.endRow - range.startRow, filters.filter(([column]) => column >= range.startCol).length);
+    }
     if (filters.length > 0 && out.extras === 0 && !af.incomplete && sheet.hiddenRows && sheet.hiddenRows.size > 0) out.hiddenRows = withoutExplained(sheet, range, filters, dateSystem);
   }
   const sort = sheet.sortState;
@@ -98,9 +103,11 @@ function formatsKnown(sheet: SpreadsheetSheet, range: Range, column: number, dat
 function withoutExplained(sheet: SpreadsheetSheet, range: Range, filters: Array<[number, ColumnFilter]>, dateSystem?: DateSystem): Set<number> {
   const kept = new Set<number>();
   let budget = MAX_EXPLAIN;
+  // (a row past the limit of the editor's pass is not hidden by its filters, so the file's hiding of it is not explained: it stays hidden by hand)
+  const lastChecked = range.startRow + filterRowLimit(filters.filter(([column]) => column >= range.startCol).length);
   for (const row of sheet.hiddenRows as Set<number>) {
     let explained = false;
-    if (row > range.startRow && row <= range.endRow) {
+    if (row > range.startRow && row <= Math.min(range.endRow, lastChecked)) {
       for (const [column, filter] of filters) {
         if (--budget < 0) break;
         const cell = sheet.cells.get(`${row}:${column}`);

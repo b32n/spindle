@@ -233,7 +233,7 @@ static getFilteredRows(sheet: Sheet, filters: Map<number, ColumnFilter>, dataRan
 
 ### Filter Matching Logic
 
-Each filter type has specific matching logic. Texts compare without regard to case through one fold, `foldFilterText` (`toUpperCase()`, as for sheet names, not the locale's): Greek final sigma is one letter (`ΟΔΟΣ`, `οδος`, `οδοσ` match), `ß` matches `SS`, `ı` (dotless) matches `i` and `I`, `İ` matches only `İ`. The fold applies to a list of values, `equals`, `notEquals`, `contains`, `notContains`, `startsWith` and `endsWith` alike (a file's leading and trailing `*` are the last three). Excel's own fold for a filter has not been compared (D8). The sketch below is simplified:
+Each filter type has specific matching logic. Texts compare without regard to case through one fold, `foldFilterText` (`toUpperCase()`, as for sheet names, not the locale's): Greek final sigma is one letter (`ΟΔΟΣ`, `οδος`, `οδοσ` match), `ß` matches `SS`, `ı` (dotless) matches `i` and `I`, `İ` matches only `İ`. The fold applies to a list of values, `equals`, `notEquals`, `contains`, `notContains`, `startsWith` and `endsWith` alike (a file's leading and trailing `*` are the last three). Excel's own fold for a filter has not been compared (D8). A pass over a filter range checks at most `MAX_FILTER_EVALUATIONS` (5,000,000) cells, data rows times filtered columns (`filterRowLimit`); rows past it are not filtered and stay visible, `FilterManager.rowsPastLimit` and `filterLimitNotice` say how many, and the editor shows that as a status line. The sketch below is simplified:
 
 ```typescript
 private static matchesFilter(cellValue: any, criteria: FilterCriteria): boolean {
