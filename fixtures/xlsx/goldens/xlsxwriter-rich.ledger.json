@@ -36,12 +36,9 @@
       "status": "dropped"
     },
     {
-      "loss": [
-        "xlsx.comments"
-      ],
       "name": "xl/comments1.xml",
       "rule": "comments",
-      "status": "dropped"
+      "status": "mapped"
     },
     {
       "name": "xl/drawings/_rels/drawing1.xml.rels",
@@ -58,7 +55,7 @@
     },
     {
       "loss": [
-        "xlsx.comments"
+        "xlsx.images"
       ],
       "name": "xl/drawings/vmlDrawing1.vml",
       "rule": "vmlDrawing",
@@ -112,8 +109,8 @@
     }
   ],
   "totals": {
-    "dropped": 6,
-    "mapped": 12,
+    "dropped": 5,
+    "mapped": 13,
     "opaque": 0,
     "total": 18,
     "unaccounted": 0

@@ -113,7 +113,36 @@ const numberRows = (rows: number): string => rep(rows, (r) => `<row r="${r + 1}"
 /** `n` attributes with names of their own (`a0000000="1"`): unique, so each is a property of the object the reader would build, and not a repeat of one (which a ratio limit refuses). */
 const manyAttributes = (n: number, prefix = 'a'): string => rep(n, (i) => ` ${prefix}${i.toString().padStart(7, '0')}="1"`);
 
+/** The relationships of sheet 1 to a comments part and a threaded comments part (the parts are the shape's). */
+const commentRels = (...kinds: Array<[kind: string, target: string]>): Record<string, string> => ({
+  'xl/worksheets/_rels/sheet1.xml.rels': relsXml(kinds.map(([kind, target], i) => [`c${i}`, kind, target] as [string, string, string])),
+});
+const notesPart = (comments: string): string => `<comments ${MAIN_NS}><authors><author>A</author></authors><commentList>${comments}</commentList></comments>`;
+const threadedPart = (comments: string): string => `<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">${comments}</ThreadedComments>`;
+
 export const SHAPES = {
+  // comments (S9): a hundred thousand notes, text of 64 MB in one note, 200,000 threaded comments in a chain and in loops, 1,000 sheets naming one part
+  'comments-100k': () => ({
+    ...commentRels(['comments', '../comments1.xml']),
+    'xl/comments1.xml': notesPart(rep(100_000, (i) => `<comment ref="A${(i % 1_000_000) + 1}" authorId="0"><text><t>note ${i}</t></text></comment>`)),
+  }),
+  'comments-text-64mb': () => ({
+    ...commentRels(['comments', '../comments1.xml']),
+    'xl/comments1.xml': notesPart(`<comment ref="A1" authorId="0"><text><r><t>${filler(32_000_000)}</t></r><r><t>${filler(32_000_000)}</t></r></text></comment>`),
+  }),
+  'threaded-200k-loops': () => ({
+    ...commentRels(['threadedComment', '../threadedComments/t1.xml']),
+    'xl/threadedComments/t1.xml': threadedPart(rep(200_000, (i) => `<threadedComment ref="B${(i % 500) + 1}" id="{${i}}" personId="{p${i % 7}}" parentId="{${i % 2 === 0 ? i + 1 : i - 1}}"><text>t${i}</text></threadedComment>`)),
+  }),
+  'comments-1000-sheets-one-part': () => {
+    const notes = bytesOf(notesPart(rep(1000, (i) => `<comment ref="A${i + 1}" authorId="0"><text><t>x</t></text></comment>`)));
+    return {
+      ...manySheets(1000, () => sheet('<row r="1"><c r="A1"><v>1</v></c></row>'), (i) => ({
+        [`xl/worksheets/_rels/sheet${i}.xml.rels`]: relsXml([['c', 'comments', '../comments1.xml']]),
+      })),
+      'xl/comments1.xml': notes,
+    };
+  },
   // shared strings
   'si-5m-tiny': () => strings(rep(5_000_000, (i) => `<si><t>${i % 99_991}</t></si>`)),
   'si-2m': () => strings(rep(2_000_000, (i) => `<si><t>string ${i}</t></si>`)),

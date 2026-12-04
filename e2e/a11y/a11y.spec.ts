@@ -97,7 +97,7 @@ test.describe('a11y (axe)', () => {
     const sheet = new SheetsPage(page);
     await sheet.goto();
     await sheet.select(1, 1);
-    await sheet.toolbar('Comments').click();
+    await sheet.toolbar(/^Comments \(Shift\+F2\)$/).click();
     await expect(page.getByPlaceholder(/Add a comment/)).toBeVisible();
     await check(page, 'sheets/comments-panel');
   });

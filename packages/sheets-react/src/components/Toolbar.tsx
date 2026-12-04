@@ -1,6 +1,7 @@
 import React, { memo, useState, useEffect, useRef, useMemo } from 'react';
 import { ResponsiveToolbar, useToolbarMenu, MenuRow, createFontLoader, type FontSource } from '@b32nio/spindle-shared/react';
 import { HyperlinkModal } from './HyperlinkModal';
+import { COMMENTS_SHORTCUT } from './commentsPanelText';
 import type { FormatType } from '@b32nio/spindle-sheets-core';
 import {
   Undo2,
@@ -1056,7 +1057,7 @@ export const Toolbar = memo(function Toolbar({
       <Divider />
 
       {/* Comments */}
-      <ToolbarButton onClick={onToggleComments} active={commentsActive} tooltip="Comments">
+      <ToolbarButton onClick={onToggleComments} active={commentsActive} tooltip={`Comments (${COMMENTS_SHORTCUT})`}>
         <MessageSquare size={18} strokeWidth={2} />
       </ToolbarButton>
 

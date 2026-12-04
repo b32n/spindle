@@ -16,7 +16,7 @@
  * nothing reached the model, so `mapped` parts become `unaccounted` as well (dropped parts keep their status:
  * the loss report is produced independently of the import).
  */
-import type { OoxmlParts } from '../fidelity-core/ooxml-package';
+import { relationshipTargets, type OoxmlParts } from '../fidelity-core/ooxml-package';
 import type { LedgerTotals } from '../fidelity-core/types';
 
 export type PartStatus = 'mapped' | 'opaque' | 'dropped' | 'unaccounted';
@@ -25,9 +25,14 @@ export interface LedgerRule {
   /** Stable name of the rule, recorded next to each part so a golden diff says why a status changed. */
   id: string;
   match: RegExp;
-  /** `mapped`, or the loss ids that would cover the part if reported (the first one present wins). */
-  outcome: 'mapped' | { dropped: string[] };
+  /**
+   * `mapped`; or the loss ids that would cover the part if reported (the first one present wins); or `mappedUnless`: mapped, but dropped when
+   * the file reports one of these ids (a part that can hold more than one thing: the VML drawing of notes also holds form controls).
+   */
+  outcome: 'mapped' | { dropped: string[] } | { mappedUnless: string[] };
 }
+
+const CATCH_ALL = 'xlsx.package.unaccountedParts';
 
 export const LEDGER_RULES: readonly LedgerRule[] = [
   { id: 'package.contentTypes', match: /^\[Content_Types\]\.xml$/i, outcome: 'mapped' },
@@ -55,7 +60,8 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
   {
     id: 'vmlDrawing',
     match: /^xl\/drawings\/[^/]*\.vml$/,
-    outcome: { dropped: ['xlsx.comments', 'xlsx.objects.formControls', 'xlsx.images'] },
+    // the VML of notes is read as notes (S9: the cell is the note's `ref`); one that also holds form controls or pictures is dropped with them
+    outcome: { mappedUnless: ['xlsx.objects.formControls', 'xlsx.images'] },
   },
   {
     id: 'drawing',
@@ -77,10 +83,11 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
     outcome: { dropped: ['xlsx.images', 'xlsx.objects.cellImages'] },
   },
   { id: 'chart', match: /^xl\/charts\//, outcome: { dropped: ['xlsx.charts'] } },
+  // notes, threaded comments and their persons are read into the comment threads (S9); what threaded comments lose on export is `xlsx.comments.threaded`
   {
     id: 'comments',
     match: /^xl\/(comments[^/]*\.xml|comments\/|threadedComments\/|persons\/)/,
-    outcome: { dropped: ['xlsx.comments', 'xlsx.comments.threaded'] },
+    outcome: 'mapped',
   },
   { id: 'table', match: /^xl\/tables\//, outcome: { dropped: ['xlsx.tables'] } },
   {
@@ -153,20 +160,43 @@ export interface LedgerInput {
   importFailed: boolean;
   /** Part names stored in the opaque part store (none today). */
   isOpaque?: (name: string) => boolean;
+  /** Notes and threaded comment parts that no sheet's relationships name: the importer never reads them (see `unreferencedComments`). */
+  unreferenced?: ReadonlySet<string>;
 }
 
 export function classifyPart(
   name: string,
-  input: Pick<LedgerInput, 'lossIds' | 'importFailed' | 'isOpaque'>
+  input: Pick<LedgerInput, 'lossIds' | 'importFailed' | 'isOpaque' | 'unreferenced'>
 ): LedgerPart {
   if (input.isOpaque?.(name)) return { name, status: 'opaque', rule: 'opaque' };
   const rule = LEDGER_RULES.find((r) => r.match.test(name));
   if (!rule) return { name, status: 'unaccounted', rule: 'none' };
+  // a comments part nothing refers to is never read: it is covered only by the detector's catch-all report, like a part no rule knows
+  if (rule.id === 'comments' && input.unreferenced?.has(name)) {
+    return input.lossIds.includes(CATCH_ALL)
+      ? { name, status: 'dropped', rule: rule.id, loss: [CATCH_ALL] }
+      : { name, status: 'unaccounted', rule: rule.id };
+  }
   if (rule.outcome === 'mapped')
     return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
+  if ('mappedUnless' in rule.outcome) {
+    const covering = rule.outcome.mappedUnless.filter((id) => input.lossIds.includes(id));
+    if (covering.length === 0) return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
+    return { name, status: 'dropped', rule: rule.id, loss: [covering[0]] };
+  }
   const covering = rule.outcome.dropped.filter((id) => input.lossIds.includes(id));
   if (covering.length === 0) return { name, status: 'unaccounted', rule: rule.id };
   return { name, status: 'dropped', rule: rule.id, loss: [covering[0]] };
+}
+
+/** The notes and threaded comment parts of a package that no worksheet's relationships point at. */
+export function unreferencedComments(parts: Pick<OoxmlParts, 'names' | 'xml'>): Set<string> {
+  const named = new Set<string>();
+  for (const name of parts.names) {
+    if (!/^xl\/worksheets\/_rels\/[^/]+\.rels$/.test(name)) continue;
+    for (const { target } of relationshipTargets(name, parts.xml[name] ?? '')) if (target !== null) named.add(target);
+  }
+  return new Set(parts.names.filter((n) => /^xl\/(?:comments[^/]*\.xml|comments\/|threadedComments\/)/.test(n) && !named.has(n)));
 }
 
 export function buildLedger(input: LedgerInput): LedgerSnapshot {

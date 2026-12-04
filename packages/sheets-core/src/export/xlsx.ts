@@ -6,6 +6,7 @@ import type { ImportXlsxOptions } from '@b32nio/spindle-io/xlsx';
 const loadIo = () => import('@b32nio/spindle-io/xlsx');
 import type {
   SpreadsheetCell,
+  SpreadsheetCommentThread,
   SpreadsheetDefaultFormat,
   SpreadsheetImportResult,
   SpreadsheetMergedRange,
@@ -16,6 +17,7 @@ import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedN
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
+import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT_CHARS, MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
@@ -23,6 +25,7 @@ import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-
 import { isFaithfulFormatCode } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
+import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
@@ -57,6 +60,8 @@ interface ExportArrayState {
   /** What is left of the work the export may do to find the stored cells inside array ranges (the file chooses the ranges): the workbook's budget again. */
   marking: number;
   cuts: number;
+  /** The comment threads whose row or column was deleted (they have no cell to be written at): counted over every sheet and reported once. */
+  orphanThreads: number;
   onWarning?: (message: string) => void;
   /** The names (upper-cased) that can be more than one cell: `@` goes before one in a legacy formula on import and comes off again here. */
   multiCellNames: ReadonlySet<string>;
@@ -71,12 +76,14 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     remaining: options.maxTotalArrayCells ?? DEFAULT_MAX_ARRAY_CELLS,
     marking: options.maxTotalArrayCells ?? DEFAULT_MAX_ARRAY_CELLS,
     cuts: 0,
+    orphanThreads: 0,
     onWarning: options.onWarning,
     multiCellNames: multiCellDefinedNames(workbook.getDefinedNames()),
   };
   const sheetIds = Array.from(workbook.sheets.keys());
   const sheets = sheetIds.map((id) => toSpreadsheetSheet(workbook, workbook.sheets.get(id)!, state));
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
+  if (state.orphanThreads > 0) state.onWarning?.(`${state.orphanThreads} comment thread(s) are not in the file: the row or column they were on has been deleted, so they have no cell to be written at (the workbook in the editor still holds them).`);
   const sheetRenames = nameSheetsForFile(sheets, options.onWarning);
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
   // the defined names (and print areas and titles): the formulas of the file use the sheet names the file has
@@ -218,6 +225,15 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     endCol: r.endCol,
   }));
 
+  // the comment threads, by the cells their anchors now name (a thread whose row or column was deleted has no cell: it is not written and is counted for one warning)
+  const threads: SpreadsheetCommentThread[] = [];
+  for (const thread of sheet.comments.getThreads()) {
+    const row = sheet.getRowIndex(thread.anchor.rowId);
+    const col = sheet.getColIndex(thread.anchor.colId);
+    if (row !== undefined && col !== undefined) threads.push(toFileThread(thread, row, col));
+    else state.orphanThreads++;
+  }
+
   return {
     name: sheet.name,
     cells,
@@ -239,6 +255,7 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     ...(sheet.config.showGridLines === false ? { showGridLines: false } : {}),
     ...(sheet.config.rtl === true ? { rtl: true } : {}),
     mergedRanges,
+    ...(threads.length > 0 ? { threads } : {}),
   };
 }
 
@@ -424,6 +441,12 @@ export async function importFromXlsx(
   result.sheets.forEach((sheet, i) => {
     if (sheet.mergedRanges) workbook.mergeCellsBulk(sheet.mergedRanges, sheetIds[i], { history: false });
   });
+  // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
+  const shared = workbook.importThreadsOfSheets(
+    result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
+  );
+  if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
+  if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
   return { warnings, loss };
 }
 
@@ -668,6 +691,12 @@ function toSheetData(
     cells.push({ key, cell });
   }
 
+  // a comment's cell is part of the sheet's extent too (a note on an empty cell far from the data)
+  for (const t of sheet.threads ?? []) {
+    maxRow = Math.max(maxRow, t.row);
+    maxCol = Math.max(maxCol, t.col);
+  }
+
   // The cells an evaluable array formula covers hold the result the file saved; the engine spills its own there, so they go
   // (the anchor keeps the saved value until it is evaluated on load). Past the budget the formula stays cached-only instead.
   let spanBudgetCut = 0;
@@ -808,6 +837,31 @@ const CACHED_ONLY_EFFECT =
 
 /** The most formulas that use a name that can be a range the import evaluates to hold them to their saved result (a file chooses how many: each is one evaluation of a range). */
 const MAX_NAMED_CHECKS = 2000;
+
+/**
+ * The loss item for the comment threads a file open left out of its copy in a shared workbook (the limits of `comments.ts`: threads, comments and
+ * characters in all). A file open writes nothing to the shared state (as for its cells), so this is a cut of the opener's own copy.
+ */
+function threadsNotSharedItem(count: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'comment thread(s) over the limit of a shared workbook, left out of this copy',
+    count,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (counted with the threads the shared state already holds), so the ${count} threads of the file that did not fit are not in this copy; the notes of a file opened into a shared workbook are in your copy only (they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
+    state: 'lost',
+  };
+}
+
+/** The loss item for the comments cut from the end of a long thread in a copy in a shared workbook (`MAX_SHARED_COMMENTS_PER_THREAD`). */
+function commentsCutSharedItem(count: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'comment(s) cut from long threads, over the limit of a shared workbook',
+    count,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments of a thread, so the last ${count} comments of the threads that are longer are not in this copy (the notes of a file opened into a shared workbook are in your copy only: they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
+    state: 'lost',
+  };
+}
 
 /** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
 function notComparedItem(count: number): ImportLossItem {

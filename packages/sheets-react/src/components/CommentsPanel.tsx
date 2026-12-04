@@ -1,9 +1,10 @@
-import React, { memo, useRef, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { X, Check, RotateCcw, Trash2, MessageSquare } from 'lucide-react';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import type { Comment, CommentAuthor, SheetCommentThread } from '@b32nio/spindle-sheets-core';
 import { useComments } from '../hooks/useComments';
 import { useWorkbook } from '../context/WorkbookContext';
+import { COMMENTS_PAGE, commentActionLabel, commentTime, DRAFT_WARNING, draftsOf, escapeAction, focusPanelOnOpen, showMoreLabel, threadLabel, visibleComments, type EscapeAction } from './commentsPanelText';
 
 // ============================================================================
 // Helpers
@@ -27,19 +28,6 @@ function initials(name: string): string {
   if (parts.length === 0) return '?';
   if (parts.length === 1) return parts[0][0].toUpperCase();
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
-function relativeTime(iso: string): string {
-  const diff = Date.now() - new Date(iso).getTime();
-  const s = Math.floor(diff / 1000);
-  if (s < 45) return 'just now';
-  const m = Math.floor(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.floor(m / 60);
-  if (h < 24) return `${h}h ago`;
-  const d = Math.floor(h / 24);
-  if (d < 7) return `${d}d ago`;
-  return new Date(iso).toLocaleDateString();
 }
 
 const mentionStyle: React.CSSProperties = {
@@ -201,6 +189,7 @@ function Composer({ placeholder, submitLabel, autoFocus, onSubmit }: ComposerPro
           value={value}
           autoFocus={autoFocus}
           placeholder={placeholder}
+          aria-label={placeholder}
           onChange={(e) => {
             setValue(e.target.value);
             syncMentionQuery(e.target.value, e.target.selectionStart ?? e.target.value.length);
@@ -355,12 +344,16 @@ function CommentRow({
             {comment.authorName}
           </span>
           <span style={{ fontSize: '11px', color: '#94a3b8' }}>
-            {relativeTime(comment.createdAt)}
+            {commentTime(comment.createdAt)}
             {comment.editedAt ? ' (edited)' : ''}
           </span>
           <button
             onClick={onDelete}
             title="Delete comment"
+            aria-label={commentActionLabel('Delete', comment.authorName)}
+            // (shown on hover and while it has the keyboard focus: it is a tab stop)
+            onFocus={() => setHovered(true)}
+            onBlur={() => setHovered(false)}
             style={{
               ...iconButton,
               width: 22,
@@ -406,8 +399,12 @@ const ThreadCard = memo(function ThreadCard({
   onDeleteComment,
 }: ThreadCardProps) {
   const resolved = thread.status === 'resolved';
+  const [limit, setLimit] = useState(COMMENTS_PAGE);
+  const { shown, hidden } = visibleComments(thread.comments, limit);
   return (
     <div
+      role="article"
+      aria-label={threadLabel(thread, cellLabel)}
       style={{
         border: '1px solid rgba(15, 23, 42, 0.08)',
         borderRadius: '12px',
@@ -440,9 +437,18 @@ const ThreadCard = memo(function ThreadCard({
       )}
 
       <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-        {thread.comments.map((c) => (
+        {shown.map((c) => (
           <CommentRow key={c.id} comment={c} onDelete={() => onDeleteComment(c.id)} />
         ))}
+        {hidden > 0 && (
+          <button
+            type="button"
+            onClick={() => setLimit((n) => n + COMMENTS_PAGE)}
+            style={{ ...iconButton, width: 'auto', padding: '0 10px', color: '#475569', fontSize: '12px', fontWeight: 500 }}
+          >
+            {showMoreLabel(hidden)}
+          </button>
+        )}
       </div>
 
       {!resolved && (
@@ -464,6 +470,7 @@ const ThreadCard = memo(function ThreadCard({
           <button
             onClick={onReopen}
             title="Reopen thread"
+            aria-label="Reopen thread"
             style={{ ...iconButton, width: 'auto', padding: '0 10px', gap: 5, color: '#475569' }}
             onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(99,102,241,0.08)')}
             onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -475,6 +482,7 @@ const ThreadCard = memo(function ThreadCard({
           <button
             onClick={onResolve}
             title="Resolve thread"
+            aria-label="Resolve thread"
             style={{ ...iconButton, width: 'auto', padding: '0 10px', gap: 5, color: '#475569' }}
             onMouseEnter={(e) => {
               e.currentTarget.style.backgroundColor = 'rgba(16,185,129,0.1)';
@@ -492,6 +500,7 @@ const ThreadCard = memo(function ThreadCard({
         <button
           onClick={onDeleteThread}
           title="Delete thread"
+          aria-label="Delete thread"
           style={{ ...iconButton, marginLeft: 'auto' }}
           onMouseEnter={(e) => {
             e.currentTarget.style.backgroundColor = '#fef2f2';
@@ -517,11 +526,15 @@ interface SegmentedProps<T extends string> {
   options: Array<{ value: T; label: string }>;
   value: T;
   onChange: (value: T) => void;
+  /** The accessible name of the group of buttons. */
+  label: string;
 }
 
-function Segmented<T extends string>({ options, value, onChange }: SegmentedProps<T>) {
+function Segmented<T extends string>({ options, value, onChange, label }: SegmentedProps<T>) {
   return (
     <div
+      role="group"
+      aria-label={label}
       style={{
         display: 'flex',
         gap: 2,
@@ -536,6 +549,7 @@ function Segmented<T extends string>({ options, value, onChange }: SegmentedProp
           <button
             key={o.value}
             onClick={() => onChange(o.value)}
+            aria-pressed={active}
             style={{
               flex: 1,
               padding: '5px 10px',
@@ -571,6 +585,15 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
   const comments = useComments();
   const [tab, setTab] = useState<CommentTab>('cell');
   const [filter, setFilter] = useState<CommentFilter>('open');
+  const [draftWarning, setDraftWarning] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+  useEffect(() => focusPanelOnOpen(rootRef.current, document.activeElement), []);
+  const handleEscape = (action: EscapeAction, e: React.KeyboardEvent): void => {
+    if (action === 'ignore') return;
+    if (action === 'warn') e.preventDefault();
+    setDraftWarning(action === 'warn');
+    if (action === 'close') onClose();
+  };
 
   const cellThreads = activeCell
     ? comments.getThreadsForCell(activeCell.row, activeCell.col)
@@ -583,16 +606,30 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
     .filter((t) => filter === 'all' || t.status === filter)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
+  // an action that takes its own button away (a resolved thread leaves the "Open" list, a deleted comment goes) first moves the keyboard to
+  // the panel, so it is not lost to the page
+  const keepFocus = (action: () => void) => (): void => {
+    rootRef.current?.focus();
+    action();
+  };
   const threadCallbacks = (thread: SheetCommentThread) => ({
     onReply: (body: string, mentions: string[]) => comments.addReply(thread.id, body, mentions),
-    onResolve: () => comments.resolveThread(thread.id),
-    onReopen: () => comments.reopenThread(thread.id),
-    onDeleteThread: () => comments.deleteThread(thread.id),
-    onDeleteComment: (commentId: string) => comments.deleteComment(thread.id, commentId),
+    onResolve: keepFocus(() => comments.resolveThread(thread.id)),
+    onReopen: keepFocus(() => comments.reopenThread(thread.id)),
+    onDeleteThread: keepFocus(() => comments.deleteThread(thread.id)),
+    onDeleteComment: (commentId: string) => keepFocus(() => comments.deleteComment(thread.id, commentId))(),
   });
 
   return (
     <div
+      ref={rootRef}
+      tabIndex={-1}
+      role="complementary"
+      aria-label="Comments"
+      // Escape closes the panel from anywhere in it, unless it is closing an @-mention list (which stops the event itself), and the first
+      // one over an unsent comment only says so (`escapeAction`); other keys leave the warning, typing clears it
+      onKeyDown={(e) => handleEscape(escapeAction(e, draftsOf(e.currentTarget), draftWarning), e)}
+      onInput={() => setDraftWarning(false)}
       style={{
         height: '100%',
         display: 'flex',
@@ -603,6 +640,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
         borderLeft: '1px solid rgba(15, 23, 42, 0.1)',
         boxShadow: '-8px 0 24px -12px rgba(15, 23, 42, 0.15)',
         fontFamily: FONT,
+        outline: 'none',
       }}
     >
       {/* Header */}
@@ -621,6 +659,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
         <button
           onClick={onClose}
           title="Close"
+          aria-label="Close comments"
           style={{ ...iconButton, marginLeft: 'auto' }}
           onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'rgba(15,23,42,0.06)')}
           onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -629,9 +668,16 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
         </button>
       </div>
 
+      {draftWarning && (
+        <div role="status" style={{ padding: '8px 14px', fontSize: '12px', color: '#92400e', background: '#fef3c7' }}>
+          {DRAFT_WARNING}
+        </div>
+      )}
+
       {/* Tab switcher */}
       <div style={{ padding: '10px 14px 0' }}>
         <Segmented
+          label="Show comments of"
           value={tab}
           onChange={setTab}
           options={[
@@ -679,6 +725,7 @@ export const CommentsPanel = memo(function CommentsPanel({ activeCell, onClose }
         ) : (
           <>
             <Segmented
+              label="Filter comments by state"
               value={filter}
               onChange={setFilter}
               options={[

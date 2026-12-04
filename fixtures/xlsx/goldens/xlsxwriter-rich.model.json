@@ -93,7 +93,21 @@
         },
         "name": "Data",
         "rowCount": 1000,
-        "threads": []
+        "threads": [
+          {
+            "anchor": "A2",
+            "comments": [
+              {
+                "authorId": "xlsx:Unknown author",
+                "authorName": "Unknown author",
+                "body": "A note on the first region.",
+                "createdAt": "1970-01-01T00:00:00.000Z"
+              }
+            ],
+            "createdAt": "1970-01-01T00:00:00.000Z",
+            "status": "open"
+          }
+        ]
       }
     ],
     "styles": {}

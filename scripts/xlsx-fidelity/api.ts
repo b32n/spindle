@@ -5,6 +5,11 @@ export interface ImportOptions {
   recalculateOnLoad?: boolean;
 }
 
+/** The export option the harness uses: what the export could not write as the model holds it, one message each (`onWarning` of `exportToXlsx`). */
+export interface ExportOptions {
+  onWarning?: (message: string) => void;
+}
+
 /** The slice of a sheets-core `WorkbookImpl` the harness needs. */
 export interface WorkbookLike {
   getData(): unknown;
@@ -21,7 +26,7 @@ export interface XlsxEditorApi {
     workbook: WorkbookLike,
     options?: ImportOptions
   ): Promise<{ warnings: string[]; loss: LossSnapshot }>;
-  exportToXlsx(workbook: WorkbookLike): Promise<Uint8Array>;
+  exportToXlsx(workbook: WorkbookLike, options?: ExportOptions): Promise<Uint8Array>;
   inspectXlsx(bytes: Uint8Array): Promise<LossSnapshot>;
 }
 
@@ -33,7 +38,7 @@ export interface SheetsCoreModule {
     workbook: never,
     options?: ImportOptions
   ): Promise<{ warnings: string[]; loss: LossSnapshot }>;
-  exportToXlsx(workbook: never): Promise<Uint8Array>;
+  exportToXlsx(workbook: never, options?: ExportOptions): Promise<Uint8Array>;
   inspectXlsx(bytes: Uint8Array, options?: { detail: 'full' }): Promise<LossSnapshot>;
 }
 
@@ -42,7 +47,7 @@ export function createApi(core: SheetsCoreModule): XlsxEditorApi {
   return {
     createWorkbook: () => new core.WorkbookImpl('fixture', 'Untitled'),
     importFromXlsx: (bytes, workbook, options) => core.importFromXlsx(bytes, workbook as never, options),
-    exportToXlsx: (workbook) => core.exportToXlsx(workbook as never),
+    exportToXlsx: (workbook, options) => core.exportToXlsx(workbook as never, options),
     inspectXlsx: (bytes) => core.inspectXlsx(bytes, { detail: 'full' }),
   };
 }

@@ -8,7 +8,7 @@ import type { HarnessAdapter } from '../fidelity-core/harness';
 import { readParts } from '../fidelity-core/ooxml-package';
 import type { Json, LossSnapshot, RoundtripSnapshot } from '../fidelity-core/types';
 import type { WorkbookLike, XlsxEditorApi } from './api';
-import { buildLedger, type LedgerSnapshot } from './ledger';
+import { buildLedger, unreferencedComments, type LedgerSnapshot } from './ledger';
 import {
   countWorkbook,
   diffField,
@@ -83,15 +83,18 @@ async function roundtrip(
   imported: Json
 ): Promise<RoundtripSnapshot> {
   let exported: Uint8Array;
+  // what the export says it could not write (a thread with replies written as a note, ...): pinned in the golden with the rest of the round trip
+  const exportWarnings: string[] = [];
   try {
-    exported = await api.exportToXlsx(workbook);
+    exported = await api.exportToXlsx(workbook, { onWarning: (message) => exportWarnings.push(message) });
   } catch (e) {
-    return roundtripOf('export-error', { error: errorMessage(e) });
+    return roundtripOf('export-error', { error: errorMessage(e), exportWarnings });
   }
   const second = api.createWorkbook();
   try {
     const { warnings } = await api.importFromXlsx(exported, second);
     return roundtripOf('ok', {
+      exportWarnings,
       reimportWarnings: warnings,
       diff: diffValues(imported, normalizeWorkbook(second.getData()), {
         counts: countWorkbook,
@@ -100,7 +103,7 @@ async function roundtrip(
       }),
     });
   } catch (e) {
-    return roundtripOf('reimport-error', { error: errorMessage(e) });
+    return roundtripOf('reimport-error', { error: errorMessage(e), exportWarnings });
   }
 }
 
@@ -139,7 +142,7 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array): Pro
     loss,
     model,
     roundtrip: roundtripResult,
-    ledger: buildLedger({ parts, lossIds: loss.items.map((i) => i.id), importFailed }),
+    ledger: buildLedger({ parts, lossIds: loss.items.map((i) => i.id), importFailed, unreferenced: unreferencedComments(parts) }),
     values:
       parts.kind === 'zip'
         ? compareValues(readFileFormulas(parts), recalculated, importFailed)

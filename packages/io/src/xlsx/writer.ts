@@ -9,6 +9,8 @@ import {
   isKeptBuiltinName,
 } from '@b32nio/spindle-shared';
 import { toFileFormula } from './future-functions';
+import { NOT_XML } from './xml';
+import { addNotes, noteWarnings } from './write-comments';
 import { validZoom } from './read/sheet-props';
 import { calcPrAttributes } from './calc-properties';
 import { clampIndent, clampRotation, FILL_PATTERNS, isFontSize, LINE_STYLES, toArgb, UNDERLINE_KINDS } from './style-values';
@@ -28,11 +30,14 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   const dynamic = new Map<string, Set<string>>();
   // the rows (by part name) that carry a format and nothing else: exceljs leaves a row out unless it has a height, so such a row is written with one, which is taken out again
   const heightless = new Map<string, Set<number>>();
+  // the sheets' part names, for the notes (written by exceljs under the worksheet's id)
+  const parts: Array<{ part: string; sheet: SpreadsheetSheet }> = [];
   // the 1904 date system: the serials of the cells are written as they are (they already count from 1904-01-01)
   if (input.date1904 === true) (workbook.properties as { date1904?: boolean }).date1904 = true;
   input.sheets.forEach((sheet) => {
     const worksheet = workbook.addWorksheet(sheet.name);
     const { addresses, formatOnlyRows } = writeSheet(worksheet, sheet);
+    if (Array.isArray(sheet.threads) && sheet.threads.length > 0) parts.push({ part: `xl/worksheets/sheet${worksheet.id}.xml`, sheet });
     if (addresses.size > 0) dynamic.set(`xl/worksheets/sheet${worksheet.id}.xml`, addresses);
     if (formatOnlyRows.size > 0) heightless.set(`xl/worksheets/sheet${worksheet.id}.xml`, formatOnlyRows);
   });
@@ -50,12 +55,8 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   // a formula the engine could not compute keeps the value the file had: the program that opens the export is asked to calculate (see `calcPrAttributes`)
   const calc = calcPrAttributes(input.calc, input.sheets.some((sheet) => hasCachedOnly(sheet)));
   const names = definedNamesXml(input.definedNames, input.sheets.length, input.onWarning);
-  return dynamic.size > 0 || heightless.size > 0 || calc !== undefined || names !== undefined ? patchPackage(bytes, dynamic, heightless, calc, names) : bytes;
+  return dynamic.size > 0 || heightless.size > 0 || calc !== undefined || names !== undefined || parts.length > 0 ? patchPackage(bytes, dynamic, heightless, calc, names, parts, input.onWarning) : bytes;
 }
-
-/** Characters XML 1.0 cannot hold (controls other than tab, line feed and carriage return, the two non-characters, a lone surrogate). */
-// eslint-disable-next-line no-control-regex -- the point of the expression: the characters XML 1.0 forbids
-const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
 const xmlText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const xmlAttr = (text: string): string => xmlText(text).replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;');
@@ -146,8 +147,17 @@ const ROW_HEIGHT = /<row r="(\d+)" ht="[^"]*" customHeight="1"/g;
  * What exceljs cannot write, added to the package: the dynamic-array metadata part with the given cells (addresses per sheet part)
  * marked with it, and the rows (numbers per sheet part) that were written with a height only to exist, without it.
  */
-async function patchPackage(bytes: Uint8Array, dynamic: Map<string, Set<string>>, heightless: Map<string, Set<number>>, calc?: string, names?: string): Promise<Uint8Array> {
+async function patchPackage(
+  bytes: Uint8Array,
+  dynamic: Map<string, Set<string>>,
+  heightless: Map<string, Set<number>>,
+  calc: string | undefined,
+  names: string | undefined,
+  notes: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }>,
+  warn: ((message: string) => void) | undefined
+): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
+  if (notes.length > 0) for (const message of noteWarnings(await addNotes(zip, notes))) warn?.(message);
   if (names !== undefined) {
     // the defined names go after the sheets (and before `calcPr`: the order of the schema); exceljs writes none of its own
     const workbookXml = await zip.file('xl/workbook.xml')!.async('string');

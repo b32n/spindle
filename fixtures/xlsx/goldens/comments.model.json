@@ -97,7 +97,53 @@
         },
         "name": "Notes",
         "rowCount": 1000,
-        "threads": []
+        "threads": [
+          {
+            "anchor": "A2",
+            "comments": [
+              {
+                "authorId": "xlsx:Reviewer One",
+                "authorName": "Reviewer One",
+                "body": "Plain note on the first region.",
+                "createdAt": "1970-01-01T00:00:00.000Z"
+              }
+            ],
+            "createdAt": "1970-01-01T00:00:00.000Z",
+            "status": "open"
+          },
+          {
+            "anchor": "B3",
+            "comments": [
+              {
+                "authorId": "xlsx:Reviewer Two",
+                "authorName": "Reviewer Two",
+                "body": "Second note, with <markup> & an ampersand.",
+                "createdAt": "1970-01-01T00:00:00.000Z"
+              }
+            ],
+            "createdAt": "1970-01-01T00:00:00.000Z",
+            "status": "open"
+          },
+          {
+            "anchor": "C4",
+            "comments": [
+              {
+                "authorId": "xlsx:{00000000-0000-0000-0000-000000000001}",
+                "authorName": "Reviewer One",
+                "body": "Please confirm this figure.",
+                "createdAt": "2026-01-15T09:00:00.000Z"
+              },
+              {
+                "authorId": "xlsx:{00000000-0000-0000-0000-000000000002}",
+                "authorName": "Reviewer Two",
+                "body": "Confirmed.",
+                "createdAt": "2026-01-15T09:30:00.000Z"
+              }
+            ],
+            "createdAt": "2026-01-15T09:00:00.000Z",
+            "status": "open"
+          }
+        ]
       }
     ],
     "styles": {}

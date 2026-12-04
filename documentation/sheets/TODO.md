@@ -98,6 +98,29 @@ statistical, date/time, information, financial, reference and array categories
 
 ## Known limitations — import
 
+- [ ] **Threaded comments are saved as notes** (S9; owner S14, the writer without `exceljs`, which can write the `threadedComments` and `persons` parts). A thread with replies is written as one legacy
+      note whose text holds every comment, and a resolved thread loses its mark. Repro: open `fixtures/xlsx/comments.xlsx`, Download, open the file: C4 is one note by Reviewer One whose text
+      is both comments. Reported on export through `onWarning`, and `xlsx.comments.threaded` on import.
+- [ ] **The grid draws no mark on a cell that has a comment** (S9; unowned: no later plan entry covers it). Notes and threads are only in the comments panel (This cell, All); Excel's red corner and
+      the hover text are not drawn. Repro: open `fixtures/xlsx/comments.xlsx`: A2, B3 and C4 look like any cell.
+- [ ] **A note's formatting, size, place and visibility are not kept** (S9; unowned: no later plan entry covers it). The text is imported plain (`xlsx.comments.richFormatting`), and the box Excel
+      draws for a note (its size, its place, and whether Excel shows it all the time) is not read: every note is written hidden at a default size and place. The bold `Author:` line Excel puts first
+      in a note stays in the text. No loss item names this (the plan has none for plain notes). Repro: a note with a bold run, resized and set to "Show comment" in Excel, opened and saved.
+- [ ] **The notes the writer produces have not been opened in Excel** (S9; deferred real-app check D8). They are checked structurally by `packages/io/src/xlsx/validate-notes.ts` (element order, ids,
+      relationships, content types; not against the ECMA-376 schemas) and LibreOffice reads them (authors, texts, sheets), but Excel itself has not opened one.
+- [ ] **A file opened into a shared workbook shares none of its comments, and keeps only some of a big file's in the opener's copy** (S9; unowned: no later plan entry covers it). `setData` does not write to the
+      shared state at all: a file opened into a shared workbook (cells, sheets and threads) is in the opener's copy only, it is not shared with the others, and the next change by another collaborator replaces
+      the copy with the shared state (already so for cells before S9; the file's notes vanish with its cells, and nothing tells the opener). In that copy a file open keeps at most 10,000 threads, 20,000 comments and
+      4,000,000 characters in all and 100 comments in a thread; what is left out is reported (`xlsx.package.sizeLimit`: `comment thread(s) over the limit of a shared workbook, left out of this copy`,
+      `comment(s) cut from long threads, over the limit of a shared workbook`). The limits are written for `importThreads` on a sheet the room holds (about 340 to 390 bytes of shared state for a note; 8.5 MB at the
+      limits); attaching collaboration to a workbook that already holds comments writes all of them (a workbook opened with 100,000 notes while it was not shared and shared afterwards), and the users' own
+      comments are not limited. Repros: open a file with 10,001 notes in a shared workbook; open any file in a shared workbook, then edit a cell in the other window.
+- [ ] **The toolbar's "More tools" menu cannot be operated from the keyboard** (found in the S9 review; unowned: no later plan entry covers it). The menu is `ResponsiveToolbar` (`packages/shared`, used by sheets, docs and slides): it is
+      portaled to the end of the page, Tab from its button does not enter it, and its rows hold whole controls (some open popups of their own), so arrow-key movement over them (as `menuKeys.ts` does for the tab
+      strip's menus) is a change to a shared component and to the three apps, not a small one. S9 gives the comments panel its own way in, at any width of the window: Shift+F2 on the grid opens it (documented in
+      `components.md`, S-CMT-05 at 1,280 px); the other buttons that are in the menu at a narrow window have none. Repro: window 1280 px wide, Tab from the Open button: the focus reaches "More tools" and then the
+      grid; Enter on "More tools" opens a menu no key reaches.
+
 - [ ] **Loading a formula-heavy file into the editor is slow** (found in the S2b review; engine code, outside the reader, so not fixed there;
       candidate owner S20, the scale and worker work). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s
       recalculation takes: 20,000 array formulas, each `<f t="array" ref="A{i}:Z{i+999}">` (a 276 KB zip), 110 s (5,000 took 5.8 s: quadratic;

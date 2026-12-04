@@ -510,6 +510,17 @@ lockstep.
 
 ### Sheets and slides fidelity
 
+- **Sheets: notes and threaded comments (S9).** The notes (`comments*.xml`) and the threaded comments (`threadedComments/*.xml` with their `persons`) of an .xlsx file are imported as the
+  editor's comment threads (author, date, replies, resolved from `done`): a note is a thread of one comment with no date, a reply joins the thread of the root its `parentId` chain ends at (a
+  missing parent makes a comment a thread of its own, a loop is opened at one comment), a date the calendar does not have is no date, a person the file does not list is `Unknown author`, and the placeholder note Excel keeps for each threaded comment is left out.
+  Download writes each thread as a legacy note (comments part, VML drawing, `legacyDrawing`, relationships, content types): a thread with replies becomes one note holding every comment, and
+  a resolved thread is no longer marked, both reported as warnings until the package writer can write threaded parts (S14). Reading is bounded (`maxComments` 100,000 and `maxCommentChars`
+  16 Mi per package, a comment cut at Excel's 32,767 characters, each part read once; every cut is an `xlsx.package.sizeLimit` loss item) and so is writing (at most 100,000 notes, text cleaned of
+  characters XML cannot hold). The comments panel is a labelled region with named buttons, opening it by the keyboard puts the keyboard in it, Escape closes it (the first Escape over an unsent comment keeps the comment and says so)
+  and the grid gets the keyboard back. No change to the collab schema (the `threads` map is used as it is): a comment action now writes only its own thread to the shared document (it rewrote every
+  thread of the sheet), and a file opened into a shared workbook keeps in the opener's copy at most 10,000 threads, 20,000 comments and 4,000,000 characters (a thread its first 100 comments), what is left out reported as `xlsx.package.sizeLimit` with its count. A file open writes nothing to the shared state (as for its cells): its notes are in the opener's copy only, not shared with the others, and the next change by another collaborator replaces that copy with the shared state; the keys of a deleted sheet's threads are removed. The notes the writer produces are checked
+  structurally (element order, ids, relationships, content types) by a check run over every writer test and every fixture round trip, and the writer refuses to overwrite a part of the package. Loss delta: `xlsx.comments` removed; `xlsx.comments.threaded` and `.richFormatting` now say `approximated` (imported, written as notes without replies' structure and formatting).
+
 - **Sheets: implicit intersection inside calls of legacy formulas, and blank cells in a range spill (S8b).** A formula an .xlsx file saved without the array or dynamic-array mark is intersected by
   Excel wherever it works a range out for one value, not only for a range outside every call: `=LEN(A1:A3)` is the length of the cell in the formula's row (`#VALUE!` outside the range's rows),
   `=IF(A1:A3>1,1,0)` the result for that cell, `=ABS(A1:A3)` its absolute value, `=SUM(A1:A3*2)` the sum of that one cell's double, and `=ROUND(Col,0)` the same through a name. The import now

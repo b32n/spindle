@@ -62,8 +62,11 @@ export function digestBinaries(value: unknown): Json {
   return (value ?? null) as Json;
 }
 
-/** Keys (anywhere inside a comment thread) whose values change from run to run. */
-const VOLATILE_THREAD_KEYS = /^(id|createdAt|updatedAt|resolvedAt|timestamp)$|Id$/;
+/**
+ * Keys (anywhere inside a comment thread) whose values change from run to run: the generated ids, the anchor's row and column ids, and the times
+ * the editor sets. What a file gives is kept (the dates, `status`, `authorId`, the authors and texts): an import makes them the same every run.
+ */
+const VOLATILE_THREAD_KEYS = /^(id|rowId|colId|updatedAt|editedAt|resolvedAt|resolvedBy|timestamp)$/;
 
 function scrubThread(value: unknown): Json {
   if (Array.isArray(value)) return value.map(scrubThread);

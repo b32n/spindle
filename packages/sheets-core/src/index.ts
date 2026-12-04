@@ -1,7 +1,9 @@
 // Core library exports
 
 export * from './types';
-export * from './comments';
+// named, not `export *`: the shared-workbook limits and their helpers (`MAX_SHARED_*`, `sharedHolding`, `takeWithinSharedLimits`) are for this package only
+export { CommentStore } from './comments';
+export type { Comment, CommentThread, CommentStatus, CellCommentAnchor, SheetCommentThread, CommentAuthor, CommentMutationEvent, SheetCommentEvent } from './comments';
 export { WorkbookImpl } from './workbook';
 export type { NewDefinedName, DefinedNamePatch } from './workbook';
 export { DefinedNameError, sanitizeNameData } from './defined-names';

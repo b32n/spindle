@@ -47,3 +47,8 @@ const KNOWN_PARTS: readonly RegExp[] = [
 export function isKnownPart(name: string): boolean {
   return KNOWN_PARTS.some((re) => re.test(name));
 }
+
+/** A part that holds notes or threaded comments: it is read only when a sheet's relationships name it. */
+export function isCommentsPart(name: string): boolean {
+  return /^xl\/(?:comments[^/]*\.xml|comments\/|threadedComments\/)/.test(name);
+}

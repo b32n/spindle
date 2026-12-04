@@ -181,9 +181,9 @@ const data = (over: Record<string, unknown> = {}) => ({
           anchor: { rowId: 'r0', colId: 'c0' },
           status: 'open',
           createdAt: '2026-01-01T00:00:00Z',
-          comments: [{ id: 'c1', authorId: 'u1', text: 'hello', createdAt: 'x' }],
+          comments: [{ id: 'c1', authorId: 'u1', text: 'hello', createdAt: 'x', editedAt: 'e' }],
         },
-        { id: 't2', anchor: { rowId: 'gone', colId: 'c0' }, status: 'resolved', comments: [] },
+        { id: 't2', anchor: { rowId: 'gone', colId: 'c0' }, status: 'resolved', resolvedAt: 'r', resolvedBy: 'u', comments: [] },
       ],
     },
     { id: 's2', name: 'Two', rowCount: 5, colCount: 5, cells: [], config: {} },
@@ -238,9 +238,9 @@ describe('normalizeWorkbook', () => {
     expect(one.config.merges).toEqual(['A1:B1', 'A1:AB1', 'A1:B2', 'B1:B1', 'A2:B2']);
   });
 
-  it('drops volatile thread fields and marks orphaned threads', () => {
+  it('drops volatile thread fields (generated ids, times the editor sets), keeps what a file gives (dates, state, author ids) and marks orphaned threads', () => {
     expect(one.threads).toEqual([
-      { anchor: 'A1', status: 'open', comments: [{ text: 'hello' }] },
+      { anchor: 'A1', status: 'open', createdAt: '2026-01-01T00:00:00Z', comments: [{ authorId: 'u1', text: 'hello', createdAt: 'x' }] },
       { anchor: 'orphaned', status: 'resolved', comments: [] },
     ]);
   });

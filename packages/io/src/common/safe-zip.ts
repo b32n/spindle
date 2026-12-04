@@ -106,6 +106,13 @@ export interface ImportLimits {
    * sheet and the sheets after it are not read, with one warning.
    */
   maxScannedElements: number;
+  /**
+   * XLSX only. Comments kept over all the worksheets of a package (a legacy note, a threaded comment or a reply each count one). Past it
+   * the rest are left out, with one warning and a loss item. A comment is about 600 bytes in the editor's model, so the default is about 60 MB.
+   */
+  maxComments: number;
+  /** XLSX only. Characters of comment text kept over all the worksheets of a package (each comment is also cut at Excel's 32,767). Past it the comments that do not fit are left out. */
+  maxCommentChars: number;
 }
 
 /**
@@ -146,6 +153,8 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxExtensionChars: 64 * 1024 * 1024,
   maxRelationships: 1_048_576,
   maxScannedElements: 16_777_216,
+  maxComments: 100_000,
+  maxCommentChars: 16 * 1024 * 1024,
 };
 
 export interface SafeZipOptions {

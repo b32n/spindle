@@ -28,28 +28,19 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.comments"
-      ],
       "name": "xl/comments1.xml",
       "rule": "comments",
-      "status": "dropped"
+      "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.comments"
-      ],
       "name": "xl/drawings/vmlDrawing1.vml",
       "rule": "vmlDrawing",
-      "status": "dropped"
+      "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.comments"
-      ],
       "name": "xl/persons/person.xml",
       "rule": "comments",
-      "status": "dropped"
+      "status": "mapped"
     },
     {
       "name": "xl/sharedStrings.xml",
@@ -62,12 +53,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.comments"
-      ],
       "name": "xl/threadedComments/threadedComment1.xml",
       "rule": "comments",
-      "status": "dropped"
+      "status": "mapped"
     },
     {
       "name": "xl/workbook.xml",
@@ -86,8 +74,8 @@
     }
   ],
   "totals": {
-    "dropped": 4,
-    "mapped": 10,
+    "dropped": 0,
+    "mapped": 14,
     "opaque": 0,
     "total": 14,
     "unaccounted": 0
