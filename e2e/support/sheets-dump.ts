@@ -132,7 +132,10 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
           names,
           filter: (() => {
             const filters = sheet.getFilters();
-            const hidden = FilterManager.getHiddenRows(sheet, filters);
+            const hidden = FilterManager.getHiddenRows(sheet, filters, {
+              formats: wb.getFormatPool(),
+              dateSystem: wb.date1904 ? 1904 : 1900,
+            });
             const af = sheet.getAutoFilter();
             return {
               range: rangeText(af?.range),
@@ -151,12 +154,10 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
                         : f.criteria,
                   })
                 ),
-              sortOrder: sheet
-                .getSortOrder()
-                .map((o: { column: number; direction: string }) => ({
-                  column: label(o.column),
-                  direction: o.direction,
-                })),
+              sortOrder: sheet.getSortOrder().map((o: { column: number; direction: string }) => ({
+                column: label(o.column),
+                direction: o.direction,
+              })),
               sortRange: rangeText(sheet.getSortRegion()),
               hiddenRows: Array.from({ length: R }, (_, r) => r)
                 .filter((r) => sheet.isRowHidden(r) || hidden.has(r))

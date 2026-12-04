@@ -48,13 +48,13 @@ test.describe('sheets: filters and links of a file', () => {
       // the lazy import of the reader can take long on a loaded machine: wait on the model
       await expect
         .poll(async () => (await dumpWorkbook(page, 12, 8)).length, { timeout: 60_000 })
-        .toBe(4);
+        .toBe(5);
     });
 
     test('S-FLT-04 opening a filtered workbook gives its filter state and the rows it hides, and clearing the filters shows them again @smoke', async ({
       page,
     }) => {
-      const [filters, recomputed, extras, sorted] = await dumpWorkbook(page, 12, 8);
+      const [filters, recomputed, extras, sorted, formatted] = await dumpWorkbook(page, 12, 8);
       // criteria the editor evaluates: the file's hidden rows are the filters' (the data rows 4 to 6 fail), nothing is hidden by hand
       expect(filters.filter).toMatchObject({
         range: 'A1:D6',
@@ -100,6 +100,18 @@ test.describe('sheets: filters and links of a file', () => {
         hiddenRows: [],
       });
 
+      // value lists name the text the cells show (1.50 for 1.5 in 0.00, 25%, 01/01/2025, $1,234.50): the filters hide the rows the file hid (3, 5 and 6)
+      expect(formatted.filter).toMatchObject({
+        range: 'A1:D6',
+        columns: [
+          { column: 'A', criteria: { type: 'custom', values: ['1.50'] } },
+          { column: 'B', criteria: { type: 'custom', values: ['25%'] } },
+          { column: 'C', criteria: { type: 'custom', values: ['01/01/2025'] } },
+          { column: 'D', criteria: { type: 'custom', values: ['$1,234.50'] } },
+        ],
+        hiddenRows: [3, 5, 6],
+      });
+
       // clearing the filters shows the rows they hid, and only those
       await page.evaluate(() => {
         const wb = (window as any).__spindle.workbook;
@@ -125,6 +137,9 @@ test.describe('sheets: filters and links of a file', () => {
       expect(one).toContain('<sortState');
       // (the rows the filters hide are hidden rows of the file, as Excel writes a filtered sheet)
       expect(one.match(/<row r="[456]"[^>]*hidden="1"/g)).toHaveLength(3);
+      const five = await xml(5);
+      expect(five).toContain('<filter val="1.50"/>');
+      expect(five.match(/<row r="[356]"[^>]*hidden="1"/g)).toHaveLength(3);
       const two = await xml(2);
       expect(two).toContain('<customFilter val="A*"/>');
       expect(two).toContain('<customFilters and="1">');
@@ -146,6 +161,7 @@ test.describe('sheets: filters and links of a file', () => {
       expect(again[0].filter).toEqual(first[0].filter);
       expect(again[1].filter).toEqual(first[1].filter);
       expect(again[3].filter).toEqual(first[3].filter);
+      expect(again[4].filter).toEqual(first[4].filter);
       expect(again[2].filter.columns.map((c) => c.column)).toEqual(['B', 'C', 'D', 'F', 'G']);
     });
   });
