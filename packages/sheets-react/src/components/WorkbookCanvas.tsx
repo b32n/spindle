@@ -179,6 +179,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   
   // the link of the active cell: the link bar, Alt+Enter, Ctrl/Cmd+click (S10)
   const links = useLinkFollow(workbook, activeCell, navigateRef, () => setDimensionVersion((v) => v + 1));
+  // (a stable function: the global key handler below is not subscribed again for every render)
+  const followLinkKey = links.followFromKey;
 
   // Clipboard handlers from CanvasGrid
   const clipboardHandlersRef = useRef<{
@@ -873,7 +875,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       }
       
       // Alt+Enter follows the link of the active cell
-      if (links.followFromKey(e)) return;
+      if (followLinkKey(e)) return;
 
       // Shift+F2 opens the comments panel without a mouse, at any width of the window (`openCommentsFromKey`)
       if (openCommentsFromKey(e, readOnly, containerRef.current?.querySelector<HTMLElement>(COMMENTS_PANEL_SELECTOR) ?? null, () => setShowComments(true))) return;
@@ -1012,7 +1014,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       document.removeEventListener('keydown', handleGlobalKeyDown);
       container?.removeEventListener('focusout', handleFocusOut);
     };
-  }, [workbook, editingCell, applyStyleToSelection, readOnly, links]);
+  }, [workbook, editingCell, applyStyleToSelection, readOnly, followLinkKey]);
 
   return (
     <div

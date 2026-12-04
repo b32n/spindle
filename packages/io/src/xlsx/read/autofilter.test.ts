@@ -540,3 +540,11 @@ describe('hostile values', () => {
     expect(sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
   });
 });
+
+describe('autoFilter: the scan budget', () => {
+  it('counts the children of the filter against maxScannedElements: the scan stops there, with the warning of the sheet reader', () => {
+    // the sheet's cell, then more elements than the budget has left
+    const { warnings } = read(af(col(0, '<filters><filter val="a"/><filter val="b"/><filter val="c"/><filter val="d"/></filters>')), { maxScannedElements: 3 });
+    expect(warnings.some((w) => /maxScannedElements/.test(w))).toBe(true);
+  });
+});

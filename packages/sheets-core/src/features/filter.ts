@@ -5,6 +5,19 @@ import type { ColumnFilter, FilterCriteria, Sheet } from '../types';
 /** Most criteria checks of one pass over a filter range (a hostile range of a million rows with thousands of filtered columns must not freeze the editor). */
 export const MAX_FILTER_EVALUATIONS = 20_000_000;
 
+/** The values of a multi-select filter as lower-case text, once per Set (a pass over a million rows must not scan the values for each row). A Set whose size changed is made again. */
+const LOWERED = new WeakMap<Set<string | number>, { size: number; lowered: Set<string> }>();
+function loweredValues(values: Set<string | number>): Set<string> {
+  let entry = LOWERED.get(values);
+  if (entry === undefined || entry.size !== values.size) {
+    const lowered = new Set<string>();
+    for (const v of values) lowered.add(String(v).toLowerCase());
+    entry = { size: values.size, lowered };
+    LOWERED.set(values, entry);
+  }
+  return entry.lowered;
+}
+
 /**
  * Manages filtering operations for a spreadsheet sheet
  */
@@ -175,7 +188,7 @@ export class FilterManager {
       }
 
       case 'custom':
-        return criteria.values.has(cellValue as string | number) || criteria.values.has(strValue) || [...criteria.values].some((v) => typeof v === 'string' && v.toLowerCase() === lower);
+        return criteria.values.has(cellValue as string | number) || loweredValues(criteria.values).has(lower);
 
       default:
         return true; // Unknown criteria type, show the row

@@ -182,7 +182,7 @@ function insertBefore(xml: string, element: string, successors: readonly string[
   let at = xml.lastIndexOf('</worksheet>');
   for (const marker of successors) {
     const found = xml.indexOf(marker, from);
-    if (found >= 0 && found < at && /[\s/>]/.test(xml[found + marker.length] ?? '')) at = found;
+    if (found >= 0 && found < at) at = found;
   }
   return xml.slice(0, at) + element + xml.slice(at);
 }

@@ -43,10 +43,11 @@ describe('WorkbookCanvas wires the link following', () => {
     expect(flat).toContain('const links = useLinkFollow(workbook, activeCell, navigateRef,');
   });
 
-  it('calls links.followFromKey(e) in the global key handler before the Shift+F2 comments call', () => {
-    expect(count(source, 'links.followFromKey(e)')).toBe(1);
-    expect(flat).toContain('if (links.followFromKey(e)) return;');
-    const follow = source.indexOf('links.followFromKey(e)');
+  it('calls the stable followFromKey of the links in the global key handler before the Shift+F2 comments call', () => {
+    expect(count(source, 'followLinkKey(e)')).toBe(1);
+    expect(flat).toContain('const followLinkKey = links.followFromKey;');
+    expect(flat).toContain('if (followLinkKey(e)) return;');
+    const follow = source.indexOf('followLinkKey(e)');
     const comments = source.indexOf('openCommentsFromKey(');
     expect(comments).toBeGreaterThan(0);
     expect(follow).toBeGreaterThan(0);

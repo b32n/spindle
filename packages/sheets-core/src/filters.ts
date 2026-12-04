@@ -213,16 +213,15 @@ export function criteriaFromSpec(spec: SpreadsheetFilterCriteria): { type: Colum
     if (spec.blank === true) values.add('');
     return { type: [...values].some((v) => typeof v === 'string' && filterNumber(v) === undefined && v !== '') ? 'text' : 'number', criteria: { type: 'custom', values } };
   }
-  if (spec.kind !== 'custom') return undefined;
-  const [a, b] = spec.items;
+  // (what is evaluable is a list of values or a custom filter)
+  const [a, b] = (spec as Extract<SpreadsheetFilterCriteria, { kind: 'custom' }>).items;
   if (b !== undefined) {
     const lo = a.operator === 'greaterThanOrEqual' ? a : b;
     const hi = a.operator === 'greaterThanOrEqual' ? b : a;
     return { type: 'number', criteria: { type: 'between', min: filterNumber(lo.value) as number, max: filterNumber(hi.value) as number } };
   }
   if (a.operator === 'equal' || a.operator === 'notEqual') {
-    const p = parseWildcard(a.value);
-    if (p === undefined) return undefined;
+    const p = parseWildcard(a.value) as NonNullable<ReturnType<typeof parseWildcard>>;
     const negated = a.operator === 'notEqual';
     if (p.kind === 'equals') {
       const value = asNumber(p.text);

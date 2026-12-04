@@ -224,7 +224,7 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
   const filterOut = filtersOut(sheet);
   for (const row of filterOut.filterHidden) {
     hiddenRows.add(row);
-    if (!rowHeights.has(row)) rowHeights.set(row, sheet.getRowHeight(row));
+    rowHeights.set(row, sheet.getRowHeight(row));
   }
 
   const mergedRanges: SpreadsheetMergedRange[] = sheet.getMergedRegions().map((r) => ({

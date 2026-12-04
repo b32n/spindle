@@ -110,6 +110,7 @@ describe('writableLink', () => {
     expect(writableLink({ url: 'mailto:a@b.c', tooltip: 't' })).toEqual({ url: 'mailto:a@b.c', tooltip: 't' });
     expect(writableLink({ location: 'Sheet2!A1' })).toEqual({ location: 'Sheet2!A1' });
     expect(writableLink({ location: 'Total', tooltip: '  ' })).toEqual({ location: 'Total' });
+    expect(writableLink({ location: 'Sheet2!A1', tooltip: ' go ' })).toEqual({ location: 'Sheet2!A1', tooltip: 'go' });
   });
 
   it('refuses hostile values, without spreading them', () => {

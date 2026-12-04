@@ -224,3 +224,58 @@ describe('the evaluation budget of one pass', () => {
     expect(calls).toBeLessThanOrEqual(MAX_FILTER_EVALUATIONS + 3);
   }, 30_000);
 });
+
+describe('a multi-select filter over many rows is not scanned for each row', () => {
+  it('matches text without regard to case through one lower-cased copy of the values, made again when the Set changes size', () => {
+    const values = new Set<string | number>(['Alpha', 5]);
+    expect(FilterManager.matchesFilter('ALPHA', { type: 'custom', values })).toBe(true);
+    expect(FilterManager.matchesFilter('5', { type: 'custom', values })).toBe(true);
+    expect(FilterManager.matchesFilter('beta', { type: 'custom', values })).toBe(false);
+    values.add('Beta');
+    expect(FilterManager.matchesFilter('beta', { type: 'custom', values })).toBe(true);
+    values.delete('Alpha');
+    expect(FilterManager.matchesFilter('alpha', { type: 'custom', values })).toBe(false);
+  });
+
+  it('visits each value once for the whole pass, not once per row', () => {
+    const values = new Set<string | number>();
+    for (let i = 0; i < 20_000; i++) values.add(`value ${i}`);
+    let visits = 0;
+    const counting = new Proxy(values, {
+      get(target, prop) {
+        const v = Reflect.get(target, prop, target) as unknown;
+        if (prop === Symbol.iterator) {
+          return () => {
+            visits++;
+            return target[Symbol.iterator]();
+          };
+        }
+        return typeof v === 'function' ? (v as (...a: unknown[]) => unknown).bind(target) : v;
+      },
+    });
+    for (let row = 0; row < 5_000; row++) FilterManager.matchesFilter(`other ${row}`, { type: 'custom', values: counting });
+    expect(visits).toBe(1);
+  });
+});
+
+describe('FilterManager.getFilteredRows (the rows that stay visible, header included)', () => {
+  const sheetOf = (values: unknown[]): Sheet => {
+    const sheet = new SheetImpl('s', 'S');
+    values.forEach((v, row) => sheet.setCell(row, 0, { value: v as never }));
+    return sheet;
+  };
+
+  it('is every row of the range without filters', () => {
+    const sheet = sheetOf(['h', 'a', 'b']);
+    expect([...FilterManager.getFilteredRows(sheet, new Map(), { startRow: 1, endRow: 2 })]).toEqual([1, 2]);
+    expect(FilterManager.getFilteredRows(sheet, new Map()).size).toBe(sheet.rowCount);
+  });
+
+  it('keeps the header and the rows that pass every filter', () => {
+    const sheet = sheetOf(['h', 'a', 'b', 'a']);
+    const filters = new Map([[0, { column: 0, type: 'text', criteria: { type: 'equals', value: 'a' } } as ColumnFilter]]);
+    expect([...FilterManager.getFilteredRows(sheet, filters)].sort()).toEqual([0, 1, 3]);
+    expect([...FilterManager.getFilteredRows(sheet, filters, { startRow: 2, endRow: 3 })].sort()).toEqual([3]);
+    expect([...FilterManager.getFilteredRows(sheet, filters, { startRow: 0, endRow: 3 })].sort()).toEqual([0, 1, 3]);
+  });
+});

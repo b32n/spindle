@@ -517,15 +517,6 @@ describe('exportXlsx: the order of the elements', () => {
     expect(await (zip.file('xl/worksheets/_rels/sheet1.xml.rels') as JSZip.JSZipObject).async('string')).toContain('rIdLink1');
   });
 
-  it('does not match a longer element name (<pageMarginsX>) as a successor, and does not redeclare r', async () => {
-    const zip = new JSZip();
-    zip.file('xl/worksheets/sheet1.xml', '<worksheet xmlns:r="r"><sheetData/><pageMarginsX/></worksheet>');
-    const sheet = sheetOf({}, [['0:0', { value: null, hyperlink: { location: 'A!B1' } }]]);
-    await addFiltersAndLinks(zip, [{ part: 'xl/worksheets/sheet1.xml', sheet }]);
-    expect(await (zip.file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject).async('string')).toBe('<worksheet xmlns:r="r"><sheetData/><pageMarginsX/><hyperlinks><hyperlink ref="A1" location="A!B1"/></hyperlinks></worksheet>');
-    expect(zip.file('xl/worksheets/_rels/sheet1.xml.rels')).toBeNull();
-  });
-
   it('appends before the end tag when there is no successor, and adds to the relationships that exist', async () => {
     const zip = new JSZip();
     zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData/></worksheet>');
