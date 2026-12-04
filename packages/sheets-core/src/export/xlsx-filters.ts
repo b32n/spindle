@@ -46,7 +46,7 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
     const filters: Array<[number, ColumnFilter]> = [];
     for (const { column, criteria } of af.columns) {
       if (column > range.endCol) continue;
-      const mapped = criteria.kind === 'values' && !formatsKnown(sheet, range, column) ? undefined : criteriaFromSpec(criteria);
+      const mapped = criteria.kind === 'values' && !formatsKnown(sheet, range, column, dateSystem) ? undefined : criteriaFromSpec(criteria);
       if (mapped) filters.push([column, { column, type: mapped.type, criteria: mapped.criteria }]);
       else {
         out.extras++;
@@ -77,7 +77,7 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
  * the text the file's list names may be what another reading of the code shows: that list is kept as an extra, and the file's hidden rows stay).
  * Past `MAX_EXPLAIN` cells the answer is no.
  */
-function formatsKnown(sheet: SpreadsheetSheet, range: Range, column: number): boolean {
+function formatsKnown(sheet: SpreadsheetSheet, range: Range, column: number, dateSystem?: DateSystem): boolean {
   const seen = new Map<string, boolean>();
   let budget = MAX_EXPLAIN;
   for (let row = range.startRow + 1; row <= range.endRow; row++) {
@@ -86,7 +86,7 @@ function formatsKnown(sheet: SpreadsheetSheet, range: Range, column: number): bo
     if (code === undefined) continue;
     let known = seen.get(code);
     if (known === undefined) {
-      known = formatValue(1, code).invalid !== true;
+      known = formatValue(1, code, { dateSystem }).invalid !== true;
       seen.set(code, known);
     }
     if (!known) return false;
