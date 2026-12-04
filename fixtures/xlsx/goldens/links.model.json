@@ -2,7 +2,7 @@
   "importError": null,
   "warnings": [
     "Links: 7 hyperlink(s) with a script, file, relative or unknown address were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept).",
-    "Links: 1 hyperlink(s) with a control or invisible character in the address were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept).",
+    "Links: 1 hyperlink(s) with a blank, control or invisible character inside the address were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept).",
     "Links: 1 hyperlink(s) with an address over 2,083 characters were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept)."
   ],
   "workbook": {
