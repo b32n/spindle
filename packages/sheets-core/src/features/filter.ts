@@ -30,23 +30,34 @@ export function filterDisplayText(value: CellValue | undefined, format: CellForm
 export const MAX_FILTER_EVALUATIONS = 5_000_000;
 
 /**
- * The values of a multi-select filter as lower-case text, once per Set (a pass over a million rows must not scan the values for each row).
+ * The key two texts are compared by in a filter: invariant upper-casing, the fold the engine uses for sheet names (`foldSheetName`). Not locale-dependent,
+ * so every peer and every file folds alike. It is `toUpperCase()` and not `toLowerCase()` because the lower-casing is not a case-insensitive key: `ΟΔΟΣ`
+ * lower-cases to `οδος` (final sigma) while `οδοσ` stays, and `İ` lower-cases to two code points; upper-casing makes `Σ` `σ` `ς` one letter and `İ` one letter.
+ * Decisions: `ß` and `SS` match each other (`ß` upper-cases to `SS`), as Excel compares case-insensitively; `ı` (dotless) matches `i` and `I`, and `İ` matches
+ * only `İ`. What Excel itself folds with for a filter has not been compared with this (D8). Every comparison of a filter's text goes through here.
+ */
+export function foldFilterText(text: string): string {
+  return text.toUpperCase();
+}
+
+/**
+ * The values of a multi-select filter as folded text (`foldFilterText`), once per Set (a pass over a million rows must not scan the values for each row).
  * The Sets of a filter are never changed after they are made: `frozenValues` makes a copy a filter keeps, whose mutators throw, so the cache
  * cannot go stale (a Set that is not frozen is read again when its size changed, which a delete plus an add would not show: do not mutate).
  */
-const LOWERED = new WeakMap<Set<string | number>, { size: number; lowered: Set<string> }>();
-function loweredValues(values: Set<string | number>): Set<string> {
-  let entry = LOWERED.get(values);
+const FOLDED = new WeakMap<Set<string | number>, { size: number; folded: Set<string> }>();
+function foldedValues(values: Set<string | number>): Set<string> {
+  let entry = FOLDED.get(values);
   if (entry === undefined || entry.size !== values.size) {
-    const lowered = new Set<string>();
-    for (const v of values) lowered.add(String(v).toLowerCase());
-    entry = { size: values.size, lowered };
-    LOWERED.set(values, entry);
+    const folded = new Set<string>();
+    for (const v of values) folded.add(foldFilterText(String(v)));
+    entry = { size: values.size, folded };
+    FOLDED.set(values, entry);
   }
-  return entry.lowered;
+  return entry.folded;
 }
 
-/** A copy of the values of a multi-select filter that cannot be changed (its `add`, `delete` and `clear` throw), so a filter's lower-case cache stays right. */
+/** A copy of the values of a multi-select filter that cannot be changed (its `add`, `delete` and `clear` throw), so a filter's folded cache stays right. */
 export function frozenValues(values: Iterable<string | number>): Set<string | number> {
   const copy = new Set<string | number>(values);
   const refuse = (): never => {
@@ -179,8 +190,8 @@ export class FilterManager {
    * the blank entry (`''`), `equals ''`, and the negative criteria; criteria the editor keeps without evaluating (`extra`) match every value.
    * A list of values is the texts cells show (a file's `<filter val>` holds `1.50` for 1.5 in `0.00`): with `shown` (the text the cell shows, see
    * `filterDisplayText`) the list is matched against that, and the raw value is not looked at; without it, against the value as text. The
-   * folding is `toLowerCase()` of both sides: it does not depend on the locale (the engine's other text comparisons fold the same way), and
-   * what Excel folds with has not been compared with it (D8).
+   * folding is `foldFilterText` of both sides (upper-casing, as for sheet names; `ß` matches `SS`), the same for a list, `equals`, `contains`, `startsWith`
+   * and `endsWith` (the file's leading and trailing `*`).
    * @param cellValue The cell value to check
    * @param criteria The filter criteria
    * @param shown The text the cell shows, for a list of values
@@ -206,26 +217,26 @@ export class FilterManager {
 
     // Convert cell value to string for text operations
     const strValue = String(cellValue) as string;
-    const lower = strValue.toLowerCase();
+    const folded = foldFilterText(strValue);
 
     switch (criteria.type) {
       case 'equals':
-        return typeof criteria.value === 'number' && typeof cellValue === 'number' ? cellValue === criteria.value : lower === String(criteria.value).toLowerCase();
+        return typeof criteria.value === 'number' && typeof cellValue === 'number' ? cellValue === criteria.value : folded === foldFilterText(String(criteria.value));
 
       case 'notEquals':
-        return typeof criteria.value === 'number' && typeof cellValue === 'number' ? cellValue !== criteria.value : lower !== String(criteria.value).toLowerCase();
+        return typeof criteria.value === 'number' && typeof cellValue === 'number' ? cellValue !== criteria.value : folded !== foldFilterText(String(criteria.value));
 
       case 'contains':
-        return lower.includes(criteria.value.toLowerCase());
+        return folded.includes(foldFilterText(criteria.value));
 
       case 'notContains':
-        return !lower.includes(criteria.value.toLowerCase());
+        return !folded.includes(foldFilterText(criteria.value));
 
       case 'startsWith':
-        return lower.startsWith(criteria.value.toLowerCase());
+        return folded.startsWith(foldFilterText(criteria.value));
 
       case 'endsWith':
-        return lower.endsWith(criteria.value.toLowerCase());
+        return folded.endsWith(foldFilterText(criteria.value));
 
       case 'greaterThan': {
         const numValue = typeof cellValue === 'number' ? cellValue : NaN;
@@ -253,7 +264,7 @@ export class FilterManager {
       }
 
       case 'custom':
-        return shown === undefined ? criteria.values.has(cellValue as string | number) || loweredValues(criteria.values).has(lower) : loweredValues(criteria.values).has(shown.toLowerCase());
+        return shown === undefined ? criteria.values.has(cellValue as string | number) || foldedValues(criteria.values).has(folded) : foldedValues(criteria.values).has(foldFilterText(shown));
 
       default:
         return true; // Unknown criteria type, show the row
