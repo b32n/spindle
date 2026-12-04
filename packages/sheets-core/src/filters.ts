@@ -8,6 +8,7 @@ import {
   parseWildcard,
 } from '@b32nio/spindle-shared';
 import type { SpreadsheetFilterCriteria, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
+import { frozenValues } from './features/filter';
 import { isLineId } from './line-format';
 import type { AutoFilterRegion, CellHyperlink, ColumnFilter, FilterCriteria, MergedRegion } from './types';
 
@@ -171,7 +172,7 @@ export function sanitizeCriteria(value: unknown): FilterCriteria | undefined {
       return num(c.min) && num(c.max) ? { type: 'between', min: c.min, max: c.max } : undefined;
     case 'custom': {
       const values = valuesOf(c.values);
-      return values === undefined ? undefined : { type: 'custom', values };
+      return values === undefined ? undefined : { type: 'custom', values: frozenValues(values) };
     }
     case 'extra': {
       const spec = sanitizeSpec(c.spec);
@@ -209,9 +210,10 @@ const asNumber = (s: string): number | string => filterNumber(s) ?? s;
 export function criteriaFromSpec(spec: SpreadsheetFilterCriteria): { type: ColumnFilter['type']; criteria: FilterCriteria } | undefined {
   if (!isEvaluableCriteria(spec)) return undefined;
   if (spec.kind === 'values') {
+    // (the entries are the texts the file's cells show: the filter matches them against what a cell shows, case-insensitively)
     const values = new Set<string | number>(spec.values);
     if (spec.blank === true) values.add('');
-    return { type: [...values].some((v) => typeof v === 'string' && filterNumber(v) === undefined && v !== '') ? 'text' : 'number', criteria: { type: 'custom', values } };
+    return { type: [...values].some((v) => typeof v === 'string' && filterNumber(v) === undefined && v !== '') ? 'text' : 'number', criteria: { type: 'custom', values: frozenValues(values) } };
   }
   // (what is evaluable is a list of values or a custom filter)
   const [a, b] = (spec as Extract<SpreadsheetFilterCriteria, { kind: 'custom' }>).items;

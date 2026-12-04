@@ -13,9 +13,8 @@ import { formatSelectionLabel } from './selectionLabel';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
-import { canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
+import { canvasPixelRatio, dateSystemOf, filterHiddenRows, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
-import { FilterManager } from '@b32nio/spindle-sheets-core';
 import { keyFollowsLink } from './linkActions';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
 
@@ -273,7 +272,7 @@ export const CanvasGrid = memo(function CanvasGrid({
     }
     // the rows the sheet's filters hide are hidden rows here too (headers, grid lines, selection and hit tests all skip them)
     const filters = sheet.getFilters();
-    for (const r of FilterManager.getHiddenRows(sheet, filters)) hiddenRows.add(r);
+    for (const r of filterHiddenRows(sheet, workbook)) hiddenRows.add(r);
     for (let c = 0; c < sheet.colCount; c++) {
       if (sheet.isColHidden(c)) {
         hiddenCols.add(c);

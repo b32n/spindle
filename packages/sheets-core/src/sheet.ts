@@ -40,8 +40,21 @@ export class CellMap extends Map<string, Cell> {
   maybeCachedOnly = false;
   /** Told when the store first takes a formula (the workbook keeps the list of sheets that hold any, so it need not look at the others). */
   onFirstFormula: (() => void) | undefined;
+  /** Counts every change of the store (a cell set, deleted, or all cleared), so what is computed from the cells can tell when it is out of date. */
+  version = 0;
+
+  override delete(key: string): boolean {
+    this.version++;
+    return super.delete(key);
+  }
+
+  override clear(): void {
+    this.version++;
+    super.clear();
+  }
 
   override set(key: string, cell: Cell): this {
+    this.version++;
     if (cell.formula !== undefined || cell.formulaAst !== undefined) {
       if (!this.maybeFormulas) this.onFirstFormula?.();
       this.maybeFormulas = true;
@@ -100,7 +113,19 @@ export class SheetImpl implements Sheet {
    * full-workbook recalc (which would fire on every mousemove of a resize drag).
    * An insert/delete also passes the `edit`, for the text of formulas that hold no stable references.
    */
+  /** Counts the structural changes (rows and columns inserted, deleted or permuted, the filter, the sort and the sheet's other settings). */
+  private structureVersion = 0;
+
+  /**
+   * A number that is different after any change to the cells, the order of rows and columns, or the settings of the sheet (the filter among them):
+   * what is computed from them (the rows a filter hides) is still right while it is the same.
+   */
+  getContentVersion(): number {
+    return this.cells.version + this.structureVersion;
+  }
+
   protected notifyStructureChange(affectsFormulas = false, edit?: StructuralEdit): void {
+    this.structureVersion++;
     this.structureChangeListener?.(affectsFormulas, edit);
   }
 

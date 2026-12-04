@@ -24,7 +24,7 @@ import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
 import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-number-format';
-import { isFaithfulFormatCode } from '../number-format';
+import { isFaithfulFormatCode, type DateSystem } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
@@ -221,7 +221,7 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
   }
 
   // the filter, the sort, and the rows the filters hide (a file stores a filtered sheet as hidden rows)
-  const filterOut = filtersOut(sheet);
+  const filterOut = filtersOut(sheet, { formats: workbook.getFormatPool(), dateSystem: workbook.date1904 ? 1904 : 1900 });
   for (const row of filterOut.filterHidden) {
     hiddenRows.add(row);
     rowHeights.set(row, sheet.getRowHeight(row));
@@ -517,7 +517,7 @@ function toWorkbookData(
   const named: Array<NamedFormula & { sheetIndex: number }> = [];
   const filtered: FiltersIn[] = [];
   const sheets: SheetData[] = result.sheets.map((sheet, i) => {
-    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi);
+    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi, (result.workbook as XlsxWorkbookInfo).date1904 ? 1904 : 1900);
     filtered.push(converted.filtered);
     spanBudgetCut += converted.spanBudgetCut;
     if (converted.limited > 0) limited.set(i, converted.limited);
@@ -651,7 +651,8 @@ function toSheetData(
   maxArrayCells: number,
   warn: (message: string) => void,
   usable: ReadonlySet<string>,
-  multi: ReadonlySet<string>
+  multi: ReadonlySet<string>,
+  dateSystem: DateSystem
 ): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number; filtered: FiltersIn } {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
@@ -784,7 +785,7 @@ function toSheetData(
   const rowHeights = withinExtent(sheet.rowHeights, rowCount, styles);
   const colWidths = withinExtent(sheet.columnWidths, colCount, styles);
   // the filter: its column filters now, the range and the sort once the sheet has row and column ids; the rows the filters hide are not hidden by hand
-  const filtered = filtersIn(sheet, rowCount, colCount);
+  const filtered = filtersIn(sheet, rowCount, colCount, dateSystem);
   if (filtered.filters) config.filters = filtered.filters;
   if (filtered.sortOrder) config.sortOrder = filtered.sortOrder;
   const hiddenRows = withinExtent(filtered.hiddenRows, rowCount, styles);

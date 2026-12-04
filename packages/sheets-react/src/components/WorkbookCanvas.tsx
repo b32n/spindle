@@ -11,7 +11,7 @@ import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, 
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
-import { dateSystemOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
+import { dateSystemOf, filterDisplayOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
 import { COMMENTS_PANEL_SELECTOR, openCommentsFromKey } from './commentsPanelText';
 import { LinkBar } from './LinkBar';
@@ -1687,6 +1687,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           sheet={workbook.getSheet()}
           column={filterModal.column}
           existingFilter={filterModal.existingFilter}
+          display={filterDisplayOf(workbook)}
           onClose={() => setFilterModal(null)}
           onApply={(filter) => {
             workbook.setFilter(filter.column, filter);

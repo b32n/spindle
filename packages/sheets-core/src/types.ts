@@ -294,6 +294,8 @@ export interface Sheet {
   hideCol(col: number): void;
   showCol(col: number): void;
   getHiddenColsAdjacent(col: number): { before: number[]; after: number[] };
+  /** A number that changes with every change to the sheet's cells, row and column order or settings (see `cachedHiddenRows`); a sheet without one is not cached. */
+  getContentVersion?(): number;
   getHiddenRowsAdjacent(row: number): { above: number[]; below: number[] };
   showColsInRange(startCol: number, endCol: number): void;
   showRowsInRange(startRow: number, endRow: number): void;

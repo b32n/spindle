@@ -1,5 +1,5 @@
-import { dateStringToExcelSerial, dateTimeStringToExcelSerial, excelDateToJS } from '@b32nio/spindle-sheets-core';
-import type { SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import { cachedHiddenRows, dateStringToExcelSerial, dateTimeStringToExcelSerial, excelDateToJS } from '@b32nio/spindle-sheets-core';
+import type { FilterDisplay, SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 
 // What the sheet tabs and the grid take from the sheet properties (S7): which sheets have a tab, how a tab is coloured, what the tab menu
 // offers, and how a zoom scales the grid. Pure functions: the components only call them.
@@ -209,4 +209,22 @@ export function pickerSerialOf(picked: string, kind: PickerKind, system: 1900 | 
   if (kind === 'time') return String(dateStringToExcelSerial(today, system));
   if (kind === 'datetime') return String(dateTimeStringToExcelSerial(picked, system));
   return picked;
+}
+
+/** What a cell shows, for a list filter to match against and a dropdown to list: the workbook's number formats and date system. */
+export function filterDisplayOf(workbook: WorkbookImpl): FilterDisplay {
+  // (the same object while the pool and the date system are: a component may take it as a dependency of an effect)
+  const formats = workbook.getFormatPool();
+  const dateSystem = dateSystemOf(workbook);
+  const known = DISPLAYS.get(formats);
+  if (known?.dateSystem === dateSystem) return known;
+  const display: FilterDisplay = { formats, dateSystem };
+  DISPLAYS.set(formats, display);
+  return display;
+}
+const DISPLAYS = new WeakMap<object, FilterDisplay>();
+
+/** The rows the sheet's filters hide, computed again only when the sheet changed (not on a scroll, a selection or a repaint). The set is shared: do not change it. */
+export function filterHiddenRows(sheet: SheetImpl, workbook: WorkbookImpl): ReadonlySet<number> {
+  return cachedHiddenRows(sheet, sheet.getFilters(), filterDisplayOf(workbook));
 }

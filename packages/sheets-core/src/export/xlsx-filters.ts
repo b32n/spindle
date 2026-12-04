@@ -1,6 +1,8 @@
 import type { SpreadsheetAutoFilter, SpreadsheetMergedRange, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
-import { FilterManager } from '../features/filter';
+import { FilterManager, filterDisplayText, type FilterDisplay } from '../features/filter';
+import { formatValue, type DateSystem } from '../number-format';
 import { criteriaFromSpec, specFromCriteria } from '../filters';
+import { fromExcelNumberFormatCode } from './xlsx-number-format';
 import { MAX_SORT_KEYS } from '../sheet-properties';
 import type { ColumnFilter, Range, Sheet, SortOrder } from '../types';
 
@@ -34,7 +36,7 @@ export interface FiltersIn {
 const clamp = (r: SpreadsheetMergedRange, rows: number, cols: number): Range | undefined =>
   r.startRow >= rows || r.startCol >= cols ? undefined : { startRow: r.startRow, startCol: r.startCol, endRow: Math.min(r.endRow, rows - 1), endCol: Math.min(r.endCol, cols - 1) };
 
-export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: number): FiltersIn {
+export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: number, dateSystem?: DateSystem): FiltersIn {
   const out: FiltersIn = { extras: 0, hiddenRows: sheet.hiddenRows, sortDropped: 0 };
   const af = sheet.autoFilter;
   const range = af && clamp(af.range, rowCount, colCount);
@@ -44,7 +46,7 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
     const filters: Array<[number, ColumnFilter]> = [];
     for (const { column, criteria } of af.columns) {
       if (column > range.endCol) continue;
-      const mapped = criteriaFromSpec(criteria);
+      const mapped = criteria.kind === 'values' && !formatsKnown(sheet, range, column) ? undefined : criteriaFromSpec(criteria);
       if (mapped) filters.push([column, { column, type: mapped.type, criteria: mapped.criteria }]);
       else {
         out.extras++;
@@ -52,7 +54,7 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
       }
     }
     if (filters.length > 0) out.filters = filters;
-    if (filters.length > 0 && out.extras === 0 && !af.incomplete && sheet.hiddenRows && sheet.hiddenRows.size > 0) out.hiddenRows = withoutExplained(sheet, range, filters);
+    if (filters.length > 0 && out.extras === 0 && !af.incomplete && sheet.hiddenRows && sheet.hiddenRows.size > 0) out.hiddenRows = withoutExplained(sheet, range, filters, dateSystem);
   }
   const sort = sheet.sortState;
   if (sort) {
@@ -70,8 +72,30 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
   return out;
 }
 
-/** The file's hidden rows less the data rows of the filter's range that its criteria hide. */
-function withoutExplained(sheet: SpreadsheetSheet, range: Range, filters: Array<[number, ColumnFilter]>): Set<number> {
+/**
+ * Whether every number format code of the cells under a list of values compiles (a code the engine cannot read shows its numbers in General, and
+ * the text the file's list names may be what another reading of the code shows: that list is kept as an extra, and the file's hidden rows stay).
+ * Past `MAX_EXPLAIN` cells the answer is no.
+ */
+function formatsKnown(sheet: SpreadsheetSheet, range: Range, column: number): boolean {
+  const seen = new Map<string, boolean>();
+  let budget = MAX_EXPLAIN;
+  for (let row = range.startRow + 1; row <= range.endRow; row++) {
+    if (--budget < 0) return false;
+    const code = sheet.cells.get(`${row}:${column}`)?.numberFormat?.code;
+    if (code === undefined) continue;
+    let known = seen.get(code);
+    if (known === undefined) {
+      known = formatValue(1, code).invalid !== true;
+      seen.set(code, known);
+    }
+    if (!known) return false;
+  }
+  return true;
+}
+
+/** The file's hidden rows less the data rows of the filter's range that its criteria hide (a list of values is matched against what the cell shows, as the editor will after the import). */
+function withoutExplained(sheet: SpreadsheetSheet, range: Range, filters: Array<[number, ColumnFilter]>, dateSystem?: DateSystem): Set<number> {
   const kept = new Set<number>();
   let budget = MAX_EXPLAIN;
   for (const row of sheet.hiddenRows as Set<number>) {
@@ -79,7 +103,9 @@ function withoutExplained(sheet: SpreadsheetSheet, range: Range, filters: Array<
     if (row > range.startRow && row <= range.endRow) {
       for (const [column, filter] of filters) {
         if (--budget < 0) break;
-        if (!FilterManager.matchesFilter(sheet.cells.get(`${row}:${column}`)?.value ?? null, filter.criteria)) {
+        const cell = sheet.cells.get(`${row}:${column}`);
+        const shown = filter.criteria.type === 'custom' ? filterDisplayText(cell?.value, cell?.numberFormat ? formatOfCode(cell.numberFormat.code) : undefined, dateSystem) : undefined;
+        if (!FilterManager.matchesFilter(cell?.value ?? null, filter.criteria, shown)) {
           explained = true;
           break;
         }
@@ -90,11 +116,17 @@ function withoutExplained(sheet: SpreadsheetSheet, range: Range, filters: Array<
   return kept;
 }
 
+/** The model's format for a file's number format code (none for General), as `StyleImport.format` makes it. */
+const formatOfCode = (code: string) => {
+  const format = fromExcelNumberFormatCode(code);
+  return format.type ? format : undefined;
+};
+
 /** What the file gets of a sheet's filter and sort: the `autoFilter`, the `sortState` and the rows the filters hide. */
-export function filtersOut(sheet: Sheet): { autoFilter?: SpreadsheetAutoFilter; sortState?: SpreadsheetSortState; filterHidden: Set<number> } {
+export function filtersOut(sheet: Sheet, display?: FilterDisplay): { autoFilter?: SpreadsheetAutoFilter; sortState?: SpreadsheetSortState; filterHidden: Set<number> } {
   const filters = sheet.getFilters();
   const region = sheet.getAutoFilter();
-  const out: { autoFilter?: SpreadsheetAutoFilter; sortState?: SpreadsheetSortState; filterHidden: Set<number> } = { filterHidden: FilterManager.getHiddenRows(sheet, filters) };
+  const out: { autoFilter?: SpreadsheetAutoFilter; sortState?: SpreadsheetSortState; filterHidden: Set<number> } = { filterHidden: FilterManager.getHiddenRows(sheet, filters, display) };
   let range: Range | undefined = region?.range;
   if (!range && filters.size > 0) {
     // filters of a sheet that has no range of its own: the rows they apply to, headed by the row above them, and the columns up to the last that has a filter

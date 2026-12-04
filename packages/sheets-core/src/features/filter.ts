@@ -1,11 +1,35 @@
 // Filter functionality for spreadsheet sheets
 
-import type { ColumnFilter, FilterCriteria, Sheet } from '../types';
+import type { CellFormat, CellValue, ColumnFilter, FilterCriteria, Sheet } from '../types';
+import type { DateSystem } from '../number-format';
+import { formatNumber } from '../utils/format-utils';
+
+/** What a cell shows is its value in the cell's number format, in the workbook's date system: the formats of the workbook's pool and its date system. */
+export interface FilterDisplay {
+  formats: { get(formatId: string): CellFormat | undefined };
+  dateSystem?: DateSystem;
+}
+
+/**
+ * The text a cell shows (what the grid paints), which is what a file's `<filter val>` and a filter dropdown list hold: `1.50` for 1.5 in `0.00`,
+ * `15%`, `$1,234.00`, `31/12/2024`, `TRUE`. Numbers go through the number-format engine (locale independent, as the rest of the engine, and the
+ * 1904 date system when the workbook has it); text, booleans and errors are shown as they are; no value is empty text.
+ */
+export function filterDisplayText(value: CellValue | undefined, format: CellFormat | undefined, dateSystem?: DateSystem): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') return formatNumber(value, format ?? {}, { dateSystem });
+  if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
+  return String(value);
+}
 
 /** Most criteria checks of one pass over a filter range (a hostile range of a million rows with thousands of filtered columns must not freeze the editor). */
 export const MAX_FILTER_EVALUATIONS = 20_000_000;
 
-/** The values of a multi-select filter as lower-case text, once per Set (a pass over a million rows must not scan the values for each row). A Set whose size changed is made again. */
+/**
+ * The values of a multi-select filter as lower-case text, once per Set (a pass over a million rows must not scan the values for each row).
+ * The Sets of a filter are never changed after they are made: `frozenValues` makes a copy a filter keeps, whose mutators throw, so the cache
+ * cannot go stale (a Set that is not frozen is read again when its size changed, which a delete plus an add would not show: do not mutate).
+ */
 const LOWERED = new WeakMap<Set<string | number>, { size: number; lowered: Set<string> }>();
 function loweredValues(values: Set<string | number>): Set<string> {
   let entry = LOWERED.get(values);
@@ -16,6 +40,35 @@ function loweredValues(values: Set<string | number>): Set<string> {
     LOWERED.set(values, entry);
   }
   return entry.lowered;
+}
+
+/** A copy of the values of a multi-select filter that cannot be changed (its `add`, `delete` and `clear` throw), so a filter's lower-case cache stays right. */
+export function frozenValues(values: Iterable<string | number>): Set<string | number> {
+  const copy = new Set<string | number>(values);
+  const refuse = (): never => {
+    throw new TypeError('the values of a filter are not changed: make a new filter');
+  };
+  copy.add = refuse;
+  copy.delete = refuse;
+  copy.clear = refuse;
+  return Object.freeze(copy);
+}
+
+/**
+ * The rows a sheet's filters hide, kept until something that decides them changes: the cells, the order of rows and columns, the filters and the
+ * filter range (the sheet's `getContentVersion`, which every edit, insert, delete, sort, undo and remote change moves), the date system and the
+ * number formats. A scroll, a selection or a repaint then costs nothing: a pass over a big range (up to `MAX_FILTER_EVALUATIONS` checks) is made
+ * once per change, not once per frame. A sheet that has no `getContentVersion` is never cached. The set returned is shared: do not change it.
+ */
+const HIDDEN = new WeakMap<object, { version: number; dateSystem: DateSystem | undefined; formats: object | undefined; hidden: Set<number> }>();
+export function cachedHiddenRows(sheet: Sheet, filters: Map<number, ColumnFilter>, display?: FilterDisplay): ReadonlySet<number> {
+  const version = sheet.getContentVersion?.();
+  if (version === undefined) return FilterManager.getHiddenRows(sheet, filters, display);
+  const hit = HIDDEN.get(sheet);
+  if (hit !== undefined && hit.version === version && hit.dateSystem === display?.dateSystem && hit.formats === display?.formats) return hit.hidden;
+  const hidden = FilterManager.getHiddenRows(sheet, filters, display);
+  HIDDEN.set(sheet, { version, dateSystem: display?.dateSystem, formats: display?.formats, hidden });
+  return hidden;
 }
 
 /**
@@ -86,9 +139,10 @@ export class FilterManager {
   /**
    * The rows the filters hide (S10). With the sheet's filter range (`autoFilter`) those are the data rows of the range (its header row never);
    * without one, the data rows as `getFilteredRows` takes them (from row 1, or the first row with data, to the last). Only the filters of a
-   * column inside the range apply. Rows outside the range, and rows a user or a file hid by hand, are not in the set.
+   * column inside the range apply. Rows outside the range, and rows a user or a file hid by hand, are not in the set. With `display` a list of
+   * values is matched against what the cells show (see `filterDisplayText`).
    */
-  static getHiddenRows(sheet: Sheet, filters: Map<number, ColumnFilter>): Set<number> {
+  static getHiddenRows(sheet: Sheet, filters: Map<number, ColumnFilter>, display?: FilterDisplay): Set<number> {
     const hidden = new Set<number>();
     if (filters.size === 0) return hidden;
     const region = sheet.getAutoFilter?.();
@@ -105,7 +159,9 @@ export class FilterManager {
     for (let row = startRow; row <= endRow && budget > 0; row++) {
       for (const filter of active) {
         budget--;
-        if (!this.matchesFilter(sheet.getCell(row, filter.column)?.value ?? null, filter.criteria)) {
+        const cell = sheet.getCell(row, filter.column);
+        const shown = display && filter.criteria.type === 'custom' ? filterDisplayText(cell?.value, cell?.formatId ? display.formats.get(cell.formatId) : undefined, display.dateSystem) : undefined;
+        if (!this.matchesFilter(cell?.value ?? null, filter.criteria, shown)) {
           hidden.add(row);
           break;
         }
@@ -117,11 +173,16 @@ export class FilterManager {
   /**
    * Check if a cell value matches a filter criteria. Texts compare without regard to case, as in Excel; a blank cell matches a list that has
    * the blank entry (`''`), `equals ''`, and the negative criteria; criteria the editor keeps without evaluating (`extra`) match every value.
+   * A list of values is the texts cells show (a file's `<filter val>` holds `1.50` for 1.5 in `0.00`): with `shown` (the text the cell shows, see
+   * `filterDisplayText`) the list is matched against that, and the raw value is not looked at; without it, against the value as text. The
+   * folding is `toLowerCase()` of both sides: it does not depend on the locale (the engine's other text comparisons fold the same way), and
+   * what Excel folds with has not been compared with it (D8).
    * @param cellValue The cell value to check
    * @param criteria The filter criteria
+   * @param shown The text the cell shows, for a list of values
    * @returns true if the value matches the filter
    */
-  static matchesFilter(cellValue: unknown, criteria: FilterCriteria): boolean {
+  static matchesFilter(cellValue: unknown, criteria: FilterCriteria, shown?: string): boolean {
     if (criteria.type === 'extra') return true;
     // Handle null/undefined values
     if (cellValue === null || cellValue === undefined) {
@@ -188,7 +249,7 @@ export class FilterManager {
       }
 
       case 'custom':
-        return criteria.values.has(cellValue as string | number) || loweredValues(criteria.values).has(lower);
+        return shown === undefined ? criteria.values.has(cellValue as string | number) || loweredValues(criteria.values).has(lower) : loweredValues(criteria.values).has(shown.toLowerCase());
 
       default:
         return true; // Unknown criteria type, show the row
@@ -200,12 +261,14 @@ export class FilterManager {
    * @param sheet The sheet to analyze
    * @param column Column index
    * @param dataRange Optional range to analyze, defaults to data rows (starting from row 1, assuming row 0 is header)
+   * @param display With it the values are the texts the cells show (what a list filter matches, and what a file's filter holds)
    * @returns Set of unique values in the column
    */
   static getUniqueColumnValues(
     sheet: Sheet,
     column: number,
-    dataRange?: { startRow: number; endRow: number }
+    dataRange?: { startRow: number; endRow: number },
+    display?: FilterDisplay
   ): Set<string | number> {
     const uniqueValues = new Set<string | number>();
 
@@ -216,7 +279,7 @@ export class FilterManager {
     for (let row = startRow; row <= endRow; row++) {
       const cell = sheet.getCell(row, column);
       if (cell?.value !== null && cell?.value !== undefined) {
-        uniqueValues.add(cell.value as string | number);
+        uniqueValues.add(display ? filterDisplayText(cell.value, cell.formatId ? display.formats.get(cell.formatId) : undefined, display.dateSystem) : (cell.value as string | number));
       }
     }
 

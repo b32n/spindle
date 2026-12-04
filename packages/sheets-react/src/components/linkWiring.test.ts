@@ -78,8 +78,8 @@ describe('WorkbookCanvas wires the link following', () => {
 describe('CanvasGrid hides the rows the filters hide', () => {
   const source = read('CanvasGrid.tsx');
 
-  it('adds FilterManager.getHiddenRows(sheet, filters) to the hidden rows set handed to the renderer state', () => {
-    expect(squash(source)).toContain('for (const r of FilterManager.getHiddenRows(sheet, filters)) hiddenRows.add(r);');
+  it('adds the cached filterHiddenRows(sheet, workbook) to the hidden rows set handed to the renderer state', () => {
+    expect(squash(source)).toContain('for (const r of filterHiddenRows(sheet, workbook)) hiddenRows.add(r);');
     expect(squash(source)).toContain('const hiddenRows = new Set<number>();');
     const state = source.match(/const renderState: RenderState = \{([\s\S]*?)\n\s*\};/);
     expect(state).not.toBeNull();
