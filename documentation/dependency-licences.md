@@ -5,13 +5,13 @@ own XLSX writer and reader are on `jszip` and `fast-xml-parser`, both already de
 
 | Licence (as the package says it) | Runtime packages | Notes |
 |---|---|---|
-| MIT | 45 | `docx`, `fast-xml-parser`, `fflate`, `yjs`, `lib0`, `prosemirror-*`, `react`, `react-dom`, ... |
+| MIT | 46 | `docx`, `fast-xml-parser`, `fflate`, `yjs`, `lib0`, `prosemirror-*`, `react`, `react-dom`, ... |
 | ISC | 2 | `inherits`, `lucide-react` |
 | (MIT OR GPL-3.0-or-later) | 1 | `jszip` 3.10.2: dual-licensed, **used under MIT** (the licence is elected, the GPL option is not taken) |
 | (MIT AND Zlib) | 1 | `pako` 1.0.11, `jszip`'s deflate: both are permissive (the zlib licence asks only that the notice stays and the origin is not misrepresented) |
 
-49 packages in all (the 9 `@b32nio/spindle-*` packages themselves excluded). Before S14 the same audit gave 116: `exceljs` and what only it pulled in
-(`archiver`, `unzipper`, `fast-csv`, `dayjs`, `saxes`, `tmp`, `uuid`, `bluebird`, the `lodash.*` helpers and so on: 76 entries of `package-lock.json` in all, among them `big-integer` (Unlicense),
+50 packages in all (the 9 `@b32nio/spindle-*` packages themselves excluded; counted again on the S14 head with the command below). Before S14 `package-lock.json` held 761 package entries, 148 of them not flagged `dev`; after it, 685 and 59: `exceljs` and what only it pulled in
+(`archiver`, `unzipper`, `fast-csv`, `dayjs`, `saxes`, `tmp`, `uuid`, `bluebird`, the `lodash.*` helpers and so on: the 76 entries the lock lost, among them `big-integer` (Unlicense),
 `crc-32` and `readdir-glob` (Apache-2.0), `duplexer2` and `ieee754` (BSD-3-Clause), `chainsaw` and `traverse` (MIT/X11) and `buffers`, whose package.json has no licence field) is gone from
 the runtime tree and from `package-lock.json`.
 
