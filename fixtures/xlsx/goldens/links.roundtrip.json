@@ -1,8 +1,8 @@
 {
   "diff": {
-    "added": 29,
+    "added": 30,
     "after": {
-      "cells": 49,
+      "cells": 51,
       "formats": 0,
       "formulas": 1,
       "merges": 1,
@@ -10,7 +10,7 @@
       "styles": 0
     },
     "before": {
-      "cells": 49,
+      "cells": 51,
       "formats": 0,
       "formulas": 1,
       "merges": 1,
@@ -19,7 +19,7 @@
     },
     "byField": {
       "added sheets[].config.colWidths.*": 4,
-      "added sheets[].config.rowHeights.*": 25
+      "added sheets[].config.rowHeights.*": 26
     },
     "changed": 0,
     "entries": [
@@ -116,6 +116,11 @@
       {
         "after": "20",
         "kind": "added",
+        "path": "sheets[0].config.rowHeights.24"
+      },
+      {
+        "after": "20",
+        "kind": "added",
         "path": "sheets[0].config.rowHeights.3"
       },
       {
@@ -170,7 +175,7 @@
       }
     ],
     "removed": 0,
-    "total": 29,
+    "total": 30,
     "truncated": false
   },
   "exportWarnings": [],

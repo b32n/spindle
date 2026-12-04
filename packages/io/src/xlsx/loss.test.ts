@@ -327,7 +327,7 @@ async function kitchenSink(): Promise<Uint8Array> {
           '<sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' +
           '<conditionalFormatting sqref="A1"><cfRule type="expression" priority="1" stopIfTrue="1"/></conditionalFormatting>' +
           '<dataValidations><dataValidation type="custom" sqref="A1" error="no"><formula1>Other!A1</formula1></dataValidation></dataValidations>' +
-          '<hyperlinks><hyperlink ref="A1" location="Other!A1"/><hyperlink ref="A2" r:id="rId3"/></hyperlinks>' +
+          '<hyperlinks><hyperlink ref="A1" location="Other!A1"/><hyperlink ref="A2" r:id="rId3"/><hyperlink ref="A3" r:id="rId5"/></hyperlinks>' +
           '<pageSetup orientation="landscape"/><headerFooter><oddHeader>&amp;CHi</oddHeader></headerFooter><rowBreaks count="1"><brk id="3"/></rowBreaks>' +
           '<customSheetViews><customSheetView guid="g"/></customSheetViews>' +
           `<extLst><ext uri="u" ${X14}><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="dataBar" id="i"/><x14:cfRule type="iconSet" id="j"/></x14:conditionalFormatting></x14:conditionalFormattings><x14:sparklineGroups><x14:sparklineGroup/></x14:sparklineGroups></ext></extLst>`,
@@ -336,6 +336,7 @@ async function kitchenSink(): Promise<Uint8Array> {
           rel('rId2', 'comments', '../comments1.xml'),
           rel('rId3', 'hyperlink', 'javascript:alert(1)', true),
           rel('rId4', 'threadedComment', '../threadedComments/threadedComment1.xml'),
+          rel('rId5', 'hyperlink', 'tel:+49 30 123', true),
         ],
       },
       { name: 'Hidden', state: 'veryHidden' },
@@ -1328,7 +1329,7 @@ describe('full id coverage', () => {
     'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt', 'xlsx.cf.formulaRule', 'xlsx.cf.stopIfTrue',
     'xlsx.dv.customFormula', 'xlsx.dv.messages', 'xlsx.dv.crossSheet',
     'xlsx.comments.threaded', 'xlsx.comments.richFormatting', 'xlsx.links.internal', 'xlsx.links.unsafeScheme',
-    'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
+    'xlsx.links.addressEncoded', 'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
     'xlsx.workbook.calcSettings', 'xlsx.workbook.externalData',
     'xlsx.package.unaccountedParts',
   ];

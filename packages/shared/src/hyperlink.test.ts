@@ -25,8 +25,8 @@ describe('checkLinkAddress', () => {
     expect(checkLinkAddress('tel:+1%20555%201234')).toEqual({ ok: true, url: 'tel:+1%20555%201234' });
     expect(checkLinkAddress('tel:+1  555')).toEqual({ ok: true, url: 'tel:+1%20%20555', encoded: true });
     // (the encoded address is bounded as well: a space grows to three characters)
-    expect(checkLinkAddress(`tel:${' a'.repeat(1000)}`)).toEqual({ ok: false, reason: 'long' });
-    expect(checkLinkAddress(`tel:${' a'.repeat(400)}`)).toEqual({ ok: true, url: `tel:${'%20a'.repeat(400)}`, encoded: true });
+    expect(checkLinkAddress(`tel:1${' a'.repeat(1000)}`)).toEqual({ ok: false, reason: 'long' });
+    expect(checkLinkAddress(`tel:1${' a'.repeat(400)}`)).toEqual({ ok: true, url: `tel:1${'%20a'.repeat(400)}`, encoded: true });
     // (nothing after the scheme is no address, with or without a blank)
     expect(checkLinkAddress('mailto:')).toEqual({ ok: false, reason: 'scheme' });
     expect(checkLinkAddress('mailto: ')).toEqual({ ok: false, reason: 'scheme' });
@@ -65,6 +65,12 @@ describe('checkLinkAddress', () => {
     ['a percent-encoded scheme', 'javascript%3Aalert(1)', 'scheme'],
     ['a percent-encoded letter in the scheme', '%6Aavascript:alert(1)', 'scheme'],
     ['a scheme only', 'https:', 'scheme'],
+    ['an http address with no host', 'https://', 'scheme'],
+    ['no host, a path', 'http:///x', 'scheme'],
+    ['no host, a query', 'HTTPS://?q=1', 'scheme'],
+    ['no host, a fragment', 'http://#top', 'scheme'],
+    ['a blank right after mailto:', 'mailto: a@b.c', 'scheme'],
+    ['a blank right after tel:', 'TEL: 123', 'scheme'],
     ['an unknown scheme', 'ftp://example.com', 'scheme'],
     ['ms-excel', 'ms-excel:ofe|u|https://example.com/a.xlsx', 'scheme'],
     ['a tab inside the scheme', 'java\tscript:alert(1)', 'hidden'],

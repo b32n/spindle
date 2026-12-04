@@ -22,6 +22,8 @@ const ALLOWED = /^(?:https?|mailto|tel):/i;
 const HIDDEN = /[\x00-\x1f\x7f-\x9f\xa0\u{1680}\u{180e}\u{2000}-\u{200f}\u{2028}-\u{202f}\u{205f}-\u{2064}\u{2066}-\u{206f}\u{3000}\u{feff}\u{fff9}-\u{fffb}]/u;
 /** The schemes whose address is not a path, so that a plain space in it is written as `%20` (a phone number as typed, a mail subject): `mailto:` and `tel:` only. A plain space is the only blank `HIDDEN` leaves: every other whitespace character (tab, line break, no-break, ideographic) is refused there; in an http or https address a plain space is refused too (`https://a b`). */
 const SPACED = /^(?:mailto|tel):/i;
+/** An http or https address with an empty authority (`https://`, `https:///x`, `http://?q`), or a mail or phone address that starts with a blank. */
+const NO_TARGET = /^(?:https?:\/\/(?:[/?#]|$)|(?:mailto|tel): )/i;
 /** The same, without the tab and the line breaks a tooltip may have. */
 // eslint-disable-next-line no-control-regex
 const HIDDEN_IN_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xa0\u{1680}\u{180e}\u{2000}-\u{200f}\u{2028}-\u{202f}\u{205f}-\u{2064}\u{2066}-\u{206f}\u{3000}\u{feff}\u{fff9}-\u{fffb}]/gu;
@@ -46,6 +48,8 @@ export function checkLinkAddress(raw: unknown): AddressCheck {
   if (spaced && !SPACED.test(url)) return { ok: false, reason: 'hidden' };
   const scheme = ALLOWED.exec(url);
   if (scheme === null || url.length === scheme[0].length) return { ok: false, reason: 'scheme' };
+  // (no host after `http://`, no blank right after `mailto:` or `tel:`: nothing to open)
+  if (NO_TARGET.test(url)) return { ok: false, reason: 'scheme' };
   if (!spaced) return { ok: true, url };
   const encoded = url.split(' ').join('%20');
   return encoded.length > MAX_URL_CHARS ? { ok: false, reason: 'long' } : { ok: true, url: encoded, encoded: true };

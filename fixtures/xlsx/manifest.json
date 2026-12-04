@@ -447,7 +447,7 @@
         "links.internal",
         "links.unsafeScheme"
       ],
-      "notes": "Links with tooltips (https, mailto, an internal location, a name, another sheet), a tel link, a formula cell with a link, a link on a merged range and on a range, a duplicate reference, a location that is not there, and targets that are never links (javascript:, file:, data:, a relative path, a leading space, a tab or mixed case in the scheme, a percent-encoded scheme, an address over 2,083 characters): the cell keeps its text.",
+      "notes": "Links with tooltips (https, mailto, an internal location, a name, another sheet), a tel link, a tel link with plain spaces (written as %20), a formula cell with a link, a link on a merged range and on a range, a duplicate reference, a location that is not there, and targets that are never links (javascript:, file:, data:, a relative path, a leading space, a tab or mixed case in the scheme, a percent-encoded scheme, an address over 2,083 characters): the cell keeps its text.",
       "generator": "generators/build_objects.py"
     },
     {

@@ -2,6 +2,16 @@
   "format": "xlsx",
   "items": [
     {
+      "count": 1,
+      "effect": "approximated: each plain space of the address is kept as %20 (what the editor opens and writes back); Excel was not run on such an address",
+      "id": "xlsx.links.addressEncoded",
+      "label": "mailto or tel hyperlink(s) with a blank in the address",
+      "state": "approximated",
+      "where": [
+        "Links"
+      ]
+    },
+    {
       "count": 5,
       "effect": "kept: the link jumps to its place in the workbook (a place that is not there is told when the link is followed)",
       "id": "xlsx.links.internal",

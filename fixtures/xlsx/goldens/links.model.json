@@ -64,6 +64,9 @@
           "A23": {
             "value": "duplicate"
           },
+          "A24": {
+            "value": "tel-spaced"
+          },
           "A3": {
             "value": "mailto"
           },
@@ -168,6 +171,10 @@
           "B23": {
             "hyperlink": "https://example.com/second",
             "value": "duplicate link"
+          },
+          "B24": {
+            "hyperlink": "tel:+49%2030%20123%20456",
+            "value": "tel-spaced link"
           },
           "B3": {
             "hyperlink": {

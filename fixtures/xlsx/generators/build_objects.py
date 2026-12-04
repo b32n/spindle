@@ -196,6 +196,7 @@ def links(path):
     n[0] += 1
     r = add("duplicate", "https://example.com/first")
     hl.append(f'<hyperlink ref="B{r}" r:id="{sh.rels.add("hyperlink", "https://example.com/second", external=True)}"/>')
+    add("tel-spaced", "tel:+49 30 123 456", tip=None)
     sh.x["hyperlinks"] = f"<hyperlinks>{''.join(hl)}</hyperlinks>"
     b.write(path)
 

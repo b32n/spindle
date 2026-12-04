@@ -29,6 +29,8 @@ import { exportXlsx } from './writer';
 //   linkInternal            an internal link (`location`, S10) is `{ location }`; the old reader gave no link
 //   linkRefused             a link whose address is not http, https, mailto or tel (a script, file or relative address, one with a control character
 //                           or over 2,083 characters, S10) is not a link of the editor: the cell keeps its text only
+//   linkEncoded             a mailto or tel address with plain spaces is written with each space as %20 (S10, `xlsx.links.addressEncoded`); the old reader
+//                           gave the address as typed
 //   builtinFormat           a built-in number format id shows its en-US code (the table of `styles-scan`, as the loss
 //                           detector uses it) where the old reader used its own table (`mm-dd-yy` for id 14) or had none
 //   dateFloat               a date serial (a cell whose number format is a date format) that went through a JavaScript Date
@@ -79,6 +81,7 @@ type Category =
   | 'linkObject'
   | 'linkInternal'
   | 'linkRefused'
+  | 'linkEncoded'
   | 'builtinFormat'
   | 'dateFloat'
   | 'patternFill'
@@ -261,6 +264,7 @@ function compareCell(
     const ranged = (sheet.details?.hyperlinks ?? []).some((h) => h.ref.includes(':') && h.target === n.hyperlink);
     if (o.hyperlink === undefined && ranged) seen.push('linkOnRange');
     else if (o.hyperlink !== undefined && n.hyperlink === undefined && !checkLinkAddress(o.hyperlink).ok) seen.push('linkRefused');
+    else if (typeof o.hyperlink === 'string' && n.hyperlink === o.hyperlink.split(' ').join('%20') && /^(?:mailto|tel):/i.test(o.hyperlink)) seen.push('linkEncoded');
     else return `${at}: hyperlink ${o.hyperlink} vs ${n.hyperlink}`;
   }
   const oc = o.numberFormat?.code;
@@ -422,10 +426,10 @@ describe('differential: own reader against the exceljs reader, over the corpus',
     }
     // (falsyResult was 7 until the xlsxwriter-rich SORT probe saved its real result "N" instead of xlsxwriter's placeholder 0)
     // (S8b: the implicit-intersection fixture saves two formulas whose result in the plan's Excel values is 0, IF(A1:A3>1,1,0) in F1 and IF(Col>1,1,0) in H1: 6 became 8)
-    // (S10: the links file has 5 internal links, 3 with a tooltip or a formula, 3 cells that only a range link reaches, 9 addresses refused, a formula cell with a link, and the 3 warnings that count those refused by kind)
+    // (S10: the links file has 5 internal links, 3 with a tooltip or a formula, 3 cells that only a range link reaches, 9 addresses refused, a tel address with plain spaces written as %20, a formula cell with a link, and the 3 warnings that count those refused by kind)
     // (S6: the styles-theme and styles-basic files carry the pattern fills, border styles, indent and shrink-to-fit the old reader dropped; a pattern
     // or gradient fill's colours count as resolved colours too)
-    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, comments: 3, date1904Kept: 12, falsyResult: 8, formulaKept: 1, lineFormats: 4, linkInternal: 5, linkObject: 3, linkOnRange: 3, linkRefused: 9, newWarning: 4, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
+    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, comments: 3, date1904Kept: 12, falsyResult: 8, formulaKept: 1, lineFormats: 4, linkEncoded: 1, linkInternal: 5, linkObject: 3, linkOnRange: 3, linkRefused: 9, newWarning: 4, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
   });
 
   it('lists the files the old reader could not read: the own reader reads them or refuses them with an ImportError', async () => {
