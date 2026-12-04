@@ -1,4 +1,4 @@
-import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
+import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport, SpreadsheetExportMetadata, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
 import type { ImportXlsxOptions } from '@b32nio/spindle-io/xlsx';
 
 // The XLSX reader/writer lives in the separate @b32nio/spindle-io package; load it on first use so
@@ -54,6 +54,11 @@ export interface ExportToXlsxOptions {
    * of the first 20, then once with the count of the others.
    */
   onWarning?: (message: string) => void;
+  /**
+   * What the package says about itself (`docProps`: title, creator, application, dates). The export reads no clock: a package has the dates given
+   * here and none otherwise, so the same workbook gives the same bytes. The application is `Spindle` unless named.
+   */
+  metadata?: SpreadsheetExportMetadata;
 }
 
 /** What the export has left of its array budget and how many cuts it has reported (shared by every sheet of one export). */
@@ -106,6 +111,7 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     ...(workbook.calcSettings ? { calc: workbook.calcSettings } : {}),
     ...(definedNames.length > 0 ? { definedNames } : {}),
     ...(options.onWarning ? { onWarning: options.onWarning } : {}),
+    ...(options.metadata ? { metadata: options.metadata } : {}),
   });
 }
 
@@ -132,14 +138,8 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
   const formatPool = workbook.getFormatPool();
   const cells = new Map<string, SpreadsheetCell>();
 
-  // Bounded by actual cell data, same as CSV export — a hidden/resized
-  // row or column past the last cell with data isn't carried over.
-  let maxRow = 0;
-  let maxCol = 0;
   const formulas: Array<[number, number, Cell, SpreadsheetCell]> = [];
   for (const [row, col, cell] of sheet.entries()) {
-    maxRow = Math.max(maxRow, row);
-    maxCol = Math.max(maxCol, col);
     const out = toSpreadsheetCell(cell, stylePool, formatPool);
     cells.set(`${row}:${col}`, out);
     if (cell.formula) formulas.push([row, col, cell, out]);
@@ -184,8 +184,6 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
         for (let c = 0; c < written.cols; c++) {
           if (r === 0 && c === 0) continue;
           cells.set(`${row + r}:${col + c}`, { value: toFileValue(written.values[r][c] as SpreadsheetCell['value']), inArray: true });
-          maxRow = Math.max(maxRow, row + r);
-          maxCol = Math.max(maxCol, col + c);
         }
       }
     } else if (span) markArrayMembers(cells, row, col, span, state);
@@ -194,39 +192,29 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
   const columnStyles = defaultFormats(sheet.config.colStyles, (id) => sheet.getColIndex(id), stylePool, formatPool);
   const rowStyles = defaultFormats(sheet.config.rowStyles, (id) => sheet.getRowIndex(id), stylePool, formatPool);
 
+  // The widths and heights the sheet has of its own are written, and nothing else: a column or row that has the sheet's default is left out, so the
+  // file says what the sheet says and a sheet read from a file that gave no size reads back without one (the writer needs no size for a column or row).
   const columnWidths = new Map<number, number>();
   const hiddenCols = new Set<number>();
-  for (let col = 0; col <= maxCol; col++) {
-    columnWidths.set(col, sheet.getColWidth(col));
+  for (const id of [...(sheet.config.colWidths?.keys() ?? []), ...(sheet.config.hiddenCols ?? [])]) {
+    const col = sheet.getColIndex(id);
+    if (col === undefined) continue;
+    if (sheet.config.colWidths?.has(id)) columnWidths.set(col, sheet.getColWidth(col));
     if (sheet.isColHidden(col)) hiddenCols.add(col);
   }
 
   const rowHeights = new Map<number, number>();
   const hiddenRows = new Set<number>();
-  for (let row = 0; row <= maxRow; row++) {
-    rowHeights.set(row, sheet.getRowHeight(row));
-    if (sheet.isRowHidden(row)) hiddenRows.add(row);
-  }
-  // the columns and rows past the last cell that have a width, a height or are hidden are written too (the sheet's own tables are what is walked)
-  for (const id of [...(sheet.config.colWidths?.keys() ?? []), ...(sheet.config.hiddenCols ?? [])]) {
-    const col = sheet.getColIndex(id);
-    if (col === undefined || col <= maxCol) continue;
-    columnWidths.set(col, sheet.getColWidth(col));
-    if (sheet.isColHidden(col)) hiddenCols.add(col);
-  }
   for (const id of [...(sheet.config.rowHeights?.keys() ?? []), ...(sheet.config.hiddenRows ?? [])]) {
     const row = sheet.getRowIndex(id);
-    if (row === undefined || row <= maxRow) continue;
-    rowHeights.set(row, sheet.getRowHeight(row));
+    if (row === undefined) continue;
+    if (sheet.config.rowHeights?.has(id)) rowHeights.set(row, sheet.getRowHeight(row));
     if (sheet.isRowHidden(row)) hiddenRows.add(row);
   }
 
   // the filter, the sort, and the rows the filters hide (a file stores a filtered sheet as hidden rows)
   const filterOut = filtersOut(sheet, { formats: workbook.getFormatPool(), dateSystem: workbook.date1904 ? 1904 : 1900 });
-  for (const row of filterOut.filterHidden) {
-    hiddenRows.add(row);
-    rowHeights.set(row, sheet.getRowHeight(row));
-  }
+  for (const row of filterOut.filterHidden) hiddenRows.add(row);
 
   const mergedRanges: SpreadsheetMergedRange[] = sheet.getMergedRegions().map((r) => ({
     startRow: r.startRow,

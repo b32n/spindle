@@ -33,7 +33,7 @@ function sanitize(name: string): string {
 }
 
 export function exportSheetNames(modelNames: readonly string[]): ExportedSheetNames {
-  // exceljs compares names by lower-casing, Excel by upper-casing: a name is free when neither folding has met it
+  // Excel compares names by upper-casing, and readers that lower-case them by lower-casing: a name is free when neither folding has met it
   const upper = new Set<string>();
   const lower = new Set<string>();
   const taken = (name: string): boolean => upper.has(foldSheetName(name)) || lower.has(name.toLowerCase());

@@ -5,9 +5,9 @@ import { exportToXlsx, importFromXlsx } from './xlsx';
 import { fileAuthorId, toEditorThread, toFileThread, UNKNOWN_DATE } from './xlsx-comments';
 import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
 import { WorkbookImpl } from '../workbook';
-// Deliberately the io package's source, not its build: the structural check of the notes the writer produces is a test aid (io/src/xlsx/validate-notes.ts, imported by tests only; it is in no bundle and is left out of the io tsconfig, so not even its declaration ships), and the
+// Deliberately the io package's source, not its build: the structural check of the notes the writer produces is a test aid (io/src/xlsx/validate-package.ts, imported by tests only; it is in no bundle and is left out of the io tsconfig, so not even its declaration ships), and the
 // round trips here are where the sheets-core export meets the real writer. A copy would drift from the writer's own tests; the package does not export it.
-import { validateNotesPackage } from '../../../io/src/xlsx/validate-notes';
+import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import { MAX_SHARED_THREADS } from '../comments';
 import { columnIndexToLabel } from '../formula-parser/cell-reference';
 
@@ -58,17 +58,18 @@ describe('comments through XLSX', () => {
     expect(thread.createdAt).toBe('2026-01-15T09:00:00.000Z');
   });
 
-  it('keeps the threads across an export and a re-import (the thread as one note), stable from then on', async () => {
+  it('keeps the threads across an export and a re-import (a thread with replies is written as a threaded comment, with its dates), stable from then on', async () => {
     const wb = new WorkbookImpl('w', 'W');
     await importFromXlsx(fixture('comments.xlsx'), wb);
     const warnings: string[] = [];
     const bytes = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toMatch(/1 comment thread\(s\) were saved as notes/);
+    // nothing is lost: the threaded comment is written as one, with its replies and dates
+    expect(warnings).toEqual([]);
     const back = new WorkbookImpl('b', 'B');
     await importFromXlsx(bytes, back);
+    expect(cellsOf(back)).toEqual(cellsOf(wb));
     const first = cellsOf(back).map(([r, c, s, comments]) => [r, c, s, (comments as string[][]).map((x) => x.slice(0, 2))]);
-    expect(first[2]).toEqual([3, 2, 'open', [['Reviewer One', 'Reviewer One:\nPlease confirm this figure.\n\nReviewer Two:\nConfirmed.']]]);
+    expect(first[2]).toEqual([3, 2, 'open', [['Reviewer One', 'Please confirm this figure.'], ['Reviewer Two', 'Confirmed.']]]);
     // second generation: identical
     const again = new WorkbookImpl('c', 'C');
     await importFromXlsx(await exportToXlsx(back), again);
@@ -104,8 +105,8 @@ describe('comments through XLSX', () => {
       // exported: at its own ref, the merge as it was
       const bytes = await exportToXlsx(wb);
       expect(await refsOf(bytes)).toEqual(['A2', 'B3', 'C4']);
-      expect(await validateNotesPackage(bytes)).toEqual([]);
-      // re-open: the same threads (the thread with replies as the one note it is written as), the same merge, and the same again one generation later
+      expect(await validateXlsxPackage(bytes)).toEqual([]);
+      // re-open: the same threads (the thread with replies as a threaded comment), the same merge, and the same again one generation later
       const back = new WorkbookImpl('b', 'B');
       await importFromXlsx(bytes, back);
       expect(back.getSheet().getMergedRegions()).toEqual(sheet.getMergedRegions());
@@ -127,7 +128,8 @@ describe('comments through XLSX', () => {
     const back = new WorkbookImpl('b', 'B');
     const warnings: string[] = [];
     await importFromXlsx(await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) }), back);
-    expect(cellsOf(back).map((t) => t[3])).toEqual([[['U', 'kept', UNKNOWN_DATE]]]);
+    // (a comment made in the editor has its date, which a threaded comment keeps: the dates of a note were not written)
+    expect(cellsOf(back).map((t) => t[3])).toEqual([[['U', 'kept', keep.comments[0].createdAt]]]);
     // the thread that was dropped is told, once and counted; the store still holds it
     expect(warnings.filter((m) => m.includes('are not in the file'))).toEqual([expect.stringMatching(/^1 comment thread\(s\) are not in the file: the row or column/)]);
     expect(wb.getSheet().comments.getThreads()).toHaveLength(2);
@@ -153,7 +155,7 @@ describe('comments through XLSX', () => {
     const zip = await JSZip.loadAsync(await exportToXlsx(wb));
     expect(zip.file('xl/comments1.xml')).not.toBeNull();
     expect(zip.file('xl/drawings/vmlDrawing1.vml')).not.toBeNull();
-    expect(await validateNotesPackage(await exportToXlsx(wb))).toEqual([]);
+    expect(await validateXlsxPackage(await exportToXlsx(wb))).toEqual([]);
   });
 
   it('writes a package the structural check accepts from hostile threads that have a cell: control characters, lone surrogates, huge text, odd authors, two threads on one cell', async () => {
@@ -167,7 +169,7 @@ describe('comments through XLSX', () => {
       { id: 'd', anchor: at(1048575, 16383), status: 'open', createdAt: 'x', comments: [c('Z'.repeat(400), '<&>')] },
     ]);
     const bytes = await exportToXlsx(wb);
-    expect(await validateNotesPackage(bytes)).toEqual([]);
+    expect(await validateXlsxPackage(bytes)).toEqual([]);
     const back = new WorkbookImpl('b', 'B');
     await importFromXlsx(bytes, back);
     expect(back.getSheet().comments.getThreads()).toHaveLength(2);
@@ -212,5 +214,17 @@ describe('thread conversion', () => {
     const undated = toEditorThread({ row: 0, col: 0, kind: 'threaded', resolved: true, comments: [{ author: 'A', text: 'x' }, { author: 'B', text: 'y' }] });
     expect(JSON.stringify(toFileThread({ ...undated, anchor: thread.anchor }, 0, 0))).not.toMatch(/1970|resolvedAt|date/);
     expect(toFileThread({ ...thread, status: 'open', comments: [thread.comments[0]] }, 0, 0)).toEqual({ row: 0, col: 0, kind: 'note', comments: [{ author: 'A', text: 'one' }] });
+  });
+
+  it('writes a thread made in the editor, with a date, as a threaded comment, and a person read from a file keeps its id', () => {
+    const person = '{96837D53-A728-458C-8C68-E1B2C928C3E5}';
+    const comment = (authorId: unknown, createdAt: string) => ({ id: 'a', authorId: authorId as string, authorName: 'A', body: 'x', createdAt });
+    const thread = (c: ReturnType<typeof comment>) => ({ id: 't', anchor: { rowId: 'r', colId: 'c' }, status: 'open' as const, createdAt: 'x', comments: [c] });
+    // an editor comment has a date (a note has none): one comment is a threaded comment then, and the author of the editor has no person id of the file
+    expect(toFileThread(thread(comment('user-1', '2026-01-01T00:00:00.000Z')), 0, 0)).toEqual({ row: 0, col: 0, kind: 'threaded', comments: [{ author: 'A', text: 'x', date: '2026-01-01T00:00:00.000Z' }] });
+    // a person of a file: the id the file had goes back (the `xlsx:` prefix is the editor's)
+    expect(toFileThread(thread(comment(fileAuthorId('A', person), UNKNOWN_DATE)), 0, 0).comments).toEqual([{ author: 'A', text: 'x', authorId: person }]);
+    // an author id that is no text (a peer can send anything) is no person id
+    expect(toFileThread(thread(comment(42, UNKNOWN_DATE)), 0, 0).comments).toEqual([{ author: 'A', text: 'x' }]);
   });
 });

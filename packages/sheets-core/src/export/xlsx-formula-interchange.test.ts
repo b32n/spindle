@@ -1,5 +1,4 @@
 import JSZip from 'jszip';
-import ExcelJS from 'exceljs';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { ecell, fcell, ncell, xlsxWith } from './test-xlsx';
 import { WorkbookImpl } from '../workbook';
@@ -60,7 +59,7 @@ describe('prefixed functions the engine knows (_xlfn., _xlws.)', () => {
     const { wb } = await open(bytes);
     const out = await exportToXlsx(wb);
     const xml = await sheetXml(out);
-    expect(xml).toContain('<f>_xlfn.IFS(A1&gt;5,&quot;big&quot;,TRUE,&quot;small&quot;)</f>');
+    expect(xml).toContain('<f>_xlfn.IFS(A1&gt;5,"big",TRUE,"small")</f>'); // quotes need no escape in element text
     expect(xml).toMatch(/<f>SUM\(1,2\)<\/f>/);
     expect(xml).toMatch(/_xlfn\._xlws\.SORT\(A1:A1\)/);
     const again = await open(out);
@@ -194,10 +193,8 @@ describe('cached-only formulas (the engine cannot evaluate them)', () => {
         .sheets[0].cells.map((c) => [c.cell.formula, c.cell.value, c.cell.cachedOnly])
         .sort((a, b) => String(a[0]).localeCompare(String(b[0])));
     expect(flags(again.wb)).toEqual(flags(wb));
-    const reader = new ExcelJS.Workbook();
-    // @ts-expect-error -- Buffer<ArrayBuffer> vs exceljs's plain Buffer type
-    await reader.xlsx.load(Buffer.from(out));
-    expect(reader.worksheets[0].getCell('B1').result).toBe(99);
+    // the saved result is written beside the formula
+    expect(xml).toMatch(/<c r="B1"[^>]*><f>[^<]*<\/f><v>99<\/v><\/c>/);
   });
 
   it('lose the mark when the user edits the cell, as a value or as a formula', async () => {

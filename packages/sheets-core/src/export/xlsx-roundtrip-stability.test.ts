@@ -3,10 +3,10 @@ import path from 'node:path';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { WorkbookImpl } from '../workbook';
 import { FilterManager } from '../features/filter';
-// The structural check of the notes the writer produces (io/src/xlsx/validate-notes.ts) is a test aid: no bundle contains it, and the io tsconfig
+// The structural check of the notes the writer produces (io/src/xlsx/validate-package.ts) is a test aid: no bundle contains it, and the io tsconfig
 // leaves it out, so not even its declaration ships. It is imported from the io source on purpose: the round trips here are where the sheets-core
 // export meets the real writer, and a copy would drift from the writer's own tests.
-import { validateNotesPackage } from '../../../io/src/xlsx/validate-notes';
+import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 
 const ROOT = path.resolve(__dirname, '../../../..');
 const DUMP_ROWS = 12;
@@ -93,43 +93,39 @@ describe('open -> export -> re-open', () => {
   ];
 
   it('finds the fixtures', () => {
-    expect(e2eFixtures).toEqual(expect.arrayContaining(['styled-multisheet.xlsx', 'exceljs-frozen.xlsx']));
+    expect(e2eFixtures).toEqual(expect.arrayContaining(['styled-multisheet.xlsx', 'generated-frozen.xlsx']));
     expect(corpusFixtures.length).toBeGreaterThan(10);
   });
 
-  // A threaded comment is written as one note until the package writer can write threaded parts (S14): its file reads back with the thread
-  // flattened (see the next test); every other file is the same model after the round trip.
-  const THREADED = new Set(['fixtures/xlsx/comments.xlsx']);
-  // A filter by colour has no style to point to (S10): it is not written, and its rows stay hidden (see the test after the threaded one).
+  // Every file is the same model after the round trip (a threaded comment too, since S14), but the one with a filter by colour: it has no style to point to (S10): it is not written, and its rows stay hidden (see the test after the threaded one).
   const COLOUR_FILTER = new Set(['fixtures/xlsx/filters-sort.xlsx']);
 
-  it.each(cases.filter(([name]) => !THREADED.has(name) && !COLOUR_FILTER.has(name)))('%s: the re-opened model equals the first open (what S-FIO-04 asserts in the browser)', async (_name, bytes) => {
+  it.each(cases.filter(([name]) => !COLOUR_FILTER.has(name)))('%s: the re-opened model equals the first open (what S-FIO-04 asserts in the browser)', async (_name, bytes) => {
     const wb = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(bytes(), wb);
     const first = dumpWorkbook(wb);
     const second = new WorkbookImpl('wb', 'WB');
     const exported = await exportToXlsx(wb);
     // (the package written for every fixture: notes, drawings, relationships, content types, sheet order)
-    expect(await validateNotesPackage(exported)).toEqual([]);
+    expect(await validateXlsxPackage(exported)).toEqual([]);
     await importFromXlsx(exported, second);
     expect(dumpWorkbook(second)).toEqual(first);
   });
 
-  it('comments.xlsx: the threaded comment reads back as one note holding the thread, and the model is stable from then on', async () => {
+  it('comments.xlsx: the threaded comment reads back as the thread it was (replies, dates), and the model is stable from then on', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(read('fixtures/xlsx/comments.xlsx'), wb);
     const first = dumpWorkbook(wb) as Array<{ threads: unknown[] }>;
     const second = new WorkbookImpl('wb', 'WB');
     const exported = await exportToXlsx(wb);
-    expect(await validateNotesPackage(exported)).toEqual([]);
+    expect(await validateXlsxPackage(exported)).toEqual([]);
     await importFromXlsx(exported, second);
     const again = dumpWorkbook(second) as Array<{ threads: unknown[] }>;
-    expect(again[0].threads.slice(0, 2)).toEqual(first[0].threads.slice(0, 2));
-    expect(again[0].threads[2]).toEqual({ cell: 'C4', status: 'open', comments: [['Reviewer One', 'Reviewer One:\nPlease confirm this figure.\n\nReviewer Two:\nConfirmed.']] });
-    expect({ ...again[0], threads: undefined }).toEqual({ ...first[0], threads: undefined });
+    expect(again).toEqual(first);
+    expect(again[0].threads[2]).toEqual({ cell: 'C4', status: 'open', comments: [['Reviewer One', 'Please confirm this figure.'], ['Reviewer Two', 'Confirmed.']] });
     const third = new WorkbookImpl('wb', 'WB');
     const reexported = await exportToXlsx(second);
-    expect(await validateNotesPackage(reexported)).toEqual([]);
+    expect(await validateXlsxPackage(reexported)).toEqual([]);
     await importFromXlsx(reexported, third);
     expect(dumpWorkbook(third)).toEqual(again);
   });
@@ -140,7 +136,7 @@ describe('open -> export -> re-open', () => {
     const first = dumpWorkbook(wb) as Array<{ filter: { columns: Array<{ column: string }> } }>;
     const second = new WorkbookImpl('wb', 'WB');
     const exported = await exportToXlsx(wb);
-    expect(await validateNotesPackage(exported)).toEqual([]);
+    expect(await validateXlsxPackage(exported)).toEqual([]);
     await importFromXlsx(exported, second);
     const again = dumpWorkbook(second) as typeof first;
     // the Extras sheet lost its colour filter (column E) and nothing else
@@ -150,7 +146,7 @@ describe('open -> export -> re-open', () => {
     expect(without(again)).toEqual(without(first));
     const third = new WorkbookImpl('wb', 'WB');
     const reexported = await exportToXlsx(second);
-    expect(await validateNotesPackage(reexported)).toEqual([]);
+    expect(await validateXlsxPackage(reexported)).toEqual([]);
     await importFromXlsx(reexported, third);
     expect(dumpWorkbook(third)).toEqual(again);
   });
@@ -166,7 +162,7 @@ describe('open -> export -> re-open', () => {
 });
 
 describe('importing the same file twice', () => {
-  it.each([['e2e/fixtures', 'styled-multisheet.xlsx'], ['e2e/fixtures', 'exceljs-frozen.xlsx'], ['fixtures/xlsx', 'styles-basic.xlsx']])(
+  it.each([['e2e/fixtures', 'styled-multisheet.xlsx'], ['e2e/fixtures', 'generated-frozen.xlsx'], ['fixtures/xlsx', 'styles-basic.xlsx']])(
     '%s/%s: into one workbook and into fresh ones, the model and the loss report are identical (no state is shared between imports)',
     async (dir, file) => {
       const bytes = read(dir, file);

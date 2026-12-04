@@ -297,14 +297,25 @@ describe('import -> export -> import: the text of a legacy formula the importer 
     expect(Object.keys(texts)).toEqual([]);
   });
 
-  it('a TYPED `@` in a formula over the parser limit is not rewritten (the limit applies on export): it goes out as `_xlfn.SINGLE`, which only an import-added `@` never does', async () => {
+  it('a TYPED `@` in a formula over the parser limit is not rewritten (the limit applies on export: it used to go out as `_xlfn.SINGLE`), and a formula over the file format\'s own limit (8,192 characters) is written as its value only, with a warning: it would be a file Excel repairs', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     for (let r = 0; r < 3; r++) wb.setCellValue(undefined, r, 0, r + 1);
     const tail = '+1'.repeat(5_000);
     wb.setFormula(undefined, 1, 5, `=@A1:A3*2${tail}`);
     expect((wb.getCell(undefined, 1, 5)?.formula ?? '').length).toBeGreaterThan(MAX_FORMULA_LENGTH);
+    const warnings: string[] = [];
+    const texts = await formulaTexts(await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) }));
+    expect(texts.F2).toBeUndefined();
+    expect(warnings).toEqual([expect.stringContaining('1 formula(s) were written as their value only: over 8,192 characters')]);
+  });
+
+  it('a TYPED `@` in a formula inside both limits is rewritten as the file has it (a bare range): the rewrite is the same one the parser limit guards', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    for (let r = 0; r < 3; r++) wb.setCellValue(undefined, r, 0, r + 1);
+    const tail = '+1'.repeat(3_000);
+    wb.setFormula(undefined, 1, 5, `=@A1:A3*2${tail}`);
     const texts = await formulaTexts(await exportToXlsx(wb));
-    expect(texts.F2).toBe(`_xlfn.SINGLE(A1:A3)*2${tail}`);
+    expect(texts.F2).toBe(`A1:A3*2${tail}`);
   });
 
   // `A1:A3*2` plus `+1` terms, exactly `length` characters long
