@@ -61,13 +61,18 @@
       "name": "xl/worksheets/sheet4.xml",
       "rule": "worksheet",
       "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet5.xml",
+      "rule": "worksheet",
+      "status": "mapped"
     }
   ],
   "totals": {
     "dropped": 0,
-    "mapped": 12,
+    "mapped": 13,
     "opaque": 0,
-    "total": 12,
+    "total": 13,
     "unaccounted": 0
   }
 }

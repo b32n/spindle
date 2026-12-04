@@ -243,6 +243,7 @@ describe('the fixtures', () => {
   it('filters-sort.xlsx: the sheets, as the file says', async () => {
     const wb = new WorkbookImpl('w', 'W');
     const { loss } = await importFromXlsx(fixture('filters-sort.xlsx'), wb);
+    // (the Formatted sheet adds no extras: its lists over formatted numbers and dates are evaluated)
     expect(loss.items.find((i) => i.id === 'xlsx.autoFilter')?.count).toBe(6);
     const byName = (name: string) => wb.getSheet(wb.getSheetIdByName(name) as string) as SheetImpl;
     const filters = byName('Filters');
@@ -256,6 +257,16 @@ describe('the fixtures', () => {
     const extras = byName('Extras');
     expect(hiddenOf(extras)).toEqual([2, 4, 6]);
     expect([...extras.getFilters().values()].filter((f) => f.criteria.type === 'extra')).toHaveLength(5);
+    // value lists name what the cells show (1.50, 25%, 01/01/2025, $1,234.50): the rows the file hid (3, 5 and 6) are the rows the filters hide
+    const shownOf = (w: WorkbookImpl) => ({ formats: w.getFormatPool(), dateSystem: 1900 as const });
+    const formatted = byName('Formatted');
+    expect(hiddenOf(formatted)).toEqual([]);
+    expect(sorted(FilterManager.getHiddenRows(formatted, formatted.getFilters(), shownOf(wb)))).toEqual([2, 4, 5]);
+    // and without the displayed text the raw numbers would hide every row but none of the file's: the reviewer's reproduction
+    expect(sorted(FilterManager.getHiddenRows(formatted, formatted.getFilters())).length).toBeGreaterThan(3);
+    const again = await load(await exportToXlsx(wb));
+    const formattedAgain = again.wb.getSheet(again.wb.getSheetIdByName('Formatted') as string) as SheetImpl;
+    expect(sorted(FilterManager.getHiddenRows(formattedAgain, formattedAgain.getFilters(), shownOf(again.wb)))).toEqual([2, 4, 5]);
     const sortedSheet = byName('Sorted');
     expect(sortedSheet.getAutoFilter()).toBeUndefined();
     expect(sortedSheet.getSortOrder()).toEqual([{ column: 0, direction: 'desc' }]);

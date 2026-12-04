@@ -9,6 +9,28 @@
       "f1": {
         "dateFormat": "YYYY-MM-DD",
         "type": "date"
+      },
+      "f2": {
+        "decimalPlaces": 2,
+        "negativeFormat": "minus",
+        "type": "number",
+        "useThousandsSeparator": false
+      },
+      "f3": {
+        "decimalPlaces": 0,
+        "type": "percentage"
+      },
+      "f4": {
+        "pattern": "dd/mm/yyyy",
+        "type": "custom"
+      },
+      "f5": {
+        "currencyCode": "USD",
+        "currencySymbolPosition": "prefix",
+        "decimalPlaces": 2,
+        "negativeFormat": "minus",
+        "type": "currency",
+        "useThousandsSeparator": true
       }
     },
     "sheets": [
@@ -589,6 +611,179 @@
           ]
         },
         "name": "Sorted",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Amount"
+          },
+          "A2": {
+            "format": "f2",
+            "style": "s1",
+            "value": 1.5
+          },
+          "A3": {
+            "format": "f2",
+            "style": "s1",
+            "value": 2
+          },
+          "A4": {
+            "format": "f2",
+            "style": "s1",
+            "value": 1.5
+          },
+          "A5": {
+            "format": "f2",
+            "style": "s1",
+            "value": 1.5
+          },
+          "A6": {
+            "format": "f2",
+            "style": "s1",
+            "value": 1.5
+          },
+          "B1": {
+            "value": "Share"
+          },
+          "B2": {
+            "format": "f3",
+            "style": "s1",
+            "value": 0.25
+          },
+          "B3": {
+            "format": "f3",
+            "style": "s1",
+            "value": 0.5
+          },
+          "B4": {
+            "format": "f3",
+            "style": "s1",
+            "value": 0.25
+          },
+          "B5": {
+            "format": "f3",
+            "style": "s1",
+            "value": 0.5
+          },
+          "B6": {
+            "format": "f3",
+            "style": "s1",
+            "value": 0.25
+          },
+          "C1": {
+            "value": "Day"
+          },
+          "C2": {
+            "format": "f4",
+            "style": "s1",
+            "value": 45658
+          },
+          "C3": {
+            "format": "f4",
+            "style": "s1",
+            "value": 45659
+          },
+          "C4": {
+            "format": "f4",
+            "style": "s1",
+            "value": 45658
+          },
+          "C5": {
+            "format": "f4",
+            "style": "s1",
+            "value": 45658
+          },
+          "C6": {
+            "format": "f4",
+            "style": "s1",
+            "value": 45660
+          },
+          "D1": {
+            "value": "Price"
+          },
+          "D2": {
+            "format": "f5",
+            "style": "s1",
+            "value": 1234.5
+          },
+          "D3": {
+            "format": "f5",
+            "style": "s1",
+            "value": 10
+          },
+          "D4": {
+            "format": "f5",
+            "style": "s1",
+            "value": 1234.5
+          },
+          "D5": {
+            "format": "f5",
+            "style": "s1",
+            "value": 1234.5
+          },
+          "D6": {
+            "format": "f5",
+            "style": "s1",
+            "value": 1234.5
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {
+            "A": {
+              "column": 0,
+              "criteria": {
+                "type": "custom",
+                "values": [
+                  "1.50"
+                ]
+              },
+              "type": "number"
+            },
+            "B": {
+              "column": 1,
+              "criteria": {
+                "type": "custom",
+                "values": [
+                  "25%"
+                ]
+              },
+              "type": "text"
+            },
+            "C": {
+              "column": 2,
+              "criteria": {
+                "type": "custom",
+                "values": [
+                  "01/01/2025"
+                ]
+              },
+              "type": "text"
+            },
+            "D": {
+              "column": 3,
+              "criteria": {
+                "type": "custom",
+                "values": [
+                  "$1,234.50"
+                ]
+              },
+              "type": "text"
+            }
+          },
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Formatted",
         "rowCount": 1000,
         "threads": []
       }

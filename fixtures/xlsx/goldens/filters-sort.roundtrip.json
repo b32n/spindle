@@ -1,25 +1,25 @@
 {
   "diff": {
-    "added": 45,
+    "added": 55,
     "after": {
-      "cells": 116,
-      "formats": 1,
+      "cells": 140,
+      "formats": 5,
       "formulas": 0,
       "merges": 0,
-      "sheets": 4,
+      "sheets": 5,
       "styles": 1
     },
     "before": {
-      "cells": 116,
-      "formats": 1,
+      "cells": 140,
+      "formats": 5,
       "formulas": 0,
       "merges": 0,
-      "sheets": 4,
+      "sheets": 5,
       "styles": 1
     },
     "byField": {
-      "added sheets[].config.colWidths.*": 16,
-      "added sheets[].config.rowHeights.*": 29,
+      "added sheets[].config.colWidths.*": 20,
+      "added sheets[].config.rowHeights.*": 35,
       "removed sheets[].config.filters.*": 1
     },
     "changed": 0,
@@ -226,7 +226,7 @@
       }
     ],
     "removed": 1,
-    "total": 46,
+    "total": 56,
     "truncated": true
   },
   "exportWarnings": [

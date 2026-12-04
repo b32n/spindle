@@ -525,7 +525,7 @@
         "layout.hidden",
         "names.defined"
       ],
-      "notes": "Four sheets: a value-list and a custom filter with the rows they hide and a sort state (descending by Q1); filters the editor evaluates (begins with, between) whose hidden rows it recomputes, plus one row hidden by hand; criteria it keeps without evaluating (top 10, a date group, a dynamic rule, a colour, an icon, a list with blanks) and a sort by colour; a sheet-level sort state. Has the hidden _FilterDatabase name.",
+      "notes": "Five sheets: a value-list and a custom filter with the rows they hide and a sort state (descending by Q1); filters the editor evaluates (begins with, between) whose hidden rows it recomputes, plus one row hidden by hand; criteria it keeps without evaluating (top 10, a date group, a dynamic rule, a colour, an icon, a list with blanks) and a sort by colour; a sheet-level sort state; value lists over formatted numbers and dates (the file names the text the cells show: 1.50, 25%, 01/01/2025, $1,234.50). Has the hidden _FilterDatabase name.",
       "generator": "generators/build_objects.py"
     },
     {

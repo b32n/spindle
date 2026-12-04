@@ -265,6 +265,19 @@ def filters_sort(path):
     for i, (nme, q) in enumerate([("c", 3), ("b", 2), ("a", 1)], 2):
         so.set(i, 1, nme).set(i, 2, q)
     so.x["sortState"] = '<sortState ref="A2:B4"><sortCondition descending="1" ref="A2:A4"/></sortState>'
+    # value lists name what the cells SHOW (1.50 for 1.5 in 0.00, 25%, a dd/mm/yyyy date, a currency), not the stored number; the file hid the rows they hide
+    fm = b.sheet("Formatted")
+    fixed, pct, day, cur = st.xf(fmt="0.00"), st.xf(fmt="0%"), st.xf(fmt="dd/mm/yyyy"), st.xf(fmt='"$"#,##0.00')
+    fm.row(1, ["Amount", "Share", "Day", "Price"])
+    for i, (a, p_, d, c) in enumerate([(1.5, 0.25, 45658, 1234.5), (2, 0.5, 45659, 10), (1.5, 0.25, 45658, 1234.5), (1.5, 0.5, 45658, 1234.5), (1.5, 0.25, 45660, 1234.5)], 2):
+        fm.set(i, 1, a, fixed).set(i, 2, p_, pct).set(i, 3, d, day).set(i, 4, c, cur)
+    # (rows 3, 5 and 6 fail one of the lists; rows 2 and 4 show 1.50, 25%, 01/01/2025 and $1,234.50)
+    for r in (3, 5, 6):
+        fm.rowattrs[r] = 'hidden="1"'
+    fm.x["autoFilter"] = ('<autoFilter ref="A1:D6"><filterColumn colId="0"><filters><filter val="1.50"/></filters></filterColumn>'
+                          '<filterColumn colId="1"><filters><filter val="25%"/></filters></filterColumn>'
+                          '<filterColumn colId="2"><filters><filter val="01/01/2025"/></filters></filterColumn>'
+                          '<filterColumn colId="3"><filters><filter val="$1,234.50"/></filters></filterColumn></autoFilter>')
     b.names = ['<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Filters!$A$1:$D$6</definedName>']
     b.write(path)
 
