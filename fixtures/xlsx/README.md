@@ -15,7 +15,7 @@ up as a golden diff to review.
   setup, rich text and an inert `.xlsm`.
 - **Probe workbooks** from the fidelity plan: 159 common formulas, 33 number-format codes x 3 values and
   23 formula-syntax forms (cached values in the syntax probe are what Excel computes).
-- **Producer variety**: openpyxl (three single-feature files that made the old `exceljs` reader throw; the own reader imports them), xlsxwriter and
+- **Producer variety**: openpyxl (three single-feature files that made the previous reader (a third-party library) throw; the own reader imports them), xlsxwriter and
   LibreOffice headless. The tool and version are recorded in `source` in the manifest. The libraries are
   authoring tools only: they are not dependencies and are not installed in CI.
 - **Edge files**: truncated zip, no workbook part, broken relationships, XML entity declarations, malformed

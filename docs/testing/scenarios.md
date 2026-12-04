@@ -34,7 +34,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-CMT-04 | a workbook with notes and a threaded comment opens, and the panel lists them all | covered | yes |  | `e2e/sheets/comments.spec.ts` |
 | S-CMT-05 | Shift+F2 on the grid opens the panel, which lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-CMT-08 | the Comments button of the toolbar is a tab stop (wide window): Enter opens the panel, which lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again | covered |  |  | `e2e/sheets/comments.spec.ts` |
-| S-CMT-06 | Download writes the threads as notes, and opening that file again lists them (a threaded comment as one note) | covered |  |  | `e2e/sheets/comments.spec.ts` |
+| S-CMT-06 | Download writes the notes and the threaded comment with its reply, and opening that file again lists them the same | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-CMT-07 | Escape over an unsent comment keeps it and the panel and says so; the next Escape closes | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-FMC-02 | Number category: decimal places apply to the cell and the preview shows them | covered |  |  | `e2e/sheets/depth.spec.ts` |
 | S-FMC-03 | Date/Time category: a date pattern is stored on the cell | covered |  |  | `e2e/sheets/depth.spec.ts` |
@@ -91,8 +91,9 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-ERR-09 | a 0-byte .csv is a valid empty file: it opens as an empty sheet without an alert | covered |  |  | `e2e/sheets/file-errors.spec.ts` |
 | S-FIO-01 | opening a LibreOffice .xlsx shows sheets, values, formulas, formats, merges and styles | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-02 | sheet tabs switch between imported sheets | covered |  |  | `e2e/sheets/file-io.spec.ts` |
-| S-FIO-03 | opening an exceljs-written .xlsx restores frozen panes and column widths | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-03 | opening a generated .xlsx restores frozen panes and column widths | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-04 | XLSX -> XLSX: the downloaded file keeps sheets, formulas, formats, merges and styles | covered | yes |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-29 | XLSX -> XLSX: a workbook with notes and a threaded comment is written with a threaded comments part and opens again with the same threads | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-05 | XLSX -> XLSX keeps frozen panes and widths | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-06 | an edit made after opening is part of the downloaded .xlsx | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-24 | a formula the editor cannot calculate keeps its saved value, says so in the formula bar and is saved back unchanged | covered |  |  | `e2e/sheets/file-io.spec.ts` |
@@ -545,7 +546,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 481
+- covered: 482
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

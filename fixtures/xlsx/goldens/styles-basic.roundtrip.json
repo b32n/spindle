@@ -1,6 +1,6 @@
 {
   "diff": {
-    "added": 6,
+    "added": 0,
     "after": {
       "cells": 10,
       "formats": 4,
@@ -17,45 +17,11 @@
       "sheets": 1,
       "styles": 8
     },
-    "byField": {
-      "added sheets[].config.colWidths.*": 5,
-      "added sheets[].config.rowHeights.*": 1
-    },
+    "byField": {},
     "changed": 0,
-    "entries": [
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.B"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.C"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.D"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.E"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.F"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.2"
-      }
-    ],
+    "entries": [],
     "removed": 0,
-    "total": 6,
+    "total": 0,
     "truncated": false
   },
   "exportWarnings": [],
