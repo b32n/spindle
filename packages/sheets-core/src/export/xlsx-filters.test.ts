@@ -222,7 +222,7 @@ describe('import: ranges clamp to the sheet extent', () => {
 });
 
 describe('the budget that explains the hidden rows', () => {
-  it('past 5,000,000 criteria checks a row is no longer explained: it stays hidden by hand', () => {
+  it('past the rows the editor’s pass checks (5,000,000 checks: 305 rows of 16,384 columns) a row is no longer explained: it stays hidden by hand', () => {
     const COLS = 16_384;
     const cells = new Map<string, SpreadsheetCell>([['1:0', { value: 'zzz' }], ['400:0', { value: 'zzz' }]]);
     const hiddenRows = new Set<number>([1]);
@@ -232,7 +232,7 @@ describe('the budget that explains the hidden rows', () => {
     const columns = Array.from({ length: COLS }, (_, column) => ({ column, criteria: { kind: 'values' as const, values: ['x'], blank: true as const } }));
     const sheet: SpreadsheetSheet = { name: 'S', cells, hiddenRows, autoFilter: { range: R(0, 0, 500, COLS - 1), columns } };
     const out = filtersIn(sheet, 1000, COLS);
-    // row 1 fails column 0 at its first check and is explained; row 400 would be too, but the budget is spent by then (398 rows x 16,384 > 5,000,000)
+    // row 1 fails column 0 at its first check and is explained; row 400 would be too, but it is past the 305 rows the editor checks with 16,384 filtered columns
     expect(out.hiddenRows?.has(1)).toBe(false);
     expect(out.hiddenRows?.has(400)).toBe(true);
     expect(out.hiddenRows?.has(2)).toBe(true);

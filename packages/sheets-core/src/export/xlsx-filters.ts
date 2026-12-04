@@ -15,7 +15,7 @@ import type { ColumnFilter, Range, Sheet, SortOrder } from '../types';
 //   Out: the filter columns, the sort and the rows the filters hide (as hidden rows: that is how a file stores a filtered sheet).
 // ---------------------------------------------------------------------------
 
-/** Most criteria checks to explain the rows a file hid (the same bound as one pass of the editor's filter). */
+/** Most cells whose number formats are read to decide whether a list of values can be matched (the same bound as one pass of the editor's filter). */
 const MAX_EXPLAIN = 5_000_000;
 
 export interface FiltersIn {
@@ -102,14 +102,12 @@ function formatsKnown(sheet: SpreadsheetSheet, range: Range, column: number, dat
 /** The file's hidden rows less the data rows of the filter's range that its criteria hide (a list of values is matched against what the cell shows, as the editor will after the import). */
 function withoutExplained(sheet: SpreadsheetSheet, range: Range, filters: Array<[number, ColumnFilter]>, dateSystem?: DateSystem): Set<number> {
   const kept = new Set<number>();
-  let budget = MAX_EXPLAIN;
-  // (a row past the limit of the editor's pass is not hidden by its filters, so the file's hiding of it is not explained: it stays hidden by hand)
+  // (a row past the limit of the editor's pass is not hidden by its filters, so the file's hiding of it is not explained: it stays hidden by hand; the checks here are bounded by the same limit, rows times columns)
   const lastChecked = range.startRow + filterRowLimit(filters.filter(([column]) => column >= range.startCol).length);
   for (const row of sheet.hiddenRows as Set<number>) {
     let explained = false;
     if (row > range.startRow && row <= Math.min(range.endRow, lastChecked)) {
       for (const [column, filter] of filters) {
-        if (--budget < 0) break;
         const cell = sheet.cells.get(`${row}:${column}`);
         const shown = filter.criteria.type === 'custom' ? filterDisplayText(cell?.value, cell?.numberFormat ? formatOfCode(cell.numberFormat.code) : undefined, dateSystem) : undefined;
         if (!FilterManager.matchesFilter(cell?.value ?? null, filter.criteria, shown)) {
