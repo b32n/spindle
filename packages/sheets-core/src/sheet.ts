@@ -712,6 +712,8 @@ export class SheetImpl implements Sheet {
 
   setSortOrder(sortOrder: SortOrder[]): void {
     this.config.sortOrder = [...sortOrder];
+    // (a new order is not the sort the file recorded a range for: the filter's data rows, or the rows the next sort runs over, are its range)
+    this.config.sortRegion = undefined;
     this.notifyStructureChange();
   }
 
@@ -721,6 +723,7 @@ export class SheetImpl implements Sheet {
 
   clearSort(): void {
     this.config.sortOrder = undefined;
+    this.config.sortRegion = undefined;
     this.notifyStructureChange();
   }
 

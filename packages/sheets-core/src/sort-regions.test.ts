@@ -20,7 +20,7 @@ function build(names = ['d', 'b', 'c', 'a', 'e']) {
 const column = (sheet: SheetImpl, col: number, rows: number): unknown[] => Array.from({ length: rows }, (_, r) => sheet.getCell(r, col)?.value ?? null);
 
 describe('SortManager.sortRows and the ranges of the filter and the sort', () => {
-  it('keeps the autoFilter and sortRegion at the same row indices (the ids move, the ranges do not)', () => {
+  it('keeps the autoFilter at the same row indices (the ids move, the ranges do not), and the sort region is the rows sorted', () => {
     const { sheet } = build();
     sheet.setAutoFilter(R(0, 0, 5, 1));
     sheet.setSortRegion(R(1, 0, 5, 1));
@@ -28,7 +28,8 @@ describe('SortManager.sortRows and the ranges of the filter and the sort', () =>
     SortManager.sortRows(sheet, [{ column: 0, direction: 'asc' }]);
     expect(column(sheet, 0, 6)).toEqual(['Name', 'a', 'b', 'c', 'd', 'e']);
     expect(sheet.getAutoFilter()).toEqual({ range: R(0, 0, 5, 1) });
-    expect(sheet.getSortRegion()).toEqual(R(1, 0, 5, 1));
+    // (the rows sorted are the filter's data rows, the range the file recorded: the sort records none and the writer takes the filter's data rows, which it follows)
+    expect(sheet.getSortRegion()).toBeUndefined();
     // the cells moved with their rows, and the anchors are on the rows that are now at the corners
     expect(column(sheet, 1, 6)).toEqual(['N', 4, 2, 3, 1, 5]);
     expect(sheet.config.autoFilter).toMatchObject({ startColId: before?.startColId, endColId: before?.endColId });
