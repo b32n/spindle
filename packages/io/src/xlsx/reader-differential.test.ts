@@ -69,7 +69,12 @@ interface Entry {
   expectImportError?: boolean;
 }
 const manifest = JSON.parse(readFileSync(resolve(__dirname, '../../../../fixtures/xlsx/manifest.json'), 'utf8')) as { fixtures: Entry[] };
-const committed = manifest.fixtures.filter((f) => !f.generatedAtRuntime);
+/**
+ * Fixtures added to the corpus after the oracle was frozen: the old reader was never run on them and cannot be (it is gone), so they have no entry and are not
+ * compared. Each is held to its own goldens (`fixtures/xlsx/goldens`), and the test below keeps this list honest: the oracle has no entry for exactly these.
+ */
+const AFTER_THE_ORACLE: ReadonlySet<string> = new Set(['formula-too-long']);
+const committed = manifest.fixtures.filter((f) => !f.generatedAtRuntime && !AFTER_THE_ORACLE.has(f.id));
 
 type Category =
   | 'colourResolved'
@@ -362,6 +367,14 @@ describe('differential: own reader against the exceljs reader, over the corpus',
 
   it('has the corpus it expects', () => {
     expect(committed.length).toBeGreaterThanOrEqual(40);
+  });
+
+  it('leaves out only the fixtures the oracle has no entry for (added after it was frozen), and every other file of the manifest has one', async () => {
+    for (const f of manifest.fixtures.filter((x) => AFTER_THE_ORACLE.has(x.id))) {
+      await expect(importXlsxExceljs(corpus(f.filename))).rejects.toThrow(/frozen oracle has no entry/);
+    }
+    expect([...AFTER_THE_ORACLE].filter((id) => !manifest.fixtures.some((f) => f.id === id))).toEqual([]);
+    for (const f of committed) await importXlsxExceljs(corpus(f.filename)).catch((e: Error) => expect(e.message).not.toMatch(/frozen oracle has no entry/));
   });
 
   it.each(committed.map((f) => [f.id, f.filename]))('%s: identical output where the old reader had output, apart from the named improvements', async (id, filename) => {

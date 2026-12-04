@@ -11,5 +11,8 @@ had it (`86fb501c`, master before S14), and the test compares against that.
   with no `exceljs`); `e2e-formats.xlsx` and `e2e-features.xlsx`: the two workbooks `e2e/sheets/number-formats.spec.ts` and
   `e2e/sheets/import-loss.spec.ts` build in the test, as `exceljs` wrote them.
 
+A fixture added to the corpus after the freeze (`formula-too-long`, S14) has no entry and is not compared (`AFTER_THE_ORACLE` in the test: it is
+held to its own goldens, and the test checks the oracle has no entry for exactly those files).
+
 The data cannot be regenerated (the reader it came from is gone): a change of it is a change of what the own reader is held against, and
 needs the reason in the commit. Original content authored for this repository (MIT, same as the repo).
