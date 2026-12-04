@@ -1,4 +1,4 @@
-import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { CanvasRenderer, DEFAULT_THEME, WorkbookImpl, importFromXlsx, type Cell, type RenderState } from '@b32nio/spindle-sheets-core';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 
@@ -73,23 +73,44 @@ function recordingContext() {
  * cell with a value is A1.
  */
 async function formattedWorkbook(): Promise<WorkbookImpl> {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Sheet1');
-  ws.getCell('A1').value = 'x';
-  const solid = (argb: string): ExcelJS.Fill => ({ type: 'pattern', pattern: 'solid', fgColor: { argb } });
-  // 100 px: Excel's width in characters is (px - 5) / 7
-  ws.getColumn(3).width = 95 / 7;
-  ws.getColumn(5).width = 95 / 7;
-  ws.getColumn(3).fill = solid('FFFF0000');
-  ws.getColumn(5).border = { right: { style: 'thick', color: { argb: 'FF0000FF' } } };
-  const row = ws.getRow(6);
-  row.height = 15; // points: 20 px
-  row.fill = solid('FF00FF00');
-  const edge = ws.getRow(9);
-  edge.height = 15;
-  edge.border = { bottom: { style: 'thick', color: { argb: 'FF0000FF' } } };
+  const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
+  const RELS = 'xmlns="http://schemas.openxmlformats.org/package/2006/relationships"';
+  const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const solid = (rgb: string) => `<fill><patternFill patternType="solid"><fgColor rgb="${rgb}"/><bgColor indexed="64"/></patternFill></fill>`;
+  const thick = (side: 'right' | 'bottom') => `<border><left/><right${side === 'right' ? ' style="thick"><color rgb="FF0000FF"/></right>' : '/>'}<top/><bottom${side === 'bottom' ? ' style="thick"><color rgb="FF0000FF"/></bottom>' : '/>'}<diagonal/></border>`;
+  const zip = new JSZip();
+  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/></Types>');
+  zip.file('_rels/.rels', `<Relationships ${RELS}><Relationship Id="rId1" Type="${OD}/officeDocument" Target="xl/workbook.xml"/></Relationships>`);
+  zip.file('xl/workbook.xml', `<workbook ${MAIN}><sheets><sheet name="Sheet1" sheetId="1" r:id="rId1"/></sheets></workbook>`);
+  zip.file(
+    'xl/_rels/workbook.xml.rels',
+    `<Relationships ${RELS}><Relationship Id="rId1" Type="${OD}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${OD}/styles" Target="styles.xml"/><Relationship Id="rId3" Type="${OD}/sharedStrings" Target="sharedStrings.xml"/></Relationships>`
+  );
+  zip.file('xl/sharedStrings.xml', `<sst ${MAIN} count="1" uniqueCount="1"><si><t>x</t></si></sst>`);
+  // the formats: xf 1 a red fill (column C), xf 2 a green fill (row 6), xf 3 a thick blue right edge (column E), xf 4 a thick blue bottom edge (row 9)
+  zip.file(
+    'xl/styles.xml',
+    `<styleSheet ${MAIN}><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts>` +
+      `<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>${solid('FFFF0000')}${solid('FF00FF00')}</fills>` +
+      `<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>${thick('right')}${thick('bottom')}</borders>` +
+      '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
+      '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<xf numFmtId="0" fontId="0" fillId="2" borderId="0" xfId="0" applyFill="1"/>' +
+      '<xf numFmtId="0" fontId="0" fillId="3" borderId="0" xfId="0" applyFill="1"/>' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1"/>' +
+      '<xf numFmtId="0" fontId="0" fillId="0" borderId="2" xfId="0" applyBorder="1"/></cellXfs>' +
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+  );
+  // 100 px: Excel's width in characters is (px - 5) / 7; 15 points is 20 px
+  zip.file(
+    'xl/worksheets/sheet1.xml',
+    `<worksheet ${MAIN}><cols><col min="3" max="3" width="${95 / 7}" style="1" customWidth="1"/><col min="5" max="5" width="${95 / 7}" style="3" customWidth="1"/></cols>` +
+      '<sheetData><row r="1"><c r="A1" t="s"><v>0</v></c></row>' +
+      '<row r="6" s="2" customFormat="1" ht="15" customHeight="1"/>' +
+      '<row r="9" s="4" customFormat="1" ht="15" customHeight="1"/></sheetData></worksheet>'
+  );
   const workbook = new WorkbookImpl('w', 'w');
-  await importFromXlsx(new Uint8Array(await wb.xlsx.writeBuffer()), workbook);
+  await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), workbook);
   return workbook;
 }
 

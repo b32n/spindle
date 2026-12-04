@@ -1,6 +1,6 @@
 /**
  * Backward-compatible bridge to `@b32nio/spindle-io`. The XLSX and DOCX
- * readers/writers moved there so this package no longer ships exceljs, docx,
+ * readers/writers moved there so this package no longer ships docx,
  * jszip and fast-xml-parser; the `export/xlsx` and `export/docx` subpaths here
  * stay as thin async shims that load it on first use.
  *

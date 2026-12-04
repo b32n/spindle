@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, copyFileSync, rmSync } from 'nod
 import { deflateSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
+import { buildFrozenFixture } from './frozen-fixture.mjs';
 
 const outDir = path.resolve(import.meta.dirname, '..', '..', 'e2e', 'fixtures');
 mkdirSync(path.join(outDir, 'src'), { recursive: true });
@@ -328,17 +329,7 @@ execFileSync(
 );
 rmSync(tmp, { recursive: true, force: true });
 
-// Library-generated variant (exceljs): LibreOffice's headless conversion drops the
+// Generated variant (hand-written package, no clock): LibreOffice's headless conversion drops the
 // frozen-pane view setting, so frozen panes + widths live in this file instead.
-const { default: ExcelJS } = await import('exceljs');
-const wb = new ExcelJS.Workbook();
-const ws = wb.addWorksheet('Frozen', { views: [{ state: 'frozen', xSplit: 1, ySplit: 2 }] });
-ws.columns = [{ width: 30 }, { width: 12 }, { width: 18 }];
-ws.getRow(1).values = ['Frozen header', 'Qty', 'Amount'];
-ws.getRow(1).font = { bold: true };
-ws.getRow(2).values = ['Second frozen row', 1, 2];
-for (let r = 3; r <= 40; r++) ws.getRow(r).values = [`Row ${r}`, r, r * 1.5];
-ws.getCell('D3').value = { formula: 'SUM(B3:C3)', result: 4.5 };
-ws.getCell('C3').numFmt = '0.00';
-await wb.xlsx.writeFile(path.join(outDir, 'exceljs-frozen.xlsx'));
+write('generated-frozen.xlsx', await buildFrozenFixture());
 console.log('fixtures written to', outDir);

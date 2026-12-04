@@ -1,5 +1,6 @@
+import path from 'node:path';
+import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
-import ExcelJS from 'exceljs';
 import { COL_W, HEADER_H, HEADER_W, ROW_H, SheetsPage } from '../support/sheets';
 import {
   asUpload,
@@ -11,6 +12,7 @@ import {
   type Downloaded,
 } from '../support/file-io';
 import { dumpWorkbook } from '../support/sheets-dump';
+import { buildXlsx, readXlsx } from '../support/xlsx-package';
 
 const OPEN = 'Open file (.xlsx, .csv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -22,11 +24,7 @@ async function download(page: Page, label: RegExp): Promise<Downloaded> {
 const downloadXlsx = (page: Page) => download(page, /Microsoft Excel/);
 const downloadCsv = (page: Page) => download(page, /Comma-separated/);
 
-async function loadXlsx(bytes: Buffer): Promise<ExcelJS.Workbook> {
-  const wb = new ExcelJS.Workbook();
-  await wb.xlsx.load(bytes as unknown as ExcelJS.Buffer);
-  return wb;
-}
+const loadXlsx = (bytes: Buffer) => readXlsx(bytes);
 
 // The XLSX reader is a lazy import: on a loaded machine the first open of a test can take much longer than the default
 // 7 s; every wait of the specs that open a file and then drive the tab strip waits on model or DOM state for up to 60 s (the wait
@@ -133,10 +131,10 @@ test.describe('sheets: file open / download round-trips', () => {
     await sheet.expectValue(0, 0, 'Item');
   });
 
-  test('S-FIO-03 opening an exceljs-written .xlsx restores frozen panes and column widths', async ({
+  test('S-FIO-03 opening a generated .xlsx restores frozen panes and column widths', async ({
     page,
   }) => {
-    await openFixture(page, 'exceljs-frozen.xlsx');
+    await openFixture(page, 'generated-frozen.xlsx');
     await sheet.expectValue(0, 0, 'Frozen header');
     const [frozen] = await dumpWorkbook(page, 4, 4);
     expect(frozen.name).toBe('Frozen');
@@ -157,45 +155,41 @@ test.describe('sheets: file open / download round-trips', () => {
     const file = await downloadXlsx(page);
     expect(file.fileName).toMatch(/\.xlsx$/);
     const wb = await loadXlsx(file.bytes);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['Sales', 'Costs', 'Notes ünï']);
+    expect(wb.sheetNames).toEqual(['Sales', 'Costs', 'Notes ünï']);
 
-    const ws = wb.getWorksheet('Sales')!;
-    expect(ws.getCell('B2').value).toBe(10);
-    expect(ws.getCell('D2').value).toMatchObject({ formula: 'B2*C2' });
-    expect(ws.getCell('E2').value).toMatchObject({ formula: 'D2/D$5' });
-    expect(ws.getCell('D5').value).toMatchObject({ formula: 'SUM(D2:D4)', result: 100 });
-    expect(wb.getWorksheet('Costs')!.getCell('B1').value).toMatchObject({
+    const ws = wb.sheet('Sales');
+    expect(ws.cell('B2').value).toBe(10);
+    expect(ws.cell('D2')).toMatchObject({ formula: 'B2*C2' });
+    expect(ws.cell('E2')).toMatchObject({ formula: 'D2/D$5' });
+    expect(ws.cell('D5')).toMatchObject({ formula: 'SUM(D2:D4)', result: 100 });
+    expect(wb.sheet('Costs').cell('B1')).toMatchObject({
       formula: 'Sales!D5',
       result: 100,
     });
-    expect(wb.getWorksheet('Notes ünï')!.getCell('A1').value).toBe('Café — naïve 日本語');
+    expect(wb.sheet('Notes ünï').cell('A1').value).toBe('Café — naïve 日本語');
 
-    expect(ws.getCell('C2').numFmt).toMatch(/\$.*#,##0\.00/);
-    expect(ws.getCell('E2').numFmt).toBe('0.0%');
-    expect(ws.getCell('F2').numFmt).toMatch(/yyyy.?-?mm.?-?dd/i);
-    expect(ws.getCell('G2').numFmt).toMatch(/#,##0\.0/);
+    expect(ws.cell('C2').numFmt).toMatch(/\$.*#,##0\.00/);
+    expect(ws.cell('E2').numFmt).toBe('0.0%');
+    expect(ws.cell('F2').numFmt).toMatch(/yyyy.?-?mm.?-?dd/i);
+    expect(ws.cell('G2').numFmt).toMatch(/#,##0\.0/);
 
-    expect(ws.getCell('A1').font?.bold).toBe(true);
-    expect(ws.getCell('A1').font?.color?.argb?.toLowerCase()).toMatch(/ffffff$/);
-    expect((ws.getCell('A1').fill as ExcelJS.FillPattern).fgColor?.argb?.toLowerCase()).toMatch(
-      /1f4e79$/
-    );
-    expect(ws.getCell('A1').alignment?.horizontal).toBe('center');
-    expect(ws.getCell('A1').border?.top?.style).toBe('thin');
-    expect(ws.getCell('A7').font?.italic).toBe(true);
-    expect(ws.getCell('A9').font?.underline).toBeTruthy();
-    expect(ws.getCell('A9').font?.color?.argb?.toLowerCase()).toMatch(/c00000$/);
-    expect(ws.getCell('C9').alignment?.horizontal).toBe('right');
-    expect(
-      Object.keys(ws.model.merges ?? {}).length === 0 ? ws.model.merges : ws.model.merges
-    ).toEqual(['A7:D8']);
-    expect(ws.getColumn(1).width ?? 0).toBeGreaterThan(ws.getColumn(2).width ?? 0);
+    expect(ws.cell('A1').bold).toBe(true);
+    expect(ws.cell('A1').fontColor).toMatch(/ffffff$/);
+    expect(ws.cell('A1').fillColor).toMatch(/1f4e79$/);
+    expect(ws.cell('A1').horizontal).toBe('center');
+    expect(ws.cell('A1').borderTop).toBe('thin');
+    expect(ws.cell('A7').italic).toBe(true);
+    expect(ws.cell('A9').underline).toBeTruthy();
+    expect(ws.cell('A9').fontColor).toMatch(/c00000$/);
+    expect(ws.cell('C9').horizontal).toBe('right');
+    expect(ws.merges).toEqual(['A7:D8']);
+    expect(ws.colWidth(1) ?? 0).toBeGreaterThan(ws.colWidth(2) ?? 0);
 
     // Re-open the downloaded file through the UI: the model must match the first open. Opening is asynchronous and the
     // model still holds the first open until it finishes, so a poll on equality alone would pass on the stale model.
     // Replace the model with a different file first, then wait for the re-open to land (cell A1 changes back to
     // 'Item') before comparing.
-    await openFixture(page, 'exceljs-frozen.xlsx');
+    await openFixture(page, 'generated-frozen.xlsx');
     await sheet.expectValue(0, 0, 'Frozen header');
     expect(JSON.stringify(await dumpWorkbook(page))).not.toBe(JSON.stringify(original));
     await openViaChooser(page, OPEN, asUpload(file, XLSX_MIME));
@@ -203,15 +197,54 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(await dumpWorkbook(page)).toEqual(original);
   });
 
+  test('S-FIO-29 XLSX -> XLSX: a workbook with notes and a threaded comment is written with a threaded comments part and opens again with the same threads', async ({
+    page,
+  }) => {
+    await openViaChooser(
+      page,
+      OPEN,
+      path.resolve(__dirname, '..', '..', 'fixtures', 'xlsx', 'comments.xlsx')
+    );
+    await expect.poll(async () => (await dumpWorkbook(page))[0]?.threads.length).toBeGreaterThan(2);
+    const original = await dumpWorkbook(page);
+    // the thread with a reply is one thread of two comments
+    expect(original[0].threads.some((t) => t.comments.length === 2)).toBe(true);
+
+    const file = await downloadXlsx(page);
+    // the file holds the thread as a threaded comment (with its person and its placeholder note), not a note with the thread in its text
+    const zip = await JSZip.loadAsync(file.bytes);
+    const parts = Object.keys(zip.files);
+    expect(parts).toEqual(
+      expect.arrayContaining([
+        'xl/threadedComments/threadedComment1.xml',
+        'xl/persons/person.xml',
+        'xl/comments1.xml',
+      ])
+    );
+    expect(await zip.file('xl/threadedComments/threadedComment1.xml')!.async('string')).toMatch(
+      /parentId="\{[0-9A-F-]{36}\}"/
+    );
+    expect(await zip.file('docProps/app.xml')!.async('string')).toContain(
+      '<Application>Spindle</Application>'
+    );
+
+    // Replace the model with a different file first, then wait for the re-open to land (the first sheet's name changes back) before comparing.
+    await openFixture(page, 'generated-frozen.xlsx');
+    await expect.poll(async () => (await dumpWorkbook(page))[0]?.name).toBe('Frozen');
+    await openViaChooser(page, OPEN, asUpload(file, XLSX_MIME));
+    await expect.poll(async () => (await dumpWorkbook(page))[0]?.name).toBe(original[0].name);
+    expect(await dumpWorkbook(page)).toEqual(original);
+  });
+
   test('S-FIO-05 XLSX -> XLSX keeps frozen panes and widths', async ({ page }) => {
-    await openFixture(page, 'exceljs-frozen.xlsx');
+    await openFixture(page, 'generated-frozen.xlsx');
     await sheet.expectValue(0, 0, 'Frozen header');
     const file = await downloadXlsx(page);
-    const ws = (await loadXlsx(file.bytes)).getWorksheet('Frozen')!;
-    expect(ws.views[0]).toMatchObject({ state: 'frozen', xSplit: 1, ySplit: 2 });
-    expect(ws.getColumn(1).width ?? 0).toBeGreaterThan(ws.getColumn(2).width ?? 0);
-    expect(ws.getCell('A1').font?.bold).toBe(true);
-    expect(ws.getCell('D3').value).toMatchObject({ formula: 'SUM(B3:C3)' });
+    const ws = (await loadXlsx(file.bytes)).sheet('Frozen');
+    expect(ws.frozen).toEqual({ xSplit: 1, ySplit: 2 });
+    expect(ws.colWidth(1) ?? 0).toBeGreaterThan(ws.colWidth(2) ?? 0);
+    expect(ws.cell('A1').bold).toBe(true);
+    expect(ws.cell('D3')).toMatchObject({ formula: 'SUM(B3:C3)' });
     expect(ws.rowCount).toBe(40);
   });
 
@@ -225,9 +258,9 @@ test.describe('sheets: file open / download round-trips', () => {
     await expect(sheet.canvas).toHaveAttribute('data-active-cell', 'B2');
     await sheet.type('99'); // Sales!B2 10 -> 99
     await sheet.expectValue(1, 3, 247.5); // D2 = 99 * 2.5
-    const ws = (await loadXlsx((await downloadXlsx(page)).bytes)).getWorksheet('Sales')!;
-    expect(ws.getCell('B2').value).toBe(99);
-    expect(ws.getCell('D2').value).toMatchObject({ formula: 'B2*C2', result: 247.5 });
+    const ws = (await loadXlsx((await downloadXlsx(page)).bytes)).sheet('Sales');
+    expect(ws.cell('B2').value).toBe(99);
+    expect(ws.cell('D2')).toMatchObject({ formula: 'B2*C2', result: 247.5 });
   });
 
   test('S-FIO-24 a formula the editor cannot calculate keeps its saved value, says so in the formula bar and is saved back unchanged', async ({
@@ -235,12 +268,14 @@ test.describe('sheets: file open / download round-trips', () => {
   }) => {
     // B1 is a LET formula (not in the engine) with the result Excel saved (99, not what A1 * 2 would be); B2 is an ordinary formula
     const LET = '_xlfn.LET(_xlpm.x,A1,_xlpm.x*2)';
-    const made = new ExcelJS.Workbook();
-    const ws = made.addWorksheet('Data');
-    ws.getCell('A1').value = 2;
-    ws.getCell('B1').value = { formula: LET, result: 99 };
-    ws.getCell('B2').value = { formula: 'A1*3', result: 6 };
-    const buffer = Buffer.from(await made.xlsx.writeBuffer());
+    const buffer = await buildXlsx({
+      sheets: [
+        {
+          name: 'Data',
+          cells: { A1: 2, B1: { formula: LET, result: 99 }, B2: { formula: 'A1*3', result: 6 } },
+        },
+      ],
+    });
     await openViaChooser(page, OPEN, { name: 'let.xlsx', mimeType: XLSX_MIME, buffer });
     // the file holds a formula the editor cannot calculate, so Open says so first, as "kept" (not "lost")
     const dialog = page.getByRole('dialog', { name: /Import/ });
@@ -268,20 +303,21 @@ test.describe('sheets: file open / download round-trips', () => {
     await sheet.expectValue(0, 1, 99);
 
     // the download has the formula text and the saved result as they came
-    const out = (await loadXlsx((await downloadXlsx(page)).bytes)).getWorksheet('Data')!;
-    expect(out.getCell('B1').value).toMatchObject({ formula: LET, result: 99 });
-    expect(out.getCell('B2').value).toMatchObject({ formula: 'A1*3', result: 30 });
+    const out = (await loadXlsx((await downloadXlsx(page)).bytes)).sheet('Data');
+    expect(out.cell('B1')).toMatchObject({ formula: LET, result: 99 });
+    expect(out.cell('B2')).toMatchObject({ formula: 'A1*3', result: 30 });
   });
 
   test('S-FIO-25 a hidden sheet has no tab; the tab menu unhides it and hides it again; the zoom menu scales the grid', async ({
     page,
   }) => {
     // an .xlsx with a visible and a hidden sheet (written here: nothing to download or convert)
-    const book = new ExcelJS.Workbook();
-    book.addWorksheet('Open').getCell('A1').value = 'visible sheet';
-    const quiet = book.addWorksheet('Quiet', { state: 'hidden' });
-    quiet.getCell('A1').value = 'hidden sheet';
-    const buffer = Buffer.from(await book.xlsx.writeBuffer());
+    const buffer = await buildXlsx({
+      sheets: [
+        { name: 'Open', cells: { A1: 'visible sheet' } },
+        { name: 'Quiet', hidden: true, cells: { A1: 'hidden sheet' } },
+      ],
+    });
     await openViaChooser(page, OPEN, { name: 'hidden-sheet.xlsx', mimeType: XLSX_MIME, buffer });
 
     // wait on the model, not on time: the import has run when both sheets are in the workbook
@@ -340,24 +376,15 @@ test.describe('sheets: file open / download round-trips', () => {
   test('S-FIO-26 the tab menu opens from the keyboard: Hide, Unhide and the zoom menu work without a mouse', async ({
     page,
   }) => {
-    const book = new ExcelJS.Workbook();
-    const open = book.addWorksheet('Open', { properties: { tabColor: { argb: 'FF00B050' } } });
-    open.getCell('A1').value = 'first';
-    book.addWorksheet('Quiet', { state: 'hidden' }).getCell('A1').value = 'hidden sheet';
-    book.addWorksheet('Other').getCell('A1').value = 'third';
     // the file's active tab is the hidden sheet: the editor shows the next sheet that has a tab
-    book.views = [
-      {
-        x: 0,
-        y: 0,
-        width: 10000,
-        height: 20000,
-        firstSheet: 0,
-        activeTab: 1,
-        visibility: 'visible',
-      },
-    ];
-    const buffer = Buffer.from(await book.xlsx.writeBuffer());
+    const buffer = await buildXlsx({
+      activeTab: 1,
+      sheets: [
+        { name: 'Open', tabColor: 'FF00B050', cells: { A1: 'first' } },
+        { name: 'Quiet', hidden: true, cells: { A1: 'hidden sheet' } },
+        { name: 'Other', cells: { A1: 'third' } },
+      ],
+    });
     await openViaChooser(page, OPEN, { name: 'keyboard-tabs.xlsx', mimeType: XLSX_MIME, buffer });
 
     // wait on the model: the import has run when the three sheets are in the workbook
@@ -488,13 +515,13 @@ test.describe('sheets: file open / download round-trips', () => {
   test('S-FIO-28 a workbook with a defined name and a print area opens without a warning, the formula that uses the name follows its cell, and the download keeps both', async ({
     page,
   }) => {
-    const made = new ExcelJS.Workbook();
-    const ws = made.addWorksheet('Data');
-    ws.getCell('A1').value = 2;
-    ws.getCell('B1').value = { formula: 'Base*3', result: 6 };
-    ws.pageSetup.printArea = 'A1:B2';
-    made.definedNames.add('Data!$A$1', 'Base');
-    const buffer = Buffer.from(await made.xlsx.writeBuffer());
+    const buffer = await buildXlsx({
+      sheets: [{ name: 'Data', cells: { A1: 2, B1: { formula: 'Base*3', result: 6 } } }],
+      definedNames: [
+        { name: 'Base', value: 'Data!$A$1' },
+        { name: '_xlnm.Print_Area', localSheetId: 0, value: 'Data!$A$1:$B$2' },
+      ],
+    });
     // (no confirmation: nothing in the file is lost)
     await openViaChooser(page, OPEN, { name: 'names.xlsx', mimeType: XLSX_MIME, buffer });
     const names = () =>
@@ -510,12 +537,13 @@ test.describe('sheets: file open / download round-trips', () => {
     await sheet.enter(0, 0, '5');
     await sheet.expectValue(0, 1, 15);
     const out = await loadXlsx((await downloadXlsx(page)).bytes);
-    expect(out.definedNames.model.map((n) => n.name).sort()).toEqual(['Base']);
-    expect(out.getWorksheet('Data')!.pageSetup.printArea).toBe('A1:B2');
-    expect(out.getWorksheet('Data')!.getCell('B1').value).toMatchObject({
-      formula: 'Base*3',
-      result: 15,
+    expect(out.definedNames.map((n) => n.name).sort()).toEqual(['Base', '_xlnm.Print_Area']);
+    // the print area is the built-in name local to the sheet (the first of the file)
+    expect(out.definedNames.find((n) => n.name === '_xlnm.Print_Area')).toMatchObject({
+      localSheetId: 0,
+      value: 'Data!$A$1:$B$2',
     });
+    expect(out.sheet('Data').cell('B1')).toMatchObject({ formula: 'Base*3', result: 15 });
   });
 
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
@@ -623,8 +651,8 @@ test.describe('sheets: file open / download round-trips', () => {
     await page.getByText('Costs', { exact: true }).click();
     await sheet.expectValue(0, 1, 100);
     const wb = await loadXlsx((await downloadXlsx(page)).bytes);
-    expect(wb.worksheets.map((w) => w.name)).toEqual(['Sales', 'Costs', 'Notes ünï']);
-    expect(wb.views[0].activeTab).toBe(1);
+    expect(wb.sheetNames).toEqual(['Sales', 'Costs', 'Notes ünï']);
+    expect(wb.activeTab).toBe(1);
   });
 
   test('S-FIO-11 CSV -> XLSX: values, text with newlines/unicode and numbers survive', async ({
@@ -632,12 +660,12 @@ test.describe('sheets: file open / download round-trips', () => {
   }) => {
     await openFixture(page, 'quoting.csv');
     await sheet.expectValue(0, 0, 'id');
-    const ws = (await loadXlsx((await downloadXlsx(page)).bytes)).worksheets[0];
-    expect(ws.getCell('B2').value).toBe('Smith, John');
-    expect(ws.getCell('B3').value).toBe('Multi\nline cell');
-    expect(ws.getCell('D2').value).toBe(1234.5);
-    expect(ws.getCell('D5').value).toBe('007');
-    expect(ws.getCell('D6').value).toBe('1e3');
+    const ws = (await loadXlsx((await downloadXlsx(page)).bytes)).sheets[0];
+    expect(ws.cell('B2').value).toBe('Smith, John');
+    expect(ws.cell('B3').value).toBe('Multi\nline cell');
+    expect(ws.cell('D2').value).toBe(1234.5);
+    expect(ws.cell('D5').value).toBe('007');
+    expect(ws.cell('D6').value).toBe('1e3');
   });
 
   test('S-FIO-12 semicolon- and tab-delimited CSV are not split (no delimiter detection)', async ({
