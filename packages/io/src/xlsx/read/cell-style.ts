@@ -291,7 +291,7 @@ export function unescapeLiterals(code: string): string {
 
 /**
  * Whether a number format shows dates or times: the letters `y m d h s` (or `b`, the Buddhist year), in either case, in its syntax,
- * that is outside quotes, `[...]` groups, escapes (`\d`) and the `_x` and `*x` pairs. The test the `exceljs` reader used to decide
+ * that is outside quotes, `[...]` groups, escapes (`\d`) and the `_x` and `*x` pairs. The test the `exceljs` reader (removed in S14) used to decide
  * that a number is a date (which saw only lower-case letters and `M`), on a correct reading of the code. Give it the code as the
  * file writes it.
  */

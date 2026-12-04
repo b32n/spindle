@@ -1,7 +1,6 @@
 # Own XLSX package reader (S2a foundation, S2b sheet reader)
 
-Internal API (not exported from the package entry points). `importXlsx` (`../reader.ts`) is built from it: the `exceljs`
-reader (`../reader-exceljs.ts`) is unused and stays only as the oracle of `../reader-differential.test.ts` until S14. Built on `jszip` + `fast-xml-parser` through the X4 modules (`common/safe-zip`, `common/safe-xml`,
+Internal API (not exported from the package entry points). `importXlsx` (`../reader.ts`) is built from it (the `exceljs` reader it replaced was removed in S14; what it read is the frozen oracle in `../oracle/`). Built on `jszip` + `fast-xml-parser` through the X4 modules (`common/safe-zip`, `common/safe-xml`,
 `common/import-error`), so every import limit is enforced before any part is read.
 
 ```ts
@@ -84,5 +83,5 @@ A host should lower `maxTotalCells` (and `maxSheets`) and/or run the import in a
 `documentation/sheets/TODO.md` (S20 is the candidate owner).
 
 Tests: one file per module (malformed and producer-variety cases, an oracle table for tints), plus `index.test.ts`, which runs the
-whole corpus (`fixtures/xlsx`: openpyxl, xlsxwriter, LibreOffice, hand-authored and edge files). `../reader-differential.test.ts` runs the own
-reader and the `exceljs` reader over the corpus, over the files the e2e specs open and build, and over generated workbooks, and names every difference.
+whole corpus (`fixtures/xlsx`: openpyxl, xlsxwriter, LibreOffice, hand-authored and edge files). `../reader-differential.test.ts` holds the own
+reader against what the `exceljs` reader read (the frozen oracle, `../oracle/README.md`) over the corpus and the files the e2e specs open, and names every difference; over generated workbooks it holds the reader to the model the package writer wrote.
