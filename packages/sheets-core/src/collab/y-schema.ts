@@ -32,6 +32,7 @@
 
 import * as Y from 'yjs';
 import { isLineId, sanitizeLineFormat } from '../line-format';
+import { filterToJson, sanitizeColumnFilter, sanitizePlainRegion, sanitizeRegion } from '../filters';
 import { MAX_DEFINED_NAMES } from '@b32nio/spindle-shared';
 import { nameKey, sanitizeNameData } from '../defined-names';
 import type { DefinedNameData } from '../defined-names';
@@ -91,8 +92,18 @@ import type { SheetCommentThread } from '../comments';
  * client does not read the map: it would evaluate a formula that uses a name to `#NAME?`, write the cell back with that result, and export the
  * workbook without its names, so it must not join a room that holds them: a v5 client stamps the version when it attaches and in the same
  * transaction as its first write of a name. Each peer's own entry is one key, so two peers adding different names at once keep both.
+ *
+ * 6: S10 filters and links. A cell's JSON may carry `hyperlink` as an object (`{ url, tooltip? }` or `{ location, tooltip? }`: an internal link, or one
+ * with a tooltip) where schema 5 only has a string; a sheet's `meta` may carry the flat keys `autoFilter` and `sortRegion` (`{ startRowId, startColId,
+ * endRowId, endColId, incomplete? }`: the range of the filter, header row first, and the range the sort order was applied to); and a value of the
+ * sheet's `filters` map may be `{ type: 'custom', values: [...] }` (a multi-select: the values are an array, a Set does not survive the shared
+ * document's encoding) or `{ type: 'extra', spec }` (criteria the file has and the editor keeps without evaluating). A v5 client would call
+ * `.has` on the array of a multi-select while painting and stop, would show an internal link as nothing and, on its next write of the cell,
+ * drop the object, so it must not join a room holding them: a v6 client stamps the version when it attaches and in the same transaction as its
+ * first write of one of these. All are flat keys or values in maps every room already has, so two peers writing the first of them at the same time
+ * both keep theirs. Each value read from a peer is rebuilt by `sanitizeHyperlink`, `sanitizeRegion` and `sanitizeColumnFilter` (nothing is spread).
  */
-export const COLLAB_SCHEMA_VERSION = 5;
+export const COLLAB_SCHEMA_VERSION = 6;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -468,9 +479,11 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   }
   if (data.config.filters) {
     for (const [key, filter] of data.config.filters) {
-      if (typeof key === 'string') t.filters.set(key, filter);
+      if (typeof key === 'string') (t.filters as Y.Map<unknown>).set(key, filterToJson(filter));
     }
   }
+  if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
+  if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {
     for (const [key, format] of data.config.colStyles) {
       const clean = sanitizeLineFormat(format);
@@ -680,7 +693,11 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
   for (const k of t.hiddenCols.keys()) hiddenCols.push(k);
 
   const filters: Array<[string, ColumnFilter]> = [];
-  for (const [k, v] of t.filters.entries()) filters.push([k, v]);
+  // (a filter of a peer is rebuilt: one that is not valid is dropped)
+  for (const [k, v] of t.filters.entries()) {
+    const clean = sanitizeColumnFilter(v);
+    if (clean !== undefined) filters.push([k, clean]);
+  }
 
   const colStyles = readLineFormats(t.meta, 'col');
   const rowStyles = readLineFormats(t.meta, 'row');
@@ -711,6 +728,8 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       defaultColWidth: sanitizeSize(t.meta.get('defaultColWidth')),
       sortOrder: sanitizeSortOrder(t.meta.get('sortOrder')),
       filters: filters.length ? filters : undefined,
+      autoFilter: sanitizeRegion(t.meta.get('autoFilter')),
+      sortRegion: sanitizePlainRegion(t.meta.get('sortRegion')),
       colStyles: colStyles.length ? colStyles : undefined,
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,

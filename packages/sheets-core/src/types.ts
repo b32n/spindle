@@ -130,8 +130,16 @@ export interface Cell {
   arraySpan?: { rows: number; cols: number; spill?: true };
   styleId?: string; // Reference to shared style in StylePool
   formatId?: string; // Reference to shared format in FormatPool
-  hyperlink?: string;
+  /**
+   * The cell's link. A string is an external address (`http`, `https`, `mailto` or `tel`). An object is a link with a tooltip, or an internal
+   * one (`location`: a cell, a range or a name of the workbook; schema 6, so an older collaboration client is refused). The text shown is
+   * the cell's value. Values come from files and peers: read them with `sanitizeHyperlink`.
+   */
+  hyperlink?: CellHyperlink;
 }
+
+/** A link that is more than an address: an external `url` or an internal `location`, with its tooltip. */
+export type CellHyperlink = string | { url: string; tooltip?: string } | { location: string; tooltip?: string };
 
 export interface Range {
   startRow: number;
@@ -154,6 +162,11 @@ export interface MergedRegion {
   startColId: string;
   endRowId: string;
   endColId: string;
+}
+
+/** The range of a filter. `incomplete`: a column's criteria could not be read from the file, so the rows it hid stay hidden. */
+export interface AutoFilterRegion extends MergedRegion {
+  incomplete?: true;
 }
 
 export interface SortOrder {
@@ -179,7 +192,9 @@ export type FilterCriteria =
   | { type: 'greaterThanOrEqual'; value: number }
   | { type: 'lessThanOrEqual'; value: number }
   | { type: 'between'; min: number; max: number }
-  | { type: 'custom'; values: Set<string | number> }; // For multi-select
+  | { type: 'custom'; values: Set<string | number> } // For multi-select
+  /** A criteria the file has and the editor cannot evaluate (top 10, colour, a rule over dates...): kept as read and written back; its rows stay as the file hid them. */
+  | { type: 'extra'; spec: import('@b32nio/spindle-shared/export/xlsx').SpreadsheetFilterCriteria };
 
 /** Whether a sheet shows as a tab: `hidden` can be unhidden by the user, `veryHidden` only by a macro (it is never listed). */
 export type SheetVisibility = 'visible' | 'hidden' | 'veryHidden';
@@ -221,6 +236,10 @@ export interface SheetConfig {
   /** Right-to-left sheet view. Stored; the canvas does not mirror the grid. */
   rtl?: boolean;
   sortOrder?: SortOrder[];           // criteria still reference numeric columns (revisit in v2)
+  /** The range of the sheet's filter (header row first), anchored by stable IDs like a merged region; absent: the filters apply to the data rows (S10). */
+  autoFilter?: AutoFilterRegion;
+  /** The range the `sortOrder` was applied to, when the file recorded one (S10). */
+  sortRegion?: MergedRegion;
   filters?: Map<string, ColumnFilter>; // colId -> filter
   mergedRegions?: MergedRegion[];    // merged cell regions, keyed by stable IDs
   colStyles?: Map<string, LineFormat>; // colId -> default format of the column
@@ -289,6 +308,12 @@ export interface Sheet {
   getSortOrder(): SortOrder[];
   clearSort(): void;
   hasSort(): boolean;
+  /** The range of the filter (header row first) and whether its criteria are complete, or `undefined` (S10). */
+  getAutoFilter(): { range: Range; incomplete?: true } | undefined;
+  setAutoFilter(range: Range | undefined, incomplete?: true): void;
+  /** The range the sort order was applied to, when it is known. */
+  getSortRegion(): Range | undefined;
+  setSortRegion(range: Range | undefined): void;
   setFilter(column: number, filter: ColumnFilter): void;
   clearFilter(column: number): void;
   getFilters(): Map<number, ColumnFilter>;
@@ -424,6 +449,9 @@ export interface SheetData {
     rtl?: boolean;
     sortOrder?: SortOrder[];
     filters?: Array<[number | string, ColumnFilter]>;
+    /** The filter's range and the sort's, always keyed by stable IDs (S10). */
+    autoFilter?: AutoFilterRegion;
+    sortRegion?: MergedRegion;
     colStyles?: Array<[number | string, LineFormat]>;
     rowStyles?: Array<[number | string, LineFormat]>;
     /** Merged regions, always keyed by stable IDs (no numeric legacy form). */

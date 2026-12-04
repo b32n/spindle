@@ -2,6 +2,9 @@
 
 import type { ColumnFilter, FilterCriteria, Sheet } from '../types';
 
+/** Most criteria checks of one pass over a filter range (a hostile range of a million rows with thousands of filtered columns must not freeze the editor). */
+export const MAX_FILTER_EVALUATIONS = 20_000_000;
+
 /**
  * Manages filtering operations for a spreadsheet sheet
  */
@@ -62,68 +65,117 @@ export class FilterManager {
     return visibleRows;
   }
 
+  /** The data rows the filters of a sheet without a filter range apply to (from row 1, or the first row with data, to the last row with data). */
+  static legacyDataRows(sheet: Sheet): { startRow: number; endRow: number } {
+    return { startRow: Math.max(1, this.detectDataStartRow(sheet)), endRow: this.detectDataEndRow(sheet) };
+  }
+
   /**
-   * Check if a cell value matches a filter criteria
+   * The rows the filters hide (S10). With the sheet's filter range (`autoFilter`) those are the data rows of the range (its header row never);
+   * without one, the data rows as `getFilteredRows` takes them (from row 1, or the first row with data, to the last). Only the filters of a
+   * column inside the range apply. Rows outside the range, and rows a user or a file hid by hand, are not in the set.
+   */
+  static getHiddenRows(sheet: Sheet, filters: Map<number, ColumnFilter>): Set<number> {
+    const hidden = new Set<number>();
+    if (filters.size === 0) return hidden;
+    const region = sheet.getAutoFilter?.();
+    const startRow = region ? region.range.startRow + 1 : Math.max(1, this.detectDataStartRow(sheet));
+    const endRow = region ? region.range.endRow : this.detectDataEndRow(sheet);
+    const active: ColumnFilter[] = [];
+    for (const [column, filter] of filters) {
+      if (region && (column < region.range.startCol || column > region.range.endCol)) continue;
+      active.push({ ...filter, column });
+    }
+    if (active.length === 0) return hidden;
+    // (a filter range is as big as a file says: the evaluations of one pass are bounded, and the rows past the budget stay visible)
+    let budget = MAX_FILTER_EVALUATIONS;
+    for (let row = startRow; row <= endRow && budget > 0; row++) {
+      for (const filter of active) {
+        budget--;
+        if (!this.matchesFilter(sheet.getCell(row, filter.column)?.value ?? null, filter.criteria)) {
+          hidden.add(row);
+          break;
+        }
+      }
+    }
+    return hidden;
+  }
+
+  /**
+   * Check if a cell value matches a filter criteria. Texts compare without regard to case, as in Excel; a blank cell matches a list that has
+   * the blank entry (`''`), `equals ''`, and the negative criteria; criteria the editor keeps without evaluating (`extra`) match every value.
    * @param cellValue The cell value to check
    * @param criteria The filter criteria
    * @returns true if the value matches the filter
    */
-  private static matchesFilter(cellValue: unknown, criteria: FilterCriteria): boolean {
+  static matchesFilter(cellValue: unknown, criteria: FilterCriteria): boolean {
+    if (criteria.type === 'extra') return true;
     // Handle null/undefined values
     if (cellValue === null || cellValue === undefined) {
-      // Null values only match if criteria allows empty values
-      return criteria.type === 'equals' && criteria.value === '';
+      switch (criteria.type) {
+        case 'equals':
+          return criteria.value === '';
+        case 'notEquals':
+          return criteria.value !== '';
+        case 'notContains':
+          return true;
+        case 'custom':
+          return criteria.values.has('');
+        default:
+          return false;
+      }
     }
 
     // Convert cell value to string for text operations
     const strValue = String(cellValue) as string;
+    const lower = strValue.toLowerCase();
 
     switch (criteria.type) {
       case 'equals':
-        return strValue === String(criteria.value);
+        return typeof criteria.value === 'number' && typeof cellValue === 'number' ? cellValue === criteria.value : lower === String(criteria.value).toLowerCase();
 
       case 'notEquals':
-        return strValue !== String(criteria.value);
+        return typeof criteria.value === 'number' && typeof cellValue === 'number' ? cellValue !== criteria.value : lower !== String(criteria.value).toLowerCase();
 
       case 'contains':
-        return strValue.toLowerCase().includes(criteria.value.toLowerCase());
+        return lower.includes(criteria.value.toLowerCase());
 
       case 'notContains':
-        return !strValue.toLowerCase().includes(criteria.value.toLowerCase());
+        return !lower.includes(criteria.value.toLowerCase());
 
       case 'startsWith':
-        return strValue.toLowerCase().startsWith(criteria.value.toLowerCase());
+        return lower.startsWith(criteria.value.toLowerCase());
 
       case 'endsWith':
-        return strValue.toLowerCase().endsWith(criteria.value.toLowerCase());
+        return lower.endsWith(criteria.value.toLowerCase());
 
       case 'greaterThan': {
-        const numValue = Number(cellValue);
-        return !isNaN(numValue) && numValue > criteria.value;
+        const numValue = typeof cellValue === 'number' ? cellValue : NaN;
+        return numValue > criteria.value;
       }
 
       case 'lessThan': {
-        const numValue = Number(cellValue);
-        return !isNaN(numValue) && numValue < criteria.value;
+        const numValue = typeof cellValue === 'number' ? cellValue : NaN;
+        return numValue < criteria.value;
       }
 
       case 'greaterThanOrEqual': {
-        const numValue = Number(cellValue);
-        return !isNaN(numValue) && numValue >= criteria.value;
+        const numValue = typeof cellValue === 'number' ? cellValue : NaN;
+        return numValue >= criteria.value;
       }
 
       case 'lessThanOrEqual': {
-        const numValue = Number(cellValue);
-        return !isNaN(numValue) && numValue <= criteria.value;
+        const numValue = typeof cellValue === 'number' ? cellValue : NaN;
+        return numValue <= criteria.value;
       }
 
       case 'between': {
-        const numValue = Number(cellValue);
-        return !isNaN(numValue) && numValue >= criteria.min && numValue <= criteria.max;
+        const numValue = typeof cellValue === 'number' ? cellValue : NaN;
+        return numValue >= criteria.min && numValue <= criteria.max;
       }
 
       case 'custom':
-        return criteria.values.has(cellValue as string | number);
+        return criteria.values.has(cellValue as string | number) || criteria.values.has(strValue) || [...criteria.values].some((v) => typeof v === 'string' && v.toLowerCase() === lower);
 
       default:
         return true; // Unknown criteria type, show the row

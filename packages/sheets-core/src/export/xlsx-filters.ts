@@ -1,0 +1,117 @@
+import type { SpreadsheetAutoFilter, SpreadsheetMergedRange, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
+import { FilterManager } from '../features/filter';
+import { criteriaFromSpec, specFromCriteria } from '../filters';
+import { MAX_SORT_KEYS } from '../sheet-properties';
+import type { ColumnFilter, Range, Sheet, SortOrder } from '../types';
+
+// ---------------------------------------------------------------------------
+// The filter, the sort and the rows a filter hides, between a file's sheet and the editor's (S10).
+//   In:  the file's filter columns become the editor's column filters (criteria it cannot evaluate are kept as extras); the filter's range
+//        and the sort's are set once the sheet exists. Rows the file hid that the filters explain are not hidden by hand: the filters
+//        hide them (so clearing a filter shows them). When some criteria are extras, or the filter is incomplete, the file's hidden rows
+//        stay hidden by hand (the editor cannot recompute them).
+//   Out: the filter columns, the sort and the rows the filters hide (as hidden rows: that is how a file stores a filtered sheet).
+// ---------------------------------------------------------------------------
+
+/** Most criteria checks to explain the rows a file hid (the same bound as one pass of the editor's filter). */
+const MAX_EXPLAIN = 5_000_000;
+
+export interface FiltersIn {
+  filters?: Array<[number, ColumnFilter]>;
+  /** The filter's range, clamped to the sheet. */
+  range?: Range;
+  incomplete?: true;
+  /** Filter columns kept as extras. */
+  extras: number;
+  /** The rows the file hid, less the ones the filters hide: the same set when nothing could be explained. */
+  hiddenRows: Set<number> | undefined;
+  sortOrder?: SortOrder[];
+  sortRegion?: Range;
+  /** Sort conditions the editor does not keep (by colour, icon or custom list, or across columns): none of the sort is kept then. */
+  sortDropped: number;
+}
+
+const clamp = (r: SpreadsheetMergedRange, rows: number, cols: number): Range | undefined =>
+  r.startRow >= rows || r.startCol >= cols ? undefined : { startRow: r.startRow, startCol: r.startCol, endRow: Math.min(r.endRow, rows - 1), endCol: Math.min(r.endCol, cols - 1) };
+
+export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: number): FiltersIn {
+  const out: FiltersIn = { extras: 0, hiddenRows: sheet.hiddenRows, sortDropped: 0 };
+  const af = sheet.autoFilter;
+  const range = af && clamp(af.range, rowCount, colCount);
+  if (af && range) {
+    out.range = range;
+    if (af.incomplete) out.incomplete = true;
+    const filters: Array<[number, ColumnFilter]> = [];
+    for (const { column, criteria } of af.columns) {
+      if (column > range.endCol) continue;
+      const mapped = criteriaFromSpec(criteria);
+      if (mapped) filters.push([column, { column, type: mapped.type, criteria: mapped.criteria }]);
+      else {
+        out.extras++;
+        filters.push([column, { column, type: 'text', criteria: { type: 'extra', spec: criteria } }]);
+      }
+    }
+    if (filters.length > 0) out.filters = filters;
+    if (filters.length > 0 && out.extras === 0 && !af.incomplete && sheet.hiddenRows && sheet.hiddenRows.size > 0) out.hiddenRows = withoutExplained(sheet, range, filters);
+  }
+  const sort = sheet.sortState;
+  if (sort) {
+    const plain = !sort.columnSort && sort.conditions.every((c) => c.sortBy === undefined && c.customList !== true);
+    if (!plain) out.sortDropped = sort.conditions.length === 0 ? 1 : sort.conditions.filter((c) => c.sortBy !== undefined || c.customList === true).length + (sort.columnSort ? 1 : 0);
+    else {
+      const region = clamp(sort.range, rowCount, colCount);
+      const order: SortOrder[] = sort.conditions.slice(0, MAX_SORT_KEYS).map((c) => ({ column: c.column, direction: c.descending ? 'desc' : 'asc' }));
+      if (region && order.length > 0) {
+        out.sortOrder = order;
+        out.sortRegion = region;
+      }
+    }
+  }
+  return out;
+}
+
+/** The file's hidden rows less the data rows of the filter's range that its criteria hide. */
+function withoutExplained(sheet: SpreadsheetSheet, range: Range, filters: Array<[number, ColumnFilter]>): Set<number> {
+  const kept = new Set<number>();
+  let budget = MAX_EXPLAIN;
+  for (const row of sheet.hiddenRows as Set<number>) {
+    let explained = false;
+    if (row > range.startRow && row <= range.endRow) {
+      for (const [column, filter] of filters) {
+        if (--budget < 0) break;
+        if (!FilterManager.matchesFilter(sheet.cells.get(`${row}:${column}`)?.value ?? null, filter.criteria)) {
+          explained = true;
+          break;
+        }
+      }
+    }
+    if (!explained) kept.add(row);
+  }
+  return kept;
+}
+
+/** What the file gets of a sheet's filter and sort: the `autoFilter`, the `sortState` and the rows the filters hide. */
+export function filtersOut(sheet: Sheet): { autoFilter?: SpreadsheetAutoFilter; sortState?: SpreadsheetSortState; filterHidden: Set<number> } {
+  const filters = sheet.getFilters();
+  const region = sheet.getAutoFilter();
+  const out: { autoFilter?: SpreadsheetAutoFilter; sortState?: SpreadsheetSortState; filterHidden: Set<number> } = { filterHidden: FilterManager.getHiddenRows(sheet, filters) };
+  let range: Range | undefined = region?.range;
+  if (!range && filters.size > 0) {
+    // filters of a sheet that has no range of its own: the rows they apply to, headed by the row above them, and the columns up to the last that has a filter
+    const { startRow, endRow } = FilterManager.legacyDataRows(sheet);
+    if (endRow >= startRow) range = { startRow: startRow - 1, endRow, startCol: 0, endCol: Math.max(...filters.keys()) };
+  }
+  if (range) {
+    const columns = [...filters]
+      .filter(([column]) => column >= (range as Range).startCol && column <= (range as Range).endCol)
+      .sort((a, b) => a[0] - b[0])
+      .map(([column, f]) => ({ column, criteria: specFromCriteria(f.criteria) }));
+    out.autoFilter = { range: { ...range }, columns, ...(region?.incomplete ? { incomplete: true as const } : {}) };
+  }
+  const order = sheet.getSortOrder();
+  const sortRange = sheet.getSortRegion() ?? range;
+  if (order.length > 0 && sortRange) {
+    out.sortState = { range: { ...sortRange }, conditions: order.map((o) => ({ column: o.column, ...(o.direction === 'desc' ? { descending: true as const } : {}) })) };
+  }
+  return out;
+}

@@ -23,8 +23,11 @@ export class SortManager {
     // FilterManager, which always treats row 0 as a header. Without this the
     // header sorts as a data row (e.g. "Name" drags to the bottom). An explicit
     // dataRange overrides the auto-detected header.
-    const startRow = dataRange?.startRow ?? this.detectDataStartRow(sheet) + 1;
-    const endRow = dataRange?.endRow ?? this.detectDataEndRow(sheet);
+    // a sheet with a filter range sorts that range's data rows (its header row stays)
+    const filter = (sheet as SheetImpl).getAutoFilter?.();
+    const filterRows = dataRange === undefined && filter ? { startRow: filter.range.startRow + 1, endRow: filter.range.endRow } : undefined;
+    const startRow = dataRange?.startRow ?? filterRows?.startRow ?? this.detectDataStartRow(sheet) + 1;
+    const endRow = dataRange?.endRow ?? filterRows?.endRow ?? this.detectDataEndRow(sheet);
     if (startRow >= endRow) return;
 
     const impl = sheet as SheetImpl;
@@ -80,7 +83,10 @@ export class SortManager {
     for (let i = 0; i < rowsToSort.length; i++) {
       newRowOrder.set(startRow + i, rowsToSort[i].rowId);
     }
+    // the ranges of the filter and the sort are the rows that are there, not the ids that moved
+    const regions = impl.regionRanges();
     impl.replaceOrderMaps(newRowOrder, snapshot.colOrder);
+    impl.anchorRegions(regions);
   }
 
   private static detectDataStartRow(sheet: Sheet): number {

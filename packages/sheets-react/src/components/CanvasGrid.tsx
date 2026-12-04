@@ -270,6 +270,9 @@ export const CanvasGrid = memo(function CanvasGrid({
         hiddenRows.add(r);
       }
     }
+    // the rows the sheet's filters hide are hidden rows here too (headers, grid lines, selection and hit tests all skip them)
+    const filters = sheet.getFilters();
+    for (const r of FilterManager.getHiddenRows(sheet, filters)) hiddenRows.add(r);
     for (let c = 0; c < sheet.colCount; c++) {
       if (sheet.isColHidden(c)) {
         hiddenCols.add(c);
@@ -334,9 +337,6 @@ export const CanvasGrid = memo(function CanvasGrid({
       }
     }
     
-    const filters = sheet.getFilters();
-    const filteredRows = filters.size > 0 ? FilterManager.getFilteredRows(sheet, filters) : undefined;
-
     // Cells carrying an open comment thread — drives the corner marker.
     const commentedCells = new Set<string>();
     for (const thread of sheet.comments.getThreads()) {
@@ -366,7 +366,6 @@ export const CanvasGrid = memo(function CanvasGrid({
       frozenRows: frozenRows > 0 ? frozenRows : undefined,
       frozenCols: frozenCols > 0 ? frozenCols : undefined,
       filters,
-      filteredRows,
       commentedCells,
       mergedRegions: sheet.getMergedRegions(),
       ...sheetViewState(sheet, workbook),

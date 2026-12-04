@@ -7,6 +7,7 @@ import { ImportError } from '../common/import-error';
 import { importXlsx } from './reader';
 import { importXlsxExceljs } from './reader-exceljs';
 import { isDateFormat } from './read/cell-style';
+import { checkLinkAddress } from './links';
 import { numberFormatCode } from './read/styles';
 import { corpus, MAIN_NS, REL_NS, workbookZip } from './read/test-support';
 import { exportXlsx } from './writer';
@@ -24,6 +25,10 @@ import { exportXlsx } from './writer';
 //   formulaKept             a cell that is a hyperlink and a formula keeps both (the old reader kept the link and the value)
 //   linkOnRange             a link on a range (`A1:B3`) reaches every cell of it (the old reader only linked a cell named
 //                           alone)
+//   linkObject              a link with a tooltip (S10) is an object `{ url, tooltip }`; the old reader gave the address alone
+//   linkInternal            an internal link (`location`, S10) is `{ location }`; the old reader gave no link
+//   linkRefused             a link whose address is not http, https, mailto or tel (a script, file or relative address, one with a control character
+//                           or over 2,083 characters, S10) is not a link of the editor: the cell keeps its text only
 //   builtinFormat           a built-in number format id shows its en-US code (the table of `styles-scan`, as the loss
 //                           detector uses it) where the old reader used its own table (`mm-dd-yy` for id 14) or had none
 //   dateFloat               a date serial (a cell whose number format is a date format) that went through a JavaScript Date
@@ -71,6 +76,9 @@ type Category =
   | 'falsyResult'
   | 'formulaKept'
   | 'linkOnRange'
+  | 'linkObject'
+  | 'linkInternal'
+  | 'linkRefused'
   | 'builtinFormat'
   | 'dateFloat'
   | 'patternFill'
@@ -122,6 +130,7 @@ const CODE_DIFFERENCES: Record<string, { old: string; new: string; reason: strin
 const NEW_WARNINGS: RegExp[] = [
   /^The workbook has more than one sheet named /,
   /^The sheet ".*" has no usable relationship \(/,
+  /^[^:]+: \d+ hyperlink\(s\) with .* were kept as plain text /,
   /^The hyperlink at .* names the relationship .*, which the sheet does not have\.$/,
   /^The sheet ".*" is not well-formed XML; it was read as far as the damage/,
   /^[^!]+![A-Z]+\d+: ".*" is not a (number|date); imported as text$/,
@@ -229,7 +238,9 @@ function compareCell(
 ): string | undefined {
   const at = `${sheet.name}!${addressOf(key)}`;
   if (o.value !== n.value) {
-    if (typeof o.value === 'number' && typeof n.value === 'number' && isDateFormat(n.numberFormat?.code) && Math.abs(o.value - n.value) <= ONE_MS) seen.push('dateFloat');
+    // (the old reader's text of a link may be a Date, when the cell is a number with a date format)
+    if ((o.value as unknown) instanceof Date && typeof n.value === 'number' && isDateFormat(n.numberFormat?.code) && Math.abs((o.value as unknown as Date).getTime() / 86_400_000 + 25_569 - n.value) <= 1e-6) seen.push('dateFloat');
+    else if (typeof o.value === 'number' && typeof n.value === 'number' && isDateFormat(n.numberFormat?.code) && Math.abs(o.value - n.value) <= ONE_MS) seen.push('dateFloat');
     else if (date1904 && typeof o.value === 'number' && typeof n.value === 'number' && o.value - n.value === 1462 && o.numberFormat !== undefined && oldIsDate(o.numberFormat.code)) seen.push('date1904Kept');
     else if (o.value === null && (n.value === 0 || n.value === false || n.value === '') && o.formula === n.formula) seen.push('falsyResult');
     else return `${at}: value ${JSON.stringify(o.value)} vs ${JSON.stringify(n.value)}`;
@@ -239,9 +250,17 @@ function compareCell(
     else if (o.formula === undefined && n.formula !== undefined && o.hyperlink !== undefined) seen.push('formulaKept');
     else return `${at}: formula ${o.formula} vs ${n.formula}`;
   }
-  if (o.hyperlink !== n.hyperlink) {
+  const link = n.hyperlink;
+  if (typeof link === 'object') {
+    const ranged = (sheet.details?.hyperlinks ?? []).some((h) => h.ref.includes(':') && h.target === link.url);
+    if (link.url !== undefined && o.hyperlink === link.url) seen.push('linkObject');
+    else if (link.url !== undefined && o.hyperlink === undefined && ranged) seen.push('linkOnRange');
+    else if (link.location !== undefined && o.hyperlink === undefined) seen.push('linkInternal');
+    else return `${at}: hyperlink ${o.hyperlink} vs ${JSON.stringify(link)}`;
+  } else if (o.hyperlink !== n.hyperlink) {
     const ranged = (sheet.details?.hyperlinks ?? []).some((h) => h.ref.includes(':') && h.target === n.hyperlink);
     if (o.hyperlink === undefined && ranged) seen.push('linkOnRange');
+    else if (o.hyperlink !== undefined && n.hyperlink === undefined && !checkLinkAddress(o.hyperlink).ok) seen.push('linkRefused');
     else return `${at}: hyperlink ${o.hyperlink} vs ${n.hyperlink}`;
   }
   const oc = o.numberFormat?.code;
@@ -403,9 +422,10 @@ describe('differential: own reader against the exceljs reader, over the corpus',
     }
     // (falsyResult was 7 until the xlsxwriter-rich SORT probe saved its real result "N" instead of xlsxwriter's placeholder 0)
     // (S8b: the implicit-intersection fixture saves two formulas whose result in the plan's Excel values is 0, IF(A1:A3>1,1,0) in F1 and IF(Col>1,1,0) in H1: 6 became 8)
+    // (S10: the links file has 5 internal links, 3 with a tooltip or a formula, 3 cells that only a range link reaches, 9 addresses refused, a formula cell with a link, and the 3 warnings that count those refused by kind)
     // (S6: the styles-theme and styles-basic files carry the pattern fills, border styles, indent and shrink-to-fit the old reader dropped; a pattern
     // or gradient fill's colours count as resolved colours too)
-    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, comments: 3, date1904Kept: 12, falsyResult: 8, lineFormats: 4, newWarning: 1, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
+    expect(tally(seen)).toEqual({ borderStyle: 28, builtinFormat: 8, colourResolved: 16, comments: 3, date1904Kept: 12, falsyResult: 8, formulaKept: 1, lineFormats: 4, linkInternal: 5, linkObject: 3, linkOnRange: 3, linkRefused: 9, newWarning: 4, patternFill: 12, sharedFormulaExpanded: 4, hiddenActive: 1, sheetProperties: 11, sizePastLastCell: 2, textLayout: 2 });
   });
 
   it('lists the files the old reader could not read: the own reader reads them or refuses them with an ImportError', async () => {

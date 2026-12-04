@@ -450,6 +450,12 @@ export class SheetImpl implements Sheet {
       if (this.config.hiddenCols) for (const id of ids) this.config.hiddenCols.delete(id);
       if (this.config.filters) for (const id of ids) this.config.filters.delete(id);
     }
+    // The range of the filter and of the sort go with a corner that is deleted (a filter over fewer rows than it had is not kept: its
+    // anchors are ids, and the row that held one is gone).
+    for (const key of ['autoFilter', 'sortRegion'] as const) {
+      const region = this.config[key];
+      if (region && (isRow ? ids.has(region.startRowId) || ids.has(region.endRowId) : ids.has(region.startColId) || ids.has(region.endColId))) this.config[key] = undefined;
+    }
     // Drop merged regions whose removed corner row/col no longer exists.
     if (this.config.mergedRegions) {
       this.config.mergedRegions = this.config.mergedRegions.filter((region) =>
@@ -691,6 +697,55 @@ export class SheetImpl implements Sheet {
   clearSort(): void {
     this.config.sortOrder = undefined;
     this.notifyStructureChange();
+  }
+
+  /** The range of the sheet's filter (header row first) and whether its criteria are complete, or `undefined` when the sheet has none (or a corner of it is gone). */
+  getAutoFilter(): { range: Range; incomplete?: true } | undefined {
+    const region = this.config.autoFilter;
+    const range = region && this.regionToRange(region);
+    return region && range ? { range, ...(region.incomplete === true ? { incomplete: true as const } : {}) } : undefined;
+  }
+
+  /** Set (or with `undefined` clear) the range of the filter. */
+  setAutoFilter(range: Range | undefined, incomplete?: true): void {
+    this.config.autoFilter = range === undefined ? undefined : { ...this.regionOf(range), ...(incomplete === true ? { incomplete: true as const } : {}) };
+    this.notifyStructureChange();
+  }
+
+  /** The range the sort order was applied to, when it is known. */
+  getSortRegion(): Range | undefined {
+    const region = this.config.sortRegion;
+    return (region && this.regionToRange(region)) || undefined;
+  }
+
+  setSortRegion(range: Range | undefined): void {
+    this.config.sortRegion = range === undefined ? undefined : this.regionOf(range);
+    this.notifyStructureChange();
+  }
+
+  private regionOf(range: Range): MergedRegion {
+    return {
+      startRowId: this.ensureRowId(range.startRow),
+      startColId: this.ensureColId(range.startCol),
+      endRowId: this.ensureRowId(range.endRow),
+      endColId: this.ensureColId(range.endCol),
+    };
+  }
+
+  /** The ranges of the filter and the sort region now, to be anchored again after rows were permuted (`anchorRegions`): a sort moves the ids of the rows, not the rows' places. */
+  regionRanges(): { autoFilter?: Range; sortRegion?: Range } {
+    const out: { autoFilter?: Range; sortRegion?: Range } = {};
+    const filter = this.getAutoFilter();
+    if (filter) out.autoFilter = filter.range;
+    const sort = this.getSortRegion();
+    if (sort) out.sortRegion = sort;
+    return out;
+  }
+
+  /** Anchor the filter and the sort region to the rows now at `ranges` (after a sort). */
+  anchorRegions(ranges: { autoFilter?: Range; sortRegion?: Range }): void {
+    if (ranges.autoFilter) this.config.autoFilter = { ...this.regionOf(ranges.autoFilter), ...(this.config.autoFilter?.incomplete === true ? { incomplete: true as const } : {}) };
+    if (ranges.sortRegion) this.config.sortRegion = this.regionOf(ranges.sortRegion);
   }
 
   hasSort(): boolean {

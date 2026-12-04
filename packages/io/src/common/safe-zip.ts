@@ -113,6 +113,12 @@ export interface ImportLimits {
   maxComments: number;
   /** XLSX only. Characters of comment text kept over all the worksheets of a package (each comment is also cut at Excel's 32,767). Past it the comments that do not fit are left out. */
   maxCommentChars: number;
+  /**
+   * XLSX only. Filter values, date groups, comparisons and sort conditions kept over all the worksheets of a package (a value is at most 255
+   * characters, so the default is about 50 MB at most). Past it the rest are left out, with one warning and a loss item; the filter that lost
+   * one is not applied (the rows the file hid stay hidden).
+   */
+  maxFilterItems: number;
 }
 
 /**
@@ -155,6 +161,7 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxScannedElements: 16_777_216,
   maxComments: 100_000,
   maxCommentChars: 16 * 1024 * 1024,
+  maxFilterItems: 100_000,
 };
 
 export interface SafeZipOptions {

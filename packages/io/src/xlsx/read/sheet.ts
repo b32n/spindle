@@ -12,12 +12,15 @@ import type {
   XlsxSheetDetails,
   XlsxSheetFormat,
   XlsxSheetProperties,
+  SpreadsheetLink,
   XlsxSheetRef,
   XlsxSheetView,
   XlsxStyles,
 } from '@b32nio/spindle-shared/export/xlsx';
 import { isOn, isTrue, kid, kids, type XmlElement } from '../xml';
 import { abbreviate, CappedWarnings, flat } from './capped';
+import { FilterReader } from './autofilter';
+import { readLinkTarget, type LinkRefusal } from '../links';
 import { LookCache, type CellLook } from './cell-style';
 import { countCover, indexCells, lastCover, sweepCover } from './cell-ranges';
 import { MAX_COL, MAX_ROW, parseCellRef, parseRangeRef, type RangeBounds } from './cell-ref';
@@ -101,6 +104,8 @@ export interface ReadBudget {
   /** Comments and characters of comment text still to be kept (`maxComments`, `maxCommentChars`). */
   comments: number;
   commentChars: number;
+  /** Filter values, date groups, comparisons and sort conditions still to be kept (`maxFilterItems`). */
+  filterItems: number;
   /** Sheets so far that a cell or scan limit cut (the reader of a package drops a sheet that is cut before it keeps anything). */
   cuts: number;
   readonly limits: ImportLimits;
@@ -117,6 +122,7 @@ export const readBudget = (limits: ImportLimits, loss: LimitLoss = new LimitLoss
   scanned: limits.maxScannedElements,
   comments: limits.maxComments,
   commentChars: limits.maxCommentChars,
+  filterItems: limits.maxFilterItems,
   cuts: 0,
   limits,
   loss,
@@ -429,6 +435,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   let linksLeftOut = 0;
   let rowsLeftOut = 0;
   const linkWarnings = new CappedWarnings(ctx.warn, `${label} hyperlink warnings`);
+  const filters = new FilterReader(budget);
   let columnsLeftOut = 0;
   let truncated = false;
   let scanCut = false;
@@ -594,10 +601,15 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
                 listsSeen.add(tag);
               }
               if (SMALL.has(tag) || tag === 'extLst') smallStart = start;
+              if (tag === 'autoFilter' || tag === 'sortState') filters.open(depth, top, tag, attrs);
               if (selfClosing && SMALL.has(tag)) {
                 keepTree(tag, start, end);
                 smallStart = -1;
               }
+            } else if (depth > 2 && (top === 'autoFilter' || top === 'sortState')) {
+              // (the filter's children: each is checked against the file format and counted against the package's budget)
+              if (budget.scanned-- <= 0) scanCut = true;
+              filters.open(depth, top, tag, attrs);
             } else if (depth === 3 && tag === 'mergeCell' && top === 'mergeCells') {
               const bounds = attrs.ref === undefined ? undefined : parseRangeRef(attrs.ref);
               if (bounds !== undefined) {
@@ -766,7 +778,14 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
       maxCol = Math.max(maxCol, Number(key.slice(i + 1)));
     }
   }
-  applyHyperlinks(cells, hyperlinks);
+  const refused = new Map<LinkRefusal, number>();
+  applyHyperlinks(cells, hyperlinks, (reason) => refused.set(reason, (refused.get(reason) ?? 0) + 1));
+  for (const [reason, n] of refused) linkWarnings.add(`${label}: ${n} hyperlink(s) with ${REFUSALS[reason]} were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept).`);
+  const { autoFilter, sortState } = filters.finish();
+  if (filters.leftOut.overBudget > 0) {
+    if (budget.loss.add('filterItems', name, filters.leftOut.overBudget)) ctx.warn(`${label}: filter values or sort conditions past the import limit maxFilterItems (${budget.limits.maxFilterItems}, for the workbook) were left out; a filter that lost some is not applied.`);
+  }
+  if (filters.leftOut.invalid > 0) ctx.warn(`${label}: ${filters.leftOut.invalid} filter or sort setting(s) are not valid in the file format and were left out.`);
 
   // the columns the ranges set, up to the last cell: each draws on the package's column budget, and the ones past it are left out
   let columnCount = 0;
@@ -841,9 +860,19 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     ...(view.showGridLines === undefined ? {} : { showGridLines: view.showGridLines }),
     ...(view.rtl === undefined ? {} : { rtl: view.rtl }),
     mergedRanges: merges.length > 0 ? merges : undefined,
+    ...(autoFilter === undefined ? {} : { autoFilter }),
+    ...(sortState === undefined ? {} : { sortState }),
     details,
   };
 }
+
+/** What a refused link address was, for the warning. */
+const REFUSALS: Record<LinkRefusal, string> = {
+  empty: 'no address',
+  long: 'an address over 2,083 characters',
+  hidden: 'a control or invisible character in the address',
+  scheme: 'a script, file, relative or unknown address',
+};
 
 /** Remove the cells a merge covers but its first; returns how many were removed. */
 function dropMergeCovered(cells: Map<string, SpreadsheetCell>, merges: readonly RangeBounds[]): number {
@@ -863,20 +892,30 @@ function dropMergeCovered(cells: Map<string, SpreadsheetCell>, merges: readonly 
   return covered.length;
 }
 
-/** Give every cell inside a link's range its target; where links overlap the last one written wins. */
-function applyHyperlinks(cells: Map<string, SpreadsheetCell>, links: readonly XlsxHyperlink[]): void {
+/**
+ * Give every cell inside a link's range its link (an address, or an object for a location or a tooltip); where links overlap the last one
+ * written wins. A link the editor does not accept (see `readLinkTarget`) is not applied, so the cell keeps its text only, and is reported to `refuse`.
+ * A range with no cell (a link on an empty cell) gives nothing.
+ */
+function applyHyperlinks(cells: Map<string, SpreadsheetCell>, links: readonly XlsxHyperlink[], refuse: (reason: LinkRefusal) => void): void {
   const ranges: RangeBounds[] = [];
-  const targets: string[] = [];
+  const values: Array<string | SpreadsheetLink> = [];
   for (const link of links) {
-    const range = link.target === undefined ? undefined : parseRangeRef(link.ref);
-    if (range !== undefined) {
+    const range = link.target === undefined && link.location === undefined ? undefined : parseRangeRef(link.ref);
+    if (range === undefined) continue;
+    const read = readLinkTarget(link.target, link.location, link.tooltip);
+    if (read.kind === 'refused') refuse(read.reason);
+    else if (read.kind === 'link') {
       ranges.push(range);
-      targets.push(link.target as string);
+      values.push(read.link);
     }
   }
   if (ranges.length === 0 || cells.size === 0) return;
   const index = indexCells(cells.keys());
   sweepCover(index, ranges, lastCover(ranges.length), (cell, last) => {
-    if (last >= 0) (cells.get(index.keys[cell]) as SpreadsheetCell).hyperlink = targets[last];
+    if (last < 0) return;
+    const value = values[last];
+    // (a cell of its own copy: the cells of a range do not share one object)
+    (cells.get(index.keys[cell]) as SpreadsheetCell).hyperlink = typeof value === 'string' ? value : { ...value };
   });
 }

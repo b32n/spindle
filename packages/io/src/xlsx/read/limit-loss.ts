@@ -27,7 +27,8 @@ export type CutKind =
   | 'elements'
   | 'numberFormats'
   | 'comments'
-  | 'commentText';
+  | 'commentText'
+  | 'filterItems';
 
 interface Kind {
   label: string;
@@ -54,6 +55,7 @@ const KINDS: Record<CutKind, Kind> = {
   elements: { label: 'sheet element(s) not read', effect: () => 'lost: a sheet element (properties, dimension, views, format) over 64 KiB was not read, so its defaults are used' },
   comments: { label: 'comment(s) not imported', effect: (l) => `lost: the comments past maxComments (${l.maxComments}) or maxCommentChars (${l.maxCommentChars}) characters of text over the workbook were not imported; ${RAISE}` },
   commentText: { label: 'comment(s) cut at 32,767 characters', effect: () => 'approximated: the text is cut at Excel\'s limit of 32,767 characters' },
+  filterItems: { label: 'filter value(s) and sort condition(s) left out', effect: (l) => `lost: the filter values, date groups, comparisons and sort conditions past maxFilterItems (${l.maxFilterItems}) over the workbook were not imported, and a filter that lost one is not applied (the rows the file hid stay hidden); ${RAISE}` },
   numberFormats: { label: 'number format code(s) over 255 characters', effect: () => 'approximated: kept as written, but not read as a date or time (Excel allows 255 characters)' },
 };
 

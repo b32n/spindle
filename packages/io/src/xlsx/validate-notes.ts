@@ -1,6 +1,7 @@
 import JSZip from 'jszip';
 import { scanXml } from './read/sax';
 import { parseXml, NOT_XML, type XmlElement } from './xml';
+import { checkFiltersAndLinks } from './validate-filter-links';
 
 // ---------------------------------------------------------------------------
 // A structural check of what the writer produces for notes (S9), for the tests (every package a writer test makes goes through it) and
@@ -16,7 +17,8 @@ import { parseXml, NOT_XML, type XmlElement } from './xml';
 //     position in the author list, the text at most 32,767 characters, `shapeId` an unsigned integer;
 //   - each VML drawing: `o:idmap` blocks, shape ids `_x0000_s<N>` unique over the package and inside their block, each `ObjectType="Note"`
 //     with an integer Row and Column inside the sheet and an Anchor of eight integers, and exactly the cells of the sheet's comments part;
-//   - a comments or VML part that no sheet names, or that two sheets name.
+//   - a comments or VML part that no sheet names, or that two sheets name;
+//   - the filter, the sort and the links of each worksheet (S10, `validate-filter-links.ts`).
 // ---------------------------------------------------------------------------
 
 const MAX_ROW = 1_048_576;
@@ -189,6 +191,7 @@ export async function validateNotesPackage(bytes: Uint8Array): Promise<string[]>
       }
     }
     const sheetRels = rels.get(part.replace(/([^/]+)$/, '_rels/$1.rels')) ?? [];
+    checkFiltersAndLinks(part, root, sheetRels, problems);
     const comments = sheetRels.filter((r) => r.type.endsWith('/comments'));
     const vml = sheetRels.filter((r) => r.type.endsWith('/vmlDrawing'));
     if (comments.length > 1) problems.push(`${part}: more than one comments relationship`);

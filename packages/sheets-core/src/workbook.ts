@@ -1,6 +1,6 @@
 // Workbook model
 
-import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler, CalcSettings, SheetVisibility, FormulaDependencies } from './types';
+import type { Workbook, Sheet, Cell, Range, MergedRegion, Selection, CellValue, SortOrder, RangeDependency, CircularReferenceMode, CellFormat, CellStyle, EventType, EventHandler, CalcSettings, SheetVisibility, FormulaDependencies, SheetConfig } from './types';
 import { SheetImpl } from './sheet';
 import { EventEmitter } from './event-emitter';
 import { FormulaGraphImpl } from './formula-graph';
@@ -66,6 +66,7 @@ import {
   sanitizeVisibility,
   sanitizeZoom,
 } from './sheet-properties';
+import { filterToJson, sanitizeColumnFilter, sanitizeHyperlink, sanitizePlainRegion, sanitizeRegion } from './filters';
 import { sharedHolding, takeWithinSharedLimits, type CommentStore, type CommentMutationEvent, type SheetCommentThread } from './comments';
 import {
   toStableAst,
@@ -1848,6 +1849,8 @@ export class WorkbookImpl implements Workbook {
         mergedRegions: sheet.config.mergedRegions
           ? sheet.config.mergedRegions.map((r) => ({ ...r }))
           : undefined,
+        autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
+        sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
       };
 
       sheets.set(sheetId, {
@@ -2156,6 +2159,8 @@ export class WorkbookImpl implements Workbook {
         mergedRegions: sheet.config.mergedRegions
           ? sheet.config.mergedRegions.map((r) => ({ ...r }))
           : undefined,
+        autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
+        sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
       };
 
       const threads = sheet.comments.toJSON();
@@ -2270,6 +2275,12 @@ export class WorkbookImpl implements Workbook {
       // 3. Restore cells.
       for (const { key, cell } of sheetData.cells) {
         const cellToStore = { ...cell };
+        // (a link is rebuilt: a peer or a saved document can hold anything there)
+        if ('hyperlink' in cellToStore) {
+          const link = sanitizeHyperlink(cellToStore.hyperlink);
+          if (link === undefined) delete cellToStore.hyperlink;
+          else cellToStore.hyperlink = link;
+        }
         if ('format' in cellToStore && cellToStore.format && !cellToStore.formatId) {
           const cleanedFormat = this.cleanFormat(cellToStore.format as CellFormat);
           const formatId = this.formatPool.getOrCreate(cleanedFormat);
@@ -2340,9 +2351,14 @@ export class WorkbookImpl implements Workbook {
         sheet.config.filters = new Map();
         for (const [key, filter] of sheetData.config.filters) {
           const colId = useStable ? (key as string) : sheet.ensureColId(key as number);
-          sheet.config.filters.set(colId, filter);
+          // (a filter from a file, a peer or a saved document is rebuilt: only valid criteria come in)
+          const clean = sanitizeColumnFilter(filter);
+          if (clean !== undefined) sheet.config.filters.set(colId, clean);
         }
       }
+      // the range of the filter and of the sort (stable ids in any case)
+      sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
+      sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
       // Merged regions are always stored by stable ID — pass through directly.
       if (sheetData.config.mergedRegions) {
         sheet.config.mergedRegions = sheetData.config.mergedRegions.map((r) => ({ ...r }));
@@ -2957,6 +2973,8 @@ export class WorkbookImpl implements Workbook {
       if (t.rowOrder.get(rowId) !== row) t.rowOrder.set(rowId, row);
       if (t.colOrder.get(colId) !== col) t.colOrder.set(colId, col);
 
+      // an internal link or a link with a tooltip is an object in the cell: a client that does not know it must not join (schema 6)
+      if (typeof cell.hyperlink === 'object') stampSchemaVersion(ydoc);
       t.cells.set(stableKey, { ...cell });
       if (cell.formulaAst) this.mirrorReferencedIds(sheetId, cell.formulaAst);
 
@@ -3161,7 +3179,13 @@ export class WorkbookImpl implements Workbook {
       }
       syncSetToYMap(t.hiddenRows, sheet.config.hiddenRows);
       syncSetToYMap(t.hiddenCols, sheet.config.hiddenCols);
-      syncMapToY(t.filters, sheet.config.filters);
+      // the filters as JSON (a multi-select's values are an array in the shared document); the range of the filter and of the sort are flat keys of the meta map (schema 6)
+      const filterJson = new Map<string, unknown>();
+      for (const [colId, filter] of sheet.config.filters ?? []) filterJson.set(colId, filterToJson(filter));
+      if (hasFilterConstructs(sheet.config)) stampSchemaVersion(ydoc);
+      syncMapToY(t.filters as Y.Map<unknown>, filterJson);
+      setOrDelete(t.meta, 'autoFilter', sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined);
+      setOrDelete(t.meta, 'sortRegion', sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined);
 
       // Meta updates.
       t.meta.set('rowCount', sheet.rowCount);
@@ -3243,6 +3267,13 @@ export class WorkbookImpl implements Workbook {
       dropOrphanThreadKeys(ydoc);
     });
   }
+}
+
+/** Whether a sheet holds what only a schema 6 client reads: a filter range, a sort range, or a filter whose criteria are not a plain value. */
+function hasFilterConstructs(config: Pick<SheetConfig, 'filters' | 'autoFilter' | 'sortRegion'>): boolean {
+  if (config.autoFilter || config.sortRegion) return true;
+  for (const filter of config.filters?.values() ?? []) if (filter.criteria.type === 'custom' || filter.criteria.type === 'extra') return true;
+  return false;
 }
 
 function syncMapToY<V>(yMap: Y.Map<V>, sheetMap: Map<string, V> | undefined): void {

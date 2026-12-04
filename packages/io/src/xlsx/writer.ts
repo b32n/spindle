@@ -11,6 +11,8 @@ import {
 import { toFileFormula } from './future-functions';
 import { NOT_XML } from './xml';
 import { addNotes, noteWarnings } from './write-comments';
+import { addFiltersAndLinks, filterLinkWarnings } from './write-filter-links';
+import { writableLink } from './links';
 import { validZoom } from './read/sheet-props';
 import { calcPrAttributes } from './calc-properties';
 import { clampIndent, clampRotation, FILL_PATTERNS, isFontSize, LINE_STYLES, toArgb, UNDERLINE_KINDS } from './style-values';
@@ -32,11 +34,14 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   const heightless = new Map<string, Set<number>>();
   // the sheets' part names, for the notes (written by exceljs under the worksheet's id)
   const parts: Array<{ part: string; sheet: SpreadsheetSheet }> = [];
+  // the sheets that have a filter, a sort state or links (added to the package: exceljs writes none of them)
+  const linked: Array<{ part: string; sheet: SpreadsheetSheet }> = [];
   // the 1904 date system: the serials of the cells are written as they are (they already count from 1904-01-01)
   if (input.date1904 === true) (workbook.properties as { date1904?: boolean }).date1904 = true;
   input.sheets.forEach((sheet) => {
     const worksheet = workbook.addWorksheet(sheet.name);
     const { addresses, formatOnlyRows } = writeSheet(worksheet, sheet);
+    if (sheet.autoFilter !== undefined || sheet.sortState !== undefined || hasLinks(sheet)) linked.push({ part: `xl/worksheets/sheet${worksheet.id}.xml`, sheet });
     if (Array.isArray(sheet.threads) && sheet.threads.length > 0) parts.push({ part: `xl/worksheets/sheet${worksheet.id}.xml`, sheet });
     if (addresses.size > 0) dynamic.set(`xl/worksheets/sheet${worksheet.id}.xml`, addresses);
     if (formatOnlyRows.size > 0) heightless.set(`xl/worksheets/sheet${worksheet.id}.xml`, formatOnlyRows);
@@ -55,7 +60,7 @@ export async function exportXlsx(input: SpreadsheetExportInput): Promise<Uint8Ar
   // a formula the engine could not compute keeps the value the file had: the program that opens the export is asked to calculate (see `calcPrAttributes`)
   const calc = calcPrAttributes(input.calc, input.sheets.some((sheet) => hasCachedOnly(sheet)));
   const names = definedNamesXml(input.definedNames, input.sheets.length, input.onWarning);
-  return dynamic.size > 0 || heightless.size > 0 || calc !== undefined || names !== undefined || parts.length > 0 ? patchPackage(bytes, dynamic, heightless, calc, names, parts, input.onWarning) : bytes;
+  return dynamic.size > 0 || heightless.size > 0 || calc !== undefined || names !== undefined || parts.length > 0 || linked.length > 0 ? patchPackage(bytes, dynamic, heightless, calc, names, parts, linked, input.onWarning) : bytes;
 }
 
 const xmlText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -120,6 +125,12 @@ function definedNamesXml(names: readonly SpreadsheetDefinedName[] | undefined, s
   return out.length === 0 ? undefined : `<definedNames>${out.join('')}</definedNames>`;
 }
 
+/** Whether a sheet has a cell with a link (written by `addFiltersAndLinks`). */
+function hasLinks(sheet: SpreadsheetSheet): boolean {
+  for (const cell of sheet.cells.values()) if (cell.hyperlink !== undefined) return true;
+  return false;
+}
+
 /** Whether a sheet has a formula the engine could not compute (`cachedOnly`: an unsupported function, or a formula kept as the file had it). */
 function hasCachedOnly(sheet: SpreadsheetSheet): boolean {
   for (const cell of sheet.cells.values()) if (cell.cachedOnly === true && cell.formula) return true;
@@ -154,10 +165,12 @@ async function patchPackage(
   calc: string | undefined,
   names: string | undefined,
   notes: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }>,
+  linked: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }>,
   warn: ((message: string) => void) | undefined
 ): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
   if (notes.length > 0) for (const message of noteWarnings(await addNotes(zip, notes))) warn?.(message);
+  if (linked.length > 0) for (const message of filterLinkWarnings(await addFiltersAndLinks(zip, linked))) warn?.(message);
   if (names !== undefined) {
     // the defined names go after the sheets (and before `calcPr`: the order of the schema); exceljs writes none of its own
     const workbookXml = await zip.file('xl/workbook.xml')!.async('string');
@@ -290,12 +303,13 @@ function writeCell(excelCell: ExcelJS.Cell, cell: SpreadsheetCell): void {
       cell.arrayRef === undefined || !ARRAY_REF.test(cell.arrayRef)
         ? { formula, result: toResult(cell.value) }
         : ({ formula, result: toResult(cell.value), shareType: 'array', ref: cell.arrayRef } as unknown as ExcelJS.CellValue);
-  } else if (cell.hyperlink) {
-    // exceljs's hyperlink cell value can't also carry a formula — a cell with
-    // both is a rare combination we don't attempt to represent.
-    excelCell.value = { text: cell.value != null ? String(cell.value) : cell.hyperlink, hyperlink: cell.hyperlink };
   } else if (cell.value != null) {
     excelCell.value = cell.inArray ? toResult(cell.value) : cell.value;
+  } else if (cell.hyperlink) {
+    // a link with no text shows its address (the link itself is added to the package, with every other link)
+    const link = writableLink(cell.hyperlink);
+    const shown = link?.url ?? link?.location;
+    if (shown !== undefined) excelCell.value = shown;
   }
   if (cell.numberFormat) excelCell.numFmt = cell.numberFormat.code;
   if (cell.style) applyStyle(excelCell, cell.style);

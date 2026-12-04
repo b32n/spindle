@@ -14,6 +14,9 @@ import { SheetTabs } from './SheetTabs';
 import { dateSystemOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
 import { COMMENTS_PANEL_SELECTOR, openCommentsFromKey } from './commentsPanelText';
+import { LinkBar } from './LinkBar';
+import { nextLink } from './linkActions';
+import { useLinkFollow } from './useLinkFollow';
 import { ContextMenu } from './ContextMenu';
 import { HeaderContextMenu } from './HeaderContextMenu';
 import { FilterModal } from './FilterModal';
@@ -174,6 +177,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   // "Select + reveal a cell" function exposed by CanvasGrid.
   const navigateRef = useRef<((cell: CellPosition) => void) | null>(null);
   
+  // the link of the active cell: the link bar, Alt+Enter, Ctrl/Cmd+click (S10)
+  const links = useLinkFollow(workbook, activeCell, navigateRef, () => setDimensionVersion((v) => v + 1));
+
   // Clipboard handlers from CanvasGrid
   const clipboardHandlersRef = useRef<{
     copy: () => void;
@@ -866,6 +872,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         return;
       }
       
+      // Alt+Enter follows the link of the active cell
+      if (links.followFromKey(e)) return;
+
       // Shift+F2 opens the comments panel without a mouse, at any width of the window (`openCommentsFromKey`)
       if (openCommentsFromKey(e, readOnly, containerRef.current?.querySelector<HTMLElement>(COMMENTS_PANEL_SELECTOR) ?? null, () => setShowComments(true))) return;
 
@@ -1003,7 +1012,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       document.removeEventListener('keydown', handleGlobalKeyDown);
       container?.removeEventListener('focusout', handleFocusOut);
     };
-  }, [workbook, editingCell, applyStyleToSelection, readOnly]);
+  }, [workbook, editingCell, applyStyleToSelection, readOnly, links]);
 
   return (
     <div
@@ -1148,7 +1157,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             const cell = workbook.getCell(undefined, minRow, minCol);
             workbook.setCell(undefined, minRow, minCol, {
               ...cell,
-              hyperlink: url,
+              ...nextLink(url, cell),
             });
             setDimensionVersion(v => v + 1);
           }
@@ -1166,6 +1175,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       {/* Canvas Grid Area */}
       <div
         ref={canvasGridRef}
+        onClick={links.followFromClick}
         style={{
           position: 'relative',
           height: canvasAreaHeight,
@@ -1368,6 +1378,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           </div>
         )}
       </div>
+
+      {/* The link of the selected cell, where it goes and a button that follows it */}
+      {links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} onFollow={links.follow} />}
 
       {/* Sheet Tabs */}
       <div style={{ 

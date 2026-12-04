@@ -5,7 +5,12 @@
     "activeSheet": 0,
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
-    "formats": {},
+    "formats": {
+      "f1": {
+        "dateFormat": "YYYY-MM-DD",
+        "type": "date"
+      }
+    },
     "sheets": [
       {
         "cells": {
@@ -85,25 +90,514 @@
         "colCount": 100,
         "config": {
           "colWidths": {},
-          "filters": {},
+          "filters": {
+            "A": {
+              "column": 0,
+              "criteria": {
+                "type": "custom",
+                "values": [
+                  "North",
+                  "East"
+                ]
+              },
+              "type": "text"
+            },
+            "B": {
+              "column": 1,
+              "criteria": {
+                "type": "greaterThan",
+                "value": 4
+              },
+              "type": "number"
+            }
+          },
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": [
+            {
+              "column": 1,
+              "direction": "desc"
+            }
+          ]
+        },
+        "name": "Filters",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Name"
+          },
+          "A10": {
+            "value": "Aloe"
+          },
+          "A2": {
+            "value": "Apple"
+          },
+          "A3": {
+            "value": "Banana"
+          },
+          "A4": {
+            "value": "Avocado"
+          },
+          "A5": {
+            "value": "Cherry"
+          },
+          "A6": {
+            "value": "apricot"
+          },
+          "A7": {
+            "value": "Blueberry"
+          },
+          "A8": {
+            "value": "Almond"
+          },
+          "A9": {
+            "value": "Apple pie"
+          },
+          "B1": {
+            "value": "Qty"
+          },
+          "B10": {
+            "value": 8
+          },
+          "B2": {
+            "value": 5
+          },
+          "B3": {
+            "value": 2
+          },
+          "B4": {
+            "value": 9
+          },
+          "B5": {
+            "value": 7
+          },
+          "B6": {
+            "value": 4
+          },
+          "B7": {
+            "value": 8
+          },
+          "B8": {
+            "value": 1
+          },
+          "B9": {
+            "value": 6
+          },
+          "C1": {
+            "value": "Note"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {
+            "A": {
+              "column": 0,
+              "criteria": {
+                "type": "startsWith",
+                "value": "A"
+              },
+              "type": "text"
+            },
+            "B": {
+              "column": 1,
+              "criteria": {
+                "max": 9,
+                "min": 3,
+                "type": "between"
+              },
+              "type": "number"
+            }
+          },
           "frozenCols": 0,
           "frozenRows": 0,
           "hiddenCols": [],
           "hiddenRows": [
-            4,
+            9
+          ],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": [
+            {
+              "column": 1,
+              "direction": "asc"
+            }
+          ]
+        },
+        "name": "Recomputed",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Item"
+          },
+          "A2": {
+            "value": "item 2"
+          },
+          "A3": {
+            "value": "item 3"
+          },
+          "A4": {
+            "value": "item 4"
+          },
+          "A5": {
+            "value": "item 5"
+          },
+          "A6": {
+            "value": "item 6"
+          },
+          "A7": {
+            "value": "item 7"
+          },
+          "A8": {
+            "value": "item 8"
+          },
+          "A9": {
+            "value": "item 9"
+          },
+          "B1": {
+            "value": "Score"
+          },
+          "B2": {
+            "value": 6
+          },
+          "B3": {
+            "value": 9
+          },
+          "B4": {
+            "value": 12
+          },
+          "B5": {
+            "value": 15
+          },
+          "B6": {
+            "value": 18
+          },
+          "B7": {
+            "value": 21
+          },
+          "B8": {
+            "value": 24
+          },
+          "B9": {
+            "value": 27
+          },
+          "C1": {
+            "value": "Day"
+          },
+          "C2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45002
+          },
+          "C3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45003
+          },
+          "C4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45004
+          },
+          "C5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45005
+          },
+          "C6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45006
+          },
+          "C7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45007
+          },
+          "C8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45008
+          },
+          "C9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 45009
+          },
+          "D1": {
+            "value": "Rule"
+          },
+          "D2": {
+            "value": 2
+          },
+          "D3": {
+            "value": 3
+          },
+          "D4": {
+            "value": 4
+          },
+          "D5": {
+            "value": 5
+          },
+          "D6": {
+            "value": 6
+          },
+          "D7": {
+            "value": 7
+          },
+          "D8": {
+            "value": 8
+          },
+          "D9": {
+            "value": 9
+          },
+          "E1": {
+            "value": "Colour"
+          },
+          "E2": {
+            "value": 2
+          },
+          "E3": {
+            "value": 3
+          },
+          "E4": {
+            "value": 4
+          },
+          "E5": {
+            "value": 5
+          },
+          "E6": {
+            "value": 6
+          },
+          "E7": {
+            "value": 7
+          },
+          "E8": {
+            "value": 8
+          },
+          "E9": {
+            "value": 9
+          },
+          "F1": {
+            "value": "Icon"
+          },
+          "F2": {
+            "value": 2
+          },
+          "F3": {
+            "value": 3
+          },
+          "F4": {
+            "value": 4
+          },
+          "F5": {
+            "value": 5
+          },
+          "F6": {
+            "value": 6
+          },
+          "F7": {
+            "value": 7
+          },
+          "F8": {
+            "value": 8
+          },
+          "F9": {
+            "value": 9
+          },
+          "G1": {
+            "value": "Open"
+          },
+          "G2": {
+            "value": ""
+          },
+          "G3": {
+            "value": "yes"
+          },
+          "G4": {
+            "value": ""
+          },
+          "G5": {
+            "value": "yes"
+          },
+          "G6": {
+            "value": ""
+          },
+          "G7": {
+            "value": "yes"
+          },
+          "G8": {
+            "value": ""
+          },
+          "G9": {
+            "value": "yes"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {
+            "B": {
+              "column": 1,
+              "criteria": {
+                "spec": {
+                  "kind": "top10",
+                  "percent": false,
+                  "top": true,
+                  "value": 5
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "C": {
+              "column": 2,
+              "criteria": {
+                "spec": {
+                  "dateGroups": [
+                    {
+                      "grouping": "month",
+                      "month": 3,
+                      "year": 2023
+                    }
+                  ],
+                  "kind": "values",
+                  "values": []
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "D": {
+              "column": 3,
+              "criteria": {
+                "spec": {
+                  "kind": "dynamic",
+                  "type": "aboveAverage"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "E": {
+              "column": 4,
+              "criteria": {
+                "spec": {
+                  "cellColor": true,
+                  "kind": "color"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "F": {
+              "column": 5,
+              "criteria": {
+                "spec": {
+                  "iconId": 1,
+                  "iconSet": "3Arrows",
+                  "kind": "icon"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "G": {
+              "column": 6,
+              "criteria": {
+                "type": "custom",
+                "values": [
+                  "yes",
+                  ""
+                ]
+              },
+              "type": "text"
+            }
+          },
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [
+            3,
             5,
-            6
+            7
           ],
           "merges": [],
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []
         },
-        "name": "Filters",
+        "name": "Extras",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Name"
+          },
+          "A2": {
+            "value": "c"
+          },
+          "A3": {
+            "value": "b"
+          },
+          "A4": {
+            "value": "a"
+          },
+          "B1": {
+            "value": "Rank"
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 2
+          },
+          "B4": {
+            "value": 1
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": [
+            {
+              "column": 0,
+              "direction": "desc"
+            }
+          ]
+        },
+        "name": "Sorted",
         "rowCount": 1000,
         "threads": []
       }
     ],
-    "styles": {}
+    "styles": {
+      "s1": {
+        "fontFamily": "Calibri",
+        "fontSize": 11
+      }
+    }
   }
 }

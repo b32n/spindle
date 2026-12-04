@@ -57,7 +57,7 @@ describe('inspectXlsx', () => {
     wb.setCellValue(undefined, 0, 0, 1);
     const bytes = await patchSheet(wb, (xml) =>
       xml
-        .replace('</sheetData>', '</sheetData><autoFilter ref="A1:A2"/><pageSetup orientation="landscape"/>')
+        .replace('</sheetData>', '</sheetData><autoFilter ref="A1:A2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter><pageSetup orientation="landscape"/>')
     );
     expect(ids(await inspectXlsx(bytes))).toEqual(['xlsx.autoFilter']);
     expect(ids(await inspectXlsx(bytes, { detail: 'summary' }))).toEqual(['xlsx.autoFilter']);

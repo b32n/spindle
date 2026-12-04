@@ -147,13 +147,56 @@ def comments(path):
 def links(path):
     b = X.Book(title="Hyperlinks")
     sh = b.sheet("Links")
+    other = b.sheet("Targets")
+    other.row(1, ["Target sheet", "Value"])
+    other.row(2, ["Total", 42])
+    b.names = ['<definedName name="Total">Targets!$B$2</definedName>']
     sh.set(1, 1, "Kind").set(1, 2, "Link")
-    targets = [("https", "https://example.com/spindle-fixture", None), ("mailto", "mailto:someone@example.com?subject=Fixture", None), ("internal", None, "Links!A1"), ("javascript", "javascript:alert(1)", None)]
-    hl = ""
-    for i, (kind, target, loc) in enumerate(targets, 2):
-        sh.set(i, 1, kind).set(i, 2, f"{kind} link")
-        hl += f'<hyperlink ref="B{i}" ' + (f'r:id="{sh.rels.add("hyperlink", target, external=True)}"' if target else f'location="{loc}" display="Back to top"') + ' tooltip="fixture link"/>'
-    sh.x["hyperlinks"] = f"<hyperlinks>{hl}</hyperlinks>"
+    hl = []
+    n = [1]
+
+    def add(kind, target=None, loc=None, tip="fixture link", ref=None, text=None, merge=None):
+        n[0] += 1
+        r = n[0]
+        sh.set(r, 1, kind).set(r, 2, text if text is not None else f"{kind} link")
+        at = ref or f"B{r}"
+        attrs = f'ref="{at}"'
+        if target is not None:
+            attrs += f' r:id="{sh.rels.add("hyperlink", target, external=True)}"'
+        if loc is not None:
+            attrs += f' location="{X.esc(loc)}"' + ' display="Back to top"'
+        if tip:
+            attrs += f' tooltip="{tip}"'
+        hl.append(f"<hyperlink {attrs}/>")
+        return r
+
+    add("https", "https://example.com/spindle-fixture")
+    add("mailto", "mailto:someone@example.com?subject=Fixture")
+    add("internal", loc="Links!A1")
+    add("javascript", "javascript:alert(1)")
+    add("tel", "tel:+4930123456", tip=None)
+    add("file", "file:///etc/passwd")
+    add("relative", "docs/readme.pdf")
+    add("leading-space", X.Raw(" javascript:alert(2)"))
+    add("tab", X.Raw("java&#9;script:alert(3)"))
+    add("mixed-case", "JaVaScRiPt:alert(4)")
+    add("percent", "javascript%3Aalert(5)")
+    add("data", "data:text/html,<script>alert(6)</script>")
+    add("too-long", "https://example.com/" + "a" * 2100)
+    r = add("formula", "https://example.com/formula")
+    sh.set(r, 2, ("f", 'A%d&" link"' % r, f"formula link", ""))
+    add("other-sheet", loc="Targets!B2")
+    add("name", loc="Total", tip=None)
+    add("missing-sheet", loc="Nowhere!A1")
+    add("missing-name", loc="NoSuchName", tip=None)
+    r = add("merged", "https://example.com/merged", ref=f"B{n[0] + 1}:C{n[0] + 1}")
+    sh.x["mergeCells"] = f'<mergeCells count="1"><mergeCell ref="B{r}:C{r}"/></mergeCells>'
+    r = add("range", "https://example.com/range", ref=f"B{n[0] + 1}:B{n[0] + 2}")
+    sh.set(r + 1, 2, "range link second cell")
+    n[0] += 1
+    r = add("duplicate", "https://example.com/first")
+    hl.append(f'<hyperlink ref="B{r}" r:id="{sh.rels.add("hyperlink", "https://example.com/second", external=True)}"/>')
+    sh.x["hyperlinks"] = f"<hyperlinks>{''.join(hl)}</hyperlinks>"
     b.write(path)
 
 
@@ -178,6 +221,8 @@ def tables(path):
 
 def filters_sort(path):
     b = X.Book(title="Filters and sort")
+    st = b.styles
+    date = st.xf(fmt="yyyy-mm-dd")
     sh = b.sheet("Filters")
     sh.row(1, ["Region", "Q1", "Q2", "Q3"])
     for i, r in enumerate([("North", 10, 20, 30), ("East", 7, 8, 9), ("South", 5, 15, 25), ("Centre", 4, 6, 8), ("West", 1, 2, 3)], 2):
@@ -187,6 +232,39 @@ def filters_sort(path):
     sh.x["autoFilter"] = ('<autoFilter ref="A1:D6"><filterColumn colId="0"><filters><filter val="North"/><filter val="East"/></filters></filterColumn>'
                           '<filterColumn colId="1"><customFilters><customFilter operator="greaterThan" val="4"/></customFilters></filterColumn>'
                           '<sortState ref="A2:D6"><sortCondition descending="1" ref="B2:B6"/></sortState></autoFilter>')
+    # the filters the editor evaluates; the file hid the rows they hide, and one row by hand (row 9: it passes both filters)
+    rc = b.sheet("Recomputed")
+    rc.row(1, ["Name", "Qty", "Note"])
+    rows = [("Apple", 5), ("Banana", 2), ("Avocado", 9), ("Cherry", 7), ("apricot", 4), ("Blueberry", 8), ("Almond", 1), ("Apple pie", 6), ("Aloe", 8)]
+    for i, (nme, q) in enumerate(rows, 2):
+        rc.set(i, 1, nme).set(i, 2, q)
+    # (rows 3, 5, 7 and 8 fail "begins with A" or "Qty >= 3 and <= 9"; row 9 is hidden by hand: it passes)
+    for r in (3, 5, 7, 8, 9):
+        rc.rowattrs[r] = 'hidden="1"'
+    rc.x["autoFilter"] = ('<autoFilter ref="A1:C10"><filterColumn colId="0"><customFilters><customFilter val="A*"/></customFilters></filterColumn>'
+                          '<filterColumn colId="1"><customFilters and="1"><customFilter operator="greaterThanOrEqual" val="3"/><customFilter operator="lessThanOrEqual" val="9"/></customFilters></filterColumn>'
+                          '<sortState ref="A2:C10"><sortCondition ref="B2:B10"/></sortState></autoFilter>')
+    # criteria the editor keeps and does not evaluate: top 10, a date group, a dynamic rule, a colour, an icon; with a sort by colour
+    ex = b.sheet("Extras")
+    ex.row(1, ["Item", "Score", "Day", "Rule", "Colour", "Icon", "Open"])
+    for i in range(2, 10):
+        ex.set(i, 1, f"item {i}").set(i, 2, i * 3).set(i, 3, 45000 + i, date).set(i, 4, i).set(i, 5, i).set(i, 6, i).set(i, 7, "yes" if i % 2 else "")
+    for r in (3, 5, 7):
+        ex.rowattrs[r] = 'hidden="1"'
+    ex.x["autoFilter"] = ('<autoFilter ref="A1:G9">'
+                          '<filterColumn colId="1"><top10 val="5"/></filterColumn>'
+                          '<filterColumn colId="2"><filters><dateGroupItem year="2023" month="3" dateTimeGrouping="month"/></filters></filterColumn>'
+                          '<filterColumn colId="3"><dynamicFilter type="aboveAverage"/></filterColumn>'
+                          '<filterColumn colId="4"><colorFilter dxfId="0"/></filterColumn>'
+                          '<filterColumn colId="5"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn>'
+                          '<filterColumn colId="6"><filters blank="1"><filter val="yes"/></filters></filterColumn>'
+                          '<sortState ref="A2:G9"><sortCondition ref="B2:B9" sortBy="cellColor" dxfId="0"/></sortState></autoFilter>')
+    # a sort the file records with no filter (sheet-level sortState)
+    so = b.sheet("Sorted")
+    so.row(1, ["Name", "Rank"])
+    for i, (nme, q) in enumerate([("c", 3), ("b", 2), ("a", 1)], 2):
+        so.set(i, 1, nme).set(i, 2, q)
+    so.x["sortState"] = '<sortState ref="A2:B4"><sortCondition descending="1" ref="A2:A4"/></sortState>'
     b.names = ['<definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Filters!$A$1:$D$6</definedName>']
     b.write(path)
 

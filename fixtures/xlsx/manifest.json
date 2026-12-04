@@ -447,7 +447,7 @@
         "links.internal",
         "links.unsafeScheme"
       ],
-      "notes": "An https link, a mailto link, an internal location link and a javascript: target (inert text; importers must not keep it as a live link).",
+      "notes": "Links with tooltips (https, mailto, an internal location, a name, another sheet), a tel link, a formula cell with a link, a link on a merged range and on a range, a duplicate reference, a location that is not there, and targets that are never links (javascript:, file:, data:, a relative path, a leading space, a tab or mixed case in the scheme, a percent-encoded scheme, an address over 2,083 characters): the cell keeps its text.",
       "generator": "generators/build_objects.py"
     },
     {
@@ -525,7 +525,7 @@
         "layout.hidden",
         "names.defined"
       ],
-      "notes": "An auto-filter with a value-list filter and a custom filter, the rows it hides, a sort state (descending by Q1) and the hidden _FilterDatabase name.",
+      "notes": "Four sheets: a value-list and a custom filter with the rows they hide and a sort state (descending by Q1); filters the editor evaluates (begins with, between) whose hidden rows it recomputes, plus one row hidden by hand; criteria it keeps without evaluating (top 10, a date group, a dynamic rule, a colour, an icon, a list with blanks) and a sort by colour; a sheet-level sort state. Has the hidden _FilterDatabase name.",
       "generator": "generators/build_objects.py"
     },
     {

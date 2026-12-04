@@ -11,6 +11,15 @@ import type { DateSystem } from '../number-format';
 /**
  * Renders cell content including backgrounds, text, and borders
  */
+/** The colour of a link's text when the cell does not choose one. */
+export const LINK_COLOR = '#1a73e8';
+
+/** The text style of a cell with a link: blue and underlined unless the cell's own style sets a colour or a decoration (S10). */
+export function linkTextStyle(cell: Cell, base: Partial<TextStyle>): Partial<TextStyle> {
+  if (cell.hyperlink === undefined) return base;
+  return { ...base, color: base.color ?? LINK_COLOR, textDecoration: base.textDecoration ?? 'underline' };
+}
+
 export class CellRenderer {
   private theme: CanvasTheme;
   private textRenderer: TextRenderer;
@@ -58,7 +67,7 @@ export class CellRenderer {
     if (cell) {
       const displayValue = this.formatCellValue(cell, format, dateSystem);
       if (displayValue) {
-        const textStyle = this.cellStyleToTextStyle(style);
+        const textStyle = linkTextStyle(cell, this.cellStyleToTextStyle(style));
         
         // Rotation takes precedence over wrapping; renderText handles rotation.
         if (style?.textWrap && !style?.textRotation) {
