@@ -3,6 +3,7 @@ import type { SpreadsheetCell, SpreadsheetCellValue } from '@b32nio/spindle-shar
 import { importFromXlsx } from './xlsx';
 import { filtersIn } from './xlsx-filters';
 import { FilterManager, filterDisplayText, frozenValues, cachedHiddenRows } from '../features/filter';
+import { formatGeneral } from '../number-format';
 import { WorkbookImpl } from '../workbook';
 import type { SheetImpl } from '../sheet';
 import type { ColumnFilter } from '../types';
@@ -112,6 +113,10 @@ describe('filterDisplayText', () => {
     expect(filterDisplayText(undefined, undefined)).toBe('');
     expect(filterDisplayText(1.5, { type: 'number', decimalPlaces: 2 })).toBe('1.50');
     expect(filterDisplayText(1.5, undefined)).toBe('1.5');
+    expect(filterDisplayText(12345, undefined)).toBe('12345');
+    expect(filterDisplayText(-7, {})).toBe('-7');
+    expect(filterDisplayText(2, { type: 'number', decimalPlaces: 2 })).toBe('2.00');
+    expect(filterDisplayText(1e10, undefined)).toBe(formatGeneral(1e10));
     expect(filterDisplayText(true, undefined)).toBe('TRUE');
     expect(filterDisplayText(false, undefined)).toBe('FALSE');
     expect(filterDisplayText('x', undefined)).toBe('x');

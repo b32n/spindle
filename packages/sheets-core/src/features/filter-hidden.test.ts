@@ -186,7 +186,7 @@ describe('FilterManager.matchesFilter', () => {
 
 describe('the evaluation budget of one pass', () => {
   it('stops after MAX_FILTER_EVALUATIONS checks and leaves the rows past it visible', () => {
-    expect(MAX_FILTER_EVALUATIONS).toBe(20_000_000);
+    expect(MAX_FILTER_EVALUATIONS).toBe(5_000_000);
     let calls = 0;
     const cell = { value: 'x' };
     const stub = {

@@ -131,3 +131,13 @@ describe('CanvasGrid leaves Alt+Enter over a link to the link follower', () => {
   });
 });
 
+
+describe('the filter dropdown lists, and a list filter keeps, the text the cells show', () => {
+  it('WorkbookCanvas hands the display (formats and date system) to the FilterModal, which lists display texts and makes an immutable list', () => {
+    const canvas = squash(read('WorkbookCanvas.tsx'));
+    expect(canvas).toContain('display={filterDisplayOf(workbook)}');
+    const modal = squash(read('FilterModal.tsx'));
+    expect(modal).toContain('FilterManager.getUniqueColumnValues(sheet, column, undefined, display)');
+    expect(modal).toContain("values: frozenValues(Array.from(selectedValues).filter(");
+  });
+});

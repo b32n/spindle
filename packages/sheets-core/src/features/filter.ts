@@ -17,13 +17,17 @@ export interface FilterDisplay {
  */
 export function filterDisplayText(value: CellValue | undefined, format: CellFormat | undefined, dateSystem?: DateSystem): string {
   if (value === null || value === undefined) return '';
-  if (typeof value === 'number') return formatNumber(value, format ?? {}, { dateSystem });
+  // (a whole number in General is its digits: no need to go through the engine for the commonest cell)
+  if (typeof value === 'number') return (format === undefined || format.type === undefined) && Number.isSafeInteger(value) && Math.abs(value) < 1e10 ? String(value) : formatNumber(value, format ?? {}, { dateSystem });
   if (typeof value === 'boolean') return value ? 'TRUE' : 'FALSE';
   return String(value);
 }
 
-/** Most criteria checks of one pass over a filter range (a hostile range of a million rows with thousands of filtered columns must not freeze the editor). */
-export const MAX_FILTER_EVALUATIONS = 20_000_000;
+/**
+ * Most criteria checks of one pass over a filter range (a hostile range of a million rows with thousands of filtered columns must not freeze the editor):
+ * a pass over a million rows and one filtered column takes about 2 s, 5,000,000 checks about 10 s at the most, and a pass is made once per change of the sheet (`cachedHiddenRows`).
+ */
+export const MAX_FILTER_EVALUATIONS = 5_000_000;
 
 /**
  * The values of a multi-select filter as lower-case text, once per Set (a pass over a million rows must not scan the values for each row).

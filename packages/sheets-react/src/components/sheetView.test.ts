@@ -1,6 +1,6 @@
-import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import { FilterManager, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  anchorOf, canvasPixelRatio, dateSystemOf, fittedPixelRatio, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, pickerSerialOf, pickerValueOf, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  anchorOf, canvasPixelRatio, dateSystemOf, filterDisplayOf, filterHiddenRows, fittedPixelRatio, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, pickerSerialOf, pickerValueOf, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -288,5 +288,38 @@ describe('the date and time pickers read and write serials in the workbook\'s sy
     // a time alone takes today's date, in the system
     expect(pickerSerialOf('10:30', 'time', 1900, '2020-01-01')).toBe('43831');
     expect(pickerSerialOf('10:30', 'time', 1904, '2020-01-01')).toBe(String(43831 - 1462));
+  });
+});
+
+describe('filter display and hidden rows', () => {
+  const filtered = () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const sheet = wb.getSheet();
+    wb.setCellValue(undefined, 0, 0, 'H');
+    [1.5, 2, 1.5].forEach((value, i) => wb.setCell(undefined, i + 1, 0, { value, format: { type: 'number', decimalPlaces: 2 } } as never));
+    wb.setFilter(0, { column: 0, type: 'text', criteria: { type: 'custom', values: new Set(['1.50']) } });
+    return { wb, sheet };
+  };
+
+  it('filterDisplayOf is the pool and date system, the same object until they change', () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const a = filterDisplayOf(wb);
+    expect(a).toEqual({ formats: wb.getFormatPool(), dateSystem: 1900 });
+    expect(filterDisplayOf(wb)).toBe(a);
+    wb.setDate1904(true);
+    const b = filterDisplayOf(wb);
+    expect(b).not.toBe(a);
+    expect(b.dateSystem).toBe(1904);
+    expect(filterDisplayOf(wb)).toBe(b);
+  });
+
+  it('filterHiddenRows matches the text the cells show and is the same set until the sheet changes', () => {
+    const { wb, sheet } = filtered();
+    const first = filterHiddenRows(sheet, wb);
+    expect([...first]).toEqual([2]);
+    expect(filterHiddenRows(sheet, wb)).toBe(first);
+    expect(FilterManager.getHiddenRows(sheet, sheet.getFilters()).size).toBe(3);
+    wb.setCellValue(undefined, 3, 0, 5);
+    expect([...filterHiddenRows(sheet, wb)].sort()).toEqual([2, 3]);
   });
 });
