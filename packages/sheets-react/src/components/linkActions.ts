@@ -78,6 +78,10 @@ export const isFollowKey = (e: KeyLike): boolean => e.key === 'Enter' && e.altKe
 export const keyFollowsLink = (e: KeyLike, sheet: { getCell(row: number, col: number): Pick<Cell, 'hyperlink'> | undefined }, at: CellPosition | null | undefined): boolean =>
   isFollowKey(e) && at != null && linkOf(sheet.getCell(at.row, at.col)) !== undefined;
 
+/** Whether Enter on the grid starts editing the active cell: not while a cell is edited, not read-only, and not when the key follows a link (Alt+Enter over one). */
+export const enterStartsEditing = (e: KeyLike, editingCell: unknown, readOnly: boolean | undefined, sheet: Parameters<typeof keyFollowsLink>[1], at: CellPosition | null | undefined): boolean =>
+  e.key === 'Enter' && !editingCell && !readOnly && !keyFollowsLink(e, sheet, at);
+
 /** Alt+Enter over a cell with a link follows it (and does not start editing the cell); `true` when the key was used. */
 export function followLinkFromKey(e: KeyLike & { preventDefault(): void }, hasLink: boolean, follow: () => void): boolean {
   if (!isFollowKey(e) || !hasLink) return false;

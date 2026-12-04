@@ -1,6 +1,6 @@
 import { FilterManager, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  anchorOf, canvasPixelRatio, dateSystemOf, filterDisplayOf, filterHiddenRows, fittedPixelRatio, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, pickerSerialOf, pickerValueOf, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  addFilterHiddenRows, anchorOf, canvasPixelRatio, dateSystemOf, filterDisplayOf, filterHiddenRows, fittedPixelRatio, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, pickerSerialOf, pickerValueOf, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -321,5 +321,15 @@ describe('filter display and hidden rows', () => {
     expect(FilterManager.getHiddenRows(sheet, sheet.getFilters()).size).toBe(3);
     wb.setCellValue(undefined, 3, 0, 5);
     expect([...filterHiddenRows(sheet, wb)].sort()).toEqual([2, 3]);
+  });
+
+  it('addFilterHiddenRows adds the filtered rows to the rows already hidden and leaves the rest', () => {
+    const { wb, sheet } = filtered();
+    const hidden = new Set<number>([7]);
+    addFilterHiddenRows(hidden, sheet, wb);
+    expect([...hidden].sort()).toEqual([2, 7]);
+    const none = new Set<number>();
+    addFilterHiddenRows(none, new WorkbookImpl('w2', 'W').getSheet(), new WorkbookImpl('w2', 'W'));
+    expect(none.size).toBe(0);
   });
 });

@@ -86,7 +86,7 @@ describe('CanvasGrid hides the rows the filters hide', () => {
   const source = read('CanvasGrid.tsx');
 
   it('adds the cached filterHiddenRows(sheet, workbook) to the hidden rows set handed to the renderer state', () => {
-    expect(squash(source)).toContain('for (const r of filterHiddenRows(sheet, workbook)) hiddenRows.add(r);');
+    expect(squash(source)).toContain('addFilterHiddenRows(hiddenRows, sheet, workbook);');
     expect(squash(source)).toContain('const hiddenRows = new Set<number>();');
     const state = source.match(/const renderState: RenderState = \{([\s\S]*?)\n\s*\};/);
     expect(state).not.toBeNull();
@@ -133,8 +133,8 @@ describe('styleToggles', () => {
 describe('CanvasGrid leaves Alt+Enter over a link to the link follower', () => {
   it('starts editing on Enter only when the key does not follow a link of the active cell', () => {
     const grid = stripComments(readFileSync(join(__dirname, 'CanvasGrid.tsx'), 'utf8'));
-    expect(grid).toContain("if (key === 'Enter' && !editingCell && !readOnly && !keyFollowsLink(e, sheet, activeCell)) {");
-    expect(grid).toContain("import { keyFollowsLink } from './linkActions';");
+    expect(grid).toContain('if (enterStartsEditing(e, editingCell, readOnly, sheet, activeCell)) {');
+    expect(grid).toContain("import { enterStartsEditing } from './linkActions';");
   });
 });
 

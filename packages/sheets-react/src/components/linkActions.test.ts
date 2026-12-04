@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import type { CellHyperlink } from '@b32nio/spindle-sheets-core';
-import { describeLink, followCellLink, followLabel, followLinkFromKey, isLinkClick, keyFollowsLink, linkOf, nextLink, openExternalLink } from './linkActions';
+import { describeLink, enterStartsEditing, followCellLink, followLabel, followLinkFromKey, isLinkClick, keyFollowsLink, linkOf, nextLink, openExternalLink } from './linkActions';
 
 function fakeHost() {
   const anchors: Array<{ href: string; rel: string; target: string; clicks: number; click(): void }> = [];
@@ -268,3 +268,22 @@ describe('keyFollowsLink', () => {
   });
 });
 
+describe('enterStartsEditing', () => {
+  const sheet = { getCell: (row: number, col: number) => (row === 1 && col === 2 ? { hyperlink: 'https://a.com' as const } : undefined) };
+  const key = (over: Record<string, unknown> = {}) => ({ key: 'Enter', altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, ...over });
+  const at = { row: 1, col: 2 };
+
+  it('is a plain Enter on a grid that is not being edited and not read-only', () => {
+    expect(enterStartsEditing(key(), null, false, sheet, at)).toBe(true);
+    expect(enterStartsEditing(key(), null, undefined, sheet, at)).toBe(true);
+    expect(enterStartsEditing(key({ key: 'a' }), null, false, sheet, at)).toBe(false);
+    expect(enterStartsEditing(key(), { row: 0, col: 0 }, false, sheet, at)).toBe(false);
+    expect(enterStartsEditing(key(), null, true, sheet, at)).toBe(false);
+  });
+
+  it('is not Alt+Enter over a link (the link follower takes it), but is Alt+Enter over a cell with none', () => {
+    expect(enterStartsEditing(key({ altKey: true }), null, false, sheet, at)).toBe(false);
+    expect(enterStartsEditing(key({ altKey: true }), null, false, sheet, { row: 0, col: 0 })).toBe(true);
+    expect(enterStartsEditing(key({ altKey: true }), null, false, sheet, null)).toBe(true);
+  });
+});

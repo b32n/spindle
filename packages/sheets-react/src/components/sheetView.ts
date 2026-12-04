@@ -228,3 +228,8 @@ const DISPLAYS = new WeakMap<object, FilterDisplay>();
 export function filterHiddenRows(sheet: SheetImpl, workbook: WorkbookImpl): ReadonlySet<number> {
   return cachedHiddenRows(sheet, sheet.getFilters(), filterDisplayOf(workbook));
 }
+
+/** Add the rows the sheet's filters hide to a set of hidden rows (what the grid draws and hit-tests with). */
+export function addFilterHiddenRows(hidden: Set<number>, sheet: SheetImpl, workbook: WorkbookImpl): void {
+  for (const r of filterHiddenRows(sheet, workbook)) hidden.add(r);
+}
