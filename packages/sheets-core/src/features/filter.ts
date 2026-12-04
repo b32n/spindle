@@ -55,14 +55,24 @@ export function filterLimitNotice(sheet: Sheet): string | undefined {
 }
 
 /**
- * The key two texts are compared by in a filter: invariant upper-casing, the fold the engine uses for sheet names (`foldSheetName`). Not locale-dependent,
- * so every peer and every file folds alike. It is `toUpperCase()` and not `toLowerCase()` because the lower-casing is not a case-insensitive key: `ΟΔΟΣ`
- * lower-cases to `οδος` (final sigma) while `οδοσ` stays, and `İ` lower-cases to two code points; upper-casing makes `Σ` `σ` `ς` one letter and `İ` one letter.
- * Decisions: `ß` and `SS` match each other (`ß` upper-cases to `SS`), as Excel compares case-insensitively; `ı` (dotless) matches `i` and `I`, and `İ` matches
- * only `İ`. What Excel itself folds with for a filter has not been compared with this (D8). Every comparison of a filter's text goes through here.
+ * The key two texts are compared by in a filter: invariant upper-casing per code point, the fold the engine uses for sheet names (`foldSheetName`) except for
+ * the letters that expand. Not locale-dependent, so every peer and every file folds alike. It is upper-casing and not `toLowerCase()` because the
+ * lower-casing is not a case-insensitive key: `ΟΔΟΣ` lower-cases to `οδος` (final sigma) while `οδοσ` stays, and `İ` lower-cases to two code points; upper-casing
+ * makes `Σ` `σ` `ς` one letter and keeps `İ` one letter. A code point is upper-cased only when the result is one code point and, for a letter outside ASCII, not an ASCII letter:
+ * `ß` upper-cases to `SS` (two code points), `ı` (dotless) to `I` and `ſ` (long s) to `S` (one code point each, but across the ASCII boundary), and a compare that
+ * ignores case letter by letter (Excel's ordinal ignore-case, as read here) keeps `ß` apart from `SS` and `ı` apart from `i` and `I`, so they stay as they are
+ * (a column holding `Straße` and `STRASSE`, or `ı` and `i`, lists two entries and a choice selects only its own rows). The same holds for every letter whose
+ * full upper-casing is longer (`ŉ`, `ǰ`, ligatures such as `ﬁ`, ...). Supplementary-plane letters (`𐐨` to `𐐀`) are one code point
+ * and fold; combining marks have no case and stay. What Excel itself folds with for a filter has not been compared with this (D8): it may change which rows show.
+ * Every comparison of a filter's text goes through here.
  */
 export function foldFilterText(text: string): string {
-  return text.toUpperCase();
+  let out = '';
+  for (const ch of text) {
+    const up = ch.toUpperCase();
+    out += [...up].length === 1 && !(ch > '\x7f' && up < '\x80') ? up : ch;
+  }
+  return out;
 }
 
 /**
@@ -228,7 +238,7 @@ export class FilterManager {
    * the blank entry (`''`), `equals ''`, and the negative criteria; criteria the editor keeps without evaluating (`extra`) match every value.
    * A list of values is the texts cells show (a file's `<filter val>` holds `1.50` for 1.5 in `0.00`): with `shown` (the text the cell shows, see
    * `filterDisplayText`) the list is matched against that, and the raw value is not looked at; without it, against the value as text. The
-   * folding is `foldFilterText` of both sides (upper-casing, as for sheet names; `ß` matches `SS`), the same for a list, `equals`, `contains`, `startsWith`
+   * folding is `foldFilterText` of both sides (upper-casing per code point, as for sheet names, except where it expands: `ß` and `SS` are two texts), the same for a list, `equals`, `contains`, `startsWith`
    * and `endsWith` (the file's leading and trailing `*`).
    * @param cellValue The cell value to check
    * @param criteria The filter criteria

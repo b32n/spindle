@@ -44,6 +44,21 @@ describe('import: the rows a filter hid', () => {
     expect(sheet.getFilters().get(0)).toEqual({ column: 0, type: 'text', criteria: { type: 'custom', values: new Set(['a']) } });
   });
 
+  it.each([['ß', 'SS'], ['ı', 'i'], ['ı', 'I']])('the file\'s hidden rows are explained with the same fold as the editor: %s and %s are two texts (the row of the other stays hidden by hand)', async (a, b) => {
+    const grid: Grid = [['H'], [a], [b], [a]];
+    const { sheet } = await load(await pack(grid, { autoFilter: { range: R(0, 0, 3, 0), columns: [{ column: 0, criteria: { kind: 'values', values: [a] } }] }, hiddenRows: new Set([2]) }));
+    // row 2 holds `b`, which the filter (a) hides: the filter explains it, so it is not hidden by hand; with the old upper-casing fold `b` would pass the filter and its row would stay hidden by hand
+    expect(hiddenOf(sheet)).toEqual([]);
+    expect(sorted(FilterManager.getHiddenRows(sheet, sheet.getFilters()))).toEqual([2]);
+  });
+
+  it('a case-only difference is one text for the explanation (STRASSE and strasse), as in the editor', async () => {
+    const grid: Grid = [['H'], ['STRASSE'], ['strasse'], ['Straße']];
+    const { sheet } = await load(await pack(grid, { autoFilter: { range: R(0, 0, 3, 0), columns: [{ column: 0, criteria: { kind: 'values', values: ['Strasse'] } }] }, hiddenRows: new Set([3]) }));
+    expect(hiddenOf(sheet)).toEqual([]);
+    expect(sorted(FilterManager.getHiddenRows(sheet, sheet.getFilters()))).toEqual([3]);
+  });
+
   it('a row hidden by hand that passes the filters stays hidden, and so does one outside the range', async () => {
     const { sheet } = await load(await pack([...GRID, ['z', 7], ['z', 8]], { autoFilter: valuesA(), hiddenRows: new Set([1, 2, 4, 6, 8]) }));
     // row 1 passes the filter (a), row 8 is below the range (rows 0..6)
