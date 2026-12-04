@@ -82,4 +82,21 @@ describe('miniReact', () => {
     expect(refs[1].current).toBe(3);
     expect(mockHooks.memo(comp)).toBe(comp);
   });
+
+  it('useId gives one id per instance, kept across renders, and another to another component', () => {
+    const seen: string[] = [];
+    const a = (): unknown => {
+      seen.push(mockHooks.useId());
+      return null;
+    };
+    const b = (): unknown => {
+      seen.push(mockHooks.useId());
+      return null;
+    };
+    settle({ type: a, props: {} });
+    settle({ type: a, props: {} });
+    settle({ type: b, props: {} });
+    expect(seen[0]).toBe(seen[1]);
+    expect(seen[2]).not.toBe(seen[0]);
+  });
 });

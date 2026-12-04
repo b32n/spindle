@@ -5,7 +5,7 @@ import { LinkBar } from './LinkBar';
 import { findAll, textOf, type MiniElement } from './miniReact';
 
 // Rendered to static markup (the same technique as sheetTabs.test.tsx); the click is checked on the element tree, since there is no DOM to click.
-const html = (link: CellHyperlink, message = ''): string => renderToStaticMarkup(<LinkBar link={link} message={message} onFollow={() => {}} />);
+const html = (link: CellHyperlink, message = ''): string => renderToStaticMarkup(<LinkBar link={link} message={message} idBase="lb" onFollow={() => {}} />);
 
 describe('LinkBar (static markup)', () => {
   it('is a labelled group with the target text', () => {
@@ -17,14 +17,14 @@ describe('LinkBar (static markup)', () => {
 
   it('shows the tooltip text and the button is described by it', () => {
     const out = html({ url: 'https://example.com', tooltip: 'Open the docs' });
-    expect(out).toContain('id="link-bar-tooltip"');
+    expect(out).toContain('id="lb-tooltip"');
     expect(out).toContain('>Open the docs</span>');
-    expect(out).toMatch(/<button[^>]*aria-describedby="link-bar-tooltip"/);
+    expect(out).toMatch(/<button[^>]*aria-describedby="lb-tooltip"/);
   });
 
   it('has no tooltip element and no aria-describedby when there is no tooltip', () => {
     const out = html('https://example.com');
-    expect(out).not.toContain('link-bar-tooltip');
+    expect(out).not.toContain('lb-tooltip');
     expect(out).not.toContain('aria-describedby');
   });
 
@@ -41,6 +41,17 @@ describe('LinkBar (static markup)', () => {
     expect(html('https://example.com')).toMatch(/role="status"[^>]*><\/span>/);
   });
 
+  it('two bars on one page (two editors) share no id, and each button is described by its own tooltip', () => {
+    const bar = (idBase: string): string => renderToStaticMarkup(<LinkBar link={{ url: 'https://example.com', tooltip: 'docs' }} message="" idBase={idBase} onFollow={() => {}} />);
+    const page = bar('link-bar-:r0:') + bar('link-bar-:r1:');
+    const ids = [...page.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids).toHaveLength(4);
+    expect(new Set(ids).size).toBe(4);
+    const described = [...page.matchAll(/aria-describedby="([^"]+)"/g)].map((m) => m[1]);
+    expect(described).toEqual(['link-bar-:r0:-tooltip', 'link-bar-:r1:-tooltip']);
+    for (const id of described) expect(ids).toContain(id);
+  });
+
   it('escapes hostile text in the target and the message', () => {
     const out = html({ location: '<img src=x onerror=alert(1)>' }, '<b>x</b>');
     expect(out).not.toContain('<img');
@@ -50,7 +61,7 @@ describe('LinkBar (static markup)', () => {
   it('the follow button calls onFollow when clicked', () => {
     let followed = 0;
     // (memo() wraps the component function in an object: `.type` is the function, called here for its element tree)
-    const tree = (LinkBar as unknown as { type: (p: unknown) => unknown }).type({ link: 'https://example.com', message: 'm', onFollow: () => followed++ });
+    const tree = (LinkBar as unknown as { type: (p: unknown) => unknown }).type({ link: 'https://example.com', message: 'm', idBase: 'lb', onFollow: () => followed++ });
     const button = findAll(tree, (el: MiniElement) => el.type === 'button')[0];
     expect(textOf(button)).toBe('Open');
     (button.props.onClick as () => void)();

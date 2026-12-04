@@ -63,7 +63,9 @@ describe('WorkbookCanvas wires the link following', () => {
 
   it('renders <LinkBar only when links.link is defined and the cell is not being edited', () => {
     expect(count(source, '<LinkBar')).toBe(1);
-    expect(flat).toContain('{links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} onFollow={links.follow} />}');
+    expect(flat).toContain('{links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} idBase={`link-bar-${linkBarId}`} onFollow={links.follow} />}');
+    // (the base is the editor's own useId: two editors on a page share no id)
+    expect(flat).toContain('const linkBarId = useId();');
   });
 
   it('onHyperlink spreads nextLink(url, cell) into setCell', () => {

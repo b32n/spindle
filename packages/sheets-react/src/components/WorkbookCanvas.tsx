@@ -1,4 +1,4 @@
-import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import React, { memo, useState, useCallback, useRef, useEffect, useMemo, useId } from 'react';
 import { useWorkbook } from '../context/WorkbookContext';
 import { CanvasGrid, type ContextMenuType } from './CanvasGrid';
 import { EditOverlay, type EditOverlayRef } from './EditOverlay';
@@ -825,6 +825,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
 
   // Track if the workbook was recently interacted with (for handling shortcuts when focus is on body)
   const wasRecentlyActiveRef = useRef(false);
+  // (the ids inside the link bar: two editors on one page must not share them)
+  const linkBarId = useId();
   
   // Mark as active when user interacts with the workbook
   const handleContainerInteraction = useCallback(() => {
@@ -1382,7 +1384,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       </div>
 
       {/* The link of the selected cell, where it goes and a button that follows it */}
-      {links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} onFollow={links.follow} />}
+      {links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} idBase={`link-bar-${linkBarId}`} onFollow={links.follow} />}
 
       {/* Sheet Tabs */}
       <div style={{ 

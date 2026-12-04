@@ -6,6 +6,8 @@ interface LinkBarProps {
   link: CellHyperlink;
   /** What followed or failed last (told to a screen reader). */
   message: string;
+  /** Makes the ids of the bar's text unique on a page that holds two editors (the caller's `useId`). */
+  idBase: string;
   onFollow: () => void;
 }
 
@@ -13,8 +15,9 @@ interface LinkBarProps {
  * Where the link of the active cell goes, with its tooltip, and a button that follows it (Alt+Enter does the same from the keyboard). A real
  * button in the page: reachable with Tab, named for a screen reader, and the tooltip is text, not a hover that a keyboard cannot reach.
  */
-export const LinkBar = memo(function LinkBar({ link, message, onFollow }: LinkBarProps) {
+export const LinkBar = memo(function LinkBar({ link, message, idBase, onFollow }: LinkBarProps) {
   const { target, tooltip } = describeLink(link);
+  const tooltipId = `${idBase}-tooltip`;
   return (
     <div
       role="group"
@@ -37,15 +40,15 @@ export const LinkBar = memo(function LinkBar({ link, message, onFollow }: LinkBa
         fontSize: 13,
       }}
     >
-      <span id="link-bar-target" title={target} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <span id={`${idBase}-target`} title={target} style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {target}
       </span>
       {tooltip !== undefined && (
-        <span id="link-bar-tooltip" data-testid="link-bar-tooltip" style={{ color: '#5f6368' }}>
+        <span id={tooltipId} data-testid="link-bar-tooltip" style={{ color: '#5f6368' }}>
           {tooltip}
         </span>
       )}
-      <button type="button" data-testid="link-bar-follow" aria-label={followLabel(link)} aria-describedby={tooltip === undefined ? undefined : 'link-bar-tooltip'} onClick={onFollow}>
+      <button type="button" data-testid="link-bar-follow" aria-label={followLabel(link)} aria-describedby={tooltip === undefined ? undefined : tooltipId} onClick={onFollow}>
         {typeof link === 'object' && 'location' in link ? 'Go' : 'Open'}
       </button>
       <span role="status" aria-live="polite" data-testid="link-bar-message" style={{ color: '#b3261e' }}>

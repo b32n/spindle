@@ -206,9 +206,12 @@ test.describe('sheets: filters and links of a file', () => {
       await expect(page.getByTestId('link-bar-follow')).toHaveAccessibleName(
         'Open https://example.com/spindle-fixture'
       );
+      // (the ids carry the editor's own prefix: the button is described by the tooltip element that is there)
+      const tooltipId = await linkBar(page).getByTestId('link-bar-tooltip').getAttribute('id');
+      expect(tooltipId).toMatch(/-tooltip$/);
       await expect(page.getByTestId('link-bar-follow')).toHaveAttribute(
         'aria-describedby',
-        'link-bar-tooltip'
+        tooltipId as string
       );
       await sheet.select(4, 1);
       await expect(linkBar(page)).toHaveCount(0);
