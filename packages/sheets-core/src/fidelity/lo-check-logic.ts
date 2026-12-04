@@ -105,10 +105,10 @@ export function judge(id: string, before: ReadonlyMap<string, string> | undefine
       verdict = 'FAIL';
       notes.push(`sheets differ: ${names.join(', ')} -> ${[...after.keys()].join(', ')}`);
     }
-    for (const name of names) {
-      if (after.get(name) !== before.get(name)) {
+    for (const [name, text] of before) {
+      if (after.get(name) !== text) {
         verdict = 'FAIL';
-        notes.push(differs(name, before.get(name) ?? '', after.get(name) ?? ''));
+        notes.push(differs(name, text, after.get(name) ?? ''));
       }
     }
   }
