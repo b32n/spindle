@@ -92,7 +92,7 @@ describe('judge', () => {
     for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) expect(judge(id, same, csv([...same]))).toEqual({ verdict: 'ok  ', notes: [] });
   });
   it('has known differences that say why (the table of the real run)', () => {
-    expect(Object.keys(EXPECTED).sort()).toEqual(['cell-types', 'pivots-slicers', 'tables', 'xlsxwriter-rich']);
+    expect(Object.keys(EXPECTED).sort()).toEqual(['cell-types', 'formula-too-long', 'pivots-slicers', 'tables', 'xlsxwriter-rich']);
     for (const why of Object.values(EXPECTED)) expect(why.length).toBeGreaterThan(40);
     expect(judge('tables', same, csv([['S1', 'Err:507'], ['S2', 'x']])).verdict).toBe('ok* ');
   });

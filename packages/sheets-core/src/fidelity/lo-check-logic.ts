@@ -16,6 +16,7 @@ export const D8 = ['styles-theme', 'number-formats', 'formulas-modern', 'comment
  */
 export const EXPECTED: Readonly<Record<string, string>> = {
   'cell-types': 'an error value in a plain cell is held by the editor as text and written as text (a t="e" #REF! is shown by LibreOffice as #NAME?, the text as #REF!)',
+  'formula-too-long': 'LibreOffice does not compile a formula over 8,192 characters either (the 8,193-character one shows as Err:513 in the file); the writer holds it as its value, which LibreOffice shows',
   tables: 'the table definitions (ListObjects) are not written yet, so the structured references of the formulas have no table to name (opaque parts, S15)',
   'pivots-slicers': 'the pivot table is not written yet: LibreOffice draws its cells from the pivot definition, which the re-export lacks (opaque parts, S15)',
   'xlsxwriter-rich': 'the file spells SORT `_xlfn.SORT`, which LibreOffice does not know (#NAME?); the writer spells it `_xlfn._xlws.SORT`, so the re-export shows the sorted results',

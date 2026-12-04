@@ -253,7 +253,7 @@
         "formulas.basic",
         "formulas.cachedValues"
       ],
-      "notes": "Two sums of ones, `SUM(1,1,...)`, one of exactly 8,192 characters (Excel's longest) and one of 8,193: the importer keeps the formula of the first, and the value, not the formula, of the second (reported as `xlsx.package.sizeLimit`). The cached values are what the sums are.",
+      "notes": "Two `LEN(\"xxx...\")` formulas of a long text, one of exactly 8,192 characters (Excel's longest) and one of 8,193 (a text, not a chain of terms, so LibreOffice's own limit of tokens is not met): the importer keeps the formula of the first, and the value, not the formula, of the second (reported as `xlsx.package.sizeLimit`). The cached values are the lengths.",
       "generator": "generators/build_core.py"
     },
     {

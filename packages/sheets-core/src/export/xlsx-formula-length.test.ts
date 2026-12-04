@@ -27,9 +27,9 @@ describe('formulas at Excel\'s length limit', () => {
       expect.objectContaining({ label: 'formula(s) not imported', count: 1, state: 'approximated', where: ['Limits'], effect: expect.stringContaining('the value is kept, the formula is not (over 8192 characters') }),
     ]);
     const kept = wb.getCell(undefined, 0, 1);
-    expect(kept?.formula).toBe(`=${sumOfOnes(8192)}`);
-    expect(kept?.value).toBe(4094);
-    expect(wb.getCell(undefined, 1, 1)).toEqual({ value: 4104 });
+    expect(kept?.formula).toBe(`=LEN("${'x'.repeat(8185)}")`);
+    expect(kept?.value).toBe(8185);
+    expect(wb.getCell(undefined, 1, 1)).toEqual({ value: 8186 });
   });
 
   it('exports a typed formula of 8,192 characters as a formula, and one of 8,193 and one of 9,999 as their value only, with one warning that counts them', async () => {
