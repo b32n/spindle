@@ -94,7 +94,9 @@ export class SortManager {
    * The rows a sort ran over are the rows the file's `sortState` must name (a UI sort of a wider or narrower range than the one the file
    * recorded must not keep the file's old `ref`). A sort over exactly the filter's data rows records nothing (the writer then takes those rows,
    * and follows the filter when it changes); a sort of other rows records them, with the filter's columns (or the columns the file's region had).
-   * A sheet with neither a filter nor a recorded region writes no `sortState`, so it records nothing.
+   * A sheet with neither a filter nor a recorded region writes no `sortState`, so it records nothing. The columns of a recorded region are read only when
+   * there is no filter and `sortRows` is called with the file's region still set: the editor's own path (`setSortOrder`, which clears the region, then
+   * `sortRows`) reaches it only on a sheet with a filter, so a UI sort of a sheet without one writes no `sortState` (documented).
    */
   private static recordSortRegion(impl: SheetImpl, startRow: number, endRow: number, filter: Range | undefined): void {
     const cols = filter ?? impl.getSortRegion?.();
