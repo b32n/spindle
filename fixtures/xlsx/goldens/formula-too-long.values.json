@@ -1,9 +1,9 @@
 {
-  "cachedOnly": 1,
-  "compared": 1,
+  "cachedOnly": 0,
+  "compared": 2,
   "firstMismatches": [],
   "formulaCells": 2,
-  "matched": 1,
+  "matched": 2,
   "mismatchClasses": {},
   "mismatched": 0,
   "status": "ok",

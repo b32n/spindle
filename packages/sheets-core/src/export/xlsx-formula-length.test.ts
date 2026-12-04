@@ -8,10 +8,7 @@ import { WorkbookImpl } from '../workbook';
 // (`xlsx.package.sizeLimit`, "formula(s) not imported"); the editor accepts a formula of up to 10,000 characters, and the exporter writes one over the
 // file's limit as its value only and says so in the same breath (the export's warning, which the app shows). One limit, told on both ways.
 
-/** `1+1+...+1`, exactly `length` characters (the fixture's formula). */
-const ones = (length: number): string => (length % 2 === 1 ? '1' : '11') + '+1'.repeat(Math.floor((length - (length % 2 === 1 ? 1 : 2)) / 2));
-
-/** `SUM(1,1,...,1)`, exactly `length` characters, which the engine calculates (a chain of `+1` it takes only so far). */
+/** `SUM(1,1,...,1)`, exactly `length` characters, which the engine calculates (the engine takes a chain of `+1` only so far, and keeps such a formula as cached-only). */
 const sumOfOnes = (length: number): string => {
   const middle = length - 5;
   return `SUM(${middle % 2 === 1 ? '1' : '11'}${',1'.repeat(Math.floor((middle - (middle % 2 === 1 ? 1 : 2)) / 2))})`;
@@ -30,9 +27,9 @@ describe('formulas at Excel\'s length limit', () => {
       expect.objectContaining({ label: 'formula(s) not imported', count: 1, state: 'approximated', where: ['Limits'], effect: expect.stringContaining('the value is kept, the formula is not (over 8192 characters') }),
     ]);
     const kept = wb.getCell(undefined, 0, 1);
-    expect(kept?.formula).toBe(`=${ones(8192)}`);
-    expect(kept?.value).toBe(4106);
-    expect(wb.getCell(undefined, 1, 1)).toEqual({ value: 4206 });
+    expect(kept?.formula).toBe(`=${sumOfOnes(8192)}`);
+    expect(kept?.value).toBe(4094);
+    expect(wb.getCell(undefined, 1, 1)).toEqual({ value: 4104 });
   });
 
   it('exports a typed formula of 8,192 characters as a formula, and one of 8,193 and one of 9,999 as their value only, with one warning that counts them', async () => {
