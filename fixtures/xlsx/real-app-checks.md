@@ -2,14 +2,14 @@
 
 **Nothing in this ledger has been checked in Excel, Google Sheets or Numbers.** The XLSX package writer (S14) is own code on `jszip`; the
 checks that exist are the structural validator (`packages/io/src/xlsx/validate-package.ts`, run by every writer test and every fixture round trip)
-and a local LibreOffice open check (`scripts/xlsx-fidelity/lo-check.mjs`). Excel is stricter than both: a file it repairs ("We found a problem with some
+and a local LibreOffice open check (`scripts/xlsx-fidelity/lo-check.mts`). Excel is stricter than both: a file it repairs ("We found a problem with some
 content...") is the failure mode CI cannot see. The people who can run Excel fill the table below; until a row says otherwise it is **not verified**.
 
 ## How to get the ten files
 
 ```
 npm run build
-node scripts/xlsx-fidelity/lo-check.mjs --artifacts <dir>          # also runs the LibreOffice comparison of every fixture
+npx tsx scripts/xlsx-fidelity/lo-check.mts --artifacts <dir>          # also runs the LibreOffice comparison of every fixture
 ```
 
 `<dir>` gets the ten files below (`1-styles-theme.xlsx` ... `9-names-scopes.xlsx`, and the generated `10-generated-20k-x-10.xlsx`, which is never committed).
@@ -36,7 +36,7 @@ opening on the wrong tab. Google Sheets and Numbers: the same files can be uploa
 
 ## What is known without Excel
 
-- LibreOffice 7.x opens all of the above and shows the same text in every cell as for the fixture (`lo-check.mjs`; the run is in the pull request that
+- LibreOffice 7.x opens all of the above and shows the same text in every cell as for the fixture (`lo-check.mts`; the run is in the pull request that
   introduced the writer).
 - The structural validator accepts every package the writer makes for every fixture of `fixtures/xlsx` and `e2e/fixtures`.
 - The package says `Application` is `Spindle` and has no `AppVersion`; Excel does not need either (a file from another producer says its own).

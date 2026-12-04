@@ -130,7 +130,7 @@ statistical, date/time, information, financial, reference and array categories
       in a note stays in the text. No loss item names this (the plan has none for plain notes). Repro: a note with a bold run, resized and set to "Show comment" in Excel, opened and saved.
 - [ ] **Nothing the writer produces has been opened in Excel** (S9, S10, S14; deferred real-app check D8). The package writer (S14) is checked by the structural validator (`packages/io/src/xlsx/validate-package.ts`: the
       zip, content types, relationships, workbook, styles, shared strings, the order of every worksheet child, cells, notes and threaded comments, filters and links; not against the ECMA-376 schemas) on every
-      package the writer tests and every fixture round trip make, and LibreOffice opens the re-export of every fixture and shows what it shows for the original (`scripts/xlsx-fidelity/lo-check.mjs`), but Excel,
+      package the writer tests and every fixture round trip make, and LibreOffice opens the re-export of every fixture and shows what it shows for the original (`scripts/xlsx-fidelity/lo-check.mts`), but Excel,
       Google Sheets and Numbers have not opened one. The ten files to open and the table to fill are in `fixtures/xlsx/real-app-checks.md`.
 - [ ] **A file opened into a shared workbook shares none of its comments, and keeps only some of a big file's in the opener's copy** (S9; unowned: no later plan entry covers it). `setData` does not write to the
       shared state at all: a file opened into a shared workbook (cells, sheets and threads) is in the opener's copy only, it is not shared with the others, and the next change by another collaborator replaces

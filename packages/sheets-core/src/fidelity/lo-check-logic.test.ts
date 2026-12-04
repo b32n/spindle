@@ -1,0 +1,138 @@
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+import { artifactName, chooseFiles, D8, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from '../../../../scripts/xlsx-fidelity/lo-check-logic';
+import { WorkbookImpl } from '../workbook';
+
+// The logic of scripts/xlsx-fidelity/lo-check.mts (the local LibreOffice check of what the package writer writes), which has no LibreOffice in it: what is
+// chosen, how the two sets of CSV are compared and what the verdict says. The script is the glue that starts `soffice`.
+
+const csv = (entries: Array<[string, string]>): Map<string, string> => new Map(entries);
+
+describe('parseOptions', () => {
+  it('reads --out, --only (a list) and --artifacts, wherever they are', () => {
+    expect(parseOptions(['--only', 'a,b', '--out', '/tmp/o', '--artifacts', '/tmp/a'])).toEqual({ out: '/tmp/o', only: ['a', 'b'], artifacts: '/tmp/a' });
+    expect(parseOptions(['--artifacts', 'x'])).toEqual({ out: undefined, only: undefined, artifacts: 'x' });
+  });
+  it('gives nothing for what is not there, and does not change its argument', () => {
+    const argv = ['--out', 'o'];
+    expect(parseOptions([])).toEqual({ out: undefined, only: undefined, artifacts: undefined });
+    parseOptions(argv);
+    expect(argv).toEqual(['--out', 'o']);
+  });
+});
+
+describe('chooseFiles', () => {
+  const manifest = [
+    { id: 'cell-types', filename: 'cell-types.xlsx' },
+    { id: 'edge-bad-rels', filename: 'edge-bad-rels.xlsx' },
+    { id: 'edge-zip-bomb', filename: 'edge-zip-bomb.xlsx', generatedAtRuntime: true },
+    { id: 'perf', filename: 'perf.xlsx', generatedAtRuntime: true },
+    { id: 'refuses', filename: 'refuses.xlsx', expectImportError: true },
+    { id: 'macro', filename: 'macro.xlsm' },
+  ];
+  it('takes the fixtures a person can open, then the .xlsx files of the e2e fixtures (any case), and no other e2e file', () => {
+    expect(chooseFiles(manifest, ['a.xlsx', 'b.csv', 'C.XLSX', 'notes.txt'], '/r', undefined)).toEqual([
+      { id: 'cell-types', file: path.join('/r', 'fixtures/xlsx', 'cell-types.xlsx') },
+      { id: 'macro', file: path.join('/r', 'fixtures/xlsx', 'macro.xlsm') },
+      { id: 'e2e:a', file: path.join('/r', 'e2e/fixtures', 'a.xlsx') },
+      { id: 'e2e:C', file: path.join('/r', 'e2e/fixtures', 'C.XLSX') },
+    ]);
+  });
+  it('narrows by id', () => {
+    expect(chooseFiles(manifest, ['a.xlsx'], '/r', ['e2e:a', 'macro']).map((f) => f.id)).toEqual(['macro', 'e2e:a']);
+    expect(chooseFiles(manifest, [], '/r', [])).toEqual([]);
+  });
+  it('covers the corpus: every file of the manifest but the edge, run-time and refused ones, and the new fixture of the length limit', () => {
+    const real = JSON.parse(readFileSync(path.resolve(__dirname, '../../../../fixtures/xlsx/manifest.json'), 'utf8')).fixtures;
+    const ids = chooseFiles(real, [], '/r', undefined).map((f) => f.id);
+    expect(ids).toContain('formula-too-long');
+    expect(ids.some((id) => id.startsWith('edge-'))).toBe(false);
+    for (const id of D8) expect(ids).toContain(id);
+    for (const id of Object.keys(EXPECTED)) expect(ids).toContain(id);
+  });
+});
+
+describe('sheetsOf', () => {
+  it('reads the CSV of each sheet by the name LibreOffice gave it (the file name has the base and the sheet), and nothing else', () => {
+    const files: Record<string, string> = { 'book-Sheet1.csv': 'a', 'book-Q1-Data.csv': 'b', 'book.xlsx': 'x', 'other-Sheet1.csv': 'c', 'book-notes.txt': 'd' };
+    const sheets = sheetsOf('book', Object.keys(files), (n) => files[n]);
+    expect([...sheets]).toEqual([['Sheet1', 'a'], ['Q1-Data', 'b']]);
+  });
+});
+
+describe('judge', () => {
+  const same = csv([['S1', 'a,b\n1,2'], ['S2', 'x']]);
+  it('passes when LibreOffice shows the re-export as the original', () => {
+    expect(judge('plain', same, csv([...same]))).toEqual({ verdict: 'ok  ', notes: [] });
+  });
+  it('fails when it refuses the re-export, and only notes it when it refuses the original', () => {
+    expect(judge('plain', same, undefined)).toEqual({ verdict: 'FAIL', notes: ['LibreOffice refused the re-export'] });
+    expect(judge('plain', undefined, same)).toEqual({ verdict: 'ok  ', notes: ['LibreOffice refused the original: nothing to compare with'] });
+    expect(judge('plain', undefined, undefined).verdict).toBe('FAIL');
+  });
+  it('fails when the sheets differ, in names or in order, and says which', () => {
+    const renamed = judge('plain', same, csv([['S1', 'a,b\n1,2'], ['S3', 'x']]));
+    expect(renamed.verdict).toBe('FAIL');
+    expect(renamed.notes[0]).toBe('sheets differ: S1, S2 -> S1, S3');
+    expect(judge('plain', same, csv([['S2', 'x'], ['S1', 'a,b\n1,2']])).verdict).toBe('FAIL');
+    expect(judge('plain', same, csv([['S1', 'a,b\n1,2']])).notes[0]).toBe('sheets differ: S1, S2 -> S1');
+  });
+  it('fails when a sheet shows other text, naming the first line that differs, and a sheet that is shorter or longer', () => {
+    const v = judge('plain', same, csv([['S1', 'a,b\n1,3'], ['S2', 'x']]));
+    expect(v).toEqual({ verdict: 'FAIL', notes: ['sheet "S1": line 2 differs: "1,2" -> "1,3"'] });
+    expect(judge('plain', csv([['S', 'a\nb']]), csv([['S', 'a']])).notes).toEqual(['sheet "S": line 2 differs: "b" -> undefined']);
+    expect(judge('plain', csv([['S', 'a']]), csv([['S', 'a\nb']])).verdict).toBe('FAIL');
+  });
+  it('accepts a difference that is known, with its reason, and fails a known difference that is not there any more', () => {
+    const table = { known: 'the reason' };
+    expect(judge('known', same, csv([['S1', 'other'], ['S2', 'x']]), table)).toEqual({ verdict: 'ok* ', notes: ['sheet "S1": line 1 differs: "a,b" -> "other"', 'expected: the reason'] });
+    expect(judge('known', same, csv([...same]), table)).toEqual({ verdict: 'FAIL', notes: ['listed as expected to differ, and it does not: remove it from EXPECTED'] });
+  });
+  it('looks a file up in the table of known differences by its own name only (no id inherits from an object)', () => {
+    for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) expect(judge(id, same, csv([...same]))).toEqual({ verdict: 'ok  ', notes: [] });
+  });
+  it('has known differences that say why (the table of the real run)', () => {
+    expect(Object.keys(EXPECTED).sort()).toEqual(['cell-types', 'pivots-slicers', 'tables', 'xlsxwriter-rich']);
+    for (const why of Object.values(EXPECTED)) expect(why.length).toBeGreaterThan(40);
+    expect(judge('tables', same, csv([['S1', 'Err:507'], ['S2', 'x']])).verdict).toBe('ok* ');
+  });
+});
+
+describe('the lines of the run', () => {
+  it('prints a file with its sheets and export warnings, and the notes after a semicolon', () => {
+    expect(fileLine({ verdict: 'ok  ', notes: [] }, 'cell-types', 2, 0)).toBe('ok   cell-types: 2 sheet(s), 0 export warning(s)');
+    expect(fileLine({ verdict: 'FAIL', notes: ['a', 'b'] }, 'x', 0, 3)).toBe('FAIL x: 0 sheet(s), 3 export warning(s); a; b');
+  });
+  it('names the files of the D8 ledger by their place on it, and no other', () => {
+    expect(artifactName('styles-theme')).toBe('1-styles-theme.xlsx');
+    expect(artifactName('names-scopes')).toBe('9-names-scopes.xlsx');
+    expect(D8.map(artifactName)).toEqual(D8.map((id, i) => `${i + 1}-${id}.xlsx`));
+    expect(artifactName('cell-types')).toBeUndefined();
+    expect(artifactName('toString')).toBeUndefined();
+  });
+  it('names the output directory of a file, and sums up the run', () => {
+    expect(outputDirName('e2e:styled-multisheet')).toBe('e2e_styled-multisheet');
+    expect(outputDirName('a b/c.d')).toBe('a_b_c_d');
+    expect(summaryLine(39, 0, '/tmp/o')).toBe('39 of 39 files shown as before; output in /tmp/o');
+    expect(summaryLine(5, 2, '/o')).toBe('3 of 5 files shown as before; output in /o');
+  });
+});
+
+describe('fillBigWorkbook', () => {
+  it('fills rows x 10 cells in four kinds of column: numbers, texts, formulas of the row, booleans', () => {
+    const wb = new WorkbookImpl('big', 'big');
+    fillBigWorkbook(wb, 6);
+    const cell = (r: number, c: number) => wb.getCell(undefined, r, c);
+    expect(cell(3, 0)?.value).toBe(0);
+    expect(cell(3, 4)?.value).toBe(12);
+    expect(cell(3, 1)?.value).toBe('text 3');
+    expect(cell(3, 2)?.formula).toBe('=A4*2');
+    expect(cell(3, 2)?.value).toBe(0);
+    expect(cell(2, 3)?.value).toBe(true);
+    expect(cell(3, 3)?.value).toBe(false);
+    expect(cell(5, 7)?.value).toBe(false);
+    expect(cell(5, 9)?.value).toBe('text 5');
+    expect(cell(6, 0)).toBeUndefined();
+    expect(cell(0, 10)).toBeUndefined();
+  });
+});
