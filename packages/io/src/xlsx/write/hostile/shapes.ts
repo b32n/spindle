@@ -24,18 +24,24 @@ const at = (count: number, scale: number): number => Math.max(1, Math.round(coun
 
 const sheet = (name: string, cells: Map<string, SpreadsheetCell>, extra: Partial<SpreadsheetSheet> = {}): SpreadsheetSheet => ({ name, cells, ...extra });
 
-/** A million cells of four kinds in ten columns, twenty looks. */
-function cells1m(scale: number): SpreadsheetExportInput {
+/**
+ * `count` cells of four kinds (numbers, texts of 5,000 kinds, formulas with their results, booleans) in ten columns, with `looks` different looks (none for 0).
+ * The shape `cells-1m` is a million of them with twenty looks, and `scripts/xlsx-fidelity/bench-export.ts` measures any size of them.
+ */
+export function benchModel(count: number, looks: number): SpreadsheetExportInput {
   const cells = new Map<string, SpreadsheetCell>();
-  for (let i = 0; i < at(1_000_000, scale); i++) {
+  for (let i = 0; i < count; i++) {
     const row = Math.floor(i / 10);
     const kind = i % 4;
     const cell: SpreadsheetCell = kind === 0 ? { value: i } : kind === 1 ? { value: `text ${i % 5000}` } : kind === 2 ? { value: i * 1.5, formula: `A${row + 1}*1.5` } : { value: i % 2 === 0 };
-    cell.style = { bold: i % 20 === 0, fontSize: 8 + (i % 20), backgroundColor: `#${(0x100000 + (i % 20) * 997).toString(16).padStart(6, '0').slice(0, 6)}` };
+    if (looks > 0) cell.style = { bold: i % looks === 0, fontSize: 8 + (i % looks), backgroundColor: `#${(0x100000 + (i % looks) * 997).toString(16).padStart(6, '0').slice(0, 6)}` };
     cells.set(`${row}:${i % 10}`, cell);
   }
   return { sheets: [sheet('Big', cells)] };
 }
+
+/** A million cells of four kinds in ten columns, twenty looks. */
+const cells1m = (scale: number): SpreadsheetExportInput => benchModel(at(1_000_000, scale), 20);
 
 /** Two hundred thousand cells, each with a look of its own (more than the 64,000 cell formats a file may have). */
 function styles100k(scale: number): SpreadsheetExportInput {

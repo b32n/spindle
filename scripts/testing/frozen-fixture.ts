@@ -1,9 +1,8 @@
 // The package of e2e/fixtures/generated-frozen.xlsx, written by hand (jszip, no clock): frozen panes + column widths + a bold
 // header + a formula with its saved result + 40 rows. LibreOffice's headless conversion drops the frozen-pane view setting, so
 // frozen panes and widths live in this file instead. Every part is a fixed string and every entry is dated 1980-01-01 (the
-// earliest ZIP date), so the bytes are the same on every run. `node scripts/testing/frozen-fixture.mjs <out.xlsx>` writes it.
-import { writeFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+// earliest ZIP date), so the bytes are the same on every run. This module builds the bytes and nothing else (no file is written, so jest runs and measures
+// it: `packages/sheets-core/src/export/xlsx-e2e-fixtures.test.ts`); `make-fixtures.mjs` is the glue that writes them to `e2e/fixtures`.
 import JSZip from 'jszip';
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
@@ -11,15 +10,15 @@ const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships
 const PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
 const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n';
 
-export async function buildFrozenFixture() {
+export async function buildFrozenFixture(): Promise<Uint8Array> {
   // the strings, in the order the cells first use them
-  const strings = [];
-  const sst = (text) => {
+  const strings: string[] = [];
+  const sst = (text: string): number => {
     if (!strings.includes(text)) strings.push(text);
     return strings.indexOf(text);
   };
-  const str = (ref, text, style = 0) => `<c r="${ref}"${style ? ` s="${style}"` : ''} t="s"><v>${sst(text)}</v></c>`;
-  const num = (ref, n, style = 0) => `<c r="${ref}"${style ? ` s="${style}"` : ''}><v>${n}</v></c>`;
+  const str = (ref: string, text: string, style = 0): string => `<c r="${ref}"${style ? ` s="${style}"` : ''} t="s"><v>${sst(text)}</v></c>`;
+  const num = (ref: string, n: number, style = 0): string => `<c r="${ref}"${style ? ` s="${style}"` : ''}><v>${n}</v></c>`;
   const rows = [
     `<row r="1">${str('A1', 'Frozen header', 1)}${str('B1', 'Qty', 1)}${str('C1', 'Amount', 1)}</row>`,
     `<row r="2">${str('A2', 'Second frozen row')}${num('B2', 1)}${num('C2', 2)}</row>`,
@@ -38,7 +37,7 @@ export async function buildFrozenFixture() {
     `<sheetData>${rows.join('')}</sheetData>` +
     '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/></worksheet>';
 
-  const parts = {
+  const parts: Record<string, string> = {
     '[Content_Types].xml':
       `${XML}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>` +
       '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
@@ -66,8 +65,4 @@ export async function buildFrozenFixture() {
   const date = new Date(Date.UTC(1980, 0, 1, 0, 0, 0));
   for (const [name, data] of Object.entries(parts)) zip.file(name, data, { date, createFolders: false });
   return zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 9 }, platform: 'UNIX' });
-}
-
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  writeFileSync(process.argv[2], await buildFrozenFixture());
 }

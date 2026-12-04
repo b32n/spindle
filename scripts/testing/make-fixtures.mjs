@@ -1,5 +1,5 @@
 // Regenerates the committed E2E fixtures in e2e/fixtures.
-//   node scripts/testing/make-fixtures.mjs
+//   npx tsx scripts/testing/make-fixtures.mjs   (tsx: it imports `frozen-fixture.ts`)
 //
 // Office files are REAL LibreOffice output: the sources (flat ODF .fods/.fodt, written
 // by this script so the diff is reviewable) are converted headless with
@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, writeFileSync, copyFileSync, rmSync } from 'nod
 import { deflateSync } from 'node:zlib';
 import os from 'node:os';
 import path from 'node:path';
-import { buildFrozenFixture } from './frozen-fixture.mjs';
+import { buildFrozenFixture } from './frozen-fixture.ts';
 
 const outDir = path.resolve(import.meta.dirname, '..', '..', 'e2e', 'fixtures');
 mkdirSync(path.join(outDir, 'src'), { recursive: true });

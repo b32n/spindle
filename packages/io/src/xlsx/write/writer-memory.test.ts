@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { describeHeavy, MB, runChild } from '../read/hostile/child';
+import type { ProbeResult } from './hostile/probe-run';
 import { SHAPES, type Shape } from './hostile/shapes';
 
 // ---------------------------------------------------------------------------
@@ -13,16 +14,7 @@ import { SHAPES, type Shape } from './hostile/shapes';
 
 const PROBE = resolve(__dirname, 'hostile/probe.ts');
 
-interface Result {
-  shape: Shape;
-  ms: number;
-  bytes: number;
-  peakRssMb: number;
-  warnings: string[];
-  problems?: string[];
-  identical?: boolean;
-  error?: string;
-}
+type Result = ProbeResult & { error?: string };
 
 describeHeavy('the package writer on the biggest models: memory and time stay bounded', () => {
   // [shape, heap MB, time limit in seconds (8 to 20 times what a laptop takes), largest file in MB, what the warnings say]
