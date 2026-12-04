@@ -3,10 +3,11 @@ import type { SpreadsheetLink } from './export/xlsx/types';
 // ---------------------------------------------------------------------------
 // Which hyperlinks the editor accepts (S10, decision SD12): an external address with the scheme `http`, `https`, `mailto` or `tel`, and an
 // internal `location` (a cell, a range or a name of the workbook). Anything else (`javascript:`, `vbscript:`, `data:`, `file:`, a relative
-// path, a scheme dressed up with blanks, control characters or percent escapes, or an address with a blank inside it) is never a link: the cell keeps its text and the target is not
+// path, a scheme dressed up with blanks, control characters or percent escapes, or a blank inside an http or https address) is never a link: the cell keeps its text and the target is not
 // kept. The test is strict on purpose (the address must START with an allowed scheme as written, after the blanks at its ends) rather than a
 // list of bad schemes, so a trick nobody thought of is refused too. Reader and writer use these functions, so what the reader lets in is what the
-// writer writes and nothing else.
+// writer writes and nothing else. One normalisation: a plain space in a `mailto:` or `tel:` address (a phone number as typed) is kept as `%20`, reported as
+// `xlsx.links.addressEncoded` (`approximated`); Excel itself was not run on such a target (D8).
 // ---------------------------------------------------------------------------
 
 /** Longest address Excel accepts for a link (2,084 characters including the terminator). */
@@ -19,8 +20,8 @@ const ALLOWED = /^(?:https?|mailto|tel):/i;
 /** Control characters, no-break and other unusual spaces, zero-width and direction marks: none belongs in an address (a browser drops some of them, which is how `java\tscript:` works). */
 // eslint-disable-next-line no-control-regex
 const HIDDEN = /[\x00-\x1f\x7f-\x9f\xa0\u{1680}\u{180e}\u{2000}-\u{200f}\u{2028}-\u{202f}\u{205f}-\u{2064}\u{2066}-\u{206f}\u{3000}\u{feff}\u{fff9}-\u{fffb}]/u;
-/** Whitespace of any kind (a plain space too, which `HIDDEN` leaves out because a `location` such as `'My Sheet'!A1` has spaces): none belongs inside an external address, whose spaces a browser would percent-encode or drop (`https://a b`). */
-const WHITESPACE = /\s/u;
+/** The schemes whose address is not a path, so that a plain space in it is written as `%20` (a phone number as typed, a mail subject): `mailto:` and `tel:` only. A plain space is the only blank `HIDDEN` leaves: every other whitespace character (tab, line break, no-break, ideographic) is refused there; in an http or https address a plain space is refused too (`https://a b`). */
+const SPACED = /^(?:mailto|tel):/i;
 /** The same, without the tab and the line breaks a tooltip may have. */
 // eslint-disable-next-line no-control-regex
 const HIDDEN_IN_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xa0\u{1680}\u{180e}\u{2000}-\u{200f}\u{2028}-\u{202f}\u{205f}-\u{2064}\u{2066}-\u{206f}\u{3000}\u{feff}\u{fff9}-\u{fffb}]/gu;
@@ -28,7 +29,8 @@ const HIDDEN_IN_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xa0\u{1680}\u{180e}
 /** Why an address is refused: `empty`, `long` (over {@link MAX_URL_CHARS}), `hidden` (a control, invisible or whitespace character inside the address) or `scheme` (anything but an allowed scheme, a relative path included). */
 export type LinkRefusal = 'empty' | 'long' | 'hidden' | 'scheme';
 
-export type AddressCheck = { ok: true; url: string } | { ok: false; reason: LinkRefusal };
+/** `encoded` is set when plain spaces of a `mailto:` or `tel:` address were written as `%20` (so `url` differs from the text checked beyond its trimmed ends). */
+export type AddressCheck = { ok: true; url: string; encoded?: true } | { ok: false; reason: LinkRefusal };
 
 /** Whether an external address may be a link; `url` is the address without the blanks at its ends. Never throws; the text may be of any length (only its first characters are looked at beyond the limit). */
 export function checkLinkAddress(raw: unknown): AddressCheck {
@@ -38,10 +40,15 @@ export function checkLinkAddress(raw: unknown): AddressCheck {
   const url = raw.trim();
   if (url.length === 0) return { ok: false, reason: 'empty' };
   if (url.length > MAX_URL_CHARS) return { ok: false, reason: 'long' };
-  if (HIDDEN.test(url) || WHITESPACE.test(url)) return { ok: false, reason: 'hidden' };
+  if (HIDDEN.test(url)) return { ok: false, reason: 'hidden' };
+  const spaced = url.includes(' ');
+  // (a plain space is encoded in a mail or phone address only: no browser reads an http address with a blank in it the same way)
+  if (spaced && !SPACED.test(url)) return { ok: false, reason: 'hidden' };
   const scheme = ALLOWED.exec(url);
   if (scheme === null || url.length === scheme[0].length) return { ok: false, reason: 'scheme' };
-  return { ok: true, url };
+  if (!spaced) return { ok: true, url };
+  const encoded = url.split(' ').join('%20');
+  return encoded.length > MAX_URL_CHARS ? { ok: false, reason: 'long' } : { ok: true, url: encoded, encoded: true };
 }
 
 /** A `location` (a cell, a range or a name, as in a formula): bounded text without control characters, or `undefined`. It is resolved when the link is followed, not here (the sheet may be renamed or the name added later). */

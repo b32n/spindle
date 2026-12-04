@@ -232,10 +232,17 @@ describe('checkFiltersAndLinks: hyperlinks', () => {
   });
 
   it('reports a relationship whose address is not http, https, mailto or tel', () => {
-    for (const target of ['javascript:alert(1)', 'file:///x', 'relative/path', '', 'https:', 'java\tscript:x', 'https://a b', `https://e.com/${'a'.repeat(2100)}`]) {
+    for (const target of ['javascript:alert(1)', 'file:///x', 'relative/path', '', 'https:', 'java\tscript:x', 'https://a b', 'tel:+1\t555', `https://e.com/${'a'.repeat(2100)}`]) {
       expect(check(links('<hyperlink ref="A1" r:id="r1"/>'), [ext('r1', target)])).toEqual(['P: hyperlink A1 points at an address that is not http, https, mailto or tel']);
     }
     for (const target of ['https://a.example/', 'HTTP://A.EXAMPLE/', 'mailto:a@b.c', 'tel:+1']) expect(check(links('<hyperlink ref="A1" r:id="r1"/>'), [ext('r1', target)])).toEqual([]);
+  });
+
+  it('reports a blank inside a mailto or tel address (the writer writes it as %20, so a file with a blank was not written by it)', () => {
+    for (const target of ['tel:+1 555', 'mailto:a b@c.d']) {
+      expect(check(links('<hyperlink ref="A1" r:id="r1"/>'), [ext('r1', target)])).toEqual(['P: hyperlink A1 has a blank in its mailto or tel address (the writer writes it as %20)']);
+    }
+    expect(check(links('<hyperlink ref="A1" r:id="r1"/>'), [ext('r1', 'tel:+1%20555')])).toEqual([]);
   });
 
   it('reports a location that is not valid, and a tooltip over 255 characters', () => {

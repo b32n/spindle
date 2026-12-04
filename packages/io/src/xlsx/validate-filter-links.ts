@@ -132,7 +132,9 @@ export function checkFiltersAndLinks(part: string, root: XmlElement, rels: reado
         const rel = rels.find((r) => r.id === id);
         if (rel === undefined || !rel.type.endsWith('/hyperlink') || !rel.external) problems.push(`${part}: hyperlink ${ref} names ${id}, which is not an external hyperlink relationship of the sheet`);
         else {
-          if (!checkLinkAddress(rel.target).ok) problems.push(`${part}: hyperlink ${ref} points at an address that is not http, https, mailto or tel`);
+          const checked = checkLinkAddress(rel.target);
+          if (!checked.ok) problems.push(`${part}: hyperlink ${ref} points at an address that is not http, https, mailto or tel`);
+          else if (checked.encoded) problems.push(`${part}: hyperlink ${ref} has a blank in its mailto or tel address (the writer writes it as %20)`);
         }
       }
       if (location !== undefined && cleanLocation(location) === undefined) problems.push(`${part}: hyperlink ${ref} has a location that is not valid`);

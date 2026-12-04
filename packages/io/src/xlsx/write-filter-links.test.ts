@@ -404,6 +404,24 @@ describe('exportXlsx: hyperlinks', () => {
     expect(w.rels).toContain('Target="HTTP://x.example"');
   });
 
+  it('writes a plain space of a mailto or tel address as %20 (the same address as import keeps), re-imports it unchanged, and never writes a space of an http address', async () => {
+    const w = await write(sheetOf({}, [['0:0', link('tel:+1 555 1234')], ['0:1', link({ url: 'mailto:a b@example.com?subject=hi there', tooltip: 't' })], ['0:2', link('https://a b')], ['0:3', link('tel:+1\t555')]]));
+    expect(w.rels).toContain('Target="tel:+1%20555%201234"');
+    expect(w.rels).toContain('Target="mailto:a%20b@example.com?subject=hi%20there"');
+    expect(w.rels).not.toMatch(/Target="[^"]* /);
+    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rIdLink1"/><hyperlink ref="B1" r:id="rIdLink2" tooltip="t"/>');
+    expect(w.xml).not.toContain('ref="C1"');
+    expect(w.xml).not.toContain('ref="D1"');
+    const back = (await importXlsx(w.bytes)).sheets[0];
+    expect(back.cells.get('0:0')?.hyperlink).toBe('tel:+1%20555%201234');
+    expect(back.cells.get('0:1')?.hyperlink).toEqual({ url: 'mailto:a%20b@example.com?subject=hi%20there', tooltip: 't' });
+    expect(back.cells.get('0:2')?.hyperlink).toBeUndefined();
+    // (import -> export -> import is a fixed point)
+    const again = await write(back);
+    expect((await importXlsx(again.bytes)).sheets[0].cells.get('0:0')?.hyperlink).toBe('tel:+1%20555%201234');
+    expect(again.rels).toContain('Target="tel:+1%20555%201234"');
+  });
+
   it('keeps the formula of a cell that has a link', async () => {
     const w = await write(sheetOf({}, [['0:0', { value: 3, formula: '1+2', hyperlink: 'https://a.example/' }]]));
     expect(w.xml).toContain('<c r="A1"><f>1+2</f><v>3</v></c>');

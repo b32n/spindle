@@ -15,7 +15,7 @@
       "count": 9,
       "effect": "approximated: the cell keeps its text, the link is not kept and is never opened or run",
       "id": "xlsx.links.unsafeScheme",
-      "label": "hyperlink(s) that are not http, https, mailto, tel or inside the workbook (script, file, data, relative or unreadable addresses)",
+      "label": "hyperlink(s) that are not http, https, mailto, tel or inside the workbook (script, file, data, relative or unreadable addresses, or a blank inside an http or https address)",
       "state": "approximated",
       "where": [
         "Links"

@@ -198,6 +198,21 @@ describe('links', () => {
     expect(ids(await full(bytes))).toEqual([]);
   });
 
+  it('counts a plain space in a mailto or tel address as xlsx.links.addressEncoded, state approximated (and not as unsafe); a space in http stays unsafe', async () => {
+    const bytes = await build([
+      {
+        name: 'L',
+        tail: '<hyperlinks><hyperlink ref="A1" r:id="a"/><hyperlink ref="A2" r:id="b"/><hyperlink ref="A3" r:id="c"/><hyperlink ref="A4" r:id="d"/></hyperlinks>',
+        rels: [rel('a', 'tel:+1 555 1234'), rel('b', 'mailto:a b@example.com'), rel('c', 'tel:+1&#9;555'), rel('d', 'https://a b')],
+      },
+    ]);
+    const report = await full(bytes);
+    expect(ids(report)).toEqual(['xlsx.links.addressEncoded', 'xlsx.links.unsafeScheme']);
+    expect(item(report, 'xlsx.links.addressEncoded')).toMatchObject({ count: 2, where: ['L'], state: 'approximated' });
+    expect(item(report, 'xlsx.links.addressEncoded')?.effect).toMatch(/^approximated: .*%20/);
+    expect(item(report, 'xlsx.links.unsafeScheme')).toMatchObject({ count: 2 });
+  });
+
   it('counts the refused ones among allowed ones and internal ones, and a link by its relationship, not its location', async () => {
     const bytes = await build([
       {

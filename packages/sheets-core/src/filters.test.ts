@@ -45,6 +45,16 @@ describe('sanitizeHyperlink', () => {
     expect(sanitizeHyperlink('http://x')).toBe('http://x');
   });
 
+  it('writes a plain space of a mailto or tel address as %20 (what is shown, followed and written), and refuses one in an http address', () => {
+    expect(sanitizeHyperlink('tel:+1 555 1234')).toBe('tel:+1%20555%201234');
+    expect(sanitizeHyperlink({ url: 'mailto:a b@c.d', tooltip: 't' })).toEqual({ url: 'mailto:a%20b@c.d', tooltip: 't' });
+    expect(sanitizeHyperlink(sanitizeHyperlink('tel:+1 555'))).toBe('tel:+1%20555');
+    expect(parseHyperlinkInput('tel:+1 555 1234')).toBe('tel:+1%20555%201234');
+    expect(sanitizeHyperlink('https://a b')).toBeUndefined();
+    expect(parseHyperlinkInput('https://a b')).toBeUndefined();
+    expect(sanitizeHyperlink('tel:+1\u00a0555')).toBeUndefined();
+  });
+
   it('refuses anything that is not an allowed scheme, hidden characters, empty and over-long text', () => {
     for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'file:///etc/passwd', 'vbscript:x', '/relative', 'www.example.com', '', '   ', 'http:', 'java\tscript:x', 'http://a\u0000b', 'http://a\u200bb', 'http://a\u00a0b', 'x'.repeat(5000), `https://${'a'.repeat(2100)}`]) {
       expect(sanitizeHyperlink(bad)).toBeUndefined();

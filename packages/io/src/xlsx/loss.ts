@@ -76,7 +76,7 @@ const TALLY_KEYS = [
   'printSetup', 'breaks', 'headerFooter',
   'dataBarExt', 'iconSetExt', 'formulaRule', 'stopIfTrue',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
-  'linksInternal', 'linksUnsafe', 'shapes', 'textBoxes', 'formControls', 'embedded',
+  'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded',
 ] as const;
 type Tallies = Record<(typeof TALLY_KEYS)[number], Tally>;
 const newTallies = (): Tallies => Object.fromEntries(TALLY_KEYS.map((k) => [k, new Tally()])) as Tallies;
@@ -502,10 +502,19 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.links.internal', 'internal hyperlink(s) (to a cell, a range or a name)', t.linksInternal.total, 'kept: the link jumps to its place in the workbook (a place that is not there is told when the link is followed)', t.linksInternal.where, 'kept');
   addFull(
     'xlsx.links.unsafeScheme',
-    'hyperlink(s) that are not http, https, mailto, tel or inside the workbook (script, file, data, relative or unreadable addresses)',
+    'hyperlink(s) that are not http, https, mailto, tel or inside the workbook (script, file, data, relative or unreadable addresses, or a blank inside an http or https address)',
     t.linksUnsafe.total,
     'approximated: the cell keeps its text, the link is not kept and is never opened or run',
     t.linksUnsafe.where,
+    'approximated'
+  );
+
+  addFull(
+    'xlsx.links.addressEncoded',
+    'mailto or tel hyperlink(s) with a blank in the address',
+    t.linksEncoded.total,
+    'approximated: each plain space of the address is kept as %20 (what the editor opens and writes back); Excel was not run on such an address',
+    t.linksEncoded.where,
     'approximated'
   );
 
@@ -788,7 +797,9 @@ function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): voi
   for (const link of links) {
     const rel = link.attrs.id === undefined ? undefined : byId.get(link.attrs.id);
     if (rel) {
-      if (!checkLinkAddress(rel.raw).ok) t.linksUnsafe.add(name);
+      const checked = checkLinkAddress(rel.raw);
+      if (!checked.ok) t.linksUnsafe.add(name);
+      else if (checked.encoded) t.linksEncoded.add(name);
     } else if (link.attrs.location !== undefined && cleanLocation(link.attrs.location) !== undefined) t.linksInternal.add(name);
   }
 }

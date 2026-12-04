@@ -19,6 +19,33 @@ describe('checkLinkAddress', () => {
     expect(checkLinkAddress('https://example.com/a b')).toEqual({ ok: false, reason: 'hidden' });
   });
 
+  it('writes a plain space of a mailto or tel address as %20 and says so (encoded), and the result is its own fixed point', () => {
+    expect(checkLinkAddress('tel:+1 555 1234')).toEqual({ ok: true, url: 'tel:+1%20555%201234', encoded: true });
+    expect(checkLinkAddress(' MAILTO:a b@example.com?subject=hello world ')).toEqual({ ok: true, url: 'MAILTO:a%20b@example.com?subject=hello%20world', encoded: true });
+    expect(checkLinkAddress('tel:+1%20555%201234')).toEqual({ ok: true, url: 'tel:+1%20555%201234' });
+    expect(checkLinkAddress('tel:+1  555')).toEqual({ ok: true, url: 'tel:+1%20%20555', encoded: true });
+    // (the encoded address is bounded as well: a space grows to three characters)
+    expect(checkLinkAddress(`tel:${' a'.repeat(1000)}`)).toEqual({ ok: false, reason: 'long' });
+    expect(checkLinkAddress(`tel:${' a'.repeat(400)}`)).toEqual({ ok: true, url: `tel:${'%20a'.repeat(400)}`, encoded: true });
+    // (nothing after the scheme is no address, with or without a blank)
+    expect(checkLinkAddress('mailto:')).toEqual({ ok: false, reason: 'scheme' });
+    expect(checkLinkAddress('mailto: ')).toEqual({ ok: false, reason: 'scheme' });
+  });
+
+  it('keeps https://a b refused (reason hidden: reported as an unsafe address, not as a scheme)', () => {
+    expect(checkLinkAddress('https://a b')).toEqual({ ok: false, reason: 'hidden' });
+    expect(checkLinkAddress('http://a b')).toEqual({ ok: false, reason: 'hidden' });
+    expect(readLinkTarget('https://a b', undefined, undefined)).toEqual({ kind: 'refused', reason: 'hidden' });
+    expect(writableLink('https://a b')).toBeUndefined();
+  });
+
+  it('reads and writes the encoded address', () => {
+    expect(readLinkTarget('tel:+1 555', undefined, undefined)).toEqual({ kind: 'link', link: 'tel:+1%20555' });
+    expect(readLinkTarget('tel:+1 555', undefined, 'call')).toEqual({ kind: 'link', link: { url: 'tel:+1%20555', tooltip: 'call' } });
+    expect(writableLink('mailto:a b@c.d')).toEqual({ url: 'mailto:a%20b@c.d' });
+    expect(writableLink({ url: 'tel:1 2', tooltip: 't' })).toEqual({ url: 'tel:1%202', tooltip: 't' });
+  });
+
   it('takes the blanks off the ends and answers with the address without them', () => {
     expect(checkLinkAddress('  https://example.com \n')).toEqual({ ok: true, url: 'https://example.com' });
     // (a byte order mark or a no-break space at an end goes with the blanks; inside the address it is refused)
@@ -50,8 +77,11 @@ describe('checkLinkAddress', () => {
     ['a NUL', 'https://example.com/\u0000', 'hidden'],
     ['a space inside an http address', 'https://a b', 'hidden'],
     ['a space in the path', 'http://example.com/a b', 'hidden'],
-    ['a space in a mailto address', 'mailto:a b@example.com', 'hidden'],
-    ['a space in a tel address', 'tel:+1 555 0100', 'hidden'],
+    ['a space in a relative path', 'my file.txt', 'hidden'],
+    ['a tab in a tel address', 'tel:+1\t555', 'hidden'],
+    ['a no-break space in a mailto address', 'mailto:a\u00a0b@example.com', 'hidden'],
+    ['an ideographic space in a tel address', 'tel:+1\u3000555', 'hidden'],
+    ['a space in a script', 'javascript: alert(1)', 'hidden'],
     ['an ideographic space inside', 'https://a\u3000b', 'hidden'],
     ['a line separator inside', 'https://a\u2028b', 'hidden'],
     ['a next-line character inside', 'https://a\u0085b', 'hidden'],

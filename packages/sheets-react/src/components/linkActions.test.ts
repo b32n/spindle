@@ -67,6 +67,8 @@ describe('linkOf, describeLink, followLabel', () => {
     expect(linkOf({ hyperlink: 'https://a.com' })).toBe('https://a.com');
     expect(linkOf({ hyperlink: 'javascript:alert(1)' as never })).toBeUndefined();
     expect(linkOf({ hyperlink: 'https://a b' as never })).toBeUndefined();
+    // a plain space of a phone number is shown as the encoded address
+    expect(linkOf({ hyperlink: 'tel:+1 555 1234' as never })).toBe('tel:+1%20555%201234');
     expect(linkOf({ hyperlink: { location: "'My Sheet'!A1" } })).toEqual({ location: "'My Sheet'!A1" });
     expect(linkOf({ hyperlink: { location: 'Sheet2!A1', tooltip: 'tip' } })).toEqual({ location: 'Sheet2!A1', tooltip: 'tip' });
   });
@@ -109,6 +111,14 @@ describe('followCellLink', () => {
     expect(followCellLink(wb, s1, { hyperlink: { url: 'mailto:a@b.c', tooltip: 't' } }, deps)).toBe('');
     expect(opened).toEqual(['https://a.com', 'mailto:a@b.c']);
     expect(jumps).toEqual([]);
+  });
+
+  it('a phone address with plain spaces is opened as the encoded address, and one with a space in an http address is refused', () => {
+    const { wb, s1, opened, deps } = book();
+    expect(followCellLink(wb, s1, { hyperlink: 'tel:+1 555 1234' as never }, deps)).toBe('');
+    expect(opened).toEqual(['tel:+1%20555%201234']);
+    expect(followCellLink(wb, s1, { hyperlink: 'https://a b' as never }, deps)).toBe('There is no link in this cell.');
+    expect(opened).toHaveLength(1);
   });
 
   it('an internal link jumps to the top-left cell of its place', () => {
@@ -230,6 +240,11 @@ describe('nextLink', () => {
 
   it('a valid address replaces the link', () => {
     expect(nextLink('https://new.com', { hyperlink: existing, value: 'x' })).toEqual({ hyperlink: 'https://new.com', value: 'x' });
+  });
+
+  it('a phone number typed with spaces is kept encoded, and shown as the link text', () => {
+    expect(nextLink('tel:+1 555 1234', undefined)).toEqual({ hyperlink: 'tel:+1%20555%201234', value: 'tel:+1%20555%201234' });
+    expect(nextLink('https://a b', { value: 'x' })).toEqual({ hyperlink: undefined, value: 'x' });
   });
 
   it('#Sheet2!A1 becomes an internal link', () => {
