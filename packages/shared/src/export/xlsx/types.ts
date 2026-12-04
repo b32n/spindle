@@ -257,8 +257,28 @@ export interface SpreadsheetDefinedName {
   comment?: string;
 }
 
+/**
+ * What the package says about itself (`docProps`). The writer reads no clock: the dates are the ones given here, and a package with none
+ * has none, so the same workbook always gives the same bytes. The application is `Spindle` unless the caller names another (the package
+ * never says it was written by an Excel that did not write it).
+ */
+export interface SpreadsheetExportMetadata {
+  title?: string;
+  creator?: string;
+  description?: string;
+  /** The `Application` of `docProps/app.xml`; absent: `Spindle`. */
+  application?: string;
+  /** The `AppVersion` of `docProps/app.xml`; absent: none is written (Excel's own is `16.0300`, a number the package has no claim to). */
+  appVersion?: string;
+  /** Written as the creation and modification time; absent: left out. */
+  created?: Date;
+  modified?: Date;
+}
+
 export interface SpreadsheetExportInput {
   sheets: SpreadsheetSheet[];
+  /** What the package says about itself (title, creator, dates, application); see `SpreadsheetExportMetadata`. */
+  metadata?: SpreadsheetExportMetadata;
   /** The workbook's defined names (names and print areas / titles), written as `definedNames` in the order given; ones the writer cannot write validly are left out. */
   definedNames?: SpreadsheetDefinedName[];
   /**

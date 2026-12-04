@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import type { SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { MAIN_NS, REL_NS } from './read/test-support';
 import { checkFiltersAndLinks, type SheetRelationship } from './validate-filter-links';
-import { validateNotesPackage } from './validate-notes';
+import { validateXlsxPackage } from './validate-package';
 import { MAX_LINKS } from './write-filter-links';
 import { exportXlsx } from './writer';
 import { parseXml } from './xml';
@@ -271,7 +271,7 @@ describe('checkFiltersAndLinks: hyperlinks', () => {
   });
 });
 
-describe('validateNotesPackage on a written package that is then damaged', () => {
+describe('validateXlsxPackage on a written package that is then damaged', () => {
   const sheet: SpreadsheetSheet = {
     name: 'S',
     cells: new Map([
@@ -290,14 +290,14 @@ describe('validateNotesPackage on a written package that is then damaged', () =>
     const text = await (zip.file(part) as JSZip.JSZipObject).async('string');
     const edited = edit(text);
     expect(edited).not.toBe(text);
-    zip.file(part, edited);
-    return validateNotesPackage(await zip.generateAsync({ type: 'uint8array' }));
+    zip.file(part, edited, { createFolders: false });
+    return validateXlsxPackage(await zip.generateAsync({ type: 'uint8array' }));
   }
   const SHEET = 'xl/worksheets/sheet1.xml';
   const RELS_PART = 'xl/worksheets/_rels/sheet1.xml.rels';
 
   it('accepts the package as written', async () => {
-    expect(await validateNotesPackage(good)).toEqual([]);
+    expect(await validateXlsxPackage(good)).toEqual([]);
   });
 
   it('reports a filter damaged in the sheet part, with the part named', async () => {
@@ -313,9 +313,9 @@ describe('validateNotesPackage on a written package that is then damaged', () =>
 
   it('reports a link damaged in the sheet part or its relationships', async () => {
     expect(await changed(SHEET, (t) => t.replace('ref="A2"', 'ref="A1"'))).toEqual([`${SHEET}: two hyperlinks on A1`]);
-    expect(await changed(SHEET, (t) => t.replace('r:id="rIdLink1"', 'r:id="rIdGone"'))).toEqual([`${SHEET}: hyperlink A1 names rIdGone, which is not an external hyperlink relationship of the sheet`]);
+    expect(await changed(SHEET, (t) => t.replace('r:id="rId1"', 'r:id="rIdGone"'))).toEqual([`${SHEET}: hyperlink A1 names rIdGone, which is not an external hyperlink relationship of the sheet`]);
     expect(await changed(RELS_PART, (t) => t.replace('Target="https://a.example/"', 'Target="javascript:alert(1)"'))).toEqual([`${SHEET}: hyperlink A1 points at an address that is not http, https, mailto or tel`]);
-    expect(await changed(RELS_PART, (t) => t.replace(' TargetMode="External"', ''))).toEqual([`${RELS_PART}: relationship rIdLink1 points at https://a.example/, which is not a part of the package`, `${SHEET}: hyperlink A1 names rIdLink1, which is not an external hyperlink relationship of the sheet`]);
+    expect(await changed(RELS_PART, (t) => t.replace(' TargetMode="External"', ''))).toEqual([`${RELS_PART}: relationship rId1 points at https://a.example/, which is not a part of the package`, `${SHEET}: hyperlink A1 names rId1, which is not an external hyperlink relationship of the sheet`]);
     expect(await changed(SHEET, (t) => t.replace('tooltip="tip"', 'tooltip="' + 'x'.repeat(300) + '"'))).toEqual([expect.stringMatching(/hyperlink A2 has a tooltip over 255 characters/)]);
   });
 });

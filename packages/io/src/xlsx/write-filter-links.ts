@@ -1,4 +1,3 @@
-import type JSZip from 'jszip';
 import type {
   SpreadsheetAutoFilter,
   SpreadsheetCell,
@@ -11,18 +10,17 @@ import { writableLink } from './links';
 import { columnLetters, MAX_COL, MAX_ROW } from './read/cell-ref';
 import { MAX_FILTER_TEXT, MAX_SORT_CONDITIONS } from './read/autofilter';
 import { NOT_XML } from './xml';
+import { REL_TYPE, type Relationships } from './write/package';
 
 // ---------------------------------------------------------------------------
-// `autoFilter` (with its criteria and the sort of it), the sheet's `sortState` and `hyperlinks` (S10), added to the sheets exceljs wrote,
-// in the places ECMA-376 gives them (CT_Worksheet order). Everything is checked again, as the editor can hold what a peer or a hostile
+// `autoFilter` (with its criteria and the sort of it), the sheet's `sortState` and `hyperlinks` (S10), made as children of the worksheet
+// (the sheet writer puts them where ECMA-376 gives them, CT_Worksheet order). Everything is checked again, as the editor can hold what a peer or a hostile
 // document put there: a range must be inside the sheet, a criteria must be one the format has with values in range, a link must pass the same
 // check as on import (`writableLink`), and at most `MAX_LINKS` links are written per sheet (Excel's own limit). What cannot be written is
 // left out and counted, so the file is never one Excel would repair.
 // ---------------------------------------------------------------------------
 
 export const MAX_LINKS = 65_530;
-const REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const R_NS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 
 const attr = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;');
 
@@ -176,62 +174,33 @@ export function linksOf(cells: ReadonlyMap<string, SpreadsheetCell>, report: Fil
   return found.map(({ row, col, link }) => ({ ref: `${columnLetters(col)}${row + 1}`, ...link }));
 }
 
-const AFTER_HYPERLINKS = ['<printOptions', '<pageMargins', '<pageSetup', '<headerFooter', '<rowBreaks', '<colBreaks', '<customProperties', '<cellWatches', '<ignoredErrors', '<smartTags', '<drawing', '<legacyDrawing', '<legacyDrawingHF', '<drawingHF', '<picture', '<oleObjects', '<controls', '<webPublishItems', '<tableParts', '<extLst'];
-const AFTER_SORT = ['<dataConsolidate', '<customSheetViews', '<mergeCells', '<phoneticPr', '<conditionalFormatting', '<dataValidations', '<hyperlinks', ...AFTER_HYPERLINKS];
-const AFTER_AUTOFILTER = ['<sortState', ...AFTER_SORT];
-
-/** `xml` with `element` put before the first of the top-level elements named in `successors` (the schema's later siblings), else at the end. */
-function insertBefore(xml: string, element: string, successors: readonly string[]): string {
-  const from = Math.max(xml.indexOf('</sheetData>'), 0);
-  let at = xml.lastIndexOf('</worksheet>');
-  for (const marker of successors) {
-    const found = xml.indexOf(marker, from);
-    if (found >= 0 && found < at) at = found;
-  }
-  return xml.slice(0, at) + element + xml.slice(at);
-}
-
 /**
- * Add the filter, sort and links of each sheet to the package (`part` names the part exceljs wrote for it). Sheets without any are not
- * touched. The relationships of the sheet gain one per distinct external address.
+ * The filter, the sort and the links of a sheet as the children of `worksheet` that hold them (`autoFilter`, `sortState`, `hyperlinks`),
+ * and the relationships (`rels` of the sheet) the links name: one per distinct external address. The package writer puts each child where
+ * ECMA-376 has it. Nothing is returned for a part the sheet does not have.
  */
-export async function addFiltersAndLinks(zip: JSZip, sheets: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }>): Promise<FilterLinkReport> {
-  const report: FilterLinkReport = { links: 0, filters: 0 };
-  for (const { part, sheet } of sheets) {
-    const { autoFilter, sortState } = filterXml(sheet, report);
-    const links = linksOf(sheet.cells, report);
-    if (autoFilter === undefined && sortState === undefined && links.length === 0) continue;
-    let xml = await (zip.file(part) as JSZip.JSZipObject).async('string');
-    if (links.length > 0) {
-      const relsPart = part.replace(/([^/]+)$/, '_rels/$1.rels');
-      const existing = zip.file(relsPart);
-      let rels = existing === null ? '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>' : await existing.async('string');
-      const ids = new Map<string, string>();
-      const added: string[] = [];
-      const items = links.map((l) => {
-        let id: string | undefined;
-        if (l.url !== undefined) {
-          id = ids.get(l.url);
-          if (id === undefined) {
-            id = `rIdLink${ids.size + 1}`;
-            ids.set(l.url, id);
-            added.push(`<Relationship Id="${id}" Type="${REL_TYPE}/hyperlink" Target="${attr(l.url)}" TargetMode="External"/>`);
-          }
+export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, report: FilterLinkReport): { autoFilter?: string; sortState?: string; hyperlinks?: string } {
+  const { autoFilter, sortState } = filterXml(sheet, report);
+  const links = linksOf(sheet.cells, report);
+  const out: { autoFilter?: string; sortState?: string; hyperlinks?: string } = {};
+  if (autoFilter !== undefined) out.autoFilter = autoFilter;
+  if (sortState !== undefined) out.sortState = sortState;
+  if (links.length > 0) {
+    const ids = new Map<string, string>();
+    const items = links.map((l) => {
+      let id: string | undefined;
+      if (l.url !== undefined) {
+        id = ids.get(l.url);
+        if (id === undefined) {
+          id = rels.add(`${REL_TYPE}/hyperlink`, l.url, true);
+          ids.set(l.url, id);
         }
-        return `<hyperlink ref="${l.ref}"${id === undefined ? '' : ` r:id="${id}"`}${l.location === undefined ? '' : ` location="${attr(l.location)}"`}${l.tooltip === undefined ? '' : ` tooltip="${attr(l.tooltip)}"`}/>`;
-      });
-      if (added.length > 0) {
-        rels = rels.replace('</Relationships>', `${added.join('')}</Relationships>`);
-        zip.file(relsPart, rels);
-        if (!xml.includes('xmlns:r=')) xml = xml.replace(/<worksheet\b/, `<worksheet ${R_NS}`);
       }
-      xml = insertBefore(xml, `<hyperlinks>${items.join('')}</hyperlinks>`, AFTER_HYPERLINKS);
-    }
-    if (sortState !== undefined) xml = insertBefore(xml, sortState, AFTER_SORT);
-    if (autoFilter !== undefined) xml = insertBefore(xml, autoFilter, AFTER_AUTOFILTER);
-    zip.file(part, xml);
+      return `<hyperlink ref="${l.ref}"${id === undefined ? '' : ` r:id="${id}"`}${l.location === undefined ? '' : ` location="${attr(l.location)}"`}${l.tooltip === undefined ? '' : ` tooltip="${attr(l.tooltip)}"`}/>`;
+    });
+    out.hyperlinks = `<hyperlinks>${items.join('')}</hyperlinks>`;
   }
-  return report;
+  return out;
 }
 
 /** The writer's warnings about what could not be written. */

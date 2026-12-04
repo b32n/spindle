@@ -1,8 +1,10 @@
-import type JSZip from 'jszip';
-import type { SpreadsheetCommentThread, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetCommentThread } from '@b32nio/spindle-shared/export/xlsx';
 import { columnLetters, MAX_COL, MAX_ROW } from './read/cell-ref';
 import { MAX_COMMENT_CHARS, UNKNOWN_AUTHOR } from './read/comments';
-import { NOT_XML, stripNotXml } from './xml';
+import { stripNotXml } from './xml';
+import { guid, isGuid } from './write/guid';
+import { PackageBuilder, REL_TYPE, Relationships, TYPE } from './write/package';
+import { xmlAttr } from './write/xml';
 
 // ---------------------------------------------------------------------------
 // Notes (S9): the comment threads of a sheet written as legacy notes: `xl/comments<N>.xml` (author list, one `<comment>` per cell) and the
@@ -11,10 +13,11 @@ import { NOT_XML, stripNotXml } from './xml';
 // so each value is checked again: a thread with no cell, no text or a comment that is not text is left out, text is cut at Excel's 32,767
 // characters and stripped of what XML cannot hold, and at most `MAX_NOTES` notes are written over the file.
 //
-// A threaded comment cannot be written until the package writer does not depend on `exceljs` (S14): a thread is written as ONE note whose
-// text holds every comment of it (`Author:` and the text, a blank line between), the author of the note is the root's, and the resolved
-// state is not kept. Each such thread is counted and reported to the caller. Two threads on one cell (Excel has one note a cell) are joined
-// into one note the same way, every comment of it naming its author, and each of the threads is counted as one that lost something.
+// A thread with replies (or one marked resolved, or one the editor says is threaded) is written as a threaded comment (S14): the
+// `threadedComments` part with a comment for each of the thread's comments (the first the root, the others replies to it, with their dates
+// and the resolved state), the `persons` part, and the legacy note Excel keeps beside each for a program that does not know them (author
+// `tc={id}`), which the reader takes for the same comment. Two threads on one cell (Excel has one note or thread a cell) are joined into one
+// note whose text holds every comment of both, each naming its author, and each of the threads is counted as one that lost something.
 // ---------------------------------------------------------------------------
 
 /** Most notes written over a file (the import limit `maxComments` by default: a file written here opens whole). */
@@ -26,8 +29,6 @@ const MAX_AUTHOR_CHARS = 255;
 const BLOCK = 1023;
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-const REL_TYPE = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const R_NS = 'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 
 const xmlText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
@@ -39,14 +40,38 @@ interface Note {
   text: string;
 }
 
-/** What `notesOf` found in a sheet. */
-export interface SheetNotes {
+/** One threaded comment ready to be written (the root of a thread, or a reply: `parentId` names the root). */
+interface Threaded {
+  id: string;
+  row: number;
+  col: number;
+  parentId?: string;
+  personId: string;
+  date?: string;
+  done: boolean;
+  text: string;
+}
+
+/** One person of the `persons` part. */
+export interface Person {
+  id: string;
+  name: string;
+}
+
+/** What `commentsOf` found in a sheet. */
+export interface SheetComments {
+  /** The legacy notes: the notes of the sheet, and one placeholder (author `tc={id}`) for each threaded comment, for a program that does not know them. */
   notes: Note[];
-  /** Threads written as a note with a reply in its text, marked resolved, or joined with another thread of the cell: what a note cannot keep. */
+  /** The threaded comments, in thread order, each thread's root first. */
+  threaded: Threaded[];
+  /** Threads written as a note holding more than their own text: the threads of one cell (a cell has one note or one thread) joined into one note, and threads past the limit. */
   flattened: number;
   /** Threads (or comments of them) left out because they cannot be written. */
   invalid: number;
 }
+
+/** Most threads written as threaded comments (each has a placeholder note with an author of its own, and a comments part names at most `MAX_AUTHORS` authors). */
+export const MAX_THREADED = 30_000;
 
 const validCell = (row: unknown, col: unknown): boolean =>
   typeof row === 'number' && typeof col === 'number' && Number.isInteger(row) && Number.isInteger(col) && row >= 0 && row < MAX_ROW && col >= 0 && col < MAX_COL;
@@ -59,11 +84,36 @@ const clean = (value: unknown, max: number): string | undefined => {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 };
 
-/** The notes a sheet's threads make, sorted by row then column (as Excel writes them); a cell's threads become one note. */
-export function notesOf(threads: readonly SpreadsheetCommentThread[] | undefined): SheetNotes {
-  const out: SheetNotes = { notes: [], flattened: 0, invalid: 0 };
+/** The date of a comment as `dT` has it (UTC, no zone), `undefined` when it is not a date. */
+const dateOf = (value: unknown): string | undefined => {
+  if (typeof value !== 'string' || value.length > 40) return undefined;
+  const ms = Date.parse(value);
+  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString().slice(0, 23);
+};
+
+/** The text of the note that stands in for a threaded comment in a program that does not read them (what Excel writes). */
+function placeholderText(lines: ReadonlyArray<{ author: string; text: string }>): string {
+  // network-allow: the address is text in a note for old versions of Excel, never requested
+  const head = '[Threaded comment]\n\nYour version of Excel allows you to read this threaded comment; however, any edits to it will get removed if the file is opened in a newer version of Excel. Learn more: https://go.microsoft.com/fwlink/?linkid=870924\n';
+  return clean(lines.map((l, i) => `${i === 0 ? head + '\nComment:' : 'Reply:'}\n    ${l.text}`).join('\n'), MAX_COMMENT_CHARS) as string;
+}
+
+/**
+ * The notes and threaded comments a sheet's threads make, sorted by row then column (as Excel writes them). A thread with replies, a
+ * resolved one or one the editor says is threaded (`kind`) is written as a threaded comment (with its placeholder note); any other is a
+ * note. A cell has one note or one thread, so the threads of one cell become one note whose text holds all of them, each comment naming
+ * its author: those are counted as `flattened`. `person` gives the id of an author (a person of the file keeps the id it had).
+ */
+export function commentsOf(threads: readonly SpreadsheetCommentThread[] | undefined, sheetNumber: number, person: (author: string, authorId: string | undefined) => string): SheetComments {
+  const out: SheetComments = { notes: [], threaded: [], flattened: 0, invalid: 0 };
   if (!Array.isArray(threads)) return out;
-  const byCell = new Map<number, { row: number; col: number; threads: Array<Array<{ author: string; text: string }>>; flat: boolean[] }>();
+  interface Line {
+    author: string;
+    authorId: string | undefined;
+    text: string;
+    date: string | undefined;
+  }
+  const byCell = new Map<number, { row: number; col: number; threads: Array<{ lines: Line[]; threaded: boolean; done: boolean }> }>();
   for (const thread of threads) {
     const row = (thread as Partial<SpreadsheetCommentThread> | null)?.row;
     const col = (thread as Partial<SpreadsheetCommentThread> | null)?.col;
@@ -72,36 +122,87 @@ export function notesOf(threads: readonly SpreadsheetCommentThread[] | undefined
       out.invalid++;
       continue;
     }
-    const lines: Array<{ author: string; text: string }> = [];
+    const lines: Line[] = [];
     for (const comment of comments) {
       const text = clean((comment as { text?: unknown } | null)?.text, MAX_COMMENT_CHARS);
       const author = clean((comment as { author?: unknown } | null)?.author, MAX_AUTHOR_CHARS);
+      const authorId = (comment as { authorId?: unknown } | null)?.authorId;
       if (text === undefined || author === undefined) out.invalid++;
-      else lines.push({ author, text });
+      else lines.push({ author, authorId: typeof authorId === 'string' ? authorId : undefined, text, date: dateOf((comment as { date?: unknown }).date) });
     }
     if (lines.length === 0) {
       out.invalid++;
       continue;
     }
-    const flat = lines.length > 1 || thread.resolved === true || thread.kind === 'threaded';
+    const threaded = lines.length > 1 || thread.resolved === true || thread.kind === 'threaded';
     const key = (row as number) * MAX_COL + (col as number);
     const known = byCell.get(key);
-    if (known === undefined) byCell.set(key, { row: row as number, col: col as number, threads: [lines], flat: [flat] });
-    else {
-      known.threads.push(lines);
-      known.flat.push(flat);
-    }
+    const entry = { lines, threaded, done: thread.resolved === true };
+    if (known === undefined) byCell.set(key, { row: row as number, col: col as number, threads: [entry] });
+    else known.threads.push(entry);
   }
+  let threadedCount = 0;
   for (const [, cell] of [...byCell].sort((a, b) => a[0] - b[0])) {
+    const only = cell.threads.length === 1 ? cell.threads[0] : undefined;
+    if (only !== undefined && only.threaded && threadedCount < MAX_THREADED) {
+      const rootId = guid(`thread:${sheetNumber}:${cell.row}:${cell.col}`);
+      only.lines.forEach((l, i) => {
+        const comment: Threaded = { id: i === 0 ? rootId : guid(`thread:${sheetNumber}:${cell.row}:${cell.col}:${i}`), row: cell.row, col: cell.col, personId: person(l.author, l.authorId), done: only.done && i === 0, text: l.text };
+        if (i > 0) comment.parentId = rootId;
+        if (l.date !== undefined) comment.date = l.date;
+        out.threaded.push(comment);
+      });
+      threadedCount++;
+      out.notes.push({ row: cell.row, col: cell.col, author: `tc=${rootId}`, text: placeholderText(only.lines) });
+      continue;
+    }
     // a cell's threads become one note (Excel has one note a cell): every comment then names its author (the note's own author is the first's)
-    // and every thread of it is counted as flattened, the first as well as those joined to it
     const joined = cell.threads.length > 1;
-    out.flattened += cell.flat.filter((f) => f || joined).length;
-    const label = (l: { author: string; text: string }): string => `${l.author === '' ? UNKNOWN_AUTHOR : l.author}:\n${l.text}`;
-    const blocks = cell.threads.map((lines) => (lines.length === 1 && !joined ? lines[0].text : lines.map(label).join('\n\n')));
-    out.notes.push({ row: cell.row, col: cell.col, author: cell.threads[0][0].author, text: clean(blocks.join('\n\n'), MAX_COMMENT_CHARS) as string });
+    // (a thread that is one alone and not written as threaded is one with replies, or resolved, or marked threaded, past `MAX_THREADED`)
+    const flat = joined || cell.threads[0].threaded;
+    if (flat) out.flattened += cell.threads.length;
+    const label = (l: Line): string => `${l.author === '' ? UNKNOWN_AUTHOR : l.author}:\n${l.text}`;
+    const blocks = cell.threads.map((t) => (t.lines.length === 1 && !joined ? t.lines[0].text : t.lines.map(label).join('\n\n')));
+    out.notes.push({ row: cell.row, col: cell.col, author: cell.threads[0].lines[0].author, text: clean(blocks.join('\n\n'), MAX_COMMENT_CHARS) as string });
   }
+  out.notes.sort((a, b) => a.row - b.row || a.col - b.col);
   return out;
+}
+
+/** The persons a package's threaded comments name, by id, in the order first met (the ids are the file's own GUIDs where a comment has one). */
+export class PersonTable {
+  private readonly byId = new Map<string, string>();
+
+  /** The id of an author: the person id the comment came with when it is a GUID, else one made from the name (the same name is the same person). */
+  idOf(author: string, authorId: string | undefined): string {
+    const id = isGuid(authorId) ? authorId.toUpperCase() : guid(`person:${author}`);
+    if (!this.byId.has(id)) this.byId.set(id, author === '' ? UNKNOWN_AUTHOR : author);
+    return id;
+  }
+
+  get size(): number {
+    return this.byId.size;
+  }
+
+  list(): Person[] {
+    return [...this.byId].map(([id, name]) => ({ id, name }));
+  }
+}
+
+const TC_NS = 'http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments';
+
+/** The `threadedComments` part. */
+export function threadedXml(comments: readonly Threaded[]): string {
+  const body = comments
+    .map((c) => `<threadedComment ref="${columnLetters(c.col)}${c.row + 1}"${c.date === undefined ? '' : ` dT="${c.date}"`} personId="${c.personId}" id="${c.id}"${c.parentId === undefined ? '' : ` parentId="${c.parentId}"`} done="${c.done ? 1 : 0}"><text>${xmlText(c.text)}</text></threadedComment>`)
+    .join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<ThreadedComments xmlns="${TC_NS}" xmlns:x="${MAIN}">${body}</ThreadedComments>`;
+}
+
+/** The `persons` part. */
+export function personsXml(persons: readonly Person[]): string {
+  const body = persons.map((p) => `<person displayName="${xmlAttr(clean(p.name, MAX_AUTHOR_CHARS) as string)}" id="${p.id}" userId="${xmlAttr(clean(p.name, MAX_AUTHOR_CHARS) as string)}" providerId="None"/>`).join('');
+  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<personList xmlns="${TC_NS}" xmlns:x="${MAIN}">${body}</personList>`;
 }
 
 /** The `comments` part for the notes. */
@@ -160,87 +261,61 @@ export function vmlXml(notes: readonly Note[], blocks: readonly number[]): strin
   );
 }
 
-/** True when any of the texts holds a character XML cannot hold (the notes are stripped of them: this is the check that nothing slipped through). */
-export const refusesXml = (...texts: string[]): boolean => texts.some((t) => NOT_XML.test(t));
-
-/** What `addNotes` reports: the threads written as notes that lost something, those left out, and notes past the file's limit. */
+/** What `addComments` reports: the threads written as notes that lost something, those left out, and notes past the file's limit. */
 export interface NoteReport {
+  /** Notes and threaded comments (a thread counts once) written. */
   written: number;
   flattened: number;
   invalid: number;
   overLimit: number;
-  /** Notes the writer would not write because their parts could not be written safely (a part of that name already there, a character XML cannot hold). */
-  refused: number;
+}
+
+/** The parts a sheet's comments are written as, and the relationship that ties the VML drawing to the sheet. */
+export interface SheetCommentParts {
+  /** The id (in the sheet's relationships) of the VML drawing: `<legacyDrawing r:id>`. */
+  legacyDrawing: string;
 }
 
 /**
- * The notes of every sheet added to the package (`sheetPart` names the part exceljs wrote for each sheet, `threads` its threads, in sheet
- * order), with the content types and relationships that tie them to it. Sheets without a note are not touched.
+ * Write the comments of one sheet into the package: the comments part with its notes, the VML drawing that gives each its box, and the
+ * threaded comments part when there are threads, each with the relationship that names it from the sheet (`rels`). `sheetNumber` is the
+ * sheet's number in the package. Returns what the sheet must name (`<legacyDrawing>`), or `undefined` when it has no comment to write.
+ * `written` is how many notes the file holds so far (over the whole file: at most `MAX_NOTES`).
  */
-export async function addNotes(zip: JSZip, sheets: ReadonlyArray<{ part: string; sheet: SpreadsheetSheet }>): Promise<NoteReport> {
-  const report: NoteReport = { written: 0, flattened: 0, invalid: 0, overLimit: 0, refused: 0 };
-  const blocks = new ShapeBlocks();
-  let written = 0;
-  let needsVml = false;
-  const overrides: string[] = [];
-  for (const { part, sheet } of sheets) {
-    const found = notesOf(sheet.threads);
-    report.flattened += found.flattened;
-    report.invalid += found.invalid;
-    let notes = found.notes;
-    if (written + notes.length > MAX_NOTES) {
-      report.overLimit += written + notes.length - MAX_NOTES;
-      notes = notes.slice(0, Math.max(MAX_NOTES - written, 0));
-    }
-    if (notes.length === 0) continue;
-    const number = /sheet(\d+)\.xml$/.exec(part)?.[1];
-    const commentsPart = `xl/comments${number}.xml`;
-    const vmlPart = `xl/drawings/vmlDrawing${number}.vml`;
-    const ids = blocks.take(notes.length);
-    const comments = commentsXml(notes);
-    const vml = vmlXml(notes, ids);
-    // the guard: a part that is already there is not written over (a package never names a part twice), and nothing XML cannot hold is written
-    if (number === undefined || zip.file(commentsPart) !== null || zip.file(vmlPart) !== null || refusesXml(comments, vml)) {
-      report.refused += notes.length;
-      continue;
-    }
-    written += notes.length;
-    needsVml = true;
-    zip.file(commentsPart, comments);
-    zip.file(vmlPart, vml);
-    overrides.push(`<Override PartName="/${commentsPart}" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>`);
-    // the sheet: its relationships (exceljs wrote some for a hyperlink, perhaps) gain the two, and `<legacyDrawing>` goes where the schema has it
-    const relsPart = part.replace(/([^/]+)$/, '_rels/$1.rels');
-    const rels = zip.file(relsPart) === null ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>` : await (zip.file(relsPart) as JSZip.JSZipObject).async('string');
-    zip.file(
-      relsPart,
-      rels.replace(
-        '</Relationships>',
-        `<Relationship Id="rIdNotesComments" Type="${REL_TYPE}/comments" Target="../comments${number}.xml"/><Relationship Id="rIdNotesVml" Type="${REL_TYPE}/vmlDrawing" Target="../drawings/vmlDrawing${number}.vml"/></Relationships>`
-      )
-    );
-    let xml = await (zip.file(part) as JSZip.JSZipObject).async('string');
-    if (!xml.includes('xmlns:r=')) xml = xml.replace(/<worksheet\b/, `<worksheet ${R_NS}`);
-    const at = ['<tableParts', '<extLst', '</worksheet>'].map((marker) => xml.indexOf(marker)).filter((i) => i >= 0);
-    const insert = Math.min(...at);
-    zip.file(part, `${xml.slice(0, insert)}<legacyDrawing r:id="rIdNotesVml"/>${xml.slice(insert)}`);
+export function addComments(pkg: PackageBuilder, rels: Relationships, sheetNumber: number, found: SheetComments, blocks: ShapeBlocks, written: number, report: NoteReport): SheetCommentParts | undefined {
+  report.flattened += found.flattened;
+  report.invalid += found.invalid;
+  let { notes, threaded } = found;
+  if (written + notes.length > MAX_NOTES) {
+    report.overLimit += written + notes.length - MAX_NOTES;
+    // (the placeholder notes that are cut take their threaded comments with them: a thread with no placeholder is not written)
+    const room = Math.max(MAX_NOTES - written, 0);
+    const keep = new Set(notes.slice(0, room).map((n) => n.author));
+    notes = notes.slice(0, room);
+    threaded = threaded.filter((t) => keep.has(`tc=${t.parentId ?? t.id}`));
   }
-  report.written = written;
-  if (overrides.length > 0 || needsVml) {
-    const types = await (zip.file('[Content_Types].xml') as JSZip.JSZipObject).async('string');
-    const vml = /Extension="vml"/i.test(types) ? '' : '<Default Extension="vml" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>';
-    zip.file('[Content_Types].xml', types.replace('</Types>', `${vml}${overrides.join('')}</Types>`));
+  if (notes.length === 0) return undefined;
+  report.written += notes.length;
+  const commentsPart = `xl/comments${sheetNumber}.xml`;
+  const vmlPart = `xl/drawings/vmlDrawing${sheetNumber}.vml`;
+  pkg.add(commentsPart, commentsXml(notes), TYPE.comments);
+  pkg.add(vmlPart, vmlXml(notes, blocks.take(notes.length)));
+  pkg.addDefault('vml', TYPE.vml);
+  rels.add(`${REL_TYPE}/comments`, `../comments${sheetNumber}.xml`);
+  const legacyDrawing = rels.add(`${REL_TYPE}/vmlDrawing`, `../drawings/vmlDrawing${sheetNumber}.vml`);
+  if (threaded.length > 0) {
+    const part = `xl/threadedComments/threadedComment${sheetNumber}.xml`;
+    pkg.add(part, threadedXml(threaded), TYPE.threadedComments);
+    rels.add('http://schemas.microsoft.com/office/2017/10/relationships/threadedComment', `../threadedComments/threadedComment${sheetNumber}.xml`);
   }
-  return report;
+  return { legacyDrawing };
 }
 
-/** The writer's warnings about what the notes could not keep. */
+/** The writer's warnings about what the comments could not keep. */
 export function noteWarnings(report: NoteReport): string[] {
   const out: string[] = [];
-  if (report.flattened > 0) out.push(`${report.flattened} comment thread(s) were saved as notes: replies are in the note's text, each with its author, a resolved thread is no longer marked, the dates of the comments are not written, and the threads of one cell are one note (threaded comments are not written yet).`);
+  if (report.flattened > 0) out.push(`${report.flattened} comment thread(s) were saved as notes: the threads of one cell are one note (a cell has one note or one thread in the file), the replies are in the note's text, each with its author, and the dates and the resolved state are not written.`);
   if (report.invalid > 0) out.push(`${report.invalid} comment(s) were left out of the file: no cell of the sheet, or no text.`);
   if (report.overLimit > 0) out.push(`${report.overLimit} note(s) were left out of the file (at most ${MAX_NOTES} are written).`);
-  if (report.refused > 0) out.push(`${report.refused} note(s) were left out of the file: they could not be written safely.`);
   return out;
 }
-

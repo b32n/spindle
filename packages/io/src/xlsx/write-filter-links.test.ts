@@ -1,8 +1,12 @@
 import JSZip from 'jszip';
 import type { SpreadsheetAutoFilter, SpreadsheetCell, SpreadsheetCommentThread, SpreadsheetFilterCriteria, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
 import { importXlsx } from './reader';
-import { validateNotesPackage } from './validate-notes';
-import { addFiltersAndLinks, filterLinkWarnings, filterXml, linksOf, MAX_LINKS } from './write-filter-links';
+import { validateXlsxPackage } from './validate-package';
+import { filterLinkWarnings, filtersAndLinks, filterXml, linksOf, MAX_LINKS } from './write-filter-links';
+import { Relationships } from './write/package';
+import { emptySheetReport, writeSheet, type WorksheetChild } from './write/sheet';
+import { SharedStrings } from './write/strings';
+import { StyleTable } from './write/styles';
 import { exportXlsx as exportRaw } from './writer';
 
 // What the writer puts in a sheet part for the filter, the sort and the links (S10): exact snippets, the checks of the package validator,
@@ -26,7 +30,7 @@ interface Written {
 async function write(sheet: SpreadsheetSheet | SpreadsheetSheet[]): Promise<Written> {
   const warnings: string[] = [];
   const bytes = await exportRaw({ sheets: Array.isArray(sheet) ? sheet : [sheet], onWarning: (m) => warnings.push(m) });
-  expect(await validateNotesPackage(bytes)).toEqual([]);
+  expect(await validateXlsxPackage(bytes)).toEqual([]);
   const zip = await JSZip.loadAsync(bytes);
   const rels = zip.file('xl/worksheets/_rels/sheet1.xml.rels');
   return { xml: await (zip.file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject).async('string'), rels: rels === null ? '' : await rels.async('string'), warnings, zip, bytes };
@@ -377,10 +381,10 @@ describe('exportXlsx: hyperlinks', () => {
   it('writes an external relationship for each distinct address, r:id on the link, and keeps the text of the cell', async () => {
     const w = await write(sheetOf({}, [['0:0', link('https://a.example/')], ['1:0', link('https://a.example/')], ['2:0', link('https://b.example/?x=1&y=2')], ['3:0', link({ url: 'mailto:me@example.com', tooltip: 'Mail "me" <now>' })]]));
     expect(w.xml).toContain(
-      '<hyperlinks><hyperlink ref="A1" r:id="rIdLink1"/><hyperlink ref="A2" r:id="rIdLink1"/><hyperlink ref="A3" r:id="rIdLink2"/><hyperlink ref="A4" r:id="rIdLink3" tooltip="Mail &quot;me&quot; &lt;now&gt;"/></hyperlinks>'
+      '<hyperlinks><hyperlink ref="A1" r:id="rId1"/><hyperlink ref="A2" r:id="rId1"/><hyperlink ref="A3" r:id="rId2"/><hyperlink ref="A4" r:id="rId3" tooltip="Mail &quot;me&quot; &lt;now&gt;"/></hyperlinks>'
     );
     expect(w.rels.match(/<Relationship /g)).toHaveLength(3);
-    expect(w.rels).toContain('<Relationship Id="rIdLink1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://a.example/" TargetMode="External"/>');
+    expect(w.rels).toContain('<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://a.example/" TargetMode="External"/>');
     expect(w.rels).toContain('Target="https://b.example/?x=1&amp;y=2" TargetMode="External"');
     expect(w.warnings).toEqual([]);
     const back = (await importXlsx(w.bytes)).sheets[0];
@@ -393,13 +397,13 @@ describe('exportXlsx: hyperlinks', () => {
     const w = await write(sheetOf({}, [['0:0', link({ location: "'My Sheet'!A1:B2", tooltip: 'go\tthere\nmore' })], ['0:1', link({ location: 'Name' })]]));
     expect(w.xml).toContain(`<hyperlinks><hyperlink ref="A1" location="'My Sheet'!A1:B2" tooltip="go&#9;there&#10;more"/><hyperlink ref="B1" location="Name"/></hyperlinks>`);
     expect(w.rels).not.toContain('hyperlink');
-    expect(w.xml).not.toContain('r:id="rIdLink');
+    expect(w.xml).not.toContain('r:id="rId');
     expect((await importXlsx(w.bytes)).sheets[0].cells.get('0:0')?.hyperlink).toEqual({ location: "'My Sheet'!A1:B2", tooltip: 'go\tthere\nmore' });
   });
 
   it('a link with a url wins over a location of the same object (the url is the link), and tel and https are written', async () => {
     const w = await write(sheetOf({}, [['0:0', link({ url: 'tel:+49123', location: 'X!A1' })], ['0:1', link('  HTTP://x.example  ')]]));
-    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rIdLink1"/><hyperlink ref="B1" r:id="rIdLink2"/>');
+    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rId1"/><hyperlink ref="B1" r:id="rId2"/>');
     expect(w.rels).toContain('Target="tel:+49123"');
     expect(w.rels).toContain('Target="HTTP://x.example"');
   });
@@ -409,7 +413,7 @@ describe('exportXlsx: hyperlinks', () => {
     expect(w.rels).toContain('Target="tel:+1%20555%201234"');
     expect(w.rels).toContain('Target="mailto:a%20b@example.com?subject=hi%20there"');
     expect(w.rels).not.toMatch(/Target="[^"]* /);
-    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rIdLink1"/><hyperlink ref="B1" r:id="rIdLink2" tooltip="t"/>');
+    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rId1"/><hyperlink ref="B1" r:id="rId2" tooltip="t"/>');
     expect(w.xml).not.toContain('ref="C1"');
     expect(w.xml).not.toContain('ref="D1"');
     const back = (await importXlsx(w.bytes)).sheets[0];
@@ -425,7 +429,7 @@ describe('exportXlsx: hyperlinks', () => {
   it('keeps the formula of a cell that has a link', async () => {
     const w = await write(sheetOf({}, [['0:0', { value: 3, formula: '1+2', hyperlink: 'https://a.example/' }]]));
     expect(w.xml).toContain('<c r="A1"><f>1+2</f><v>3</v></c>');
-    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rIdLink1"/>');
+    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rId1"/>');
     expect((await importXlsx(w.bytes)).sheets[0].cells.get('0:0')).toMatchObject({ value: 3, formula: '1+2', hyperlink: 'https://a.example/' });
   });
 
@@ -433,12 +437,12 @@ describe('exportXlsx: hyperlinks', () => {
     const w = await write(sheetOf({}, [['0:0', { value: null, hyperlink: 'https://a.example/' }], ['0:1', { value: null, hyperlink: { location: 'Sheet2!A1' } }]]));
     const back = (await importXlsx(w.bytes)).sheets[0];
     expect(back.cells.get('0:0')).toMatchObject({ value: 'https://a.example/', hyperlink: 'https://a.example/' });
-    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rIdLink1"/><hyperlink ref="B1" location="Sheet2!A1"/>');
+    expect(w.xml).toContain('<hyperlink ref="A1" r:id="rId1"/><hyperlink ref="B1" location="Sheet2!A1"/>');
   });
 
   it('writes the link of the anchor of a merged range', async () => {
     const w = await write(sheetOf({ mergedRanges: [range(0, 0, 1, 1)] }, [['0:0', link('https://a.example/')]]));
-    expect(w.xml).toContain('<mergeCells count="1"><mergeCell ref="A1:B2"/></mergeCells><hyperlinks><hyperlink ref="A1" r:id="rIdLink1"/></hyperlinks>');
+    expect(w.xml).toContain('<mergeCells count="1"><mergeCell ref="A1:B2"/></mergeCells><hyperlinks><hyperlink ref="A1" r:id="rId1"/></hyperlinks>');
     expect((await importXlsx(w.bytes)).sheets[0].cells.get('0:0')?.hyperlink).toBe('https://a.example/');
   });
 
@@ -468,7 +472,7 @@ describe('exportXlsx: hyperlinks', () => {
     ['an object with a url that is not text', { url: { toString: () => 'https://a.example/' } }],
   ])('does not write %s, counts it, and keeps the cell text', async (_why, bad) => {
     const w = await write(sheetOf({}, [['0:0', link(bad)], ['0:1', link('https://ok.example/')]]));
-    expect(w.xml).toContain('<hyperlinks><hyperlink ref="B1" r:id="rIdLink1"/></hyperlinks>');
+    expect(w.xml).toContain('<hyperlinks><hyperlink ref="B1" r:id="rId1"/></hyperlinks>');
     expect(w.rels.match(/<Relationship /g)).toHaveLength(1);
     expect(w.warnings).toEqual([LINKS_WARNING(1)]);
     expect((await importXlsx(w.bytes)).sheets[0].cells.get('0:0')?.value).toBe('text');
@@ -524,40 +528,44 @@ describe('exportXlsx: the order of the elements', () => {
     return { range: r, conditions: [{ column: 0 }] };
   }
 
-  it('inserts into a sheet part that has every later sibling, each before the first of its successors', async () => {
-    const zip = new JSZip();
-    zip.file(
-      'xl/worksheets/sheet1.xml',
-      '<worksheet><sheetData/><sheetProtection sheet="1"/><dataConsolidate/><customSheetViews/><mergeCells count="0"/><phoneticPr/><conditionalFormatting sqref="A1"/><dataValidations count="0"/><printOptions/><pageMargins/><pageSetup/><headerFooter/><rowBreaks/><colBreaks/><drawing r:id="d"/><legacyDrawing r:id="l"/><tableParts count="0"/><extLst/></worksheet>'
-    );
+  it('puts the three children where CT_Worksheet has them among every later sibling, each before the first of its successors', () => {
     const sheet = sheetOf({ autoFilter: filter([column(values('a'))]), sortState: { range: range(1, 0, 9, 3), conditions: [{ column: 0 }] } }, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]);
-    const report = await addFiltersAndLinks(zip, [{ part: 'xl/worksheets/sheet1.xml', sheet }]);
-    expect(report).toEqual({ links: 0, filters: 0 });
-    const xml = await (zip.file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject).async('string');
+    const rels = new Relationships();
+    const found = filtersAndLinks(sheet, rels, { links: 0, filters: 0 });
+    // the sheet writer is given every sibling the schema has after sheetData, and puts the three where they belong
+    const siblings: Partial<Record<WorksheetChild, string>> = {
+      sheetProtection: '<sheetProtection sheet="1"/>', dataConsolidate: '<dataConsolidate/>', customSheetViews: '<customSheetViews/>', phoneticPr: '<phoneticPr/>',
+      conditionalFormatting: '<conditionalFormatting sqref="A1"/>', dataValidations: '<dataValidations count="0"/>', printOptions: '<printOptions/>', pageSetup: '<pageSetup/>',
+      headerFooter: '<headerFooter/>', rowBreaks: '<rowBreaks/>', colBreaks: '<colBreaks/>', drawing: '<drawing r:id="d"/>', legacyDrawing: '<legacyDrawing r:id="l"/>', tableParts: '<tableParts count="0"/>', extLst: '<extLst/>',
+    };
+    const written = writeSheet(sheet, { styles: new StyleTable(), strings: new SharedStrings(), report: emptySheetReport(), selected: true, children: { ...siblings, ...found }, usesRelationships: true });
+    const xml = new TextDecoder().decode(written.bytes);
     const names = [...xml.matchAll(/<([A-Za-z]+)[\s/>]/g)].map((m) => m[1]);
-    expect(names).toEqual([
-      'worksheet', 'sheetData', 'sheetProtection', 'autoFilter', 'filterColumn', 'filters', 'filter', 'sortState', 'sortCondition', 'dataConsolidate', 'customSheetViews', 'mergeCells', 'phoneticPr',
-      'conditionalFormatting', 'dataValidations', 'hyperlinks', 'hyperlink', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'drawing', 'legacyDrawing', 'tableParts', 'extLst',
+    // (sortState is inside the autoFilter here: its range is the data rows of the filter's)
+    expect(names.filter((n) => n !== 'row' && n !== 'c' && n !== 'v')).toEqual([
+      'worksheet', 'dimension', 'sheetViews', 'sheetView', 'sheetFormatPr', 'sheetData', 'sheetProtection', 'autoFilter', 'filterColumn', 'filters', 'filter', 'sortState', 'sortCondition', 'dataConsolidate',
+      'customSheetViews', 'phoneticPr', 'conditionalFormatting', 'dataValidations', 'hyperlinks', 'hyperlink', 'printOptions', 'pageMargins', 'pageSetup', 'headerFooter', 'rowBreaks', 'colBreaks', 'drawing',
+      'legacyDrawing', 'tableParts', 'extLst',
     ]);
-    // the namespace of r is declared once, and the relationships part was made
-    expect(xml).toMatch(/^<worksheet xmlns:r="http:\/\/schemas.openxmlformats.org\/officeDocument\/2006\/relationships">/);
-    expect(await (zip.file('xl/worksheets/_rels/sheet1.xml.rels') as JSZip.JSZipObject).async('string')).toContain('rIdLink1');
+    // the namespace of r is declared once
+    expect(xml.match(/xmlns:r=/g)).toHaveLength(1);
+    expect(rels.xml()).toContain('Id="rId1"');
   });
 
-  it('appends before the end tag when there is no successor, and adds to the relationships that exist', async () => {
-    const zip = new JSZip();
-    zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData/></worksheet>');
-    zip.file('xl/worksheets/_rels/sheet1.xml.rels', '<Relationships><Relationship Id="rId1"/></Relationships>');
-    await addFiltersAndLinks(zip, [{ part: 'xl/worksheets/sheet1.xml', sheet: sheetOf({}, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]) }]);
-    expect(await (zip.file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject).async('string')).toBe('<worksheet xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheetData/><hyperlinks><hyperlink ref="A1" r:id="rIdLink1"/></hyperlinks></worksheet>');
-    expect(await (zip.file('xl/worksheets/_rels/sheet1.xml.rels') as JSZip.JSZipObject).async('string')).toMatch(/^<Relationships><Relationship Id="rId1"\/><Relationship Id="rIdLink1"/);
+  it('names a link by the next relationship id of the sheet, after the relationships it has', () => {
+    const rels = new Relationships();
+    rels.add('http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments', '../comments1.xml');
+    const found = filtersAndLinks(sheetOf({}, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]), rels, { links: 0, filters: 0 });
+    expect(found).toEqual({ hyperlinks: '<hyperlinks><hyperlink ref="A1" r:id="rId2"/></hyperlinks>' });
+    expect(rels.xml()).toMatch(/<Relationship Id="rId1"[^>]*\/><Relationship Id="rId2"[^>]*Target="https:\/\/a.example\/" TargetMode="External"\/>/);
   });
 
-  it('a sheet with nothing to write is not touched', async () => {
-    const zip = new JSZip();
-    zip.file('xl/worksheets/sheet1.xml', '<worksheet><sheetData/></worksheet>');
-    expect(await addFiltersAndLinks(zip, [{ part: 'xl/worksheets/sheet1.xml', sheet: sheetOf() }])).toEqual({ links: 0, filters: 0 });
-    expect(await (zip.file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject).async('string')).toBe('<worksheet><sheetData/></worksheet>');
+  it('a sheet with nothing to write gives nothing and adds no relationship', () => {
+    const rels = new Relationships();
+    const report = { links: 0, filters: 0 };
+    expect(filtersAndLinks(sheetOf(), rels, report)).toEqual({});
+    expect(rels.list).toEqual([]);
+    expect(report).toEqual({ links: 0, filters: 0 });
   });
 
   it('filterXml puts the sort inside only when the sort range is the filter range', () => {
@@ -589,7 +597,7 @@ describe('exportXlsx: notes and links in one sheet', () => {
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     const ids = [...w.rels.matchAll(/Id="([^"]+)"/g)].map((m) => m[1]);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(ids).toEqual(expect.arrayContaining(['rIdLink1', 'rIdLink2', 'rIdNotesComments', 'rIdNotesVml']));
+    expect(ids).toEqual(['rId1', 'rId2', 'rId3', 'rId4']);
     expect(w.xml.match(/xmlns:r=/g)).toHaveLength(1);
     const back = (await importXlsx(w.bytes)).sheets[0];
     expect(back.threads).toHaveLength(1);
@@ -601,7 +609,7 @@ describe('exportXlsx: notes and links in one sheet', () => {
     const w = await write([sheetOf({}, [['0:0', { value: 1 }]]), { ...sheetOf({}, [['0:0', { value: 'l', hyperlink: 'https://a.example/' }]]), name: 'T' }]);
     expect(w.rels).toBe('');
     const second = await (w.zip.file('xl/worksheets/_rels/sheet2.xml.rels') as JSZip.JSZipObject).async('string');
-    expect(second).toContain('rIdLink1');
+    expect(second).toContain('rId1');
     expect((await importXlsx(w.bytes)).sheets[1].cells.get('0:0')?.hyperlink).toBe('https://a.example/');
   });
 });

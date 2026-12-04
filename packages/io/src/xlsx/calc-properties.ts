@@ -9,7 +9,7 @@ const BOOLEANS = ['iterate', 'fullCalcOnLoad', 'calcOnSave', 'fullPrecision', 'c
 
 /**
  * The attributes of a `<calcPr>` element for these calculation settings, or `undefined` when there is nothing to write beyond the
- * `calcId` exceljs always writes. Every attribute is checked against ECMA-376 and Excel's ranges (`calcMode` one of three words, `refMode`
+ * `calcId` the writer always writes. Every attribute is checked against ECMA-376 and Excel's ranges (`calcMode` one of three words, `refMode`
  * `A1` or `R1C1`, `iterateCount` a whole number 1 to 32767, `iterateDelta` a finite number of 0 or more, the rest booleans): the settings
  * can come from a peer or a saved document, and anything else is left out rather than written. `calcId` is the one the writer always uses.
  * `fullCalcOnLoad` is written as the settings have it (`1` for true, `0` for false); when they say nothing it is `1` only if the workbook

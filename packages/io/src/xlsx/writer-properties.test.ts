@@ -1,10 +1,17 @@
 import JSZip from 'jszip';
-import { exportXlsx } from './writer';
+import { exportXlsx as exportRaw } from './writer';
+import { validateXlsxPackage, zipEntryDates } from './validate-package';
 import { importXlsx } from './reader';
 import type { SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 
 // Sheet and workbook properties the writer puts in the file (S7), each only in the range ECMA-376 and Excel allow.
 
+/** Every package these tests write is checked structurally (validate-package.ts) as well as read back. */
+const exportXlsx = async (input: Parameters<typeof exportRaw>[0]): Promise<Uint8Array> => {
+  const bytes = await exportRaw(input);
+  expect(await validateXlsxPackage(bytes)).toEqual([]);
+  return bytes;
+};
 const sheet = (name: string, extra: Partial<SpreadsheetSheet> = {}): SpreadsheetSheet => ({ name, cells: new Map([['0:0', { value: name }]]), ...extra });
 const part = async (bytes: Uint8Array, name: string): Promise<string> => (await JSZip.loadAsync(bytes)).file(name)!.async('string');
 
@@ -58,12 +65,64 @@ describe('exportXlsx: sheet state, tab colour and view', () => {
     expect(wb).not.toMatch(/state="(?:hidden|veryHidden|collapsed|Hidden)"/);
   });
 
-  it('opens on the first visible sheet when the active one is hidden, and on sheet 0 when every sheet is hidden', async () => {
+  it('opens on the first visible sheet when the active one is hidden', async () => {
     const hidden = (n: string) => sheet(n, { visibility: 'hidden' });
     expect(await part(await exportXlsx({ sheets: [hidden('A'), sheet('B'), sheet('C')], activeSheetIndex: 0 }), 'xl/workbook.xml')).toContain('activeTab="1"');
     expect(await part(await exportXlsx({ sheets: [sheet('A'), hidden('B')], activeSheetIndex: 1 }), 'xl/workbook.xml')).toContain('activeTab="0"');
-    expect(await part(await exportXlsx({ sheets: [hidden('A'), sheet('B', { visibility: 'veryHidden' })], activeSheetIndex: 1 }), 'xl/workbook.xml')).toContain('activeTab="0"');
     expect(await part(await exportXlsx({ sheets: [sheet('A'), sheet('B')], activeSheetIndex: 1 }), 'xl/workbook.xml')).toContain('activeTab="1"');
+  });
+
+  it('shows the active sheet, and says so, when every sheet is hidden (a workbook with no visible sheet is one Excel refuses to show)', async () => {
+    const warnings: string[] = [];
+    const bytes = await exportXlsx({ sheets: [sheet('A', { visibility: 'hidden' }), sheet('B', { visibility: 'veryHidden' })], activeSheetIndex: 1, onWarning: (m) => warnings.push(m) });
+    const wb = await part(bytes, 'xl/workbook.xml');
+    expect(wb).toContain('activeTab="1"');
+    expect(wb).toMatch(/name="A"[^>]*state="hidden"/);
+    expect(wb).not.toMatch(/name="B"[^>]*state=/);
+    expect(warnings).toEqual(['The sheet "B" is shown in the file: a workbook has at least one sheet that is not hidden.']);
+    const back = await importXlsx(bytes);
+    expect(back.sheets.map((s) => s.visibility)).toEqual(['hidden', undefined]);
+    expect(back.activeSheetIndex).toBe(1);
+    // with no index given the first sheet is the one shown
+    expect(await part(await exportXlsx({ sheets: [sheet('A', { visibility: 'hidden' }), sheet('B', { visibility: 'hidden' })] }), 'xl/workbook.xml')).toMatch(/activeTab="0"[\s\S]*name="A" sheetId="1" r:id="rId1"\/>/);
+  });
+
+  it('selects the tab of the active sheet and no other (two selected tabs open as a group)', async () => {
+    const tabs = async (bytes: Uint8Array): Promise<boolean[]> => Promise.all([1, 2, 3].map(async (n) => (await part(bytes, `xl/worksheets/sheet${n}.xml`)).includes('tabSelected="1"')));
+    expect(await tabs(await exportXlsx({ sheets: [sheet('A'), sheet('B'), sheet('C')], activeSheetIndex: 2 }))).toEqual([false, false, true]);
+    expect(await tabs(await exportXlsx({ sheets: [sheet('A', { visibility: 'hidden' }), sheet('B'), sheet('C')], activeSheetIndex: 0 }))).toEqual([false, true, false]);
+  });
+});
+
+describe('exportXlsx: what the package says about itself (docProps)', () => {
+  it('names Spindle as the application, never Microsoft Excel, and writes the dates only the caller gives', async () => {
+    const bytes = await exportXlsx({ sheets: [sheet('A'), sheet('B')] });
+    const app = await part(bytes, 'docProps/app.xml');
+    expect(app).toContain('<Application>Spindle</Application>');
+    expect(app).not.toMatch(/Microsoft Excel|AppVersion/);
+    expect(app).toContain('<vt:lpstr>A</vt:lpstr><vt:lpstr>B</vt:lpstr>');
+    expect(await part(bytes, 'docProps/core.xml')).not.toMatch(/created|modified/);
+    const dated = await exportXlsx({ sheets: [sheet('A')], metadata: { title: 'T & <t>', creator: 'Ann', created: new Date('2024-02-03T04:05:06.789Z'), modified: new Date('2025-01-02T03:04:05Z'), application: 'Spindle Sheets', appVersion: '1.2' } });
+    const core = await part(dated, 'docProps/core.xml');
+    expect(core).toContain('<dc:title>T &amp; &lt;t&gt;</dc:title>');
+    expect(core).toContain('<dcterms:created xsi:type="dcterms:W3CDTF">2024-02-03T04:05:06Z</dcterms:created>');
+    expect(core).toContain('<dcterms:modified xsi:type="dcterms:W3CDTF">2025-01-02T03:04:05Z</dcterms:modified>');
+    const dApp = await part(dated, 'docProps/app.xml');
+    expect(dApp).toContain('<Application>Spindle Sheets</Application>');
+    expect(dApp).toContain('<AppVersion>1.2</AppVersion>');
+  });
+
+  it('gives the same bytes for the same workbook (no clock is read), with one date on every zip entry', async () => {
+    const input = { sheets: [sheet('A', { threads: [{ row: 0, col: 0, kind: 'threaded' as const, comments: [{ author: 'Ann', text: 'q' }, { author: 'Bob', text: 'a' }] }] })], metadata: { creator: 'x' } };
+    const first = await exportXlsx(input);
+    const second = await exportXlsx(input);
+    expect(Buffer.from(second).equals(Buffer.from(first))).toBe(true);
+    expect([...zipEntryDates(first)]).toHaveLength(1);
+  });
+
+  it('is a package the validator refuses when it claims to be written by Excel', async () => {
+    const bytes = await exportRaw({ sheets: [sheet('A')], metadata: { application: 'Microsoft Excel' } });
+    expect(await validateXlsxPackage(bytes)).toEqual(['docProps/app.xml says the package was written by Microsoft Excel']);
   });
 });
 

@@ -5,7 +5,7 @@ import { MAX_LINKS } from './write-filter-links';
 import type { XmlElement } from './xml';
 
 // ---------------------------------------------------------------------------
-// The structural check of what the writer produces for filters, sorts and links (S10), part of the package validator (`validate-notes.ts`).
+// The structural check of what the writer produces for filters, sorts and links (S10), part of the package validator (`validate-package.ts`).
 // Not a validation against the ECMA-376 schema files (none is in the repository): it checks the element order of `autoFilter`
 // (`filterColumn`s, then `sortState`), the single criteria element of each column with the values the enumerations allow, the `ref`s, the
 // `colId` against the filter's width, the sort conditions, and each hyperlink against its relationship (external, an allowed address) or its location.
@@ -112,6 +112,8 @@ export function checkFiltersAndLinks(part: string, root: XmlElement, rels: reado
   const links = root.children.filter((c) => c.name === 'hyperlinks');
   if (links.length > 1) problems.push(`${part}: more than one <hyperlinks>`);
   const refs = new Set<string>();
+  // (by id in one table: a sheet has up to 65,530 links, and a search in the list for each would be quadratic)
+  const relById = new Map(rels.map((r) => [r.id, r] as const));
   for (const list of links.slice(0, 1)) {
     const items = list.children;
     if (items.length < 1 || items.length > MAX_LINKS) problems.push(`${part}: <hyperlinks> has ${items.length} links (1 to ${MAX_LINKS})`);
@@ -129,7 +131,7 @@ export function checkFiltersAndLinks(part: string, root: XmlElement, rels: reado
       const location = h.attrs.location;
       if (id === undefined && location === undefined) problems.push(`${part}: hyperlink ${ref} has neither r:id nor location`);
       if (id !== undefined) {
-        const rel = rels.find((r) => r.id === id);
+        const rel = relById.get(id);
         if (rel === undefined || !rel.type.endsWith('/hyperlink') || !rel.external) problems.push(`${part}: hyperlink ${ref} names ${id}, which is not an external hyperlink relationship of the sheet`);
         else {
           const checked = checkLinkAddress(rel.target);
