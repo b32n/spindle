@@ -101,9 +101,9 @@ describe('General and a huge range', () => {
 
 describe('the values a dropdown lists', () => {
   it('are the texts the cells show with a display, the values without', async () => {
-    const r = await load([[1.5, '0.00'], [2, '0.00'], [1.5, '0.00'], [null, undefined]], { values: ['1.50'] }, []);
-    expect([...FilterManager.getUniqueColumnValues(r.sheet, 0, undefined, filterDisplayOf(r.wb))]).toEqual(['1.50', '2.00']);
-    expect([...FilterManager.getUniqueColumnValues(r.sheet, 0)]).toEqual([1.5, 2]);
+    const r = await load([[1.5, '0.00'], [2, '0.00'], [1.5, '0.00'], [null, undefined], [3, undefined]], { values: ['1.50'] }, []);
+    expect([...FilterManager.getUniqueColumnValues(r.sheet, 0, undefined, filterDisplayOf(r.wb))]).toEqual(['1.50', '2.00', '3']);
+    expect([...FilterManager.getUniqueColumnValues(r.sheet, 0)]).toEqual([1.5, 2, 3]);
   });
 });
 
