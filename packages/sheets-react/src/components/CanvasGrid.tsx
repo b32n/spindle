@@ -13,9 +13,9 @@ import { formatSelectionLabel } from './selectionLabel';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
-import { canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
+import { addFilterHiddenRows, canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
-import { FilterManager } from '@b32nio/spindle-sheets-core';
+import { enterStartsEditing } from './linkActions';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
 
 export type ContextMenuType =
@@ -270,6 +270,8 @@ export const CanvasGrid = memo(function CanvasGrid({
         hiddenRows.add(r);
       }
     }
+    // the rows the sheet's filters hide are hidden rows here too (headers, grid lines, selection and hit tests all skip them)
+    addFilterHiddenRows(hiddenRows, sheet, workbook);
     for (let c = 0; c < sheet.colCount; c++) {
       if (sheet.isColHidden(c)) {
         hiddenCols.add(c);
@@ -335,7 +337,6 @@ export const CanvasGrid = memo(function CanvasGrid({
     }
     
     const filters = sheet.getFilters();
-    const filteredRows = filters.size > 0 ? FilterManager.getFilteredRows(sheet, filters) : undefined;
 
     // Cells carrying an open comment thread — drives the corner marker.
     const commentedCells = new Set<string>();
@@ -366,7 +367,6 @@ export const CanvasGrid = memo(function CanvasGrid({
       frozenRows: frozenRows > 0 ? frozenRows : undefined,
       frozenCols: frozenCols > 0 ? frozenCols : undefined,
       filters,
-      filteredRows,
       commentedCells,
       mergedRegions: sheet.getMergedRegions(),
       ...sheetViewState(sheet, workbook),
@@ -1378,8 +1378,8 @@ export const CanvasGrid = memo(function CanvasGrid({
       scrollToCellIfNeeded(newCell);
     }
     
-    // Enter to start editing
-    if (key === 'Enter' && !editingCell && !readOnly) {
+    // Enter to start editing (Alt+Enter over a link follows it instead: `useLinkFollow`)
+    if (enterStartsEditing(e, editingCell, readOnly, sheet, activeCell)) {
       e.preventDefault();
       if (activeCell) {
         const cellData = sheet.getCell(activeCell.row, activeCell.col);

@@ -40,8 +40,21 @@ export class CellMap extends Map<string, Cell> {
   maybeCachedOnly = false;
   /** Told when the store first takes a formula (the workbook keeps the list of sheets that hold any, so it need not look at the others). */
   onFirstFormula: (() => void) | undefined;
+  /** Counts every change of the store (a cell set, deleted, or all cleared), so what is computed from the cells can tell when it is out of date. */
+  version = 0;
+
+  override delete(key: string): boolean {
+    this.version++;
+    return super.delete(key);
+  }
+
+  override clear(): void {
+    this.version++;
+    super.clear();
+  }
 
   override set(key: string, cell: Cell): this {
+    this.version++;
     if (cell.formula !== undefined || cell.formulaAst !== undefined) {
       if (!this.maybeFormulas) this.onFirstFormula?.();
       this.maybeFormulas = true;
@@ -100,7 +113,19 @@ export class SheetImpl implements Sheet {
    * full-workbook recalc (which would fire on every mousemove of a resize drag).
    * An insert/delete also passes the `edit`, for the text of formulas that hold no stable references.
    */
+  /** Counts the structural changes (rows and columns inserted, deleted or permuted, the filter, the sort and the sheet's other settings). */
+  private structureVersion = 0;
+
+  /**
+   * A number that is different after any change to the cells, the order of rows and columns, or the settings of the sheet (the filter among them):
+   * what is computed from them (the rows a filter hides) is still right while it is the same.
+   */
+  getContentVersion(): number {
+    return this.cells.version + this.structureVersion;
+  }
+
   protected notifyStructureChange(affectsFormulas = false, edit?: StructuralEdit): void {
+    this.structureVersion++;
     this.structureChangeListener?.(affectsFormulas, edit);
   }
 
@@ -450,6 +475,12 @@ export class SheetImpl implements Sheet {
       if (this.config.hiddenCols) for (const id of ids) this.config.hiddenCols.delete(id);
       if (this.config.filters) for (const id of ids) this.config.filters.delete(id);
     }
+    // The range of the filter and of the sort go with a corner that is deleted (a filter over fewer rows than it had is not kept: its
+    // anchors are ids, and the row that held one is gone).
+    for (const key of ['autoFilter', 'sortRegion'] as const) {
+      const region = this.config[key];
+      if (region && (isRow ? ids.has(region.startRowId) || ids.has(region.endRowId) : ids.has(region.startColId) || ids.has(region.endColId))) this.config[key] = undefined;
+    }
     // Drop merged regions whose removed corner row/col no longer exists.
     if (this.config.mergedRegions) {
       this.config.mergedRegions = this.config.mergedRegions.filter((region) =>
@@ -681,6 +712,8 @@ export class SheetImpl implements Sheet {
 
   setSortOrder(sortOrder: SortOrder[]): void {
     this.config.sortOrder = [...sortOrder];
+    // (a new order is not the sort the file recorded a range for: the filter's data rows, or the rows the next sort runs over, are its range)
+    this.config.sortRegion = undefined;
     this.notifyStructureChange();
   }
 
@@ -690,7 +723,59 @@ export class SheetImpl implements Sheet {
 
   clearSort(): void {
     this.config.sortOrder = undefined;
+    this.config.sortRegion = undefined;
     this.notifyStructureChange();
+  }
+
+  /** The range of the sheet's filter (header row first) and whether its criteria are complete, or `undefined` when the sheet has none (or a corner of it is gone). */
+  getAutoFilter(): { range: Range; incomplete?: true } | undefined {
+    const region = this.config.autoFilter;
+    const range = region && this.regionToRange(region);
+    return region && range ? { range, ...(region.incomplete === true ? { incomplete: true as const } : {}) } : undefined;
+  }
+
+  /** Set (or with `undefined` clear) the range of the filter. */
+  setAutoFilter(range: Range | undefined, incomplete?: true): void {
+    this.config.autoFilter = range === undefined ? undefined : { ...this.regionOf(range), ...(incomplete === true ? { incomplete: true as const } : {}) };
+    this.notifyStructureChange();
+  }
+
+  /** The range the sort order was applied to, when it is known. */
+  getSortRegion(): Range | undefined {
+    const region = this.config.sortRegion;
+    return (region && this.regionToRange(region)) || undefined;
+  }
+
+  setSortRegion(range: Range | undefined): void {
+    this.config.sortRegion = range === undefined ? undefined : this.regionOf(range);
+    this.notifyStructureChange();
+  }
+
+  private regionOf(range: Range): MergedRegion {
+    return {
+      startRowId: this.ensureRowId(range.startRow),
+      startColId: this.ensureColId(range.startCol),
+      endRowId: this.ensureRowId(range.endRow),
+      endColId: this.ensureColId(range.endCol),
+    };
+  }
+
+  /** The ranges of the filter and the sort region now, to be anchored again after rows were permuted (`anchorRegions`): a sort moves the ids of the rows, not the rows' places. */
+  regionRanges(): { autoFilter?: Range; sortRegion?: Range } {
+    const out: { autoFilter?: Range; sortRegion?: Range } = {};
+    const filter = this.getAutoFilter();
+    if (filter) out.autoFilter = filter.range;
+    const sort = this.getSortRegion();
+    if (sort) out.sortRegion = sort;
+    return out;
+  }
+
+  /** Anchor the filter and the sort region to the rows now at `ranges` (after a sort). */
+  anchorRegions(ranges: { autoFilter?: Range; sortRegion?: Range }): void {
+    if (ranges.autoFilter) this.config.autoFilter = { ...this.regionOf(ranges.autoFilter), ...(this.config.autoFilter?.incomplete === true ? { incomplete: true as const } : {}) };
+    if (ranges.sortRegion) this.config.sortRegion = this.regionOf(ranges.sortRegion);
+    // (the new ids reach the shared document, which the permutation of the rows has already been written to)
+    if (ranges.autoFilter || ranges.sortRegion) this.notifyStructureChange();
   }
 
   hasSort(): boolean {

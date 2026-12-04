@@ -15,8 +15,8 @@ const entries = () => [
 describe('imported comment threads in a shared workbook', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('keeps the schema at 5, mirrors the threads to a peer that is there and to one that joins later, and announces them once', async () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(5);
+  it('keeps the schema where it was (the current version), mirrors the threads to a peer that is there and to one that joins later, and announces them once', async () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(6);
     const a = new WorkbookImpl('room', 'WB');
     const s1 = a.getSheet().id;
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'import-threads' });

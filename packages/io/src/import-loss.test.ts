@@ -47,7 +47,7 @@ describe('detectXlsxLoss', () => {
     bytes = await patchSheet(bytes, 'xl/worksheets/sheet1.xml', (xml) =>
       xml.replace(
         '</sheetData>',
-        '</sheetData><sheetProtection sheet="1"/><autoFilter ref="A1:B2"/>' +
+        '</sheetData><sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' +
           '<conditionalFormatting sqref="A1"><cfRule type="cellIs" priority="1" operator="greaterThan"><formula>1</formula></cfRule></conditionalFormatting>' +
           '<conditionalFormatting sqref="B1"><cfRule type="cellIs" priority="2" operator="lessThan"><formula>1</formula></cfRule></conditionalFormatting>' +
           '<dataValidations count="1"><dataValidation type="list" sqref="C1"><formula1>"x,y"</formula1></dataValidation></dataValidations>'

@@ -36,6 +36,7 @@ export * from './canvas';
 
 // Features module
 export * from './features';
+export { hyperlinkText, hyperlinkUrl, parseHyperlinkInput, sanitizeHyperlink } from './filters';
 
 // Formula parser module
 export * from './formula-parser';

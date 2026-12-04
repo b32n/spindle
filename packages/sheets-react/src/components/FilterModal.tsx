@@ -1,12 +1,14 @@
 import React, { memo, useState, useEffect, useRef } from 'react';
-import type { ColumnFilter, FilterCriteria, Sheet } from '@b32nio/spindle-sheets-core';
-import { FilterManager } from '@b32nio/spindle-sheets-core';
+import type { ColumnFilter, FilterCriteria, FilterDisplay, Sheet } from '@b32nio/spindle-sheets-core';
+import { FilterManager, frozenValues } from '@b32nio/spindle-sheets-core';
 
 interface FilterModalProps {
   isOpen: boolean;
   sheet: Sheet;
   column: number;
   existingFilter?: ColumnFilter;
+  /** What cells show (number formats and date system): the values of a list are the texts the cells show, as a file's filter holds them. */
+  display?: FilterDisplay;
   onClose: () => void;
   onApply: (filter: ColumnFilter) => void;
   onClear: () => void;
@@ -54,6 +56,7 @@ export const FilterModal = memo(function FilterModal({
   sheet,
   column,
   existingFilter,
+  display,
   onClose,
   onApply,
   onClear,
@@ -76,7 +79,7 @@ export const FilterModal = memo(function FilterModal({
       setFilterType(detectedType);
 
       // Load unique values for the column
-      const values = FilterManager.getUniqueColumnValues(sheet, column);
+      const values = FilterManager.getUniqueColumnValues(sheet, column, undefined, display);
       setUniqueValues(values);
 
       // Load existing filter if any
@@ -126,7 +129,7 @@ export const FilterModal = memo(function FilterModal({
         firstInputRef.current?.focus();
       }, 0);
     }
-  }, [isOpen, sheet, column, existingFilter]);
+  }, [isOpen, sheet, column, existingFilter, display]);
 
   const getFilterOptions = (): FilterOption[] => {
     switch (filterType) {
@@ -178,7 +181,7 @@ export const FilterModal = memo(function FilterModal({
       case 'custom':
         criteria = {
           type: 'custom',
-          values: new Set(Array.from(selectedValues).filter((value) => typeof value === 'string' || typeof value === 'number')),
+          values: frozenValues(Array.from(selectedValues).filter((value): value is string | number => typeof value === 'string' || typeof value === 'number')),
         };
         break;
       default:

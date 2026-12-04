@@ -13,8 +13,10 @@ import {
   type ImportLossReport,
   type ImportLossState,
 } from '@b32nio/spindle-shared';
-import type { DetectXlsxLossOptions } from '@b32nio/spindle-shared/export/xlsx';
+import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
+import { cleanLocation, isEvaluableCriteria } from '@b32nio/spindle-shared';
+import { checkLinkAddress } from './links';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
 import { parseStyles } from './styles-scan';
@@ -33,16 +35,6 @@ type ScanOptions = DetectXlsxLossOptions & { usableNames: ReadonlySet<string> };
  * `chunkBytes` slices, so a huge sheet is never one tree.
  */
 export const LIMITS = { partBytes: 64 * 1024 * 1024, totalBytes: 256 * 1024 * 1024, chunkBytes: 1024 * 1024, cellBytes: 48 * 1024 * 1024 };
-
-/** Schemes a spreadsheet link has no business using: they run code, embed data or reach the local disk. */
-const UNSAFE_SCHEME = /^(?:javascript|vbscript|data|file):/i;
-
-/** Browsers ignore leading whitespace and control characters in a URL, so `\u0001 javascript:` is still a script link. */
-function isUnsafeTarget(target: string): boolean {
-  let start = 0;
-  while (start < target.length && target.charCodeAt(start) <= 0x20) start++;
-  return UNSAFE_SCHEME.test(target.slice(start));
-}
 
 interface Rel {
   id: string;
@@ -84,7 +76,7 @@ const TALLY_KEYS = [
   'printSetup', 'breaks', 'headerFooter',
   'dataBarExt', 'iconSetExt', 'formulaRule', 'stopIfTrue',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
-  'linksInternal', 'linksUnsafe', 'shapes', 'textBoxes', 'formControls', 'embedded',
+  'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded',
 ] as const;
 type Tallies = Record<(typeof TALLY_KEYS)[number], Tally>;
 const newTallies = (): Tallies => Object.fromEntries(TALLY_KEYS.map((k) => [k, new Tally()])) as Tallies;
@@ -395,7 +387,15 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // ---- summary ids that exist today (semantics kept, counts fixed) --------
   add('xlsx.conditionalFormatting', 'conditional formatting rule(s)', t.cf.total, 'lost: not imported', t.cf.where);
   add('xlsx.dataValidation', 'data validation rule(s) (dropdowns, limits)', t.dv.total, 'lost: not imported', t.dv.where);
-  add('xlsx.autoFilter', 'filter(s)', t.filter.total, 'lost: not imported', t.filter.where);
+  add(
+    'xlsx.autoFilter',
+    'filter column(s) or sort setting(s) the editor cannot apply',
+    t.filter.total,
+    'approximated: a filter by top 10, colour, icon, date rule or a wildcard the editor lacks is kept as the file had it and written back (a colour filter is not), but not applied by the editor, so the rows the file hid stay hidden by hand; a sort by colour, icon or custom list, or across columns, is not kept',
+    t.filter.where,
+    false,
+    'approximated'
+  );
   add('xlsx.sheetProtection', 'protected sheet(s)', t.protect.total, 'lost: protection is dropped', t.protect.where);
   add('xlsx.outline', 'grouped (outlined) row/column(s)', t.outline.total, 'approximated: groups are flattened', t.outline.where);
   add('xlsx.sparklines', 'sparkline group(s)', t.spark.total, 'lost: not imported', t.spark.where);
@@ -499,8 +499,24 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.dv.crossSheet', 'validation rule(s) referring to another sheet', t.dvCrossSheet.total, 'lost: not imported', t.dvCrossSheet.where);
   addFull('xlsx.comments.threaded', 'threaded comment(s)', t.commentsThreaded.total, 'approximated: imported as comment threads with their replies; saved as a note holding the whole thread (the replies in its text, the resolved state not kept) until the writer can write threaded comments', t.commentsThreaded.where);
   addFull('xlsx.comments.richFormatting', 'comment(s) with formatted text', t.commentsRich.total, 'approximated: the text is imported without its formatting (bold, italics, colours, sizes)', t.commentsRich.where);
-  addFull('xlsx.links.internal', 'internal hyperlink(s) (to a cell or a name)', t.linksInternal.total, 'lost: not imported', t.linksInternal.where);
-  addFull('xlsx.links.unsafeScheme', 'hyperlink(s) with a script or file scheme (javascript:, vbscript:, data:, file:)', t.linksUnsafe.total, 'kept: the target is imported as written and is never opened or run by the library', t.linksUnsafe.where);
+  addFull('xlsx.links.internal', 'internal hyperlink(s) (to a cell, a range or a name)', t.linksInternal.total, 'kept: the link jumps to its place in the workbook (a place that is not there is told when the link is followed)', t.linksInternal.where, 'kept');
+  addFull(
+    'xlsx.links.unsafeScheme',
+    'hyperlink(s) that are not http, https, mailto, tel or inside the workbook (script, file, data, relative or unreadable addresses, or a blank inside an http or https address)',
+    t.linksUnsafe.total,
+    'approximated: the cell keeps its text, the link is not kept and is never opened or run',
+    t.linksUnsafe.where,
+    'approximated'
+  );
+
+  addFull(
+    'xlsx.links.addressEncoded',
+    'mailto or tel hyperlink(s) with a blank in the address',
+    t.linksEncoded.total,
+    'approximated: each plain space of the address is kept as %20 (what the editor opens and writes back); Excel was not run on such an address',
+    t.linksEncoded.where,
+    'approximated'
+  );
 
   // ---- drawing objects ----------------------------------------------------
   addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, 'lost: not imported', t.shapes.where);
@@ -734,7 +750,7 @@ function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<st
   }
   for (const dv of descendants(root, 'dataValidation', 'x14')) scanValidation(dv, name, t, true);
 
-  if (kids(root, 'autoFilter').some(isMain)) t.filter.add(name);
+  scanFilters(root, name, t);
   if (isTrue(kid(root, 'sheetProtection')?.attrs.sheet)) t.protect.add(name);
   t.spark.add(name, descendants(root, 'sparklineGroup').length);
 
@@ -753,6 +769,26 @@ function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<st
   }
 }
 
+/** The unsupported part of a sheet's filters and sort: columns whose criteria the editor does not evaluate, and sorts it does not keep (see `isEvaluableCriteria`). */
+function scanFilters(root: XmlElement, name: string, t: Tallies): void {
+  const filter = kids(root, 'autoFilter').find(isMain);
+  for (const col of kids(filter, 'filterColumn')) if (!columnSupported(col)) t.filter.add(name);
+  const sort = kid(filter, 'sortState') ?? kids(root, 'sortState').find(isMain);
+  if (sort && (isTrue(sort.attrs.columnSort) || kids(sort, 'sortCondition').some((c) => (c.attrs.sortBy ?? 'value') !== 'value' || (c.attrs.customList ?? '') !== ''))) t.filter.add(name);
+}
+
+function columnSupported(col: XmlElement): boolean {
+  const filters = kid(col, 'filters');
+  if (filters) return kids(filters, 'dateGroupItem').length === 0;
+  const custom = kid(col, 'customFilters');
+  if (custom) {
+    const items = kids(custom, 'customFilter').map((f) => ({ operator: (f.attrs.operator ?? 'equal') as SpreadsheetFilterOperator, value: f.attrs.val ?? '' }));
+    return items.length >= 1 && items.length <= 2 && isEvaluableCriteria({ kind: 'custom', ...(isTrue(custom.attrs.and) ? { and: true as const } : {}), items });
+  }
+  // a column that has no criteria filters nothing; the other kinds (top 10, dynamic, colour, icon) are not evaluated
+  return !col.children.some((e) => ['top10', 'dynamicFilter', 'colorFilter', 'iconFilter'].includes(e.name));
+}
+
 function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): void {
   const links = kids(kid(root, 'hyperlinks'), 'hyperlink');
   // by id, the first of an id as `find` gave it: one lookup per hyperlink, not a pass over the relationships (60,000 of each was quadratic)
@@ -761,8 +797,10 @@ function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): voi
   for (const link of links) {
     const rel = link.attrs.id === undefined ? undefined : byId.get(link.attrs.id);
     if (rel) {
-      if (isUnsafeTarget(rel.raw)) t.linksUnsafe.add(name);
-    } else if (link.attrs.location !== undefined) t.linksInternal.add(name);
+      const checked = checkLinkAddress(rel.raw);
+      if (!checked.ok) t.linksUnsafe.add(name);
+      else if (checked.encoded) t.linksEncoded.add(name);
+    } else if (link.attrs.location !== undefined && cleanLocation(link.attrs.location) !== undefined) t.linksInternal.add(name);
   }
 }
 

@@ -1,4 +1,4 @@
-import React, { memo, useState, useCallback, useRef, useEffect, useMemo } from 'react';
+import React, { memo, useState, useCallback, useRef, useEffect, useMemo, useId } from 'react';
 import { useWorkbook } from '../context/WorkbookContext';
 import { CanvasGrid, type ContextMenuType } from './CanvasGrid';
 import { EditOverlay, type EditOverlayRef } from './EditOverlay';
@@ -11,9 +11,13 @@ import { selectedFormatOf, styleShortcut, toggleStrikethrough, toggleUnderline, 
 import { useImportConfirm, type FontSource, type ImportConfirmation } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { SheetTabs } from './SheetTabs';
-import { dateSystemOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
+import { dateSystemOf, filterDisplayOf, floatingInputStart, layoutSize, zoomFactor, zoomTransform } from './sheetView';
 import { CommentsPanel } from './CommentsPanel';
 import { COMMENTS_PANEL_SELECTOR, openCommentsFromKey } from './commentsPanelText';
+import { LinkBar } from './LinkBar';
+import { FilterLimitNotice } from './FilterLimitNotice';
+import { nextLink } from './linkActions';
+import { useLinkFollow } from './useLinkFollow';
 import { ContextMenu } from './ContextMenu';
 import { HeaderContextMenu } from './HeaderContextMenu';
 import { FilterModal } from './FilterModal';
@@ -24,6 +28,7 @@ import { focusGridCanvas, referenceForSelection } from './nameManager';
 import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder } from '@b32nio/spindle-sheets-core';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import { parseDateString } from '@b32nio/spindle-sheets-core';
+import { filterLimitNotice } from '@b32nio/spindle-sheets-core';
 import { findMatches, computeReplacement } from '@b32nio/spindle-sheets-core';
 import { downloadFile } from '@b32nio/spindle-shared/react';
 import {
@@ -174,6 +179,11 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   // "Select + reveal a cell" function exposed by CanvasGrid.
   const navigateRef = useRef<((cell: CellPosition) => void) | null>(null);
   
+  // the link of the active cell: the link bar, Alt+Enter, Ctrl/Cmd+click (S10)
+  const links = useLinkFollow(workbook, activeCell, navigateRef, () => setDimensionVersion((v) => v + 1));
+  // (a stable function: the global key handler below is not subscribed again for every render)
+  const followLinkKey = links.followFromKey;
+
   // Clipboard handlers from CanvasGrid
   const clipboardHandlersRef = useRef<{
     copy: () => void;
@@ -817,6 +827,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
 
   // Track if the workbook was recently interacted with (for handling shortcuts when focus is on body)
   const wasRecentlyActiveRef = useRef(false);
+  // (the ids inside the link bar: two editors on one page must not share them)
+  const linkBarId = useId();
   
   // Mark as active when user interacts with the workbook
   const handleContainerInteraction = useCallback(() => {
@@ -866,6 +878,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         return;
       }
       
+      // Alt+Enter follows the link of the active cell
+      if (followLinkKey(e)) return;
+
       // Shift+F2 opens the comments panel without a mouse, at any width of the window (`openCommentsFromKey`)
       if (openCommentsFromKey(e, readOnly, containerRef.current?.querySelector<HTMLElement>(COMMENTS_PANEL_SELECTOR) ?? null, () => setShowComments(true))) return;
 
@@ -1003,7 +1018,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       document.removeEventListener('keydown', handleGlobalKeyDown);
       container?.removeEventListener('focusout', handleFocusOut);
     };
-  }, [workbook, editingCell, applyStyleToSelection, readOnly]);
+  }, [workbook, editingCell, applyStyleToSelection, readOnly, followLinkKey]);
 
   return (
     <div
@@ -1148,7 +1163,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
             const cell = workbook.getCell(undefined, minRow, minCol);
             workbook.setCell(undefined, minRow, minCol, {
               ...cell,
-              hyperlink: url,
+              ...nextLink(url, cell),
             });
             setDimensionVersion(v => v + 1);
           }
@@ -1166,6 +1181,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       {/* Canvas Grid Area */}
       <div
         ref={canvasGridRef}
+        onClick={links.followFromClick}
         style={{
           position: 'relative',
           height: canvasAreaHeight,
@@ -1368,6 +1384,12 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           </div>
         )}
       </div>
+
+      {/* The filter has more rows than the editor checks (always in the page, so a screen reader hears it when it appears) */}
+      <FilterLimitNotice text={filterLimitNotice(workbook.getSheet())} />
+
+      {/* The link of the selected cell, where it goes and a button that follows it */}
+      {links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} idBase={`link-bar-${linkBarId}`} onFollow={links.follow} />}
 
       {/* Sheet Tabs */}
       <div style={{ 
@@ -1672,6 +1694,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           sheet={workbook.getSheet()}
           column={filterModal.column}
           existingFilter={filterModal.existingFilter}
+          display={filterDisplayOf(workbook)}
           onClose={() => setFilterModal(null)}
           onApply={(filter) => {
             workbook.setFilter(filter.column, filter);

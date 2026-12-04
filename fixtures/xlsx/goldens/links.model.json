@@ -1,19 +1,71 @@
 {
   "importError": null,
-  "warnings": [],
+  "warnings": [
+    "Links: 7 hyperlink(s) with a script, file, relative or unknown address were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept).",
+    "Links: 1 hyperlink(s) with a blank, control or invisible character inside the address were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept).",
+    "Links: 1 hyperlink(s) with an address over 2,083 characters were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept)."
+  ],
   "workbook": {
     "activeSheet": 0,
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "names": [
+      {
+        "name": "Total",
+        "refersTo": "Targets!$B$2"
+      }
+    ],
     "sheets": [
       {
         "cells": {
           "A1": {
             "value": "Kind"
           },
+          "A10": {
+            "value": "tab"
+          },
+          "A11": {
+            "value": "mixed-case"
+          },
+          "A12": {
+            "value": "percent"
+          },
+          "A13": {
+            "value": "data"
+          },
+          "A14": {
+            "value": "too-long"
+          },
+          "A15": {
+            "value": "formula"
+          },
+          "A16": {
+            "value": "other-sheet"
+          },
+          "A17": {
+            "value": "name"
+          },
+          "A18": {
+            "value": "missing-sheet"
+          },
+          "A19": {
+            "value": "missing-name"
+          },
           "A2": {
             "value": "https"
+          },
+          "A20": {
+            "value": "merged"
+          },
+          "A21": {
+            "value": "range"
+          },
+          "A23": {
+            "value": "duplicate"
+          },
+          "A24": {
+            "value": "tel-spaced"
           },
           "A3": {
             "value": "mailto"
@@ -24,23 +76,169 @@
           "A5": {
             "value": "javascript"
           },
+          "A6": {
+            "value": "tel"
+          },
+          "A7": {
+            "value": "file"
+          },
+          "A8": {
+            "value": "relative"
+          },
+          "A9": {
+            "value": "leading-space"
+          },
           "B1": {
             "value": "Link"
           },
+          "B10": {
+            "value": "tab link"
+          },
+          "B11": {
+            "value": "mixed-case link"
+          },
+          "B12": {
+            "value": "percent link"
+          },
+          "B13": {
+            "value": "data link"
+          },
+          "B14": {
+            "value": "too-long link"
+          },
+          "B15": {
+            "formula": "=A15&\" link\"",
+            "hyperlink": {
+              "tooltip": "fixture link",
+              "url": "https://example.com/formula"
+            },
+            "value": "formula link"
+          },
+          "B16": {
+            "hyperlink": {
+              "location": "Targets!B2",
+              "tooltip": "fixture link"
+            },
+            "value": "other-sheet link"
+          },
+          "B17": {
+            "hyperlink": {
+              "location": "Total"
+            },
+            "value": "name link"
+          },
+          "B18": {
+            "hyperlink": {
+              "location": "Nowhere!A1",
+              "tooltip": "fixture link"
+            },
+            "value": "missing-sheet link"
+          },
+          "B19": {
+            "hyperlink": {
+              "location": "NoSuchName"
+            },
+            "value": "missing-name link"
+          },
           "B2": {
-            "hyperlink": "https://example.com/spindle-fixture",
+            "hyperlink": {
+              "tooltip": "fixture link",
+              "url": "https://example.com/spindle-fixture"
+            },
             "value": "https link"
           },
+          "B20": {
+            "hyperlink": {
+              "tooltip": "fixture link",
+              "url": "https://example.com/merged"
+            },
+            "value": "merged link"
+          },
+          "B21": {
+            "hyperlink": {
+              "tooltip": "fixture link",
+              "url": "https://example.com/range"
+            },
+            "value": "range link"
+          },
+          "B22": {
+            "hyperlink": {
+              "tooltip": "fixture link",
+              "url": "https://example.com/range"
+            },
+            "value": "range link second cell"
+          },
+          "B23": {
+            "hyperlink": "https://example.com/second",
+            "value": "duplicate link"
+          },
+          "B24": {
+            "hyperlink": "tel:+49%2030%20123%20456",
+            "value": "tel-spaced link"
+          },
           "B3": {
-            "hyperlink": "mailto:someone@example.com?subject=Fixture",
+            "hyperlink": {
+              "tooltip": "fixture link",
+              "url": "mailto:someone@example.com?subject=Fixture"
+            },
             "value": "mailto link"
           },
           "B4": {
+            "hyperlink": {
+              "location": "Links!A1",
+              "tooltip": "fixture link"
+            },
             "value": "internal link"
           },
           "B5": {
-            "hyperlink": "javascript:alert(1)",
             "value": "javascript link"
+          },
+          "B6": {
+            "hyperlink": "tel:+4930123456",
+            "value": "tel link"
+          },
+          "B7": {
+            "value": "file link"
+          },
+          "B8": {
+            "value": "relative link"
+          },
+          "B9": {
+            "value": "leading-space link"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [
+            "B20:C20"
+          ],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Links",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Target sheet"
+          },
+          "A2": {
+            "value": "Total"
+          },
+          "B1": {
+            "value": "Value"
+          },
+          "B2": {
+            "value": 42
           }
         },
         "colCount": 100,
@@ -56,7 +254,7 @@
           "showGridLines": true,
           "sortOrder": []
         },
-        "name": "Links",
+        "name": "Targets",
         "rowCount": 1000,
         "threads": []
       }

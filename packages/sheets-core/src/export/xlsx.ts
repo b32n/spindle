@@ -12,7 +12,10 @@ import type {
   SpreadsheetMergedRange,
   SpreadsheetSheet,
 } from '@b32nio/spindle-shared/export/xlsx';
-import type { Cell, LineFormat, SheetData, Sheet, WorkbookData } from '../types';
+import type { Cell, LineFormat, Range, SheetData, Sheet, WorkbookData } from '../types';
+import { sanitizeHyperlink } from '../filters';
+import { filtersIn, filtersOut, type FiltersIn } from './xlsx-filters';
+import { MAX_FILTER_EVALUATIONS } from '../features/filter';
 import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedNameSupport } from '@b32nio/spindle-shared';
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
@@ -22,7 +25,7 @@ import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
 import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-number-format';
-import { isFaithfulFormatCode } from '../number-format';
+import { isFaithfulFormatCode, type DateSystem } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
@@ -218,6 +221,13 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     if (sheet.isRowHidden(row)) hiddenRows.add(row);
   }
 
+  // the filter, the sort, and the rows the filters hide (a file stores a filtered sheet as hidden rows)
+  const filterOut = filtersOut(sheet, { formats: workbook.getFormatPool(), dateSystem: workbook.date1904 ? 1904 : 1900 });
+  for (const row of filterOut.filterHidden) {
+    hiddenRows.add(row);
+    rowHeights.set(row, sheet.getRowHeight(row));
+  }
+
   const mergedRanges: SpreadsheetMergedRange[] = sheet.getMergedRegions().map((r) => ({
     startRow: r.startRow,
     startCol: r.startCol,
@@ -255,6 +265,8 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     ...(sheet.config.showGridLines === false ? { showGridLines: false } : {}),
     ...(sheet.config.rtl === true ? { rtl: true } : {}),
     mergedRanges,
+    ...(filterOut.autoFilter ? { autoFilter: filterOut.autoFilter } : {}),
+    ...(filterOut.sortState ? { sortState: filterOut.sortState } : {}),
     ...(threads.length > 0 ? { threads } : {}),
   };
 }
@@ -400,7 +412,7 @@ export async function importFromXlsx(
   const warnings = [...result.warnings];
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden, filtered } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
     if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
   });
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
@@ -441,6 +453,15 @@ export async function importFromXlsx(
   result.sheets.forEach((sheet, i) => {
     if (sheet.mergedRanges) workbook.mergeCellsBulk(sheet.mergedRanges, sheetIds[i], { history: false });
   });
+  // the range of each sheet's filter and of its sort (now that the sheets have row and column ids)
+  filtered.forEach((f, i) => {
+    const sheet = workbook.getSheet(sheetIds[i]) as unknown as { setAutoFilter(r: Range | undefined, incomplete?: true): void; setSortRegion(r: Range | undefined): void };
+    if (f.range) sheet.setAutoFilter(f.range, f.incomplete);
+    if (f.sortRegion) sheet.setSortRegion(f.sortRegion);
+  });
+  // a filter over more rows than the editor checks (rows times filtered columns, `filterRowLimit`): the rows past the limit are not filtered
+  const unfiltered = filtered.reduce((n, f) => n + f.rowsPast, 0);
+  if (unfiltered > 0) loss.items.push(filterLimitItem(unfiltered, filtered.filter((f) => f.rowsPast > 0).length));
   // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
   const shared = workbook.importThreadsOfSheets(
     result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
@@ -487,7 +508,7 @@ function toWorkbookData(
   maxArrayCells: number,
   maxStyles: number,
   warn: (message: string) => void
-): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; named: Array<NamedFormula & { sheetIndex: number }>; limited: Map<number, number>; allHidden: boolean } {
+): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; named: Array<NamedFormula & { sheetIndex: number }>; limited: Map<number, number>; allHidden: boolean; filtered: FiltersIn[] } {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
@@ -498,8 +519,10 @@ function toWorkbookData(
   const limited = new Map<number, number>();
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
   const named: Array<NamedFormula & { sheetIndex: number }> = [];
+  const filtered: FiltersIn[] = [];
   const sheets: SheetData[] = result.sheets.map((sheet, i) => {
-    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi);
+    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi, (result.workbook as XlsxWorkbookInfo).date1904 ? 1904 : 1900);
+    filtered.push(converted.filtered);
     spanBudgetCut += converted.spanBudgetCut;
     if (converted.limited > 0) limited.set(i, converted.limited);
     for (const array of converted.legacy) legacy.push({ ...array, sheetIndex: i });
@@ -526,7 +549,7 @@ function toWorkbookData(
     ...calcSettingsOf(result, sheets),
     ...(names.length > 0 ? { names } : {}),
   };
-  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, limited, allHidden: noTab };
+  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, limited, allHidden: noTab, filtered };
 }
 
 /**
@@ -632,8 +655,9 @@ function toSheetData(
   maxArrayCells: number,
   warn: (message: string) => void,
   usable: ReadonlySet<string>,
-  multi: ReadonlySet<string>
-): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number } {
+  multi: ReadonlySet<string>,
+  dateSystem: DateSystem
+): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number; filtered: FiltersIn } {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
   let maxCol = 0;
@@ -679,7 +703,8 @@ function toSheetData(
         } else warn(`${sheet.name.slice(0, 64)}!${spanRef(row, col, 1, 1)}: the array formula's range ${info?.ref} does not start at the cell, so it is read as a one-cell formula.`);
       }
     }
-    if (spreadsheetCell.hyperlink) cell.hyperlink = spreadsheetCell.hyperlink;
+    const link = sanitizeHyperlink(spreadsheetCell.hyperlink);
+    if (link !== undefined) cell.hyperlink = link;
     if (spreadsheetCell.style) {
       const styleId = styles.style(spreadsheetCell.style);
       if (styleId) cell.styleId = styleId;
@@ -763,7 +788,11 @@ function toSheetData(
   if (rowStyles) config.rowStyles = rowStyles;
   const rowHeights = withinExtent(sheet.rowHeights, rowCount, styles);
   const colWidths = withinExtent(sheet.columnWidths, colCount, styles);
-  const hiddenRows = withinExtent(sheet.hiddenRows, rowCount, styles);
+  // the filter: its column filters now, the range and the sort once the sheet has row and column ids; the rows the filters hide are not hidden by hand
+  const filtered = filtersIn(sheet, rowCount, colCount, dateSystem);
+  if (filtered.filters) config.filters = filtered.filters;
+  if (filtered.sortOrder) config.sortOrder = filtered.sortOrder;
+  const hiddenRows = withinExtent(filtered.hiddenRows, rowCount, styles);
   const hiddenCols = withinExtent(sheet.hiddenCols, colCount, styles);
   if (rowHeights.length) config.rowHeights = rowHeights as Array<[number, number]>;
   if (colWidths.length) config.colWidths = colWidths as Array<[number, number]>;
@@ -785,6 +814,7 @@ function toSheetData(
     legacy,
     named,
     limited,
+    filtered,
   };
 }
 
@@ -864,6 +894,16 @@ function commentsCutSharedItem(count: number): ImportLossItem {
 }
 
 /** The loss item for the formulas that use a name that can be a range which were not compared with their saved result (the budget of evaluations): calculated, as before. */
+function filterLimitItem(rows: number, filters: number): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'filtered row(s) past the limit of the editor’s filter, not filtered',
+    count: rows,
+    effect: `approximated: the editor checks at most ${MAX_FILTER_EVALUATIONS.toLocaleString('en-US')} cells for one filter (data rows times filtered columns: 1,000,000 rows with 5 filtered columns, 5,000,000 with one), so in ${filters} filter(s) of the file the last ${rows} data row(s) are not checked and stay visible; a row the file hid among them stays hidden by hand (clearing the filter does not show it)`,
+    state: 'approximated',
+  };
+}
+
 function notComparedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',

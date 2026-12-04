@@ -71,7 +71,8 @@ export interface SpreadsheetCell {
   formula?: string;
   style?: SpreadsheetCellStyle;
   numberFormat?: SpreadsheetNumberFormat;
-  hyperlink?: string;
+  /** A link: the address as a string (an external one, `http`, `https`, `mailto` or `tel`), or an object for an internal one (`location`) or one with a tooltip (S10). */
+  hyperlink?: string | SpreadsheetLink;
   /** Index into `SpreadsheetImportResult.styles.cellXfs` of the cell's format (own reader, S2). */
   styleIndex?: number;
   /** Index into `SpreadsheetImportResult.sharedStrings` when the value is a shared string (own reader, S2). */
@@ -89,6 +90,81 @@ export interface SpreadsheetCell {
   dynamicArray?: true;
   /** A cell inside the range of an array formula, not its anchor: an error literal as its value is written as an error value (`t="e"`), as the file kept it, not as text. */
   inArray?: true;
+}
+
+/**
+ * A hyperlink that is more than an address (S10): an external `url` (`http`, `https`, `mailto` or `tel`; anything else is never kept) or an
+ * internal `location` (`Sheet2!A1`, `'My Sheet'!A1:B2` or a defined name; one of the two is set), with the text of its tooltip. The text
+ * shown is the cell's own value.
+ */
+export interface SpreadsheetLink {
+  url?: string;
+  location?: string;
+  tooltip?: string;
+}
+
+/** The operators of a `customFilter` (ST_FilterOperator; `equal` is the default). */
+export type SpreadsheetFilterOperator = 'equal' | 'lessThan' | 'lessThanOrEqual' | 'notEqual' | 'greaterThanOrEqual' | 'greaterThan';
+
+/** One `dateGroupItem` of a filter: the dates in a year, month, day, hour, minute or second (the fields down to `grouping` are set). */
+export interface SpreadsheetDateGroup {
+  year: number;
+  month?: number;
+  day?: number;
+  hour?: number;
+  minute?: number;
+  second?: number;
+  grouping: 'year' | 'month' | 'day' | 'hour' | 'minute' | 'second';
+}
+
+/** What one filtered column keeps (the children of a `filterColumn`, validated: values are bounded text and numbers, names are from the enumerations of the format). */
+export type SpreadsheetFilterCriteria =
+  /** `filters`: the cells whose text is one of `values` (compared as the cell shows them, case-insensitively), blank cells when `blank`, dates in a group. */
+  | { kind: 'values'; values: string[]; blank?: true; dateGroups?: SpreadsheetDateGroup[] }
+  /** `customFilters`: one or two comparisons, both to hold with `and`, else either. A value may use `*` and `?` as wildcards (text operators). */
+  | { kind: 'custom'; and?: true; items: Array<{ operator: SpreadsheetFilterOperator; value: string }> }
+  /** `top10`: the highest or lowest `value` items (or percent). */
+  | { kind: 'top10'; top: boolean; percent: boolean; value: number }
+  /** `dynamicFilter`: a rule over the data or the date (`aboveAverage`, `thisMonth`, `Q1`...). */
+  | { kind: 'dynamic'; type: string; value?: number; maxValue?: number }
+  /** `colorFilter`: the cells with the colour the file names (the colour itself is a style of the file and is not kept). */
+  | { kind: 'color'; cellColor: boolean }
+  /** `iconFilter`. */
+  | { kind: 'icon'; iconSet: string; iconId: number };
+
+export interface SpreadsheetFilterColumn {
+  /** 0-based column of the sheet (the filter's own `colId` counts from its first column). */
+  column: number;
+  criteria: SpreadsheetFilterCriteria;
+  /** The column's drop-down button is hidden (`hiddenButton`). */
+  hiddenButton?: true;
+}
+
+/** The sheet's `autoFilter` (S10): its range (header row first) and the columns that filter. A filter with no criteria is only the buttons. */
+export interface SpreadsheetAutoFilter {
+  range: SpreadsheetMergedRange;
+  columns: SpreadsheetFilterColumn[];
+  /** A column's criteria were cut by an import limit or are not valid, so the filter does not say which rows it hides: the rows the file hid stay hidden. */
+  incomplete?: true;
+}
+
+/** One `sortCondition`: sorted by `column` (0-based on the sheet), by value unless `sortBy` says otherwise. */
+export interface SpreadsheetSortCondition {
+  column: number;
+  descending?: true;
+  /** Other than by value: the editor keeps only value sorts. */
+  sortBy?: 'cellColor' | 'fontColor' | 'icon';
+  /** Sorted by a custom list (`customList`), which the editor does not keep. */
+  customList?: true;
+}
+
+/** The sheet's `sortState` (or the one inside its `autoFilter`): the sort last applied to `range` (S10). */
+export interface SpreadsheetSortState {
+  range: SpreadsheetMergedRange;
+  /** Sorted across columns (`columnSort`), which the editor does not keep. */
+  columnSort?: true;
+  caseSensitive?: true;
+  conditions: SpreadsheetSortCondition[];
 }
 
 /** The default format of a column or a row: what a cell typed there starts with. */
@@ -159,6 +235,10 @@ export interface SpreadsheetSheet {
   /** Right-to-left sheet view (`rightToLeft` of the sheet view). */
   rtl?: boolean;
   mergedRanges?: SpreadsheetMergedRange[];
+  /** The sheet's filter range and its column criteria (S10). Absent: no filter. */
+  autoFilter?: SpreadsheetAutoFilter;
+  /** The sort last applied, as the file records it (S10). Absent: none. */
+  sortState?: SpreadsheetSortState;
   /** Notes and threaded comments, in file order (the notes first, then the threads). Absent: none. */
   threads?: SpreadsheetCommentThread[];
   /** What the own reader read besides the cells: properties, views, defaults, column and row formats, links, raw extensions (S2). */

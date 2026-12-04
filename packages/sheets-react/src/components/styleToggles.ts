@@ -1,4 +1,5 @@
 import type { Cell, CellFormat, CellStyle, FormatType } from '@b32nio/spindle-sheets-core';
+import { hyperlinkText } from '@b32nio/spindle-sheets-core';
 
 // Underline and strike-through can both be set on a cell: the model holds one of them in `textDecoration` and an
 // imported strike next to an underline in `strikethrough` (with `underlineKind` for the underline variants). The toolbar,
@@ -81,6 +82,6 @@ export function selectedFormatOf(
     textWrap: style?.textWrap,
     textRotation: style?.textRotation,
     format: format?.type,
-    hyperlink: cell?.hyperlink,
+    hyperlink: hyperlinkText(cell?.hyperlink),
   };
 }

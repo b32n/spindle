@@ -88,7 +88,7 @@ describe('plain content', () => {
   });
 
   it('defaults to the summary detail', async () => {
-    const bytes = await build({ sheets: [{ tail: '<autoFilter ref="A1:A2"/><pageSetup orientation="landscape"/>' }] });
+    const bytes = await build({ sheets: [{ tail: '<autoFilter ref="A1:A2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter><pageSetup orientation="landscape"/>' }] });
     expect(ids(await detectXlsxLoss(bytes))).toEqual(['xlsx.autoFilter']);
     expect(ids(await full(bytes))).toEqual(['xlsx.autoFilter', 'xlsx.print.setup']);
   });
@@ -107,7 +107,7 @@ describe('summary ids', () => {
           head: '<cols><col min="1" max="2" width="9" outlineLevel="1"/><col min="3" max="3" outlineLevel="0"/></cols>',
           rows: '<row r="1" outlineLevel="2"><c r="A1"/></row><row r="2" outlineLevel="0"/>',
           tail:
-            '<sheetProtection sheet="1"/><autoFilter ref="A1:B2"/>' +
+            '<sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' +
             '<conditionalFormatting sqref="A1"><cfRule type="cellIs" priority="1"/></conditionalFormatting>' +
             '<conditionalFormatting sqref="B1"><cfRule type="cellIs" priority="2"/></conditionalFormatting>' +
             '<dataValidations count="1"><dataValidation type="list" sqref="C1"><formula1>"x,y"</formula1></dataValidation></dataValidations>' +
@@ -324,10 +324,10 @@ async function kitchenSink(): Promise<Uint8Array> {
           '<c r="C1" cm="1"><f t="array" ref="C1:C2">SORT(A1)</f><v>1</v></c>' +
           "<c r=\"D1\"><f>'[1]S'!A1</f><v>1</v></c><c r=\"E1\" s=\"2\"/><c r=\"F1\" s=\"3\"/><c r=\"G1\" s=\"4\"/></row>",
         tail:
-          '<sheetProtection sheet="1"/><autoFilter ref="A1:B2"/>' +
+          '<sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' +
           '<conditionalFormatting sqref="A1"><cfRule type="expression" priority="1" stopIfTrue="1"/></conditionalFormatting>' +
           '<dataValidations><dataValidation type="custom" sqref="A1" error="no"><formula1>Other!A1</formula1></dataValidation></dataValidations>' +
-          '<hyperlinks><hyperlink ref="A1" location="Other!A1"/><hyperlink ref="A2" r:id="rId3"/></hyperlinks>' +
+          '<hyperlinks><hyperlink ref="A1" location="Other!A1"/><hyperlink ref="A2" r:id="rId3"/><hyperlink ref="A3" r:id="rId5"/></hyperlinks>' +
           '<pageSetup orientation="landscape"/><headerFooter><oddHeader>&amp;CHi</oddHeader></headerFooter><rowBreaks count="1"><brk id="3"/></rowBreaks>' +
           '<customSheetViews><customSheetView guid="g"/></customSheetViews>' +
           `<extLst><ext uri="u" ${X14}><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="dataBar" id="i"/><x14:cfRule type="iconSet" id="j"/></x14:conditionalFormatting></x14:conditionalFormattings><x14:sparklineGroups><x14:sparklineGroup/></x14:sparklineGroups></ext></extLst>`,
@@ -336,6 +336,7 @@ async function kitchenSink(): Promise<Uint8Array> {
           rel('rId2', 'comments', '../comments1.xml'),
           rel('rId3', 'hyperlink', 'javascript:alert(1)', true),
           rel('rId4', 'threadedComment', '../threadedComments/threadedComment1.xml'),
+          rel('rId5', 'hyperlink', 'tel:+49 30 123', true),
         ],
       },
       { name: 'Hidden', state: 'veryHidden' },
@@ -517,17 +518,17 @@ describe('formulas', () => {
 
   it('copes with a prefixed worksheet, a missing worksheet root, an empty and a truncated sheetData', async () => {
     const prefixed =
-      `<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData><x:row r="1"><x:c r="A1"><x:f>SUM(Table1[a])</x:f></x:c></x:row></x:sheetData><x:autoFilter ref="A1"/></x:worksheet>`;
+      `<x:worksheet xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><x:sheetData><x:row r="1"><x:c r="A1"><x:f>SUM(Table1[a])</x:f></x:c></x:row></x:sheetData><x:autoFilter ref="A1"><x:filterColumn colId="0"><x:top10 val="3"/></x:filterColumn></x:autoFilter></x:worksheet>`;
     const report = await detectXlsxLoss(await build({ sheets: [{ name: 'P', raw: prefixed }] }));
     expect(ids(report)).toEqual(['xlsx.autoFilter', 'xlsx.formulas.structuredRefs']);
 
     const noRoot = await detectXlsxLoss(await build({ sheets: [{ raw: '<sheetData><row r="1"><c r="A1"><f>Table1[a]</f></c></row></sheetData>' }] }));
     expect(ids(noRoot)).toEqual(['xlsx.formulas.structuredRefs']);
 
-    const selfClosing = await build({ sheets: [{ raw: `<worksheet ${MAIN}><sheetData/><autoFilter ref="A1"/></worksheet>` }] });
+    const selfClosing = await build({ sheets: [{ raw: `<worksheet ${MAIN}><sheetData/><autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter></worksheet>` }] });
     expect(ids(await detectXlsxLoss(selfClosing))).toEqual(['xlsx.autoFilter']);
 
-    const noSheetData = await build({ sheets: [{ raw: `<worksheet ${MAIN}><autoFilter ref="A1"/></worksheet>` }] });
+    const noSheetData = await build({ sheets: [{ raw: `<worksheet ${MAIN}><autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter></worksheet>` }] });
     expect(ids(await detectXlsxLoss(noSheetData))).toEqual(['xlsx.autoFilter']);
 
     const truncated = await build({
@@ -859,14 +860,17 @@ describe('conditional formatting, validation, comments and links', () => {
     // A1 and A6 have a location and no usable relationship (A6's rId9 is missing): internal; A7/A8 have neither
     expect(item(report, 'xlsx.links.internal')).toMatchObject({ count: 2, where: ['L'] });
     expect(item(report, 'xlsx.links.unsafeScheme')).toMatchObject({ count: 5, where: ['L'] });
-    expect(item(report, 'xlsx.links.unsafeScheme')?.effect).toMatch(/^kept: /);
+    expect(item(report, 'xlsx.links.unsafeScheme')).toMatchObject({ state: 'approximated' });
+    expect(item(report, 'xlsx.links.unsafeScheme')?.effect).toMatch(/^approximated: /);
+    expect(item(report, 'xlsx.links.internal')).toMatchObject({ state: 'kept' });
   });
 
   it('checks the target as written, so a script link without TargetMode="External" is still reported', async () => {
     const bytes = await build({
       sheets: [{ tail: '<hyperlinks><hyperlink ref="A1" r:id="rId1"/><hyperlink ref="A2" r:id="rId2"/></hyperlinks>', rels: [rel('rId1', 'hyperlink', 'javascript:x'), rel('rId2', 'hyperlink', 'other.xlsx')] }],
     });
-    expect(item(await full(bytes), 'xlsx.links.unsafeScheme')?.count).toBe(1);
+    // (a relative path is no link either: only http, https, mailto and tel addresses are)
+    expect(item(await full(bytes), 'xlsx.links.unsafeScheme')?.count).toBe(2);
   });
 
   it('takes the first relationship of an id, as a search of the list did, and looks each link up (a sheet of thousands of them)', async () => {
@@ -1069,7 +1073,7 @@ describe('package level', () => {
     expect(await full(new Uint8Array([1, 2, 3]))).toEqual(empty);
     expect(await full(new TextEncoder().encode('PK\u0003\u0004 not really a zip'))).toEqual(empty);
     expect(await full(new Uint8Array(4096).map((_, i) => (i * 131) & 255))).toEqual(empty);
-    const bytes = await build({ sheets: [{ tail: '<autoFilter ref="A1"/>' }] });
+    const bytes = await build({ sheets: [{ tail: '<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' }] });
     expect(await full(bytes.slice(0, Math.floor(bytes.length / 2)))).toEqual(empty);
     expect(await detectXlsxLoss(bytes.slice(0, 30))).toEqual(empty);
   });
@@ -1078,7 +1082,7 @@ describe('package level', () => {
     const bytes = await build({
       sheets: [
         { name: 'Bad', raw: 'this is <not xml', rels: ['<Relationship Id="r1" Type="x/drawing" Target="../drawings/missing.xml"/>'] },
-        { name: 'Good', tail: '<autoFilter ref="A1"/>' },
+        { name: 'Good', tail: '<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' },
       ],
       workbook: '<definedNames><definedName name="N">x</definedName></definedNames>',
       styles: '<<<',
@@ -1101,7 +1105,7 @@ describe('package level', () => {
   });
 
   it('goes on when a part cannot be read from the archive', async () => {
-    const bytes = await build({ sheets: [{ name: 'Broken', tail: '<autoFilter ref="A1"/>' }, { name: 'Fine', tail: '<autoFilter ref="A1"/>' }] });
+    const bytes = await build({ sheets: [{ name: 'Broken', tail: '<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' }, { name: 'Fine', tail: '<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' }] });
     const real = JSZip.loadAsync.bind(JSZip);
     const spy = jest.spyOn(JSZip, 'loadAsync').mockImplementation(async (data: Parameters<typeof JSZip.loadAsync>[0]) => {
       const zip = await real(data);
@@ -1131,7 +1135,7 @@ describe('package level', () => {
     const doctype =
       '<?xml version="1.0"?><!DOCTYPE worksheet [<!ENTITY lol "lol"><!ENTITY lol2 "&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;&lol;"><!ENTITY ext SYSTEM "file:///etc/passwd">]>';
     const bytes = await build({
-      sheets: [{ name: '&lol2;', raw: `${doctype}<worksheet ${MAIN}><sheetData/><sheetProtection sheet="1"/><autoFilter ref="&ext;"/></worksheet>` }],
+      sheets: [{ name: '&lol2;', raw: `${doctype}<worksheet ${MAIN}><sheetData/><sheetProtection sheet="1"/><autoFilter ref="&ext;"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter></worksheet>` }],
       workbook: '<definedNames><definedName name="&lol2;">x</definedName></definedNames>',
     });
     const report = await detectXlsxLoss(bytes);
@@ -1141,7 +1145,7 @@ describe('package level', () => {
   });
 
   it('does not stack-overflow or hang on deeply nested XML', async () => {
-    const deep = `<worksheet ${MAIN}>${'<a>'.repeat(5000)}<autoFilter ref="A1"/>${'</a>'.repeat(5000)}</worksheet>`;
+    const deep = `<worksheet ${MAIN}>${'<a>'.repeat(5000)}<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>${'</a>'.repeat(5000)}</worksheet>`;
     const report = await detectXlsxLoss(await build({ sheets: [{ raw: deep }], workbook: '<workbookProtection lockStructure="1"/>' }));
     expect(ids(report)).toEqual(['xlsx.workbookProtection']);
   });
@@ -1159,7 +1163,7 @@ describe('package level', () => {
     LIMITS.partBytes = 600;
     try {
       const bytes = await build({
-        sheets: [{ name: 'Huge', tail: `<autoFilter ref="A1"/><!-- ${'x'.repeat(2000)} -->` }, { name: 'Small', tail: '<autoFilter ref="A1"/>' }],
+        sheets: [{ name: 'Huge', tail: `<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter><!-- ${'x'.repeat(2000)} -->` }, { name: 'Small', tail: '<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' }],
       });
       const summary = await detectXlsxLoss(bytes);
       expect(item(summary, 'xlsx.autoFilter')).toMatchObject({ count: 1, where: ['Small'] });
@@ -1175,7 +1179,7 @@ describe('package level', () => {
     const saved = { ...LIMITS };
     const filler = `<!-- ${'x'.repeat(700)} -->`;
     const bytes = await build({
-      sheets: ['A', 'B', 'C'].map((name) => ({ name, tail: `<autoFilter ref="A1"/>${filler}` })),
+      sheets: ['A', 'B', 'C'].map((name) => ({ name, tail: `<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>${filler}` })),
     });
     LIMITS.totalBytes = 2000;
     try {
@@ -1299,7 +1303,7 @@ describe('package level', () => {
     });
     try {
       const bytes = await build({
-        sheets: [{ name: 'Huge', tail: `<autoFilter ref="A1"/><!-- ${'x'.repeat(4000)} -->` }, { name: 'Small', tail: '<autoFilter ref="A1"/>' }],
+        sheets: [{ name: 'Huge', tail: `<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter><!-- ${'x'.repeat(4000)} -->` }, { name: 'Small', tail: '<autoFilter ref="A1"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' }],
       });
       LIMITS.partBytes = 1500;
       const report = await full(bytes);
@@ -1325,7 +1329,7 @@ describe('full id coverage', () => {
     'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt', 'xlsx.cf.formulaRule', 'xlsx.cf.stopIfTrue',
     'xlsx.dv.customFormula', 'xlsx.dv.messages', 'xlsx.dv.crossSheet',
     'xlsx.comments.threaded', 'xlsx.comments.richFormatting', 'xlsx.links.internal', 'xlsx.links.unsafeScheme',
-    'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
+    'xlsx.links.addressEncoded', 'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
     'xlsx.workbook.calcSettings', 'xlsx.workbook.externalData',
     'xlsx.package.unaccountedParts',
   ];

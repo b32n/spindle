@@ -10,6 +10,8 @@ export interface DumpedCell {
   style?: Record<string, unknown>;
   /** Number-format descriptor from the workbook format pool. */
   format?: Record<string, unknown>;
+  /** The cell's link: an address, or `{ url | location, tooltip? }` (S10). */
+  hyperlink?: string | { url?: string; location?: string; tooltip?: string };
 }
 /** The default format of a column or a row: its style (fill pattern, border styles and colours, ...) and number format, `undefined` when it has none (S6). */
 export type DumpedLineFormat =
@@ -38,6 +40,15 @@ export interface DumpedSheet {
   };
   /** The workbook's defined names (S8; the same list on every sheet): name, the name of the sheet it is local to, what it refers to. */
   names: Array<{ name: string; scope?: string; refersTo: string; hidden?: true; comment?: string }>;
+  /** The sheet's filter (S10): its range as A1 text (header row first), the filtered columns with their criteria (a multi-select's values sorted), the sort order, and the rows hidden among the first `rows` (1-based): by hand or by the filters. */
+  filter: {
+    range?: string;
+    incomplete?: true;
+    columns: Array<{ column: string; criteria: unknown }>;
+    sortOrder: Array<{ column: string; direction: string }>;
+    sortRange?: string;
+    hiddenRows: number[];
+  };
   /** The comment threads (S9) in the order the sheet holds them: A1 address of the cell, state, and each comment's author and text. */
   threads: Array<{ cell: string; status: string; comments: Array<[string, string]> }>;
 }
@@ -54,6 +65,10 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
           style: line.styleId ? wb.getStylePool().get(line.styleId) : undefined,
           format: line.formatId ? wb.getFormatPool().get(line.formatId) : undefined,
         };
+      const { FilterManager } = (window as any).__spindle;
+      const rangeText = (
+        r: { startRow: number; startCol: number; endRow: number; endCol: number } | undefined
+      ) => r && `${label(r.startCol)}${r.startRow + 1}:${label(r.endCol)}${r.endRow + 1}`;
       const data = wb.getData();
       const names = (data.names ?? []).map(
         (n: {
@@ -80,9 +95,10 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
             if (cell.formula) out.formula = cell.formula;
             if (cell.cachedOnly) out.cachedOnly = true;
             if (cell.arraySpan) out.arraySpan = cell.arraySpan;
+            if (cell.hyperlink) out.hyperlink = cell.hyperlink;
             if (cell.styleId) out.style = wb.getStylePool().get(cell.styleId);
             if (cell.formatId) out.format = wb.getFormatPool().get(cell.formatId);
-            if (out.value !== null || out.formula || out.style || out.format)
+            if (out.value !== null || out.formula || out.style || out.format || out.hyperlink)
               cells[`${label(c)}${r + 1}`] = out;
           }
         }
@@ -114,6 +130,40 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
             date1904: wb.date1904,
           },
           names,
+          filter: (() => {
+            const filters = sheet.getFilters();
+            const hidden = FilterManager.getHiddenRows(sheet, filters, {
+              formats: wb.getFormatPool(),
+              dateSystem: wb.date1904 ? 1904 : 1900,
+            });
+            const af = sheet.getAutoFilter();
+            return {
+              range: rangeText(af?.range),
+              ...(af?.incomplete ? { incomplete: true } : {}),
+              columns: [...filters.entries()]
+                .sort((a: [number, unknown], b: [number, unknown]) => a[0] - b[0])
+                .map(
+                  ([col, f]: [number, { criteria: { type: string; values?: Set<unknown> } }]) => ({
+                    column: label(col),
+                    criteria:
+                      f.criteria.type === 'custom'
+                        ? {
+                            type: 'custom',
+                            values: [...(f.criteria.values as Set<unknown>)].map(String).sort(),
+                          }
+                        : f.criteria,
+                  })
+                ),
+              sortOrder: sheet.getSortOrder().map((o: { column: number; direction: string }) => ({
+                column: label(o.column),
+                direction: o.direction,
+              })),
+              sortRange: rangeText(sheet.getSortRegion()),
+              hiddenRows: Array.from({ length: R }, (_, r) => r)
+                .filter((r) => sheet.isRowHidden(r) || hidden.has(r))
+                .map((r) => r + 1),
+            };
+          })(),
           threads: sheet.comments
             .getThreads()
             .map(

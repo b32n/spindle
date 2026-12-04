@@ -1,4 +1,4 @@
-import type { SortOrder, Sheet } from '../types';
+import type { Range, SortOrder, Sheet } from '../types';
 import type { SheetImpl } from '../sheet';
 
 /**
@@ -23,8 +23,11 @@ export class SortManager {
     // FilterManager, which always treats row 0 as a header. Without this the
     // header sorts as a data row (e.g. "Name" drags to the bottom). An explicit
     // dataRange overrides the auto-detected header.
-    const startRow = dataRange?.startRow ?? this.detectDataStartRow(sheet) + 1;
-    const endRow = dataRange?.endRow ?? this.detectDataEndRow(sheet);
+    // a sheet with a filter range sorts that range's data rows (its header row stays)
+    const filter = (sheet as SheetImpl).getAutoFilter?.();
+    const filterRows = dataRange === undefined && filter ? { startRow: filter.range.startRow + 1, endRow: filter.range.endRow } : undefined;
+    const startRow = dataRange?.startRow ?? filterRows?.startRow ?? this.detectDataStartRow(sheet) + 1;
+    const endRow = dataRange?.endRow ?? filterRows?.endRow ?? this.detectDataEndRow(sheet);
     if (startRow >= endRow) return;
 
     const impl = sheet as SheetImpl;
@@ -80,7 +83,26 @@ export class SortManager {
     for (let i = 0; i < rowsToSort.length; i++) {
       newRowOrder.set(startRow + i, rowsToSort[i].rowId);
     }
+    // the ranges of the filter and the sort are the rows that are there, not the ids that moved
+    const regions = impl.regionRanges();
     impl.replaceOrderMaps(newRowOrder, snapshot.colOrder);
+    impl.anchorRegions(regions);
+    this.recordSortRegion(impl, startRow, endRow, filter?.range);
+  }
+
+  /**
+   * The rows a sort ran over are the rows the file's `sortState` must name (a UI sort of a wider or narrower range than the one the file
+   * recorded must not keep the file's old `ref`). A sort over exactly the filter's data rows records nothing (the writer then takes those rows,
+   * and follows the filter when it changes); a sort of other rows records them, with the filter's columns (or the columns the file's region had).
+   * A sheet with neither a filter nor a recorded region writes no `sortState`, so it records nothing. The columns of a recorded region are read only when
+   * there is no filter and `sortRows` is called with the file's region still set: the editor's own path (`setSortOrder`, which clears the region, then
+   * `sortRows`) reaches it only on a sheet with a filter, so a UI sort of a sheet without one writes no `sortState` (documented).
+   */
+  private static recordSortRegion(impl: SheetImpl, startRow: number, endRow: number, filter: Range | undefined): void {
+    const cols = filter ?? impl.getSortRegion?.();
+    if (cols === undefined) return;
+    const dataRows = filter !== undefined && startRow === filter.startRow + 1 && endRow === filter.endRow;
+    impl.setSortRegion(dataRows ? undefined : { startRow, endRow, startCol: cols.startCol, endCol: cols.endCol });
   }
 
   private static detectDataStartRow(sheet: Sheet): number {

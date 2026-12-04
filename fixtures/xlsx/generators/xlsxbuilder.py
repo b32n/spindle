@@ -52,6 +52,10 @@ def ref(row, c):
     return f"{col(c)}{row}"
 
 
+class Raw(str):
+    """A relationship target written as given (already XML-escaped), for a character `esc` leaves alone (a tab in an attribute)."""
+
+
 class Rels:
     def __init__(self):
         self.items = []
@@ -62,7 +66,7 @@ class Rels:
         return rid
 
     def xml(self):
-        body = "".join(f'<Relationship Id="{i}" Type="{t}" Target="{esc(g)}"' + (' TargetMode="External"' if e else "") + "/>" for i, t, g, e in self.items)
+        body = "".join(f'<Relationship Id="{i}" Type="{t}" Target="{g if isinstance(g, Raw) else esc(g)}"' + (' TargetMode="External"' if e else "") + "/>" for i, t, g, e in self.items)
         return f'{HEAD}<Relationships xmlns="{PKG_REL}">{body}</Relationships>'
 
 

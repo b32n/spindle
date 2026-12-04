@@ -46,13 +46,33 @@
       "name": "xl/worksheets/sheet1.xml",
       "rule": "worksheet",
       "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet2.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet3.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet4.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet5.xml",
+      "rule": "worksheet",
+      "status": "mapped"
     }
   ],
   "totals": {
     "dropped": 0,
-    "mapped": 9,
+    "mapped": 13,
     "opaque": 0,
-    "total": 9,
+    "total": 13,
     "unaccounted": 0
   }
 }

@@ -472,7 +472,7 @@ describe('readSheet: hyperlinks', () => {
       tail: '<hyperlinks><hyperlink ref="A1" r:id="rId1" display="d" tooltip="t"/><hyperlink ref="B1" r:id="rId1"/></hyperlinks>',
     });
     expect(warnings).toEqual([]);
-    expect(cell(sheet, '0:0')).toMatchObject({ value: 'click', hyperlink: 'https://example.com/a' });
+    expect(cell(sheet, '0:0')).toMatchObject({ value: 'click', hyperlink: { url: 'https://example.com/a', tooltip: 't' } });
     expect(cell(sheet, '0:1')).toMatchObject({ value: 1, formula: 'A1&"!"', hyperlink: 'https://example.com/a' });
     expect(cell(sheet, '0:2')?.hyperlink).toBeUndefined();
     expect(sheet.details?.hyperlinks).toEqual([
@@ -489,12 +489,12 @@ describe('readSheet: hyperlinks', () => {
     expect([...huge.cells.values()].map((c) => c.hyperlink)).toEqual(Array(3).fill('https://example.com/a'));
   });
 
-  it('keeps an internal link (location) in details only, and ignores a link with no usable reference', () => {
+  it('keeps an internal link (location) as an internal link, and ignores a link with no usable reference', () => {
     const { sheet, warnings } = read(row(1, '<c r="A1"><v>1</v></c>'), {
       rels,
       tail: '<hyperlinks><hyperlink ref="A1" location="Sheet2!A1"/><hyperlink ref="nonsense" r:id="rId1"/><hyperlink r:id="rId1"/></hyperlinks>',
     });
-    expect(cell(sheet, '0:0')?.hyperlink).toBeUndefined();
+    expect(cell(sheet, '0:0')?.hyperlink).toEqual({ location: 'Sheet2!A1' });
     expect(sheet.details?.hyperlinks).toEqual([{ ref: 'A1', location: 'Sheet2!A1' }, { ref: 'nonsense', target: 'https://example.com/a' }]);
     expect(warnings).toEqual([]);
   });
@@ -999,8 +999,9 @@ describe('readSheet: merges and hyperlinks at scale and in overlap', () => {
       tail:
         '<hyperlinks><hyperlink ref="A1:C3" r:id="rId1"/><hyperlink ref="B2:C3" r:id="rId2"/><hyperlink ref="C3" location="X!A1"/><hyperlink ref="nonsense" r:id="rId2"/><hyperlink ref="A1" r:id="rId1"/><hyperlink ref="B2" r:id="rId2"/></hyperlinks>',
     });
-    const links = [...sheet.cells.entries()].map(([k, c]) => [k, c.hyperlink?.slice(-1)]);
-    expect(Object.fromEntries(links)).toEqual({ '0:0': 'a', '0:1': 'a', '0:2': 'a', '1:0': 'a', '1:1': 'b', '1:2': 'b', '2:0': 'a', '2:1': 'b', '2:2': 'b' });
+    // (the internal link written after the others on C3 is the one C3 has: the last link written wins, whatever its kind)
+    const links = [...sheet.cells.entries()].map(([k, c]) => [k, typeof c.hyperlink === 'string' ? c.hyperlink.slice(-1) : c.hyperlink]);
+    expect(Object.fromEntries(links)).toEqual({ '0:0': 'a', '0:1': 'a', '0:2': 'a', '1:0': 'a', '1:1': 'b', '1:2': 'b', '2:0': 'a', '2:1': 'b', '2:2': { location: 'X!A1' } });
   });
 
   it('agrees with applying the merges and links one by one, over generated sheets', () => {

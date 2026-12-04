@@ -3,18 +3,30 @@
   "items": [
     {
       "count": 1,
-      "effect": "lost: not imported",
-      "id": "xlsx.links.internal",
-      "label": "internal hyperlink(s) (to a cell or a name)",
+      "effect": "approximated: each plain space of the address is kept as %20 (what the editor opens and writes back); Excel was not run on such an address",
+      "id": "xlsx.links.addressEncoded",
+      "label": "mailto or tel hyperlink(s) with a blank in the address",
+      "state": "approximated",
       "where": [
         "Links"
       ]
     },
     {
-      "count": 1,
-      "effect": "kept: the target is imported as written and is never opened or run by the library",
+      "count": 5,
+      "effect": "kept: the link jumps to its place in the workbook (a place that is not there is told when the link is followed)",
+      "id": "xlsx.links.internal",
+      "label": "internal hyperlink(s) (to a cell, a range or a name)",
+      "state": "kept",
+      "where": [
+        "Links"
+      ]
+    },
+    {
+      "count": 9,
+      "effect": "approximated: the cell keeps its text, the link is not kept and is never opened or run",
       "id": "xlsx.links.unsafeScheme",
-      "label": "hyperlink(s) with a script or file scheme (javascript:, vbscript:, data:, file:)",
+      "label": "hyperlink(s) that are not http, https, mailto, tel or inside the workbook (script, file, data, relative or unreadable addresses, or a blank inside an http or https address)",
+      "state": "approximated",
       "where": [
         "Links"
       ]

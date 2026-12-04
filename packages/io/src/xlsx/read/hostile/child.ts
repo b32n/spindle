@@ -191,6 +191,10 @@ export interface SheetProbe {
   /** Threads and comments kept (S9). */
   threads: number;
   comments: number;
+  /** The columns of the sheet's autoFilter, the values they keep, and whether the filter is marked incomplete (S10). */
+  filterColumns: number;
+  filterValues: number;
+  filterIncomplete: boolean;
 }
 
 export interface Probe {

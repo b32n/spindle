@@ -1,5 +1,5 @@
 // A minimal stand-in for React's hooks, so a function component can be called as a plain function under node (no DOM here, and no test renderer
-// among the dependencies): `useState`, `useRef`, `useCallback`, `useMemo`, `useEffect`, `useLayoutEffect` and `memo` work for one instance of each component, a state setter
+// among the dependencies): `useState`, `useId`, `useRef`, `useCallback`, `useMemo`, `useEffect`, `useLayoutEffect` and `memo` work for one instance of each component, a state setter
 // marks the tree dirty, and `render` walks the element tree, calling component functions and returning the host elements. Test support only.
 
 type Hook = { value?: unknown; deps?: unknown[]; cleanup?: () => void };
@@ -15,6 +15,7 @@ function slot(): Hook {
   return h;
 }
 
+let ids = 0;
 const sameDeps = (a?: unknown[], b?: unknown[]): boolean => a !== undefined && b !== undefined && a.length === b.length && a.every((x, i) => Object.is(x, b[i]));
 
 export const mockHooks = {
@@ -29,6 +30,11 @@ export const mockHooks = {
         c.dirty = true;
       },
     ];
+  },
+  useId(): string {
+    const h = slot();
+    if (!('value' in h)) h.value = `:m${++ids}:`;
+    return h.value as string;
   },
   useRef<T>(initial: T): { current: T } {
     const h = slot();

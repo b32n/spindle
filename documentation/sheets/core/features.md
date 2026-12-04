@@ -233,7 +233,7 @@ static getFilteredRows(sheet: Sheet, filters: Map<number, ColumnFilter>, dataRan
 
 ### Filter Matching Logic
 
-Each filter type has specific matching logic:
+Each filter type has specific matching logic. Texts compare without regard to case through one fold, `foldFilterText` (`toUpperCase()` per code point, as for sheet names, not the locale's, and only where the result is one code point and not an ASCII letter from a letter outside ASCII): Greek final sigma is one letter (`ΟΔΟΣ`, `οδος`, `οδοσ` match), `İ` matches only `İ`, supplementary-plane letters fold, combining marks stay; a letter whose upper-case is longer stays as it is, so `ß` and `SS` are two texts and `ı` (dotless) and `ſ` (long s) are not `i`, `I`, `s` or `S` (a column holding `Straße` and `STRASSE` lists two entries and a choice selects only its own rows; the import's explanation of a file's hidden rows uses the same fold). The fold applies to a list of values, `equals`, `notEquals`, `contains`, `notContains`, `startsWith` and `endsWith` alike (a file's leading and trailing `*` are the last three). Excel's own fold for a filter has not been compared (D8): it is read as an ordinal ignore-case compare, letter by letter, and if Excel differs (for `ß`/`SS` or `ı`/`i`), the rows a filter shows change. A pass over a filter range checks at most `MAX_FILTER_EVALUATIONS` (5,000,000) cells, data rows times filtered columns (`filterRowLimit`); rows past it are not filtered and stay visible, `FilterManager.rowsPastLimit` and `filterLimitNotice` say how many, and the editor shows that as a status line. The sketch below is simplified:
 
 ```typescript
 private static matchesFilter(cellValue: any, criteria: FilterCriteria): boolean {
@@ -246,10 +246,10 @@ private static matchesFilter(cellValue: any, criteria: FilterCriteria): boolean 
 
   switch (criteria.type) {
     case 'equals':
-      return strValue === String(criteria.value);
+      return foldFilterText(strValue) === foldFilterText(String(criteria.value));
 
     case 'contains':
-      return strValue.toLowerCase().includes(criteria.value.toLowerCase());
+      return foldFilterText(strValue).includes(foldFilterText(criteria.value));
 
     case 'greaterThan':
       const numValue = Number(cellValue);

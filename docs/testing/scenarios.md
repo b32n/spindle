@@ -109,6 +109,13 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-11 | CSV -> XLSX: values, text with newlines/unicode and numbers survive | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-12 | semicolon- and tab-delimited CSV are not split (no delimiter detection) | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-13 | opening a 10,000-row CSV stays within budget and the grid stays usable | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FLT-04 | opening a filtered workbook gives its filter state and the rows it hides, and clearing the filters shows them again | covered | yes |  | `e2e/sheets/filters-links.spec.ts` |
+| S-FLT-05 | Download writes the filter, its criteria and the rows it hides, and opening that file again gives the same state | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
+| S-LNK-02 | the file gives its links as links and its unsafe targets as text; a link bar tells where the selected cell goes and its tooltip | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
+| S-LNK-03 | a click with Ctrl or Cmd on an internal link moves the selection, and the link bar button does the same | covered | yes |  | `e2e/sheets/filters-links.spec.ts` |
+| S-LNK-04 | Alt+Enter follows the link of the active cell from the keyboard: a cell, and a name on another sheet | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
+| S-LNK-06 | a link to a sheet or a name that is not there says so in the link bar, and the selection stays | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
+| S-LNK-05 | an external link opens through an anchor with rel noopener noreferrer in a new tab, mailto and tel leave the page where it is, and nothing else is opened | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
 | S-FNT-02 | default: the font picker asks the Spindle mirror, never Google | covered |  |  | `e2e/sheets/fonts.spec.ts` |
 | S-FNT-03 | fontSource {kind:'local'}: the picker works and makes zero font requests | covered |  |  | `e2e/sheets/fonts.spec.ts` |
 | S-FNT-04 | fontSource {kind:'css', url}: fonts load from the host's own endpoint | covered |  |  | `e2e/sheets/fonts.spec.ts` |
@@ -538,7 +545,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 474
+- covered: 481
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5
