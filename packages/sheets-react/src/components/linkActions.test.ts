@@ -49,6 +49,8 @@ describe('openExternalLink', () => {
     ['mixed case', 'JaVaScRiPt:alert(1)'],
     ['percent encoded', '%6aavascript:alert(1)'],
     ['percent encoded colon', 'javascript%3Aalert(1)'],
+    ['a space inside an http address', 'https://a b'],
+    ['an ideographic space inside', 'https://a\u3000b'],
     ['too long', 'https://example.com/' + 'a'.repeat(2100)],
   ];
   it.each(refused)('refuses %s: no anchor is created or clicked', (_n, url) => {
@@ -64,6 +66,8 @@ describe('linkOf, describeLink, followLabel', () => {
     expect(linkOf({})).toBeUndefined();
     expect(linkOf({ hyperlink: 'https://a.com' })).toBe('https://a.com');
     expect(linkOf({ hyperlink: 'javascript:alert(1)' as never })).toBeUndefined();
+    expect(linkOf({ hyperlink: 'https://a b' as never })).toBeUndefined();
+    expect(linkOf({ hyperlink: { location: "'My Sheet'!A1" } })).toEqual({ location: "'My Sheet'!A1" });
     expect(linkOf({ hyperlink: { location: 'Sheet2!A1', tooltip: 'tip' } })).toEqual({ location: 'Sheet2!A1', tooltip: 'tip' });
   });
 

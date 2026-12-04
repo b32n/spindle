@@ -3,7 +3,7 @@ import type { SpreadsheetLink } from './export/xlsx/types';
 // ---------------------------------------------------------------------------
 // Which hyperlinks the editor accepts (S10, decision SD12): an external address with the scheme `http`, `https`, `mailto` or `tel`, and an
 // internal `location` (a cell, a range or a name of the workbook). Anything else (`javascript:`, `vbscript:`, `data:`, `file:`, a relative
-// path, a scheme dressed up with blanks, control characters or percent escapes) is never a link: the cell keeps its text and the target is not
+// path, a scheme dressed up with blanks, control characters or percent escapes, or an address with a blank inside it) is never a link: the cell keeps its text and the target is not
 // kept. The test is strict on purpose (the address must START with an allowed scheme as written, after the blanks at its ends) rather than a
 // list of bad schemes, so a trick nobody thought of is refused too. Reader and writer use these functions, so what the reader lets in is what the
 // writer writes and nothing else.
@@ -19,11 +19,13 @@ const ALLOWED = /^(?:https?|mailto|tel):/i;
 /** Control characters, no-break and other unusual spaces, zero-width and direction marks: none belongs in an address (a browser drops some of them, which is how `java\tscript:` works). */
 // eslint-disable-next-line no-control-regex
 const HIDDEN = /[\x00-\x1f\x7f-\x9f\xa0\u{1680}\u{180e}\u{2000}-\u{200f}\u{2028}-\u{202f}\u{205f}-\u{2064}\u{2066}-\u{206f}\u{3000}\u{feff}\u{fff9}-\u{fffb}]/u;
+/** Whitespace of any kind (a plain space too, which `HIDDEN` leaves out because a `location` such as `'My Sheet'!A1` has spaces): none belongs inside an external address, whose spaces a browser would percent-encode or drop (`https://a b`). */
+const WHITESPACE = /\s/u;
 /** The same, without the tab and the line breaks a tooltip may have. */
 // eslint-disable-next-line no-control-regex
 const HIDDEN_IN_TEXT = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\xa0\u{1680}\u{180e}\u{2000}-\u{200f}\u{2028}-\u{202f}\u{205f}-\u{2064}\u{2066}-\u{206f}\u{3000}\u{feff}\u{fff9}-\u{fffb}]/gu;
 
-/** Why an address is refused: `empty`, `long` (over {@link MAX_URL_CHARS}), `hidden` (a control or invisible character) or `scheme` (anything but an allowed scheme, a relative path included). */
+/** Why an address is refused: `empty`, `long` (over {@link MAX_URL_CHARS}), `hidden` (a control, invisible or whitespace character inside the address) or `scheme` (anything but an allowed scheme, a relative path included). */
 export type LinkRefusal = 'empty' | 'long' | 'hidden' | 'scheme';
 
 export type AddressCheck = { ok: true; url: string } | { ok: false; reason: LinkRefusal };
@@ -36,7 +38,7 @@ export function checkLinkAddress(raw: unknown): AddressCheck {
   const url = raw.trim();
   if (url.length === 0) return { ok: false, reason: 'empty' };
   if (url.length > MAX_URL_CHARS) return { ok: false, reason: 'long' };
-  if (HIDDEN.test(url)) return { ok: false, reason: 'hidden' };
+  if (HIDDEN.test(url) || WHITESPACE.test(url)) return { ok: false, reason: 'hidden' };
   const scheme = ALLOWED.exec(url);
   if (scheme === null || url.length === scheme[0].length) return { ok: false, reason: 'scheme' };
   return { ok: true, url };

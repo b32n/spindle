@@ -8,9 +8,15 @@ describe('checkLinkAddress', () => {
     'mailto:someone@example.com?subject=a%20b',
     'tel:+4930123456',
     'Tel:123',
-    'https://example.com/a b',
+    'https://example.com/a%20b',
   ])('accepts %j', (address) => {
     expect(checkLinkAddress(address)).toEqual({ ok: true, url: address });
+  });
+
+  it('a space is fine in a location (a sheet name) and in a tooltip, but not inside an external address', () => {
+    expect(cleanLocation("'My Sheet'!A1")).toBe("'My Sheet'!A1");
+    expect(cleanTooltip('open the docs')).toBe('open the docs');
+    expect(checkLinkAddress('https://example.com/a b')).toEqual({ ok: false, reason: 'hidden' });
   });
 
   it('takes the blanks off the ends and answers with the address without them', () => {
@@ -42,6 +48,15 @@ describe('checkLinkAddress', () => {
     ['a zero-width space in the scheme', 'java\u200bscript:alert(1)', 'hidden'],
     ['a direction mark', 'https://example.com/\u202ex', 'hidden'],
     ['a NUL', 'https://example.com/\u0000', 'hidden'],
+    ['a space inside an http address', 'https://a b', 'hidden'],
+    ['a space in the path', 'http://example.com/a b', 'hidden'],
+    ['a space in a mailto address', 'mailto:a b@example.com', 'hidden'],
+    ['a space in a tel address', 'tel:+1 555 0100', 'hidden'],
+    ['an ideographic space inside', 'https://a\u3000b', 'hidden'],
+    ['a line separator inside', 'https://a\u2028b', 'hidden'],
+    ['a next-line character inside', 'https://a\u0085b', 'hidden'],
+    ['an en space inside', 'https://a\u2002b', 'hidden'],
+    ['an ogham space inside', 'https://a\u1680b', 'hidden'],
     ['empty', '', 'empty'],
     ['blanks only', '   ', 'empty'],
   ] as const)('refuses %s', (_why, address, reason) => {

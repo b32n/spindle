@@ -434,6 +434,8 @@ describe('exportXlsx: hyperlinks', () => {
     ['blank', '   '],
     ['a scheme only', 'https:'],
     ['a tab in the scheme', 'java\tscript:x'],
+    ['a space inside an http address', 'https://a b'],
+    ['an ideographic space inside', 'https://a\u3000b'],
     ['over 2083 characters', `https://e.com/${'a'.repeat(2100)}`],
     ['an object with a script url', { url: 'javascript:alert(1)' }],
     ['an object with a relative url', { url: 'a/b' }],

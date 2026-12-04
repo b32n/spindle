@@ -870,7 +870,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
 const REFUSALS: Record<LinkRefusal, string> = {
   empty: 'no address',
   long: 'an address over 2,083 characters',
-  hidden: 'a control or invisible character in the address',
+  hidden: 'a blank, control or invisible character inside the address',
   scheme: 'a script, file, relative or unknown address',
 };
 

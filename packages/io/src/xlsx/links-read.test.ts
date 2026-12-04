@@ -34,7 +34,7 @@ const W = {
   scheme: 'a script, file, relative or unknown address',
   empty: 'no address',
   long: 'an address over 2,083 characters',
-  hidden: 'a control or invisible character in the address',
+  hidden: 'a blank, control or invisible character inside the address',
 };
 
 describe('hyperlinks: what is kept', () => {
@@ -141,6 +141,8 @@ describe('hyperlinks: what is refused', () => {
     ['a newline inside the scheme', 'java\nscript:alert(1)'],
     ['a control character', 'https://example.com/\u0001'],
     ['a NUL', 'https://example.com/\u0000'],
+    ['a space inside an http address', 'https://a b'],
+    ['an ideographic space inside', 'https://a\u3000b'],
     ['a DEL', 'https://example.com/\u007f'],
     ['a no-break space', 'https://example.com/\u00a0x'],
     ['a zero-width space', 'https://exa\u200bmple.com'],

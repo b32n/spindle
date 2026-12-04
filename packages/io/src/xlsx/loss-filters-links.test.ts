@@ -177,6 +177,8 @@ describe('links', () => {
     ['a scheme only', 'https:'],
     ['an address over 2,083 characters', `https://example.com/${'a'.repeat(2100)}`],
     ['a control character', 'https://example.com/&#1;'],
+    ['a space inside an http address', 'https://a b'],
+    ['an ideographic space inside', 'https://a&#x3000;b'],
   ])('counts %s as xlsx.links.unsafeScheme, state approximated', async (_why, target) => {
     const bytes = await build([{ name: 'L', tail: '<hyperlinks><hyperlink ref="A1" r:id="x"/></hyperlinks>', rels: [rel('x', target)] }]);
     const report = await full(bytes);
