@@ -12,7 +12,7 @@ import {
 import { dumpWorkbook } from '../support/sheets-dump';
 
 // Filters, sort state and hyperlinks of a file (S10). A filtered workbook opens with its filter state and the rows it hides (S-FLT-04, S-FLT-05),
-// an internal link moves the selection by a click, a button and the keyboard (S-LNK-02 to S-LNK-04), and an external link opens through an anchor
+// an internal link moves the selection by a click, a button and the keyboard (S-LNK-02 to S-LNK-04, S-LNK-06), and an external link opens through an anchor
 // that cannot reach the page (S-LNK-05). Every assertion waits on the model or the DOM state, never on timing.
 
 const OPEN = 'Open file (.xlsx, .csv)';
@@ -211,7 +211,7 @@ test.describe('sheets: filters and links of a file', () => {
       await expect.poll(() => selection(page)).toBe('B2');
     });
 
-    test('S-LNK-04 Alt+Enter follows the link of the active cell from the keyboard: a cell, a name, and what is missing says so', async ({
+    test('S-LNK-04 Alt+Enter follows the link of the active cell from the keyboard: a cell, and a name on another sheet', async ({
       page,
     }) => {
       await sheet.select(3, 1);
@@ -222,12 +222,12 @@ test.describe('sheets: filters and links of a file', () => {
       await page.keyboard.press('Alt+Enter');
       await expect.poll(() => activeSheetName(page)).toBe('Targets');
       await expect.poll(() => selection(page)).toBe('B2');
-      await sheet.goto(OPEN_QUERY);
-      await openViaChooser(page, OPEN, LINKS_XLSX);
-      await expect
-        .poll(async () => (await dumpWorkbook(page, 24, 3)).length, { timeout: 60_000 })
-        .toBe(2);
-      // B18 goes to a sheet that is not there, B19 to a name that is not: the link bar says so and the selection stays
+    });
+
+    test('S-LNK-06 a link to a sheet or a name that is not there says so in the link bar, and the selection stays', async ({
+      page,
+    }) => {
+      // B18 goes to a sheet that is not there, B19 to a name that is not
       await sheet.select(17, 1);
       await page.keyboard.press('Alt+Enter');
       await expect(page.getByTestId('link-bar-message')).toHaveText(
@@ -256,15 +256,13 @@ test.describe('sheets: filters and links of a file', () => {
       const clicked = () => page.evaluate(() => (window as any).__clicked);
       await sheet.select(1, 1);
       await page.keyboard.press('Alt+Enter');
-      await expect
-        .poll(clicked)
-        .toEqual([
-          {
-            href: 'https://example.com/spindle-fixture',
-            rel: 'noopener noreferrer',
-            target: '_blank',
-          },
-        ]);
+      await expect.poll(clicked).toEqual([
+        {
+          href: 'https://example.com/spindle-fixture',
+          rel: 'noopener noreferrer',
+          target: '_blank',
+        },
+      ]);
       await sheet.select(2, 1);
       await page.keyboard.press('Alt+Enter');
       await expect.poll(async () => (await clicked()).length).toBe(2);

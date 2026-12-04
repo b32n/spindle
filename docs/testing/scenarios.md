@@ -113,7 +113,8 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FLT-05 | Download writes the filter, its criteria and the rows it hides, and opening that file again gives the same state | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
 | S-LNK-02 | the file gives its links as links and its unsafe targets as text; a link bar tells where the selected cell goes and its tooltip | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
 | S-LNK-03 | a click with Ctrl or Cmd on an internal link moves the selection, and the link bar button does the same | covered | yes |  | `e2e/sheets/filters-links.spec.ts` |
-| S-LNK-04 | Alt+Enter follows the link of the active cell from the keyboard: a cell, a name, and what is missing says so | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
+| S-LNK-04 | Alt+Enter follows the link of the active cell from the keyboard: a cell, and a name on another sheet | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
+| S-LNK-06 | a link to a sheet or a name that is not there says so in the link bar, and the selection stays | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
 | S-LNK-05 | an external link opens through an anchor with rel noopener noreferrer in a new tab, mailto and tel leave the page where it is, and nothing else is opened | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
 | S-FNT-02 | default: the font picker asks the Spindle mirror, never Google | covered |  |  | `e2e/sheets/fonts.spec.ts` |
 | S-FNT-03 | fontSource {kind:'local'}: the picker works and makes zero font requests | covered |  |  | `e2e/sheets/fonts.spec.ts` |
@@ -205,6 +206,13 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-CTX-03 | header context menu keeps selection and hides a column | covered |  |  | `e2e/sheets/structure.spec.ts` |
 | S-CTX-04 | context menu Delete clears the selected cells | covered |  |  | `e2e/sheets/structure.spec.ts` |
 | S-TAB-01 | add a sheet tab and switch between tabs | covered |  |  | `e2e/sheets/structure.spec.ts` |
+| S-FLT-04d | opening a filtered workbook gives its filter state and the rows it hides, and clearing the filters shows them again | covered | yes |  | `e2e/sheets/zz-delay.spec.ts` |
+| S-FLT-05d | Download writes the filter, its criteria and the rows it hides, and opening that file again gives the same state | covered |  |  | `e2e/sheets/zz-delay.spec.ts` |
+| S-LNK-02d | the file gives its links as links and its unsafe targets as text; a link bar tells where the selected cell goes and its tooltip | covered |  |  | `e2e/sheets/zz-delay.spec.ts` |
+| S-LNK-03d | a click with Ctrl or Cmd on an internal link moves the selection, and the link bar button does the same | covered | yes |  | `e2e/sheets/zz-delay.spec.ts` |
+| S-LNK-04d | Alt+Enter follows the link of the active cell from the keyboard: a cell, and a name on another sheet | covered |  |  | `e2e/sheets/zz-delay.spec.ts` |
+| S-LNK-06d | a link to a sheet or a name that is not there says so in the link bar, and the selection stays | covered |  |  | `e2e/sheets/zz-delay.spec.ts` |
+| S-LNK-05d | an external link opens through an anchor with rel noopener noreferrer in a new tab, mailto and tel leave the page where it is, and nothing else is opened | covered |  |  | `e2e/sheets/zz-delay.spec.ts` |
 | S-GAP-01 | Import / export (CSV, XLSX) UI: delimiter detection, formatted-value CSV export, XLSX features beyond the fixtures (data validation, conditional formats, charts, images) | not covered | | Open / Download are covered (S-FIO-*, S-ERR-*). Not covered: semicolon/tab delimiter detection (unsupported, S-FIO-12 pins current behaviour), and OOXML features the importer does not read. | |
 | S-GAP-02 | Ctrl/Cmd-click multi-range selection | n/a | | The grid supports a single selection range only. | |
 | S-GAP-03 | HTML clipboard paste | n/a | | Sheets reads/writes plain text (TSV) only; there is no HTML clipboard path. | |
@@ -544,7 +552,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 480
+- covered: 488
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

@@ -279,3 +279,17 @@ describe('FilterManager.getFilteredRows (the rows that stay visible, header incl
     expect([...FilterManager.getFilteredRows(sheet, filters, { startRow: 0, endRow: 3 })].sort()).toEqual([0, 1, 3]);
   });
 });
+
+describe('FilterManager.getHiddenRows over cells that are not there', () => {
+  it('reads a missing cell as blank: it passes a negative criteria and fails a positive one', () => {
+    const sheet = new SheetImpl('s', 'S');
+    sheet.setCell(0, 0, { value: 'h' });
+    sheet.setCell(1, 0, { value: 'a' });
+    // row 2 has no cell in column A
+    sheet.setCell(3, 0, { value: 'b' });
+    const positive = new Map([[0, { column: 0, type: 'text', criteria: { type: 'equals', value: 'a' } } as ColumnFilter]]);
+    expect([...FilterManager.getHiddenRows(sheet, positive)].sort()).toEqual([2, 3]);
+    const negative = new Map([[0, { column: 0, type: 'text', criteria: { type: 'notEquals', value: 'a' } } as ColumnFilter]]);
+    expect([...FilterManager.getHiddenRows(sheet, negative)].sort()).toEqual([1]);
+  });
+});
