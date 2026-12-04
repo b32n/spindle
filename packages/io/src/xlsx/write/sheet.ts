@@ -7,7 +7,7 @@ import { NOT_XML } from '../xml';
 import { disjoint, validRange } from './overlap';
 import type { StyleTable } from './styles';
 import type { SharedStrings } from './strings';
-import { cutText, NS_MAIN, NS_R, stringItem, XML_DECLARATION, XmlSink, xmlText } from './xml';
+import { cutText, hasLoneSurrogate, NS_MAIN, NS_R, stringItem, XML_DECLARATION, XmlSink, xmlText } from './xml';
 
 // ---------------------------------------------------------------------------
 // A worksheet part. The children of `worksheet` are collected by name and written in the order ECMA-376 gives them (CT_Worksheet,
@@ -34,6 +34,9 @@ export type WorksheetChild = (typeof WORKSHEET_ORDER)[number];
 export const MAX_CELL_TEXT = 32_767;
 /** Excel's longest formula (characters of its text). */
 export const MAX_FORMULA_CHARS = 8192;
+/** The smallest and the largest magnitude Excel stores in a cell (zero excepted): 2.2251E-308 and 9.99999999999999E+307, as Microsoft's "Excel specifications and limits" give them. */
+export const MIN_NUMBER = 2.2250738585072014e-308;
+export const MAX_NUMBER = 9.99999999999999e307;
 
 /** Excel's largest column width (characters) and row height (points). */
 const MAX_COL_WIDTH_CHARS = 255;
@@ -68,6 +71,10 @@ export interface SheetReport {
   cutTexts: number;
   /** Numbers that are not finite (written as `#NUM!`). */
   badNumbers: number;
+  /** Numbers outside Excel's range (a magnitude under 2.2251E-308 is written as 0, one over 9.99999999999999E+307 as `#NUM!`). */
+  outOfRangeNumbers: number;
+  /** Texts with a lone surrogate half, which has no character to write and is left out. */
+  loneSurrogates: number;
   /** Formulas written as their value only: over the length limit, or with a character XML cannot hold. */
   formulasDropped: number;
   /** Array formula extents that are not valid, do not start at their cell, or overlap another (the formula is written as a plain one). */
@@ -78,7 +85,7 @@ export interface SheetReport {
   settingsDropped: number;
 }
 
-export const emptySheetReport = (): SheetReport => ({ badCells: 0, cutTexts: 0, badNumbers: 0, formulasDropped: 0, arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
+export const emptySheetReport = (): SheetReport => ({ badCells: 0, cutTexts: 0, badNumbers: 0, outOfRangeNumbers: 0, loneSurrogates: 0, formulasDropped: 0, arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
 
 /** What the writer of a sheet is given besides the sheet. */
 export interface SheetContext {
@@ -152,23 +159,40 @@ function sortedCells(cells: ReadonlyMap<string, SpreadsheetCell>, report: SheetR
   return { positions: Float64Array.from(order, (i) => used[i]), cells: Array.from(order, (i) => found[i]) };
 }
 
-/** The result a formula's `<v>` holds, with the `t` attribute it needs. */
-function result(value: SpreadsheetCell['value'], report: SheetReport): { t?: string; v?: string } {
-  if (value === INTERNAL_CIRCULAR) return { v: '0' };
-  if (typeof value === 'number') {
-    if (Number.isFinite(value)) return { v: String(value) };
+/** A number as a cell holds it: a finite one in Excel's range as it is, zero as 0, anything else counted in `report` and written as Excel stores it (`#NUM!` when too big or not a number, 0 when too small). */
+function numberValue(n: number, report: SheetReport): { t?: string; v: string } {
+  if (!Number.isFinite(n)) {
     report.badNumbers++;
     return { t: 'e', v: '#NUM!' };
   }
+  const magnitude = Math.abs(n);
+  if (magnitude > MAX_NUMBER) {
+    report.outOfRangeNumbers++;
+    return { t: 'e', v: '#NUM!' };
+  }
+  if (magnitude < MIN_NUMBER && magnitude !== 0) {
+    report.outOfRangeNumbers++;
+    return { v: '0' };
+  }
+  return { v: String(n) };
+}
+
+/** A text as a cell holds it: cut at Excel's limit and with a lone surrogate half counted (`stringItem` leaves it out), both in `report`. */
+function cellText(text: string, report: SheetReport): string {
+  if (hasLoneSurrogate(text)) report.loneSurrogates++;
+  if (text.length <= MAX_CELL_TEXT) return text;
+  report.cutTexts++;
+  return cutText(text, MAX_CELL_TEXT);
+}
+
+/** The result a formula's `<v>` holds, with the `t` attribute it needs. */
+function result(value: SpreadsheetCell['value'], report: SheetReport): { t?: string; v?: string } {
+  if (value === INTERNAL_CIRCULAR) return { v: '0' };
+  if (typeof value === 'number') return numberValue(value, report);
   if (typeof value === 'boolean') return { t: 'b', v: value ? '1' : '0' };
   if (typeof value === 'string') {
     if (ERROR_LITERALS.has(value)) return { t: 'e', v: value };
-    let text = value;
-    if (text.length > MAX_CELL_TEXT) {
-      text = cutText(text, MAX_CELL_TEXT);
-      report.cutTexts++;
-    }
-    return { t: 'str', v: stringItem(text) };
+    return { t: 'str', v: stringItem(cellText(value, report)) };
   }
   return {};
 }
@@ -204,19 +228,14 @@ function cellXml(ref: string, cell: SpreadsheetCell, ctx: SheetContext, arrays: 
   }
   if (value === null || value === undefined) return style === '' ? undefined : `<c r="${ref}"${style}/>`;
   if (typeof value === 'number') {
-    if (Number.isFinite(value)) return `<c r="${ref}"${style}><v>${value}</v></c>`;
-    report.badNumbers++;
-    return `<c r="${ref}"${style} t="e"><v>#NUM!</v></c>`;
+    const { t, v } = numberValue(value, report);
+    return `<c r="${ref}"${style}${t === undefined ? '' : ` t="${t}"`}><v>${v}</v></c>`;
   }
   if (typeof value === 'boolean') return `<c r="${ref}"${style} t="b"><v>${value ? 1 : 0}</v></c>`;
   if (typeof value !== 'string') return style === '' ? undefined : `<c r="${ref}"${style}/>`;
   // the value of a cell inside an array formula's range (or of a formula that is not written) keeps its error as an error value; anywhere else the text of an error is text
   if ((cell.inArray === true || droppedFormula) && ERROR_LITERALS.has(value)) return `<c r="${ref}"${style} t="e"><v>${value}</v></c>`;
-  if (value.length > MAX_CELL_TEXT) {
-    value = cutText(value, MAX_CELL_TEXT);
-    report.cutTexts++;
-  }
-  return `<c r="${ref}"${style} t="s"><v>${ctx.strings.add(value)}</v></c>`;
+  return `<c r="${ref}"${style} t="s"><v>${ctx.strings.add(cellText(value, report))}</v></c>`;
 }
 
 /** The default sizes written for `sheetFormatPr`: a default outside Excel's range (a column up to 255 characters, a row up to 409.5 points) is not written, as Excel would repair the file. */

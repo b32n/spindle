@@ -5,7 +5,7 @@ import { parseXml, type XmlElement } from '../xml';
 import { importXlsx } from '../reader';
 import { validateXlsxPackage } from '../validate-package';
 import { exportXlsx } from '../writer';
-import { emptySheetReport, ERROR_LITERALS, MAX_CELL_TEXT, MAX_FORMULA_CHARS, pxToExcelColumnWidth, pxToPoints, rangeRef, writeSheet, type SheetContext, type SheetReport, type WrittenSheet } from './sheet';
+import { emptySheetReport, ERROR_LITERALS, MAX_CELL_TEXT, MAX_FORMULA_CHARS, MAX_NUMBER, MIN_NUMBER, pxToExcelColumnWidth, pxToPoints, rangeRef, writeSheet, type SheetContext, type SheetReport, type WrittenSheet } from './sheet';
 import { SharedStrings } from './strings';
 import { StyleTable } from './styles';
 
@@ -206,8 +206,8 @@ describe('cell values', () => {
     expect(cellXml({ value: -1.5 })).toBe('<c r="A1"><v>-1.5</v></c>');
     expect(cellXml({ value: 0.1 + 0.2 })).toBe('<c r="A1"><v>0.30000000000000004</v></c>');
     expect(cellXml({ value: 1e21 })).toBe('<c r="A1"><v>1e+21</v></c>');
-    expect(cellXml({ value: 5e-324 })).toBe('<c r="A1"><v>5e-324</v></c>');
-    expect(cellXml({ value: Number.MAX_VALUE })).toBe(`<c r="A1"><v>${Number.MAX_VALUE}</v></c>`);
+    expect(cellXml({ value: 2.5e-300 })).toBe('<c r="A1"><v>2.5e-300</v></c>');
+    expect(cellXml({ value: 1.5e300 })).toBe('<c r="A1"><v>1.5e+300</v></c>');
     expect(cellXml({ value: -0 })).toBe('<c r="A1"><v>0</v></c>');
     expect(cellXml({ value: true })).toBe('<c r="A1" t="b"><v>1</v></c>');
     expect(cellXml({ value: false })).toBe('<c r="A1" t="b"><v>0</v></c>');
@@ -218,6 +218,41 @@ describe('cell values', () => {
       expect(cellXml({ value })).toBe('<c r="A1" t="e"><v>#NUM!</v></c>');
       expect(r.report.badNumbers).toBe(1);
     }
+  });
+  it("writes a number outside Excel's range as Excel stores it: 0 under 2.2251E-308, #NUM! over 9.99999999999999E+307, and counts it", () => {
+    // the edges of the range are written as they are (zero, in either sign, is in the range)
+    for (const value of [MIN_NUMBER, -MIN_NUMBER, MAX_NUMBER, -MAX_NUMBER, 0, -0]) {
+      const r = one({ value });
+      expect(cellXml({ value })).toBe(`<c r="A1"><v>${value === 0 ? '0' : value}</v></c>`);
+      expect(r.report.outOfRangeNumbers).toBe(0);
+    }
+    expect(MIN_NUMBER).toBe(2.2250738585072014e-308);
+    expect(MAX_NUMBER).toBe(9.99999999999999e307);
+    // just under the minimum (a subnormal, a tiny one) is 0, in either sign; just over the maximum is #NUM!
+    for (const value of [5e-324, -5e-324, -1e-320, 1e-310, MIN_NUMBER / 2, -MIN_NUMBER / 2, Number.MIN_VALUE]) {
+      const r = one({ value });
+      expect(cellXml({ value })).toBe('<c r="A1"><v>0</v></c>');
+      expect(r.report.outOfRangeNumbers).toBe(1);
+      expect(r.report.badNumbers).toBe(0);
+    }
+    for (const value of [1e308, -1e308, Number.MAX_VALUE, -Number.MAX_VALUE, MAX_NUMBER * (1 + Number.EPSILON)]) {
+      const r = one({ value });
+      expect(cellXml({ value })).toBe('<c r="A1" t="e"><v>#NUM!</v></c>');
+      expect(r.report.outOfRangeNumbers).toBe(1);
+      expect(r.report.badNumbers).toBe(0);
+    }
+  });
+  it("writes the result of a formula outside Excel's range the same way", () => {
+    const small = one({ value: 1e-320, formula: 'A2' });
+    expect(cellXml({ value: 1e-320, formula: 'A2' })).toBe('<c r="A1"><f>A2</f><v>0</v></c>');
+    expect(small.report.outOfRangeNumbers).toBe(1);
+    expect(cellXml({ value: -1e308, formula: 'A2' })).toBe('<c r="A1" t="e"><f>A2</f><v>#NUM!</v></c>');
+  });
+  it('counts a text with a lone surrogate half (it is left out of the file), for a cell and for the result of a formula, and a pair not', () => {
+    const r = run(cells([['0:0', { value: 'a\uD800b' }], ['0:1', { value: 'ok \uD83D\uDE00' }], ['0:2', { value: '\uDC00', formula: 'F()' }], ['0:3', { value: 'x\uDBFF' }]]));
+    expect(r.report.loneSurrogates).toBe(3);
+    expect(decodeStringEscapes(new TextDecoder().decode(r.strings.bytes()))).toContain('ab');
+    expect(one({ value: '\uDC00', formula: 'F()' }).xml).toContain('<f>F()</f><v></v>');
   });
   it('writes a string as a shared string, one index for one text, and none for the same text twice in the table', () => {
     const r = run(cells([['0:0', { value: 'a' }], ['0:1', { value: 'b' }], ['1:0', { value: 'a' }]]));
@@ -722,7 +757,7 @@ describe('merged cells', () => {
 
 describe('the report', () => {
   it('starts at zero', () => {
-    expect(emptySheetReport()).toEqual({ badCells: 0, cutTexts: 0, badNumbers: 0, formulasDropped: 0, arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
+    expect(emptySheetReport()).toEqual({ badCells: 0, cutTexts: 0, badNumbers: 0, outOfRangeNumbers: 0, loneSurrogates: 0, formulasDropped: 0, arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
     expect(emptySheetReport()).not.toBe(emptySheetReport());
   });
   it('adds up over the sheets that share it', () => {

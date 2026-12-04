@@ -28,6 +28,8 @@ const LOOKS_LIKE_ESCAPE = /_(?=x[0-9a-fA-F]{4}(?:_|[\u0000-\u0008\u000B-\u001F\u
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 // eslint-disable-next-line no-control-regex -- as above
 const CONTROLS = /[\u0000-\u0008\u000B-\u001F\uFFFE\uFFFF]/g;
+/** Whether the text has a lone surrogate half (`stringItem` leaves it out). */
+export const hasLoneSurrogate = (text: string): boolean => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(text);
 /** Text with white space at an end (or a tab or line feed): a reader would trim it unless `xml:space="preserve"` is said. */
 const NEEDS_PRESERVE = /^[ \t\n\r]|[ \t\n\r]$|[\t\n]/;
 

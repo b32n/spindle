@@ -38,6 +38,8 @@ const sheetWarnings = (r: SheetReport): string[] => {
   if (r.badCells > 0) out.push(`${r.badCells} cell(s) were left out of the file: not a position of the sheet (rows 1 to 1,048,576, columns A to XFD).`);
   if (r.cutTexts > 0) out.push(`${r.cutTexts} text(s) were cut at Excel's limit of 32,767 characters.`);
   if (r.badNumbers > 0) out.push(`${r.badNumbers} number(s) that are not finite were written as #NUM!.`);
+  if (r.outOfRangeNumbers > 0) out.push(`${r.outOfRangeNumbers} number(s) outside Excel's range were changed: a magnitude under 2.2251E-308 is written as 0, one over 9.99999999999999E+307 as #NUM!.`);
+  if (r.loneSurrogates > 0) out.push(`${r.loneSurrogates} text(s) had a lone surrogate half (half of a character, not valid text): it was left out.`);
   if (r.formulasDropped > 0) out.push(`${r.formulasDropped} formula(s) were written as their value only: over 8,192 characters, or with a character the file format cannot hold.`);
   if (r.arraysDropped > 0) out.push(`${r.arraysDropped} array formula(s) were written as plain formulas: their range is not valid, does not start at the cell, or meets another.`);
   if (r.mergesDropped > 0) out.push(`${r.mergesDropped} merged range(s) were left out of the file: not a range of the sheet, one cell, or overlapping another.`);
