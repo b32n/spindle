@@ -2,7 +2,7 @@
 // header + a formula with its saved result + 40 rows. LibreOffice's headless conversion drops the frozen-pane view setting, so
 // frozen panes and widths live in this file instead. Every part is a fixed string and every entry is dated 1980-01-01 (the
 // earliest ZIP date), so the bytes are the same on every run. This module builds the bytes and nothing else (no file is written, so jest runs and measures
-// it: `packages/sheets-core/src/export/xlsx-e2e-fixtures.test.ts`); `make-fixtures.mjs` is the glue that writes them to `e2e/fixtures`.
+// it: `frozen-fixture.test.ts`); `scripts/testing/make-fixtures.mjs` is the glue that writes them to `e2e/fixtures`.
 import JSZip from 'jszip';
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';

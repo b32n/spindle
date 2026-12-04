@@ -1,9 +1,9 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { artifactName, chooseFiles, D8, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from '../../../../scripts/xlsx-fidelity/lo-check-logic';
+import { artifactName, chooseFiles, D8, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
 import { WorkbookImpl } from '../workbook';
 
-// The logic of scripts/xlsx-fidelity/lo-check.mts (the local LibreOffice check of what the package writer writes), which has no LibreOffice in it: what is
+// The logic of scripts/xlsx-fidelity/lo-check.mts (`lo-check-logic.ts` here) (the local LibreOffice check of what the package writer writes), which has no LibreOffice in it: what is
 // chosen, how the two sets of CSV are compared and what the verdict says. The script is the glue that starts `soffice`.
 
 const csv = (entries: Array<[string, string]>): Map<string, string> => new Map(entries);

@@ -14,13 +14,13 @@
 // Exit status 1 when any file is refused by LibreOffice or shows other values after the round trip; 2 when soffice is missing.
 //
 // This file is the glue only: it starts `soffice`, reads and writes files and prints. What decides anything (the files chosen, the options, the comparison
-// and its verdict, the known differences, the generated workbook) is in `lo-check-logic.ts`, run and measured by jest.
+// and its verdict, the known differences, the generated workbook) is in `packages/sheets-core/src/fidelity/lo-check-logic.ts`, run and measured by jest.
 import { spawnSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { artifactName, chooseFiles, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
+import { artifactName, chooseFiles, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from '../../packages/sheets-core/src/fidelity/lo-check-logic';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const options = parseOptions(process.argv.slice(2));

@@ -3,7 +3,7 @@ import path from 'node:path';
 // ---------------------------------------------------------------------------
 // The logic of `lo-check.mts` (the local LibreOffice second opinion on what the XLSX package writer writes): which files are checked, what the comparison of two
 // LibreOffice CSV sets says, which differences are known, and the generated workbook of the D8 ledger. All of it is plain functions of their arguments, run and
-// measured by jest (`packages/sheets-core/src/fidelity/lo-check-logic.test.ts`); `lo-check.mts` is the glue that starts `soffice`, reads and writes files and
+// measured by jest (`lo-check-logic.test.ts`, beside this file); `lo-check.mts` is the glue that starts `soffice`, reads and writes files and
 // prints, and has none of it.
 // ---------------------------------------------------------------------------
 
