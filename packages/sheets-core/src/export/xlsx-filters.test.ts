@@ -367,7 +367,48 @@ describe('export', () => {
     expect(out.sortState?.conditions[1].descending).toBeUndefined();
     sheet.setSortRegion(undefined);
     out = await read(wb);
-    expect(out.sortState?.range).toEqual(R(0, 0, 6, 1));
+    // (the data rows: a file's sortState leaves the header row out)
+    expect(out.sortState?.range).toEqual(R(1, 0, 6, 1));
+  });
+
+  const sheetXml = async (bytes: Uint8Array): Promise<string> => (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet1.xml')!.async('string');
+
+  it('the sort state of a UI sort (no recorded region) is written inside the autoFilter and excludes the header row', async () => {
+    const { wb, sheet } = editor();
+    sheet.setAutoFilter(R(0, 0, 6, 1));
+    sheet.setSortOrder([{ column: 1, direction: 'desc' }]);
+    const xml = await sheetXml(await exportToXlsx(wb));
+    expect(xml).toContain('<autoFilter ref="A1:B7"><sortState ref="A2:B7"><sortCondition descending="1" ref="B2:B7"/></sortState></autoFilter>');
+    expect(xml.match(/<sortState/g)).toHaveLength(1);
+  });
+
+  it('a file sortState under its autoFilter (A2:D6 under A1:D6) is kept in the autoFilter and round trips to the same bytes', async () => {
+    const first = await load(await pack(GRID, { autoFilter: valuesA(), sortState: { range: R(1, 0, 6, 1), conditions: [{ column: 1, descending: true }] } }));
+    expect(first.sheet.getSortRegion()).toEqual(R(1, 0, 6, 1));
+    const once = await exportToXlsx(first.wb);
+    const xml = await sheetXml(once);
+    expect(xml).toContain('<sortState ref="A2:B7"');
+    expect(xml.match(/<sortState/g)).toHaveLength(1);
+    expect(xml.indexOf('<sortState')).toBeGreaterThan(xml.indexOf('<autoFilter'));
+    expect(xml.indexOf('<sortState')).toBeLessThan(xml.indexOf('</autoFilter>'));
+    const twice = await exportToXlsx((await load(once)).wb);
+    expect(await sheetXml(twice)).toBe(xml);
+  });
+
+  it('a sort whose range is neither the filter range nor its data rows is written at the sheet level', async () => {
+    const { wb, sheet } = editor();
+    sheet.setAutoFilter(R(0, 0, 6, 1));
+    sheet.setSortOrder([{ column: 0, direction: 'asc' }]);
+    sheet.setSortRegion(R(2, 0, 5, 1));
+    const xml = await sheetXml(await exportToXlsx(wb));
+    expect(xml).toContain('</autoFilter><sortState ref="A3:B6"');
+  });
+
+  it('a filter range of one row (the header only) has no data rows to sort: no sort state', async () => {
+    const { wb, sheet } = editor();
+    sheet.setAutoFilter(R(0, 0, 0, 1));
+    sheet.setSortOrder([{ column: 0, direction: 'asc' }]);
+    expect((await read(wb)).sortState).toBeUndefined();
   });
 
   it('writes no sort state when there is no sort order or no range at all', async () => {

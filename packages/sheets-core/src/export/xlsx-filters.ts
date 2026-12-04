@@ -141,7 +141,8 @@ export function filtersOut(sheet: Sheet, display?: FilterDisplay): { autoFilter?
     out.autoFilter = { range: { ...range }, columns, ...(region?.incomplete ? { incomplete: true as const } : {}) };
   }
   const order = sheet.getSortOrder();
-  const sortRange = sheet.getSortRegion() ?? range;
+  // the sort of a sheet that never recorded its region is the filter's data rows: a file's `sortState ref` leaves the header row out (`A2:D6` under `A1:D6`)
+  const sortRange = sheet.getSortRegion() ?? (range && range.endRow > range.startRow ? { ...range, startRow: range.startRow + 1 } : undefined);
   if (order.length > 0 && sortRange) {
     out.sortState = { range: { ...sortRange }, conditions: order.map((o) => ({ column: o.column, ...(o.direction === 'desc' ? { descending: true as const } : {}) })) };
   }

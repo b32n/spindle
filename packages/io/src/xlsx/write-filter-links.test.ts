@@ -296,6 +296,13 @@ describe('exportXlsx: sortState', () => {
     expect(back).toEqual({ range: A1D5, caseSensitive: true, conditions: [{ column: 1, descending: true }, { column: 2 }] });
   });
 
+  it('puts a sort of the filter\'s data rows (the header row left out, as Excel writes it) inside the autoFilter, and reads it back', async () => {
+    const w = await write(sheetOf({ autoFilter: filter([]), sortState: sort([{ column: 1 }], range(1, 0, 4, 3)) }));
+    expect(w.xml).toContain('<autoFilter ref="A1:D5"><sortState ref="A2:D5"><sortCondition ref="B2:B5"/></sortState></autoFilter>');
+    expect(w.xml.match(/<sortState/g)).toHaveLength(1);
+    expect((await importXlsx(w.bytes)).sheets[0].sortState?.range).toEqual(range(1, 0, 4, 3));
+  });
+
   it('puts the sort after the autoFilter when the ranges differ, and when there is no filter', async () => {
     const other = range(1, 0, 9, 3);
     const w = await write(sheetOf({ autoFilter: filter([]), sortState: sort([{ column: 0 }], other) }));

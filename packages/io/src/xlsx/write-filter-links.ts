@@ -142,8 +142,12 @@ export function filterXml(sheet: SpreadsheetSheet, report: FilterLinkReport): { 
         }
       }
       columns.sort((a, b) => Number(/colId="(\d+)"/.exec(a)?.[1]) - Number(/colId="(\d+)"/.exec(b)?.[1]));
-      // the sort of the filter's range goes inside it
-      const inside = sort !== undefined && sheet.sortState !== undefined && validRange(sheet.sortState.range) && refOf(sheet.sortState.range) === refOf(filter.range);
+      // the sort of the filter's range goes inside it: the range as it is, or its data rows (Excel's `sortState ref` leaves the header row out)
+      const inside =
+        sort !== undefined &&
+        sheet.sortState !== undefined &&
+        validRange(sheet.sortState.range) &&
+        (refOf(sheet.sortState.range) === refOf(filter.range) || refOf(sheet.sortState.range) === refOf({ ...filter.range, startRow: filter.range.startRow + 1 }));
       autoFilter = `<autoFilter ref="${refOf(filter.range)}">${columns.join('')}${inside ? (sort as string) : ''}</autoFilter>`;
       if (inside) sort = undefined;
     }
