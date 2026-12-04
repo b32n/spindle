@@ -16,6 +16,7 @@ import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-
 import { canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
 import { FilterManager } from '@b32nio/spindle-sheets-core';
+import { keyFollowsLink } from './linkActions';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
 
 export type ContextMenuType =
@@ -1377,8 +1378,8 @@ export const CanvasGrid = memo(function CanvasGrid({
       scrollToCellIfNeeded(newCell);
     }
     
-    // Enter to start editing
-    if (key === 'Enter' && !editingCell && !readOnly) {
+    // Enter to start editing (Alt+Enter over a link follows it instead: `useLinkFollow`)
+    if (key === 'Enter' && !editingCell && !readOnly && !keyFollowsLink(e, sheet, activeCell)) {
       e.preventDefault();
       if (activeCell) {
         const cellData = sheet.getCell(activeCell.row, activeCell.col);

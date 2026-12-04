@@ -82,6 +82,8 @@ export class FilterReader {
   private pending: Pending | undefined;
   private incomplete = false;
   private filterSeen = false;
+  /** The element being read is the first `autoFilter` (a later one, and what is below it, is not read). */
+  private inFirstFilter = false;
   private sortSeen = new Set<string>();
   private readonly sorts: { inner?: SpreadsheetSortState; sheet?: SpreadsheetSortState } = {};
   private sortCurrent: SpreadsheetSortState | undefined;
@@ -105,11 +107,12 @@ export class FilterReader {
    */
   open(depth: number, top: string, tag: string, attrs: SaxAttrs): void {
     if (depth === 2) {
+      this.inFirstFilter = tag === 'autoFilter' && !this.filterSeen;
       if (tag === 'autoFilter') this.openFilter(attrs);
       else if (tag === 'sortState') this.openSort('sheet', attrs);
       return;
     }
-    if (top === 'autoFilter' && this.filterSeen && this.range !== undefined) {
+    if (top === 'autoFilter' && this.inFirstFilter && this.range !== undefined) {
       if (depth === 3 && tag === 'filterColumn') this.openColumn(attrs);
       else if (depth === 3 && tag === 'sortState') this.openSort('inner', attrs);
       else if (depth === 4 && this.pending !== undefined && this.sortCurrent === undefined) this.openCriteria(tag, attrs);

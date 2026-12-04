@@ -212,3 +212,29 @@ describeHeavy('comments (S9): bounded in time and memory from a small zip', () =
     // 300 s like the other heavy shapes here: the shape builds in 0.3 s, but a jest run under coverage on a loaded box stalled this test past 150 s once
   }, 300_000);
 });
+
+describeHeavy('hyperlinks and filters (S10): bounded in time and memory from a small zip', () => {
+  it('links-100k-100rels: 100,000 links over 100 relationships keep 65,530 on the sheet, the rest counted, within 512 MB', async () => {
+    const { run } = await build('links-100k-100rels', 512, 60_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.sheets[0].hyperlinks).toBe(65_530);
+    expect(run.probe.warnings).toBe(1);
+    expect(run.probe.limitLoss?.map((i) => [i.label, i.count])).toEqual([['merged range(s) and hyperlink(s) left out', 34_470]]);
+  }, 150_000);
+
+  it('filter-300k-values: 300,000 values in one column are past the budget: the column is dropped, the filter is incomplete and the cut is reported, within 512 MB', async () => {
+    const { run } = await build('filter-300k-values', 512, 60_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.sheets[0]).toMatchObject({ filterColumns: 0, filterValues: 0, filterIncomplete: true });
+    expect(run.probe.limitLoss?.map((i) => [i.id, i.label, i.count])).toEqual([['xlsx.package.sizeLimit', 'filter value(s) and sort condition(s) left out', 200_000]]);
+    expect(run.probe.warnings).toBe(1);
+  }, 150_000);
+
+  it('filter-16384-columns: a filter column for every column of the sheet is kept, within 512 MB', async () => {
+    const { run } = await build('filter-16384-columns', 512, 60_000);
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.sheets[0]).toMatchObject({ filterColumns: 16_384, filterValues: 3 * 16_384, filterIncomplete: false });
+    expect(run.probe.warnings).toBe(0);
+    expect(run.probe.limitLoss).toEqual([]);
+  }, 150_000);
+});

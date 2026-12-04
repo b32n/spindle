@@ -15,7 +15,7 @@ export interface AnchorHost {
 }
 
 /** Open an external address; `false` when it is not one the editor opens (nothing is done then). */
-export function openExternalLink(url: string, host: AnchorHost = document): boolean {
+export function openExternalLink(url: string, host: AnchorHost): boolean {
   const link = sanitizeHyperlink(url);
   if (typeof link !== 'string') return false;
   const a = host.createElement('a');
@@ -63,9 +63,24 @@ export function followCellLink(workbook: WorkbookImpl, sheetId: string, cell: Pi
   return '';
 }
 
-/** Alt+Enter follows the link of the active cell (as in other spreadsheets); `true` when the key was used. */
-export function followLinkFromKey(e: { key: string; altKey: boolean; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; preventDefault(): void }, hasLink: boolean, follow: () => void): boolean {
-  if (e.key !== 'Enter' || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !hasLink) return false;
+interface KeyLike {
+  key: string;
+  altKey: boolean;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  shiftKey: boolean;
+}
+
+/** The key that follows a link: Alt+Enter (as in other spreadsheets), with no other modifier. */
+export const isFollowKey = (e: KeyLike): boolean => e.key === 'Enter' && e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey;
+
+/** Whether this key press, on the active cell of `sheet`, follows a link (so the grid does not also start editing the cell with it). */
+export const keyFollowsLink = (e: KeyLike, sheet: { getCell(row: number, col: number): Pick<Cell, 'hyperlink'> | undefined }, at: CellPosition | null | undefined): boolean =>
+  isFollowKey(e) && at != null && linkOf(sheet.getCell(at.row, at.col)) !== undefined;
+
+/** Alt+Enter over a cell with a link follows it (and does not start editing the cell); `true` when the key was used. */
+export function followLinkFromKey(e: KeyLike & { preventDefault(): void }, hasLink: boolean, follow: () => void): boolean {
+  if (!isFollowKey(e) || !hasLink) return false;
   e.preventDefault();
   follow();
   return true;

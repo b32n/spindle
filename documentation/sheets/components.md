@@ -419,6 +419,10 @@ export const HeaderContextMenu = memo(function HeaderContextMenu(props: HeaderCo
 
 ## Modal Components
 
+### LinkBar
+
+Where the link of the selected cell goes (S10): the target, the tooltip and a button that follows it (`Open …` for an address, `Go to …` for a place in the workbook). It is a labelled group in the page, so a keyboard reaches it with Tab and a screen reader names it; the tooltip is text, not a hover. A message that follows a failed jump (a sheet or name that is not there) is a `role="status"` region. The same link is followed from the grid with Alt+Enter or Ctrl/Cmd+click (`linkActions.ts`: `followCellLink`, `followLinkFromKey`, `isLinkClick`, and `useLinkFollow`). An external link opens through an anchor with `rel="noopener noreferrer"` (`target="_blank"` for http and https); only `http`, `https`, `mailto` and `tel` addresses ever reach it. A linked cell is drawn blue and underlined unless its own style sets a colour or a decoration.
+
 ### FilterModal
 
 Advanced filtering dialog for columns.

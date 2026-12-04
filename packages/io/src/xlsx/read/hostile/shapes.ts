@@ -121,6 +121,17 @@ const notesPart = (comments: string): string => `<comments ${MAIN_NS}><authors><
 const threadedPart = (comments: string): string => `<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">${comments}</ThreadedComments>`;
 
 export const SHAPES = {
+  // hyperlinks and filters (S10): 100,000 links over 100 external relationships (65,530 kept), 300,000 values in one filter column (past the budget: the column is dropped), 16,384 filter columns
+  'links-100k-100rels': () => ({
+    'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS} ${REL_NS}><sheetData>${rep(100_000, (i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`)}</sheetData><hyperlinks>${rep(100_000, (i) => `<hyperlink ref="A${i + 1}" r:id="x${i % 100}"/>`)}</hyperlinks></worksheet>`,
+    'xl/worksheets/_rels/sheet1.xml.rels': relsOfKind(100, 'hyperlink').replace(/t(\d+)\.xml"/g, 'https://example.com/$1" TargetMode="External"'),
+  }),
+  'filter-300k-values': () => ({
+    'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><autoFilter ref="A1:A2"><filterColumn colId="0"><filters>${rep(300_000, (i) => `<filter val="v${i}"/>`)}</filters></filterColumn></autoFilter></worksheet>`,
+  }),
+  'filter-16384-columns': () => ({
+    'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><autoFilter ref="A1:XFD2">${rep(16_384, (i) => `<filterColumn colId="${i}"><filters><filter val="a${i}"/><filter val="b"/><filter val="c"/></filters></filterColumn>`)}</autoFilter></worksheet>`,
+  }),
   // comments (S9): a hundred thousand notes, text of 64 MB in one note, 200,000 threaded comments in a chain and in loops, 1,000 sheets naming one part
   'comments-100k': () => ({
     ...commentRels(['comments', '../comments1.xml']),

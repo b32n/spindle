@@ -746,6 +746,8 @@ export class SheetImpl implements Sheet {
   anchorRegions(ranges: { autoFilter?: Range; sortRegion?: Range }): void {
     if (ranges.autoFilter) this.config.autoFilter = { ...this.regionOf(ranges.autoFilter), ...(this.config.autoFilter?.incomplete === true ? { incomplete: true as const } : {}) };
     if (ranges.sortRegion) this.config.sortRegion = this.regionOf(ranges.sortRegion);
+    // (the new ids reach the shared document, which the permutation of the rows has already been written to)
+    if (ranges.autoFilter || ranges.sortRegion) this.notifyStructureChange();
   }
 
   hasSort(): boolean {
