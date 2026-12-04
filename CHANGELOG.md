@@ -1259,6 +1259,7 @@ lockstep.
   kept part's own relationship part, such as a chart's linked workbook, are kept as they were, inert). The lints of the writer now also report a part no relationship targets, and accept the id 0
   of an OLE preview picture and an empty relationship id (`r:blip=""`). The PPTX round-trip differences for opaque content, transitions and
   animations fall to zero over the corpus. No collab schema change (no new model fields).
+- **Sheets: the comments panel call sites of `WorkbookCanvas` run by jest (follow-up to S9).** Tests only, no change in behaviour: `workbookCanvasComments.test.tsx` mounts `WorkbookCanvas` and runs the Shift+F2 branch of its key handler (opens the panel, puts the keyboard in an open one, and leaves plain F2, a read-only workbook and a text field alone) and the `onClose` it gives the panel (hides it and puts the keyboard back on the grid), so the coverage report counts both lines.
 
 ## [0.4.0] - 2026-10-26
 
