@@ -241,6 +241,22 @@
       "generator": "generators/build_styles_formulas.py"
     },
     {
+      "id": "formula-too-long",
+      "filename": "formula-too-long.xlsx",
+      "title": "Formulas at Excel's length limit",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "formulas.basic",
+        "formulas.cachedValues"
+      ],
+      "notes": "Two formulas of the sums of ones, one of exactly 8,192 characters (Excel's longest) and one of 8,193: the importer keeps the formula of the first, and the value, not the formula, of the second (reported as `xlsx.package.sizeLimit`). The cached values are what the sums are.",
+      "generator": "generators/build_core.py"
+    },
+    {
       "id": "layout",
       "filename": "layout.xlsx",
       "title": "Layout",

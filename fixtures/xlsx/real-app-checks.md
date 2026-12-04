@@ -40,3 +40,14 @@ opening on the wrong tab. Google Sheets and Numbers: the same files can be uploa
   introduced the writer).
 - The structural validator accepts every package the writer makes for every fixture of `fixtures/xlsx` and `e2e/fixtures`.
 - The package says `Application` is `Spindle` and has no `AppVersion`; Excel does not need either (a file from another producer says its own).
+
+## Not verified in Excel: to check when a file is opened there
+
+None of these has been seen in Excel; each is a decision the writer makes without evidence from it, and the file is valid by the structural validator and opens in LibreOffice.
+
+- **Numbers outside Excel's range.** A magnitude under 2.2250738585072014E-308 is written as `0` and one over 9.99999999999999E+307 as `t="e"` `#NUM!`, with a counted warning. How Excel treats the rest of the range it does not store (a subnormal `<v>5e-324</v>` written as it is, which was the previous behaviour) is not known: check whether it opens, repairs or shows 0.
+- **`docProps/core.xml` with no metadata.** When the caller gives no metadata, the part is an empty `<cp:coreProperties>` (no title, no dates: the writer reads no clock, and dates are written only when the caller injects them). It is valid; whether Excel opens it without comment is not known.
+- **No `xl/theme/theme1.xml`.** The package has no theme part; colours are written as RGB. Excel opens workbooks without a theme, to the best of the specification, but a theme was not added without evidence that it is needed.
+- **An error literal in a plain cell** (`#DIV/0!` typed as text) is written as a shared string, not as `t="e"`: the editor's model cannot tell a typed text from an error. A formula's error result is written as an error.
+- **Lone surrogate halves** in a text are left out (counted); a text with a control character is written with the `_x0001_` escape.
+- **Threaded comments** (`threadedComments`, `persons`, the placeholder note and its `tc=` author): the highest repair-prompt risk of the package, checked in the same way as file 4 above.

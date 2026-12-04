@@ -1,0 +1,30 @@
+{
+  "diff": {
+    "added": 0,
+    "after": {
+      "cells": 4,
+      "formats": 0,
+      "formulas": 1,
+      "merges": 0,
+      "sheets": 1,
+      "styles": 0
+    },
+    "before": {
+      "cells": 4,
+      "formats": 0,
+      "formulas": 1,
+      "merges": 0,
+      "sheets": 1,
+      "styles": 0
+    },
+    "byField": {},
+    "changed": 0,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
+    "truncated": false
+  },
+  "exportWarnings": [],
+  "reimportWarnings": [],
+  "status": "ok"
+}
