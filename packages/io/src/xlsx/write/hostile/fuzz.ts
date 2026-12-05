@@ -29,6 +29,7 @@ const COLORS = ['#ff0000', '#00ff00', '#123456', '#ABCDEF', 'red', '#12', 'rgb(1
 const BORDERS = ['thin', 'hair', 'dotted', 'dashed', 'dashDot', 'dashDotDot', 'double', 'medium', 'mediumDashed', 'mediumDashDot', 'mediumDashDotDot', 'slantDashDot', 'thick'] as const;
 const DATES = ['2024-01-02T03:04:05Z', '2024-01-02T03:04:05', '2024-01-02T03:04:05.678+02:00', '2024-01-02', 'not a date', '', '0000-01-01T00:00:00Z', '+275760-09-13T00:00:00.000Z'];
 const AUTHORS = ['Ann', 'Bob', '', 'A'.repeat(300), 'Ünï', '<&>', '\u0001x'];
+// network-allow: addresses as test data for the writer's link check, never requested
 const URLS = ['https://example.com/a', 'mailto:a@example.com', 'javascript:alert(1)', 'http://a b', '', 'https://example.com/' + 'p'.repeat(2_100), '#Sheet1!A1'];
 
 /** A model for `seed`: one to four sheets, each as big as a few hundred cells at most. */
