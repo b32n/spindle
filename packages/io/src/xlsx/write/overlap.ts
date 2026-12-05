@@ -6,7 +6,8 @@ import { MAX_COL, MAX_ROW } from '../read/cell-ref';
 // apart with a sweep over the rows: O(n log n) in the number of ranges, whatever their size.
 // ---------------------------------------------------------------------------
 
-const int = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
+/** Whether `n` is an integer from `min` to `max`. */
+export const int = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
 
 /** Whether `r` is a range inside the sheet's limits with its corners in order. */
 export function validRange(r: unknown): r is SpreadsheetMergedRange {

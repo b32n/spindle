@@ -9,3 +9,4 @@ export * from './group-transform';
 export * from './defined-name';
 export * from './hyperlink';
 export * from './filter-criteria';
+export * from './sheet-names';

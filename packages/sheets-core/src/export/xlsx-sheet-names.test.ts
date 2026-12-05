@@ -149,6 +149,37 @@ describe('the export of sheet names', () => {
     expect(second).toEqual([]);
   });
 
+  it('names each sheet the same way in workbook.xml and in the formulas that point at it, whatever the names the model holds', async () => {
+    // names that meet only once cleaned or in the lower-casing, hold forbidden characters, apostrophes, or are too long: sheet i holds the number i + 1, the first sheet points at each other sheet
+    const model = ['Main', 'a*b', 'A_B', 'ß', 'İ', 'i̇', "o'k", 'History', 'x'.repeat(40), 'x'.repeat(31), 'x'.repeat(33), 'q?r\\s', '   '];
+    const wb = bookWith(model);
+    model.forEach((_, i) => {
+      if (i > 0) wb.setCellValue(`s${i}`, 0, 0, i + 1);
+    });
+    model.forEach((name, i) => {
+      if (i > 0) wb.setFormula('s0', i, 0, `='${name.replace(/'/g, "''")}'!A1`);
+    });
+    const bytes = await exportToXlsx(wb);
+    const fileNames = await names(bytes);
+    expect(fileNames).toHaveLength(model.length);
+    const zip = await JSZip.loadAsync(bytes);
+    const sheet1 = (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace(/&apos;/g, "'");
+    const formulas = [...sheet1.matchAll(/<c r="A(\d+)"[^>]*><f>([^<]*)<\/f>/g)].map((m) => [Number(m[1]) - 1, m[2]] as const);
+    expect(formulas).toHaveLength(model.length - 1);
+    for (const [index, formula] of formulas) {
+      // the sheet a formula names is, by the file's own names, the sheet it was written for
+      const named = /^(?:'((?:[^']|'')+)'|([^!']+))!A1$/.exec(formula);
+      const used = (named?.[1] ?? named?.[2] ?? '').replace(/''/g, "'");
+      expect(used).toBe(fileNames[index]);
+    }
+    // and the formulas still reach the values the sheets hold
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(bytes, back, { recalculateOnLoad: true });
+    model.forEach((_, i) => {
+      if (i > 0) expect(back.getCell(back.getSheetIdByName(fileNames[0]), i, 0)?.value).toBe(i + 1);
+    });
+  });
+
   it('counts the renames past the first 20', async () => {
     const wb = bookWith(Array.from({ length: 23 }, (_, i) => `a:${i}`));
     const warnings: string[] = [];

@@ -20,7 +20,7 @@ export const xmlAttr = (text: string): string =>
 
 /** What a string item cannot hold as itself: controls other than tab and line feed (a carriage return is normalised away by a parser), the two non-characters, a lone surrogate. */
 // eslint-disable-next-line no-control-regex -- the point of the expression: the characters XML 1.0 forbids, and CR
-const NEEDS_ESCAPE = /[\u0000-\u0008\u000B-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+const NEEDS_ESCAPE = /[\u0000-\u0008\u000B-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 /** An underscore that would read as the start of an escape (`_x0041_` is the text of a cell, not the letter): `_x005F_` stands for it. The escape's closing underscore may be a character that is itself about to be escaped (`_x0001` then a control character), so the lookahead takes those too. */
 // eslint-disable-next-line no-control-regex -- as above
 const LOOKS_LIKE_ESCAPE = /_(?=x[0-9a-fA-F]{4}(?:_|[\u0000-\u0008\u000B-\u001F\uFFFE\uFFFF]))/g;

@@ -1,6 +1,7 @@
-import { fileSheetNames, SHEET_NAME_MAX } from './sheet-names';
+import { fileSheetNames, foldSheetName, SHEET_NAME_MAX, withSuffix } from './sheet-names';
 
-// The names the file format allows for a sheet (S14): forbidden characters, the length, the reserved name, and names that meet without regard to case.
+// The names the file format allows for a sheet, for the editor, the reader and the writer alike: forbidden characters, the length, the reserved name,
+// and names that meet without regard to case (in the upper-casing of Excel, and in the lower-casing of the readers that fold the other way).
 
 const names = (...given: unknown[]): string[] => fileSheetNames(given).names;
 
@@ -144,3 +145,33 @@ describe('fileSheetNames', () => {
     }
   });
 });
+
+describe('the rules the editor, the reader and the writer share', () => {
+  it('folds a name by upper-casing it, as Excel does', () => {
+    expect(foldSheetName('Data')).toBe('DATA');
+    expect(foldSheetName('ß')).toBe('SS');
+    expect(foldSheetName('a ')).not.toBe(foldSheetName('a'));
+  });
+  it('puts a suffix after a name within 31 code units, cutting the end of the name and never half a pair', () => {
+    expect(withSuffix('abc', ' (2)')).toBe('abc (2)');
+    expect(withSuffix('a'.repeat(31), ' (2)')).toBe(`${'a'.repeat(27)} (2)`);
+    expect(withSuffix('a'.repeat(27), ' (2)')).toBe(`${'a'.repeat(27)} (2)`);
+    expect(withSuffix(`${'a'.repeat(26)}😀b`, ' (2)')).toBe(`${'a'.repeat(26)} (2)`);
+    expect(withSuffix('abc', '')).toBe('abc');
+    expect(withSuffix('a'.repeat(40), '')).toBe('a'.repeat(31));
+  });
+  it('keeps apart the names that a lower-casing reader would join, and the ones Excel would (İ, ß, σ)', () => {
+    const { names } = fileSheetNames(['İ', 'i̇', 'ß', 'SS', 'σ', 'ς']);
+    expect(new Set(names.map((n) => n.toUpperCase())).size).toBe(names.length);
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(names.length);
+    expect(names[0]).toBe('İ');
+    expect(names[1]).toBe('i̇ (2)');
+  });
+  it('is the one rule: the names a caller gives and the names it gets back are the same list in order', () => {
+    const given = ['Q1', 'q1', 'a:b', 'a_b', '', 'History', 'x'.repeat(40)];
+    const { names, renamed } = fileSheetNames(given);
+    expect(names).toHaveLength(given.length);
+    expect(renamed.map((r) => r.to)).toEqual(names.filter((n, i) => n !== given[i]));
+  });
+});
+

@@ -5,7 +5,7 @@ import { addComments, commentsOf, noteWarnings, PersonTable, personsXml, ShapeBl
 import { filterLinkWarnings, filtersAndLinks, type FilterLinkReport } from './write-filter-links';
 import { appPropertiesXml, corePropertiesXml } from './write/doc-props';
 import { PackageBuilder, REL_TYPE, TYPE } from './write/package';
-import { fileSheetNames } from './write/sheet-names';
+import { fileSheetNames } from '@b32nio/spindle-shared';
 import { emptySheetReport, writeSheet, type SheetReport, type WorksheetChild } from './write/sheet';
 import { SharedStrings } from './write/strings';
 import { MAX_CELL_FORMATS, MAX_NUMBER_FORMATS, StyleTable } from './write/styles';

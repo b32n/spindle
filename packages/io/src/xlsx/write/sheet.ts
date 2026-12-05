@@ -4,7 +4,7 @@ import { writableLink } from '../links';
 import { columnLetters, MAX_COL, MAX_ROW } from '../read/cell-ref';
 import { validZoom } from '../read/sheet-props';
 import { NOT_XML } from '../xml';
-import { disjoint, validRange } from './overlap';
+import { disjoint, int, validRange } from './overlap';
 import type { StyleTable } from './styles';
 import type { SharedStrings } from './strings';
 import { cutText, hasLoneSurrogate, NS_MAIN, NS_R, stringItem, XML_DECLARATION, XmlSink, xmlText } from './xml';
@@ -109,7 +109,6 @@ export interface WrittenSheet {
   cachedOnly: boolean;
 }
 
-const int = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
 const KEY = /^(0|[1-9]\d{0,6}):(0|[1-9]\d{0,4})$/;
 
 const letters: string[] = [];

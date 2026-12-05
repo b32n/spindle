@@ -3,6 +3,7 @@ import type {
   SpreadsheetCell,
   SpreadsheetDateGroup,
   SpreadsheetFilterColumn,
+  SpreadsheetMergedRange,
   SpreadsheetSheet,
   SpreadsheetSortState,
 } from '@b32nio/spindle-shared/export/xlsx';
@@ -11,6 +12,8 @@ import { columnLetters, MAX_COL, MAX_ROW } from './read/cell-ref';
 import { MAX_FILTER_TEXT, MAX_SORT_CONDITIONS } from './read/autofilter';
 import { NOT_XML } from './xml';
 import { REL_TYPE, type Relationships } from './write/package';
+import { int, validRange } from './write/overlap';
+import { xmlAttr } from './write/xml';
 
 // ---------------------------------------------------------------------------
 // `autoFilter` (with its criteria and the sort of it), the sheet's `sortState` and `hyperlinks` (S10), made as children of the worksheet
@@ -22,8 +25,6 @@ import { REL_TYPE, type Relationships } from './write/package';
 
 export const MAX_LINKS = 65_530;
 
-const attr = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\t/g, '&#9;').replace(/\n/g, '&#10;').replace(/\r/g, '&#13;');
-
 /** What was left out, for the writer's warnings. */
 export interface FilterLinkReport {
   /** Links not written (not valid, or past the limit). */
@@ -32,22 +33,7 @@ export interface FilterLinkReport {
   filters: number;
 }
 
-const int = (n: unknown, min: number, max: number): n is number => typeof n === 'number' && Number.isInteger(n) && n >= min && n <= max;
-
-interface Range {
-  startRow: number;
-  startCol: number;
-  endRow: number;
-  endCol: number;
-}
-
-function validRange(r: unknown): r is Range {
-  if (typeof r !== 'object' || r === null) return false;
-  const { startRow, startCol, endRow, endCol } = r as Range;
-  return int(startRow, 0, MAX_ROW - 1) && int(endRow, 0, MAX_ROW - 1) && int(startCol, 0, MAX_COL - 1) && int(endCol, 0, MAX_COL - 1) && startRow <= endRow && startCol <= endCol;
-}
-
-const refOf = (r: Range): string => `${columnLetters(r.startCol)}${r.startRow + 1}:${columnLetters(r.endCol)}${r.endRow + 1}`;
+const refOf = (r: SpreadsheetMergedRange): string => `${columnLetters(r.startCol)}${r.startRow + 1}:${columnLetters(r.endCol)}${r.endRow + 1}`;
 
 const OPERATORS: ReadonlySet<string> = new Set(['equal', 'lessThan', 'lessThanOrEqual', 'notEqual', 'greaterThanOrEqual', 'greaterThan']);
 const GROUPS = ['year', 'month', 'day', 'hour', 'minute', 'second'] as const;
@@ -70,7 +56,7 @@ function dateGroupXml(g: SpreadsheetDateGroup): string | undefined {
 }
 
 /** The `filterColumn` of one column, or `undefined` when its criteria cannot be written (a colour filter has no style to point to, and is not written). */
-function columnXml(column: SpreadsheetFilterColumn, range: Range): string | undefined {
+function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRange): string | undefined {
   if (typeof column !== 'object' || column === null || !int(column.column, range.startCol, range.endCol)) return undefined;
   const c = column.criteria;
   if (typeof c !== 'object' || c === null) return undefined;
@@ -79,10 +65,10 @@ function columnXml(column: SpreadsheetFilterColumn, range: Range): string | unde
     if (!Array.isArray(c.values) || !c.values.every(textOk)) return undefined;
     const groups = (c.dateGroups ?? []).map(dateGroupXml);
     if (groups.includes(undefined)) return undefined;
-    inner = `<filters${c.blank === true ? ' blank="1"' : ''}>${c.values.map((v) => `<filter val="${attr(v)}"/>`).join('')}${groups.join('')}</filters>`;
+    inner = `<filters${c.blank === true ? ' blank="1"' : ''}>${c.values.map((v) => `<filter val="${xmlAttr(v)}"/>`).join('')}${groups.join('')}</filters>`;
   } else if (c.kind === 'custom') {
     if (!Array.isArray(c.items) || c.items.length < 1 || c.items.length > 2 || !c.items.every((i) => i && OPERATORS.has(i.operator) && textOk(i.value))) return undefined;
-    inner = `<customFilters${c.and === true ? ' and="1"' : ''}>${c.items.map((i) => `<customFilter${i.operator === 'equal' ? '' : ` operator="${i.operator}"`} val="${attr(i.value)}"/>`).join('')}</customFilters>`;
+    inner = `<customFilters${c.and === true ? ' and="1"' : ''}>${c.items.map((i) => `<customFilter${i.operator === 'equal' ? '' : ` operator="${i.operator}"`} val="${xmlAttr(i.value)}"/>`).join('')}</customFilters>`;
   } else if (c.kind === 'top10') {
     if (typeof c.value !== 'number' || !Number.isFinite(c.value) || c.value <= 0) return undefined;
     inner = `<top10${c.top === false ? ' top="0"' : ''}${c.percent === true ? ' percent="1"' : ''} val="${c.value}"/>`;
@@ -196,7 +182,7 @@ export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, re
           ids.set(l.url, id);
         }
       }
-      return `<hyperlink ref="${l.ref}"${id === undefined ? '' : ` r:id="${id}"`}${l.location === undefined ? '' : ` location="${attr(l.location)}"`}${l.tooltip === undefined ? '' : ` tooltip="${attr(l.tooltip)}"`}/>`;
+      return `<hyperlink ref="${l.ref}"${id === undefined ? '' : ` r:id="${id}"`}${l.location === undefined ? '' : ` location="${xmlAttr(l.location)}"`}${l.tooltip === undefined ? '' : ` tooltip="${xmlAttr(l.tooltip)}"`}/>`;
     });
     out.hyperlinks = `<hyperlinks>${items.join('')}</hyperlinks>`;
   }
