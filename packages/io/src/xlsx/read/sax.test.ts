@@ -273,6 +273,9 @@ describe('the namespace scope of scanXml', () => {
     expect(namespaceOf(undefined, 'a')).toBeUndefined();
     expect(scopes('<a xmlns="urn:d"><b/></a>')).toEqual(['a=urn:d', 'b=urn:d']);
   });
+  it('reads a declaration in single quotes like one in double quotes', () => {
+    expect(scopes(`<a xmlns:x='urn:x' xmlns='urn:d'><x:b/></a>`, ['x', ''])).toEqual(['a=urn:d x=urn:x =urn:d', 'x:b=urn:x x=urn:x =urn:d']);
+  });
   it('keeps the last of a prefix declared twice on one tag', () => {
     expect(scopes('<a xmlns:x="urn:1" xmlns:x="urn:2"><x:b/></a>')).toEqual(['a=undefined', 'x:b=urn:2']);
   });
