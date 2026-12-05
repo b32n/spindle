@@ -53,6 +53,8 @@ import {
   mergedRegionKey,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
+import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
+import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, sheetItems, workbookItems, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
   sameCalcSettings,
@@ -153,6 +155,10 @@ export class WorkbookImpl implements Workbook {
   date1904 = false;
   /** The workbook's calculation settings, stored and written back (not applied: see `CalcSettings`). */
   calcSettings?: CalcSettings;
+  /** What the workbook keeps as written: the graph of kept parts and its own elements (S15). The bytes are `opaqueParts`. Replaced whole, never edited. */
+  opaque?: WorkbookOpaqueData;
+  /** The bytes of the kept parts by hash (content-addressed). */
+  opaqueParts: Map<string, OpaquePart> = new Map();
 
   private events: EventEmitter = new EventEmitter();
   private formulaGraph: FormulaGraphImpl = new FormulaGraphImpl();
@@ -355,6 +361,34 @@ export class WorkbookImpl implements Workbook {
     this.mirrorWorkbookProperties();
     this.recalculateAllFormulas();
     this.events.emit('workbookChange', { action: 'date1904' });
+  }
+
+  /** Hold the bytes of a kept part, by its hash (a part that is not a valid entry, or that the workbook already has, is ignored). */
+  private addOpaquePart(part: OpaquePart): void {
+    if (typeof part === 'object' && part !== null && isOpaqueHash(part.hash) && part.bytes instanceof Uint8Array && !this.opaqueParts.has(part.hash)) this.opaqueParts.set(part.hash, part);
+  }
+
+  /** @internal Parts a peer added to the shared document, verified against their hashes by the collaboration layer (parts are only ever added). */
+  _applyRemoteOpaqueParts(parts: readonly OpaquePart[]): void {
+    for (const part of parts) this.addOpaquePart(part);
+    this.events.emit('workbookChange', { action: 'opaqueParts' });
+  }
+
+  /**
+   * What the workbook keeps as written, for the editor's indicator (S15): the workbook's own (external links, pivot caches, custom XML, protection
+   * flags) and each sheet's (drawings, tables, page setup, extensions, page breaks...), with whether rows or columns were inserted or deleted on a sheet
+   * that keeps something that does not move with them. Nothing here is editable: it is written back as it was.
+   */
+  getPreservedContent(): PreservedContent {
+    const sheets: PreservedContent['sheets'] = [];
+    for (const sheet of this.sheets.values()) {
+      const data = sheet.config.opaque;
+      if (data === undefined) continue;
+      sheets.push({ sheetId: sheet.id, name: sheet.name, items: sheetItems(data), keptInPlace: (sheet as SheetImpl).opaqueMoved });
+    }
+    let bytes = 0;
+    for (const part of this.opaqueParts.values()) bytes += part.bytes.byteLength;
+    return { workbook: this.opaque ? workbookItems(this.opaque) : [], sheets, parts: this.opaque?.parts.length ?? 0, bytes };
   }
 
   /** Store the calculation settings (validated; `undefined` clears them). The editor does not apply them. */
@@ -2161,6 +2195,7 @@ export class WorkbookImpl implements Workbook {
           : undefined,
         autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
         sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
+        opaque: sheet.config.opaque,
       };
 
       const threads = sheet.comments.toJSON();
@@ -2191,13 +2226,15 @@ export class WorkbookImpl implements Workbook {
       date1904: this.date1904 ? true : undefined,
       calcSettings: this.calcSettings ? { ...this.calcSettings } : undefined,
       names: this.names.size > 0 ? this.sortedNames().map((entry) => this.dataOf(entry)) : undefined,
+      opaque: this.opaque,
+      opaqueParts: this.opaqueParts.size > 0 ? [...this.opaqueParts.values()] : undefined,
     };
   }
 
   /**
    * Set complete workbook data from serialized data
    */
-  setData(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean } = {}): void {
+  setData(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean } = {}): void {
     // Clear existing state
     this.sheets.clear();
     this.formulaSheetIds.clear();
@@ -2216,6 +2253,13 @@ export class WorkbookImpl implements Workbook {
     this.defaultColWidth = sanitizeSize(data.defaultColWidth) ?? 100;
     this.date1904 = data.date1904 === true;
     this.calcSettings = sanitizeCalcSettings(data.calcSettings);
+    // What is kept as written: the graph is rebuilt from whatever the data holds, and the parts' bytes are the data's (a document read back
+    // from a shared room brings none: the parts arrive verified and are added as they do, so the ones already held are kept for it)
+    this.opaque = sanitizeWorkbookOpaque(data.opaque);
+    if (options.keepOpaqueParts !== true || data.opaqueParts !== undefined) {
+      this.opaqueParts = new Map();
+      for (const part of data.opaqueParts ?? []) this.addOpaquePart(part);
+    }
 
     // Restore selection if provided
     if (data.selection) {
@@ -2356,6 +2400,8 @@ export class WorkbookImpl implements Workbook {
           if (clean !== undefined) sheet.config.filters.set(colId, clean);
         }
       }
+      // what the sheet keeps as written (anchored by stable ids in any case)
+      sheet.config.opaque = sanitizeSheetOpaque(sheetData.config.opaque);
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
       sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
@@ -2930,7 +2976,7 @@ export class WorkbookImpl implements Workbook {
     this.isUndoing = true;
     this.isApplyingRemoteChange = true;
     try {
-      this.setData(data);
+      this.setData(data, { keepOpaqueParts: true });
     } finally {
       this.isUndoing = wasUndoing;
       this.isApplyingRemoteChange = false;

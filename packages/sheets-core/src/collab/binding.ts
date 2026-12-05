@@ -33,6 +33,8 @@ import * as decoding from 'lib0/decoding';
 import { IndexeddbPersistence } from 'y-indexeddb';
 import type { CollabIdentity, CollabProvider } from '@b32nio/spindle-shared';
 import { connectAbortable, createAttachAbortError } from '@b32nio/spindle-shared';
+import { createOpaqueStore, readOpaqueParts } from '@b32nio/spindle-shared/opaque';
+import { MAX_OPAQUE_PART_BYTES, MAX_OPAQUE_TOTAL_BYTES } from '../opaque';
 
 import {
   COLLAB_SCHEMA_VERSION,
@@ -264,6 +266,30 @@ export async function attachCollabToWorkbook(
     provider.send('doc', encoding.toUint8Array(stateEncoder));
   }
 
+  // The kept parts of the room (schema 7) are verified against their hashes before the workbook holds them: a peer's data is untrusted. One store
+  // serves the attachment (it holds what was verified, and refuses what is over the caps), so each part is hashed once; only the parts the workbook
+  // has not been given are handed over. A host without SubtleCrypto (plain http) cannot verify them: it joins without the parts (the export says so).
+  const partStore = createOpaqueStore({ maxPartBytes: MAX_OPAQUE_PART_BYTES, maxTotalBytes: MAX_OPAQUE_TOTAL_BYTES });
+  const given = new Set<string>(workbook.opaqueParts.keys());
+  let detached = false;
+  const loadParts = async (): Promise<void> => {
+    if (yTypes.opaqueParts.size === 0) return;
+    await readOpaqueParts(yTypes.opaqueParts, partStore);
+    const fresh = [];
+    for (const part of partStore.list().filter((p) => !given.has(p.hash))) {
+      given.add(part.hash);
+      fresh.push(part);
+    }
+    if (fresh.length > 0 && !detached) workbook._applyRemoteOpaqueParts(fresh);
+  };
+  const reloadParts = (): void => void loadParts().catch(() => undefined);
+  const onOpaqueParts = (_e: Y.YMapEvent<Uint8Array>, transaction: Y.Transaction): void => {
+    // (parts a peer added; what this client wrote needs no verifying)
+    if (!transaction.local) reloadParts();
+  };
+  yTypes.opaqueParts.observe(onOpaqueParts);
+  reloadParts();
+
   // Broadcast presence, and re-broadcast on reconnect so a blip doesn't drop
   // our cursor for peers.
   const sendAwareness = (): void =>
@@ -276,6 +302,8 @@ export async function attachCollabToWorkbook(
   // --- Teardown -----------------------------------------------------------
 
   const detach = (): void => {
+    detached = true;
+    yTypes.opaqueParts.unobserve(onOpaqueParts);
     removeAwarenessStates(awareness, [ydoc.clientID], 'detach');
     ydoc.off('update', onDocUpdate);
     awareness.off('update', onAwarenessUpdate);

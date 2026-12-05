@@ -5,6 +5,8 @@
 //                        (boolean) and `calcSettings` (CalcSettings JSON)
 //   stylePool:  Y.Map  — styleId  → CellStyle JSON
 //   formatPool: Y.Map  — formatId → CellFormat JSON
+//   opaqueParts: Y.Map  — hash → `encodeOpaqueEntry` of a part kept byte for byte (schema 7); content-addressed, only ever added,
+//                        outside the undo scope; meta also carries the flat key `opaque` (the graph of kept parts and the workbook's own kept elements)
 //   sheetIds:   Y.Array<string>  — sheet display order
 //   sheets:     Y.Map  — sheetId → per-sheet Y.Map (see SheetYTypes below)
 //
@@ -59,6 +61,8 @@ import type {
   WorkbookData,
 } from '../types';
 import type { SheetCommentThread } from '../comments';
+import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
+import { sanitizeSheetOpaque, sanitizeWorkbookOpaque } from '../opaque';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -102,8 +106,17 @@ import type { SheetCommentThread } from '../comments';
  * drop the object, so it must not join a room holding them: a v6 client stamps the version when it attaches and in the same transaction as its
  * first write of one of these. All are flat keys or values in maps every room already has, so two peers writing the first of them at the same time
  * both keep theirs. Each value read from a peer is rebuilt by `sanitizeHyperlink`, `sanitizeRegion` and `sanitizeColumnFilter` (nothing is spread).
+ *
+ * 7: S15 opaque content. The workbook has a top-level `opaqueParts` Y.Map (every peer has the type, none creates it lazily) from hash to the encoded part
+ * (`encodeOpaqueEntry`: content type and bytes), only ever added to and outside the undo scope; the workbook's `meta` may carry the flat key `opaque` (the graph
+ * of kept parts, their relationships and the workbook's own kept elements as JSON, `WorkbookOpaqueData`), and a sheet's `meta` the flat key `opaque` (the sheet's kept
+ * elements and its page breaks and ignored errors, anchored by stable ids: `SheetOpaqueData`). A v6 client would not read any of it, would write the sheet back
+ * without it on its next export, and would show a room whose drawings, pivot tables and page setup are gone: so it must not join a room that holds them, and a
+ * v7 client stamps the version when it attaches and in the transaction that seeds a room. The content is written once, when a file is opened, and never edited
+ * in place (the anchors are ids, so an insert or a delete needs no write), so two peers cannot lose each other's edits of it. Each part a peer wrote is verified
+ * against its hash before it is used, and each value read from `meta` is rebuilt by `sanitizeWorkbookOpaque` / `sanitizeSheetOpaque` (nothing is spread).
  */
-export const COLLAB_SCHEMA_VERSION = 6;
+export const COLLAB_SCHEMA_VERSION = 7;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -184,6 +197,8 @@ export interface WorkbookYTypes {
   threads: Y.Map<SheetCommentThread>;
   /** Defined names (schema 5), keyed `w:<NAME>` / `s:<sheetId>:<NAME>`; a top-level map for the same reason as `threads`. */
   names: Y.Map<unknown>;
+  /** The bytes of the kept parts (schema 7), hash → `encodeOpaqueEntry`. Only ever added to; not in the undo scope. */
+  opaqueParts: Y.Map<Uint8Array>;
 }
 
 /** Return the named top-level Y types. Idempotent. */
@@ -196,6 +211,7 @@ export function getWorkbookYTypes(ydoc: Y.Doc): WorkbookYTypes {
     sheets: ydoc.getMap<Y.Map<unknown>>('sheets'),
     threads: ydoc.getMap<SheetCommentThread>('threads'),
     names: ydoc.getMap<unknown>('names'),
+    opaqueParts: ydoc.getMap<Uint8Array>('opaqueParts'),
   };
 }
 
@@ -390,6 +406,10 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
       const clean = sanitizeNameData(name);
       if (clean) types.names.set(nameKey(clean.name, clean.scope), clean);
     }
+    // what the workbook keeps as written (schema 7): the graph in `meta`, the bytes of the parts by hash
+    const opaque = sanitizeWorkbookOpaque(data.opaque);
+    if (opaque) types.meta.set('opaque', opaque);
+    for (const part of data.opaqueParts ?? []) types.opaqueParts.set(part.hash, encodeOpaqueEntry(part));
 
     for (const sheetData of data.sheets) {
       types.sheetIds.push([sheetData.id]);
@@ -482,6 +502,8 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
       if (typeof key === 'string') (t.filters as Y.Map<unknown>).set(key, filterToJson(filter));
     }
   }
+  const opaque = sanitizeSheetOpaque(data.config.opaque);
+  if (opaque) t.meta.set('opaque', opaque);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {
@@ -585,6 +607,7 @@ export function serializeYDocToData(
     date1904: t.meta.get('date1904') === true ? true : undefined,
     calcSettings: sanitizeCalcSettings(t.meta.get('calcSettings')),
     names: readNames(t.names),
+    opaque: sanitizeWorkbookOpaque(t.meta.get('opaque')),
   };
 }
 
@@ -733,6 +756,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       colStyles: colStyles.length ? colStyles : undefined,
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
+      opaque: sanitizeSheetOpaque(t.meta.get('opaque')),
     },
     rowCount,
     colCount,

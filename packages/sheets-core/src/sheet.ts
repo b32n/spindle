@@ -13,6 +13,7 @@ import { sanitizeLineFormat } from './line-format';
 import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
 import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
+import { hasUnanchoredOpaque, type SheetOpaqueData } from './opaque';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
 import { getRangeCells } from './utils/range';
@@ -374,6 +375,7 @@ export class SheetImpl implements Sheet {
   insertRows(startRow: number, count: number): void {
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow, count);
     this.rowCount += count;
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'row', kind: 'insert', start: startRow, count });
   }
 
@@ -382,12 +384,14 @@ export class SheetImpl implements Sheet {
     this.removeOrderRange(this.rowOrder, this.rowIdToIndex, startRow, count, /*isRow*/ true);
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow + count, -count, startRow);
     this.rowCount = Math.max(0, this.rowCount - count);
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'row', kind: 'delete', start: startRow, count });
   }
 
   insertCols(startCol: number, count: number): void {
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol, count);
     this.colCount += count;
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'col', kind: 'insert', start: startCol, count });
   }
 
@@ -396,6 +400,7 @@ export class SheetImpl implements Sheet {
     this.removeOrderRange(this.colOrder, this.colIdToIndex, startCol, count, /*isRow*/ false);
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol + count, -count, startCol);
     this.colCount = Math.max(0, this.colCount - count);
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'col', kind: 'delete', start: startCol, count });
   }
 
@@ -750,6 +755,20 @@ export class SheetImpl implements Sheet {
   setSortRegion(range: Range | undefined): void {
     this.config.sortRegion = range === undefined ? undefined : this.regionOf(range);
     this.notifyStructureChange();
+  }
+
+  /** Set what the sheet keeps as written (S15; `undefined` clears it). Not an edit: the content is only ever replaced whole, when a file is opened. */
+  setOpaque(data: SheetOpaqueData | undefined): void {
+    this.config.opaque = data;
+    this.opaqueMoved = false;
+    this.notifyStructureChange();
+  }
+
+  /** Rows or columns were inserted or deleted while the sheet keeps something that does not move with them (a drawing, a table, a sparkline...): it stayed where the file put it. */
+  opaqueMoved = false;
+
+  private noteStructuralEdit(): void {
+    if (hasUnanchoredOpaque(this.config.opaque)) this.opaqueMoved = true;
   }
 
   private regionOf(range: Range): MergedRegion {

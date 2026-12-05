@@ -20,6 +20,7 @@ import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedN
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
+import type { SheetImpl } from '../sheet';
 import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT_CHARS, MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
@@ -30,6 +31,7 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
+import { anchorSheets, opaqueDroppedItems, opaqueOfResult, opaqueOfSheet, opaqueOfWorkbook } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -112,6 +114,8 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     ...(definedNames.length > 0 ? { definedNames } : {}),
     ...(options.onWarning ? { onWarning: options.onWarning } : {}),
     ...(options.metadata ? { metadata: options.metadata } : {}),
+    // what the workbook keeps as written: the graph and the bytes of the kept parts (each sheet's own elements are on its sheet)
+    ...opaqueOfWorkbook(workbook),
   });
 }
 
@@ -256,6 +260,8 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     ...(filterOut.autoFilter ? { autoFilter: filterOut.autoFilter } : {}),
     ...(filterOut.sortState ? { sortState: filterOut.sortState } : {}),
     ...(threads.length > 0 ? { threads } : {}),
+    // what the sheet keeps as written (page setup, drawings...), with the page breaks and ignored errors where their rows and columns are now
+    ...opaqueOfSheet(sheet as SheetImpl),
   };
 }
 
@@ -394,6 +400,8 @@ export async function importFromXlsx(
   const detected = await io.detectXlsxLoss(bytes, lossOptions(io));
   // what the import limits cut is only known to the reader, so its items join the detector's: the host gets one report
   const loss: ImportLossReport = result.limitLoss?.length ? { ...detected, items: [...detected.items, ...result.limitLoss] } : detected;
+  // what the reader would have kept as written and could not (not valid, executable, in the way of the notes) is told too
+  loss.items.push(...opaqueDroppedItems(result.opaqueDropped));
   // setData() replaces the whole workbook; a file with no worksheets (e.g. a zip that isn't
   // really a workbook) would leave it with no sheets at all, so refuse it up front.
   if (result.sheets.length === 0) throw new Error('The file contains no worksheets.');
@@ -436,6 +444,8 @@ export async function importFromXlsx(
   }
   if (unfaithfulCount > 0) addCachedOnly(loss, unfaithfulCount, [...unfaithful]);
   if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
+  // what the file keeps as written (drawings, pivot tables, page setup...): each sheet's elements, anchored to its rows and columns now that they have ids
+  anchorSheets(workbook, sheetIds, result);
   // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
   result.sheets.forEach((sheet, i) => {
@@ -536,6 +546,7 @@ function toWorkbookData(
     ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
     ...calcSettingsOf(result, sheets),
     ...(names.length > 0 ? { names } : {}),
+    ...opaqueOfResult(result),
   };
   return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, limited, allHidden: noTab, filtered };
 }
