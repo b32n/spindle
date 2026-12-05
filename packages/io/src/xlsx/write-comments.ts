@@ -4,7 +4,7 @@ import { MAX_COMMENT_CHARS, UNKNOWN_AUTHOR } from './read/comments';
 import { stripNotXml } from './xml';
 import { guid, isGuid } from './write/guid';
 import { PackageBuilder, REL_TYPE, Relationships, TYPE } from './write/package';
-import { xmlAttr } from './write/xml';
+import { xmlAttr, xmlText } from './write/xml';
 
 // ---------------------------------------------------------------------------
 // Notes (S9): the comment threads of a sheet written as legacy notes: `xl/comments<N>.xml` (author list, one `<comment>` per cell) and the
@@ -29,8 +29,6 @@ const MAX_AUTHOR_CHARS = 255;
 const BLOCK = 1023;
 
 const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-
-const xmlText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 /** One note ready to be written. */
 interface Note {
@@ -84,11 +82,24 @@ const clean = (value: unknown, max: number): string | undefined => {
   return text.slice(0, last >= 0xd800 && last <= 0xdbff ? max - 1 : max);
 };
 
-/** The date of a comment as `dT` has it (UTC, no zone), `undefined` when it is not a date. */
+/** An ISO 8601 date, or date and time with an optional `Z` or offset: the only forms read (`Date.parse` takes any text, and reads some in the machine's own zone). */
+const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})?)?$/;
+
+/**
+ * The date of a comment as `dT` has it (UTC, no zone), `undefined` when it is not an ISO 8601 date or is a year outside 1 to 9999. A date and time with no zone
+ * (what Excel writes in `dT`) is read as UTC, not in the machine's zone, so the same model gives the same bytes in every zone.
+ */
 const dateOf = (value: unknown): string | undefined => {
   if (typeof value !== 'string' || value.length > 40) return undefined;
-  const ms = Date.parse(value);
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString().slice(0, 23);
+  const iso = ISO_DATE.exec(value);
+  if (iso === null) return undefined;
+  // (`Date.parse` rolls 30 February over to 1 March: the day must be one of its month)
+  const day = new Date(0);
+  day.setUTCFullYear(Number(iso[1]), Number(iso[2]) - 1, Number(iso[3]));
+  if (day.getUTCDate() !== Number(iso[3])) return undefined;
+  const ms = Date.parse(iso[4] === undefined && value.includes('T') ? `${value}Z` : value);
+  const year = new Date(ms).getUTCFullYear();
+  return year >= 1 && year <= 9999 ? new Date(ms).toISOString().slice(0, 23) : undefined;
 };
 
 /** The text of the note that stands in for a threaded comment in a program that does not read them (what Excel writes). */

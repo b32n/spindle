@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import path from 'node:path';
 import JSZip from 'jszip';
 import { exportXlsx as exportRaw } from './writer';
 import { validateXlsxPackage } from './validate-package';
@@ -484,5 +486,37 @@ describe('exportXlsx: threaded comments', () => {
     expect([...tcXml.matchAll(/<text>([^<]*)<\/text>/g)].map((m) => m[1].length)).toEqual([MAX_COMMENT_CHARS, MAX_COMMENT_CHARS]);
     const note = /<comment [^>]*><text><t[^>]*>([^<]*)<\/t>/.exec(await text(zip, 'xl/comments1.xml'));
     expect(note?.[1]).toHaveLength(MAX_COMMENT_CHARS);
+  });
+  describe('the date of a comment (dT)', () => {
+    const dateWritten = (date: unknown): string | undefined => {
+      const { threaded } = commentsOf([{ row: 0, col: 0, kind: 'threaded', comments: [{ author: 'A', text: 't', date }] }] as unknown as SpreadsheetCommentThread[], 1, () => ANN);
+      return threaded[0].date;
+    };
+    it('reads a date and time with no zone as UTC, so the bytes are the same in every zone of the machine', () => {
+      // the same call in a child process of each zone (a change of `process.env.TZ` in jest does not reach the real clock); the offset says the zone took
+      const script = `import { commentsOf } from ${JSON.stringify(path.join(__dirname, 'write-comments.ts'))};
+        const dates = ['2024-01-02T03:04:05', '2024-01-02T03:04', '2024-01-02T03:04:05.678', '2024-01-02'];
+        const out = dates.map((date) => commentsOf([{ row: 0, col: 0, kind: 'threaded', comments: [{ author: 'A', text: 't', date }] }], 1, () => 'id').threaded[0].date);
+        console.log(JSON.stringify({ offset: new Date(2024, 0, 2, 3).getTimezoneOffset(), out }));`;
+      const run = (zone: string): { offset: number; out: string[] } =>
+        JSON.parse(execFileSync(process.execPath, [path.join(__dirname, '../../../../node_modules/tsx/dist/cli.mjs'), '-e', script], { env: { ...process.env, TZ: zone }, encoding: 'utf8' }).trim().split('\n').pop() as string);
+      const zones = ['America/New_York', 'Asia/Tokyo', 'UTC', 'Pacific/Kiritimati'].map(run);
+      expect(zones.map((z) => z.offset)).toEqual([300, -540, 0, -840]);
+      for (const z of zones) expect(z.out).toEqual(['2024-01-02T03:04:05.000', '2024-01-02T03:04:00.000', '2024-01-02T03:04:05.678', '2024-01-02T00:00:00.000']);
+    }, 60_000);
+
+    it('converts a date and time with a zone or an offset to UTC', () => {
+      expect(dateWritten('2024-01-02T03:04:05Z')).toBe('2024-01-02T03:04:05.000');
+      expect(dateWritten('2024-01-02T03:04:05+02:00')).toBe('2024-01-02T01:04:05.000');
+      expect(dateWritten('2024-01-02T03:04:05.5-05:30')).toBe('2024-01-02T08:34:05.500');
+    });
+
+    it('writes none for a text that is not ISO 8601, a date that does not exist, a year outside 1 to 9999, a long text and a value that is not text', () => {
+      for (const date of ['Jan 2, 2024 03:04', '2024-01-02 03:04:05', '2024-01-02T03:04:05+0200', '2024-13-01T00:00:00Z', '2024-02-30', '0000-01-01T00:00:00Z', '+275760-09-13T00:00:00.000Z', '', 'not a date', `2024-01-01T00:00:00Z${' '.repeat(40)}`, 20240101, null, {}]) {
+        expect(dateWritten(date)).toBeUndefined();
+      }
+      expect(dateWritten('0001-01-01T00:00:00Z')).toBe('0001-01-01T00:00:00.000');
+      expect(dateWritten('9999-12-31T23:59:59Z')).toBe('9999-12-31T23:59:59.000');
+    });
   });
 });
