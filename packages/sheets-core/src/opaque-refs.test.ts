@@ -435,6 +435,9 @@ describe('moveRowIds', () => {
     // (the others are the same objects, and the text the same)
     expect(moved[1]).toBe(list[1]);
     expect(moved[0].refs?.[1]).toBe(list[0].refs?.[1]);
+    // a range with an open end (whole columns end where the sheet does) has one corner to move
+    expect(moveRowIds(anchors(ref({ r2: undefined })), 'd', 'd', new Map([['a', 'z']]))[0].refs?.[0]).toMatchObject({ r1: 'z' });
+    expect(moveRowIds(anchors(ref({ r2: undefined })), 'd', 'd', new Map([['b', 'z']]))[0].refs?.[0].r2).toBeUndefined();
     // only one corner moved
     expect(moveRowIds(anchors(ref()), 'd', 'd', new Map([['b', 'y']]))[0].refs?.[0]).toMatchObject({ r1: 'a', r2: 'y' });
     expect(moveRowIds(anchors(ref()), 'd', 'd', new Map([['a', 'z']]))[0].refs?.[0]).toMatchObject({ r1: 'z', r2: 'b' });

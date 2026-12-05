@@ -137,6 +137,9 @@ describe('a sort and the places of kept ranges', () => {
     expect(cache()).not.toBe(before);
     expect(JSON.parse(cache())[0].anchors.find((a: { refs?: Array<{ r1?: string; r2?: string }> }) => a.refs)?.refs[0]).toMatchObject({ r1: ids[1], r2: ids[0] });
     // a workbook that keeps nothing, and a sheet that keeps nothing, have nothing to move
+    // (a sheet outside a workbook has no one to tell)
+    const { SheetImpl: Bare } = await import('./sheet');
+    new Bare('s', 'S').notifyRowsPermuted(new Map([[0, 'a']]), new Map([[0, 'b']]));
     const bare = new WorkbookImpl('b', 'B');
     (bare.getSheet() as SheetImpl).notifyRowsPermuted(new Map([[0, 'a']]), new Map([[0, 'b']]));
     expect(bare.opaque).toBeUndefined();

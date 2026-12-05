@@ -177,6 +177,26 @@ describe('kept content that names cells, in a room', () => {
     hb.detach();
   });
 
+  it('a sort by one peer moves the ids in the elements of a sheet too (an x14 conditional format), written with the sort', async () => {
+    const a = await opened('cf-x14.xlsx');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-sort-sheet' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-sort-sheet' });
+    await settle();
+    const sqrefs = async (wb: WorkbookImpl): Promise<string[]> => (await exported(wb)).ranges.filter((r) => /^[A-Z]+\d+:/.test(r));
+    const id = a.getSheet().id;
+    const before = getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(id) as Y.Map<unknown>).meta.get('opaque');
+    a.setSortOrder([{ column: 0, direction: 'desc' }], id);
+    await settle();
+    a.sortSheet(id);
+    await settle();
+    expect(await sqrefs(a)).toEqual(['A2:A6', 'B2:B6']);
+    expect(await sqrefs(b)).toEqual(['A2:A6', 'B2:B6']);
+    expect(getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(id) as Y.Map<unknown>).meta.get('opaque')).not.toEqual(before);
+    ha.detach();
+    hb.detach();
+  });
+
   it('a workbook that was edited before it is shared seeds the room with the count of its edits, and a peer that joins tells the same', async () => {
     const a = await opened('sparklines.xlsx');
     edit(a, (s) => s.deleteCols(1, 1));
