@@ -33,20 +33,14 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.pivotTables"
-      ],
       "name": "xl/pivotCache/pivotCacheDefinition1.xml",
-      "rule": "pivot",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.pivotTables"
-      ],
       "name": "xl/pivotCache/pivotCacheRecords1.xml",
-      "rule": "pivot",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/pivotTables/_rels/pivotTable1.xml.rels",
@@ -54,12 +48,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.pivotTables"
-      ],
       "name": "xl/pivotTables/pivotTable1.xml",
-      "rule": "pivot",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/sharedStrings.xml",
@@ -67,20 +58,14 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.slicers"
-      ],
       "name": "xl/slicerCaches/slicerCache1.xml",
-      "rule": "slicer",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.slicers"
-      ],
       "name": "xl/slicers/slicer1.xml",
-      "rule": "slicer",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/styles.xml",
@@ -109,9 +94,9 @@
     }
   ],
   "totals": {
-    "dropped": 5,
+    "dropped": 0,
     "mapped": 13,
-    "opaque": 0,
+    "opaque": 5,
     "total": 18,
     "unaccounted": 0
   }

@@ -34,7 +34,7 @@ import { MAX_ZOOM, MIN_ZOOM, sheetViewProps, tabColorOf } from './sheet-props';
 import { boolAttr, intAttr, numAttr, parseDecimal, parseIndex, put, xsdBoolAttr } from './values';
 import { DEFAULT_IMPORT_LIMITS, type ImportLimits } from '../../common/safe-zip';
 import { declaredIn, keptElement, standalone } from '../opaque/fragments';
-import { KEPT_SHEET_ELEMENTS } from '../opaque/policy';
+import { isDefaultMargins, KEPT_SHEET_ELEMENTS } from '../opaque/policy';
 import { StructuredKept } from '../opaque/structured';
 import type { XlsxOpaqueDropped, XlsxOpaqueFragment, XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 
@@ -644,7 +644,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
                 listsSeen.add(tag);
               }
               const kept = keptElement(KEPT_SHEET_ELEMENTS, tag, scope, qname);
-              if (kept !== undefined) {
+              // (the margins every sheet has are the writer's: only margins of its own are kept)
+              if (kept !== undefined && !(kept === 'pageMargins' && isDefaultMargins(attrs))) {
                 keptStart = start;
                 keptName = kept;
               }

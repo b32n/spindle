@@ -116,6 +116,7 @@ export function workbookXml(w: WorkbookParts): string {
     (w.names ?? '') +
     `<calcPr ${w.calc}/>` +
     (w.kept?.oleSize ?? '') +
+    (w.kept?.customWorkbookViews ?? '') +
     (w.kept?.pivotCaches ?? '') +
     (w.kept?.extLst ?? '') +
     '</workbook>'

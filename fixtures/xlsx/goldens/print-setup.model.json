@@ -103,6 +103,54 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "colBreaks": [
+              {
+                "at": 2,
+                "man": true,
+                "max": 1048575
+              }
+            ],
+            "fragments": [
+              {
+                "chars": 28,
+                "element": "pageSetUpPr",
+                "sha256": "75c548128592fb41a1319ed74d7cbe76ae487e65c69c407b0bee7b42d9c7cf41",
+                "xml": "<pageSetUpPr fitToPage=\"1\"/>"
+              },
+              {
+                "chars": 52,
+                "element": "printOptions",
+                "sha256": "7605a8b618f6220e6fbdc0234f818d7d7c2eac4208dff0ea58cd9ee0a814be1e",
+                "xml": "<printOptions horizontalCentered=\"1\" gridLines=\"1\"/>"
+              },
+              {
+                "chars": 88,
+                "element": "pageMargins",
+                "sha256": "a2edd77dab3467731c691b71635d1266d2d6707140b80debfbaa811048d7fb1d",
+                "xml": "<pageMargins left=\"0.5\" right=\"0.5\" top=\"0.75\" bottom=\"0.75\" header=\"0.3\" footer=\"0.3\"/>"
+              },
+              {
+                "chars": 81,
+                "element": "pageSetup",
+                "sha256": "a07d08131a22cfde1287dcb71dab99d1b8dd49650402f9a84b11df323a161ae5",
+                "xml": "<pageSetup paperSize=\"9\" orientation=\"landscape\" fitToWidth=\"1\" fitToHeight=\"0\"/>"
+              },
+              {
+                "chars": 156,
+                "element": "headerFooter",
+                "sha256": "a86317770339fb75c3147a253287b2217b8c5ade233ba7f442d146fd3d77444f",
+                "xml": "<headerFooter><oddHeader>&amp;C&amp;\"Calibri,Bold\"Quarterly figures</oddHeader><oddFooter>&amp;LPage &amp;P of &amp;N&amp;R&amp;D</oddFooter></headerFooter>"
+              }
+            ],
+            "rowBreaks": [
+              {
+                "at": 3,
+                "man": true,
+                "max": 16383
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

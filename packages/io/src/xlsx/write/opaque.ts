@@ -35,7 +35,7 @@ import { NS_R } from './xml';
 export const INVALID_PARTS_ID = 'xlsx.package.invalidParts';
 
 /** The children of `workbook` that are kept, in the order of CT_Workbook (the writer puts each where the schema has it). */
-export type WorkbookChild = 'workbookProtection' | 'externalReferences' | 'oleSize' | 'pivotCaches' | 'extLst';
+export type WorkbookChild = 'workbookProtection' | 'externalReferences' | 'oleSize' | 'customWorkbookViews' | 'pivotCaches' | 'extLst';
 
 /** The names of the parts the writer makes: a kept part named like one is given another name. */
 const WRITER_NAMES: readonly RegExp[] = [

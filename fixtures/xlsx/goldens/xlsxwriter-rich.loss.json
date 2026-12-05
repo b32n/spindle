@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only), and it does not follow rows or columns that are inserted or deleted",
       "id": "xlsx.charts",
       "label": "chart(s)",
+      "state": "kept",
       "where": [
         "Data"
       ]
@@ -59,9 +60,10 @@
     },
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and it does not follow rows or columns that are inserted or deleted",
       "id": "xlsx.images",
       "label": "image(s)",
+      "state": "kept",
       "where": [
         "Data"
       ]

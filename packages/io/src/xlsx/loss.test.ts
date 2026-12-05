@@ -363,7 +363,7 @@ async function kitchenSink(): Promise<Uint8Array> {
       'xl/embeddings/oleObject1.bin': 'x',
       'xl/ctrlProps/ctrlProp1.xml': '<formControlPr/>',
       'xl/connections.xml': '<connections><connection id="1"/></connections>',
-      'customXml/item1.xml': '<x/>',
+      'xl/diagrams/data1.xml': '<x/>',
     },
   });
 }
@@ -1015,9 +1015,10 @@ describe('package level', () => {
       },
     });
     const report = await full(bytes);
+    // (custom XML is kept as written, so it is not among the parts nothing reads)
     expect(item(report, 'xlsx.package.unaccountedParts')).toMatchObject({
-      count: 3,
-      where: ['customXml/item1.xml', 'xl/dialogsheets/sheet1.xml', 'xl/diagrams/data1.xml'],
+      count: 2,
+      where: ['xl/dialogsheets/sheet1.xml', 'xl/diagrams/data1.xml'],
     });
     expect(ids(await detectXlsxLoss(bytes))).toEqual([]);
   });

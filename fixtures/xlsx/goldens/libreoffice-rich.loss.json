@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only), and it does not follow rows or columns that are inserted or deleted",
       "id": "xlsx.charts",
       "label": "chart(s)",
+      "state": "kept",
       "where": [
         "Data"
       ]
@@ -30,9 +31,10 @@
     },
     {
       "count": 2,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back (and the printer settings with it); the editor has no page setup of its own and does not print with it",
       "id": "xlsx.print.setup",
       "label": "sheet(s) with page setup (orientation, paper size, scale, margins, fit to page)",
+      "state": "kept",
       "where": [
         "Data",
         "Hidden"
@@ -40,9 +42,10 @@
     },
     {
       "count": 1,
-      "effect": "approximated: imported as plain cells (no table styling or structured references)",
+      "effect": "kept: the table definition is stored unchanged and saved back, but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)",
       "id": "xlsx.tables",
-      "label": "table(s)"
+      "label": "table(s)",
+      "state": "kept"
     }
   ]
 }

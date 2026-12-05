@@ -76,7 +76,7 @@ const TALLY_KEYS = [
   'printSetup', 'breaks', 'headerFooter',
   'dataBarExt', 'iconSetExt', 'formulaRule', 'stopIfTrue',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
-  'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded',
+  'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded', 'activeX', 'dvCrossSheetExt',
 ] as const;
 type Tallies = Record<(typeof TALLY_KEYS)[number], Tally>;
 const newTallies = (): Tallies => Object.fromEntries(TALLY_KEYS.map((k) => [k, new Tally()])) as Tallies;
@@ -396,9 +396,9 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
     false,
     'approximated'
   );
-  add('xlsx.sheetProtection', 'protected sheet(s)', t.protect.total, 'lost: protection is dropped', t.protect.where);
+  add('xlsx.sheetProtection', 'protected sheet(s)', t.protect.total, 'kept: the protection is stored unchanged and saved back as the file had it; it is NOT enforced: the editor does not lock the sheet, so cells the file protects can be edited', t.protect.where, false, 'kept');
   add('xlsx.outline', 'grouped (outlined) row/column(s)', t.outline.total, 'approximated: groups are flattened', t.outline.where);
-  add('xlsx.sparklines', 'sparkline group(s)', t.spark.total, 'lost: not imported', t.spark.where);
+  add('xlsx.sparklines', 'sparkline group(s)', t.spark.total, 'kept: stored unchanged and saved back; the sparklines are not drawn and do not follow rows or columns that are inserted or deleted', t.spark.where, false, 'kept');
   if (options.isDefinedNameSupported === undefined) {
     add('xlsx.definedNames', 'named range(s)/name(s)', wb.names.length, 'lost: not imported; formulas using them keep their saved value and do not update', wb.names);
   } else {
@@ -417,20 +417,20 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
       wb.leftOut.count > 0 ? 'lost' : 'approximated'
     );
   }
-  add('xlsx.workbookProtection', 'workbook protection', wb.protected ? 1 : 0, 'lost: protection is dropped');
+  add('xlsx.workbookProtection', 'workbook protection', wb.protected ? 1 : 0, 'kept: stored unchanged and saved back as the file had it; it is NOT enforced: the editor does not lock the structure or windows of the workbook', undefined, false, 'kept');
 
   // ---- parts that exist only when the feature is used ---------------------
   const count = (re: RegExp) => names.filter((n) => re.test(n)).length;
   const cellImages = await scanRichData(pkg, names);
   const mediaParts = count(/^xl\/media\//);
   const pictures = t.images.total + scan.backgroundPictures + cellImages.images;
-  add('xlsx.charts', 'chart(s)', t.charts.total > 0 ? t.charts.total : count(/^xl\/charts\/chart\d*\.xml$/), 'lost: not imported', t.charts.where);
-  add('xlsx.images', 'image(s)', pictures > 0 ? pictures : mediaParts, 'lost: not imported', t.images.where);
-  add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'approximated: imported as plain cells (no table styling or structured references)');
-  add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'approximated: only the last computed values are kept');
+  add('xlsx.charts', 'chart(s)', t.charts.total > 0 ? t.charts.total : count(/^xl\/charts\/chart\d*\.xml$/), 'kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only), and it does not follow rows or columns that are inserted or deleted', t.charts.where, false, 'kept');
+  add('xlsx.images', 'image(s)', pictures > 0 ? pictures : mediaParts, 'kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and it does not follow rows or columns that are inserted or deleted', t.images.where, false, 'kept');
+  add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored unchanged and saved back, but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
+  add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored unchanged and saved back; the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
   add('xlsx.macros', 'macro project', count(/^xl\/vbaProject\.bin$/), 'lost: macros are dropped');
-  add('xlsx.externalLinks', 'external workbook link(s)', count(/^xl\/externalLinks\/externalLink\d*\.xml$/), 'lost: not imported');
-  add('xlsx.slicers', 'slicer(s)', await countSlicers(pkg, names), 'lost: not imported');
+  add('xlsx.externalLinks', 'external workbook link(s)', count(/^xl\/externalLinks\/externalLink\d*\.xml$/), 'kept: the link parts are stored unchanged and saved back (the files they name are never opened); formulas that use them show the value the file saved', undefined, false, 'kept');
+  add('xlsx.slicers', 'slicer(s)', await countSlicers(pkg, names), 'kept: stored unchanged and saved back; the slicer is not shown and does not filter anything in the editor', undefined, false, 'kept');
 
   // ---- rich text inside cells --------------------------------------------
   const sst = await pkg.xml('xl/sharedStrings.xml');
@@ -477,26 +477,34 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // (tab colour, zoom, grid lines, hidden and very hidden sheets and the 1904 date system are kept and written back: no item; the right-to-left view is
   // kept and written back but the grid is not mirrored)
   addFull('xlsx.sheet.rtl', 'right-to-left sheet(s)', t.rtl.total, 'approximated: the view is kept and written back, but the grid is not mirrored (it is shown left to right)', t.rtl.where, 'approximated');
-  addFull('xlsx.sheet.customViews', 'custom view(s)', t.customViews.total + wb.customViews, 'lost: not imported', t.customViews.where);
+  addFull('xlsx.sheet.customViews', 'custom view(s)', t.customViews.total + wb.customViews, 'kept: the sheets\' custom views are stored unchanged and saved back, but they cannot be switched to in the editor', t.customViews.where, 'kept');
 
   // ---- print --------------------------------------------------------------
-  addFull('xlsx.print.setup', 'sheet(s) with page setup (orientation, paper size, scale, margins, fit to page)', t.printSetup.total, 'lost: not imported', t.printSetup.where);
+  addFull('xlsx.print.setup', 'sheet(s) with page setup (orientation, paper size, scale, margins, fit to page)', t.printSetup.total, 'kept: stored unchanged and saved back (and the printer settings with it); the editor has no page setup of its own and does not print with it', t.printSetup.where, 'kept');
   // (print areas and titles are names the editor keeps and writes back when the host says it keeps names: no item then)
   if (options.isDefinedNameSupported === undefined) {
     addFull('xlsx.print.areas', 'print area(s)', wb.printAreas.length, 'lost: not imported', wb.printAreas);
     addFull('xlsx.print.titles', 'print title row/column(s)', wb.printTitles.length, 'lost: not imported', wb.printTitles);
   }
-  addFull('xlsx.print.breaks', 'manual page break(s)', t.breaks.total, 'lost: not imported', t.breaks.where);
-  addFull('xlsx.print.headersFooters', 'sheet(s) with header or footer text', t.headerFooter.total, 'lost: not imported', t.headerFooter.where);
+  addFull('xlsx.print.breaks', 'manual page break(s)', t.breaks.total, 'kept: saved back at the rows and columns they are at (they move when rows or columns are inserted or deleted); the editor does not show or print them', t.breaks.where, 'kept');
+  addFull('xlsx.print.headersFooters', 'sheet(s) with header or footer text', t.headerFooter.total, 'kept: stored unchanged and saved back; the editor does not show or print it', t.headerFooter.where, 'kept');
 
   // ---- conditional formatting, validation, comments, links ----------------
-  addFull('xlsx.cf.dataBarExt', 'data bar(s) with Excel 2010 extensions', t.dataBarExt.total, 'lost: not imported', t.dataBarExt.where);
-  addFull('xlsx.cf.iconSetExt', 'icon set(s) with Excel 2010 extensions', t.iconSetExt.total, 'lost: not imported', t.iconSetExt.where);
+  addFull('xlsx.cf.dataBarExt', 'data bar(s) with Excel 2010 extensions', t.dataBarExt.total, 'kept: the Excel 2010 extension is stored unchanged and saved back; the data bar itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn', t.dataBarExt.where, 'kept');
+  addFull('xlsx.cf.iconSetExt', 'icon set(s) with Excel 2010 extensions', t.iconSetExt.total, 'kept: the Excel 2010 extension is stored unchanged and saved back; the icon set itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn', t.iconSetExt.where, 'kept');
   addFull('xlsx.cf.formulaRule', 'formula-based conditional formatting rule(s)', t.formulaRule.total, 'lost: not imported', t.formulaRule.where);
   addFull('xlsx.cf.stopIfTrue', 'conditional formatting rule(s) with stop-if-true', t.stopIfTrue.total, 'lost: not imported', t.stopIfTrue.where);
   addFull('xlsx.dv.customFormula', 'custom-formula validation rule(s)', t.dvCustom.total, 'lost: not imported', t.dvCustom.where);
   addFull('xlsx.dv.messages', 'validation rule(s) with an input or error message', t.dvMessages.total, 'lost: not imported', t.dvMessages.where);
-  addFull('xlsx.dv.crossSheet', 'validation rule(s) referring to another sheet', t.dvCrossSheet.total, 'lost: not imported', t.dvCrossSheet.where);
+  // (the Excel 2010 form, the one that can refer to another sheet, is in the sheet's extensions and is kept; the base form is not imported)
+  addFull(
+    'xlsx.dv.crossSheet',
+    'validation rule(s) referring to another sheet',
+    t.dvCrossSheet.total,
+    t.dvCrossSheet.total === t.dvCrossSheetExt.total ? 'kept: the Excel 2010 rule is stored unchanged with the sheet\'s extensions and saved back; the editor does not apply it (data validation is not imported)' : 'lost: not imported (the Excel 2010 form of a rule is kept with the sheet\'s extensions, the base form is dropped)',
+    t.dvCrossSheet.where,
+    t.dvCrossSheet.total === t.dvCrossSheetExt.total ? 'kept' : undefined
+  );
   addFull('xlsx.comments.threaded', 'threaded comment(s)', t.commentsThreaded.total, 'kept: imported as comment threads with their authors, dates, replies and resolved state, and written back as threaded comments (with the note Excel keeps beside each for old versions); the persons are kept by name and id only', t.commentsThreaded.where, 'kept');
   addFull('xlsx.comments.richFormatting', 'comment(s) with formatted text', t.commentsRich.total, 'approximated: the text is imported without its formatting (bold, italics, colours, sizes)', t.commentsRich.where);
   addFull('xlsx.links.internal', 'internal hyperlink(s) (to a cell, a range or a name)', t.linksInternal.total, 'kept: the link jumps to its place in the workbook (a place that is not there is told when the link is followed)', t.linksInternal.where, 'kept');
@@ -519,10 +527,11 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   );
 
   // ---- drawing objects ----------------------------------------------------
-  addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, 'lost: not imported', t.shapes.where);
-  addFull('xlsx.objects.textBoxes', 'text box(es)', t.textBoxes.total, 'lost: not imported', t.textBoxes.where);
-  addFull('xlsx.objects.formControls', 'form control(s) and ActiveX control(s)', Math.max(t.formControls.total, count(/^xl\/ctrlProps\//)), 'lost: not imported', t.formControls.where);
-  addFull('xlsx.objects.embeddedObjects', 'embedded object(s) (OLE)', t.embedded.total > 0 ? t.embedded.total : count(/^xl\/embeddings\//), 'lost: not imported', t.embedded.where);
+  addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, 'kept: stored unchanged with the drawing and saved back; not drawn and not editable', t.shapes.where, 'kept');
+  addFull('xlsx.objects.textBoxes', 'text box(es)', t.textBoxes.total, 'kept: stored unchanged with the drawing and saved back; not drawn and not editable', t.textBoxes.where, 'kept');
+  addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', Math.max(t.formControls.total, count(/^xl\/ctrlProps\//)), 'kept: stored unchanged and saved back, with the legacy drawing that holds their shapes; they are not drawn or usable, and a sheet that also has notes cannot keep them (the notes are written in the same drawing: the import says so)', t.formControls.where, 'kept');
+  addFull('xlsx.objects.activeX', 'ActiveX control(s)', t.activeX.total, 'lost: ActiveX controls are components that run code, like macros, and are never kept', t.activeX.where);
+  addFull('xlsx.objects.embeddedObjects', 'embedded object(s) (OLE)', t.embedded.total > 0 ? t.embedded.total : count(/^xl\/embeddings\//), 'kept: stored unchanged and saved back, never opened or run; not drawn and not editable', t.embedded.where, 'kept');
   addFull('xlsx.objects.cellImages', 'picture(s) placed in cells', cellImages.images, 'lost: not imported');
 
   // ---- workbook -----------------------------------------------------------
@@ -685,7 +694,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
       scan.richInline += cells.richInline;
       const root = parseXml(outer);
       if (root) {
-        scanWorksheet(root, name, t, owned, scan.usedStyles);
+        scanWorksheet(root, name, t, owned, scan.usedStyles, rels);
         scan.backgroundPictures += kids(root, 'picture').length;
         scanLinks(root, rels, name, t);
       }
@@ -712,6 +721,7 @@ function scanValidation(dv: XmlElement, name: string, t: Tallies, forceCrossShee
   const refersElsewhere = dv.children
     .filter((c) => c.name.startsWith('formula'))
     .some((c) => withoutStrings(c.text + c.children.map((g) => g.text).join('')).includes('!'));
+  if (forceCrossSheet) t.dvCrossSheetExt.add(name);
   if (forceCrossSheet || refersElsewhere) t.dvCrossSheet.add(name);
 }
 
@@ -723,7 +733,7 @@ function scanRule(rule: XmlElement, name: string, t: Tallies, extension: boolean
   if (extension && type === 'iconSet') t.iconSetExt.add(name);
 }
 
-function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>): void {
+function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[]): void {
   if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
@@ -763,8 +773,11 @@ function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<st
     t.embedded.add(name);
     if (o.attrs.shapeId) owned.add(o.attrs.shapeId);
   }
+  // (a `control` that names an ActiveX relationship (type `control`) is an ActiveX control, which is never kept; the others are form controls (`ctrlProp`))
+  const activeXIds = new Set(rels.filter((r) => r.type === 'control').map((r) => r.id));
   for (const c of descendants(root, 'control', 'main')) {
-    t.formControls.add(name);
+    if (c.rattrs?.id !== undefined && activeXIds.has(c.rattrs.id)) t.activeX.add(name);
+    else t.formControls.add(name);
     if (c.attrs.shapeId) owned.add(c.attrs.shapeId);
   }
 }

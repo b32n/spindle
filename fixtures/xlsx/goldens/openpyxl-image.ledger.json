@@ -33,20 +33,14 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/drawings/drawing1.xml",
-      "rule": "drawing",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image1.png",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/styles.xml",
@@ -75,9 +69,9 @@
     }
   ],
   "totals": {
-    "dropped": 2,
+    "dropped": 0,
     "mapped": 11,
-    "opaque": 0,
+    "opaque": 2,
     "total": 13,
     "unaccounted": 0
   }

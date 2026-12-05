@@ -24,7 +24,7 @@ export const WRAPPED_SHEET_ELEMENTS: ReadonlySet<string> = new Set(['controls', 
 export const LEGACY_DRAWING_GROUP: ReadonlySet<string> = new Set(['legacyDrawing', 'controls', 'oleObjects']);
 
 /** The children of `workbook` that are kept as written. */
-export const KEPT_WORKBOOK_ELEMENTS: ReadonlySet<string> = new Set(['workbookProtection', 'externalReferences', 'pivotCaches', 'oleSize', 'extLst']);
+export const KEPT_WORKBOOK_ELEMENTS: ReadonlySet<string> = new Set(['workbookProtection', 'externalReferences', 'pivotCaches', 'oleSize', 'customWorkbookViews', 'extLst']);
 
 /** Relationships of the workbook part that are kept although no element names them (custom XML), by lower-cased kind. */
 export const BARE_WORKBOOK_KINDS: ReadonlySet<string> = new Set(['customxml']);
@@ -91,4 +91,12 @@ const OBJECT_TYPE = /ObjectType\s*=\s*["']([^"']*)["']/g;
 export function vmlHoldsControls(vml: string): boolean {
   for (const m of vml.matchAll(OBJECT_TYPE)) if (m[1] !== 'Note') return true;
   return false;
+}
+
+/** Excel's default page margins (inches), which the writer writes for every sheet: a sheet that has just these keeps nothing of its own. */
+const DEFAULT_MARGINS: Readonly<Record<string, number>> = { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 };
+
+/** Whether `pageMargins` attributes are exactly Excel's defaults (all six, as the file format requires them). */
+export function isDefaultMargins(attrs: Readonly<Record<string, string>>): boolean {
+  return Object.entries(DEFAULT_MARGINS).every(([name, value]) => attrs[name] !== undefined && Math.abs(Number(attrs[name]) - value) < 1e-9);
 }

@@ -6,6 +6,40 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 73,
+          "element": "externalReferences",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "externalLink",
+              "target": "xl/externalLinks/externalLink1.xml"
+            }
+          ],
+          "sha256": "2d15a503506fb50ba79299cee3fadf3262a3cbabdb36fbb52b64aec458ab1f77",
+          "xml": "<externalReferences><externalReference r:id=\"rId1\"/></externalReferences>"
+        }
+      ],
+      "parts": [
+        {
+          "bytes": 430,
+          "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.externalLink+xml",
+          "name": "xl/externalLinks/externalLink1.xml",
+          "rels": [
+            {
+              "external": true,
+              "id": "rId1",
+              "kind": "externalLinkPath",
+              "target": "other-workbook.xlsx"
+            }
+          ],
+          "sha256": "d737dc0e398d7da71e5661dfb056a4947b1f3ad2f87fe9ca8737bb2732787c55"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {

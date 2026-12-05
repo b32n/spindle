@@ -6,6 +6,18 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 810,
+          "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml",
+          "name": "xl/tables/table1.xml",
+          "sha256": "e0e1d705d71853143e24c3994d011ec764762e9eabf31202ebe4043c0e773cd3"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -133,6 +145,23 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 59,
+                "element": "tableParts",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "table",
+                    "target": "xl/tables/table1.xml"
+                  }
+                ],
+                "sha256": "94076f6ee5541f3268c6d5b8baf76befed1224bbc452946a2d1a2670e6f34989",
+                "xml": "<tableParts count=\"1\"><tablePart r:id=\"rId1\"/></tableParts>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

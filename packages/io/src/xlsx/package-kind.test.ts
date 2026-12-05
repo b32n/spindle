@@ -64,12 +64,14 @@ describe('isKnownPart', () => {
     'xl/cellimages.xml',
     'xl/vbaProject.bin',
     'xl/vbaProjectSignature.bin',
+    // kept as written (S15)
+    'customXml/item1.xml',
+    'customXml/itemProps1.xml',
   ])('%s is known', (name) => {
     expect(isKnownPart(name)).toBe(true);
   });
 
   it.each([
-    'customXml/item1.xml',
     'xl/dialogsheets/sheet1.xml',
     'xl/macrosheets/sheet1.xml',
     'xl/diagrams/data1.xml',

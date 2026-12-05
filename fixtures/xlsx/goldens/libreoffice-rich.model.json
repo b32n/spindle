@@ -18,6 +18,50 @@
         "refersTo": "Data!$B$2:$B$5"
       }
     ],
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 21,
+          "element": "workbookProtection",
+          "sha256": "fdee8ce6d3605d9c4eb21c63e33b7ba148f2c8a99e17b71c43135f7b4a4edd9d",
+          "xml": "<workbookProtection/>"
+        },
+        {
+          "chars": 163,
+          "element": "extLst",
+          "sha256": "60b1b2bbb4859b972d619f702e583e336398235fcbcf57c08516cfa0530d7d1b",
+          "xml": "<extLst><ext xmlns:loext=\"http://schemas.libreoffice.org/\" uri=\"{7626C862-2A13-11E5-B345-FEFF819CDC9F}\"><loext:extCalcPr stringRefSyntax=\"ExcelA1\"/></ext></extLst>"
+        }
+      ],
+      "parts": [
+        {
+          "bytes": 6157,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart1.xml",
+          "sha256": "d60da7986a96100de13117cb768815aab9f81a628ba44c09e775abc950fe2ea2"
+        },
+        {
+          "bytes": 1122,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "chart",
+              "target": "xl/charts/chart1.xml"
+            }
+          ],
+          "sha256": "d1765fd7a24b43bf40144137803eb87746717dc25fc276a91ddf7362aa5123b7"
+        },
+        {
+          "bytes": 486,
+          "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml",
+          "name": "xl/tables/table1.xml",
+          "sha256": "d0ed72a0b8209f877e6d13d6ca97f2b61efb25d976eab37af6bff4636f9d0cc6"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -125,6 +169,60 @@
           "merges": [
             "H1:J2"
           ],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 122,
+                "element": "printOptions",
+                "sha256": "340f4a5d4d11debc25f5410946cb209f3f502ce13b755efa40ba6507100a48d6",
+                "xml": "<printOptions headings=\"false\" gridLines=\"false\" gridLinesSet=\"true\" horizontalCentered=\"false\" verticalCentered=\"false\"/>"
+              },
+              {
+                "chars": 112,
+                "element": "pageMargins",
+                "sha256": "b07cac3b048798e351476c5baa87134ba1606136d7ef6fe85837163084528a1e",
+                "xml": "<pageMargins left=\"0.75\" right=\"0.75\" top=\"1\" bottom=\"1\" header=\"0.511811023622047\" footer=\"0.511811023622047\"/>"
+              },
+              {
+                "chars": 223,
+                "element": "pageSetup",
+                "sha256": "77f02a16b81fb1cede0408c9efc177d7e99673f469ed4f52d0b977154ed11096",
+                "xml": "<pageSetup paperSize=\"1\" scale=\"100\" fitToWidth=\"1\" fitToHeight=\"1\" pageOrder=\"downThenOver\" orientation=\"landscape\" blackAndWhite=\"false\" draft=\"false\" cellComments=\"none\" horizontalDpi=\"300\" verticalDpi=\"300\" copies=\"1\"/>"
+              },
+              {
+                "chars": 123,
+                "element": "headerFooter",
+                "sha256": "e77894fc307b62663a2792651074d2b0f71df42e3355217ad5366176c1a6f548",
+                "xml": "<headerFooter differentFirst=\"false\" differentOddEven=\"false\"><oddHeader></oddHeader><oddFooter></oddFooter></headerFooter>"
+              },
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId2",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "9b8b9f5c18c2fe8bc620781e74a3c4a60b1ee4d07591cc53680ad67e8096a027",
+                "xml": "<drawing r:id=\"rId2\"/>"
+              },
+              {
+                "chars": 49,
+                "element": "tableParts",
+                "rels": [
+                  {
+                    "id": "rId4",
+                    "kind": "table",
+                    "target": "xl/tables/table1.xml"
+                  }
+                ],
+                "sha256": "5e02c0c8ee163842590be239ad4230d618e51c3b7456bc4fe9566fa2f8abe7e1",
+                "xml": "<tableParts><tablePart r:id=\"rId4\"/></tableParts>"
+              }
+            ]
+          },
           "rowHeights": {
             "1": 20,
             "2": 20,
@@ -171,6 +269,34 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 122,
+                "element": "printOptions",
+                "sha256": "340f4a5d4d11debc25f5410946cb209f3f502ce13b755efa40ba6507100a48d6",
+                "xml": "<printOptions headings=\"false\" gridLines=\"false\" gridLinesSet=\"true\" horizontalCentered=\"false\" verticalCentered=\"false\"/>"
+              },
+              {
+                "chars": 112,
+                "element": "pageMargins",
+                "sha256": "b07cac3b048798e351476c5baa87134ba1606136d7ef6fe85837163084528a1e",
+                "xml": "<pageMargins left=\"0.75\" right=\"0.75\" top=\"1\" bottom=\"1\" header=\"0.511811023622047\" footer=\"0.511811023622047\"/>"
+              },
+              {
+                "chars": 222,
+                "element": "pageSetup",
+                "sha256": "e5bbb614b8de32924147dbd08c03f82a1c739b026a1155d06154a1f88c84083c",
+                "xml": "<pageSetup paperSize=\"9\" scale=\"100\" fitToWidth=\"1\" fitToHeight=\"1\" pageOrder=\"downThenOver\" orientation=\"portrait\" blackAndWhite=\"false\" draft=\"false\" cellComments=\"none\" horizontalDpi=\"300\" verticalDpi=\"300\" copies=\"1\"/>"
+              },
+              {
+                "chars": 123,
+                "element": "headerFooter",
+                "sha256": "e77894fc307b62663a2792651074d2b0f71df42e3355217ad5366176c1a6f548",
+                "xml": "<headerFooter differentFirst=\"false\" differentOddEven=\"false\"><oddHeader></oddHeader><oddFooter></oddFooter></headerFooter>"
+              }
+            ]
+          },
           "rowHeights": {
             "1": 20
           },

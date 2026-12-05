@@ -33,60 +33,39 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/drawings/drawing1.xml",
-      "rule": "drawing",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image1.png",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image2.jpg",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image3.gif",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image4.png",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image5.svg",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image6.emf",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/sharedStrings.xml",
@@ -115,9 +94,9 @@
     }
   ],
   "totals": {
-    "dropped": 7,
+    "dropped": 0,
     "mapped": 11,
-    "opaque": 0,
+    "opaque": 7,
     "total": 18,
     "unaccounted": 0
   }

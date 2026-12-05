@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 2,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back; the sparklines are not drawn and do not follow rows or columns that are inserted or deleted",
       "id": "xlsx.sparklines",
       "label": "sparkline group(s)",
+      "state": "kept",
       "where": [
         "Sparks"
       ]

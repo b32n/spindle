@@ -9,6 +9,49 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 21,
+          "element": "workbookProtection",
+          "sha256": "fdee8ce6d3605d9c4eb21c63e33b7ba148f2c8a99e17b71c43135f7b4a4edd9d",
+          "xml": "<workbookProtection/>"
+        }
+      ],
+      "parts": [
+        {
+          "bytes": 1842,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart1.xml",
+          "sha256": "1860677da22e2174b94c8d4b0d462c4784626712c8d0e34923c94f9b4f924c2e"
+        },
+        {
+          "bytes": 1064,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart2.xml",
+          "sha256": "5df1784391894167accca985abe7c581f57ef171b8af12b59bf3be1ceea160b9"
+        },
+        {
+          "bytes": 1322,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "chart",
+              "target": "xl/charts/chart1.xml"
+            },
+            {
+              "id": "rId2",
+              "kind": "chart",
+              "target": "xl/charts/chart2.xml"
+            }
+          ],
+          "sha256": "a09652f54c75d344fe6722ba5044ababd23e89aee2dc1661fe45883bcbd6dce3"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -101,6 +144,29 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 84,
+                "element": "pageMargins",
+                "sha256": "b405155222927331c993a71192fe8e754fe22ebeeb78a38af164083286592f97",
+                "xml": "<pageMargins left=\"0.75\" right=\"0.75\" top=\"1\" bottom=\"1\" header=\"0.5\" footer=\"0.5\"/>"
+              },
+              {
+                "chars": 100,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "c6a4dbf06302754ecc40444ca10407235dd04102d723322db9aa95cf85dd3907",
+                "xml": "<drawing xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId1\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

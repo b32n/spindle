@@ -8,11 +8,12 @@ import type { HarnessAdapter } from '../fidelity-core/harness';
 import { readParts } from '../fidelity-core/ooxml-package';
 import type { Json, LossSnapshot, RoundtripSnapshot } from '../fidelity-core/types';
 import type { WorkbookLike, XlsxEditorApi } from './api';
-import { buildLedger, unreferencedComments, type LedgerSnapshot } from './ledger';
+import { buildLedger, notesDrawings, unreferencedComments, type LedgerSnapshot } from './ledger';
 import {
   countWorkbook,
   diffField,
   normalizeWorkbook,
+  opaquePartNames,
   resolvePools,
   scrubMessage,
 } from './normalize';
@@ -142,7 +143,15 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array): Pro
     loss,
     model,
     roundtrip: roundtripResult,
-    ledger: buildLedger({ parts, lossIds: loss.items.map((i) => i.id), importFailed, unreferenced: unreferencedComments(parts) }),
+    ledger: buildLedger({
+      parts,
+      lossIds: loss.items.map((i) => i.id),
+      importFailed,
+      unreferenced: unreferencedComments(parts),
+      notesDrawings: notesDrawings(parts),
+      // the parts the workbook keeps as written (S15)
+      isOpaque: ((names) => (name: string) => names.has(name))(opaquePartNames(importFailed ? undefined : workbook.getData())),
+    }),
     values:
       parts.kind === 'zip'
         ? compareValues(readFileFormulas(parts), recalculated, importFailed)

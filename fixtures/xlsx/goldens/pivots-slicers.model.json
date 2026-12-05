@@ -12,6 +12,83 @@
         "refersTo": "#N/A"
       }
     ],
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 64,
+          "element": "pivotCaches",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "pivotCacheDefinition",
+              "target": "xl/pivotCache/pivotCacheDefinition1.xml"
+            }
+          ],
+          "sha256": "07770f520539af4363b50783bc1274c6d636a370e6d1f1d9eaa5d3e25797ba74",
+          "xml": "<pivotCaches><pivotCache cacheId=\"1\" r:id=\"rId1\"/></pivotCaches>"
+        },
+        {
+          "chars": 351,
+          "element": "extLst",
+          "rels": [
+            {
+              "id": "rId2",
+              "kind": "slicerCache",
+              "target": "xl/slicerCaches/slicerCache1.xml"
+            }
+          ],
+          "sha256": "035c9d04f17e18e2896963acef056c21dc6ef258f2fdc7b209aaffc77904bc7d",
+          "xml": "<extLst><ext uri=\"{BBE1A952-AA13-448e-AADC-164F8A28A991}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\"><x14:slicerCaches xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\"><x14:slicerCache r:id=\"rId2\"/></x14:slicerCaches></ext></extLst>"
+        }
+      ],
+      "parts": [
+        {
+          "bytes": 1123,
+          "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml",
+          "name": "xl/pivotCache/pivotCacheDefinition1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "pivotCacheRecords",
+              "target": "xl/pivotCache/pivotCacheRecords1.xml"
+            }
+          ],
+          "sha256": "f27d02e155bc9b419e51bf59dff4b1cf40220d903fb02bbb63586b4ca5eeaf8f"
+        },
+        {
+          "bytes": 411,
+          "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheRecords+xml",
+          "name": "xl/pivotCache/pivotCacheRecords1.xml",
+          "sha256": "f55b46bc1913f48b12eebd2ed6e3d8568c392dcc34044ed4dbdb0a8e73468854"
+        },
+        {
+          "bytes": 1294,
+          "contentType": "application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml",
+          "name": "xl/pivotTables/pivotTable1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "pivotCacheDefinition",
+              "target": "xl/pivotCache/pivotCacheDefinition1.xml"
+            }
+          ],
+          "sha256": "8e30e998ffa7148d09eb4a23df751113056d4dc72d96c523b667946117ae84ac"
+        },
+        {
+          "bytes": 407,
+          "contentType": "application/vnd.ms-excel.slicerCache+xml",
+          "name": "xl/slicerCaches/slicerCache1.xml",
+          "sha256": "07596d22d1dbfa5f0c6c3997cf3eab9ecf6cd64d5a68b1fb16279a34cb7f4ae4"
+        },
+        {
+          "bytes": 228,
+          "contentType": "application/vnd.ms-excel.slicer+xml",
+          "name": "xl/slicers/slicer1.xml",
+          "sha256": "2ed9aa46e9781559c22766acb2fc56797175dcdb051513917e16cef0234ccdeb"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -120,6 +197,30 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 268,
+                "element": "extLst",
+                "rels": [
+                  {
+                    "id": "rId2",
+                    "kind": "slicer",
+                    "target": "xl/slicers/slicer1.xml"
+                  }
+                ],
+                "sha256": "e2fa14709ebd8fae9a537e6cc6bf5bf88d1c0df0a75add145fa474d76001b05c",
+                "xml": "<extLst><ext uri=\"{A8765BA9-456A-4dab-B4F3-ACF838C121DE}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\"><x14:slicerList><x14:slicer r:id=\"rId2\"/></x14:slicerList></ext></extLst>"
+              }
+            ],
+            "rels": [
+              {
+                "id": "rId1",
+                "kind": "pivotTable",
+                "target": "xl/pivotTables/pivotTable1.xml"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

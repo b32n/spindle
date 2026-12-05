@@ -3,15 +3,17 @@
   "items": [
     {
       "count": 1,
-      "effect": "approximated: only the last computed values are kept",
+      "effect": "kept: the pivot table and its cache are stored unchanged and saved back; the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)",
       "id": "xlsx.pivotTables",
-      "label": "pivot table(s)"
+      "label": "pivot table(s)",
+      "state": "kept"
     },
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back; the slicer is not shown and does not filter anything in the editor",
       "id": "xlsx.slicers",
-      "label": "slicer(s)"
+      "label": "slicer(s)",
+      "state": "kept"
     }
   ]
 }

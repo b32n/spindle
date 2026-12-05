@@ -13,6 +13,18 @@
         "useThousandsSeparator": false
       }
     },
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 39,
+          "element": "workbookProtection",
+          "sha256": "fbf2f428c0ec0b0b4b4ebe04e3a61a48542d1bed7cbf8071e05b6806f06b0531",
+          "xml": "<workbookProtection lockStructure=\"1\"/>"
+        }
+      ],
+      "parts": [],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -37,6 +49,16 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 108,
+                "element": "sheetProtection",
+                "sha256": "830251ac73c9488d33fa24a3728c8a79e3495fbd6c9413cf161e30d7a7f6d226",
+                "xml": "<sheetProtection password=\"EFC2\" sheet=\"1\" objects=\"1\" scenarios=\"1\" formatCells=\"0\" selectLockedCells=\"1\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []
@@ -68,6 +90,16 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 235,
+                "element": "sheetProtection",
+                "sha256": "44d6c721c1e5e2b66151e187f2586f6ae6a66ebf4c4b5a13af146d913fda7050",
+                "xml": "<sheetProtection algorithmName=\"SHA-512\" hashValue=\"Dlhk7JZlWJdK0mojGBjr2dFIFZcEKGZABEUTWJTotXkvRZWc6ycJAluucFNktrCSlNLUayYUQHHvyhgCpbjOjw==\" saltValue=\"AAECAwQFBgcICQoLDA0ODw==\" spinCount=\"100000\" sheet=\"1\" objects=\"1\" scenarios=\"1\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []
@@ -99,6 +131,16 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 78,
+                "element": "sheetProtection",
+                "sha256": "ba115e044c0b8ef9547afe48443514785b15bd1d4e61c67121f60dbff78f6d78",
+                "xml": "<sheetProtection sheet=\"1\" objects=\"1\" scenarios=\"1\" insertRows=\"0\" sort=\"0\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

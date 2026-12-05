@@ -38,12 +38,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.tables"
-      ],
       "name": "xl/tables/table1.xml",
-      "rule": "table",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/workbook.xml",
@@ -62,9 +59,9 @@
     }
   ],
   "totals": {
-    "dropped": 1,
+    "dropped": 0,
     "mapped": 10,
-    "opaque": 0,
+    "opaque": 1,
     "total": 11,
     "unaccounted": 0
   }
