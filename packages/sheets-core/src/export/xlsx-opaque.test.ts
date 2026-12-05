@@ -33,3 +33,272 @@ describe('kept parts survive open, save and open again byte for byte', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// Over every file of the corpus and of the e2e fixtures: nothing kept changes in a save, and what is saved passes the structural check
+// ---------------------------------------------------------------------------
+
+import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
+import type { SheetImpl } from '../sheet';
+import type { WorkbookOpaqueData } from '../opaque';
+
+const ROOT = path.resolve(__dirname, '../../../../');
+const corpusFiles = (): string[] => [
+  ...fs.readdirSync(path.join(ROOT, 'fixtures/xlsx')).filter((n) => /\.xls[xm]$/.test(n)).map((n) => path.join(ROOT, 'fixtures/xlsx', n)),
+  ...fs.readdirSync(path.join(ROOT, 'e2e/fixtures')).filter((n) => /\.xlsx$/.test(n)).map((n) => path.join(ROOT, 'e2e/fixtures', n)),
+];
+
+/** What a workbook keeps, with the ids of the rows and columns replaced by where they are (they are made at random for each import). */
+function keptDump(wb: WorkbookImpl): unknown {
+  return {
+    workbook: wb.opaque,
+    sheets: [...wb.sheets.values()].map((s) => {
+      const sheet = s as SheetImpl;
+      const o = sheet.config.opaque;
+      if (o === undefined) return null;
+      const row = (id: string) => sheet.getRowIndex(id);
+      const col = (id: string) => sheet.getColIndex(id);
+      return {
+        fragments: o.fragments,
+        rels: o.rels,
+        rowBreaks: o.rowBreaks?.map(({ id, ...rest }) => ({ at: row(id), ...rest })),
+        colBreaks: o.colBreaks?.map(({ id, ...rest }) => ({ at: col(id), ...rest })),
+        ignoredErrors: o.ignoredErrors?.map((e) => ({ ranges: e.regions.map((r) => [row(r.startRowId), col(r.startColId), row(r.endRowId), col(r.endColId)]), flags: e.flags })),
+      };
+    }),
+  };
+}
+
+describe('every file of the corpus and of the e2e fixtures', () => {
+  it.each(corpusFiles().map((f) => [path.relative(ROOT, f), f]))('%s: what is kept is saved as it was and read back the same', async (_name, file) => {
+    const bytes = new Uint8Array(fs.readFileSync(file));
+    const wb = new WorkbookImpl('wb', 'WB');
+    try {
+      await importFromXlsx(bytes, wb);
+    } catch {
+      return; // a file the importer refuses (the edge files): nothing is kept
+    }
+    const warnings: string[] = [];
+    const out = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    expect(await validateXlsxPackage(out)).toEqual([]);
+    // (a warning about kept content is a finding: none of the corpus is meant to lose any)
+    expect(warnings.filter((m) => /xlsx\.package\.invalidParts|xlsx\.tables/.test(m))).toEqual([]);
+    const before = await JSZip.loadAsync(bytes);
+    const after = await JSZip.loadAsync(out);
+    for (const part of (wb.opaque as WorkbookOpaqueData | undefined)?.parts ?? []) {
+      const a = await (before.file(part.name) as JSZip.JSZipObject).async('uint8array');
+      expect(part.hash).toBe(sha(a));
+      const names = Object.keys(after.files).filter((n) => n.toLowerCase() === part.name.toLowerCase());
+      expect(names).toHaveLength(1);
+      expect(sha(await (after.file(names[0]) as JSZip.JSZipObject).async('uint8array'))).toBe(part.hash);
+    }
+    const again = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(out, again);
+    expect(keptDump(again)).toEqual(keptDump(wb));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Editing a workbook that keeps content
+// ---------------------------------------------------------------------------
+
+async function opened(name: string): Promise<WorkbookImpl> {
+  const wb = new WorkbookImpl('wb', 'WB');
+  await importFromXlsx(load(name), wb);
+  return wb;
+}
+/** An exported workbook whose first sheet has `tail` after its data (the elements a sheet may keep). */
+async function withTail(wb: WorkbookImpl, tail: string): Promise<Uint8Array> {
+  const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+  const xml = (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace('</sheetData>', `</sheetData>${tail}`);
+  zip.file('xl/worksheets/sheet1.xml', xml);
+  return zip.generateAsync({ type: 'uint8array' });
+}
+
+describe('rows and columns inserted and deleted on a sheet that keeps content', () => {
+  it('moves the page breaks and the ranges whose errors are ignored with the rows and columns, and leaves out what its rows lose', async () => {
+    const base = new WorkbookImpl('wb', 'WB');
+    for (let r = 0; r < 12; r++) base.setCellValue(undefined, r, 0, r);
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(
+      await withTail(base, '<rowBreaks count="1" manualBreakCount="1"><brk id="9" max="16383" man="1"/></rowBreaks><colBreaks count="1"><brk id="3" man="1"/></colBreaks><ignoredErrors><ignoredError sqref="A3:B6" numberStoredAsText="1"/></ignoredErrors>'),
+      wb
+    );
+    const sheet = wb.getSheet() as SheetImpl;
+    const kept = () => ((wb.getPreservedContent().sheets[0] ?? {}) as { items: unknown[] }).items;
+    expect(kept()).toEqual([{ label: 'page breaks', count: 2 }, { label: 'ignored errors', count: 1 }]);
+    const saved = async () => {
+      const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+      const xml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+      return { rows: /<rowBreaks[^>]*>(.*?)<\/rowBreaks>/.exec(xml)?.[1], cols: /<colBreaks[^>]*>(.*?)<\/colBreaks>/.exec(xml)?.[1], ignored: /sqref="([^"]*)"/.exec(xml)?.[1] };
+    };
+    expect(await saved()).toEqual({ rows: '<brk id="9" max="16383" man="1"/>', cols: '<brk id="3" man="1"/>', ignored: 'A3:B6' });
+    sheet.insertRows(0, 2);
+    sheet.insertCols(0, 1);
+    expect(await saved()).toEqual({ rows: '<brk id="11" max="16383" man="1"/>', cols: '<brk id="4" man="1"/>', ignored: 'B5:C8' });
+    // nothing drawn or anchored in text is here, so nothing is said to be left in place
+    expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
+    // a row between the corners goes: the range is one row shorter; the row the break is above goes: the break goes with it
+    sheet.deleteRows(5, 1);
+    expect((await saved()).ignored).toBe('B5:C7');
+    sheet.deleteRows(10, 1);
+    expect((await saved()).rows).toBeUndefined();
+    // deleting a corner of the range takes the range
+    sheet.deleteRows(4, 1);
+    expect((await saved()).ignored).toBeUndefined();
+    sheet.deleteCols(4, 1);
+    expect((await saved()).cols).toBeUndefined();
+  });
+
+  it('says that what stays where the file put it did, once rows or columns are inserted or deleted (and only then, and only for a sheet that has such content)', async () => {
+    const wb = await opened('charts.xlsx');
+    const sheet = wb.getSheet() as SheetImpl;
+    expect(wb.getPreservedContent().sheets).toEqual([{ sheetId: sheet.id, name: sheet.name, items: [{ label: 'drawing (charts, shapes, images)', count: 1 }], keptInPlace: false }]);
+    sheet.setRowHeight(0, 40);
+    expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
+    sheet.insertRows(0, 1);
+    expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(true);
+    for (const edit of ['insertCols', 'deleteRows', 'deleteCols'] as const) {
+      const w = await opened('charts.xlsx');
+      (w.getSheet() as SheetImpl)[edit](0, 1);
+      expect(w.getPreservedContent().sheets[0].keptInPlace).toBe(true);
+    }
+    const plain = await opened('print-setup.xlsx');
+    (plain.getSheet() as SheetImpl).insertRows(0, 1);
+    expect(plain.getPreservedContent().sheets[0].keptInPlace).toBe(false);
+    // a sheet that keeps nothing is not in the list, and opening a file again clears the mark
+    const none = new WorkbookImpl('n', 'N');
+    expect(none.getPreservedContent()).toEqual({ workbook: [], sheets: [], parts: 0, bytes: 0 });
+    await importFromXlsx(load('charts.xlsx'), wb);
+    expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
+  });
+
+  it('describes what the workbook keeps: its own elements, the number of parts and their size', async () => {
+    const wb = await opened('pivots-slicers.xlsx');
+    const content = wb.getPreservedContent();
+    expect(content.workbook).toEqual([{ label: 'pivot caches', count: 1 }, { label: 'extensions (sparklines, slicers, conditional formats)', count: 1 }]);
+    expect(content.parts).toBe(5);
+    expect(content.bytes).toBeGreaterThan(0);
+    expect(content.sheets.map((s) => s.items.map((i) => i.label))).toEqual([['extensions (sparklines, slicers, conditional formats)', 'pivot tables']]);
+  });
+});
+
+describe('what the editor does to the kept content', () => {
+  it('keeps it through undo and redo of an edit, and brings a deleted sheet\'s back with the sheet', async () => {
+    const wb = await opened('charts.xlsx');
+    const before = JSON.stringify(wb.getData().sheets[0].config.opaque);
+    wb.setCellValue(undefined, 0, 0, 'x');
+    wb.undo();
+    wb.redo();
+    expect(JSON.stringify(wb.getData().sheets[0].config.opaque)).toBe(before);
+    const second = wb.addSheet('Two');
+    wb.deleteSheet(wb.getData().sheets[0].id);
+    expect(wb.getData().sheets.map((s) => s.name)).toEqual(['Two']);
+    wb.undo();
+    expect(JSON.stringify(wb.getData().sheets.find((s) => s.name !== second.name)?.config.opaque)).toBe(before);
+  });
+
+  it('is replaced whole by setData, taking only what is valid, and parts are only taken by their hash', async () => {
+    const wb = await opened('charts.xlsx');
+    const data = wb.getData();
+    expect(data.opaque?.parts.length).toBeGreaterThan(0);
+    expect(data.opaqueParts?.length).toBe(data.opaque?.parts.length);
+    const other = new WorkbookImpl('o', 'O');
+    other.setData({ ...data, opaque: { parts: [{ name: 'x', hash: 'bad', contentType: 'c' }, { name: 'y', hash: 'b'.repeat(64), contentType: 'c' }], fragments: [], rels: [] } as unknown as WorkbookOpaqueData, opaqueParts: [null, { hash: 'bad', contentType: 'c', bytes: new Uint8Array(1) }, { hash: 'b'.repeat(64), contentType: 'c', bytes: new Uint8Array(2) }, { hash: 'c'.repeat(64), contentType: 'c', bytes: 'x' }] as never });
+    expect(other.getData().opaque?.parts.map((p) => p.name)).toEqual(['y']);
+    expect(other.getData().opaqueParts?.map((p) => p.hash)).toEqual(['b'.repeat(64)]);
+    // a workbook that keeps nothing gives no keys for it
+    const plain = new WorkbookImpl('p', 'P');
+    expect(plain.getData().opaque).toBeUndefined();
+    expect(plain.getData().opaqueParts).toBeUndefined();
+    plain.setData({ ...data, opaque: undefined, opaqueParts: undefined });
+    expect(plain.opaqueParts.size).toBe(0);
+    // parts with no graph (a peer's parts arrive before its graph does) are held and, with none, not written
+    plain._applyRemoteOpaqueParts([{ hash: 'e'.repeat(64), contentType: 'c', bytes: new Uint8Array(1) }]);
+    expect((await JSZip.loadAsync(await exportToXlsx(plain))).file('xl/workbook.xml')).not.toBeNull();
+    // parts a peer added are taken once, whoever sends them again
+    plain._applyRemoteOpaqueParts([{ hash: 'd'.repeat(64), contentType: 'c', bytes: new Uint8Array(3) }, null as never]);
+    plain._applyRemoteOpaqueParts([{ hash: 'd'.repeat(64), contentType: 'c', bytes: new Uint8Array(9) }]);
+    expect([...plain.opaqueParts.values()].map((p) => p.bytes.length)).toEqual([1, 3]);
+  });
+
+  it('keeps the parts it holds when a document is read back from a shared room (which brings none), and replaces them when a document brings its own', async () => {
+    const wb = await opened('charts.xlsx');
+    const held = wb.opaqueParts.size;
+    const data = wb.getData();
+    wb._reloadFromCollab({ ...data, opaqueParts: undefined });
+    expect(wb.opaqueParts.size).toBe(held);
+    wb._reloadFromCollab({ ...data, opaqueParts: [] });
+    expect(wb.opaqueParts.size).toBe(0);
+    wb.setData({ ...data, opaqueParts: undefined });
+    expect(wb.opaqueParts.size).toBe(0);
+  });
+});
+
+describe('what the export leaves out of kept content, and says', () => {
+  it('a table whose header cells were edited, as xlsx.tables, and the file still passes the check; one that holds is written', async () => {
+    const wb = await opened('tables.xlsx');
+    const clean: string[] = [];
+    expect(await validateXlsxPackage(await exportToXlsx(wb, { onWarning: (m) => clean.push(m) }))).toEqual([]);
+    expect(clean).toEqual([]);
+    wb.setCellValue(undefined, 0, 1, 'Renamed');
+    const warnings: string[] = [];
+    const out = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    expect(warnings).toEqual([expect.stringMatching(/^xlsx\.tables: the table "Sales" of the sheet "[^"]*" was not written: its header cells no longer hold/)]);
+    expect(await validateXlsxPackage(out)).toEqual([]);
+    expect(Object.keys((await JSZip.loadAsync(out)).files).some((n) => n.startsWith('xl/tables/table'))).toBe(false);
+  });
+
+  it('the form controls and the legacy drawing of a sheet that was given a note: said, and the notes are written', async () => {
+    const base = new WorkbookImpl('wb', 'WB');
+    base.setCellValue(undefined, 0, 0, 1);
+    const zip = await JSZip.loadAsync(await exportToXlsx(base));
+    const sheetXml = (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace(/<worksheet [^>]*>/, (m) => (m.includes('xmlns:r=') ? m : m.replace('>', ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'))).replace('</sheetData>', '</sheetData><legacyDrawing r:id="rId1"/><controls><control shapeId="1" r:id="rId2"/></controls>');
+    zip.file('xl/worksheets/sheet1.xml', sheetXml);
+    zip.file('xl/worksheets/_rels/sheet1.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing" Target="../drawings/vmlDrawing9.vml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp" Target="../ctrlProps/ctrlProp1.xml"/></Relationships>');
+    zip.file('xl/drawings/vmlDrawing9.vml', '<xml><x:ClientData ObjectType="Button"/></xml>');
+    zip.file('xl/ctrlProps/ctrlProp1.xml', '<formControlPr/>');
+    const wb = new WorkbookImpl('wb', 'WB');
+    const imported = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), wb);
+    expect(imported.loss.items.filter((i) => i.id === 'xlsx.package.invalidParts')).toEqual([]);
+    expect(wb.getPreservedContent().sheets[0].items.map((i) => i.label)).toEqual(['form controls']);
+    const s = wb.getSheet() as SheetImpl;
+    s.comments.addThread({ rowId: s.ensureRowId(0), colId: s.ensureColId(0) }, 'a note', { id: 'u', name: 'U' });
+    const warnings: string[] = [];
+    const out = await JSZip.loadAsync(await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) }));
+    expect(warnings.some((m) => /legacy drawing of the sheet .* the sheet has notes/.test(m))).toBe(true);
+    expect(Object.keys(out.files).some((n) => n.startsWith('xl/comments'))).toBe(true);
+    expect(Object.keys(out.files)).not.toContain('xl/ctrlProps/ctrlProp1.xml');
+  });
+});
+
+describe('what opening a file reports about kept content', () => {
+  it('a sheet with notes and form controls reports the controls it cannot keep, as xlsx.package.invalidParts, counted and with where', async () => {
+    const base = new WorkbookImpl('wb', 'WB');
+    const s = base.getSheet() as SheetImpl;
+    base.setCellValue(undefined, 0, 0, 1);
+    s.comments.addThread({ rowId: s.ensureRowId(0), colId: s.ensureColId(0) }, 'note', { id: 'u', name: 'U' });
+    const zip = await JSZip.loadAsync(await exportToXlsx(base));
+    const sheetRels = await zip.file('xl/worksheets/_rels/sheet1.xml.rels')!.async('string');
+    zip.file('xl/worksheets/_rels/sheet1.xml.rels', sheetRels.replace('</Relationships>', '<Relationship Id="rId99" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp" Target="../ctrlProps/c1.xml"/></Relationships>'));
+    zip.file('xl/ctrlProps/c1.xml', '<formControlPr/>');
+    zip.file('xl/worksheets/sheet1.xml', (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace('</worksheet>', '<controls><control shapeId="1" r:id="rId99"/></controls></worksheet>'));
+    const wb = new WorkbookImpl('wb', 'WB');
+    const { loss } = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), wb);
+    const item = loss.items.find((i) => i.id === 'xlsx.package.invalidParts');
+    expect(item).toMatchObject({ count: 1, state: 'lost', label: expect.stringContaining('form controls and embedded objects'), where: [expect.stringContaining('controls of sheet')] });
+    expect(wb.getPreservedContent().sheets).toEqual([]);
+  });
+
+  it('what the reader did not keep for other reasons gets an item of its own for each reason, with counts', async () => {
+    const { opaqueDroppedItems } = await import('./xlsx-opaque');
+    const items = opaqueDroppedItems([
+      { what: 'drawing', where: 'sheet "A"', reason: 'invalid', detail: 'x' },
+      { what: 'table', where: 'sheet "B"', reason: 'never-kept', detail: 'y' },
+      { what: 'more elements', where: 'the workbook', reason: 'invalid', detail: 'z', count: 7 },
+    ]);
+    expect(items.map((i) => [i.id, i.count, i.where])).toEqual([['xlsx.package.invalidParts', 8, ['drawing of sheet "A"', 'more elements of the workbook']], ['xlsx.package.invalidParts', 1, ['table of sheet "B"']]]);
+    expect(opaqueDroppedItems(undefined)).toEqual([]);
+    expect(opaqueDroppedItems(Array.from({ length: 9 }, (_, i) => ({ what: `w${i}`, where: 'x', reason: 'conflict' as const, detail: '' })))[0].where).toHaveLength(5);
+  });
+});

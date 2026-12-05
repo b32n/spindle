@@ -1,4 +1,5 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, SpreadsheetSheet, XlsxOpaqueDropped } from '@b32nio/spindle-shared/export/xlsx';
+import type { OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { anchorSheetOpaque, resolveSheetOpaque } from '../opaque';
 import type { SheetImpl } from '../sheet';
 import type { WorkbookData } from '../types';
@@ -14,7 +15,8 @@ import type { WorkbookImpl } from '../workbook';
 export function opaqueOfResult(result: SpreadsheetImportResult): Pick<WorkbookData, 'opaque' | 'opaqueParts'> {
   const kept = result.opaque?.workbook;
   if (kept === undefined || (kept.parts.length === 0 && kept.fragments.length === 0 && kept.rels.length === 0)) return {};
-  return { opaque: kept, opaqueParts: result.opaqueParts ?? [] };
+  // (the reader always gives the bytes with the graph)
+  return { opaque: kept, opaqueParts: result.opaqueParts as OpaquePart[] };
 }
 
 /** Give each sheet of a workbook just loaded from `result` the elements the file kept for it, anchored to its rows and columns. `sheetIds[i]` is the id of `result.sheets[i]`. */
