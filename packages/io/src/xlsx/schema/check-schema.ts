@@ -58,6 +58,9 @@ export function valueProblem(rule: ValueRule, value: string): string | undefined
   }
 }
 
+/** `table[key]` when `key` is the table's own: an attribute or element named like a member of `Object.prototype` (`constructor`, `toString`) is no entry of the schema. */
+const own = <T>(table: Record<string, T>, key: string): T | undefined => (Object.prototype.hasOwnProperty.call(table, key) ? table[key] : undefined);
+
 /** The tag of a node of the raw tree (`undefined` for a text node). */
 const tagOf = (node: RawNode): string => Object.keys(node).find((k) => k !== ':@' && k !== '#text') as string;
 
@@ -136,7 +139,7 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
         const innerScope = enter(inner, kidScope);
         const key = keyOf(innerTag, innerScope, false);
         const innerLocal = innerTag.slice(innerTag.indexOf(':') + 1);
-        const type = local === 'Choice' ? (key === X14_ICON_FILTER ? SCHEMA.roots[key] : undefined) : parent.c[key];
+        const type = local === 'Choice' ? (key === X14_ICON_FILTER ? own(SCHEMA.roots, key) : undefined) : own(parent.c, key);
         if (type !== undefined) visit(inner, type, innerScope, innerLocal);
         else say(`<${innerLocal}> is not a child the schema gives <${local}> of an <AlternateContent> in a filterColumn`);
       }
@@ -161,7 +164,7 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
         continue;
       }
       const attrKey = keyOf(raw, scope, true);
-      const allowed = rule.a[attrKey];
+      const allowed = own(rule.a, attrKey);
       if (allowed === undefined) {
         say(`<${name}> has the attribute ${raw}, which the schema does not give it`);
         continue;
@@ -177,7 +180,7 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
       const kidTag = tagOf(kid);
       if (kidTag.startsWith('?')) continue;
       const kidScope = enter(kid, scope);
-      const childType = rule.c[keyOf(kidTag, kidScope, false)];
+      const childType = own(rule.c, keyOf(kidTag, kidScope, false));
       const local = kidTag.slice(kidTag.indexOf(':') + 1);
       if (childType !== undefined) visit(kid, childType, kidScope, local);
       else if (local === 'AlternateContent' && uriOf(kidTag, kidScope) === MC_NS && MC_PARENTS.has(typeKey)) visitAlternate(kid, rule, kidScope);
@@ -193,7 +196,7 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
       if ('#text' in kid) continue;
       const kidTag = tagOf(kid);
       const kidScope = enter(kid, scope);
-      const type = SCHEMA.roots[keyOf(kidTag, kidScope, false)];
+      const type = own(SCHEMA.roots, keyOf(kidTag, kidScope, false));
       const local = kidTag.slice(kidTag.indexOf(':') + 1);
       if (type === undefined) say(`<${local}> is not an element of the VML schemas`);
       else visit(kid, type, kidScope, local);

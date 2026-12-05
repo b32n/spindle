@@ -203,6 +203,31 @@ describe('checkSchema: the root', () => {
   });
 });
 
+describe('names that are members of Object.prototype', () => {
+  it.each(['constructor', 'toString', 'hasOwnProperty', 'valueOf', 'isPrototypeOf'])('refuses the attribute %s on an element like any other the schema does not give', (name) => {
+    expect(check(sheet(`<sheetData><row r="1" ${name}="1"/></sheetData>`))).toEqual([`p.xml: <row> has the attribute ${name}, which the schema does not give it`]);
+    expect(check(sheet('', ` ${name}="1"`))).toEqual([`p.xml: <worksheet> has the attribute ${name}, which the schema does not give it`]);
+  });
+  it.each(['constructor', 'toString', 'hasOwnProperty'])('refuses the child element %s without throwing (the XML parser renames or drops such a name; the walk takes the table lookups as own entries only)', (name) => {
+    for (const xml of [sheet(`<${name}/>`), sheet(`<sheetData><row r="1"><${name}/></row></sheetData>`), `<${name} xmlns="${MAIN}"/>`]) {
+      expect(() => check(xml)).not.toThrow();
+      expect(check(xml)).not.toEqual([]);
+    }
+    expect(() => check(`<xml><${name}/></xml>`, 'vml')).not.toThrow();
+    expect(check(`<xml><${name}/></xml>`, 'vml')).not.toEqual([]);
+  });
+  it('refuses a prefixed attribute named so', () => {
+    expect(check(sheet('', ` r:constructor="1"`))).toEqual(['p.xml: <worksheet> has the attribute r:constructor, which the schema does not give it']);
+  });
+  it('does not throw on __proto__ as an attribute: the part is refused', () => {
+    expect(() => check(sheet('', ' __proto__="1"'))).not.toThrow();
+    expect(check(sheet('', ' __proto__="1"'))).not.toEqual([]);
+  });
+  it('still checks a filter column\'s alternate content with member names around it', () => {
+    expect(check(sheet('<autoFilter ref="A1:B2"><filterColumn colId="0" constructor="1"/></autoFilter>'))).toEqual(['p.xml: <filterColumn> has the attribute constructor, which the schema does not give it']);
+  });
+});
+
 describe('the committed allow-list (attributes.json)', () => {
   const schema = data as unknown as SchemaData;
 
