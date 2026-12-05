@@ -181,7 +181,7 @@ describe('WorkbookCanvas opening a file with kept content in a shared workbook (
   afterEach(() => __resetInMemoryRooms());
 
   const file = (): File => new File([readFileSync(resolve(__dirname, '../../../../fixtures/xlsx/charts.xlsx'))], 'charts.xlsx');
-  async function ask(wb: WorkbookImpl): Promise<ImportLossReport> {
+  async function ask(wb: WorkbookImpl, accept = false): Promise<ImportLossReport> {
     const reports: ImportLossReport[] = [];
     onOpenFile = undefined;
     renderToStaticMarkup(
@@ -190,7 +190,7 @@ describe('WorkbookCanvas opening a file with kept content in a shared workbook (
           fileActions
           importConfirmation={async (report) => {
             reports.push(report);
-            return false;
+            return accept;
           }}
         />
       </WorkbookProvider>
@@ -208,5 +208,26 @@ describe('WorkbookCanvas opening a file with kept content in a shared workbook (
     const report = await ask(shared);
     expect(report.items.find((i) => i.id === 'xlsx.package.roomReplaced')).toMatchObject({ state: 'lost', count: 1 });
     handle.detach();
+  });
+
+  it('declined, the shared workbook is as it was; confirmed, it is replaced for the peers too and a peer keeps the kept content', async () => {
+    const identity = (n: string) => ({ userId: n, displayName: n, color: '#123456' });
+    const shared = new WorkbookImpl('wb', 'WB');
+    shared.setCellValue(undefined, 0, 0, 'room');
+    const ha = await shared.attachCollab(new InMemoryProvider(), identity('a'), { roomId: 'canvas-replace' });
+    const peer = new WorkbookImpl('p', 'P');
+    const hb = await peer.attachCollab(new InMemoryProvider(), identity('b'), { roomId: 'canvas-replace' });
+    await new Promise((r) => setTimeout(r, 40));
+    await ask(shared, false);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(peer.getSheet().getCell(0, 0)?.value).toBe('room');
+    expect(peer.opaque).toBeUndefined();
+    await ask(shared, true);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(peer.opaque).toBeDefined();
+    expect(peer.opaqueParts.size).toBe(shared.opaqueParts.size);
+    expect(peer.getSheet().getCell(0, 0)?.value).not.toBe('room');
+    ha.detach();
+    hb.detach();
   });
 });
