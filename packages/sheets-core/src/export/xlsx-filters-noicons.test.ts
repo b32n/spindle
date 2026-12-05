@@ -44,9 +44,11 @@ describe('NoIcons: preserved, inert data on import', () => {
     expect(sheet.getInertFilters().get(1)).toEqual(INERT);
     expect(sheet.hasFilter(1)).toBe(false);
     expect(sheet.hasFilter(0)).toBe(true);
+    // (a column the sheet has no id for is no filter either)
+    expect(sheet.hasFilter(16_000)).toBe(false);
     expect(sheet.getAutoFilter()).toEqual({ range: R(0, 0, 6, 1) });
     // (not an extra: the file's hidden rows are explained by the filter, so none stays hidden by hand, and nothing is counted lost)
-    expect(hiddenOf(sheet)).toEqual([2, 4, 6].filter((r) => FilterManager.getHiddenRows(sheet, sheet.getFilters()).has(r) === false));
+    expect(hiddenOf(sheet)).toEqual([]);
     expect([...FilterManager.getHiddenRows(sheet, sheet.getFilters())].sort()).toEqual([2, 4, 6]);
     expect(loss.items.find((i) => i.id === 'xlsx.autoFilter')).toBeUndefined();
   });
@@ -71,8 +73,22 @@ describe('NoIcons: preserved, inert data on import', () => {
     expect(out.extras).toBe(0);
     expect(out.rowsPast).toBe(0);
     expect(out.incomplete).toBeUndefined();
-    expect(out.hiddenRows).toEqual(new Set([2]));
+    // (left as the file had them: the very set, not a recomputed one)
+    expect(out.hiddenRows).toBe(sheet.hiddenRows);
     expect(out.filters).toEqual([[1, INERT]]);
+  });
+
+  it('filtersIn: a record is not given the budget of the rows a filter checks (a filter over more rows than one pass checks is a loss, a record is no filter)', () => {
+    const cells = new Map<string, SpreadsheetCell>();
+    const range = R(0, 0, 5_500_000, 1);
+    const sheet: SpreadsheetSheet = { name: 'S', cells, autoFilter: { range, columns: [{ column: 1, criteria: NO_ICONS }] } };
+    expect(filtersIn(sheet, 6_000_000, 10).rowsPast).toBe(0);
+    // (a real filter beside the record is checked over its own columns: 3,000,000 rows are within the limit of one column, 5,000,000 cells, and past the limit of two)
+    const beside: SpreadsheetSheet = { name: 'S', cells, autoFilter: { range: R(0, 0, 3_000_000, 1), columns: [{ column: 0, criteria: { kind: 'values', values: ['a'] } }, { column: 1, criteria: NO_ICONS }] } };
+    expect(filtersIn(beside, 6_000_000, 10).rowsPast).toBe(0);
+    // (the same range with a real filter on the column is past the limit)
+    const real: SpreadsheetSheet = { name: 'S', cells, autoFilter: { range, columns: [{ column: 1, criteria: { kind: 'values', values: ['a'] } }] } };
+    expect(filtersIn(real, 6_000_000, 10).rowsPast).toBeGreaterThan(0);
   });
 
   it('an extra that is a real one (top 10) still counts and keeps the hidden rows by hand, beside the record', async () => {
@@ -131,6 +147,12 @@ describe('NoIcons: written back as the file had it, with no Fallback', () => {
     // (a record outside the region's columns is not written)
     sheet.setAutoFilter(R(0, 0, 6, 0));
     expect(filtersOut(sheet).autoFilter?.columns.map((c) => c.column)).toEqual([0]);
+  });
+
+  it('filtersOut: the columns are in column order whichever of them is the record', async () => {
+    const af: SpreadsheetAutoFilter = { range: R(0, 0, 6, 1), columns: [{ column: 0, criteria: NO_ICONS }, { column: 1, criteria: { kind: 'values', values: ['2'] } }] };
+    const { sheet } = await load(await pack(af, []));
+    expect(filtersOut(sheet).autoFilter?.columns.map((c) => c.column)).toEqual([0, 1]);
   });
 
   it('a filter the person sets on the column replaces the record; clearing it, or all filters, drops it', async () => {
