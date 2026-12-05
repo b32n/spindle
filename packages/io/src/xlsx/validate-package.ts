@@ -660,7 +660,8 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
     }
     for (const r of vml) {
       if (!overrides.has(r.target) && defaults.get('vml') !== VML_TYPE) problems.push(`${r.target} has not the vmlDrawing content type`);
-      checkVml(r.target, texts.get(r.target) ?? '', cells, shapeIds, blocksSeen, problems);
+      // (the legacy drawing of a sheet with no notes is the form controls' or objects' own, kept as written: it is not checked as the shapes of notes)
+      if (comments.length > 0) checkVml(r.target, texts.get(r.target) ?? '', cells, shapeIds, blocksSeen, problems);
     }
     for (const r of threaded) checkThreaded(r.target, texts.get(r.target) ?? '', personIds, placeholders, problems);
   }

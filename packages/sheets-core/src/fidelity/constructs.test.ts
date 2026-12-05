@@ -430,6 +430,16 @@ const POSITIVE: Array<[string, OoxmlParts, number]> = [
   ['print.fitToPage', mk(sheet('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>')), 1],
   ['print.headerFooter', mk(sheet('<headerFooter/>')), 1],
   ['print.breaks', mk(sheet('<rowBreaks count="1"/><colBreaks count="1"/>')), 2],
+  ['objects.customXml', names('customXml/item1.xml', 'customXml/itemProps1.xml'), 1],
+  ['objects.formControls', names('xl/ctrlProps/ctrlProp1.xml'), 1],
+  ['objects.embedded', names('xl/embeddings/oleObject1.bin'), 1],
+  ['sheet.ignoredErrors', mk(sheet('<ignoredErrors><ignoredError sqref="A1" formula="1"/></ignoredErrors>')), 1],
+  ['sheet.customViews', mk(sheet('<customSheetViews><customSheetView guid="{1}"/></customSheetViews>')), 1],
+  [
+    'edge.keptContent',
+    mk({ 'xl/drawings/_rels/drawing1.xml.rels': '<Relationships><Relationship Id="rId1" Type="x/hyperlink" Target="javascript:alert(1)" TargetMode="External"/></Relationships>' }),
+    1,
+  ],
   ['macros.vba', names('xl/vbaProject.bin'), 1],
   [
     'edge.truncatedZip',

@@ -38,14 +38,22 @@ export const INVALID_PARTS_ID = 'xlsx.package.invalidParts';
 /** The children of `workbook` that are kept, in the order of CT_Workbook (the writer puts each where the schema has it). */
 export type WorkbookChild = 'workbookProtection' | 'externalReferences' | 'oleSize' | 'customWorkbookViews' | 'pivotCaches' | 'extLst';
 
-/** The names of the parts the writer makes that a numbered name gets out of the way of (`sheet1.xml` is `sheet1-2.xml`). */
-const WRITER_NAMES: readonly RegExp[] = [
-  /^\[content_types\]\.xml$/i,
-  /^xl\/(workbook|styles|sharedstrings|metadata)\.xml$/i,
-  /^xl\/worksheets\/sheet\d+\.xml$/i,
-  /^xl\/comments\d+\.xml$/i,
-  /^xl\/drawings\/vmldrawing\d+\.vml$/i,
-];
+/** The names of the parts the writer makes whatever the workbook (a kept part named like one is given another name, numbered: `styles.xml` is `styles-2.xml`). */
+const WRITER_NAMES: readonly RegExp[] = [/^\[content_types\]\.xml$/i, /^xl\/(workbook|styles|sharedstrings|metadata)\.xml$/i];
+
+/** What the writer will make of the workbook it is given: how many sheets, and which of them (by number, from 1) have notes (each such sheet has a comments part, a legacy drawing and perhaps threaded comments, named by its number). */
+export interface WriterPlan {
+  sheets: number;
+  notes: readonly number[];
+}
+
+/** The lower-cased names of the parts the writer makes for a plan: the sheets, and the notes' parts of the sheets that have notes. */
+export function plannedNames(plan: WriterPlan): Set<string> {
+  const names = new Set<string>();
+  for (let n = 1; n <= plan.sheets; n++) names.add(`xl/worksheets/sheet${n}.xml`);
+  for (const n of plan.notes) names.add(`xl/comments${n}.xml`).add(`xl/drawings/vmldrawing${n}.vml`).add(`xl/threadedcomments/threadedcomment${n}.xml`);
+  return names;
+}
 
 /** The names the writer owns by folder or extension: no number gets a name out of their way, so such a part goes under `opaque/`. */
 const WRITER_AREAS: readonly RegExp[] = [/\.rels$/i, /(^|\/)_rels\//i, /^docprops\//i, /^xl\/threadedcomments\//i, /^xl\/persons\//i];
@@ -132,14 +140,17 @@ export class OpaqueWriter {
   /** The parts an element named directly: a second element naming one is left out. */
   private readonly claimed = new Set<string>();
   private readonly warnings: CappedWarnings;
+  private readonly planned: ReadonlySet<string>;
 
   constructor(
     private readonly pkg: PackageBuilder,
     private readonly content: XlsxOpaqueContent | undefined,
     parts: readonly OpaquePart[] | undefined,
-    warn: ((message: string) => void) | undefined
+    warn: ((message: string) => void) | undefined,
+    plan: WriterPlan = { sheets: 0, notes: [] }
   ) {
     this.warnings = new CappedWarnings((m) => warn?.(m), 'warnings about kept content');
+    this.planned = plannedNames(plan);
     for (const p of Array.isArray(parts) ? parts : []) if (isOpaqueHash(p?.hash) && p.bytes instanceof Uint8Array && !this.bytes.has(p.hash)) this.bytes.set(p.hash, p.bytes);
     this.prepare();
   }
@@ -208,7 +219,7 @@ export class OpaqueWriter {
   /** The name `name` is written under: itself unless it is the writer's, or another kept part has it in some case; characters outside `A-Za-z0-9._/-` become `_`. */
   private allocate(name: string, taken: Set<string>): string {
     const clean = name.replace(ABSOLUTE_NO, '_');
-    const free = (candidate: string): boolean => !taken.has(candidate.toLowerCase()) && !WRITER_NAMES.some((re) => re.test(candidate)) && !WRITER_AREAS.some((re) => re.test(candidate));
+    const free = (candidate: string): boolean => !taken.has(candidate.toLowerCase()) && !this.planned.has(candidate.toLowerCase()) && !WRITER_NAMES.some((re) => re.test(candidate)) && !WRITER_AREAS.some((re) => re.test(candidate));
     let final = clean;
     if (!free(clean)) {
       // (a name with no extension in its last segment is numbered whole)

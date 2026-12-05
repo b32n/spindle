@@ -92,7 +92,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
   const noteReport: NoteReport = { written: 0, flattened: 0, invalid: 0, overLimit: 0 };
   const workbookRels = pkg.rels('xl/workbook.xml');
   // what is kept as written goes in first: its relationships have the ids the file gave them, so the writer's own ids go round them
-  const opaque = new OpaqueWriter(pkg, input.opaque, input.opaqueParts, warn);
+  const opaque = new OpaqueWriter(pkg, input.opaque, input.opaqueParts, warn, { sheets: sheets.length, notes: sheets.flatMap((s, i) => (Array.isArray(s.threads) && s.threads.length > 0 ? [i + 1] : [])) });
   const kept = opaque.workbook(workbookRels, 'xl/workbook.xml');
   const listed: WorkbookSheet[] = [];
   const filters: string[] = [];

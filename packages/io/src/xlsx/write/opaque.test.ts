@@ -4,7 +4,7 @@ import type { OpaquePart } from '@b32nio/spindle-shared/opaque';
 import type { SpreadsheetSheet, XlsxOpaqueContent, XlsxOpaqueFragment, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { exportXlsx } from '../writer';
 import { validateXlsxPackage } from '../validate-package';
-import { breaksXml, ignoredErrorsXml, INVALID_PARTS_ID, OpaqueWriter, relativeTarget } from './opaque';
+import { breaksXml, ignoredErrorsXml, INVALID_PARTS_ID, OpaqueWriter, plannedNames, relativeTarget, type WriterPlan } from './opaque';
 import { PackageBuilder } from './package';
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
@@ -32,10 +32,10 @@ const content = (graph: XlsxOpaquePart[], fragments: XlsxOpaqueFragment[] = [], 
 const frag = (element: string, xml: string, rels?: XlsxOpaqueRel[]): XlsxOpaqueFragment => ({ element, xml, ...(rels ? { rels } : {}) });
 const sheetOf = (opaque?: SpreadsheetSheet['opaque'], cells: SpreadsheetSheet['cells'] = new Map()): SpreadsheetSheet => ({ name: 'Data', cells, ...(opaque ? { opaque } : {}) });
 
-function writer(made: Made, c?: XlsxOpaqueContent) {
+function writer(made: Made, c?: XlsxOpaqueContent, plan?: WriterPlan) {
   const warnings: string[] = [];
   const pkg = new PackageBuilder();
-  const w = new OpaqueWriter(pkg, c ?? content(made.graph), made.bytes, (m) => warnings.push(m));
+  const w = new OpaqueWriter(pkg, c ?? content(made.graph), made.bytes, (m) => warnings.push(m), plan);
   return { w, pkg, warnings };
 }
 
@@ -120,7 +120,8 @@ describe('the graph of parts', () => {
       ['xl/persons/person.xml', '<p/>']
     );
     const all = made.graph.map((p, i) => rel(`r${i}`, 'x', p.name));
-    const { w, pkg } = writer(made, content(made.graph, [], all));
+    // (a workbook of one sheet, whose first and third sheets have notes (the plan is of a workbook of three sheets))
+    const { w, pkg } = writer(made, content(made.graph, [], all), { sheets: 3, notes: [1, 3] });
     w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
     w.finish();
     expect(await names(pkg)).toEqual(
@@ -180,6 +181,19 @@ describe('the graph of parts', () => {
     w.finish();
     // (a and b need c, which has a bad relationship id; e names itself in another case; f repeats an id; h's address is unsafe; i has no list; j's target is not there)
     expect(await names(pkg)).toEqual(['[Content_Types].xml', '_rels/g.xml.rels', 'd.xml', 'g.xml']);
+  });
+
+  it('keeps the names of the parts the writer does not make for this workbook: a legacy drawing of a sheet with no notes, a sheet past the last', async () => {
+    const made = parts(['xl/drawings/vmlDrawing1.vml', 'x', undefined, 'application/vnd.openxmlformats-officedocument.vmlDrawing'], ['xl/worksheets/sheet99.xml', '<w/>'], ['xl/comments2.xml', '<c/>']);
+    const { w, pkg } = writer(made, content(made.graph, [], made.graph.map((p, i) => rel(`r${i}`, 'x', p.name))), { sheets: 3, notes: [1] });
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(await names(pkg)).toEqual(['[Content_Types].xml', 'xl/comments2.xml', 'xl/drawings/vmlDrawing1-2.vml', 'xl/worksheets/sheet99.xml']);
+    const none = writer(made, content(made.graph, [], made.graph.map((p, i) => rel(`r${i}`, 'x', p.name))), { sheets: 3, notes: [] });
+    none.w.workbook(none.pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    none.w.finish();
+    expect(await names(none.pkg)).toEqual(['[Content_Types].xml', 'xl/comments2.xml', 'xl/drawings/vmlDrawing1.vml', 'xl/worksheets/sheet99.xml']);
+    expect([...plannedNames({ sheets: 2, notes: [2] })].sort()).toEqual(['xl/comments2.xml', 'xl/drawings/vmldrawing2.vml', 'xl/threadedcomments/threadedcomment2.xml', 'xl/worksheets/sheet1.xml', 'xl/worksheets/sheet2.xml']);
   });
 
   it('numbers a name that has no extension, and one that plain characters made the same as another', async () => {
@@ -304,7 +318,7 @@ describe('the elements of a sheet', () => {
       colBreaks: '<colBreaks count="1" manualBreakCount="0"><brk id="1"/></colBreaks>',
       ignoredErrors: '<ignoredErrors><ignoredError sqref="A1" formula="1"/></ignoredErrors>',
     });
-    expect(rels.list.map((r) => [r.id, r.target])).toEqual([['rId4', '../drawings/drawing1.xml'], ['rId9', '../drawings/vmlDrawing1-2.vml']]);
+    expect(rels.list.map((r) => [r.id, r.target])).toEqual([['rId4', '../drawings/drawing1.xml'], ['rId9', '../drawings/vmlDrawing1.vml']]);
     w.finish();
   });
 

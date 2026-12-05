@@ -1,0 +1,40 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "lost: no drawing holds the chart, so nothing names its part and it is not kept",
+      "id": "xlsx.charts",
+      "label": "chart(s)"
+    },
+    {
+      "count": 1,
+      "effect": "lost: ActiveX controls are components that run code, like macros, and are never kept",
+      "id": "xlsx.objects.activeX",
+      "label": "ActiveX control(s)",
+      "where": [
+        "ActiveX"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: the pivot table and its cache are stored unchanged and saved back; the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)",
+      "id": "xlsx.pivotTables",
+      "label": "pivot table(s)",
+      "state": "kept"
+    },
+    {
+      "count": 1,
+      "effect": "kept: the table definition is stored unchanged and saved back, but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)",
+      "id": "xlsx.tables",
+      "label": "table(s)",
+      "state": "kept"
+    },
+    {
+      "count": 1,
+      "effect": "lost: not imported",
+      "id": "xlsx.workbook.externalData",
+      "label": "data connection(s) and data model"
+    }
+  ]
+}

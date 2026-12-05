@@ -85,12 +85,15 @@ describe('every file of the corpus and of the e2e fixtures', () => {
     expect(warnings.filter((m) => /xlsx\.package\.invalidParts|xlsx\.tables/.test(m))).toEqual([]);
     const before = await JSZip.loadAsync(bytes);
     const after = await JSZip.loadAsync(out);
+    // (a part is written under its name unless that is one the writer makes, as the legacy drawings of controls are: then the bytes are the same under another name)
+    const written = new Map<string, string>();
+    for (const [name, file] of Object.entries(after.files)) if (!file.dir) written.set(name.toLowerCase(), sha(await file.async('uint8array')));
     for (const part of (wb.opaque as WorkbookOpaqueData | undefined)?.parts ?? []) {
       const a = await (before.file(part.name) as JSZip.JSZipObject).async('uint8array');
       expect(part.hash).toBe(sha(a));
-      const names = Object.keys(after.files).filter((n) => n.toLowerCase() === part.name.toLowerCase());
-      expect(names).toHaveLength(1);
-      expect(sha(await (after.file(names[0]) as JSZip.JSZipObject).async('uint8array'))).toBe(part.hash);
+      const same = written.get(part.name.toLowerCase());
+      if (same !== undefined) expect(same).toBe(part.hash);
+      else expect([...written.values()]).toContain(part.hash);
     }
     const again = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(out, again);

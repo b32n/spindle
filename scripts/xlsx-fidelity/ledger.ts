@@ -101,9 +101,11 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
     match: /^xl\/externalLinks\//,
     outcome: { dropped: ['xlsx.externalLinks'] },
   },
+  // ActiveX controls are components that run code: never kept, and reported as lost under their own id
+  { id: 'activeX', match: /^xl\/activeX\//, outcome: { dropped: ['xlsx.objects.activeX'] } },
   {
     id: 'controls',
-    match: /^xl\/(ctrlProps|activeX)\//,
+    match: /^xl\/ctrlProps\//,
     outcome: { dropped: ['xlsx.objects.formControls'] },
   },
   {

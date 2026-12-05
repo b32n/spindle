@@ -39,7 +39,7 @@ describe('classifyPart', () => {
     ['xl/printerSettings/printerSettings1.bin', 'printerSettings', 'xlsx.print.setup'],
     ['xl/metadata.xml', 'metadata', 'xlsx.formulas.dynamicArray'],
     ['xl/ctrlProps/ctrlProp1.xml', 'controls', 'xlsx.objects.formControls'],
-    ['xl/activeX/activeX1.xml', 'controls', 'xlsx.objects.formControls'],
+    ['xl/activeX/activeX1.xml', 'activeX', 'xlsx.objects.activeX'],
     ['xl/embeddings/oleObject1.bin', 'embedding', 'xlsx.objects.embeddedObjects'],
     ['xl/richData/rdrichvalue.xml', 'richData', 'xlsx.workbook.richData'],
     ['xl/richData/rdrichvalue.xml', 'richData', 'xlsx.objects.cellImages'],
