@@ -199,14 +199,14 @@ describe('WorkbookCanvas opening a file with kept content in a shared workbook (
     return reports[0];
   }
 
-  it('tells before the file replaces the copy that the room does not carry its kept content, and says nothing of the kind in a workbook that is not shared', async () => {
+  it('tells before the file is opened that it replaces the shared workbook for everyone, and says nothing of the kind in a workbook that is not shared', async () => {
     const plain = await ask(new WorkbookImpl('wb', 'WB'));
-    expect(plain.items.map((i) => i.id)).not.toContain('xlsx.package.keptNotShared');
+    expect(plain.items.map((i) => i.id)).not.toContain('xlsx.package.roomReplaced');
     expect(plain.items.length).toBeGreaterThan(0);
     const shared = new WorkbookImpl('wb', 'WB');
     const handle = await shared.attachCollab(new InMemoryProvider(), { userId: 'a', displayName: 'A', color: '#123456' }, { roomId: 'canvas-room' });
     const report = await ask(shared);
-    expect(report.items.find((i) => i.id === 'xlsx.package.keptNotShared')).toMatchObject({ state: 'lost', count: 5 });
+    expect(report.items.find((i) => i.id === 'xlsx.package.roomReplaced')).toMatchObject({ state: 'lost', count: 1 });
     handle.detach();
   });
 });

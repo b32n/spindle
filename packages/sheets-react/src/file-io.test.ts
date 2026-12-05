@@ -1,4 +1,5 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import { InMemoryProvider } from '@b32nio/spindle-shared';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -74,14 +75,30 @@ describe('sheets import loss report', () => {
     return asFile(await zip.generateAsync({ type: 'uint8array' }), 'cf.xlsx');
   }
 
-  it('inspectWorkbookFile adds what a room does not carry only for a workbook in a room (inRoom)', async () => {
+  it('inspectWorkbookFile adds that the file replaces the shared workbook for everyone only for a workbook in a room (inRoom), an .xlsx or a .csv', async () => {
     const bytes = new Uint8Array(readFileSync(resolve(__dirname, '../../../fixtures/xlsx/charts.xlsx')));
     const file = asFile(bytes, 'charts.xlsx');
-    expect((await inspectWorkbookFile(file)).items.map((i) => i.id)).not.toContain('xlsx.package.keptNotShared');
-    expect((await inspectWorkbookFile(file, { inRoom: false })).items.map((i) => i.id)).not.toContain('xlsx.package.keptNotShared');
-    expect((await inspectWorkbookFile(file, { inRoom: true })).items.map((i) => i.id)).toContain('xlsx.package.keptNotShared');
-    // (a csv has no kept content: the option does not matter)
-    expect((await inspectWorkbookFile(asFile('a,b\n1,2', 'ok.csv'), { inRoom: true })).items).toEqual([]);
+    expect((await inspectWorkbookFile(file)).items.map((i) => i.id)).not.toContain('xlsx.package.roomReplaced');
+    expect((await inspectWorkbookFile(file, { inRoom: false })).items.map((i) => i.id)).not.toContain('xlsx.package.roomReplaced');
+    expect((await inspectWorkbookFile(file, { inRoom: true })).items.map((i) => i.id)).toContain('xlsx.package.roomReplaced');
+    expect((await inspectWorkbookFile(asFile('a,b\n1,2', 'ok.csv'))).items).toEqual([]);
+    expect((await inspectWorkbookFile(asFile('a,b\n1,2', 'ok.csv'), { inRoom: true })).items.map((i) => i.id)).toEqual(['xlsx.package.roomReplaced']);
+  });
+
+  it('a .csv opened into a shared workbook becomes the content of the room for the peers too, and says so', async () => {
+    const identity = (n: string) => ({ userId: n, displayName: n, color: '#123456' });
+    const a = makeWorkbook();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'csv-room' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'csv-room' });
+    await new Promise((r) => setTimeout(r, 40));
+    const { loss } = await importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'));
+    expect(loss.items.map((i) => i.id)).toEqual(['xlsx.package.roomReplaced']);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(b.getSheet().getCell(0, 0)?.value).toBe('x');
+    expect(b.getSheet().getCell(1, 1)?.value).toBe(2);
+    ha.detach();
+    hb.detach();
   });
 
   it('inspectWorkbookFile reports losses without touching the workbook', async () => {

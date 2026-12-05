@@ -473,37 +473,32 @@ export async function importFromXlsx(
   // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
   const shared = workbook.importThreadsOfSheets(
     result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
+    { replacesRoom: true },
   );
   if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
   if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
+  // a shared workbook: the file's sheets, cells and kept content become the room's (one transaction, the room's channel), for every peer
+  workbook._mirrorLoadToRoom();
   return { warnings, loss };
 }
 
-/** The ids of the report items that are content the editor keeps as written (the kept store of S15). */
-const KEPT_CONTENT_IDS: ReadonlySet<string> = new Set([
-  'xlsx.sheetProtection', 'xlsx.workbookProtection', 'xlsx.sparklines', 'xlsx.charts', 'xlsx.images', 'xlsx.tables', 'xlsx.pivotTables', 'xlsx.externalLinks', 'xlsx.slicers',
-  'xlsx.sheet.customViews', 'xlsx.print.setup', 'xlsx.print.breaks', 'xlsx.print.headersFooters', 'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt',
-  'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
-]);
-
-/** The id of the item that says a file's kept content does not reach a room it is opened into. */
-export const KEPT_NOT_SHARED_ID = 'xlsx.package.keptNotShared';
+/** The id of the item that says a file opened into a shared workbook replaces the shared workbook for everyone in the room. */
+export const ROOM_REPLACED_ID = 'xlsx.package.roomReplaced';
 
 /**
- * A file opened into a workbook that is in a room replaces this copy only (the S9 rule: a file open writes nothing of the file to the shared state, its cells and sheets
- * included), and the room is where the sheets are that kept content is anchored to, so the room cannot carry it: peers do not have it, their export does not keep it,
- * and this copy loses it at the next change a collaborator makes. The report says so before the file is opened (`inspectXlsx` with `inRoom`) and after (`importFromXlsx`).
- * The kept content a room has is what the workbook held when the room was started: open the file in a workbook that is not shared first, then share it.
+ * A file opened into a workbook that is in a room replaces the room's whole document for everyone (S15; the room is the source of truth, so a copy only this peer had was
+ * discarded at the next change a collaborator made): the sheets of the file, their cells and their kept content (drawings, pivot tables, page setup...) are written to the
+ * shared state in one transaction, through the room's own channel, so every peer's export keeps them. The report says it before the file is opened (`inspectXlsx` with
+ * `inRoom`: the import dialog asks) and after (`importFromXlsx`). Nothing is left out for the room: the kept content is within the import caps
+ * (`maxOpaquePartBytes`, `maxOpaqueTotalBytes`, `maxOpaqueParts`), and those are the room's caps.
  */
 export function withRoomNote(report: ImportLossReport): ImportLossReport {
-  const kept = report.items.filter((item) => item.state === 'kept' && KEPT_CONTENT_IDS.has(item.id));
-  if (kept.length === 0) return report;
   const item: ImportLossItem = {
-    id: KEPT_NOT_SHARED_ID,
-    label: 'kept content (drawings, charts, pivot tables, page setup...) of a file opened into a shared workbook, which the room does not carry',
-    count: kept.reduce((n, i) => n + i.count, 0),
-    where: kept.map((i) => i.label).slice(0, 5),
-    effect: 'lost: the workbook is shared, and a file open writes nothing of the file to the shared state (its cells and sheets either), so the others do not get this content, their copy does not save it, and the next change by another collaborator replaces your copy without it; to share it, open the file in a workbook that is not shared and share that workbook (the room is started from it, kept content included)',
+    id: ROOM_REPLACED_ID,
+    label: 'the shared workbook (its sheets, cells and kept content), replaced for everyone in the room',
+    count: 1,
+    where: ['every collaborator\'s copy'],
+    effect: 'lost: the workbook is shared, so opening this file replaces the shared workbook for everyone in the room, not only your copy; what is in it now is not kept and cannot be brought back with undo (the file\'s own content, kept content included, is shared with them)',
     state: 'lost',
   };
   return { ...report, items: [...report.items, item] };
@@ -916,9 +911,9 @@ const MAX_NAMED_CHECKS = 2000;
 function threadsNotSharedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',
-    label: 'comment thread(s) over the limit of a shared workbook, left out of this copy',
+    label: 'comment thread(s) over the limit of a shared workbook, left out of the shared workbook',
     count,
-    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (counted with the threads the shared state already holds), so the ${count} threads of the file that did not fit are not in this copy; the notes of a file opened into a shared workbook are in your copy only (they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (the file replaces the shared workbook, so what the room held before is not counted), so the ${count} threads of the file that did not fit are not in the shared workbook; open the file in a workbook that is not shared to have all of them`,
     state: 'lost',
   };
 }
@@ -929,7 +924,7 @@ function commentsCutSharedItem(count: number): ImportLossItem {
     id: 'xlsx.package.sizeLimit',
     label: 'comment(s) cut from long threads, over the limit of a shared workbook',
     count,
-    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments of a thread, so the last ${count} comments of the threads that are longer are not in this copy (the notes of a file opened into a shared workbook are in your copy only: they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments of a thread, so the last ${count} comments of the threads that are longer are not in the shared workbook; open the file in a workbook that is not shared to have all of them`,
     state: 'lost',
   };
 }

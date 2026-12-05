@@ -428,7 +428,8 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
     // what the workbook keeps as written (schema 7): the graph in `meta`, the bytes of the parts by hash
     const opaque = sanitizeWorkbookOpaque(data.opaque);
     if (opaque) types.meta.set('opaque', opaque);
-    for (const part of data.opaqueParts ?? []) types.opaqueParts.set(part.hash, encodeOpaqueEntry(part));
+    // (a part the room already holds, by its hash, is not written again: a replacement keeps the bytes it shares with the old content off the wire)
+    for (const part of data.opaqueParts ?? []) if (!types.opaqueParts.has(part.hash)) types.opaqueParts.set(part.hash, encodeOpaqueEntry(part));
 
     for (const sheetData of data.sheets) {
       types.sheetIds.push([sheetData.id]);
@@ -441,6 +442,25 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
       }
     }
   });
+}
+
+/**
+ * Replace the whole content of a room with `data` in ONE transaction (a file opened into a shared workbook, S15): the sheets with their ids, cells, names, notes
+ * and kept content together, so the kept content is anchored to sheets the room has. Flat keys only: every map is emptied key by key and written again, no nested
+ * map is kept, and the schema 7 stamp is part of the write (idempotent). The parts of `data` that the room holds stay (not written twice); the others are removed,
+ * so the room's parts never add up past the caps the readers hold them to. Run it under an origin the undo manager does not track, and clear the undo stack after.
+ */
+export function replaceYDocFromData(ydoc: Y.Doc, data: WorkbookData, origin: unknown): void {
+  const types = getWorkbookYTypes(ydoc);
+  ydoc.transact(() => {
+    types.sheetIds.delete(0, types.sheetIds.length);
+    for (const map of [types.sheets, types.meta, types.stylePool, types.formatPool, types.names, types.threads] as Array<Y.Map<unknown>>) {
+      for (const key of [...map.keys()]) map.delete(key);
+    }
+    const kept = new Set((data.opaqueParts ?? []).map((part) => part.hash));
+    for (const hash of [...types.opaqueParts.keys()]) if (!kept.has(hash)) types.opaqueParts.delete(hash);
+    hydrateYDocFromData(ydoc, data);
+  }, origin);
 }
 
 function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {

@@ -8,6 +8,7 @@ import {
   csvTooLargeError,
   inspectCsv,
   inspectXlsx,
+  withRoomNote,
 } from '@b32nio/spindle-sheets-core';
 import { fileExtension, sanitizeFileName, stripExtension } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
@@ -137,7 +138,9 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
     const loss = inspectCsv(text);
     importFromCSV(text, scratch.getSheet());
     workbook.setData(scratch.getData());
-    return { warnings: [], loss };
+    // (a shared workbook: the file becomes the room's content for everyone, as an .xlsx does)
+    workbook._mirrorLoadToRoom();
+    return { warnings: [], loss: workbook.getCollabHandle() === null ? loss : withRoomNote(loss) };
   }
   throw new Error(`Unsupported file type: ".${ext || '?'}". Open an .xlsx or .csv file.`);
 }
@@ -145,15 +148,16 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
 /**
  * Headless pre-check for "Open": what importing `file` would lose, without touching the
  * workbook. Hosts that render their own confirmation call this, show `describeImportLoss(report)`
- * when `hasImportLoss(report)`, and only then call `importWorkbookFile`. `inRoom` (the workbook is in a shared room) adds what the room does not carry.
+ * when `hasImportLoss(report)`, and only then call `importWorkbookFile`. `inRoom` (the workbook is in a shared room) adds that the file replaces the shared workbook for everyone.
  */
 export async function inspectWorkbookFile(file: File, options: { inRoom?: boolean } = {}): Promise<ImportLossReport> {
   const ext = fileExtension(file.name);
-  // (`inRoom`: the workbook is shared, and a room does not carry the kept content of a file opened into it: the report says so before the file replaces this copy)
+  // (`inRoom`: the workbook is shared, and the file replaces the shared workbook for everyone: the report says so before it does)
   if (XLSX_READER_EXTENSIONS.includes(ext)) return inspectXlsx(new Uint8Array(await file.arrayBuffer()), { inRoom: options.inRoom === true });
   if (ext === 'csv') {
     assertCsvSize(file);
-    return inspectCsv(await file.text());
+    const loss = inspectCsv(await file.text());
+    return options.inRoom === true ? withRoomNote(loss) : loss;
   }
   throw new Error(`Unsupported file type: ".${ext || '?'}". Open an .xlsx or .csv file.`);
 }

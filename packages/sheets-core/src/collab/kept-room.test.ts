@@ -1,70 +1,199 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import * as Y from 'yjs';
 import JSZip from 'jszip';
 import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b32nio/spindle-shared';
-import { KEPT_NOT_SHARED_ID, exportToXlsx, importFromXlsx, inspectXlsx, withRoomNote } from '../export/xlsx';
+import { ROOM_REPLACED_ID, exportToXlsx, importFromXlsx, inspectXlsx, withRoomNote } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
-import { getWorkbookYTypes } from './y-schema';
+import { getWorkbookYTypes, readSchemaVersion, replaceYDocFromData, serializeYDocToData } from './y-schema';
 
-// A file opened into a workbook that is in a room (S15). The room cannot carry what the file keeps: a file open writes nothing of the file to the shared state (S9: its cells
-// and sheets either), and the kept content is anchored to the sheets of the file, which are not in the room. So it is said before the file is opened (the import dialog) and
-// after (the report of the open), under an id of its own; the way to share it is the one that works, to open the file first and share the workbook (the room is started from it).
+// A file opened into a workbook that is in a room (S15, the ruling that kept content reaches peers). Opening the file REPLACES the room's document with the file's: the
+// sheets (with their ids), cells, names, notes and kept content are written in one transaction through the room's own channel (schema 7, flat keys), so the room holds
+// the sheets the kept content is anchored to and any peer's export keeps it. The dialog says before the file is opened that the shared workbook is replaced for everyone.
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
 const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
 const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
-const noted = (items: ReadonlyArray<{ id: string }>): string[] => items.filter((i) => i.id === KEPT_NOT_SHARED_ID).map((i) => i.id);
+const noted = (items: ReadonlyArray<{ id: string }>): string[] => items.filter((i) => i.id === ROOM_REPLACED_ID).map((i) => i.id);
+const names = async (wb: WorkbookImpl): Promise<string[]> => Object.keys((await JSZip.loadAsync(await exportToXlsx(wb))).files).sort();
+const kept = (files: string[], re: RegExp): string[] => files.filter((n) => re.test(n));
+
+class GatedProvider extends InMemoryProvider {
+  private held: Array<['doc' | 'awareness', Uint8Array]> = [];
+  private open = true;
+  send(channel: 'doc' | 'awareness', payload: Uint8Array): void {
+    if (this.open) super.send(channel, payload);
+    else this.held.push([channel, payload]);
+  }
+  gate(): void {
+    this.open = false;
+  }
+  release(): void {
+    this.open = true;
+    for (const [channel, payload] of this.held.splice(0)) super.send(channel, payload);
+  }
+}
+
+async function roomOf(room: string, provider = (): InMemoryProvider => new InMemoryProvider()): Promise<{ a: WorkbookImpl; b: WorkbookImpl; detach: () => void }> {
+  const a = new WorkbookImpl('room', 'WB');
+  a.setCellValue(undefined, 0, 0, 'room');
+  const ha = await a.attachCollab(provider(), identity('A'), { roomId: room });
+  const b = new WorkbookImpl('b', 'B');
+  const hb = await b.attachCollab(provider(), identity('B'), { roomId: room });
+  await settle();
+  return { a, b, detach: () => (ha.detach(), hb.detach()) };
+}
 
 afterEach(() => __resetInMemoryRooms());
 
+describe('the import dialog says before a file is opened into a shared workbook that it replaces the shared workbook for everyone', () => {
+  it('inspect with inRoom adds the item (lost, its own id), for any file; without inRoom there is none', async () => {
+    for (const file of ['charts.xlsx', 'cell-types.xlsx']) {
+      expect(noted((await inspectXlsx(load(file))).items)).toEqual([]);
+      const report = await inspectXlsx(load(file), { inRoom: true });
+      expect(noted(report.items)).toEqual([ROOM_REPLACED_ID]);
+      expect(report.items.find((i) => i.id === ROOM_REPLACED_ID)).toMatchObject({ state: 'lost', count: 1 });
+      expect(report.items.find((i) => i.id === ROOM_REPLACED_ID)?.effect).toMatch(/replaces the shared workbook for everyone in the room/);
+    }
+    expect(withRoomNote({ format: 'csv', items: [] }).items).toHaveLength(1);
+  });
+});
+
 describe('a file with kept content opened into a shared workbook', () => {
-  it('is told before it is opened (inspect with inRoom), only for a workbook that is in a room and a file that keeps something', async () => {
-    const bytes = load('charts.xlsx');
-    expect(noted((await inspectXlsx(bytes)).items)).toEqual([]);
-    const report = await inspectXlsx(bytes, { inRoom: true });
-    expect(noted(report.items)).toEqual([KEPT_NOT_SHARED_ID]);
-    const item = report.items.find((i) => i.id === KEPT_NOT_SHARED_ID);
-    expect(item).toMatchObject({ state: 'lost', count: 5 });
-    expect(item?.where).toEqual(['chart(s)']);
-    expect(item?.effect).toMatch(/^lost: the workbook is shared, and a file open writes nothing of the file to the shared state/);
-    // (a file that keeps nothing says nothing, and the report it was made from is the same object)
-    const plain = await inspectXlsx(load('cell-types.xlsx'), { inRoom: true });
-    expect(noted(plain.items)).toEqual([]);
-    expect(withRoomNote(plain)).toBe(plain);
+  it('reaches the peers: the room holds the sheets and the kept content, every peer\'s export keeps it, a late joiner has it, and the room\'s previous content is gone for everyone', async () => {
+    const bytes = load('pivots-slicers.xlsx');
+    const { a, b, detach } = await roomOf('kept-room');
+    const { loss } = await importFromXlsx(bytes, a);
+    expect(noted(loss.items)).toEqual([ROOM_REPLACED_ID]);
+    await settle();
+    const ha = a.getCollabHandle()?.ydoc as Y.Doc;
+    const t = getWorkbookYTypes(ha);
+    expect(readSchemaVersion(ha)).toBe(7);
+    expect(t.opaqueParts.size).toBe(a.opaqueParts.size);
+    expect(t.sheetIds.length).toBe(a.getData().sheets.length);
+    expect(t.meta.get('opaque')).toBeDefined();
+    // (the opener's own export, a peer's export and a late joiner's are the same file's parts)
+    const own = await names(a);
+    expect(kept(own, /pivotTable|slicer/i).length).toBeGreaterThan(0);
+    expect(kept(await names(b), /pivotTable|slicer/i)).toEqual(kept(own, /pivotTable|slicer/i));
+    const c = new WorkbookImpl('c', 'C');
+    const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'kept-room' });
+    await settle();
+    expect(kept(await names(c), /pivotTable|slicer/i)).toEqual(kept(own, /pivotTable|slicer/i));
+    // the room's earlier content is replaced on every peer, and the opener has no history step to undo into it
+    expect(b.getSheet().getCell(0, 0)?.value).not.toBe('room');
+    expect(b.getData().sheets.map((s) => s.name)).toEqual(a.getData().sheets.map((s) => s.name));
+    expect(a.canUndo()).toBe(false);
+    hc.detach();
+    detach();
   });
 
-  it('is told after it is opened too, the room is left as it was, and a peer that exports has none of it; opened first and then shared, the peer has it', async () => {
-    const bytes = load('pivots-slicers.xlsx');
-    const room = new WorkbookImpl('room', 'WB');
-    room.setCellValue(undefined, 0, 0, 'room');
-    const ha = await room.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'kept-room' });
-    const b = new WorkbookImpl('b', 'B');
-    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'kept-room' });
+  it('opened a second time, the first file\'s parts leave the room (the room holds only what the workbook holds), on the peers too, and a part both files share is not written again', async () => {
+    const { a, b, detach } = await roomOf('kept-twice');
+    await importFromXlsx(load('charts.xlsx'), a);
     await settle();
-    const before = getWorkbookYTypes(ha.ydoc).meta.get('opaque');
-    const { loss } = await importFromXlsx(bytes, room);
-    expect(noted(loss.items)).toEqual([KEPT_NOT_SHARED_ID]);
-    expect(room.opaque).toBeDefined();
-    expect(getWorkbookYTypes(ha.ydoc).meta.get('opaque')).toBe(before);
-    expect(getWorkbookYTypes(ha.ydoc).opaqueParts.size).toBe(0);
+    const ydoc = a.getCollabHandle()?.ydoc as Y.Doc;
+    const first = [...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort();
+    expect(first.length).toBeGreaterThan(0);
+    expect([...b.opaqueParts.keys()].sort()).toEqual(first);
+    // the same file again: nothing the room holds is written a second time (the update is far smaller than the parts)
+    let sent = 0;
+    ydoc.on('update', (u: Uint8Array) => {
+      sent += u.byteLength;
+    });
+    const partBytes = [...a.opaqueParts.values()].reduce((n, p) => n + p.bytes.byteLength, 0);
+    await importFromXlsx(load('charts.xlsx'), a);
+    expect(sent).toBeLessThan(partBytes + 1);
     await settle();
-    expect(b.opaque).toBeUndefined();
-    const peerFile = await JSZip.loadAsync(await exportToXlsx(b));
-    expect(Object.keys(peerFile.files).filter((n) => /pivot|slicer/i.test(n))).toEqual([]);
-    ha.detach();
-    hb.detach();
+    expect([...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort()).toEqual(first);
+    // another file: its parts, and only its parts
+    await importFromXlsx(load('pivots-slicers.xlsx'), a);
+    await settle();
+    const second = [...a.opaqueParts.keys()].sort();
+    expect([...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort()).toEqual(second);
+    expect(second.some((h) => first.includes(h))).toBe(false);
+    expect([...b.opaqueParts.keys()].sort()).toEqual(second);
+    expect(kept(await names(b), /chart/i)).toEqual([]);
+    detach();
+  });
 
-    // the way that works: open the file in a workbook that is not shared, then share it
-    const first = new WorkbookImpl('first', 'F');
-    expect(noted((await importFromXlsx(bytes, first)).loss.items)).toEqual([]);
-    const hf = await first.attachCollab(new InMemoryProvider(), identity('F'), { roomId: 'kept-seeded' });
-    const joiner = new WorkbookImpl('j', 'J');
-    const hj = await joiner.attachCollab(new InMemoryProvider(), identity('J'), { roomId: 'kept-seeded' });
+  it('a file that keeps nothing replaces the room too (the kept content of the old workbook goes with it), and a workbook with nothing kept writes none of it', async () => {
+    const { a, b, detach } = await roomOf('kept-none');
+    await importFromXlsx(load('charts.xlsx'), a);
     await settle();
-    const joined = await JSZip.loadAsync(await exportToXlsx(joiner));
-    expect(Object.keys(joined.files).some((n) => /pivotTable/.test(n))).toBe(true);
-    hf.detach();
-    hj.detach();
+    expect(b.opaque).toBeDefined();
+    await importFromXlsx(load('cell-types.xlsx'), a);
+    await settle();
+    const t = getWorkbookYTypes(a.getCollabHandle()?.ydoc as Y.Doc);
+    expect(t.opaqueParts.size).toBe(0);
+    expect(t.meta.get('opaque')).toBeUndefined();
+    expect(b.opaque).toBeUndefined();
+    expect(b.opaqueParts.size).toBe(0);
+    expect(serializeYDocToData(a.getCollabHandle()?.ydoc as Y.Doc).sheets.length).toBe(b.getData().sheets.length);
+    detach();
+  });
+
+  it.each([['A then B'], ['B then A']])('two peers open different files at the same moment, released %s: both end with one of the two files, whole, and the same parts', async (order) => {
+    const pa = new GatedProvider();
+    const pb = new GatedProvider();
+    const { a, b, detach } = await roomOf(`kept-race-${order}`, (() => {
+      const list = [pa, pb];
+      return () => list.shift() as GatedProvider;
+    })());
+    pa.gate();
+    pb.gate();
+    await importFromXlsx(load('charts.xlsx'), a);
+    await importFromXlsx(load('pivots-slicers.xlsx'), b);
+    (order === 'A then B' ? [pa, pb] : [pb, pa]).forEach((p) => p.release());
+    await settle();
+    expect([...b.opaqueParts.keys()].sort()).toEqual([...a.opaqueParts.keys()].sort());
+    expect(await names(a)).toEqual(await names(b));
+    // (a sheet of the file that lost is not in the room: no sheet of one file with the content of the other)
+    const sheetsOf = (w: WorkbookImpl): string[] => w.getData().sheets.map((s) => s.id);
+    expect(sheetsOf(b)).toEqual(sheetsOf(a));
+    detach();
+  });
+
+  it('a peer that held the old parts takes the new ones although the old ones filled its store (a replacement leaves the caps counting what the room holds now)', async () => {
+    const { a, b, detach } = await roomOf('kept-caps');
+    await importFromXlsx(load('charts.xlsx'), a);
+    await settle();
+    expect(b.opaqueParts.size).toBeGreaterThan(0);
+    await importFromXlsx(load('pivots-slicers.xlsx'), a);
+    await settle();
+    expect([...b.opaqueParts.keys()].sort()).toEqual([...a.opaqueParts.keys()].sort());
+    expect(kept(await names(b), /pivotTable/)).not.toEqual([]);
+    detach();
+  });
+
+  it('hostile content in the room is not trusted when it is read: a part under the wrong key, put there after a replacement, is not loaded', async () => {
+    const { a, b, detach } = await roomOf('kept-hostile');
+    await importFromXlsx(load('charts.xlsx'), a);
+    await settle();
+    const before = [...b.opaqueParts.keys()].sort();
+    getWorkbookYTypes(a.getCollabHandle()?.ydoc as Y.Doc).opaqueParts.set('0'.repeat(64), new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]));
+    await settle();
+    expect([...b.opaqueParts.keys()].sort()).toEqual(before);
+    detach();
+  });
+
+  it('is stamped schema 7 with the write, also when the room was a version 6 room, and the replacement is a plain function of the document (idempotent)', async () => {
+    const doc = new Y.Doc();
+    doc.getMap('meta').set('schemaVersion', 6);
+    const wb = new WorkbookImpl('w', 'W');
+    await importFromXlsx(load('charts.xlsx'), wb);
+    replaceYDocFromData(doc, wb.getData(), null);
+    expect(readSchemaVersion(doc)).toBe(7);
+    const once = serializeYDocToData(doc);
+    replaceYDocFromData(doc, wb.getData(), null);
+    expect(serializeYDocToData(doc)).toEqual(once);
+  });
+
+  it('a workbook that is not shared writes nothing anywhere (and a CSV or an .xlsx opened into it is as before)', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    expect(() => wb._mirrorLoadToRoom()).not.toThrow();
+    const { loss } = await importFromXlsx(load('charts.xlsx'), wb);
+    expect(noted(loss.items)).toEqual([]);
   });
 });

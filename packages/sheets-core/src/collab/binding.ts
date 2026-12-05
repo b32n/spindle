@@ -52,7 +52,7 @@ import type { WorkbookImpl } from '../workbook';
 
 // The initial seed is written under this origin so the UndoManager (which
 // tracks null/undefined origins) never makes seeding the document undoable.
-const SEED_ORIGIN = Symbol('spindle-sheets-seed');
+export const SEED_ORIGIN = Symbol('spindle-sheets-seed');
 
 export interface CollabHandle {
   ydoc: Y.Doc;
@@ -269,23 +269,35 @@ export async function attachCollabToWorkbook(
   // The kept parts of the room (schema 7) are verified against their hashes before the workbook holds them: a peer's data is untrusted. One store
   // serves the attachment (it holds what was verified, and refuses what is over the caps), so each part is hashed once; only the parts the workbook
   // has not been given are handed over. A host without SubtleCrypto (plain http) cannot verify them: it joins without the parts (the export says so).
-  const partStore = createOpaqueStore({ maxPartBytes: MAX_OPAQUE_PART_BYTES, maxTotalBytes: MAX_OPAQUE_TOTAL_BYTES });
+  const newPartStore = (): ReturnType<typeof createOpaqueStore> => createOpaqueStore({ maxPartBytes: MAX_OPAQUE_PART_BYTES, maxTotalBytes: MAX_OPAQUE_TOTAL_BYTES });
+  let partStore = newPartStore();
   const given = new Set<string>(workbook.opaqueParts.keys());
   let detached = false;
   const loadParts = async (): Promise<void> => {
     if (yTypes.opaqueParts.size === 0) return;
-    await readOpaqueParts(yTypes.opaqueParts, partStore);
+    const store = partStore;
+    await readOpaqueParts(yTypes.opaqueParts, store);
+    // (a replacement of the room's content started a new store meanwhile: what this one read is the old content's)
+    if (store !== partStore) return;
     const fresh = [];
-    for (const part of partStore.list().filter((p) => !given.has(p.hash))) {
+    for (const part of store.list().filter((p) => !given.has(p.hash))) {
       given.add(part.hash);
       fresh.push(part);
     }
     if (fresh.length > 0 && !detached) workbook._applyRemoteOpaqueParts(fresh);
   };
   const reloadParts = (): void => void loadParts().catch(() => undefined);
-  const onOpaqueParts = (_e: Y.YMapEvent<Uint8Array>, transaction: Y.Transaction): void => {
+  const onOpaqueParts = (event: Y.YMapEvent<Uint8Array>, transaction: Y.Transaction): void => {
     // (parts a peer added; what this client wrote needs no verifying)
-    if (!transaction.local) reloadParts();
+    if (transaction.local) return;
+    // A peer replaced the room's content (a file opened into the shared workbook): the parts it no longer holds leave the store and the workbook, so what is counted
+    // against the caps is what the room holds now, and the new parts are not refused because the old ones filled the store
+    if ([...event.changes.keys.values()].some((change) => change.action === 'delete')) {
+      partStore = newPartStore();
+      for (const hash of [...given]) if (!yTypes.opaqueParts.has(hash)) given.delete(hash);
+      workbook._retainOpaqueParts(given);
+    }
+    reloadParts();
   };
   yTypes.opaqueParts.observe(onOpaqueParts);
   reloadParts();

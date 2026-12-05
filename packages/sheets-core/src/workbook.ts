@@ -34,7 +34,7 @@ import {
 } from './defined-names';
 import { DEFINED_NAME_MAX_REFERS_TO, MAX_DEFINED_NAMES, PRINT_AREA_NAME, PRINT_TITLES_NAME, foldDefinedName, isKeptBuiltinName as isKeptBuiltin } from '@b32nio/spindle-shared';
 import * as Y from 'yjs';
-import { attachCollabToWorkbook } from './collab/binding';
+import { SEED_ORIGIN, attachCollabToWorkbook } from './collab/binding';
 import { CollabBlockedError, getCollabBlockers } from './collab/blockers';
 import type { CollabHandle, AttachCollabOptions } from './collab/binding';
 import {
@@ -53,6 +53,7 @@ import {
   mergedRegionKey,
   OPAQUE_EDITS_KEY,
   writeSheetOpaque,
+  replaceYDocFromData,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
@@ -376,6 +377,23 @@ export class WorkbookImpl implements Workbook {
   _applyRemoteOpaqueParts(parts: readonly OpaquePart[]): void {
     for (const part of parts) this.addOpaquePart(part);
     this.events.emit('workbookChange', { action: 'opaqueParts' });
+  }
+
+  /** @internal The parts a peer's replacement of the room's content left the workbook: only the ones in `hashes` stay (what was added to the shared document is verified and held again as it arrives). */
+  _retainOpaqueParts(hashes: ReadonlySet<string>): void {
+    for (const hash of [...this.opaqueParts.keys()]) if (!hashes.has(hash)) this.opaqueParts.delete(hash);
+  }
+
+  /**
+   * @internal A file was loaded into this workbook (`setData`, an import): when the workbook is in a room the room's whole content becomes the loaded workbook, for every
+   * peer (S15, the ruling that kept content reaches peers when a file is opened in a room): the sheets with their ids, cells, names, notes and kept content together, in
+   * one transaction, through the same channel as the rest of the document. Not an undo step (the undo stack of this peer is cleared, as `setData` cleared it). Nothing when not shared.
+   */
+  _mirrorLoadToRoom(): void {
+    const handle = this.collabHandle;
+    if (!handle) return;
+    replaceYDocFromData(handle.ydoc, this.getData(), SEED_ORIGIN);
+    handle.undoManager.clear();
   }
 
   /**
@@ -2784,11 +2802,12 @@ export class WorkbookImpl implements Workbook {
    * there). A load: no history step, no `commentEvent` (these are not the user's own comments); the threads are mirrored to collab and the
    * UI told once a sheet. In a shared workbook the file adds, over all its sheets, only what the limits of `comments.ts` leave room for after
    * the threads the shared state holds (every peer reloads the whole of it on each change): what was left out is returned, so the importer
-   * can report it. A thread of a sheet the room does not hold (every sheet of a file opened into a shared workbook, as its cells) stays in
-   * this copy only: writing it would leave a key nobody reads that counts against the limits.
+   * can report it. `replacesRoom` (a file open: the room's document is replaced by this workbook's, `_mirrorLoadToRoom`): what the room held
+   * is not counted, only the file's own threads are, from nothing. A thread of a sheet the room does not hold is not written here
+   * (the replacement writes it with its sheet).
    */
-  importThreadsOfSheets(sheets: ReadonlyArray<{ sheetId: string; entries: ThreadEntries }>): ThreadsLeftOut {
-    const held = this.collabHandle ? sharedHolding(threadsOfRoomSheets(this.collabHandle.ydoc)) : undefined;
+  importThreadsOfSheets(sheets: ReadonlyArray<{ sheetId: string; entries: ThreadEntries }>, options: { replacesRoom?: boolean } = {}): ThreadsLeftOut {
+    const held = this.collabHandle ? (options.replacesRoom === true ? sharedHolding([]) : sharedHolding(threadsOfRoomSheets(this.collabHandle.ydoc))) : undefined;
     const left = { threadsLeftOut: 0, commentsCut: 0 };
     for (const { sheetId, entries } of sheets) {
       const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
