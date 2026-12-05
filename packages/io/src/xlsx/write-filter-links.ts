@@ -40,7 +40,7 @@ export interface FilterLinkReport {
 /** The id the import reports a filter the editor cannot apply under, and the export's warning for a filter it cannot write starts with. */
 export const AUTO_FILTER_ID = 'xlsx.autoFilter';
 export const MAX_NAMED_FILTERS = 10;
-/** The icon sets Excel 2010 added: the file format's base `iconFilter` (ST_IconSetType, 17 sets) does not have them, and no form for them in a filter is documented or in the fixtures, so no column by one is written. */
+/** The icon sets Excel 2010 added: the file format's base `iconFilter` (ST_IconSetType, 17 sets) does not have them, and the x14 `iconFilter` of Microsoft's schema (which does have them) has no `ext` container (uri, parent) on the box or in a fixture to write it in, so no column by one is written. */
 const X14_ICON_SETS: ReadonlySet<string> = new Set(['3Stars', '3Triangles', '5Boxes']);
 
 const refOf = (r: SpreadsheetMergedRange): string => `${columnLetters(r.startCol)}${r.startRow + 1}:${columnLetters(r.endCol)}${r.endRow + 1}`;

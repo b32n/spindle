@@ -155,7 +155,7 @@ describe('exportXlsx: autoFilter criteria', () => {
     }
   });
 
-  // 3Stars, 3Triangles and 5Boxes are Excel 2010's: not in ST_IconSetType, no x14 form for a filter is documented or in the fixtures, so the column
+  // 3Stars, 3Triangles and 5Boxes are Excel 2010's: not in ST_IconSetType, the x14 `iconFilter` of Microsoft's schema has no known `ext` container (uri, parent), so the column
   // is not written (never as a value outside the schema's list) and reported under xlsx.autoFilter with the sheet and the header cell
   const X14_WARNING = (set: string, ref: string, sheet = 'S') => `${AUTO_FILTER_ID}: the filter by the icon set "${set}" on the column with header cell ${ref} of the sheet "${sheet}" was not written: the file format's iconFilter has no such set (it is one of Excel 2010) and no form for it in a filter is written; the rows it hid stay hidden.`;
   it('reports a filter by an icon set of Excel 2010 under xlsx.autoFilter with its sheet and header cell, and does not write it', async () => {
