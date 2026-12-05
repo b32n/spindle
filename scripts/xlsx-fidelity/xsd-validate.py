@@ -7,7 +7,7 @@ What it checks: workbook, worksheets, styles, shared strings, comments and metad
 against the OPC schemas; `docProps/app.xml` against the extended-properties schema. NOT checked here (the schemas they need are not in the set):
 threaded comments, persons, VML, `docProps/core.xml` (the jest allow-list `packages/io/src/xlsx/schema` covers them).
 A worksheet's `mc:AlternateContent` ([ISO/IEC 29500-3] 7.5; the writer has it in a `filterColumn` for an icon filter by an Excel 2010 set, [MS-XLSX] 2.2.4) is
-processed as a reader that does not know x14 does before the schema is applied (the Fallback replaces it, so `sml.xsd` sees the `customFilters`), and each
+processed as a reader that does not know x14 does before the schema is applied (the Fallback replaces it, so `sml.xsd` sees the `customFilters`; a `NoIcons` Choice has none and is simply removed), and each
 Choice is checked on its own: it must Require a prefix of the x14 namespace and hold one `iconFilter`, valid against `ST_IconSetType` and `CT_IconFilter` taken from
 `microsoft/xlsx/sml-2009-9-main.xsd` of the schemas folder (that file imports schemas that are not in the set, so only those two types and the element are used).
 Counted apart, not errors: `xml:space` on `<t>` (the schema declares no such attribute; Excel writes it). An icon set outside `ST_IconSetType` is an error like any other.
@@ -54,10 +54,12 @@ def process_alternate_content(doc, x14_icon_filter, problems):
     for ac in found:
         kids = [k for k in ac if isinstance(k.tag, str)]
         names = [etree.QName(k).localname if etree.QName(k).namespace == MC else '?' for k in kids]
-        if names != ['Choice', 'Fallback']:
+        # `NoIcons` is a record the specification says to ignore, so the writer gives its Choice alone (no Fallback: a reader that does not know x14 then sees no filter)
+        alone = names == ['Choice'] and [k.get('iconSet') for k in kids[0] if isinstance(k.tag, str)] == ['NoIcons']
+        if names != ['Choice', 'Fallback'] and not alone:
             problems.append(f'AlternateContent holds {names}, not Choice then Fallback')
             continue
-        choice, fallback = kids
+        choice, fallback = kids[0], (kids[1] if len(kids) > 1 else None)
         requires = (choice.get('Requires') or '').split()
         if len(requires) != 1 or choice.nsmap.get(requires[0]) != X14:
             problems.append(f'Choice Requires {requires}, which is not one prefix of the x14 namespace in scope')
@@ -67,7 +69,7 @@ def process_alternate_content(doc, x14_icon_filter, problems):
         elif not x14_icon_filter.validate(inner[0]):
             problems.extend(f'x14 iconFilter: {e.message}' for e in x14_icon_filter.error_log)
         parent, at = ac.getparent(), ac.getparent().index(ac)
-        for offset, node in enumerate(list(fallback)):
+        for offset, node in enumerate(list(fallback) if fallback is not None else []):
             parent.insert(at + offset, node)
         parent.remove(ac)
     return len(found)
