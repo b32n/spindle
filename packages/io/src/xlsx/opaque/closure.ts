@@ -58,6 +58,23 @@ export function isWellFormedText(text: string): boolean {
 export const isWellFormed = (bytes: Uint8Array): boolean => isWellFormedText(decodePart(bytes));
 
 /**
+ * What in the markup of a part that is kept as written makes it unsafe to hand on, or `undefined`: a document type declaration (`<!DOCTYPE`, whose internal
+ * subset declares entities that a reader downstream may expand: nested ones grow about 10^8 times) or an entity declaration (`<!ENTITY`), and any processing
+ * instruction other than the XML declaration at the very start (`<?xml ...?>`). No part of a workbook the editor writes has one, and the part is not rewritten,
+ * so it would be written back as it came: it is left out instead. Found by plain searches, once each, front to back (the depth and the attributes of an element
+ * are bounded by the scanner `isWellFormedText` runs, with the limits the other readers use).
+ */
+export function unsafeMarkup(text: string): string | undefined {
+  if (text.includes('<!DOCTYPE')) return 'a document type declaration (<!DOCTYPE)';
+  if (text.includes('<!ENTITY')) return 'an entity declaration (<!ENTITY)';
+  const declared = /^\uFEFF?\s*<\?xml[\s?]/.test(text.slice(0, 64));
+  const first = text.indexOf('<?');
+  if (first < 0) return undefined;
+  const second = declared ? text.indexOf('<?', first + 2) : first;
+  return second < 0 ? undefined : 'a processing instruction (<?)';
+}
+
+/**
  * The closure of `roots` (part names, as relationship targets resolved them). Fails whole: a missing part, a target that is not a safe part
  * name or is the document's own, an unsafe external address, a part that is not well-formed XML, executable content (`neverKept`), too many parts or bytes.
  */
@@ -105,7 +122,12 @@ async function gather(pkg: XlsxPackage, name: string, found: Map<string, Closure
   if (used + declared > budget.bytes) return failLimit('parts', 'more bytes than the package may keep');
   const data = await pkg.bytes(exact);
   if (data === undefined) return failDrop('invalid', `${label} could not be read`);
-  if (isXmlContent(contentType, exact) && !isWellFormed(data)) return failDrop('invalid', `${label} is not well-formed XML`);
+  if (isXmlContent(contentType, exact)) {
+    const text = decodePart(data);
+    if (!isWellFormedText(text)) return failDrop('invalid', `${label} is not well-formed XML`);
+    const unsafe = unsafeMarkup(text);
+    if (unsafe !== undefined) return failDrop('invalid', `${label} holds ${unsafe}, which is never kept`);
+  }
   const rels: XlsxOpaqueRel[] = [];
   for (const rel of await pkg.relsAll(exact)) {
     if (rel.external) {

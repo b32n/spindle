@@ -1,6 +1,6 @@
 import { XlsxPackage } from '../read/package';
 import { relsXml, zipOf } from '../read/test-support';
-import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, type ClosureBudget } from './closure';
+import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, unsafeMarkup, type ClosureBudget } from './closure';
 
 const CT = (extra = ''): string =>
   `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="application/octet-stream"/>${extra}</Types>`;
@@ -106,6 +106,17 @@ describe('closeOver', () => {
       expect(await closeOver(typed, ['x.dat'], budget(), new Set())).toMatchObject({ ok: false, reason: 'never-kept' });
     });
 
+    it('a part with a DOCTYPE, an entity declaration (internal or external) or a processing instruction: it would be written back as it came', async () => {
+      const bomb = '<?xml version="1.0"?><!DOCTYPE d [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><d>&b;</d>';
+      expect(await drop({ 'a.xml': bomb }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
+      expect(await drop({ 'a.xml': '<!DOCTYPE d SYSTEM "file:///etc/passwd"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
+      expect(await drop({ 'a.xml': '<!ENTITY x SYSTEM "file:///etc/passwd"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('entity declaration') });
+      expect(await drop({ 'a.xml': '<?xml version="1.0"?><?xml-stylesheet href="x"?><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('processing instruction') });
+      // (one reached through a relationship of a part that is fine itself is refused the same way)
+      const via = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'b.xml']]), 'b.xml': bomb };
+      expect(await drop(via, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('b.xml') });
+    });
+
     it('a part that is not well-formed XML (a binary part is not looked at)', async () => {
       expect(await drop({ 'a.xml': '<a><b></a>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('not well-formed XML') });
       expect(await drop({ 'a.xml': '' }, ['a.xml'])).toMatchObject({ reason: 'invalid' });
@@ -162,5 +173,19 @@ describe('isWellFormed', () => {
     expect(isWellFormedText('')).toBe(false);
     expect(isWellFormed(new TextEncoder().encode('<a/>'))).toBe(true);
     expect(isWellFormed(new Uint8Array([0xef, 0xbb, 0xbf, 60, 97, 47, 62]))).toBe(true);
+  });
+});
+
+describe('unsafeMarkup', () => {
+  it('names a DOCTYPE, an entity declaration and a processing instruction, and lets the XML declaration at the start be', () => {
+    expect(unsafeMarkup('<a/>')).toBeUndefined();
+    expect(unsafeMarkup('<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<a/>')).toBeUndefined();
+    expect(unsafeMarkup('\uFEFF<?xml version="1.0"?><a/>')).toBeUndefined();
+    expect(unsafeMarkup('<?xml?><a/>')).toBeUndefined();
+    expect(unsafeMarkup('<?xml version="1.0"?><a><?pi x?></a>')).toMatch(/processing instruction/);
+    expect(unsafeMarkup('<a><?pi x?></a>')).toMatch(/processing instruction/);
+    expect(unsafeMarkup('<?xmlfoo?><a/>')).toMatch(/processing instruction/);
+    expect(unsafeMarkup('<!DOCTYPE a><a/>')).toMatch(/DOCTYPE/);
+    expect(unsafeMarkup('<a/><!ENTITY x "y">')).toMatch(/ENTITY/);
   });
 });

@@ -41,4 +41,11 @@ describeHeavy('hostile kept content', () => {
     expect(r.probe.opaque).toMatchObject({ parts: 1, dropped: 999, fragments: 1 });
     expect(r.probe.warnings).toBeLessThan(60);
   }, 180_000);
+
+  it('opaque-entity-bomb: a kept drawing with nested entities (10^8 at &e8;) is left out and told, not written back, and the import stays small and quick', async () => {
+    const r = await run('opaque-entity-bomb', 128, 30_000);
+    expect(survived(r)).toEqual(SURVIVED);
+    expect(r.probe.opaque).toMatchObject({ parts: 0, bytes: 0, fragments: 0, dropped: 1 });
+    expect(r.probe.firstWarnings.some((w) => /document type declaration/.test(w))).toBe(true);
+  }, 60_000);
 });

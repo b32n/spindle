@@ -250,6 +250,15 @@ export const SHAPES = {
       (i) => ({ [`xl/worksheets/_rels/sheet${i}.xml.rels`]: relsXml([['rId1', 'drawing', '../drawings/d.xml']]), 'xl/drawings/d.xml': part })
     );
   },
+  // a kept drawing whose DOCTYPE nests entities (each one ten of the one before: `&e8;` stands for 10^8 copies of the text): it is left out, never written back
+  'opaque-entity-bomb': () => {
+    const entities = ['<!ENTITY e0 "lol">', ...Array.from({ length: 8 }, (_, i) => `<!ENTITY e${i + 1} "${`&e${i};`.repeat(10)}">`)].join('');
+    return {
+      'xl/worksheets/sheet1.xml': sheet('').replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>').replace(MAIN_NS, `${MAIN_NS} ${REL_NS}`),
+      'xl/worksheets/_rels/sheet1.xml.rels': relsXml([['rId1', 'drawing', '../drawings/drawing1.xml']]),
+      'xl/drawings/drawing1.xml': `<?xml version="1.0"?><!DOCTYPE d [${entities}]><d>&e8;</d>`,
+    };
+  },
   'cells-4x1500k': () => {
     const part = bytesOf(sheet(numberRows(100_000)));
     return manySheets(4, () => part);
