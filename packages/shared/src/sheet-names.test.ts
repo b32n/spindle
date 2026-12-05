@@ -58,7 +58,7 @@ describe('fileSheetNames', () => {
   });
   it('replaces a control character or a lone surrogate (XML cannot hold them in an attribute), and keeps tab and line feed, which a reference can', () => {
     expect(names('a\u0001b')).toEqual(['a_b']);
-    expect(names('a\u0000b\u001Fc￾d￿e')).toEqual(['a_b_c_d_e']);
+    expect(names('a\u0000b\u001Fc\uFFFEd\uFFFFe')).toEqual(['a_b_c_d_e']);
     expect(names('a\uD800b')).toEqual(['a_b']);
     expect(names('a\uDC00b')).toEqual(['a_b']);
     expect(names('\u0001')).toEqual(['_']);

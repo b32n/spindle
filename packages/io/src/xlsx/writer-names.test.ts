@@ -85,7 +85,7 @@ describe('exportXlsx: defined names', () => {
       { name: 'Control', formula: '1+\u0001' },
       { name: 'Lone', formula: '"\ud800"' },
       { name: 'LoneLow', formula: '"\udc00"' },
-      { name: 'Nonchar', formula: '"￿"' },
+      { name: 'Nonchar', formula: '"\uFFFF"' },
       { name: 'Pair', formula: '"\u{1F600}"' },
       { name: 'Fine', formula: '1' },
     ];

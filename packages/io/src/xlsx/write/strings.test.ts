@@ -65,7 +65,7 @@ describe('SharedStrings', () => {
   });
   it('escapes markup, writes controls and a carriage return as _xHHHH_ escapes and guards a text that looks like one, and the reader gets every text back', () => {
     const s = new SharedStrings();
-    const texts = ['a & b < c > d', '"quoted" \'x\'', 'cr\rlf\r\n', '\u0000\u0001\u001F', '_x0041_', '_x005F_x0041_', '_x000D_', 'a￾b￿c', '</t></si><si><t>', '<![CDATA[x]]>', '&amp;'];
+    const texts = ['a & b < c > d', '"quoted" \'x\'', 'cr\rlf\r\n', '\u0000\u0001\u001F', '_x0041_', '_x005F_x0041_', '_x000D_', 'a\uFFFEb\uFFFFc', '</t></si><si><t>', '<![CDATA[x]]>', '&amp;'];
     for (const t of texts) s.add(t);
     const xml = text(s);
     expect(xml).toContain('<t>a &amp; b &lt; c &gt; d</t>');

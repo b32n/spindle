@@ -13,12 +13,6 @@ import type { SchemaData, ValueRule } from './xsd-attributes';
 
 const SCHEMA = data as unknown as SchemaData;
 
-/**
- * Values the writer writes that the schema's enumeration does not hold, by `type@attribute`: the three icon sets that Excel 2010 added (the
- * transitional ST_IconSetType has 17 and no more; the reader and the editor model keep these three, `read/autofilter.ts`). Nothing says Excel
- * accepts them in `iconFilter`: they are on the list of files to check in Excel (`fixtures/xlsx/real-app-checks.md`), not accepted by the schema.
- */
-const BEYOND_SCHEMA = new Map<string, readonly string[]>([['m:CT_IconFilter@iconSet', ['3Stars', '3Triangles', '5Boxes']]]);
 const OPEN = '#any';
 const CODE_OF = new Map(Object.entries(SCHEMA.namespaces).map(([code, ns]) => [ns, code]));
 /** Problems reported per part: a sheet with a wrong attribute on a thousand cells says it once per distinct message, and no more than this many. */
@@ -122,7 +116,7 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
       }
       seen.add(attrKey);
       const value = decodeEntities(attrs[key]);
-      const problem = BEYOND_SCHEMA.get(`${typeKey}@${attrKey}`)?.includes(value) ? undefined : valueProblem(allowed.v, value);
+      const problem = valueProblem(allowed.v, value);
       if (problem !== undefined) say(`<${name} ${raw}="${value.slice(0, 40)}">: the value is ${problem}`);
     }
     for (const attrKey of Object.keys(rule.a)) if (rule.a[attrKey].r === true && !seen.has(attrKey)) say(`<${name}> lacks the attribute ${attrKey.replace(/^[a-z0-9]+:/, '')}, which the schema requires`);

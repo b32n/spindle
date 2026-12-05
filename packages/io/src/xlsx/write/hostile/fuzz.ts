@@ -22,7 +22,7 @@ export function generator(seed: number): () => number {
 
 const NAMES = ['Sheet1', 'Data', 'a'.repeat(40), 'x[1]', 'Q:3*?', "'quoted'", 'History', 'História', 'back\\slash', 'a/b', '', ' ', 'Dup', 'dup', 'DUP', '😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀'];
 const NUMBERS = [0, -0, 1, -1, 0.1, 1e21, 1e-7, 5e-324, -1e-320, 1.7976931348623157e308, 9.99e307, 123456789.12345679, Number.NaN, Infinity, -Infinity, 2 ** 53];
-const TEXTS = ['', 'text', ' lead', 'trail ', 'two\nlines', 'tab\t', '<&>"\'', '\u0001control', '\ud800lone', '\udc00lone', '😀', '=SUM(A1)', '#DIV/0!', '_x0041_', '￾￿', 'x'.repeat(33_000)];
+const TEXTS = ['', 'text', ' lead', 'trail ', 'two\nlines', 'tab\t', '<&>"\'', '\u0001control', '\ud800lone', '\udc00lone', '😀', '=SUM(A1)', '#DIV/0!', '_x0041_', '\uFFFE\uFFFF', 'x'.repeat(33_000)];
 const FORMULAS = ['A1+1', 'SUM(A1:A3)', '"text"&B1', 'IF(A1>1,"a","b")', 'x'.repeat(8_300), 'SUM(', ''];
 const FORMATS = ['0.00', '#,##0', 'yyyy-mm-dd', '@', '[Red]0.0;[Blue]-0.0', '0.00%', 'General', '"x"0', '[$-409]d mmm', '\\0\\0'];
 const COLORS = ['#ff0000', '#00ff00', '#123456', '#ABCDEF', 'red', '#12', 'rgb(1,2,3)', ''];

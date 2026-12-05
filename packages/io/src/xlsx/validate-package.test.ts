@@ -67,6 +67,19 @@ describe('validateXlsxPackage: what it reports', () => {
     expect(await problemsOf(await changed(good, 'xl/drawings/vmlDrawing1.vml', (t) => t.replace('</xml>', '')))).toMatch(/vmlDrawing1.vml is not well-formed/);
   });
 
+  it('XML: a repeated attribute, a DOCTYPE and an entity declaration are refused', async () => {
+    expect(await problemsOf(await changed(good, 'xl/comments1.xml', (t) => t.replace('ref="B3"', 'ref="B3" ref="B4"')))).toMatch(/comments1.xml is not well-formed: <comment ref> is written twice on one element/);
+    expect(await problemsOf(await changed(good, 'xl/comments1.xml', (t) => t.replace('ref="B3"', "ref='B3' ref=\"B4\"")))).toMatch(/<comment ref> is written twice/);
+    // the scanner keeps the last value, so `t="zz"` first would have passed as `t="s"`: the repeat is the problem, whichever order
+    expect(await problemsOf(await changed(good, 'xl/worksheets/sheet1.xml', (t) => t.replace('<c ', '<c t="zz" t="s" ')))).toMatch(/sheet1.xml is not well-formed: <c t> is written twice/);
+    // distinct names in one tag, and the same name on two elements, are fine; only the first five repeats are listed
+    const many = await changed(good, 'xl/comments1.xml', (t) => t.replace('<commentList>', `<commentList>${'<x a="1" a="2"/>'.repeat(3)}${['p', 'q', 'r', 's', 't', 'u'].map((n) => `<y ${n}="1" ${n}="2"/>`).join('')}`));
+    const found = (await problemsOf(many)).match(/is written twice/g) ?? [];
+    expect(found).toHaveLength(5);
+    expect(await problemsOf(await changed(good, 'xl/comments1.xml', (t) => t.replace('<comments ', '<!DOCTYPE comments [<!ENTITY e "x">]><comments ')))).toMatch(/comments1.xml holds a DOCTYPE or an entity declaration/);
+    expect(await problemsOf(await changed(good, 'xl/comments1.xml', (t) => `<!ENTITY e "x">${t}`))).toMatch(/holds a DOCTYPE or an entity declaration/);
+  });
+
   it('VML: ids, blocks, anchors, rows and columns, and the cells of the comments part', async () => {
     expect(await problemsOf(await changed(good, 'xl/drawings/vmlDrawing1.vml', (t) => t.replace('_x0000_s1026', '_x0000_s1025')))).toMatch(/shape id 1025 is used twice/);
     expect(await problemsOf(await changed(good, 'xl/drawings/vmlDrawing2.vml', (t) => t.replace('_x0000_s2049', '_x0000_s1025')))).toMatch(/shape id 1025 is used twice in the package/);

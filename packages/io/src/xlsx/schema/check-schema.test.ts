@@ -103,10 +103,10 @@ describe('checkSchema: what a part may hold', () => {
     expect(check(`<worksheet xmlns="${MAIN}"><sheetData/><legacyDrawing id="rId1"/></worksheet>`)).toEqual(['p.xml: <legacyDrawing> has the attribute id, which the schema does not give it', 'p.xml: <legacyDrawing> lacks the attribute id, which the schema requires']);
   });
 
-  it('accepts a value the schema does not but the writer writes, for the three icon sets only', () => {
+  it('accepts the 17 icon sets of ST_IconSetType and refuses the three of Excel 2010 (3Stars, 3Triangles, 5Boxes) and any other', () => {
     const filter = (set: string): string => sheet(`<autoFilter ref="A1:B2"><filterColumn colId="0"><iconFilter iconSet="${set}" iconId="1"/></filterColumn></autoFilter>`);
-    for (const set of ['3Arrows', '5Quarters', '3Stars', '3Triangles', '5Boxes']) expect(check(filter(set))).toEqual([]);
-    expect(check(filter('4Boxes'))).toHaveLength(1);
+    for (const set of ['3Arrows', '5Quarters', '3Symbols2', '4RedToBlack']) expect(check(filter(set))).toEqual([]);
+    for (const set of ['3Stars', '3Triangles', '5Boxes', '4Boxes']) expect(check(filter(set))).toHaveLength(1);
   });
 
   it('reports each distinct problem once and no more than forty', () => {

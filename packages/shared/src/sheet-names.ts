@@ -26,7 +26,7 @@ export function withSuffix(name: string, suffix: string): string {
 
 /** Characters XML 1.0 cannot hold in an attribute (controls other than tab, line feed and carriage return, the two non-characters, a lone surrogate half). */
 // eslint-disable-next-line no-control-regex -- the point of the expression: the characters XML 1.0 forbids
-const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const NOT_XML = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 
 /** `name` with what the file format forbids replaced or cut: `_` for a forbidden character or one XML cannot hold, no apostrophe at either end, `Sheet` for nothing, `History_` for the reserved name. */
 function sanitize(name: string): string {

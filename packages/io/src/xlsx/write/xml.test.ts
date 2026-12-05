@@ -53,7 +53,7 @@ describe('stringItem', () => {
   it('writes a carriage return as _x000D_ and the other controls as their escape (tab and line feed stay)', () => {
     expect(stringItem('a\rb')).toBe('a_x000D_b');
     expect(stringItem('\u0000\u0001\u0008\u000B\u000C\u000E\u001F')).toBe('_x0000__x0001__x0008__x000B__x000C__x000E__x001F_');
-    expect(stringItem('￾￿')).toBe('_xFFFE__xFFFF_');
+    expect(stringItem('\uFFFE\uFFFF')).toBe('_xFFFE__xFFFF_');
     expect(stringItem('\t\n')).toBe('\t\n');
   });
   it('leaves out a lone surrogate half, keeps a pair', () => {
@@ -86,7 +86,7 @@ describe('stringItem', () => {
   it('round-trips through the repo reader (decodeStringEscapes) for hostile mixes', () => {
     const texts = [
       '_x0041_', '_x005F_', '_x005F_x0041_', '_x000D_', 'a\rb\r\nc', '\u0000', '_\u0001', '_x0001\u0001', '_x0001\r', '__x0001_', '_x_x0041__',
-      '_x0041_\u0001_x0041_', 'plain', '', '_', '__', '_x', '_x0', '_x00000_', '_X0041_', '_x004G_', '￾_x0041_', '_x0000\u0000_', '😀_x0041_😀',
+      '_x0041_\u0001_x0041_', 'plain', '', '_', '__', '_x', '_x0', '_x00000_', '_X0041_', '_x004G_', '\uFFFE_x0041_', '_x0000\u0000_', '😀_x0041_😀',
     ];
     for (const text of texts) expect(decodeStringEscapes(xmlUnescape(stringItem(text)))).toBe(text);
     // lone surrogates cannot be kept: they are the one thing the text does not come back with

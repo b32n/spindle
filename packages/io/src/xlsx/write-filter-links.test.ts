@@ -145,9 +145,10 @@ describe('exportXlsx: autoFilter criteria', () => {
   });
 
   it('writes icon filters, and drops an unknown set or an id outside 0 to 4', async () => {
-    const w = await filtered([column({ kind: 'icon', iconSet: '3Arrows', iconId: 0 }), column({ kind: 'icon', iconSet: '5Boxes', iconId: 4 }, { column: 1 })]);
-    expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"><filterColumn colId="0"><iconFilter iconSet="3Arrows" iconId="0"/></filterColumn><filterColumn colId="1"><iconFilter iconSet="5Boxes" iconId="4"/></filterColumn></autoFilter>');
-    for (const bad of [{ iconSet: '9Hats', iconId: 0 }, { iconSet: '3Arrows', iconId: 5 }, { iconSet: '3Arrows', iconId: -1 }, { iconSet: '3Arrows', iconId: 1.5 }, { iconSet: '__proto__', iconId: 0 }, { iconSet: 3, iconId: 0 }]) {
+    const w = await filtered([column({ kind: 'icon', iconSet: '3Arrows', iconId: 0 }), column({ kind: 'icon', iconSet: '5Quarters', iconId: 4 }, { column: 1 })]);
+    expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"><filterColumn colId="0"><iconFilter iconSet="3Arrows" iconId="0"/></filterColumn><filterColumn colId="1"><iconFilter iconSet="5Quarters" iconId="4"/></filterColumn></autoFilter>');
+    // 3Stars, 3Triangles and 5Boxes are Excel 2010's, not in ST_IconSetType: the column is not written and counted (the rows stay hidden as they were)
+    for (const bad of [{ iconSet: '3Stars', iconId: 0 }, { iconSet: '3Triangles', iconId: 1 }, { iconSet: '5Boxes', iconId: 4 }, { iconSet: '9Hats', iconId: 0 }, { iconSet: '3Arrows', iconId: 5 }, { iconSet: '3Arrows', iconId: -1 }, { iconSet: '3Arrows', iconId: 1.5 }, { iconSet: '__proto__', iconId: 0 }, { iconSet: 3, iconId: 0 }]) {
       const out = await filtered([column({ kind: 'icon', ...bad })]);
       expect(filterOf(out.xml)).toBe('<autoFilter ref="A1:D5"></autoFilter>');
       expect(out.warnings).toEqual([COLUMNS_WARNING(1)]);

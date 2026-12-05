@@ -93,7 +93,7 @@ describe('definedNamesXml', () => {
       { name: 'exact', formula: long },
       { name: 'ctl', formula: '"a\u0001b"' },
       { name: 'lone', formula: '"a\uD800"' },
-      { name: 'nonchar', formula: '"￿"' },
+      { name: 'nonchar', formula: '"\uFFFF"' },
     ]);
     expect(elements(xml)).toHaveLength(1);
     expect(xml).toContain('name="exact"');

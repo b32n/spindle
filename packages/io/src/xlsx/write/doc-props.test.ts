@@ -54,7 +54,7 @@ describe('corePropertiesXml', () => {
     expect(corePropertiesXml({ title: '<&>' })).toContain('<dc:title>&lt;&amp;&gt;</dc:title>');
   });
   it('takes out what XML cannot hold (controls, non-characters, lone surrogates) and keeps tab, line feed, emoji', () => {
-    const xml = corePropertiesXml({ title: 'a\u0000b\u0001c￾d￿e\uD800f\uDC00g\t\n😀' });
+    const xml = corePropertiesXml({ title: 'a\u0000b\u0001c\uFFFEd\uFFFFe\uD800f\uDC00g\t\n😀' });
     expect(xml).toContain('<dc:title>abcdefg\t\n😀</dc:title>');
     expect(core({ title: 'a\u0000b' })).not.toBeNull();
   });

@@ -396,7 +396,7 @@ describe('formulas', () => {
     expect(report.formulasDropped).toBe(0);
   });
   it('writes a formula with a character XML cannot hold as its value, counting it (a tab and a line feed are fine)', () => {
-    for (const formula of ['"a\u0001"', '"a\u0000"', '"a\uD800"', '"￾"']) {
+    for (const formula of ['"a\u0001"', '"a\u0000"', '"a\uD800"', '"\uFFFE"']) {
       const r = one({ value: 'v', formula });
       expect(r.report.formulasDropped).toBe(1);
       expect(r.xml).not.toContain('<f>');

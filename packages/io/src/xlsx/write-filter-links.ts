@@ -78,7 +78,8 @@ function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRang
     if (nums.some((n) => n !== undefined && (typeof n !== 'number' || !Number.isFinite(n)))) return undefined;
     inner = `<dynamicFilter type="${c.type}"${c.value === undefined ? '' : ` val="${c.value}"`}${c.maxValue === undefined ? '' : ` maxVal="${c.maxValue}"`}/>`;
   } else if (c.kind === 'icon') {
-    if (typeof c.iconSet !== 'string' || !/^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2|Stars|Triangles)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters|Boxes))$/.test(c.iconSet) || !int(c.iconId, 0, 4)) return undefined;
+    // the 17 sets of ST_IconSetType: `3Stars`, `3Triangles` and `5Boxes` (Excel 2010's, which the importer keeps) are not in the schema's iconFilter, so the column is not written
+    if (typeof c.iconSet !== 'string' || !/^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters))$/.test(c.iconSet) || !int(c.iconId, 0, 4)) return undefined;
     inner = `<iconFilter iconSet="${c.iconSet}" iconId="${c.iconId}"/>`;
   }
   if (inner === undefined) return undefined;

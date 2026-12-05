@@ -56,7 +56,7 @@ describe('fontXml', () => {
   it('writes a font name of 1 to 31 characters XML can hold, escaped, and no name for any other', () => {
     expect(fontXml({ fontFamily: 'a'.repeat(31) })).toBe(`<font><name val="${'a'.repeat(31)}"/></font>`);
     expect(fontXml({ fontFamily: 'A & "B" <C>' })).toBe('<font><name val="A &amp; &quot;B&quot; &lt;C&gt;"/></font>');
-    for (const fontFamily of ['', 'a'.repeat(32), 'a\u0001', 'a\uD800', 'a￿', 5, null, {}]) expect(fontXml(style({ fontFamily }))).toBeUndefined();
+    for (const fontFamily of ['', 'a'.repeat(32), 'a\u0001', 'a\uD800', 'a\uFFFF', 5, null, {}]) expect(fontXml(style({ fontFamily }))).toBeUndefined();
   });
   it('writes no property for a value that is not what it says (a string for a boolean, 1 for true)', () => {
     expect(fontXml(style({ bold: 'true', italic: 1, strikethrough: null, underline: 'yes' }))).toBeUndefined();
@@ -213,7 +213,7 @@ describe('StyleTable.numberFormatId', () => {
   });
   it('leaves out a code XML cannot hold', () => {
     const t = new StyleTable();
-    for (const code of ['0\u0001', '0\uD800', '0￿', '\u0000']) expect(t.numberFormatId({ code })).toBeUndefined();
+    for (const code of ['0\u0001', '0\uD800', '0\uFFFF', '\u0000']) expect(t.numberFormatId({ code })).toBeUndefined();
     expect(t.formatCount).toBe(1);
     expect(t.numberFormatId({ code: '0\t0' })).toBe(164);
   });

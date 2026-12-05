@@ -212,6 +212,9 @@ interface Context {
   defaults: Map<string, string>;
 }
 
+/** An attribute as written in a start tag, `name="value"` or `name='value'` (the element's own name has no `=` after it). */
+const WRITTEN_ATTRIBUTE = /\s([^\s=/>]+)\s*=\s*(?:"[^"]*"|'[^']*')/g;
+
 function checkZipAndTypes(names: string[], zip: JSZip, c: Context): Promise<void> {
   return (async () => {
     const seen = new Set<string>();
@@ -226,7 +229,22 @@ function checkZipAndTypes(names: string[], zip: JSZip, c: Context): Promise<void
       const text = await zip.files[part].async('string');
       c.texts.set(part, text);
       if (NOT_XML.test(text)) c.problems.push(`${part} holds a character XML cannot hold`);
-      if (!scanXml(text, { open: () => undefined, close: () => undefined })) c.problems.push(`${part} is not well-formed`);
+      // a DOCTYPE or an entity declaration has no place in a part (the reader refuses them too)
+      if (text.includes('<!DOCTYPE') || text.includes('<!ENTITY')) c.problems.push(`${part} holds a DOCTYPE or an entity declaration`);
+      const repeated = new Set<string>();
+      const wellFormed = scanXml(text, {
+        // the scanner keeps one value of an attribute that is written twice, which is not well-formed XML: look at the tag as written
+        open: (name, _attrs, _selfClosing, start, end) => {
+          const names = new Set<string>();
+          for (const m of text.slice(start, end).matchAll(WRITTEN_ATTRIBUTE)) {
+            if (names.has(m[1]) && repeated.size < 5) repeated.add(`${name} ${m[1]}`);
+            names.add(m[1]);
+          }
+        },
+        close: () => undefined,
+      });
+      if (!wellFormed) c.problems.push(`${part} is not well-formed`);
+      for (const r of repeated) c.problems.push(`${part} is not well-formed: <${r}> is written twice on one element`);
     }
     const types = parseXml(c.texts.get('[Content_Types].xml') ?? '');
     if (types === null) c.problems.push('[Content_Types].xml is missing or not XML');

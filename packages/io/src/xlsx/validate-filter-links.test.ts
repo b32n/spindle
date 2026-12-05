@@ -42,7 +42,7 @@ describe('checkFiltersAndLinks: a valid sheet', () => {
           sort(cond('A1:A5') + cond('D1:D5', ' sortBy="cellColor" descending="1"'))
       ) + links('<hyperlink ref="A1" r:id="r1" tooltip="t"/><hyperlink ref="B1" location="S!A1"/>');
     expect(check(body)).toEqual([]);
-    expect(check(af(col(0, '<iconFilter iconSet="5Boxes" iconId="4"/>') + col(1, '<colorFilter cellColor="0"/>')))).toEqual([]);
+    expect(check(af(col(0, '<iconFilter iconSet="5Quarters" iconId="4"/>') + col(1, '<colorFilter cellColor="0"/>')))).toEqual([]);
   });
 
   it('accepts a filter with no columns, extLst in the filter and in a column, and a sheet-level sort', () => {
@@ -155,9 +155,10 @@ describe('checkFiltersAndLinks: criteria', () => {
   });
 
   it('iconFilter: an icon set of the enumeration and an id from 0 to 4', () => {
-    for (const set of ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '3Stars', '3Triangles', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '5Boxes']) {
+    for (const set of ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters']) {
       expect(one(`<iconFilter iconSet="${set}" iconId="2"/>`)).toEqual([]);
     }
+    for (const set of ['3Stars', '3Triangles', '5Boxes']) expect(one(`<iconFilter iconSet="${set}" iconId="2"/>`)).toEqual([`P: iconFilter iconSet="${set}" iconId="2" is not an icon`]);
     expect(one('<iconFilter iconSet="9Hats" iconId="0"/>')).toEqual(['P: iconFilter iconSet="9Hats" iconId="0" is not an icon']);
     expect(one('<iconFilter iconSet="3Arrows" iconId="5"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="5" is not an icon']);
     expect(one('<iconFilter iconSet="3Arrows" iconId="-1"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="-1" is not an icon']);
