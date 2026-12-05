@@ -89,7 +89,7 @@ describe('a file with kept content opened into a shared workbook', () => {
     detach();
   });
 
-  it('opened a second time, the first file\'s parts leave the room (the room holds only what the workbook holds), on the peers too, and a part both files share is not written again', async () => {
+  it('opened a second time, the first file\'s parts leave the room (the room holds only what the workbook holds), on the peers too, and the parts of a file opened again are the same', async () => {
     const { a, b, detach } = await roomOf('kept-twice');
     await importFromXlsx(load('charts.xlsx'), a);
     await settle();
@@ -97,14 +97,8 @@ describe('a file with kept content opened into a shared workbook', () => {
     const first = [...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort();
     expect(first.length).toBeGreaterThan(0);
     expect([...b.opaqueParts.keys()].sort()).toEqual(first);
-    // the same file again: nothing the room holds is written a second time (the update is far smaller than the parts)
-    let sent = 0;
-    ydoc.on('update', (u: Uint8Array) => {
-      sent += u.byteLength;
-    });
-    const partBytes = [...a.opaqueParts.values()].reduce((n, p) => n + p.bytes.byteLength, 0);
+    // the same file again: a new generation holds it whole, so its parts are written again (the room never holds the old content's beside them); the same parts after it
     await importFromXlsx(load('charts.xlsx'), a);
-    expect(sent).toBeLessThan(partBytes + 1);
     await settle();
     expect([...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort()).toEqual(first);
     // another file: its parts, and only its parts

@@ -201,19 +201,71 @@ export interface WorkbookYTypes {
   opaqueParts: Y.Map<Uint8Array>;
 }
 
-/** Return the named top-level Y types. Idempotent. */
+/**
+ * The generation of a room's content (S15): a file opened into a shared workbook replaces the content by writing it under a NEW generation, the `generation` key of the
+ * base `meta` map (`{ n, id }`: n is one more than the one the opener had seen, id is the opener's own random tiebreak). Two opens at the same moment write the same key:
+ * the document keeps one value, the same on every peer, so exactly one open wins and the content the other wrote (and any edit made against the old content) sits in roots
+ * nobody reads. Generation 0 (no key) is the roots under their plain names. Whatever a peer wrote is validated: anything else reads as generation 0.
+ */
+export interface RoomGeneration {
+  n: number;
+  id: string;
+}
+
+const GENERATION_KEY = 'generation';
+const GENERATION_ID = /^[A-Za-z0-9]{1,24}$/;
+const MAX_GENERATION = 1_000_000_000;
+const GENERATION_ROOTS = ['meta', 'stylePool', 'formatPool', 'sheetIds', 'sheets', 'threads', 'names', 'opaqueParts'] as const;
+
+/** The generation the room's content is in (a validated peer value), or undefined for generation 0. */
+export function readGeneration(ydoc: Y.Doc): RoomGeneration | undefined {
+  const value = ydoc.getMap<unknown>('meta').get(GENERATION_KEY);
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { n, id } = value as { n?: unknown; id?: unknown };
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_GENERATION && typeof id === 'string' && GENERATION_ID.test(id) ? { n, id } : undefined;
+}
+
+const rootName = (base: string, generation: RoomGeneration | undefined): string => (generation === undefined ? base : `${base}@${generation.n}.${generation.id}`);
+
+/** Return the named top-level Y types of the room's current generation. Idempotent. */
 export function getWorkbookYTypes(ydoc: Y.Doc): WorkbookYTypes {
+  const generation = readGeneration(ydoc);
+  const name = (base: (typeof GENERATION_ROOTS)[number]): string => rootName(base, generation);
   return {
-    meta: ydoc.getMap<unknown>('meta'),
-    stylePool: ydoc.getMap<CellStyle>('stylePool'),
-    formatPool: ydoc.getMap<CellFormat>('formatPool'),
-    sheetIds: ydoc.getArray<string>('sheetIds'),
-    sheets: ydoc.getMap<Y.Map<unknown>>('sheets'),
-    threads: ydoc.getMap<SheetCommentThread>('threads'),
-    names: ydoc.getMap<unknown>('names'),
-    opaqueParts: ydoc.getMap<Uint8Array>('opaqueParts'),
+    meta: ydoc.getMap<unknown>(name('meta')),
+    stylePool: ydoc.getMap<CellStyle>(name('stylePool')),
+    formatPool: ydoc.getMap<CellFormat>(name('formatPool')),
+    sheetIds: ydoc.getArray<string>(name('sheetIds')),
+    sheets: ydoc.getMap<Y.Map<unknown>>(name('sheets')),
+    threads: ydoc.getMap<SheetCommentThread>(name('threads')),
+    names: ydoc.getMap<unknown>(name('names')),
+    opaqueParts: ydoc.getMap<Uint8Array>(name('opaqueParts')),
   };
 }
+
+/** Empty every root that is not the current generation's (the old content, what a lost open wrote, what a stale peer wrote meanwhile): nothing reads them, and they must not fill the room. Idempotent. */
+export function clearStaleGenerations(ydoc: Y.Doc): void {
+  const generation = readGeneration(ydoc);
+  ydoc.transact(() => {
+    for (const base of GENERATION_ROOTS) {
+      const current = rootName(base, generation);
+      for (const name of [...ydoc.share.keys()]) {
+        if (name === current || !(name.startsWith(`${base}@`) || name === base)) continue;
+        if (base === 'sheetIds') {
+          const array = ydoc.getArray<unknown>(name);
+          array.delete(0, array.length);
+        } else {
+          const map = ydoc.getMap<unknown>(name);
+          // (the base `meta` keeps the schema version and the generation themselves)
+          for (const key of [...map.keys()]) if (name !== 'meta' || (key !== 'schemaVersion' && key !== GENERATION_KEY)) map.delete(key);
+        }
+      }
+    }
+  }, STALE_ORIGIN);
+}
+
+/** The origin of the clearing of stale roots (not an undo step; every peer may run it, the deletes are the same). */
+export const STALE_ORIGIN = Symbol('spindle-sheets-stale-generation');
 
 /** Compose the flat thread key used in the top-level `threads` Y.Map. */
 export function threadKey(sheetId: string, threadId: string): string {
@@ -446,20 +498,20 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
 
 /**
  * Replace the whole content of a room with `data` in ONE transaction (a file opened into a shared workbook, S15): the sheets with their ids, cells, names, notes
- * and kept content together, so the kept content is anchored to sheets the room has. Flat keys only: every map is emptied key by key and written again, no nested
- * map is kept, and the schema 7 stamp is part of the write (idempotent). The parts of `data` that the room holds stay (not written twice); the others are removed,
- * so the room's parts never add up past the caps the readers hold them to. Run it under an origin the undo manager does not track, and clear the undo stack after.
+ * and kept content together, so the kept content is anchored to sheets the room has. The content is written under a NEW generation (see `RoomGeneration`) and the roots
+ * of the old ones are emptied, so the room's parts never add up past the caps the readers hold them to; two replaces at the same moment leave exactly one of the two, whole,
+ * the same on every peer. Flat keys only, no nested map is created lazily, and the schema 7 stamp is part of the write (idempotent). Run it under an origin the undo
+ * manager does not track, and clear the undo stack after.
  */
 export function replaceYDocFromData(ydoc: Y.Doc, data: WorkbookData, origin: unknown): void {
-  const types = getWorkbookYTypes(ydoc);
   ydoc.transact(() => {
-    types.sheetIds.delete(0, types.sheetIds.length);
-    for (const map of [types.sheets, types.meta, types.stylePool, types.formatPool, types.names, types.threads] as Array<Y.Map<unknown>>) {
-      for (const key of [...map.keys()]) map.delete(key);
-    }
-    const kept = new Set((data.opaqueParts ?? []).map((part) => part.hash));
-    for (const hash of [...types.opaqueParts.keys()]) if (!kept.has(hash)) types.opaqueParts.delete(hash);
+    const seen = readGeneration(ydoc);
+    const id = Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+    // the content goes under a new generation: the key is written first, so the types below are the new roots
+    ydoc.getMap<unknown>('meta').set(GENERATION_KEY, { n: (seen?.n ?? 0) + 1, id });
+    stampSchemaVersion(ydoc);
     hydrateYDocFromData(ydoc, data);
+    clearStaleGenerations(ydoc);
   }, origin);
 }
 

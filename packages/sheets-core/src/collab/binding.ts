@@ -40,6 +40,8 @@ import {
   COLLAB_SCHEMA_VERSION,
   assertSchemaVersion,
   getWorkbookYTypes,
+  clearStaleGenerations,
+  readGeneration,
   hydrateYDocFromData,
   readSchemaVersion,
   stampSchemaVersion,
@@ -134,7 +136,7 @@ export async function attachCollabToWorkbook(
   // works through Y operations (which broadcast) instead of the snapshot
   // path on WorkbookImpl (which bypasses the mirror). Descendants of these
   // types — per-sheet cells/rowOrder/etc. — are tracked transitively.
-  const yTypes = getWorkbookYTypes(ydoc);
+  let yTypes = getWorkbookYTypes(ydoc);
   const undoManager = new Y.UndoManager(
     [yTypes.meta, yTypes.stylePool, yTypes.formatPool, yTypes.sheetIds, yTypes.sheets, yTypes.names],
     { trackedOrigins: new Set([null, undefined]), captureTimeout: 500 },
@@ -269,6 +271,11 @@ export async function attachCollabToWorkbook(
   // The kept parts of the room (schema 7) are verified against their hashes before the workbook holds them: a peer's data is untrusted. One store
   // serves the attachment (it holds what was verified, and refuses what is over the caps), so each part is hashed once; only the parts the workbook
   // has not been given are handed over. A host without SubtleCrypto (plain http) cannot verify them: it joins without the parts (the export says so).
+  // (a room that was replaced before this peer joined: its content is in the roots of its generation, which the replay has just brought)
+  if (readGeneration(ydoc) !== undefined) {
+    yTypes = getWorkbookYTypes(ydoc);
+    undoManager.addToScope([yTypes.meta, yTypes.stylePool, yTypes.formatPool, yTypes.sheetIds, yTypes.sheets, yTypes.names]);
+  }
   const newPartStore = (): ReturnType<typeof createOpaqueStore> => createOpaqueStore({ maxPartBytes: MAX_OPAQUE_PART_BYTES, maxTotalBytes: MAX_OPAQUE_TOTAL_BYTES });
   let partStore = newPartStore();
   const given = new Set<string>(workbook.opaqueParts.keys());
@@ -290,8 +297,7 @@ export async function attachCollabToWorkbook(
   const onOpaqueParts = (event: Y.YMapEvent<Uint8Array>, transaction: Y.Transaction): void => {
     // (parts a peer added; what this client wrote needs no verifying)
     if (transaction.local) return;
-    // A peer replaced the room's content (a file opened into the shared workbook): the parts it no longer holds leave the store and the workbook, so what is counted
-    // against the caps is what the room holds now, and the new parts are not refused because the old ones filled the store
+    // A peer removed parts (a cleanup of the room): they leave the store and the workbook, so what is counted against the caps is what the room holds now
     if ([...event.changes.keys.values()].some((change) => change.action === 'delete')) {
       partStore = newPartStore();
       for (const hash of [...given]) if (!yTypes.opaqueParts.has(hash)) given.delete(hash);
@@ -300,6 +306,27 @@ export async function attachCollabToWorkbook(
     reloadParts();
   };
   yTypes.opaqueParts.observe(onOpaqueParts);
+  // A file opened into the room (by this peer or another) replaced the room's content: a new generation, new roots. What follows them: the undo scope (the stack
+  // was cleared by the opener; this peer's own history is of content nobody reads), the kept parts of the new content (a new store, so the old content's parts do not count
+  // against the caps), and the clearing of the roots of the old ones.
+  const onGeneration = (event: Y.YMapEvent<unknown>): void => {
+    if (!event.keysChanged.has('generation')) return;
+    yTypes.opaqueParts.unobserve(onOpaqueParts);
+    yTypes = getWorkbookYTypes(ydoc);
+    yTypes.opaqueParts.observe(onOpaqueParts);
+    undoManager.addToScope([yTypes.meta, yTypes.stylePool, yTypes.formatPool, yTypes.sheetIds, yTypes.sheets, yTypes.names]);
+    undoManager.clear();
+    partStore = newPartStore();
+    // (the opener's workbook already holds the parts it wrote; a peer's keeps only the ones the new content has)
+    if (event.transaction.local) for (const hash of workbook.opaqueParts.keys()) given.add(hash);
+    for (const hash of [...given]) if (!yTypes.opaqueParts.has(hash)) given.delete(hash);
+    if (!event.transaction.local) workbook._retainOpaqueParts(given);
+    reloadParts();
+    // (after this transaction: the stale roots are emptied by every peer that sees the switch, the same deletes)
+    if (!detached) queueMicrotask(() => (detached ? undefined : clearStaleGenerations(ydoc)));
+  };
+  const baseMeta = ydoc.getMap<unknown>('meta');
+  baseMeta.observe(onGeneration);
   reloadParts();
 
   // Broadcast presence, and re-broadcast on reconnect so a blip doesn't drop
@@ -316,6 +343,7 @@ export async function attachCollabToWorkbook(
   const detach = (): void => {
     detached = true;
     yTypes.opaqueParts.unobserve(onOpaqueParts);
+    baseMeta.unobserve(onGeneration);
     removeAwarenessStates(awareness, [ydoc.clientID], 'detach');
     ydoc.off('update', onDocUpdate);
     awareness.off('update', onAwarenessUpdate);
