@@ -306,7 +306,7 @@ function colsXml(sheet: SpreadsheetSheet, ctx: SheetContext, defaultWidthChars: 
       last++;
       j++;
     }
-    out.push(`<col min="${first + 1}" max="${last + 1}" width="${f.width ?? fallback}"${f.style === 0 ? '' : ` style="${f.style}"`}${f.hidden ? ' hidden="1"' : ''}${f.width === undefined ? '' : ' customWidth="1"'}${f.style === 0 ? '' : ' customFormat="1"'}/>`);
+    out.push(`<col min="${first + 1}" max="${last + 1}" width="${f.width ?? fallback}"${f.style === 0 ? '' : ` style="${f.style}"`}${f.hidden ? ' hidden="1"' : ''}${f.width === undefined ? '' : ' customWidth="1"'}/>`);
     i = j;
   }
   return `<cols>${out.join('')}</cols>`;

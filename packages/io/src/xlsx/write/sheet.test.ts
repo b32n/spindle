@@ -511,9 +511,9 @@ describe('sheet format and columns', () => {
     const same = run({ cells: new Map(), columnWidths: new Map([[0, 64], [1, 64], [2, 64], [4, 64]]) });
     expect(child(child(same.root, 'cols')[0], 'col').map((c) => [c.attrs.min, c.attrs.max])).toEqual([['1', '3'], ['5', '5']]);
   });
-  it('writes the attributes of a col in the order min, max, width, style, hidden, customWidth, customFormat', () => {
+  it('writes the attributes of a col in the order min, max, width, style, hidden, customWidth, and no customFormat (CT_Col has none; only row does)', () => {
     const r = run({ cells: new Map(), columnWidths: new Map([[0, 64]]), hiddenCols: new Set([0]), columnStyles: new Map([[0, { style: { bold: true } }]]) });
-    expect(r.xml).toContain('<col min="1" max="1" width="8.43" style="1" hidden="1" customWidth="1" customFormat="1"/>');
+    expect(r.xml).toContain('<col min="1" max="1" width="8.43" style="1" hidden="1" customWidth="1"/>');
   });
   it('gives a column with a format or hidden and no width the default width of the sheet, or of the editor, and no customWidth', () => {
     const hidden = run({ cells: new Map(), hiddenCols: new Set([3]) });
@@ -521,7 +521,7 @@ describe('sheet format and columns', () => {
     const sized = run({ cells: new Map(), hiddenCols: new Set([3]), defaultColumnWidth: 64 });
     expect(sized.xml).toContain('<col min="4" max="4" width="8.43" hidden="1"/>');
     const styled = run({ cells: new Map(), columnStyles: new Map([[0, { numberFormat: { code: '0.0' } }]]) });
-    expect(styled.xml).toContain('<col min="1" max="1" width="13.58" style="1" customFormat="1"/>');
+    expect(styled.xml).toContain('<col min="1" max="1" width="13.58" style="1"/>');
   });
   it('writes columns in order whatever the order of the Map, and the first and last columns of the sheet', () => {
     const r = run({ cells: new Map(), columnWidths: new Map([[16_383, 64], [0, 64], [5, 99]]) });
