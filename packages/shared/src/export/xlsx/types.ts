@@ -6,7 +6,8 @@
 
 import type { ImportLossItem } from '../loss';
 import type { DefinedNameSupport } from '../../defined-name';
-import type { XlsxCalcProperties, XlsxFormulaInfo, XlsxSharedString, XlsxSheetDetails, XlsxSheetState, XlsxStyles, XlsxTheme, XlsxWorkbookInfo } from './package-types';
+import type { OpaquePart } from '../../opaque/types';
+import type { XlsxCalcProperties, XlsxFormulaInfo, XlsxOpaqueContent, XlsxOpaqueDropped, XlsxOpaqueSheet, XlsxSharedString, XlsxSheetDetails, XlsxSheetState, XlsxStyles, XlsxTheme, XlsxWorkbookInfo } from './package-types';
 
 export type SpreadsheetCellValue = string | number | boolean | null;
 
@@ -243,6 +244,8 @@ export interface SpreadsheetSheet {
   threads?: SpreadsheetCommentThread[];
   /** What the own reader read besides the cells: properties, views, defaults, column and row formats, links, raw extensions (S2). */
   details?: XlsxSheetDetails;
+  /** The elements of the sheet that are kept as written (page setup, drawing, extensions, breaks...) and their relationships (S15). Absent: none. */
+  opaque?: XlsxOpaqueSheet;
 }
 
 /** A defined name (named range, constant or formula) as the writer takes it. */
@@ -291,6 +294,10 @@ export interface SpreadsheetExportInput {
   date1904?: boolean;
   /** The calculation settings (`calcPr`) written back: only the fields the file format allows, in their ranges (the writer checks them). */
   calc?: XlsxCalcProperties;
+  /** The kept parts and workbook elements (S15), written back as they were: see `XlsxOpaqueContent`. The bytes are `opaqueParts`. */
+  opaque?: XlsxOpaqueContent;
+  /** The bytes of the parts `opaque` names, by their hashes (content-addressed: a part used twice is given once). A part whose hash is not here is left out and reported to `onWarning`. */
+  opaqueParts?: OpaquePart[];
 }
 
 export interface SpreadsheetImportResult {
@@ -318,6 +325,11 @@ export interface SpreadsheetImportResult {
    * reader) when nothing was cut. `importFromXlsx` appends them to the loss report it returns.
    */
   limitLoss?: ImportLossItem[];
+  /** The parts and elements kept as written (S15), and their bytes. Always set by the own reader; empty when the workbook has none. */
+  opaque?: XlsxOpaqueContent;
+  opaqueParts?: OpaquePart[];
+  /** What the reader did not keep of the content it would have kept (over a limit, executable, invalid...): `importFromXlsx` turns each into a loss item. */
+  opaqueDropped?: XlsxOpaqueDropped[];
 }
 
 /** Options for the loss detector (`detectXlsxLoss`, and `inspectXlsx` in sheets-core). All optional. */

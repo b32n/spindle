@@ -28,7 +28,9 @@ export type CutKind =
   | 'numberFormats'
   | 'comments'
   | 'commentText'
-  | 'filterItems';
+  | 'filterItems'
+  | 'opaque'
+  | 'keptItems';
 
 interface Kind {
   label: string;
@@ -56,6 +58,8 @@ const KINDS: Record<CutKind, Kind> = {
   comments: { label: 'comment(s) not imported', effect: (l) => `lost: the comments past maxComments (${l.maxComments}) or maxCommentChars (${l.maxCommentChars}) characters of text over the workbook were not imported; ${RAISE}` },
   commentText: { label: 'comment(s) cut at 32,767 characters', effect: () => 'approximated: the text is cut at Excel\'s limit of 32,767 characters' },
   filterItems: { label: 'filter value(s) and sort condition(s) left out', effect: (l) => `lost: the filter values, date groups, comparisons and sort conditions past maxFilterItems (${l.maxFilterItems}) over the workbook were not imported, and a filter that lost one is not applied (the rows the file hid stay hidden); ${RAISE}` },
+  opaque: { label: 'part(s) and element(s) kept as written that are over a limit', effect: (l) => `lost: an element of a sheet or of the workbook, or a part, kept as written was left out whole because it is over a limit (over ${l.maxOpaquePartBytes} bytes for a part, ${l.maxOpaqueTotalBytes} bytes or ${l.maxOpaqueParts} parts for the workbook, 256 parts or 8 levels of relationships for one element, 1 Mi characters for a sheet element, or maxExtensionChars (${l.maxExtensionChars}) for all of them); ${RAISE}` },
+  keptItems: { label: 'page break(s) and ignored-error range(s) left out', effect: (l) => `lost: past 4,096 page breaks on an axis, 65,536 ignored-error entries on a sheet, or maxRanges (${l.maxRanges}) over the workbook; ${RAISE}` },
   numberFormats: { label: 'number format code(s) over 255 characters', effect: () => 'approximated: kept as written, but not read as a date or time (Excel allows 255 characters)' },
 };
 

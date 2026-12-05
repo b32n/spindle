@@ -9,6 +9,7 @@ import {
 import type { SpreadsheetDefinedName } from '@b32nio/spindle-shared/export/xlsx';
 import { toFileFormula } from '../future-functions';
 import { NOT_XML } from '../xml';
+import type { WorkbookChild } from './opaque';
 import { NS_MAIN, NS_R, XML_DECLARATION, xmlAttr, xmlText } from './xml';
 
 // ---------------------------------------------------------------------------
@@ -100,16 +101,24 @@ export interface WorkbookParts {
   names: string | undefined;
   /** The attributes of `calcPr` (always at least `calcId`). */
   calc: string;
+  /** The elements kept as written (S15), each put where CT_Workbook has it. */
+  kept?: Partial<Record<WorkbookChild, string>>;
 }
 
 export function workbookXml(w: WorkbookParts): string {
   return (
     `${XML_DECLARATION}<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_R}">` +
     (w.date1904 ? '<workbookPr date1904="1"/>' : '') +
+    (w.kept?.workbookProtection ?? '') +
     `<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="17000" firstSheet="0" activeTab="${w.active}"/></bookViews>` +
     `<sheets>${w.sheets.map((s, i) => `<sheet name="${xmlAttr(s.name)}" sheetId="${i + 1}"${s.state === undefined ? '' : ` state="${s.state}"`} r:id="${s.relId}"/>`).join('')}</sheets>` +
+    (w.kept?.externalReferences ?? '') +
     (w.names ?? '') +
-    `<calcPr ${w.calc}/></workbook>`
+    `<calcPr ${w.calc}/>` +
+    (w.kept?.oleSize ?? '') +
+    (w.kept?.pivotCaches ?? '') +
+    (w.kept?.extLst ?? '') +
+    '</workbook>'
   );
 }
 

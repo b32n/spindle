@@ -1,9 +1,10 @@
-import type { SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetImportResult, SpreadsheetSheet, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
 import { foldSheetName, withSuffix } from '@b32nio/spindle-shared';
 import { ImportError, toImportError } from '../common/import-error';
 import { resolveLimits, type ImportLimits } from '../common/safe-zip';
 import { abbreviate, CappedWarnings } from './read/capped';
 import { CommentReader } from './read/comments';
+import { OpaqueReader } from './opaque/reader';
 import { XlsxPackage } from './read/package';
 import { readWorkbookParts, toImportExtras } from './read';
 import { readBudget, readFormats, readSheet } from './read/sheet';
@@ -49,6 +50,9 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   const budget = readBudget(limits, pkg.loss);
   const readParts = new Set<string>();
   const commentReader = new CommentReader(pkg, budget, parts.workbook.parts.persons, (message) => warnings.push(message));
+  // what is kept as written (S15): the workbook's own elements first, so the parts they name are theirs when a sheet names them too
+  const opaque = new OpaqueReader(pkg, limits, structuralParts(parts.workbook), pkg.loss, (message) => warnings.push(message));
+  await opaque.workbook(parts.workbook.part, await pkg.text(parts.workbook.part));
   const formats = readFormats(parts.styles, budget, (message) => warnings.push(message));
   // where each workbook sheet that has a tab (by its place in the workbook) went in `sheets`, for the active tab: a hidden sheet is never the active one
   const placed = new Map<number, number>();
@@ -86,6 +90,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
         budget,
         warn: (message) => warnings.push(message),
         warnSheet: (message) => formatWarnings.add(message),
+        dropped: (d) => opaque.report(d),
       }
     );
     if (spent && budget.cuts > cuts) {
@@ -94,6 +99,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
     }
     const threads = await commentReader.read(ref);
     if (threads.length > 0) sheet.threads = threads;
+    await opaque.sheet(ref, sheet, ref.commentParts.comments !== undefined || ref.commentParts.threadedComments.length > 0);
     if (sheet.visibility === undefined) placed.set(position, sheets.length);
     positions.push(position);
     sheets.push(sheet);
@@ -101,6 +107,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   sheetWarnings.close();
   commentReader.close();
   formatWarnings.close();
+  const kept = opaque.result();
   // the package's own warnings (damaged parts, unresolvable relationships) come first, in the order they were met
   return {
     sheets,
@@ -109,7 +116,17 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
     warnings: [...new Set([...pkg.warnings, ...warnings])],
     ...toImportExtras(parts),
     limitLoss: pkg.loss.items(),
+    opaque: { workbook: kept.workbook },
+    opaqueParts: kept.parts,
+    opaqueDropped: kept.dropped,
   };
+}
+
+/** Lower-cased names of the parts that are the workbook's own (the workbook, its sheets, styles, strings, theme, persons and the notes of its sheets): kept content never points at one. */
+function structuralParts(workbook: XlsxWorkbookInfo): ReadonlySet<string> {
+  const names = [workbook.part, workbook.parts.sharedStrings, workbook.parts.styles, workbook.parts.theme, workbook.parts.persons];
+  for (const sheet of workbook.sheets) names.push(sheet.part, sheet.commentParts.comments, ...sheet.commentParts.threadedComments);
+  return new Set(names.flatMap((n) => (n === undefined ? [] : [n.toLowerCase()])));
 }
 
 /**
