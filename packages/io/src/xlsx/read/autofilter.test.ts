@@ -357,6 +357,23 @@ describe('autoFilter: the mc:AlternateContent of a filter column ([MS-XLSX] 2.2.
       const skipFirst = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:x14="${X14}" xmlns:o="${NOT_X14}"><mc:Choice Requires="o"><o:iconFilter iconSet="3Flags" iconId="0"/></mc:Choice><mc:Choice Requires="x14">${ICON('5Boxes', 3)}</mc:Choice><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`;
       expect(criteriaIn(skipFirst)).toEqual(ICON_CRITERIA('5Boxes', 3));
     });
+    it('takes the first Choice that is understood even when it holds nothing the reader takes: the next Choice and the Fallback are not read', () => {
+      incompleteEmpty(alt(choice('<x14:customFilters/>') + choice(ICON('3Stars', 0)), CUSTOM));
+      incompleteEmpty(alt(choice('') + choice(ICON('3Stars', 0)), CUSTOM));
+    });
+    it('reads the first AlternateContent only, whatever the first held', () => {
+      incompleteEmpty(alt(choice('<x14:customFilters/>'), '') + alt(choice(ICON('3Stars', 0)), CUSTOM));
+      incompleteEmpty(alt(choice('<x14:customFilters/>'), '') + `<mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`);
+    });
+    it('does not carry the branch of an AlternateContent into the elements after it', () => {
+      const lone = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:x14="${X14}"><mc:Choice Requires="x14"><x14:customFilters/></mc:Choice></mc:AlternateContent>`;
+      incompleteEmpty(lone + `<foo><bar><x14:iconFilter xmlns:x14="${X14}" iconSet="3Stars" iconId="0"/></bar></foo>`);
+    });
+    it('reads only the first AlternateContent even when it gave nothing and had no Choice it understood', () => {
+      const first = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:o="${NOT_X14}"><mc:Choice Requires="o"><o:iconFilter iconSet="3Arrows" iconId="1"/></mc:Choice></mc:AlternateContent>`;
+      incompleteEmpty(first + alt(choice(ICON('3Stars', 0)), CUSTOM));
+      incompleteEmpty(first + alt('', CUSTOM));
+    });
     it('reads the first AlternateContent only', () => {
       expect(criteriaIn(alt(choice(ICON('3Stars', 0)), CUSTOM) + alt(choice(ICON('5Boxes', 3)), CUSTOM))).toEqual(ICON_CRITERIA('3Stars', 0));
       // the second one's Fallback does not add its comparisons to the first one's
