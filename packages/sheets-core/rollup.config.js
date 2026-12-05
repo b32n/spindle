@@ -30,6 +30,7 @@ const tsPluginNoDecl = typescript({
 const external = [
   '@b32nio/spindle-shared',
   '@b32nio/spindle-shared/export/csv',
+  '@b32nio/spindle-shared/opaque',
   '@b32nio/spindle-shared/export/xlsx',
   '@b32nio/spindle-io/xlsx',
   'yjs',
