@@ -113,6 +113,27 @@
           },
           "E7": {
             "value": 7
+          },
+          "F1": {
+            "value": "No icon"
+          },
+          "F2": {
+            "value": 2
+          },
+          "F3": {
+            "value": 3
+          },
+          "F4": {
+            "value": 4
+          },
+          "F5": {
+            "value": 5
+          },
+          "F6": {
+            "value": 6
+          },
+          "F7": {
+            "value": 7
           }
         },
         "colCount": 100,
@@ -161,6 +182,18 @@
                 "spec": {
                   "iconId": 1,
                   "iconSet": "3Arrows",
+                  "kind": "icon"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "F": {
+              "column": 5,
+              "criteria": {
+                "spec": {
+                  "iconId": 0,
+                  "iconSet": "NoIcons",
                   "kind": "icon"
                 },
                 "type": "extra"
