@@ -14,6 +14,13 @@ describe('runProbe', () => {
     expect(result.problems).toEqual(['empty', 'huge-texts', 'links-100k', 'notes-and-threads'].includes(shape) ? [] : undefined);
   });
 
+  it('reports the warnings the writer gives for a shape that has something to say (texts over Excel\'s limit), which are the lines `onWarning` was called with', async () => {
+    const result = await runProbe('huge-texts', false, 0.01);
+    expect(result.warnings).toEqual(["1 text(s) were cut at Excel's limit of 32,767 characters."]);
+    expect(result.problems).toEqual([]);
+    expect((await runProbe('empty', false)).warnings).toEqual([]);
+  });
+
   it('exports once when it is not asked twice, and refuses a shape it does not know', async () => {
     expect((await runProbe('empty', false)).identical).toBeUndefined();
     await expect(runProbe('nothing', false)).rejects.toThrow('unknown shape nothing');
