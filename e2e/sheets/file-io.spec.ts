@@ -620,6 +620,57 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test('S-FIO-31 a row inserted above kept sparklines moves them in the download, a column deleted from their data is told in the list and stays where the file had it', async ({
+    page,
+  }) => {
+    const sparkRanges = async (file: Downloaded) =>
+      [
+        ...(
+          await (
+            (
+              await JSZip.loadAsync(file.bytes)
+            ).file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject
+          ).async('string')
+        ).matchAll(/<xm:(?:sqref|f)>([^<]*)<\/xm:(?:sqref|f)>/g),
+      ].map((m) => m[1]);
+    await openViaChooser(page, OPEN, {
+      name: 'sparklines.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: await readFile(path.resolve(__dirname, '../../fixtures/xlsx/sparklines.xlsx')),
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+    const button = page.getByTestId('preserved-content-button');
+    await slowExpect(button).toHaveText('Preserved content (1)');
+
+    // a row inserted above row 1 (the cell menu): the sparklines and their data are one row down in the file
+    const p = await sheet.cellCenter(0, 0);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await page.getByText('Insert Row Above').click();
+    const moved = await sparkRanges(await downloadXlsx(page));
+    expect(moved.slice(0, 4)).toEqual(['Sparks!B3:E3', 'F3', 'Sparks!B4:E4', 'F4']);
+    await button.click();
+    await expect(page.getByTestId('preserved-in-place')).toBeHidden();
+    await page.keyboard.press('Escape');
+
+    // a column deleted that holds the first column of the data: told in the list, and the data stays where the file had it
+    const q = await sheet.cellCenter(0, 1);
+    await page.mouse.click(q.x, q.y, { button: 'right' });
+    await page.getByText('Delete Column', { exact: true }).click();
+    await button.click();
+    const told = page.getByTestId('preserved-told');
+    await expect(told).toContainText('xlsx.package.keptAnchor: sheet "Sparks"');
+    await expect(told).toContainText(
+      'Sparks!B2:E2: a corner row or column of the range was deleted'
+    );
+    await page.keyboard.press('Escape');
+    const kept = await sparkRanges(await downloadXlsx(page));
+    expect(kept[0]).toBe('Sparks!B2:E2');
+    expect(pageErrors).toEqual([]);
+  });
+
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
     page,
   }) => {

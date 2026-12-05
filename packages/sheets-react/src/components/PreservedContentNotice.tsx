@@ -59,8 +59,8 @@ export const PreservedContentNotice = memo(function PreservedContentNotice({ con
                 <div role="status" data-testid="preserved-workbook-told" style={{ margin: '0 0 6px', color: '#92400e' }}>
                   <p style={{ margin: 0 }}>{KEPT_IN_PLACE_TEXT}</p>
                   <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>
-                    {summary.workbookTold.map((text) => (
-                      <li key={text}>{text}</li>
+                    {summary.workbookTold.map((text, i) => (
+                      <li key={`${i}:${text}`}>{text}</li>
                     ))}
                   </ul>
                 </div>
@@ -79,8 +79,8 @@ export const PreservedContentNotice = memo(function PreservedContentNotice({ con
                 <div role="status" data-testid="preserved-in-place" style={{ margin: '0 0 6px', color: '#92400e' }}>
                   <p style={{ margin: 0 }}>{KEPT_IN_PLACE_TEXT}</p>
                   <ul data-testid="preserved-told" style={{ margin: '2px 0 0', paddingLeft: 18 }}>
-                    {summary.sheet.told.map((text) => (
-                      <li key={text}>{text}</li>
+                    {summary.sheet.told.map((text, i) => (
+                      <li key={`${i}:${text}`}>{text}</li>
                     ))}
                   </ul>
                 </div>

@@ -115,3 +115,13 @@ describe('the workbook\'s own kept content that did not follow the rows and colu
     expect(byId(settle(plain), 'preserved-workbook-told')).toBeUndefined();
   });
 });
+
+describe('lines that are the same', () => {
+  it('are all listed (two sparkline groups over the same data tell the same range twice)', () => {
+    const line = 'xlsx.package.keptAnchor: sheet "Data", extensions Sparks!B2:E2: x.';
+    const r = root(content({ sheets: [{ sheetId: 'a', name: 'Data', items: [{ label: 'extensions', count: 1 }], keptInPlace: true, told: [line, line] }] }));
+    call(byId(settle(r), 'preserved-content-button'), 'onClick');
+    const lines = findAll(byId(settle(r), 'preserved-told'), (el) => el.type === 'li');
+    expect(lines.map((li) => textOf(li))).toEqual([line, line]);
+  });
+});
