@@ -264,6 +264,7 @@ export function normalizeWorkbook(data: unknown): JsonObject {
           return index === undefined ? [] : [{ at: index, ...(b.min !== undefined ? { min: b.min } : {}), ...(b.max !== undefined ? { max: b.max } : {}), ...(b.man === true ? { man: true } : {}), ...(b.pt === true ? { pt: true } : {}) } as Json];
         });
       const opaqueOut: JsonObject = { fragments: asArray(keptSheet.fragments).map(fragmentJson) };
+      if (typeof keptSheet.sheetId === 'number') opaqueOut.sheetId = keptSheet.sheetId;
       if (asArray(keptSheet.rels).length > 0) opaqueOut.rels = asArray(keptSheet.rels).map(relJson);
       if (asArray(keptSheet.rowBreaks).length > 0) opaqueOut.rowBreaks = breaks(keptSheet.rowBreaks, rowOf);
       if (asArray(keptSheet.colBreaks).length > 0) opaqueOut.colBreaks = breaks(keptSheet.colBreaks, colOf);

@@ -46,6 +46,8 @@ export class XlsxPackage {
   readonly warnings: string[] = [];
   contentTypes: ContentTypes = EMPTY_CONTENT_TYPES;
   private readonly byLowerName = new Map<string, string>();
+  /** Entries whose name is one an earlier entry has in another case (or the same): the first is the part, these are not read. */
+  readonly duplicateNames: string[] = [];
   private readonly relCache = new Map<string, readonly XlsxRelationship[]>();
   /** What the limits cut from the package, as loss items (`limitLoss` of the result). */
   readonly loss: LimitLoss;
@@ -69,6 +71,7 @@ export class XlsxPackage {
       if (zip.files[name].dir) continue;
       // a duplicated name differing only by case keeps the first, as the exact spelling is looked up first anyway
       if (!this.byLowerName.has(name.toLowerCase())) this.byLowerName.set(name.toLowerCase(), name);
+      else this.duplicateNames.push(name);
     }
   }
 

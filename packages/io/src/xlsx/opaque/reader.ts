@@ -51,6 +51,8 @@ export class OpaqueReader {
   private keptBytes = 0;
   /** The names (lower-cased) of the parts looked at while following relationships, kept or not. */
   private readonly seen = new Set<string>();
+  /** The sheets given to `sheet`, in order, with the `sheetId` the file gave each (set on the ones that need it when the result is made). */
+  private readonly placed: Array<{ sheet: SpreadsheetSheet; sheetId: number }> = [];
   private readonly warnings: CappedWarnings;
   /** Reports kept after the first `MAX_DROPPED`: counted into one entry, so the result does not grow with what a file can make this refuse. */
   private overflow = 0;
@@ -278,12 +280,17 @@ export class OpaqueReader {
     }
     if (out.fragments.length > 0 || out.rowBreaks || out.colBreaks || out.ignoredErrors || out.rels) sheet.opaque = out;
     else delete sheet.opaque;
+    this.placed.push({ sheet, sheetId: ref.sheetId });
   }
 
   /** The kept content of the package, and the bytes of its parts. */
   result(): OpaqueResult {
+    // a workbook that keeps content may keep what names a sheet by its `sheetId` (a slicer cache, a custom view): a sheet whose id is not its place keeps the id
+    const keeps = this.parts.length > 0 || this.workbookContent.fragments.length > 0 || this.workbookContent.rels.length > 0 || this.placed.some((p) => p.sheet.opaque !== undefined);
+    if (keeps) this.placed.forEach(({ sheet, sheetId }, index) => sheetId !== index + 1 && ((sheet.opaque ??= { fragments: [] }).sheetId = sheetId));
     // the parts of the kinds that are kept that nothing named: told, as the part is not kept
     for (const name of this.pkg.partNames) if (isKeptArea(name) && !this.seen.has(name.toLowerCase())) this.drop('part', name, 'orphan', 'no relationship of the workbook or of a kept sheet or part names it');
+    for (const name of this.pkg.duplicateNames) this.drop('part', name, 'invalid', 'another entry of the package has the same name in some case; the first is the part and this one is not read');
     this.warnings.close();
     if (this.overflow > 0) this.dropped.push({ what: 'more elements', where: 'the workbook', reason: 'invalid', detail: `${this.overflow} more were left out in the same way`, count: this.overflow });
     return { workbook: { parts: this.parts, fragments: this.workbookContent.fragments, rels: this.workbookContent.rels }, parts: this.store.list(), dropped: this.dropped };

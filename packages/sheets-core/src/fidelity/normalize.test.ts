@@ -500,6 +500,9 @@ describe('what the workbook keeps as written', () => {
       ignoredErrors: [{ ranges: ['A1:C4'], flags: ['formula'] }],
       rels: [{ id: 'rId1', kind: 'pivotTable', target: 'xl/p.xml' }],
     });
+    // the id the file gave a sheet that kept content names by it
+    const withId = normalizeWorkbook(data({}, { opaque: { sheetId: 5, fragments: [] } })) as { sheets: Array<{ config: { opaque: Record<string, unknown> } }> };
+    expect(withId.sheets[0].config.opaque).toEqual({ fragments: [], sheetId: 5 });
     // a sheet with only elements has no break lists
     const plain = normalizeWorkbook(data({}, { opaque: { fragments: [] } })) as { sheets: Array<{ config: { opaque: Record<string, unknown> } }> };
     expect(plain.sheets[0].config.opaque).toEqual({ fragments: [] });

@@ -90,6 +90,8 @@ export interface WorkbookSheet {
   name: string;
   /** Position in `sheets` of `workbook.xml.rels` (the id of the relationship that names the sheet's part). */
   relId: string;
+  /** The `sheetId` of the entry: the sheet's place (1 to n), or the id the file gave it (kept content names sheets by it). */
+  sheetId: number;
   state: 'hidden' | 'veryHidden' | undefined;
 }
 
@@ -111,7 +113,7 @@ export function workbookXml(w: WorkbookParts): string {
     (w.date1904 ? '<workbookPr date1904="1"/>' : '') +
     (w.kept?.workbookProtection ?? '') +
     `<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="17000" firstSheet="0" activeTab="${w.active}"/></bookViews>` +
-    `<sheets>${w.sheets.map((s, i) => `<sheet name="${xmlAttr(s.name)}" sheetId="${i + 1}"${s.state === undefined ? '' : ` state="${s.state}"`} r:id="${s.relId}"/>`).join('')}</sheets>` +
+    `<sheets>${w.sheets.map((s) => `<sheet name="${xmlAttr(s.name)}" sheetId="${s.sheetId}"${s.state === undefined ? '' : ` state="${s.state}"`} r:id="${s.relId}"/>`).join('')}</sheets>` +
     (w.kept?.externalReferences ?? '') +
     (w.names ?? '') +
     `<calcPr ${w.calc}/>` +

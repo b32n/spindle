@@ -120,7 +120,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
     cachedOnly ||= written.cachedOnly;
     pkg.add(part, written.bytes, TYPE.worksheet);
     const relId = workbookRels.add(`${REL_TYPE}/worksheet`, `worksheets/sheet${number}.xml`);
-    listed.push({ name: named.names[index], relId, state: visible[index] ? undefined : (sheet.visibility as 'hidden' | 'veryHidden') });
+    listed.push({ name: named.names[index], relId, sheetId: index + 1, state: visible[index] ? undefined : (sheet.visibility as 'hidden' | 'veryHidden') });
   });
 
   opaque.finish();
@@ -140,6 +140,10 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
   // a formula the engine could not compute keeps the value the file had: the program that opens the export is asked to calculate (see `calcPrAttributes`)
   const calc = calcPrAttributes(input.calc, cachedOnly) ?? 'calcId="171027"';
   const names = definedNamesXml(input.definedNames, sheets.length, warn, filters);
+  // the sheets keep the `sheetId` the file gave them where that is what kept content names them by (all of them or none: ids that repeat, or are not a number of the file format, are the places)
+  const asked = sheets.map((s) => s.opaque?.sheetId);
+  const wanted = asked.map((id, i) => (Number.isInteger(id) && (id as number) >= 1 && (id as number) <= MAX_SHEETS ? (id as number) : i + 1));
+  if (new Set(wanted).size === wanted.length) listed.forEach((entry, i) => (entry.sheetId = wanted[i]));
   pkg.add('xl/workbook.xml', workbookXml({ sheets: listed, active, date1904: input.date1904 === true, names, calc, kept }), TYPE.workbook);
 
   pkg.add('docProps/core.xml', corePropertiesXml(input.metadata), TYPE.core);

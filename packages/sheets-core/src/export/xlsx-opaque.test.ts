@@ -305,3 +305,30 @@ describe('what opening a file reports about kept content', () => {
     expect(opaqueDroppedItems(Array.from({ length: 9 }, (_, i) => ({ what: `w${i}`, where: 'x', reason: 'conflict' as const, detail: '' })))[0].where).toHaveLength(5);
   });
 });
+
+describe('the sheetId of a sheet whose workbook keeps content that names sheets by it', () => {
+  it('stays what the file gave it through open, save and open, and the sheets that need none stay their place', async () => {
+    const base = new WorkbookImpl('wb', 'WB');
+    base.setCellValue(undefined, 0, 0, 1);
+    base.addSheet('Two');
+    base.addSheet('Three');
+    const zip = await JSZip.loadAsync(await exportToXlsx(base));
+    const sheetXml = (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace(/<worksheet [^>]*>/, (m) => (m.includes('xmlns:r=') ? m : m.replace('>', ' xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'))).replace('</sheetData>', '</sheetData><drawing r:id="rId1"/>');
+    zip.file('xl/worksheets/sheet1.xml', sheetXml);
+    zip.file('xl/worksheets/_rels/sheet1.xml.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" Target="../drawings/drawing1.xml"/></Relationships>');
+    zip.file('xl/drawings/drawing1.xml', '<d/>');
+    zip.file('xl/workbook.xml', (await zip.file('xl/workbook.xml')!.async('string')).replace('sheetId="1"', 'sheetId="9"').replace('sheetId="3"', 'sheetId="4"'));
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), wb);
+    expect(wb.getData().sheets.map((s) => s.config.opaque?.sheetId)).toEqual([9, undefined, 4]);
+    const ids = async (bytes: Uint8Array) => [...(await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml')!.async('string')).matchAll(/<sheet [^>]*sheetId="(\d+)"/g)].map((m) => m[1]);
+    const out = await exportToXlsx(wb);
+    expect(await ids(out)).toEqual(['9', '2', '4']);
+    expect(await validateXlsxPackage(out)).toEqual([]);
+    // the sheet that only remembers its id keeps nothing to list
+    expect(wb.getPreservedContent().sheets.map((s) => s.name)).toEqual([wb.getData().sheets[0].name]);
+    const again = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(out, again);
+    expect(again.getData().sheets.map((s) => s.config.opaque?.sheetId)).toEqual([9, undefined, 4]);
+  });
+});

@@ -425,3 +425,21 @@ describe('exportXlsx with kept content', () => {
     }
   });
 });
+
+describe('the sheetId of each sheet of the workbook', () => {
+  const sheetIdsOf = async (opaques: Array<{ sheetId?: number } | undefined>): Promise<string[]> => {
+    const bytes = await exportXlsx({ sheets: opaques.map((o, i) => sheetOf(o === undefined ? undefined : { fragments: [], ...o }, new Map([['0:0', { value: i }]])) as SpreadsheetSheet).map((s, i) => ({ ...s, name: `S${i + 1}` })) });
+    const xml = await (await JSZip.loadAsync(bytes)).file('xl/workbook.xml')!.async('string');
+    expect(await validateXlsxPackage(bytes)).toEqual([]);
+    return [...xml.matchAll(/<sheet [^>]*sheetId="(\d+)"/g)].map((m) => m[1]);
+  };
+  it('is the sheet\'s place, or the id the file gave it when every sheet can have the one it asks for', async () => {
+    expect(await sheetIdsOf([undefined, undefined, undefined])).toEqual(['1', '2', '3']);
+    expect(await sheetIdsOf([{ sheetId: 7 }, undefined, { sheetId: 5 }])).toEqual(['7', '2', '5']);
+  });
+  it('falls back to the places when the ids repeat (a sheet without one is its place), or are not ids of the file format', async () => {
+    expect(await sheetIdsOf([{ sheetId: 2 }, undefined])).toEqual(['1', '2']);
+    expect(await sheetIdsOf([{ sheetId: 4 }, { sheetId: 4 }])).toEqual(['1', '2']);
+    expect(await sheetIdsOf([{ sheetId: 0 }, { sheetId: 1.5 }, { sheetId: 70000 }, { sheetId: '3' as never }])).toEqual(['1', '2', '3', '4']);
+  });
+});

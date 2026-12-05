@@ -426,6 +426,11 @@ export interface XlsxOpaqueRange {
 
 /** What one sheet keeps: its elements as written, and the two kinds whose anchors the editor moves when rows and columns are inserted or deleted. */
 export interface XlsxOpaqueSheet {
+  /**
+   * The `sheetId` the file gave the sheet, when it is not the sheet's place (1 to n) and the workbook keeps content that names sheets by it (a slicer cache's
+   * `tabId`, a custom workbook view's `activeSheetId`); the writer gives the sheet the same one. Absent: the place.
+   */
+  sheetId?: number;
   fragments: XlsxOpaqueFragment[];
   /** Relationships of the sheet part that no element names but that are kept (a pivot table is only a relationship). */
   rels?: XlsxOpaqueRel[];

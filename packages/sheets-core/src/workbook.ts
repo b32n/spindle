@@ -382,9 +382,9 @@ export class WorkbookImpl implements Workbook {
   getPreservedContent(): PreservedContent {
     const sheets: PreservedContent['sheets'] = [];
     for (const sheet of this.sheets.values()) {
-      const data = sheet.config.opaque;
-      if (data === undefined) continue;
-      sheets.push({ sheetId: sheet.id, name: sheet.name, items: sheetItems(data), keptInPlace: (sheet as SheetImpl).opaqueMoved });
+      const items = sheet.config.opaque === undefined ? [] : sheetItems(sheet.config.opaque);
+      // (a sheet that only remembers its `sheetId` keeps nothing to list)
+      if (items.length > 0) sheets.push({ sheetId: sheet.id, name: sheet.name, items, keptInPlace: (sheet as SheetImpl).opaqueMoved });
     }
     let bytes = 0;
     for (const part of this.opaqueParts.values()) bytes += part.bytes.byteLength;

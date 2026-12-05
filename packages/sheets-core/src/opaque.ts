@@ -30,6 +30,8 @@ export interface OpaqueIgnoredErrorData {
 
 /** What one sheet keeps. Absent from a sheet that keeps nothing. */
 export interface SheetOpaqueData {
+  /** The `sheetId` the file gave the sheet, when it is not the sheet's place and kept content names sheets by it (`XlsxOpaqueSheet.sheetId`). */
+  sheetId?: number;
   fragments: XlsxOpaqueFragment[];
   rels?: XlsxOpaqueRel[];
   rowBreaks?: OpaqueBreakData[];
@@ -150,8 +152,9 @@ export function sanitizeSheetOpaque(value: unknown): SheetOpaqueData | undefined
   const rowBreaks = sanitizeBreaks(value.rowBreaks);
   const colBreaks = sanitizeBreaks(value.colBreaks);
   const ignoredErrors = sanitizeIgnored(value.ignoredErrors);
-  if (fragments.length === 0 && !rels && !rowBreaks && !colBreaks && !ignoredErrors) return undefined;
-  return { fragments, ...(rels ? { rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignoredErrors ? { ignoredErrors } : {}) };
+  const sheetId = typeof value.sheetId === 'number' && Number.isInteger(value.sheetId) && value.sheetId >= 1 && value.sheetId <= 65_000 ? value.sheetId : undefined;
+  if (fragments.length === 0 && !rels && !rowBreaks && !colBreaks && !ignoredErrors && sheetId === undefined) return undefined;
+  return { ...(sheetId === undefined ? {} : { sheetId }), fragments, ...(rels ? { rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignoredErrors ? { ignoredErrors } : {}) };
 }
 
 // ---- ids and positions -----------------------------------------------------------------------------------------------------------------------
@@ -175,6 +178,7 @@ export function anchorSheetOpaque(sheet: AnchorSheet, raw: XlsxOpaqueSheet): She
   const rowBreaks = breaks(raw.rowBreaks, (n) => sheet.ensureRowId(n));
   const colBreaks = breaks(raw.colBreaks, (n) => sheet.ensureColId(n));
   return {
+    ...(raw.sheetId === undefined ? {} : { sheetId: raw.sheetId }),
     fragments: raw.fragments,
     ...(raw.rels && raw.rels.length > 0 ? { rels: raw.rels } : {}),
     ...(rowBreaks ? { rowBreaks } : {}),
@@ -206,7 +210,7 @@ export function resolveSheetOpaque(sheet: Pick<AnchorSheet, 'getRowIndex' | 'get
   }
   const rowBreaks = breaks(data.rowBreaks, (id) => sheet.getRowIndex(id));
   const colBreaks = breaks(data.colBreaks, (id) => sheet.getColIndex(id));
-  return { fragments: data.fragments, ...(data.rels ? { rels: data.rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignored.length > 0 ? { ignoredErrors: ignored } : {}) };
+  return { ...(data.sheetId === undefined ? {} : { sheetId: data.sheetId }), fragments: data.fragments, ...(data.rels ? { rels: data.rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignored.length > 0 ? { ignoredErrors: ignored } : {}) };
 }
 
 // ---- what is kept, for the editor ------------------------------------------------------------------------------------------------------------

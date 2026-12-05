@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { importXlsx } from '../reader';
 import { MAIN_NS, REL_NS, relsXml, zipOf } from '../read/test-support';
 import { MAX_DROPPED } from './reader';
@@ -132,9 +133,37 @@ describe('the elements of a sheet that are kept', () => {
     expect(r.warnings.filter((w) => /no relationship/.test(w))).toHaveLength(3);
   });
 
+  it('two entries whose names differ only in case are one part (the first, in archive order); the other is told and never read', async () => {
+    const r = await read({ sheets: [{ tail: '<drawing r:id="rId1"/>', rels: [['rId1', 'drawing', '../drawings/d.xml']] }], files: { 'xl/drawings/d.xml': '<first/>', 'xl/drawings/D.xml': '<second/>' } });
+    expect(r.opaqueParts?.map((p) => new TextDecoder().decode(p.bytes))).toEqual(['<first/>']);
+    expect(r.opaqueDropped).toEqual([expect.objectContaining({ what: 'part', where: 'xl/drawings/D.xml', reason: 'invalid' })]);
+  });
+
   it('a part that was looked at when its element failed is not told a second time as an orphan', async () => {
     const r = await read({ sheets: [{ tail: '<drawing r:id="rId1"/>', rels: [['rId1', 'drawing', '../drawings/d.xml']] }], files: { 'xl/drawings/d.xml': '<d>', 'xl/drawings/_rels/d.xml.rels': relsXml([['r', 'image', '../media/a.png']]), 'xl/media/a.png': new Uint8Array([1]) } });
     expect((r.opaqueDropped ?? []).map((d) => [d.what, d.reason])).toEqual([['drawing', 'invalid']]);
+  });
+});
+
+describe('the sheetId of a sheet', () => {
+  /** Three sheets whose ids in the file are 7, 2 and 5 (their places are 1, 2 and 3), the first keeping a drawing when `keeps`. */
+  const reordered = async (keeps: boolean) => {
+    const bytes = await book({
+      sheets: [keeps ? { tail: '<drawing r:id="rId1"/>', rels: [['rId1', 'drawing', '../drawings/d.xml']] } : {}, {}, {}],
+      files: keeps ? { 'xl/drawings/d.xml': '<d/>' } : {},
+    });
+    const zip = await JSZip.loadAsync(bytes);
+    zip.file('xl/workbook.xml', (await (zip.file('xl/workbook.xml') as JSZip.JSZipObject).async('string')).replace('sheetId="1"', 'sheetId="7"').replace('sheetId="3"', 'sheetId="5"'));
+    return importXlsx(await zip.generateAsync({ type: 'uint8array' }));
+  };
+  it('is kept on the sheets whose id is not their place when the workbook keeps content, and on no other', async () => {
+    const r = await reordered(true);
+    expect(r.sheets.map((s) => s.opaque?.sheetId)).toEqual([7, undefined, 5]);
+    expect(r.sheets[1].opaque).toBeUndefined();
+    expect(r.sheets[2].opaque).toEqual({ sheetId: 5, fragments: [] });
+  });
+  it('is not kept when nothing is kept: no sheet has to remember an id', async () => {
+    expect((await reordered(false)).sheets.map((s) => s.opaque)).toEqual([undefined, undefined, undefined]);
   });
 });
 
