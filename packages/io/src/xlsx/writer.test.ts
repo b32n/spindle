@@ -595,6 +595,12 @@ describe('exportXlsx: a workbook that is not as the editor has it, and what the 
     expect(await zip.file('xl/worksheets/sheet1.xml')!.async('string')).not.toContain(long);
   });
 
+  it('says, without the id, how many formulas were written as their value because they have no text or a character the file cannot hold', async () => {
+    const warnings: string[] = [];
+    await exportXlsx({ sheets: [{ name: 'S', cells: new Map([['0:0', { value: 1, formula: '"a\u0001"' }], ['1:0', { value: 2, formula: '=' }], ['2:0', { value: 3, formula: '1+2' }]]) }], onWarning: (m) => warnings.push(m) });
+    expect(warnings).toEqual(['2 formula(s) were written as their value only: they have no text or a character the file format cannot hold.']);
+  });
+
   it('says what it left out of the cells and the sheet, each kind once with its count', async () => {
     const cells: Array<[string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]> = [
       ['0:0', { value: 'ok' }],
