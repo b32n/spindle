@@ -285,7 +285,7 @@ def filters_sort(path):
 
 def filters_icons_x14(path):
     b = X.Book(title="Filters by the icon sets of Excel 2010")
-    # filters by the icon sets of Excel 2010 (3Stars, 3Triangles, 5Boxes) and NoIcons ("No icon set", iconId 0: the schema gives iconId as an unsigned int only), in the form [MS-XLSX] 2.2.4 gives: an mc:AlternateContent in the filterColumn, its Choice
+    # filters by the icon sets of Excel 2010 (3Stars, 3Triangles, 5Boxes) and NoIcons ("No icon set"; iconId 0 and a record to be ignored: [MS-XLSX] CT_IconFilter, "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored."), in the form [MS-XLSX] 2.2.4 gives: an mc:AlternateContent in the filterColumn, its Choice
     # Requiring the x14 namespace with the x14 iconFilter, its Fallback customFilters. HAND-AUTHORED from that text and the schema (sml-2009-9-main.xsd), NOT saved by Excel
     # (what the Fallback holds is this fixture's choice); beside a base iconFilter by a set of ECMA-376 (3Arrows). The file hid rows 4 and 6.
     ic = b.sheet("Icons 2010")

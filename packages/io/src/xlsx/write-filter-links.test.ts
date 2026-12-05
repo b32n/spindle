@@ -176,7 +176,7 @@ describe('exportXlsx: autoFilter criteria', () => {
     }
   });
 
-  // [MS-XLSX] ST_IconSetType (x14) lists NoIcons, "No icon set" (Excel's "No Cell Icon" filter); the schema gives iconId only as an unsigned int, so 0 is the one id written
+  // [MS-XLSX] ST_IconSetType (x14) lists NoIcons, "No icon set" (CT_IconFilter: "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored"), so 0 is the one id written
   it('writes a filter by NoIcons in the x14 form with iconId 0, never in the base iconFilter, and reads it back', async () => {
     const columns = [column({ kind: 'icon', iconSet: 'NoIcons', iconId: 0 }, { column: 1 }), column({ kind: 'icon', iconSet: '3Arrows', iconId: 1 }, { column: 2 })];
     const w = await filtered(columns);

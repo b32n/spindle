@@ -43,7 +43,8 @@ const DYNAMIC_TYPES: ReadonlySet<string> = new Set([
   'Q1', 'Q2', 'Q3', 'Q4', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12',
 ]);
 
-/** ST_IconSetType: the 17 sets of ECMA-376, the three of Excel 2010 and `NoIcons` ([MS-XLSX] x14, "No icon set": the filter on cells without an icon; the four are written only in the x14 `iconFilter`, read in either). */
+/** ST_IconSetType: the 17 sets of ECMA-376, the three of Excel 2010 and `NoIcons` ([MS-XLSX] x14, "No icon set"; the four are written only in the x14 `iconFilter`, read in either). `NoIcons` is not a filter on cells
+ * without an icon: CT_IconFilter says "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored." The record is kept as the file had it. */
 const ICON_SETS: ReadonlySet<string> = new Set([
   '3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray',
   '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons',
@@ -51,7 +52,7 @@ const ICON_SETS: ReadonlySet<string> = new Set([
 
 /**
  * The largest `iconId` an icon set has: the number in its name is how many icons it holds, numbered from 0 (`3Stars` has 0 to 2); `NoIcons`
- * has the one id 0 (the schema types `iconId` as an unsigned int only, so what Excel writes for it is a question for the Excel check).
+ * has the one id 0: [MS-XLSX] CT_IconFilter says "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored." (for the 3-, 4- and 5-icon sets it bounds `iconId` at 2, 3 and 4).
  * `undefined` for a name that is no set.
  */
 export const maxIconId = (set: string): number | undefined => (set === 'NoIcons' ? 0 : ICON_SETS.has(set) ? Number(set[0]) - 1 : undefined);

@@ -408,7 +408,7 @@ describe('autoFilter: the mc:AlternateContent of a filter column ([MS-XLSX] 2.2.
     });
   });
 
-  it('reads NoIcons ("No icon set", the filter on cells without an icon) with iconId 0 in the x14 form, and any unsigned id', () => {
+  it('reads NoIcons ("No icon set", a record the specification says to ignore) with iconId 0 in the x14 form, and any unsigned id', () => {
     expect(criteriaIn(alt(choice(ICON('NoIcons', 0)), CUSTOM))).toEqual(ICON_CRITERIA('NoIcons', 0));
     expect(criteriaIn(alt(choice(ICON('NoIcons', 3)), CUSTOM))).toEqual(ICON_CRITERIA('NoIcons', 3));
     incompleteEmpty(alt(choice('<x14:iconFilter iconSet="NoIcons"/>'), CUSTOM));
