@@ -163,8 +163,10 @@ describe('rows and columns inserted and deleted on a sheet that keeps content', 
     expect((await saved()).ignored).toBe('B5:C7');
     sheet.deleteRows(10, 1);
     expect((await saved()).rows).toBeUndefined();
-    // deleting a corner of the range takes the range
+    // deleting a corner of the range shrinks it, as a range of the sheet; deleting what is left of it takes the range
     sheet.deleteRows(4, 1);
+    expect((await saved()).ignored).toBe('B5:C6');
+    sheet.deleteRows(4, 2);
     expect((await saved()).ignored).toBeUndefined();
     sheet.deleteCols(4, 1);
     expect((await saved()).cols).toBeUndefined();

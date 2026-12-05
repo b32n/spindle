@@ -266,15 +266,16 @@ describe('what is left out or stays when rows and columns go, told by the export
     return wb;
   }
 
-  it('a page break and an ignored range that lose their row or column are left out and told, with where they were', async () => {
+  it('a page break whose row or column is deleted, and an ignored range of which nothing stays, are left out and told, with where they were; an ignored range with a corner deleted shrinks like every other range', async () => {
     const wb = await withKept('<rowBreaks count="1" manualBreakCount="1"><brk id="9" max="16383" man="1"/></rowBreaks><colBreaks count="1"><brk id="3" man="1"/></colBreaks><ignoredErrors><ignoredError sqref="A3:B6 D2" numberStoredAsText="1"/></ignoredErrors>');
     const sheet = wb.getSheet() as SheetImpl;
     sheet.deleteRows(9, 1);
     sheet.deleteCols(3, 1);
     sheet.deleteRows(2, 1); // the first row of the first range
     const out = await save(wb);
+    // (A3:B6 lost its first row: it is A3:B5 now, and D2 lost its column: nothing of it stays)
+    expect(await out.text('xl/worksheets/sheet1.xml')).toContain('<ignoredError sqref="A3:B5" numberStoredAsText="1"/>');
     expect(kept(out.warnings)).toEqual([
-      'xlsx.package.keptAnchor: sheet "Sheet1", ignored errors A3:B6: its row or column was deleted, so it is not written.',
       'xlsx.package.keptAnchor: sheet "Sheet1", ignored errors D2: its row or column was deleted, so it is not written.',
       'xlsx.package.keptAnchor: sheet "Sheet1", page breaks row 10: its row or column was deleted, so it is not written.',
       'xlsx.package.keptAnchor: sheet "Sheet1", page breaks column D: its row or column was deleted, so it is not written.',

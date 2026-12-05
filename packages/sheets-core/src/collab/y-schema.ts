@@ -62,6 +62,7 @@ import type {
 } from '../types';
 import type { SheetCommentThread } from '../comments';
 import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
+import { MAX_HEIR_ENTRIES, sanitizeLineHeirs, type KeptHeirs, type LineHeirs } from '../kept-heirs';
 import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
 
 /**
@@ -342,6 +343,35 @@ export function readSheetOpaque(meta: Y.Map<unknown>): SheetOpaqueData | undefin
   return content === undefined || edits === undefined ? content : { ...content, edits };
 }
 
+/** The flat keys of a sheet's meta that hold the heirs of the corners of kept ranges that a delete took away (S15): `keptHeir:r:<id>` / `keptHeir:c:<id>`, one key each so that two peers deleting at once never overwrite each other. */
+const KEPT_HEIR_PREFIX = 'keptHeir:';
+
+/** Write heirs of deleted corners to a sheet's meta (a key each; the others stay). */
+export function writeKeptHeirs(meta: Y.Map<unknown>, entries: Iterable<[string, LineHeirs]>): void {
+  for (const [key, heirs] of entries) {
+    const clean = sanitizeLineHeirs(heirs);
+    if (clean && (key.startsWith('r:') || key.startsWith('c:'))) meta.set(KEPT_HEIR_PREFIX + key, clean);
+  }
+}
+
+/** The heirs of a sheet's deleted corners from its meta, rebuilt from whatever a peer wrote (`undefined` when none). */
+export function readKeptHeirs(meta: Y.Map<unknown>): KeptHeirs | undefined {
+  const out: KeptHeirs = new Map();
+  for (const [k, v] of meta.entries()) {
+    if (out.size >= MAX_HEIR_ENTRIES) break;
+    if (!k.startsWith(KEPT_HEIR_PREFIX)) continue;
+    const heirs = sanitizeLineHeirs(v);
+    const key = k.slice(KEPT_HEIR_PREFIX.length);
+    if (heirs && (key.startsWith('r:') || key.startsWith('c:')) && key.length > 2) out.set(key, heirs);
+  }
+  return out.size > 0 ? out : undefined;
+}
+
+function readKeptHeirsEntries(meta: Y.Map<unknown>): Array<[string, LineHeirs]> | undefined {
+  const heirs = readKeptHeirs(meta);
+  return heirs === undefined ? undefined : [...heirs];
+}
+
 const COL_FORMAT_PREFIX = 'colFormat:';
 const ROW_FORMAT_PREFIX = 'rowFormat:';
 
@@ -594,6 +624,7 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
     }
   }
   writeSheetOpaque(t.meta, data.config.opaque);
+  writeKeptHeirs(t.meta, data.config.keptHeirs ?? []);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {
@@ -847,6 +878,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
       opaque: readSheetOpaque(t.meta),
+      keptHeirs: readKeptHeirsEntries(t.meta),
     },
     rowCount,
     colCount,

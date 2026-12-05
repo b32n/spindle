@@ -3,6 +3,7 @@
 // `onWarning` the lines it gets, so all three say the same, from the order maps of the sheets (which every peer of a room has).
 
 import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
+import { resolveLine } from './kept-heirs';
 import { resolveSheetOpaqueNoted, stayPut, type KeptNote } from './opaque';
 import { resolveRefs, type RefResolveEnv } from './opaque-refs';
 import type { SheetImpl } from './sheet';
@@ -53,8 +54,14 @@ export function resolveEnv(workbook: WorkbookImpl, fileNames?: ReadonlyMap<strin
       const s = sheet(id);
       return s === undefined ? undefined : (fileNames?.get(id) ?? s.name);
     },
-    rowIndex: (id, line) => sheet(id)?.getRowIndex(line),
-    colIndex: (id, line) => sheet(id)?.getColIndex(line),
+    rowIndex: (id, line, toward) => {
+      const s = sheet(id);
+      return s === undefined ? undefined : toward === undefined ? s.getRowIndex(line) : resolveLine(s.config.keptHeirs, 'row', line, toward, (x) => s.getRowIndex(x));
+    },
+    colIndex: (id, line, toward) => {
+      const s = sheet(id);
+      return s === undefined ? undefined : toward === undefined ? s.getColIndex(line) : resolveLine(s.config.keptHeirs, 'col', line, toward, (x) => s.getColIndex(x));
+    },
   };
 }
 

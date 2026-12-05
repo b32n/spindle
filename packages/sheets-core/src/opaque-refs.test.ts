@@ -6,9 +6,6 @@ import {
   resolveRefs,
   sanitizeAnchors,
   scanRefSpans,
-  shrinkRangeCorners,
-  type DeletedLines,
-  type OpaqueRefData,
   type OpaqueAnchorData,
   type RefAnchorEnv,
   type RefResolveEnv,
@@ -449,39 +446,5 @@ describe('moveRowIds', () => {
     expect(moveRowIds(list, 'd', 'elsewhere', new Map([['a', 'z']]))).toBe(list);
     // a range that names the sheet with a prefix of its own is on that sheet whatever the text is of
     expect(moveRowIds(anchors(ref({ sheet: 'o' })), 'd', 'o', new Map([['a', 'z']]))[0].refs?.[0].r1).toBe('z');
-  });
-});
-
-describe('shrinkRangeCorners (a delete of rows or columns: the corners of a range that stay)', () => {
-  const ref = (over: Partial<OpaqueRefData>): OpaqueRefData => ({ text: 'x', form: 'range', r1: 'r2', c1: 'c2', r2: 'r5', c2: 'c5', at: [1, 1, 4, 4], ...over });
-  const anchor = (...refs: OpaqueRefData[]): OpaqueAnchorData => ({ start: 0, end: 1, refs });
-  const lines = (over: Partial<DeletedLines>): DeletedLines => ({ axis: 'row', target: 'S', gone: new Set(['r2']), after: 'r3', before: 'r1', ...over });
-  const first = (out: readonly OpaqueAnchorData[]): OpaqueRefData => (out[0].refs as OpaqueRefData[])[0];
-
-  it('a deleted top corner becomes the line that takes its place, a deleted bottom corner the line before the deleted ones; the other axis is not touched', () => {
-    expect(first(shrinkRangeCorners([anchor(ref({}))], 'S', lines({})))).toMatchObject({ r1: 'r3', r2: 'r5', c1: 'c2', c2: 'c5' });
-    expect(first(shrinkRangeCorners([anchor(ref({}))], 'S', lines({ gone: new Set(['r5']) })))).toMatchObject({ r1: 'r2', r2: 'r1' });
-    expect(first(shrinkRangeCorners([anchor(ref({}))], 'S', lines({ axis: 'col', gone: new Set(['c2']), after: 'c3' })))).toMatchObject({ c1: 'c3', c2: 'c5', r1: 'r2' });
-    expect(first(shrinkRangeCorners([anchor(ref({}))], 'S', lines({ axis: 'col', gone: new Set(['c5']), before: 'c4' })))).toMatchObject({ c1: 'c2', c2: 'c4' });
-  });
-
-  it('leaves a range of which nothing stays, a corner with no line to move onto, ranges of another sheet, a range with no corner deleted, and anchors with no ranges', () => {
-    const list = [anchor(ref({})), anchor(ref({ sheet: 'T' })), { start: 2, end: 3, sheet: 'S' }];
-    expect(shrinkRangeCorners(list, 'S', lines({ gone: new Set(['r3']) }))).toBe(list);
-    expect(shrinkRangeCorners(list, 'S', lines({ gone: new Set(['r2', 'r5']) }))).toBe(list);
-    expect(shrinkRangeCorners(list, 'S', lines({ after: undefined }))).toBe(list);
-    expect(shrinkRangeCorners(list, 'S', lines({ gone: new Set(['r5']), before: undefined }))).toBe(list);
-    // an open side (whole columns, an end at the last row) has no corner to move, the other side does
-    expect(first(shrinkRangeCorners([anchor(ref({ r2: undefined }))], 'S', lines({})))).toMatchObject({ r1: 'r3' });
-    expect(first(shrinkRangeCorners([anchor(ref({ r1: undefined }))], 'S', lines({ gone: new Set(['r5']) })))).toMatchObject({ r2: 'r1' });
-    expect(shrinkRangeCorners([anchor(ref({ r1: undefined }))], 'S', lines({ gone: new Set(['r5']), before: undefined }))).toEqual([anchor(ref({ r1: undefined }))]);
-    // the whole range deleted with an open end
-    expect(shrinkRangeCorners([anchor(ref({ r2: undefined }))], 'S', lines({ after: undefined }))).toEqual([anchor(ref({ r2: undefined }))]);
-  });
-
-  it('a range of the text with a sheet prefix is the sheet it names, and ranges without one are the sheet the text is of; one anchor with several ranges changes only the ones that need it', () => {
-    const out = shrinkRangeCorners([anchor(ref({ sheet: 'S' }), ref({ sheet: 'T' }), ref({ r1: 'r9' }))], 'U', lines({}));
-    expect((out[0].refs as OpaqueRefData[]).map((r) => r.r1)).toEqual(['r3', 'r2', 'r9']);
-    expect(shrinkRangeCorners([anchor(ref({}))], 'U', lines({}))).toEqual([anchor(ref({}))]);
   });
 });

@@ -53,12 +53,14 @@ import {
   mergedRegionKey,
   OPAQUE_EDITS_KEY,
   writeSheetOpaque,
+  writeKeptHeirs,
   replaceYDocFromData,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { keptAnchorLine, resolveKept } from './kept-resolve';
-import { moveRowIds, shrinkRangeCorners, type DeletedLines, type OpaqueAnchorData } from './opaque-refs';
+import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
+import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
 import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
@@ -2241,6 +2243,7 @@ export class WorkbookImpl implements Workbook {
         autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
         sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
         opaque: sheet.config.opaque,
+        keptHeirs: sheet.config.keptHeirs ? Array.from(sheet.config.keptHeirs.entries()).map(([k, v]) => [k, { ...v }] as [string, LineHeirs]) : undefined,
       };
 
       const threads = sheet.comments.toJSON();
@@ -2448,6 +2451,7 @@ export class WorkbookImpl implements Workbook {
       }
       // what the sheet keeps as written (anchored by stable ids in any case)
       sheet.config.opaque = sanitizeSheetOpaque(sheetData.config.opaque);
+      sheet.config.keptHeirs = sanitizeHeirs(sheetData.config.keptHeirs);
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
       sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
@@ -2927,7 +2931,7 @@ export class WorkbookImpl implements Workbook {
     );
     sheet.__setBeforeDeleteListener((edit) => {
       this.retargetRangeCorners(sheet, edit);
-      this.shrinkKeptRanges(sheet, edit);
+      this.recordKeptHeirs(sheet, edit);
     });
     sheet.__setRowsPermutedListener((rows) => this.keepKeptRangesInPlace(sheet.id, rows));
   }
@@ -2944,36 +2948,41 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * Before a delete drops rows or columns: a range of kept content whose top (left) or bottom (right) corner is among them shrinks, as a range of the sheet does (the corner
-   * becomes the line that takes its place, or the last one that stays before the deleted ones), so it stays where the rows and columns it covered are now, whatever was
-   * inserted before. A range of which nothing stays is left alone (the export keeps it where the file had it and tells it). The corners are written to the room with the delete
-   * (`onStructureChange` carries them in its transaction), so a peer's export has them and an undo takes both back.
+   * Before a delete drops rows or columns: every corner of a range of kept content that is among them gets its heirs (`kept-heirs.ts`): the lines next to the deleted block, so the
+   * corner is the first of them that stays, wherever the rows and columns are by then (an insert before it, a delete by another peer at the same moment). The range is not edited:
+   * what it is now is worked out when it is read, from the order maps and these heirs, which is why two peers deleting next to each other end with the same ranges whatever the order they
+   * arrive in. A range of which nothing stays is told and kept where the file had it. The heirs are written to the room with the delete (`onStructureChange` carries them in its
+   * transaction, a key for each corner, so two peers' heirs never overwrite each other), and an undo takes the delete back, which makes the heirs unused.
    */
-  private shrinkKeptRanges(edited: SheetImpl, edit: StructuralEdit): void {
+  private recordKeptHeirs(edited: SheetImpl, edit: StructuralEdit): void {
     if (edit.count <= 0) return;
-    const rows = edit.axis === 'row';
-    const idAt = (i: number): string | undefined => (rows ? edited.getRowId(i) : edited.getColId(i));
-    const gone = new Set<string>();
-    for (let i = edit.start; i < edit.start + edit.count; i++) {
-      const id = idAt(i);
-      if (id !== undefined) gone.add(id);
+    const axis: Axis = edit.axis;
+    const rows = axis === 'row';
+    const corners = new Set<string>();
+    for (const sheet of this.sheets.values()) {
+      const data = (sheet as SheetImpl).config.opaque;
+      for (const f of data?.fragments ?? []) if (f.anchors !== undefined) cornerIds(f.anchors, sheet.id, edited.id, axis, corners);
+      if (sheet === edited) {
+        for (const e of data?.ignoredErrors ?? []) {
+          for (const r of e.regions) for (const id of rows ? [r.startRowId, r.endRowId] : [r.startColId, r.endColId]) corners.add(id);
+        }
+      }
     }
-    if (gone.size === 0) return;
-    const size = rows ? edited.rowCount : edited.colCount;
-    // (a line with no id yet gets one: the corner needs something to be)
-    const ensure = (i: number): string => (rows ? edited.ensureRowId(i) : edited.ensureColId(i));
-    const lines: DeletedLines = {
-      axis: edit.axis,
-      target: edited.id,
-      gone,
-      after: edit.start + edit.count < size ? ensure(edit.start + edit.count) : undefined,
-      before: edit.start > 0 ? ensure(edit.start - 1) : undefined,
-    };
-    const changes = this.editKeptAnchors((anchors, own) => shrinkRangeCorners(anchors, own, lines));
-    this.pendingKeptWrite = changes.touched.length > 0 || changes.graphChanged ? changes : undefined;
+    for (const entry of this.opaque?.partAnchors ?? []) cornerIds(entry.anchors, entry.sheet ?? '', edited.id, axis, corners);
+    const existing = edited.config.keptHeirs;
+    if (corners.size === 0 && (existing?.size ?? 0) === 0) return;
+    const entries = heirsForDelete(existing, corners, axis, edit.start, edit.count, {
+      idAt: (i) => (rows ? edited.getRowId(i) : edited.getColId(i)),
+      ensure: (i) => (rows ? edited.ensureRowId(i) : edited.ensureColId(i)),
+      indexOf: (id) => (rows ? edited.getRowIndex(id) : edited.getColIndex(id)),
+      size: rows ? edited.rowCount : edited.colCount,
+    });
+    if (entries.size === 0) return;
+    edited.config.keptHeirs = new Map([...(existing ?? []), ...entries]);
+    this.pendingHeirsWrite = { sheet: edited, entries };
   }
 
-  private pendingKeptWrite: { touched: SheetImpl[]; graphChanged: boolean } | undefined;
+  private pendingHeirsWrite: { sheet: SheetImpl; entries: Map<string, LineHeirs> } | undefined;
 
   /** Apply `edit` to the anchors of every kept fragment and of the kept parts; returns what changed (the sheets whose kept content, and whether the kept graph). */
   private editKeptAnchors(edit: (anchors: readonly OpaqueAnchorData[], own: string) => readonly OpaqueAnchorData[]): { touched: SheetImpl[]; graphChanged: boolean } {
@@ -3006,6 +3015,12 @@ export class WorkbookImpl implements Workbook {
       }
     }
     return { touched, graphChanged };
+  }
+
+  /** Write the heirs of deleted corners to the room (inside the caller's transaction): one key each. */
+  private writeKeptHeirs(sheet: SheetImpl, entries: ReadonlyMap<string, LineHeirs>): void {
+    const ySheet = getWorkbookYTypes(this.collabHandle!.ydoc).sheets.get(sheet.id);
+    if (ySheet) writeKeptHeirs(getSheetYTypes(ySheet).meta, entries);
   }
 
   /** Write kept content that changed to the room (inside the caller's transaction). */
@@ -3042,11 +3057,11 @@ export class WorkbookImpl implements Workbook {
         this.mirrorSheetStructure(sheetId);
         for (const { sheetId: id, row, col } of shifted) this.mirrorCellWrite(id, row, col);
         this.mirrorNames(namesChanged);
-        // (the corners a delete moved were changed before it, and go with it)
-        if (this.pendingKeptWrite) this.writeKeptAnchors(this.pendingKeptWrite);
+        // (the heirs of the corners a delete took away were worked out before it, and go with it)
+        if (this.pendingHeirsWrite) this.writeKeptHeirs(this.pendingHeirsWrite.sheet, this.pendingHeirsWrite.entries);
       });
     }
-    this.pendingKeptWrite = undefined;
+    this.pendingHeirsWrite = undefined;
   }
 
   /**

@@ -267,6 +267,7 @@ export const stayPut = (element: string): boolean => STAYS_PUT.has(element);
 /** A sheet's kept elements with the anchors at the positions they are at now (what the export writes), and what did not follow. An anchor whose row or column has been deleted is left out and told. */
 export function resolveSheetOpaqueNoted(sheet: Pick<AnchorSheet, 'getRowIndex' | 'getColIndex'>, data: SheetOpaqueData, refs?: { env: RefResolveEnv; sheetId: string }): { sheet: XlsxOpaqueSheet; notes: KeptNote[] } {
   const notes: KeptNote[] = [];
+  // (a page break is one line, not a range with corners to shrink: when its row or column is deleted the break goes with it, as in Excel, and it is told)
   const breaks = (list: readonly OpaqueBreakData[] | undefined, at: (id: string) => number | undefined, axis: string): XlsxOpaqueBreak[] | undefined => {
     const out: XlsxOpaqueBreak[] = [];
     for (const { id, at: was, ...rest } of list ?? []) {
@@ -283,11 +284,16 @@ export function resolveSheetOpaqueNoted(sheet: Pick<AnchorSheet, 'getRowIndex' |
       const endRow = sheet.getRowIndex(r.endRowId);
       const startCol = sheet.getColIndex(r.startColId);
       const endCol = sheet.getColIndex(r.endColId);
-      if (startRow === undefined || endRow === undefined || startCol === undefined || endCol === undefined) {
+      if (startRow !== undefined && endRow !== undefined && startCol !== undefined && endCol !== undefined) {
+        return [{ startRow: Math.min(startRow, endRow), endRow: Math.max(startRow, endRow), startCol: Math.min(startCol, endCol), endCol: Math.max(startCol, endCol) }];
+      }
+      // a corner whose line was deleted is the first of its heirs that stays, as for every other range (a range with nothing left of it is dropped: Excel removes it, and it is told)
+      const [sr, er, sc, ec]: Array<number | undefined> = refs === undefined ? [] : [refs.env.rowIndex(refs.sheetId, r.startRowId, 'after'), refs.env.rowIndex(refs.sheetId, r.endRowId, 'before'), refs.env.colIndex(refs.sheetId, r.startColId, 'after'), refs.env.colIndex(refs.sheetId, r.endColId, 'before')];
+      if (sr === undefined || er === undefined || sc === undefined || ec === undefined || sr > er || sc > ec) {
         notes.push({ what: 'ignored errors', range: e.ranges?.[i] ?? '', reason: 'dropped' });
         return [];
       }
-      return [{ startRow: Math.min(startRow, endRow), endRow: Math.max(startRow, endRow), startCol: Math.min(startCol, endCol), endCol: Math.max(startCol, endCol) }];
+      return [{ startRow: sr, endRow: er, startCol: sc, endCol: ec }];
     });
     if (ranges.length > 0) ignored.push({ ranges, flags: e.flags });
   }
