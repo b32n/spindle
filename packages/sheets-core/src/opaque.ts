@@ -3,19 +3,24 @@
 // parts are held by hash in the workbook (`WorkbookImpl.opaqueParts`); what is here is the graph that names them (`WorkbookOpaqueData`) and the elements of
 // each sheet (`SheetOpaqueData`). Everything that crosses a boundary (a file, a peer, a saved document) is rebuilt by the sanitizers below, never spread.
 //
-// Two kinds of sheet element are anchored to rows and columns by stable ids, like a merged region, so an insert or a delete moves them with the
-// rows: the manual page breaks and the ranges whose errors are ignored. The other elements name cells inside their own text (a table's range, a sparkline's
-// data, a drawing's anchor): they stay where the file put them, and the editor says so when rows or columns are inserted or deleted (`PreservedContent.keptInPlace`).
+// What names rows and columns is anchored to them by stable ids, like a merged region, so an insert or a delete moves it with the rows: the manual page breaks
+// and the ranges whose errors are ignored, and every plain range inside the kept text of a sheet (sparklines, x14 conditional formats and validations, protected
+// ranges, custom views...) or of a kept part (a table's range, a pivot table's location and source, a chart's series): see `opaque-refs.ts`. What cannot follow (a
+// range whose corner row or column was deleted, a name or a 3-D reference in place of a range) and what the editor does not move (the anchors inside a drawing:
+// plan S16 owns them) is kept where the file put it, and told when the file is written and in the editor (`PreservedContent`, `keptAnchorLines`).
 
 import type { XlsxOpaqueBreak, XlsxOpaqueFragment, XlsxOpaqueIgnoredError, XlsxOpaquePart, XlsxOpaqueRel, XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { isOpaqueHash } from '@b32nio/spindle-shared/opaque';
 import { sanitizePlainRegion } from './filters';
 import { isLineId } from './line-format';
+import { anchorRefs, columnLetters, resolveRefs, sanitizeAnchors, type KeptAnchorNote, type OpaqueAnchorData, type RefAnchorEnv, type RefResolveEnv, type RefScope } from './opaque-refs';
 import type { MergedRegion } from './types';
 
 /** One manual page break: `id` is the id of the row (or column) the break is above (left of). */
 export interface OpaqueBreakData {
   id: string;
+  /** Where the break was in the file (0-based), for the report when its row or column is deleted. */
+  at?: number;
   min?: number;
   max?: number;
   man?: true;
@@ -26,13 +31,22 @@ export interface OpaqueBreakData {
 export interface OpaqueIgnoredErrorData {
   regions: MergedRegion[];
   flags: string[];
+  /** The ranges as the file had them (`A1:B2`), for the report when a corner row or column is deleted. */
+  ranges?: string[];
+}
+
+/** An element kept as written, with the places in its text that hold plain ranges (`opaque-refs.ts`). */
+export interface OpaqueFragmentData extends XlsxOpaqueFragment {
+  anchors?: OpaqueAnchorData[];
 }
 
 /** What one sheet keeps. Absent from a sheet that keeps nothing. */
 export interface SheetOpaqueData {
   /** The `sheetId` the file gave the sheet, when it is not the sheet's place and kept content names sheets by it (`XlsxOpaqueSheet.sheetId`). */
   sheetId?: number;
-  fragments: XlsxOpaqueFragment[];
+  fragments: OpaqueFragmentData[];
+  /** How many times rows or columns were inserted or deleted on this sheet since the file was read (shared: a flat key of the sheet's meta, outside the content). */
+  edits?: number;
   rels?: XlsxOpaqueRel[];
   rowBreaks?: OpaqueBreakData[];
   colBreaks?: OpaqueBreakData[];
@@ -44,6 +58,15 @@ export interface WorkbookOpaqueData {
   parts: XlsxOpaquePart[];
   fragments: XlsxOpaqueFragment[];
   rels: XlsxOpaqueRel[];
+  /** The places that hold plain ranges in the kept parts that have some (tables, pivot tables and caches, charts), by part name; `sheet` is the sheet a table or pivot table is on. */
+  partAnchors?: OpaquePartAnchors[];
+}
+
+export interface OpaquePartAnchors {
+  name: string;
+  scope: RefScope;
+  sheet?: string;
+  anchors: OpaqueAnchorData[];
 }
 
 // ---- bounds (a peer or a saved document can hold anything: every count and size is bounded) ------------------------------------------------
@@ -91,15 +114,30 @@ function sanitizeRels(value: unknown): XlsxOpaqueRel[] | undefined {
   return out.length > 0 ? out : undefined;
 }
 
-function sanitizeFragments(value: unknown, max: number): XlsxOpaqueFragment[] {
+function sanitizeFragments(value: unknown, max: number): OpaqueFragmentData[] {
   if (!Array.isArray(value)) return [];
-  const out: XlsxOpaqueFragment[] = [];
+  const out: OpaqueFragmentData[] = [];
   for (const item of value.slice(0, max)) {
     if (!isObject(item) || !str(item.element, MAX_ELEMENT) || !str(item.xml, MAX_FRAGMENT_TEXT)) continue;
     const rels = sanitizeRels(item.rels);
-    out.push({ element: item.element, xml: item.xml, ...(rels ? { rels } : {}) });
+    const anchors = sanitizeAnchors(item.anchors);
+    out.push({ element: item.element, xml: item.xml, ...(rels ? { rels } : {}), ...(anchors ? { anchors } : {}) });
   }
   return out;
+}
+
+const PART_SCOPES: ReadonlySet<string> = new Set<RefScope>(['sheet', 'table', 'pivotTable', 'pivotCache', 'chart']);
+
+function sanitizePartAnchors(value: unknown): OpaquePartAnchors[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: OpaquePartAnchors[] = [];
+  for (const item of value.slice(0, MAX_OPAQUE_PARTS)) {
+    if (!isObject(item) || !str(item.name, MAX_NAME) || typeof item.scope !== 'string' || !PART_SCOPES.has(item.scope)) continue;
+    const anchors = sanitizeAnchors(item.anchors);
+    if (!anchors) continue;
+    out.push({ name: `\0${item.name}`.slice(1), scope: item.scope as RefScope, ...(str(item.sheet, 64) ? { sheet: `\0${item.sheet}`.slice(1) } : {}), anchors });
+  }
+  return out.length > 0 ? out : undefined;
 }
 
 /** The kept parts of a workbook, rebuilt from anything: only well-formed entries (names, 64-digit hashes, content types as text), at most `MAX_OPAQUE_PARTS`. `undefined` when nothing is left. */
@@ -113,7 +151,8 @@ export function sanitizeWorkbookOpaque(value: unknown): WorkbookOpaqueData | und
   }
   const fragments = sanitizeFragments(value.fragments, MAX_SHEET_FRAGMENTS);
   const rels = sanitizeRels(value.rels) ?? [];
-  return parts.length > 0 || fragments.length > 0 || rels.length > 0 ? { parts, fragments, rels } : undefined;
+  const partAnchors = sanitizePartAnchors(value.partAnchors);
+  return parts.length > 0 || fragments.length > 0 || rels.length > 0 ? { parts, fragments, rels, ...(partAnchors ? { partAnchors } : {}) } : undefined;
 }
 
 function sanitizeBreaks(value: unknown): OpaqueBreakData[] | undefined {
@@ -122,6 +161,7 @@ function sanitizeBreaks(value: unknown): OpaqueBreakData[] | undefined {
   for (const item of value.slice(0, MAX_BREAKS)) {
     if (!isObject(item) || !isLineId(item.id)) continue;
     const b: OpaqueBreakData = { id: `\0${item.id}`.slice(1) };
+    if (count(item.at, 1_048_576)) b.at = item.at;
     if (count(item.min, 1_048_576)) b.min = item.min;
     if (count(item.max, 1_048_576)) b.max = item.max;
     if (item.man === true) b.man = true;
@@ -139,7 +179,8 @@ function sanitizeIgnored(value: unknown): OpaqueIgnoredErrorData[] | undefined {
     const regions = item.regions.slice(0, MAX_REGIONS).flatMap((r) => sanitizePlainRegion(r) ?? []);
     if (regions.length === 0) continue;
     const flags = Array.isArray(item.flags) ? item.flags.filter((f): f is string => str(f, MAX_FLAG)).slice(0, MAX_FLAGS) : [];
-    out.push({ regions, flags });
+    const ranges = Array.isArray(item.ranges) ? item.ranges.filter((r): r is string => str(r, 32)).slice(0, MAX_REGIONS) : [];
+    out.push({ regions, flags, ...(ranges.length > 0 ? { ranges } : {}) });
   }
   return out.length > 0 ? out : undefined;
 }
@@ -153,8 +194,9 @@ export function sanitizeSheetOpaque(value: unknown): SheetOpaqueData | undefined
   const colBreaks = sanitizeBreaks(value.colBreaks);
   const ignoredErrors = sanitizeIgnored(value.ignoredErrors);
   const sheetId = typeof value.sheetId === 'number' && Number.isInteger(value.sheetId) && value.sheetId >= 1 && value.sheetId <= 65_000 ? value.sheetId : undefined;
+  const edits = count(value.edits, 1_000_000_000) && value.edits > 0 ? value.edits : undefined;
   if (fragments.length === 0 && !rels && !rowBreaks && !colBreaks && !ignoredErrors && sheetId === undefined) return undefined;
-  return { ...(sheetId === undefined ? {} : { sheetId }), fragments, ...(rels ? { rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignoredErrors ? { ignoredErrors } : {}) };
+  return { ...(sheetId === undefined ? {} : { sheetId }), ...(edits === undefined ? {} : { edits }), fragments, ...(rels ? { rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignoredErrors ? { ignoredErrors } : {}) };
 }
 
 // ---- ids and positions -----------------------------------------------------------------------------------------------------------------------
@@ -167,19 +209,36 @@ export interface AnchorSheet {
   getColIndex(colId: string): number | undefined;
 }
 
-/** A sheet's kept elements as the reader found them, anchored to the rows and columns by id. */
-export function anchorSheetOpaque(sheet: AnchorSheet, raw: XlsxOpaqueSheet): SheetOpaqueData {
+/** The elements of a sheet whose text can hold ranges (the others name no cell). */
+const SCANNED_ELEMENTS: ReadonlySet<string> = new Set(['extLst', 'protectedRanges', 'customSheetViews', 'scenarios', 'cellWatches', 'dataConsolidate']);
+
+/** What anchoring the ranges inside the text of a sheet's elements needs: the places that name sheets, and the sheet this one is. */
+export interface SheetRefs {
+  env: RefAnchorEnv;
+  sheetId: string;
+}
+
+/** A sheet's kept elements as the reader found them, anchored to the rows and columns by id (and, with `refs`, the ranges inside their text). */
+export function anchorSheetOpaque(sheet: AnchorSheet, raw: XlsxOpaqueSheet, refs?: SheetRefs): SheetOpaqueData {
   const breaks = (list: readonly XlsxOpaqueBreak[] | undefined, ensure: (n: number) => string): OpaqueBreakData[] | undefined =>
-    list && list.length > 0 ? list.map(({ id, ...rest }) => ({ id: ensure(id), ...rest })) : undefined;
+    list && list.length > 0 ? list.map(({ id, ...rest }) => ({ id: ensure(id), at: id, ...rest })) : undefined;
   const ignored: OpaqueIgnoredErrorData[] | undefined = raw.ignoredErrors?.map((e: XlsxOpaqueIgnoredError) => ({
     regions: e.ranges.map((r) => ({ startRowId: sheet.ensureRowId(r.startRow), startColId: sheet.ensureColId(r.startCol), endRowId: sheet.ensureRowId(r.endRow), endColId: sheet.ensureColId(r.endCol) })),
     flags: e.flags,
+    ranges: e.ranges.map((r) => `${columnLetters(r.startCol)}${r.startRow + 1}:${columnLetters(r.endCol)}${r.endRow + 1}`).slice(0, MAX_REGIONS),
   }));
   const rowBreaks = breaks(raw.rowBreaks, (n) => sheet.ensureRowId(n));
   const colBreaks = breaks(raw.colBreaks, (n) => sheet.ensureColId(n));
+  const fragments: OpaqueFragmentData[] = refs
+    ? raw.fragments.map((f) => {
+        if (!SCANNED_ELEMENTS.has(f.element)) return f;
+        const anchors = anchorRefs(f.xml, 'sheet', refs.sheetId, refs.env);
+        return anchors.length > 0 ? { ...f, anchors } : f;
+      })
+    : raw.fragments;
   return {
     ...(raw.sheetId === undefined ? {} : { sheetId: raw.sheetId }),
-    fragments: raw.fragments,
+    fragments,
     ...(raw.rels && raw.rels.length > 0 ? { rels: raw.rels } : {}),
     ...(rowBreaks ? { rowBreaks } : {}),
     ...(colBreaks ? { colBreaks } : {}),
@@ -187,42 +246,70 @@ export function anchorSheetOpaque(sheet: AnchorSheet, raw: XlsxOpaqueSheet): She
   };
 }
 
-/** A sheet's kept elements with the anchors at the positions they are at now (what the export writes). An anchor whose row or column has been deleted is left out. */
-export function resolveSheetOpaque(sheet: Pick<AnchorSheet, 'getRowIndex' | 'getColIndex'>, data: SheetOpaqueData): XlsxOpaqueSheet {
-  const breaks = (list: readonly OpaqueBreakData[] | undefined, at: (id: string) => number | undefined): XlsxOpaqueBreak[] | undefined => {
+/** One thing of a sheet's or part's kept content that did not follow the rows and columns, or was left out, for the report. */
+export interface KeptNote {
+  /** What it is, as the editor says it (`extensions (sparklines, slicers, conditional formats)`, `page breaks`...). */
+  what: string;
+  /** The range as the file had it (empty for what has no range of its own, an anchor inside a drawing). */
+  range: string;
+  reason: KeptAnchorNote['reason'] | 'stays';
+}
+
+/** The elements whose own anchors sit inside a part the editor does not read: they stay where the file put them (plan S16 moves drawing objects). */
+const STAYS_PUT: ReadonlySet<string> = new Set(['drawing', 'legacyDrawing', 'controls', 'oleObjects', 'picture']);
+
+/** A sheet's kept elements with the anchors at the positions they are at now (what the export writes), and what did not follow. An anchor whose row or column has been deleted is left out and told. */
+export function resolveSheetOpaqueNoted(sheet: Pick<AnchorSheet, 'getRowIndex' | 'getColIndex'>, data: SheetOpaqueData, refs?: { env: RefResolveEnv; sheetId: string }): { sheet: XlsxOpaqueSheet; notes: KeptNote[] } {
+  const notes: KeptNote[] = [];
+  const breaks = (list: readonly OpaqueBreakData[] | undefined, at: (id: string) => number | undefined, axis: string): XlsxOpaqueBreak[] | undefined => {
     const out: XlsxOpaqueBreak[] = [];
-    for (const { id, ...rest } of list ?? []) {
+    for (const { id, at: was, ...rest } of list ?? []) {
       const index = at(id);
       if (index !== undefined) out.push({ id: index, ...rest });
+      else notes.push({ what: 'page breaks', range: was === undefined ? axis : `${axis} ${was + (axis === 'row' ? 1 : 0)}`, reason: 'dropped' });
     }
     return out.length > 0 ? out : undefined;
   };
   const ignored: XlsxOpaqueIgnoredError[] = [];
   for (const e of data.ignoredErrors ?? []) {
-    const ranges = e.regions.flatMap((r) => {
+    const ranges = e.regions.flatMap((r, i) => {
       const startRow = sheet.getRowIndex(r.startRowId);
       const endRow = sheet.getRowIndex(r.endRowId);
       const startCol = sheet.getColIndex(r.startColId);
       const endCol = sheet.getColIndex(r.endColId);
-      return startRow === undefined || endRow === undefined || startCol === undefined || endCol === undefined ? [] : [{ startRow: Math.min(startRow, endRow), endRow: Math.max(startRow, endRow), startCol: Math.min(startCol, endCol), endCol: Math.max(startCol, endCol) }];
+      if (startRow === undefined || endRow === undefined || startCol === undefined || endCol === undefined) {
+        notes.push({ what: 'ignored errors', range: e.ranges?.[i] ?? '', reason: 'dropped' });
+        return [];
+      }
+      return [{ startRow: Math.min(startRow, endRow), endRow: Math.max(startRow, endRow), startCol: Math.min(startCol, endCol), endCol: Math.max(startCol, endCol) }];
     });
     if (ranges.length > 0) ignored.push({ ranges, flags: e.flags });
   }
-  const rowBreaks = breaks(data.rowBreaks, (id) => sheet.getRowIndex(id));
-  const colBreaks = breaks(data.colBreaks, (id) => sheet.getColIndex(id));
-  return { ...(data.sheetId === undefined ? {} : { sheetId: data.sheetId }), fragments: data.fragments, ...(data.rels ? { rels: data.rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignored.length > 0 ? { ignoredErrors: ignored } : {}) };
+  const rowBreaks = breaks(data.rowBreaks, (id) => sheet.getRowIndex(id), 'row');
+  const colBreaks = breaks(data.colBreaks, (id) => sheet.getColIndex(id), 'column');
+  const edited = (data.edits ?? 0) > 0;
+  const fragments: XlsxOpaqueFragment[] = data.fragments.map(({ anchors, ...f }) => {
+    const what = LABELS[f.element] ?? f.element;
+    if (edited && STAYS_PUT.has(f.element)) notes.push({ what, range: '', reason: 'stays' });
+    if (!refs || !anchors) return f;
+    const done = resolveRefs(f.xml, anchors, refs.sheetId, refs.env);
+    for (const n of done.notes) if (n.reason !== 'notPlain' || edited) notes.push({ what, ...n });
+    return done.text === f.xml ? f : { ...f, xml: done.text };
+  });
+  const out: XlsxOpaqueSheet = { ...(data.sheetId === undefined ? {} : { sheetId: data.sheetId }), fragments, ...(data.rels ? { rels: data.rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignored.length > 0 ? { ignoredErrors: ignored } : {}) };
+  return { sheet: out, notes };
+}
+
+/** A sheet's kept elements with the anchors at the positions they are at now (what the export writes). */
+export function resolveSheetOpaque(sheet: Pick<AnchorSheet, 'getRowIndex' | 'getColIndex'>, data: SheetOpaqueData, refs?: { env: RefResolveEnv; sheetId: string }): XlsxOpaqueSheet {
+  return resolveSheetOpaqueNoted(sheet, data, refs).sheet;
 }
 
 // ---- what is kept, for the editor ------------------------------------------------------------------------------------------------------------
 
-/** Sheet elements whose cells (or drawing anchors) are named inside their own text: they stay where the file put them when rows or columns are inserted or deleted. */
-const ANCHORED_ELEMENTS: ReadonlySet<string> = new Set([
-  'drawing', 'legacyDrawing', 'controls', 'oleObjects', 'tableParts', 'extLst', 'protectedRanges', 'customSheetViews', 'scenarios', 'cellWatches', 'dataConsolidate', 'picture',
-]);
-
-/** Whether a sheet keeps anything whose anchor does not move with the rows and columns (a pivot table, which is only a relationship, counts). */
+/** Whether a sheet keeps anything whose anchors the editor does not move (a drawing, a form control, an embedded object). */
 export function hasUnanchoredOpaque(data: SheetOpaqueData | undefined): boolean {
-  return data !== undefined && (data.fragments.some((f) => ANCHORED_ELEMENTS.has(f.element)) || (data.rels?.length ?? 0) > 0);
+  return data !== undefined && data.fragments.some((f) => STAYS_PUT.has(f.element));
 }
 
 /** The names of what is kept, as the editor says them (`element` of a sheet fragment, or the kind of a relationship), by what a person would call it. */
@@ -262,8 +349,10 @@ export interface PreservedSheet {
   sheetId: string;
   name: string;
   items: PreservedItem[];
-  /** Rows or columns were inserted or deleted on this sheet and it keeps something that does not move with them. */
+  /** Some of what the sheet keeps did not follow the rows and columns, or was left out (`told` says what). */
   keptInPlace: boolean;
+  /** The lines the export tells about it (`xlsx.package.keptAnchor: ...`), the same text. */
+  told: string[];
 }
 
 /** What a workbook keeps as written, for the editor's indicator: the workbook's own, and each sheet's. Empty lists when nothing is kept. */

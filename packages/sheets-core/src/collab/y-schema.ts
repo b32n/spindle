@@ -62,7 +62,7 @@ import type {
 } from '../types';
 import type { SheetCommentThread } from '../comments';
 import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
-import { sanitizeSheetOpaque, sanitizeWorkbookOpaque } from '../opaque';
+import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -269,6 +269,16 @@ export function ensureSheetYMap(
   sheetMap.set('filters', new Y.Map<ColumnFilter>());
   sheetMap.set('mergedRegions', new Y.Map<MergedRegion>());
   return sheetMap;
+}
+
+/** The flat key of a sheet's meta that holds how many times rows or columns were inserted or deleted while the sheet keeps content (S15). */
+export const OPAQUE_EDITS_KEY = 'opaqueEdits';
+
+/** A sheet's kept content from its meta: the content (rebuilt from whatever a peer wrote) and its count of structural edits (a bounded whole number, or none). */
+export function readSheetOpaque(meta: Y.Map<unknown>): SheetOpaqueData | undefined {
+  const content = sanitizeSheetOpaque(meta.get('opaque'));
+  const edits = meta.get(OPAQUE_EDITS_KEY);
+  return content === undefined || typeof edits !== 'number' ? content : (sanitizeSheetOpaque({ ...content, edits }) ?? content);
 }
 
 const COL_FORMAT_PREFIX = 'colFormat:';
@@ -503,7 +513,12 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
     }
   }
   const opaque = sanitizeSheetOpaque(data.config.opaque);
-  if (opaque) t.meta.set('opaque', opaque);
+  if (opaque) {
+    // (the count of structural edits is its own flat key: an insert or a delete writes it, not the content)
+    const { edits, ...content } = opaque;
+    t.meta.set('opaque', content);
+    if (edits !== undefined) t.meta.set(OPAQUE_EDITS_KEY, edits);
+  }
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {
@@ -756,7 +771,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       colStyles: colStyles.length ? colStyles : undefined,
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
-      opaque: sanitizeSheetOpaque(t.meta.get('opaque')),
+      opaque: readSheetOpaque(t.meta),
     },
     rowCount,
     colCount,

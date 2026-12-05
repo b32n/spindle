@@ -41,6 +41,7 @@ describe('kept parts survive open, save and open again byte for byte', () => {
 import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import type { SheetImpl } from '../sheet';
 import type { WorkbookOpaqueData } from '../opaque';
+import type { OpaqueAnchorData } from '../opaque-refs';
 
 const ROOT = path.resolve(__dirname, '../../../../');
 const corpusFiles = (): string[] => [
@@ -49,9 +50,24 @@ const corpusFiles = (): string[] => [
 ];
 
 /** What a workbook keeps, with the ids of the rows and columns replaced by where they are (they are made at random for each import). */
+function anchorsDump(wb: WorkbookImpl, own: string | undefined, anchors: OpaqueAnchorData[] | undefined): unknown {
+  return anchors?.map((a) => ({
+    start: a.start,
+    end: a.end,
+    fixed: a.fixed,
+    sheet: a.sheet === undefined ? undefined : wb.sheets.get(a.sheet)?.name,
+    refs: a.refs?.map((r) => {
+      const sheet = (wb.sheets.get(r.sheet ?? own ?? '') ?? undefined) as SheetImpl | undefined;
+      const row = (id?: string) => (id === undefined ? undefined : sheet?.getRowIndex(id));
+      const col = (id?: string) => (id === undefined ? undefined : sheet?.getColIndex(id));
+      return { text: r.text, form: r.form, at: r.at, abs: r.abs, pre: r.pre, sheet: r.sheet === undefined ? undefined : sheet?.name, now: [row(r.r1), col(r.c1), row(r.r2), col(r.c2)] };
+    }),
+  }));
+}
+
 function keptDump(wb: WorkbookImpl): unknown {
   return {
-    workbook: wb.opaque,
+    workbook: wb.opaque && { ...wb.opaque, partAnchors: wb.opaque.partAnchors?.map((p) => ({ name: p.name, scope: p.scope, sheet: p.sheet === undefined ? undefined : wb.sheets.get(p.sheet)?.name, anchors: anchorsDump(wb, p.sheet, p.anchors) })) },
     sheets: [...wb.sheets.values()].map((s) => {
       const sheet = s as SheetImpl;
       const o = sheet.config.opaque;
@@ -59,7 +75,8 @@ function keptDump(wb: WorkbookImpl): unknown {
       const row = (id: string) => sheet.getRowIndex(id);
       const col = (id: string) => sheet.getColIndex(id);
       return {
-        fragments: o.fragments,
+        edits: o.edits,
+        fragments: o.fragments.map((f) => ({ ...f, anchors: anchorsDump(wb, sheet.id, f.anchors) })),
         rels: o.rels,
         rowBreaks: o.rowBreaks?.map(({ id, ...rest }) => ({ at: row(id), ...rest })),
         colBreaks: o.colBreaks?.map(({ id, ...rest }) => ({ at: col(id), ...rest })),
@@ -156,11 +173,12 @@ describe('rows and columns inserted and deleted on a sheet that keeps content', 
   it('says that what stays where the file put it did, once rows or columns are inserted or deleted (and only then, and only for a sheet that has such content)', async () => {
     const wb = await opened('charts.xlsx');
     const sheet = wb.getSheet() as SheetImpl;
-    expect(wb.getPreservedContent().sheets).toEqual([{ sheetId: sheet.id, name: sheet.name, items: [{ label: 'drawing (charts, shapes, images)', count: 1 }], keptInPlace: false }]);
+    expect(wb.getPreservedContent().sheets).toEqual([{ sheetId: sheet.id, name: sheet.name, items: [{ label: 'drawing (charts, shapes, images)', count: 1 }], keptInPlace: false, told: [] }]);
     sheet.setRowHeight(0, 40);
     expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
     sheet.insertRows(0, 1);
     expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(true);
+    expect(wb.getPreservedContent().sheets[0].told).toEqual([expect.stringMatching(/^xlsx\.package\.keptAnchor: sheet "Charts", drawing \(charts, shapes, images\): its anchors are inside the drawing/)]);
     for (const edit of ['insertCols', 'deleteRows', 'deleteCols'] as const) {
       const w = await opened('charts.xlsx');
       (w.getSheet() as SheetImpl)[edit](0, 1);

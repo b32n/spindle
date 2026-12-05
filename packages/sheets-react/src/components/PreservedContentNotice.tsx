@@ -10,7 +10,7 @@ interface Props {
 /**
  * The "preserved content" indicator (S15): a button, only when the workbook keeps content the editor neither shows nor edits (drawings, pivot tables,
  * page setup...), that opens a list of it. A real button (Tab, Enter, Space) with `aria-expanded`; the list is a labelled region, Escape closes it and
- * puts the focus back on the button (from the button or from inside the list). When rows or columns were inserted or deleted on a sheet whose content does not move with them, the list says so.
+ * puts the focus back on the button (from the button or from inside the list). When some of the content did not follow rows or columns that were inserted or deleted, the list says which (the lines the export tells).
  */
 export const PreservedContentNotice = memo(function PreservedContentNotice({ content, activeSheetId }: Props) {
   const [open, setOpen] = useState(false);
@@ -66,9 +66,14 @@ export const PreservedContentNotice = memo(function PreservedContentNotice({ con
                 ))}
               </ul>
               {summary.sheet.keptInPlace && (
-                <p role="status" data-testid="preserved-in-place" style={{ margin: '0 0 6px', color: '#92400e' }}>
-                  {KEPT_IN_PLACE_TEXT}
-                </p>
+                <div role="status" data-testid="preserved-in-place" style={{ margin: '0 0 6px', color: '#92400e' }}>
+                  <p style={{ margin: 0 }}>{KEPT_IN_PLACE_TEXT}</p>
+                  <ul data-testid="preserved-told" style={{ margin: '2px 0 0', paddingLeft: 18 }}>
+                    {summary.sheet.told.map((text) => (
+                      <li key={text}>{text}</li>
+                    ))}
+                  </ul>
+                </div>
               )}
             </>
           )}

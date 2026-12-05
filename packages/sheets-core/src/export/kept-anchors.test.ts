@@ -1,0 +1,204 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
+import { KEPT_ANCHOR_ID } from '../kept-resolve';
+import type { SheetImpl } from '../sheet';
+import { WorkbookImpl } from '../workbook';
+import { exportToXlsx, importFromXlsx } from './xlsx';
+
+// Kept content whose text names cells follows the rows and columns that are inserted and deleted (S15, plan: "opaque fragments carry their sqref / anchor and are shifted
+// on row/column insert and delete where the anchor is a plain range"). Excel's rules for a range, which are the model: a row or column inserted before a range moves it,
+// inside it makes it bigger, after it leaves it; deleted before it moves it back, inside it makes it smaller. A corner row or column that is deleted is where the editor
+// differs (as for its merged regions): the range stays where the file had it, and the export tells it.
+
+const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
+const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
+
+async function opened(name: string): Promise<WorkbookImpl> {
+  const wb = new WorkbookImpl('wb', 'WB');
+  await importFromXlsx(load(name), wb);
+  return wb;
+}
+
+interface Saved {
+  zip: JSZip;
+  warnings: string[];
+  text: (part: string) => Promise<string>;
+}
+async function save(wb: WorkbookImpl): Promise<Saved> {
+  const warnings: string[] = [];
+  const bytes = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+  expect(await validateXlsxPackage(bytes)).toEqual([]);
+  const zip = await JSZip.loadAsync(bytes);
+  return { zip, warnings, text: async (part) => (zip.file(part) as JSZip.JSZipObject).async('string') };
+}
+const kept = (warnings: string[]): string[] => warnings.filter((m) => m.startsWith(KEPT_ANCHOR_ID));
+const sheetNamed = (wb: WorkbookImpl, name: string): SheetImpl => wb.getSheet(wb.getSheetIdByName(name) as string) as SheetImpl;
+/** The `xm:sqref` and `xm:f` texts of a part, in order. */
+const ranges = (xml: string): string[] => [...xml.matchAll(/<xm:(?:sqref|f)>([^<]*)<\/xm:(?:sqref|f)>/g)].map((m) => m[1]);
+
+describe('sparklines (x14 extension of a sheet)', () => {
+  it('move with the rows and columns: the cell of each sparkline, and its data on the same sheet', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const sheet = sheetNamed(wb, 'Sparks');
+    const before = ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'));
+    expect(before).toEqual(['Sparks!B2:E2', 'F2', 'Sparks!B3:E3', 'F3', 'Sparks!B4:E4', 'F4', 'Sparks!B2:E2', 'G2', 'Sparks!B3:E3', 'G3', 'Sparks!B4:E4', 'G4']);
+    sheet.insertRows(0, 2);
+    sheet.insertCols(0, 1);
+    const after = await save(wb);
+    expect(ranges(await after.text('xl/worksheets/sheet1.xml'))).toEqual(['Sparks!C4:F4', 'G4', 'Sparks!C5:F5', 'G5', 'Sparks!C6:F6', 'G6', 'Sparks!C4:F4', 'H4', 'Sparks!C5:F5', 'H5', 'Sparks!C6:F6', 'H6']);
+    // (nothing was lost: nothing is told)
+    expect(kept(after.warnings)).toEqual([]);
+    // a row inserted inside the data of a sparkline makes it bigger; one deleted takes it back
+    sheet.insertCols(3, 1);
+    expect(ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'))[0]).toBe('Sparks!C4:G4');
+    sheet.deleteCols(3, 1);
+    sheet.deleteRows(0, 1);
+    expect(ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml')).slice(0, 2)).toEqual(['Sparks!C3:F3', 'G3']);
+  });
+
+  it('go with their cell when its row is deleted (a sparkline lives in its cell), the group and the extension with the last of them, and the rest move; the export tells what went', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const sheet = sheetNamed(wb, 'Sparks');
+    sheet.deleteRows(2, 1); // row 3: its sparklines lose their data and their cell
+    sheet.insertRows(0, 1);
+    const out = await save(wb);
+    const xml = await out.text('xl/worksheets/sheet1.xml');
+    expect(ranges(xml)).toEqual(['Sparks!B3:E3', 'F3', 'Sparks!B4:E4', 'F4', 'Sparks!B3:E3', 'G3', 'Sparks!B4:E4', 'G4']);
+    expect(kept(out.warnings)).toEqual([
+      'xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) F3: its row or column was deleted, so it is not written.',
+      'xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) G3: its row or column was deleted, so it is not written.',
+    ]);
+    // every row of the cells deleted: no sparkline is left, so no group, no extension (an empty one is not valid)
+    sheet.deleteRows(0, 20);
+    const none = await save(wb);
+    const text = await none.text('xl/worksheets/sheet1.xml');
+    expect(text).not.toMatch(/sparkline|extLst/);
+    expect(kept(none.warnings)).toHaveLength(6);
+  });
+
+  it('stay where the file had them, and are told, when the corner of their data is deleted but their cell is not', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const sheet = sheetNamed(wb, 'Sparks');
+    sheet.deleteCols(1, 1); // column B: the first column of every sparkline's data
+    const out = await save(wb);
+    expect(ranges(await out.text('xl/worksheets/sheet1.xml'))).toEqual(['Sparks!B2:E2', 'E2', 'Sparks!B3:E3', 'E3', 'Sparks!B4:E4', 'E4', 'Sparks!B2:E2', 'F2', 'Sparks!B3:E3', 'F3', 'Sparks!B4:E4', 'F4']);
+    expect(kept(out.warnings)).toHaveLength(6);
+    expect(kept(out.warnings)[0]).toBe('xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) Sparks!B2:E2: a corner row or column of the range was deleted, so it stays where the file had it.');
+    // the indicator says the same lines
+    expect(wb.getPreservedContent().sheets[0].told).toEqual(kept(out.warnings));
+    expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(true);
+  });
+});
+
+describe('x14 conditional formats and validations, protected ranges, custom views, scenarios, watched cells and consolidation', () => {
+  it('x14 conditional formats move with the rows (the range of the extension, not the base rule, which the editor reads)', async () => {
+    const wb = await opened('cf-x14.xlsx');
+    const sheet = sheetNamed(wb, 'CFx14');
+    expect(ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml')).filter((r) => /^[A-Z]+\d+:/.test(r))).toEqual(['A2:A6', 'B2:B6']);
+    sheet.insertRows(0, 3);
+    sheet.deleteCols(0, 0);
+    const out = await save(wb);
+    expect(ranges(await out.text('xl/worksheets/sheet1.xml')).filter((r) => /^[A-Z]+\d+:/.test(r))).toEqual(['A5:A9', 'B5:B9']);
+    expect(kept(out.warnings)).toEqual([]);
+  });
+
+  /** A workbook whose first sheet holds `tail` after its data, read back. */
+  async function withKept(tail: string, rows = 12): Promise<WorkbookImpl> {
+    const base = new WorkbookImpl('wb', 'WB');
+    for (let r = 0; r < rows; r++) for (let c = 0; c < 6; c++) base.setCellValue(undefined, r, c, r * 10 + c);
+    const zip = await JSZip.loadAsync(await exportToXlsx(base));
+    zip.file('xl/worksheets/sheet1.xml', (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace('</sheetData>', `</sheetData>${tail}`));
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), wb);
+    return wb;
+  }
+  const tail = async (wb: WorkbookImpl): Promise<string> => (await (await save(wb)).text('xl/worksheets/sheet1.xml')).replace(/^[\s\S]*<\/sheetData>/, '').replace(/<\/worksheet>$/, '');
+
+  it('protected ranges: a list of ranges moves range by range, a multi-range sqref keeps the ranges apart', async () => {
+    const wb = await withKept('<protectedRanges><protectedRange sqref="A1:B2 D4 F:F 3:4" name="p"/><protectedRange sqref="C9" name="q"/></protectedRanges>');
+    const sheet = wb.getSheet() as SheetImpl;
+    sheet.insertRows(1, 2); // after the first row
+    sheet.insertCols(2, 1);
+    expect(await tail(wb)).toContain('<protectedRanges><protectedRange sqref="A1:B4 E6 G:G 5:6" name="p"/><protectedRange sqref="D11" name="q"/></protectedRanges>');
+    sheet.deleteRows(0, 0);
+    const out = await save(wb);
+    expect(kept(out.warnings)).toEqual([]);
+  });
+
+  it('custom views: the selection, the pane and the filter range of a view move', async () => {
+    const wb = await opened('opaque-extras.xlsx');
+    const sheet = wb.getSheet(wb.getSheetIdByName('Settings') ?? [...wb.sheets.keys()][2]) as SheetImpl;
+    const before = await (await save(wb)).text('xl/worksheets/sheet3.xml');
+    expect(before).toContain('<selection activeCell="B2" sqref="B2"/>');
+    sheet.insertRows(0, 1);
+    sheet.insertCols(0, 2);
+    const after = await (await save(wb)).text('xl/worksheets/sheet3.xml');
+    expect(after).toContain('<selection activeCell="D3" sqref="D3"/>');
+    expect(after).toContain('<protectedRange sqref="C3:D4" name="Inputs"/>');
+  });
+});
+
+describe('kept parts: tables, pivot tables and caches, charts', () => {
+  it('a table moves with its rows and columns (its range and its filter), and the header check of the writer still finds its header', async () => {
+    const wb = await opened('tables.xlsx');
+    const sheet = wb.getSheet() as SheetImpl;
+    sheet.insertRows(0, 3);
+    sheet.insertCols(0, 2);
+    const out = await save(wb);
+    const table = await out.text('xl/tables/table1.xml');
+    expect(table).toContain('ref="C4:G9"');
+    expect(table).toContain('<autoFilter ref="C4:G8"/>');
+    expect(kept(out.warnings)).toEqual([]);
+    expect(out.warnings.filter((m) => m.startsWith('xlsx.tables'))).toEqual([]);
+  });
+
+  it('a table that would change size is kept as the file had it and told (Excel repairs a table whose columns do not fit its range); its header no longer matches, so the writer leaves it out and says so too', async () => {
+    const wb = await opened('tables.xlsx');
+    const sheet = wb.getSheet() as SheetImpl;
+    sheet.insertCols(2, 1); // inside the table
+    const out = await save(wb);
+    expect(out.zip.file('xl/tables/table1.xml')).toBeNull();
+    expect(out.warnings.filter((m) => m.startsWith('xlsx.tables'))).toHaveLength(1);
+    expect(kept(out.warnings).length).toBeGreaterThan(0);
+    expect(kept(out.warnings)[0]).toMatch(/^xlsx\.package\.keptAnchor: sheet "Tables", part xl\/tables\/table1\.xml, table A1:E6: it would change size/);
+  });
+
+  it('a pivot table follows its location, and the cache follows its source (the sheet and the range)', async () => {
+    const wb = await opened('pivots-slicers.xlsx');
+    sheetNamed(wb, 'Pivot').insertRows(0, 2);
+    sheetNamed(wb, 'Data').insertRows(0, 3);
+    sheetNamed(wb, 'Data').insertCols(0, 1);
+    const out = await save(wb);
+    expect(await out.text('xl/pivotTables/pivotTable1.xml')).toContain('<location ref="A5:B9"');
+    expect(await out.text('xl/pivotCache/pivotCacheDefinition1.xml')).toContain('<worksheetSource ref="B4:E9" sheet="Data"/>');
+    wb.renameSheet(wb.getSheetIdByName('Data') as string, 'Sales data');
+    expect(await (await save(wb)).text('xl/pivotCache/pivotCacheDefinition1.xml')).toContain('<worksheetSource ref="B4:E9" sheet="Sales data"/>');
+  });
+
+  it('the series of a chart follow the rows and columns of their sheet, and its name', async () => {
+    const wb = await opened('charts.xlsx');
+    const sheet = wb.getSheet() as SheetImpl;
+    const before = await (await save(wb)).text('xl/charts/chart1.xml');
+    expect(before).toContain('<c:f>Charts!$A$2:$A$6</c:f>');
+    sheet.insertRows(0, 2);
+    sheet.insertCols(0, 1);
+    const out = await save(wb);
+    const after = await out.text('xl/charts/chart1.xml');
+    expect(after).toContain('<c:f>Charts!$B$4:$B$8</c:f>');
+    expect(after).toContain('<c:f>Charts!$C$4:$C$8</c:f>');
+    wb.renameSheet(wb.getSheetIdByName('Charts') as string, "Q1 'sales'");
+    expect(await (await save(wb)).text('xl/charts/chart1.xml')).toContain("<c:f>'Q1 ''sales'!$B$4:$B$8</c:f>");
+    // the anchors of the drawing are S16's: they stay, and the export tells it
+    expect(kept(out.warnings)).toEqual([expect.stringMatching(/drawing \(charts, shapes, images\): its anchors are inside the drawing and stay where the file had them/)]);
+  });
+
+  it('a kept part that nothing changed is written byte for byte (its hash is the file’s)', async () => {
+    const wb = await opened('tables.xlsx');
+    const before = await JSZip.loadAsync(load('tables.xlsx'));
+    (wb.getSheet() as SheetImpl).setRowHeight(0, 30);
+    const out = await save(wb);
+    expect(await out.text('xl/tables/table1.xml')).toBe(await (before.file('xl/tables/table1.xml') as JSZip.JSZipObject).async('string'));
+  });
+});

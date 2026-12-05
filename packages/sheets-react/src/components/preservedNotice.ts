@@ -9,7 +9,7 @@ export interface PreservedSummary {
   /** What the workbook keeps as a whole. */
   workbook: string[];
   /** What the sheet shown keeps, and whether it stayed in place when rows or columns were inserted or deleted. */
-  sheet?: { name: string; items: string[]; keptInPlace: boolean };
+  sheet?: { name: string; items: string[]; keptInPlace: boolean; told: string[] };
   /** The other sheets that keep something, by name and what. */
   others: string[];
 }
@@ -25,13 +25,13 @@ export function summarizePreserved(content: PreservedContent, activeSheetId: str
   return {
     label: `Preserved content (${total})`,
     workbook: content.workbook.map(line),
-    ...(active ? { sheet: { name: active.name, items: active.items.map(line), keptInPlace: active.keptInPlace } } : {}),
+    ...(active ? { sheet: { name: active.name, items: active.items.map(line), keptInPlace: active.keptInPlace, told: active.told } } : {}),
     others,
   };
 }
 
-/** The sentence that says content stayed where it was after rows or columns were inserted or deleted. */
-export const KEPT_IN_PLACE_TEXT = 'Rows or columns were inserted or deleted on this sheet: this content is kept in place, it does not move with them.';
+/** The sentence that introduces what stayed where it was, or was left out, after rows or columns were inserted or deleted. */
+export const KEPT_IN_PLACE_TEXT = 'Some of this content did not follow the rows or columns that were inserted or deleted (the file tells the same when it is saved):';
 
 /** What the panel says about content that is kept and not editable. */
 export const PRESERVED_INTRO = 'This workbook has content the editor keeps but does not show or edit. It is saved back as it was.';

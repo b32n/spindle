@@ -13,7 +13,7 @@ import { sanitizeLineFormat } from './line-format';
 import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
 import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
-import { hasUnanchoredOpaque, type SheetOpaqueData } from './opaque';
+import type { SheetOpaqueData } from './opaque';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
 import { getRangeCells } from './utils/range';
@@ -760,15 +760,17 @@ export class SheetImpl implements Sheet {
   /** Set what the sheet keeps as written (S15; `undefined` clears it). Not an edit: the content is only ever replaced whole, when a file is opened. */
   setOpaque(data: SheetOpaqueData | undefined): void {
     this.config.opaque = data;
-    this.opaqueMoved = false;
     this.notifyStructureChange();
   }
 
-  /** Rows or columns were inserted or deleted while the sheet keeps something that does not move with them (a drawing, a table, a sparkline...): it stayed where the file put it. */
-  opaqueMoved = false;
-
+  /**
+   * Rows or columns were inserted or deleted while the sheet keeps content: counted in the kept content itself (the snapshot an undo restores holds the count it had,
+   * and the shared document holds it as a flat key of the sheet's meta), so what the export and the indicator say about kept content that stayed where the file had
+   * it comes from state every peer has. A new object each time: the old one may be in a snapshot.
+   */
   private noteStructuralEdit(): void {
-    if (hasUnanchoredOpaque(this.config.opaque)) this.opaqueMoved = true;
+    const kept = this.config.opaque;
+    if (kept !== undefined) this.config.opaque = { ...kept, edits: (kept.edits ?? 0) + 1 };
   }
 
   private regionOf(range: Range): MergedRegion {

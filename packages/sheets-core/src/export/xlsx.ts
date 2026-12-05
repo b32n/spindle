@@ -20,7 +20,6 @@ import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedN
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
-import type { SheetImpl } from '../sheet';
 import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT_CHARS, MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
@@ -31,7 +30,7 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
-import { anchorSheets, opaqueDroppedItems, opaqueOfResult, opaqueOfSheet, opaqueOfWorkbook } from './xlsx-opaque';
+import { anchorSheets, keptForExport, opaqueDroppedItems, opaqueOfResult } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -95,6 +94,15 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
   if (state.orphanThreads > 0) state.onWarning?.(`${state.orphanThreads} comment thread(s) are not in the file: the row or column they were on has been deleted, so they have no cell to be written at (the workbook in the editor still holds them).`);
   const sheetRenames = nameSheetsForFile(sheets, options.onWarning);
+  // what the workbook keeps as written, with its ranges where the rows and columns are now (the sheets' names are the ones the file gets), and what did not follow told
+  const fileNames = new Map<string, string>();
+  sheetIds.forEach((id, i) => fileNames.set(id, sheets[i].name));
+  const kept = await keptForExport(workbook, fileNames);
+  for (const message of kept.warnings) options.onWarning?.(message);
+  sheetIds.forEach((id, i) => {
+    const opaque = kept.resolved.sheets.get(id);
+    if (opaque !== undefined) sheets[i].opaque = opaque;
+  });
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
   // the defined names (and print areas and titles): the formulas of the file use the sheet names the file has
   const definedNames = workbook.getDefinedNames().map((name) => ({
@@ -115,7 +123,7 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     ...(options.onWarning ? { onWarning: options.onWarning } : {}),
     ...(options.metadata ? { metadata: options.metadata } : {}),
     // what the workbook keeps as written: the graph and the bytes of the kept parts (each sheet's own elements are on its sheet)
-    ...opaqueOfWorkbook(workbook),
+    ...kept.workbook,
   });
 }
 
@@ -260,8 +268,6 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     ...(filterOut.autoFilter ? { autoFilter: filterOut.autoFilter } : {}),
     ...(filterOut.sortState ? { sortState: filterOut.sortState } : {}),
     ...(threads.length > 0 ? { threads } : {}),
-    // what the sheet keeps as written (page setup, drawings...), with the page breaks and ignored errors where their rows and columns are now
-    ...opaqueOfSheet(sheet as SheetImpl),
   };
 }
 

@@ -1,6 +1,8 @@
-import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, SpreadsheetSheet, XlsxOpaqueDropped } from '@b32nio/spindle-shared/export/xlsx';
-import type { OpaquePart } from '@b32nio/spindle-shared/opaque';
-import { anchorSheetOpaque, resolveSheetOpaque } from '../opaque';
+import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
+import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
+import { keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
+import { anchorSheetOpaque, type OpaquePartAnchors } from '../opaque';
+import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
 import type { WorkbookData } from '../types';
 import type { WorkbookImpl } from '../workbook';
@@ -19,27 +21,86 @@ export function opaqueOfResult(result: SpreadsheetImportResult): Pick<WorkbookDa
   return { opaque: kept, opaqueParts: result.opaqueParts as OpaquePart[] };
 }
 
-/** Give each sheet of a workbook just loaded from `result` the elements the file kept for it, anchored to its rows and columns. `sheetIds[i]` is the id of `result.sheets[i]`. */
+/** The kept parts whose text holds ranges, by content type. */
+const PART_SCOPES: Record<string, RefScope> = {
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml': 'table',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml': 'pivotTable',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml': 'pivotCache',
+  'application/vnd.openxmlformats-officedocument.drawingml.chart+xml': 'chart',
+  'application/vnd.ms-office.chartex+xml': 'chart',
+};
+
+const relKind = (rel: XlsxOpaqueRel): string => rel.type.slice(rel.type.lastIndexOf('/') + 1);
+
+/**
+ * Give each sheet of a workbook just loaded from `result` the elements the file kept for it, anchored to its rows and columns, and the ranges inside their text
+ * (and inside the kept tables, pivot tables, pivot caches and charts). `sheetIds[i]` is the id of `result.sheets[i]`. The names a range uses for a sheet are the names the file had.
+ */
 export function anchorSheets(workbook: WorkbookImpl, sheetIds: readonly string[], result: SpreadsheetImportResult): void {
+  const byName = new Map<string, string>();
+  result.sheets.forEach((sheet, i) => {
+    const key = sheet.name.toLowerCase();
+    if (!byName.has(key)) byName.set(key, sheetIds[i]);
+  });
+  const env: RefAnchorEnv = { sheetByName: (name) => byName.get(name.toLowerCase()), lines: (id) => workbook.sheets.get(id) as SheetImpl | undefined };
+  const owner = new Map<string, string>();
   result.sheets.forEach((sheet, i) => {
     if (sheet.opaque === undefined) return;
     const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
-    impl.setOpaque(anchorSheetOpaque(impl, sheet.opaque));
+    impl.setOpaque(anchorSheetOpaque(impl, sheet.opaque, { env, sheetId: sheetIds[i] }));
+    for (const rel of [...sheet.opaque.fragments.flatMap((f) => f.rels ?? []), ...(sheet.opaque.rels ?? [])]) {
+      const kind = relKind(rel);
+      if (rel.external !== true && (kind === 'table' || kind === 'pivotTable') && !owner.has(rel.target)) owner.set(rel.target, sheetIds[i]);
+    }
   });
+  const graph = workbook.opaque;
+  if (graph === undefined) return;
+  const bytes = new Map((result.opaqueParts ?? []).map((p) => [p.hash, p.bytes] as const));
+  const list: OpaquePartAnchors[] = [];
+  for (const part of graph.parts) {
+    const scope = PART_SCOPES[part.contentType];
+    const data = scope === undefined ? undefined : bytes.get(part.hash);
+    const text = data === undefined ? undefined : partText(data);
+    if (scope === undefined || text === undefined) continue;
+    const sheet = owner.get(part.name);
+    const anchors = anchorRefs(text, scope, sheet ?? '', env);
+    if (anchors.length > 0) list.push({ name: part.name, scope, ...(sheet === undefined ? {} : { sheet }), anchors });
+  }
+  workbook.setPartAnchors(list);
 }
 
-/** A sheet's kept content with its anchors where they are now, for the writer. */
-export function opaqueOfSheet(sheet: SheetImpl): Pick<SpreadsheetSheet, 'opaque'> {
-  return sheet.config.opaque === undefined ? {} : { opaque: resolveSheetOpaque(sheet, sheet.config.opaque) };
+/** What the workbook keeps, put together as it is now (ranges where the rows and columns are), for the export. */
+export interface KeptForExport {
+  resolved: KeptResolved;
+  workbook: Pick<SpreadsheetExportInput, 'opaque' | 'opaqueParts'>;
+  /** The lines for `onWarning`: one for each thing that did not follow, the first 20 one by one and the rest counted. */
+  warnings: string[];
 }
 
-/** What the workbook keeps, for the writer (the elements of each sheet go with the sheets). */
-export function opaqueOfWorkbook(workbook: WorkbookImpl): Pick<SpreadsheetExportInput, 'opaque' | 'opaqueParts'> {
-  if (workbook.opaque === undefined && workbook.opaqueParts.size === 0) return {};
-  return {
-    opaque: { workbook: workbook.opaque ?? { parts: [], fragments: [], rels: [] } },
-    opaqueParts: [...workbook.opaqueParts.values()],
-  };
+/** The most lines the export tells one by one (the others are counted in the last). */
+const MAX_KEPT_WARNINGS = 20;
+
+/** `fileNames` are the names the sheets have in the file (by sheet id), when they differ from the editor's. */
+export async function keptForExport(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): Promise<KeptForExport> {
+  const resolved = resolveKept(workbook, fileNames);
+  const warnings = resolved.notes.slice(0, MAX_KEPT_WARNINGS).map(keptAnchorLine);
+  if (resolved.notes.length > MAX_KEPT_WARNINGS) warnings.push(`xlsx.package.keptAnchor: ${resolved.notes.length - MAX_KEPT_WARNINGS} more ranges and anchors of kept content did not follow the rows and columns, in the same way.`);
+  if (workbook.opaque === undefined && workbook.opaqueParts.size === 0) return { resolved, workbook: {}, warnings };
+  const graph = workbook.opaque ?? { parts: [], fragments: [], rels: [] };
+  const changed = new Map<string, OpaquePart>();
+  for (const [name, text] of resolved.partTexts) {
+    const old = graph.parts.find((p) => p.name === name);
+    if (old === undefined) continue;
+    const bytes = new TextEncoder().encode(text);
+    changed.set(name, { hash: await hashBytes(bytes), contentType: old.contentType, bytes });
+  }
+  const parts = graph.parts.map((p) => (changed.has(p.name) ? { ...p, hash: (changed.get(p.name) as OpaquePart).hash } : p));
+  // (the bytes the changed parts had are not written unless another part is the same bytes)
+  const used = new Set(parts.map((p) => p.hash));
+  const kept = [...workbook.opaqueParts.values()].filter((p) => used.has(p.hash));
+  for (const part of changed.values()) if (!kept.some((p) => p.hash === part.hash)) kept.push(part);
+  const { partAnchors: _anchors, ...rest } = graph;
+  return { resolved, workbook: { opaque: { workbook: { ...rest, parts } }, opaqueParts: kept }, warnings };
 }
 
 const REASONS: Record<XlsxOpaqueDropped['reason'], { label: string; effect: string }> = {

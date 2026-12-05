@@ -4,8 +4,8 @@ import { KEPT_IN_PLACE_TEXT, summarizePreserved } from './preservedNotice';
 const content: PreservedContent = {
   workbook: [{ label: 'external links', count: 1 }],
   sheets: [
-    { sheetId: 'a', name: 'Data', items: [{ label: 'drawing (charts, shapes, images)', count: 2 }, { label: 'page setup', count: 1 }], keptInPlace: true },
-    { sheetId: 'b', name: 'Other', items: [{ label: 'tables', count: 1 }], keptInPlace: false },
+    { sheetId: 'a', name: 'Data', items: [{ label: 'drawing (charts, shapes, images)', count: 2 }, { label: 'page setup', count: 1 }], keptInPlace: true, told: ['xlsx.package.keptAnchor: sheet "Data", extensions: F2: x.'] },
+    { sheetId: 'b', name: 'Other', items: [{ label: 'tables', count: 1 }], keptInPlace: false, told: [] },
   ],
   parts: 4,
   bytes: 100,
@@ -16,7 +16,7 @@ describe('summarizePreserved', () => {
     expect(summarizePreserved(content, 'a')).toEqual({
       label: 'Preserved content (4)',
       workbook: ['external links'],
-      sheet: { name: 'Data', items: ['drawing (charts, shapes, images) (2)', 'page setup'], keptInPlace: true },
+      sheet: { name: 'Data', items: ['drawing (charts, shapes, images) (2)', 'page setup'], keptInPlace: true, told: ['xlsx.package.keptAnchor: sheet "Data", extensions: F2: x.'] },
       others: ['Other: tables'],
     });
   });
@@ -29,6 +29,6 @@ describe('summarizePreserved', () => {
     expect(summarizePreserved({ workbook: [{ label: 'custom XML', count: 1 }], sheets: [], parts: 1, bytes: 1 }, 'a')).toMatchObject({ label: 'Preserved content (1)', others: [] });
   });
   it('says in a sentence that content stayed where it was', () => {
-    expect(KEPT_IN_PLACE_TEXT).toMatch(/kept in place/);
+    expect(KEPT_IN_PLACE_TEXT).toMatch(/did not follow the rows or columns/);
   });
 });

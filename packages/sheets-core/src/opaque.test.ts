@@ -129,9 +129,9 @@ describe('anchoring to rows and columns and back', () => {
     expect(anchored).toEqual({
       fragments: raw.fragments,
       rels: raw.rels,
-      rowBreaks: [{ id: 'r5', max: 16383, man: true }],
-      colBreaks: [{ id: 'c2' }],
-      ignoredErrors: [{ regions: [{ startRowId: 'r0', startColId: 'c0', endRowId: 'r3', endColId: 'c1' }], flags: ['formula'] }],
+      rowBreaks: [{ id: 'r5', at: 5, max: 16383, man: true }],
+      colBreaks: [{ id: 'c2', at: 2 }],
+      ignoredErrors: [{ regions: [{ startRowId: 'r0', startColId: 'c0', endRowId: 'r3', endColId: 'c1' }], flags: ['formula'], ranges: ['A1:B4'] }],
     });
     expect(resolveSheetOpaque(s, anchored)).toEqual(raw);
     // rows were inserted above: the ids moved, so the anchors did
@@ -165,11 +165,13 @@ describe('anchoring to rows and columns and back', () => {
 });
 
 describe('what is kept, for the editor', () => {
-  it('knows which content does not move with the rows and columns: drawings, tables, extensions, a pivot table (a relationship); not page setup', () => {
+  it('knows which content the editor does not move with the rows and columns: the anchors inside drawings, form controls and embedded objects (plan S16); not page setup, tables, extensions or a pivot table', () => {
     expect(hasUnanchoredOpaque(undefined)).toBe(false);
     expect(hasUnanchoredOpaque({ fragments: [{ element: 'pageSetup', xml: 'x' }], rowBreaks: [{ id: 'r' }] })).toBe(false);
     expect(hasUnanchoredOpaque({ fragments: [{ element: 'drawing', xml: 'x' }] })).toBe(true);
-    expect(hasUnanchoredOpaque({ fragments: [], rels: [{ id: 'a', type: 'pivotTable', target: 'x' }] })).toBe(true);
+    // (a pivot table is a relationship: its location is anchored inside its part, and a table, an extension and the rest by the ranges in their text)
+    expect(hasUnanchoredOpaque({ fragments: [], rels: [{ id: 'a', type: 'pivotTable', target: 'x' }] })).toBe(false);
+    expect(hasUnanchoredOpaque({ fragments: [{ element: 'extLst', xml: 'x' }, { element: 'tableParts', xml: 'x' }] })).toBe(false);
   });
   it('names it as a person would, one item for each kind, in the order met', () => {
     expect(tally(['drawing', 'pageSetup', 'drawing', 'printOptions', 'somethingElse'])).toEqual([{ label: 'drawing (charts, shapes, images)', count: 2 }, { label: 'page setup', count: 2 }, { label: 'somethingElse', count: 1 }]);

@@ -16,7 +16,7 @@ afterEach(() => reset());
 
 const content = (over: Partial<PreservedContent> = {}): PreservedContent => ({
   workbook: [{ label: 'external links', count: 1 }],
-  sheets: [{ sheetId: 'a', name: 'Data', items: [{ label: 'drawing (charts, shapes, images)', count: 1 }], keptInPlace: false }, { sheetId: 'b', name: 'Other', items: [{ label: 'tables', count: 1 }], keptInPlace: false }],
+  sheets: [{ sheetId: 'a', name: 'Data', items: [{ label: 'drawing (charts, shapes, images)', count: 1 }], keptInPlace: false, told: [] }, { sheetId: 'b', name: 'Other', items: [{ label: 'tables', count: 1 }], keptInPlace: false, told: [] }],
   parts: 3,
   bytes: 9,
   ...over,
@@ -80,12 +80,13 @@ describe('PreservedContentNotice', () => {
   });
 
   it('says so, as a status, when content stayed in place after rows or columns moved, and leaves out the parts that are empty', () => {
-    const r = root(content({ workbook: [], sheets: [{ sheetId: 'a', name: 'Data', items: [{ label: 'tables', count: 1 }], keptInPlace: true }] }));
+    const r = root(content({ workbook: [], sheets: [{ sheetId: 'a', name: 'Data', items: [{ label: 'tables', count: 1 }], keptInPlace: true, told: ['xlsx.package.keptAnchor: sheet "Data", extensions: F2: x.'] }] }));
     let tree = settle(r);
     call(byId(tree, 'preserved-content-button'), 'onClick');
     tree = settle(r);
     expect(byId(tree, 'preserved-in-place')?.props.role).toBe('status');
-    expect(textOf(byId(tree, 'preserved-in-place'))).toMatch(/kept in place/);
+    expect(textOf(byId(tree, 'preserved-in-place'))).toMatch(/did not follow the rows or columns.*xlsx\.package\.keptAnchor: sheet "Data"/);
+    expect(findAll(tree, (el) => el.props['data-testid'] === 'preserved-told')).toHaveLength(1);
     expect(byId(tree, 'preserved-workbook')).toBeUndefined();
     expect(byId(tree, 'preserved-others')).toBeUndefined();
     // a sheet that keeps nothing: only the others

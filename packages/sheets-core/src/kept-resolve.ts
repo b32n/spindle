@@ -1,0 +1,105 @@
+// What a workbook keeps, put together as it is now (S15): each sheet's elements and each kept part whose text holds ranges, with those ranges where the rows and
+// columns of the sheets are, and everything that could not follow told. The same function gives the export what it writes, the indicator what it lists and
+// `onWarning` the lines it gets, so all three say the same, from the order maps of the sheets (which every peer of a room has).
+
+import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
+import { resolveSheetOpaqueNoted, type KeptNote } from './opaque';
+import { resolveRefs, type RefResolveEnv } from './opaque-refs';
+import type { SheetImpl } from './sheet';
+import type { WorkbookImpl } from './workbook';
+
+/** The id of the loss and of the warning for kept content that did not follow the rows and columns of its sheet (or was left out). */
+export const KEPT_ANCHOR_ID = 'xlsx.package.keptAnchor';
+
+export interface KeptNoteAt extends KeptNote {
+  /** Where it is: `sheet "Data"` or `part xl/tables/table1.xml`. */
+  where: string;
+  /** The sheet it is of, when it is of one (the indicator lists it there). */
+  sheetId?: string;
+}
+
+export interface KeptResolved {
+  /** Each sheet's kept elements as they are written now, by sheet id. */
+  sheets: Map<string, XlsxOpaqueSheet>;
+  /** The text of each kept part that changed (a range moved), by part name. */
+  partTexts: Map<string, string>;
+  notes: KeptNoteAt[];
+}
+
+const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+const decoded = new WeakMap<Uint8Array, string | null>();
+
+/** The text of a part's bytes (UTF-8, a byte order mark kept as a character so the places in it stay valid), or `undefined` when they are not text. */
+export function partText(bytes: Uint8Array): string | undefined {
+  let text = decoded.get(bytes);
+  if (text === undefined) {
+    try {
+      text = decoder.decode(bytes);
+    } catch {
+      text = null;
+    }
+    decoded.set(bytes, text);
+  }
+  return text ?? undefined;
+}
+
+const short = (name: string): string => (name.length > 64 ? `${name.slice(0, 63)}…` : name);
+
+/** The environment the resolving of ranges looks things up in: sheets by id, with the name each has in the file. */
+export function resolveEnv(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): RefResolveEnv {
+  const sheet = (id: string): SheetImpl | undefined => workbook.sheets.get(id) as SheetImpl | undefined;
+  return {
+    fileName: (id) => {
+      const s = sheet(id);
+      return s === undefined ? undefined : (fileNames?.get(id) ?? s.name);
+    },
+    rowIndex: (id, line) => sheet(id)?.getRowIndex(line),
+    colIndex: (id, line) => sheet(id)?.getColIndex(line),
+  };
+}
+
+/** `fileNames` are the names the sheets have in the file when they differ from the editor's (by sheet id). */
+export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): KeptResolved {
+  const env = resolveEnv(workbook, fileNames);
+  const out: KeptResolved = { sheets: new Map(), partTexts: new Map(), notes: [] };
+  const edited = new Map<string, boolean>();
+  for (const sheet of workbook.sheets.values()) {
+    const impl = sheet as SheetImpl;
+    const data = impl.config.opaque;
+    if (data === undefined) continue;
+    edited.set(sheet.id, (data.edits ?? 0) > 0);
+    const done = resolveSheetOpaqueNoted(impl, data, { env, sheetId: sheet.id });
+    out.sheets.set(sheet.id, done.sheet);
+    for (const n of done.notes) out.notes.push({ ...n, where: `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`, sheetId: sheet.id });
+  }
+  for (const entry of workbook.opaque?.partAnchors ?? []) {
+    const part = workbook.opaque?.parts.find((p) => p.name === entry.name);
+    const bytes = part === undefined ? undefined : workbook.opaqueParts.get(part.hash)?.bytes;
+    const text = bytes === undefined ? undefined : partText(bytes);
+    if (text === undefined) continue;
+    const done = resolveRefs(text, entry.anchors, entry.sheet ?? '', env, { keepSize: entry.scope === 'table' || entry.scope === 'pivotTable' });
+    if (done.text !== text) out.partTexts.set(entry.name, done.text);
+    // (a text that is not a plain range is told once the sheet it is on has had rows or columns inserted or deleted; a part that is on no sheet, always)
+    const gated = entry.sheet !== undefined && edited.get(entry.sheet) !== true;
+    const sheetName = entry.sheet === undefined ? undefined : env.fileName(entry.sheet);
+    for (const n of done.notes) {
+      if (n.reason === 'notPlain' && gated) continue;
+      out.notes.push({ what: entry.scope === 'chart' ? 'chart' : entry.scope === 'table' ? 'table' : entry.scope === 'pivotTable' ? 'pivot table' : 'pivot cache', range: n.range, reason: n.reason, where: sheetName === undefined ? `part ${short(entry.name)}` : `sheet "${short(sheetName)}", part ${short(entry.name)}`, ...(entry.sheet === undefined ? {} : { sheetId: entry.sheet }) });
+    }
+  }
+  return out;
+}
+
+const REASONS: Record<KeptNote['reason'], string> = {
+  deleted: 'a corner row or column of the range was deleted, so it stays where the file had it',
+  sheet: 'the sheet it names was deleted, so it stays as the file had it',
+  notPlain: 'it is a name, a formula or a 3-D or structured reference, not one plain range, so it stays as the file had it and does not follow inserted or deleted rows or columns',
+  size: 'it would change size (a table or a pivot table does not grow or shrink here), so it stays where the file had it',
+  dropped: 'its row or column was deleted, so it is not written',
+  stays: 'its anchors are inside the drawing and stay where the file had them (moving them with the rows and columns is plan S16)',
+};
+
+/** The line for a note: the stable id first, then where, what and which range, and why. */
+export function keptAnchorLine(note: KeptNoteAt): string {
+  return `${KEPT_ANCHOR_ID}: ${note.where}, ${note.what}${note.range === '' ? '' : ` ${note.range.length > 64 ? `${note.range.slice(0, 63)}…` : note.range}`}: ${REASONS[note.reason]}.`;
+}

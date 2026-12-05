@@ -51,10 +51,12 @@ import {
   writeWorkbookProperties,
   threadKey,
   mergedRegionKey,
+  OPAQUE_EDITS_KEY,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
-import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, sheetItems, workbookItems, type PreservedContent, type WorkbookOpaqueData } from './opaque';
+import { keptAnchorLine, resolveKept } from './kept-resolve';
+import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
   sameCalcSettings,
@@ -376,19 +378,31 @@ export class WorkbookImpl implements Workbook {
 
   /**
    * What the workbook keeps as written, for the editor's indicator (S15): the workbook's own (external links, pivot caches, custom XML, protection
-   * flags) and each sheet's (drawings, tables, page setup, extensions, page breaks...), with whether rows or columns were inserted or deleted on a sheet
-   * that keeps something that does not move with them. Nothing here is editable: it is written back as it was.
+   * flags) and each sheet's (drawings, tables, page setup, extensions, page breaks...), and the lines the export tells about content that did not follow the
+   * rows and columns of its sheet (`xlsx.package.keptAnchor`). Nothing here is editable: it is written back as it was, with its ranges where the rows and columns are now.
    */
   getPreservedContent(): PreservedContent {
     const sheets: PreservedContent['sheets'] = [];
+    const kept = this.opaque !== undefined || this.sheets.size > 0 ? resolveKept(this) : undefined;
+    const lines = (id: string | undefined): string[] => (kept?.notes ?? []).filter((n) => n.sheetId === id).map(keptAnchorLine);
     for (const sheet of this.sheets.values()) {
       const items = sheet.config.opaque === undefined ? [] : sheetItems(sheet.config.opaque);
       // (a sheet that only remembers its `sheetId` keeps nothing to list)
-      if (items.length > 0) sheets.push({ sheetId: sheet.id, name: sheet.name, items, keptInPlace: (sheet as SheetImpl).opaqueMoved });
+      if (items.length > 0) {
+        const told = lines(sheet.id);
+        sheets.push({ sheetId: sheet.id, name: sheet.name, items, keptInPlace: told.length > 0, told });
+      }
     }
     let bytes = 0;
     for (const part of this.opaqueParts.values()) bytes += part.bytes.byteLength;
     return { workbook: this.opaque ? workbookItems(this.opaque) : [], sheets, parts: this.opaque?.parts.length ?? 0, bytes };
+  }
+
+  /** @internal Set the places that hold ranges in the kept parts, found when the file was read (`anchorSheets`). */
+  setPartAnchors(list: readonly OpaquePartAnchors[]): void {
+    if (this.opaque === undefined) return;
+    const { partAnchors: _old, ...rest } = this.opaque;
+    this.opaque = list.length > 0 ? { ...rest, partAnchors: [...list] } : rest;
   }
 
   /** Store the calculation settings (validated; `undefined` clears them). The editor does not apply them. */
@@ -3243,6 +3257,10 @@ export class WorkbookImpl implements Workbook {
       if (hasSheetProperties(sheet.config)) stampSchemaVersion(ydoc);
       writeSheetProperties(t.meta, sheet.config);
       setOrDelete(t.meta, 'sortOrder', sheet.config.sortOrder);
+      // how many times rows or columns were inserted or deleted on a sheet that keeps content (S15): what the export and the indicator tell about content that
+      // stayed where the file had it comes from it. Written only when there is one (the schema version is stamped before the first write)
+      if (sheet.config.opaque?.edits !== undefined) stampSchemaVersion(ydoc);
+      setOrDelete(t.meta, OPAQUE_EDITS_KEY, sheet.config.opaque?.edits);
       // Merged regions: keyed by composite stable-ID key so concurrent
       // merges of different ranges by different peers both survive.
       const mergedByKey = new Map<string, MergedRegion>();
