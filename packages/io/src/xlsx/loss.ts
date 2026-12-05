@@ -391,7 +391,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
     'xlsx.autoFilter',
     'filter column(s) or sort setting(s) the editor cannot apply',
     t.filter.total,
-    'approximated: a filter by top 10, colour, icon, date rule or a wildcard the editor lacks is kept as the file had it and written back (a colour filter is not), but not applied by the editor, so the rows the file hid stay hidden by hand; a sort by colour, icon or custom list, or across columns, is not kept',
+    'approximated: a filter by top 10, colour, icon, date rule or a wildcard the editor lacks is kept as the file had it and written back (a colour filter is not, nor an icon filter by 3Stars, 3Triangles or 5Boxes, the icon sets of Excel 2010, which the iconFilter of the file format does not have: Download reports those under this id), but not applied by the editor, so the rows the file hid stay hidden by hand; a sort by colour, icon or custom list, or across columns, is not kept',
     t.filter.where,
     false,
     'approximated'

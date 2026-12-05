@@ -87,7 +87,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
   const persons = new PersonTable();
   const blocks = new ShapeBlocks();
   const sheetReport = emptySheetReport();
-  const filterReport: FilterLinkReport = { links: 0, filters: 0 };
+  const filterReport: FilterLinkReport = { links: 0, filters: 0, x14Icons: [], x14IconsTotal: 0 };
   const noteReport: NoteReport = { written: 0, flattened: 0, invalid: 0, overLimit: 0 };
   const workbookRels = pkg.rels('xl/workbook.xml');
   const listed: WorkbookSheet[] = [];
@@ -100,7 +100,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
     const part = `xl/worksheets/sheet${number}.xml`;
     const rels = pkg.rels(part);
     const children: Partial<Record<WorksheetChild, string>> = {};
-    const linked = filtersAndLinks(sheet, rels, filterReport);
+    const linked = filtersAndLinks(sheet, rels, filterReport, named.names[index]);
     Object.assign(children, linked);
     if (linked.autoFilter !== undefined) {
       const range = (sheet.autoFilter as { range: SpreadsheetMergedRange }).range;

@@ -57,6 +57,6 @@ elements that carry no attribute), so an element of one is accepted with whateve
   outside an enumeration or a range, an element in the wrong parent.
 - The schema is stricter than Excel in places and Excel is stricter than the schema in others. Three icon sets (`3Stars`, `3Triangles`, `5Boxes`)
   that the editor model keeps are NOT in the schema's `ST_IconSetType` (17 values; they are Excel 2010's): the writer does not write a filter
-  column by one of them (it is counted in the export warning) and this check refuses them in `iconFilter`, like any other value outside an enumeration.
+  column by one of them (the export warning names it under `xlsx.autoFilter`) and this check refuses them in `iconFilter`, like any other value outside an enumeration.
 - `xml:space` on a text element is no attribute of the schema; it is the one `xml:` attribute let through.
 - The local, full-schema run (not part of CI, needs `python3` with `lxml` and the schema files): `scripts/xlsx-fidelity/xsd-check.mts`.
