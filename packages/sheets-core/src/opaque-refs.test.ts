@@ -1,6 +1,7 @@
 import {
   anchorRefs,
   columnLetters,
+  moveRowIds,
   parseRefToken,
   resolveRefs,
   sanitizeAnchors,
@@ -421,5 +422,26 @@ describe('sanitizeAnchors', () => {
     for (const unit of [[6, 20], [1, 7], [1, 9e9], [1.5, 20], ['a', 20], [1], 'x', [-1, 20]]) expect(withUnit(unit)).toEqual([{ start: 5, end: 8, refs: [ref] }]);
     expect(sanitizeAnchors(Array.from({ length: 20_001 }, (_, i) => ({ start: i, end: i, fixed: 'x' })))).toHaveLength(20_000);
     expect(sanitizeAnchors([{ start: 1, end: 3, refs: Array.from({ length: 5000 }, () => ref) }])?.[0].refs).toHaveLength(4096);
+  });
+});
+
+describe('moveRowIds', () => {
+  const ref = (over: object = {}) => ({ text: 'B2:B6', form: 'range' as const, at: [1, 1, 5, 1] as [number, number, number, number], r1: 'a', c1: 'x', r2: 'b', c2: 'x', ...over });
+  const anchors = (...refs: ReturnType<typeof ref>[]): OpaqueAnchorData[] => [{ start: 0, end: 5, refs }, { start: 6, end: 8, fixed: 'Total' }];
+  it('puts the id now at a place where the id of a corner was, for the ranges on that sheet only, and gives the same list back when nothing moved', () => {
+    const list = anchors(ref(), ref({ sheet: 'other' }), ref({ r1: undefined, form: 'cols' }));
+    const moved = moveRowIds(list, 'd', 'd', new Map([['a', 'z'], ['b', 'y']]));
+    expect(moved[0].refs?.map((r) => [r.r1, r.r2])).toEqual([['z', 'y'], ['a', 'b'], [undefined, 'y']]);
+    // (the others are the same objects, and the text the same)
+    expect(moved[1]).toBe(list[1]);
+    expect(moved[0].refs?.[1]).toBe(list[0].refs?.[1]);
+    // only one corner moved
+    expect(moveRowIds(anchors(ref()), 'd', 'd', new Map([['b', 'y']]))[0].refs?.[0]).toMatchObject({ r1: 'a', r2: 'y' });
+    expect(moveRowIds(anchors(ref()), 'd', 'd', new Map([['a', 'z']]))[0].refs?.[0]).toMatchObject({ r1: 'z', r2: 'b' });
+    // nothing moved: the same list; another sheet: the same list
+    expect(moveRowIds(list, 'd', 'd', new Map([['q', 'r']]))).toBe(list);
+    expect(moveRowIds(list, 'd', 'elsewhere', new Map([['a', 'z']]))).toBe(list);
+    // a range that names the sheet with a prefix of its own is on that sheet whatever the text is of
+    expect(moveRowIds(anchors(ref({ sheet: 'o' })), 'd', 'o', new Map([['a', 'z']]))[0].refs?.[0].r1).toBe('z');
   });
 });

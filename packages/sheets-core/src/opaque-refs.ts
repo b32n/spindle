@@ -546,6 +546,32 @@ function withoutEmptySparklines(xml: string): string {
   return out;
 }
 
+// ---- moving the ids of rows (a sort) ---------------------------------------------------------------------------------------------------------
+
+/**
+ * `anchors` with the row ids of the corners of the ranges on sheet `target` replaced by `rows` (a sort moves the ids of the rows it sorts, and a range is a place, not
+ * the rows that happen to be there: the id now at the place a corner was is the corner). `own` is the sheet the text is of. The same array when nothing changed.
+ */
+export function moveRowIds(anchors: readonly OpaqueAnchorData[], own: string, target: string, rows: ReadonlyMap<string, string>): readonly OpaqueAnchorData[] {
+  let changed = false;
+  const next = anchors.map((a) => {
+    if (a.refs === undefined) return a;
+    let any = false;
+    const refs = a.refs.map((ref) => {
+      if ((ref.sheet ?? own) !== target) return ref;
+      const r1 = ref.r1 === undefined ? undefined : rows.get(ref.r1);
+      const r2 = ref.r2 === undefined ? undefined : rows.get(ref.r2);
+      if (r1 === undefined && r2 === undefined) return ref;
+      any = true;
+      return { ...ref, ...(r1 === undefined ? {} : { r1 }), ...(r2 === undefined ? {} : { r2 }) };
+    });
+    if (!any) return a;
+    changed = true;
+    return { ...a, refs };
+  });
+  return changed ? next : anchors;
+}
+
 // ---- sanitising (a peer, a saved document) -----------------------------------------------------------------------------------------------------
 
 const MAX_ANCHORS = 20_000;

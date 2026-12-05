@@ -274,6 +274,15 @@ export function ensureSheetYMap(
 /** The flat key of a sheet's meta that holds how many times rows or columns were inserted or deleted while the sheet keeps content (S15). */
 export const OPAQUE_EDITS_KEY = 'opaqueEdits';
 
+/** Write a sheet's kept content to its meta: the content under `opaque`, and the count of structural edits under its own flat key (an insert or a delete writes that one, not the content). */
+export function writeSheetOpaque(meta: Y.Map<unknown>, value: SheetOpaqueData | undefined): void {
+  const opaque = sanitizeSheetOpaque(value);
+  if (!opaque) return;
+  const { edits, ...content } = opaque;
+  meta.set('opaque', content);
+  if (edits !== undefined) meta.set(OPAQUE_EDITS_KEY, edits);
+}
+
 /** A sheet's kept content from its meta: the content (rebuilt from whatever a peer wrote) and its count of structural edits (a bounded whole number, or none). */
 export function readSheetOpaque(meta: Y.Map<unknown>): SheetOpaqueData | undefined {
   const content = sanitizeSheetOpaque(meta.get('opaque'));
@@ -512,13 +521,7 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
       if (typeof key === 'string') (t.filters as Y.Map<unknown>).set(key, filterToJson(filter));
     }
   }
-  const opaque = sanitizeSheetOpaque(data.config.opaque);
-  if (opaque) {
-    // (the count of structural edits is its own flat key: an insert or a delete writes it, not the content)
-    const { edits, ...content } = opaque;
-    t.meta.set('opaque', content);
-    if (edits !== undefined) t.meta.set(OPAQUE_EDITS_KEY, edits);
-  }
+  writeSheetOpaque(t.meta, data.config.opaque);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {

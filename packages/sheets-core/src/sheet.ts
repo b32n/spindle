@@ -103,6 +103,26 @@ export class SheetImpl implements Sheet {
     this.beforeDeleteListener = listener;
   }
 
+  // Called after a sort with the ids that moved: for each id that sat at a place of the sorted rows, the id that sits there now (the workbook keeps the places of
+  // the ranges of kept content: a range is where it was, not the rows that were there).
+  protected rowsPermutedListener: ((rows: ReadonlyMap<string, string>) => void) | undefined;
+
+  /** @internal Used by the workbook (the ranges of kept content stay at their places when rows are sorted). */
+  __setRowsPermutedListener(listener: ((rows: ReadonlyMap<string, string>) => void) | undefined): void {
+    this.rowsPermutedListener = listener;
+  }
+
+  /** @internal Used by the sort: the ids of the rows at these places were exchanged (`before` and `after` give the id at each place of the rows that were sorted). */
+  notifyRowsPermuted(before: ReadonlyMap<number, string>, after: ReadonlyMap<number, string>): void {
+    if (this.rowsPermutedListener === undefined) return;
+    const moved = new Map<string, string>();
+    for (const [place, id] of before) {
+      const now = after.get(place);
+      if (now !== undefined && now !== id) moved.set(id, now);
+    }
+    if (moved.size > 0) this.rowsPermutedListener(moved);
+  }
+
   /** @internal Used by the workbook (recalc + collab mirror). */
   __setStructureChangeListener(listener: ((affectsFormulas: boolean, edit?: StructuralEdit) => void) | undefined): void {
     this.structureChangeListener = listener;

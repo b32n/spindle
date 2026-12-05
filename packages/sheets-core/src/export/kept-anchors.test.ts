@@ -276,3 +276,53 @@ describe('what is left out or stays when rows and columns go, told by the export
     expect((await save(wb)).warnings.filter((m) => m.startsWith(KEPT_ANCHOR_ID))).toEqual(notes);
   });
 });
+
+describe('a sort, an undo and a redo', () => {
+  it('a sort exchanges the ids of rows, and the ranges of kept content stay at their places: a table, a sparkline range, an x14 conditional format', async () => {
+    const wb = await opened('tables.xlsx');
+    const sheet = wb.getSheet() as SheetImpl;
+    // the table's data rows 2 to 5 (above its totals row 6) are sorted by the first column, descending
+    const id = sheet.id;
+    wb.setSortOrder([{ column: 0, direction: 'desc' }], id);
+    sheet.setSortRegion({ startRow: 1, startCol: 0, endRow: 4, endCol: 4 });
+    const before = (await (await save(wb)).text('xl/tables/table1.xml')).match(/ref="[^"]*"/g);
+    wb.sortSheet(id);
+    expect((await (await save(wb)).text('xl/tables/table1.xml')).match(/ref="[^"]*"/g)).toEqual(before);
+    expect(kept((await save(wb)).warnings)).toEqual([]);
+  });
+
+  it('a range inside the sorted rows stays where it was, with its corners on the rows that are there now', async () => {
+    const wb = await opened('cf-x14.xlsx');
+    const sheet = wb.getSheet() as SheetImpl;
+    const sqrefs = async (): Promise<string[]> => ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml')).filter((r) => /^[A-Z]+\d+:/.test(r));
+    expect(await sqrefs()).toEqual(['A2:A6', 'B2:B6']);
+    wb.setSortOrder([{ column: 0, direction: 'desc' }], sheet.id);
+    wb.sortSheet(sheet.id);
+    expect(await sqrefs()).toEqual(['A2:A6', 'B2:B6']);
+    wb.setSortOrder([{ column: 0, direction: 'asc' }], sheet.id);
+    wb.sortSheet(sheet.id);
+    expect(await sqrefs()).toEqual(['A2:A6', 'B2:B6']);
+    // and a range of another sheet that names this one (the pivot cache's source is on Data)
+    const pv = await opened('pivots-slicers.xlsx');
+    const data = pv.getSheet(pv.getSheetIdByName('Data') as string);
+    pv.setSortOrder([{ column: 0, direction: 'desc' }], data.id);
+    pv.sortSheet(data.id);
+    expect(await (await save(pv)).text('xl/pivotCache/pivotCacheDefinition1.xml')).toContain('<worksheetSource ref="A1:D6" sheet="Data"/>');
+  });
+
+  it('an undo of an insert (a snapshot of the document) puts the ranges back and clears what was told; a redo does it again', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const first = ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'));
+    wb.recordHistory();
+    (wb.getSheet() as SheetImpl).deleteCols(1, 1);
+    const edited = await save(wb);
+    expect(kept(edited.warnings)).toHaveLength(6);
+    expect(wb.undo()).toBe(true);
+    const back = await save(wb);
+    expect(ranges(await back.text('xl/worksheets/sheet1.xml'))).toEqual(first);
+    expect(kept(back.warnings)).toEqual([]);
+    expect(wb.getPreservedContent().sheets[0].told).toEqual([]);
+    expect(wb.redo()).toBe(true);
+    expect(kept((await save(wb)).warnings)).toHaveLength(6);
+  });
+});

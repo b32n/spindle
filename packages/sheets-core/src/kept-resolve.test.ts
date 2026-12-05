@@ -116,3 +116,29 @@ describe('unfollowedKept', () => {
     expect(unfollowedKept(bare)).toEqual({ count: 0, where: [] });
   });
 });
+
+describe('a sort and the places of kept ranges', () => {
+  it('moves the ids of the corners only on the sheet that was sorted, in sheets and in parts, and does nothing when no id moved or nothing is kept', async () => {
+    const wb = await opened('pivots-slicers.xlsx');
+    const data = wb.getSheet(wb.getSheetIdByName('Data') as string) as SheetImpl;
+    const pivot = wb.getSheet(wb.getSheetIdByName('Pivot') as string) as SheetImpl;
+    const cache = (): string => JSON.stringify(wb.opaque?.partAnchors);
+    const before = cache();
+    // an id that moved on the pivot sheet changes nothing that names Data
+    pivot.notifyRowsPermuted(new Map([[1, 'x']]), new Map([[1, 'y']]));
+    expect(cache()).toBe(before);
+    // no id moved, an id that is not at that place now, a place the sort did not reach
+    data.notifyRowsPermuted(new Map([[1, 'x']]), new Map([[1, 'x']]));
+    data.notifyRowsPermuted(new Map([[1, 'x']]), new Map());
+    expect(cache()).toBe(before);
+    // the ids of the source's first and last row exchanged
+    const ids = [data.ensureRowId(0), data.ensureRowId(5)];
+    data.notifyRowsPermuted(new Map([[0, ids[0]], [5, ids[1]]]), new Map([[0, ids[1]], [5, ids[0]]]));
+    expect(cache()).not.toBe(before);
+    expect(JSON.parse(cache())[0].anchors.find((a: { refs?: Array<{ r1?: string; r2?: string }> }) => a.refs)?.refs[0]).toMatchObject({ r1: ids[1], r2: ids[0] });
+    // a workbook that keeps nothing, and a sheet that keeps nothing, have nothing to move
+    const bare = new WorkbookImpl('b', 'B');
+    (bare.getSheet() as SheetImpl).notifyRowsPermuted(new Map([[0, 'a']]), new Map([[0, 'b']]));
+    expect(bare.opaque).toBeUndefined();
+  });
+});

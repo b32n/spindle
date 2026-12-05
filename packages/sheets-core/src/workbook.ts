@@ -52,10 +52,12 @@ import {
   threadKey,
   mergedRegionKey,
   OPAQUE_EDITS_KEY,
+  writeSheetOpaque,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { keptAnchorLine, resolveKept } from './kept-resolve';
+import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
 import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
@@ -2662,7 +2664,10 @@ export class WorkbookImpl implements Workbook {
           this.recordHistory();
         }
 
-        SortManager.sortRows(sheet, sortOrder);
+        // (in a room the order maps and the places of the kept ranges that a sort writes are one transaction)
+        const sort = (): void => SortManager.sortRows(sheet, sortOrder);
+        if (this.collabHandle && !this.isApplyingRemoteChange) this.collabHandle.ydoc.transact(sort);
+        else sort();
         // Sorting reorders the data rows, so any formula that references into the
         // sorted range must recompute (SortManager fires notifyStructureChange
         // with affectsFormulas=false — cosmetic-vs-reindex is ambiguous for a
@@ -2902,6 +2907,54 @@ export class WorkbookImpl implements Workbook {
       this.onStructureChange(sheet, affectsFormulas, edit),
     );
     sheet.__setBeforeDeleteListener((edit) => this.retargetRangeCorners(sheet, edit));
+    sheet.__setRowsPermutedListener((rows) => this.keepKeptRangesInPlace(sheet.id, rows));
+  }
+
+  /**
+   * A sort exchanged the ids of rows: a range of kept content is the place it names, not the rows that were there, so the ids at its corners are the ids now at those places.
+   * The one edit of kept anchors (everything else only reads the order maps); in a room it is written in the transaction that carries the sort (a sort already writes the order
+   * maps of its sheet whole, so two sorts at once are last writer's, as they are for the rows).
+   */
+  private keepKeptRangesInPlace(sheetId: string, rows: ReadonlyMap<string, string>): void {
+    const touched: SheetImpl[] = [];
+    for (const sheet of this.sheets.values()) {
+      const data = (sheet as SheetImpl).config.opaque;
+      if (data === undefined) continue;
+      let changed = false;
+      const fragments = data.fragments.map((f) => {
+        const anchors = f.anchors === undefined ? undefined : moveRowIds(f.anchors, sheet.id, sheetId, rows);
+        if (anchors === f.anchors) return f;
+        changed = true;
+        return { ...f, anchors: anchors as OpaqueAnchorData[] };
+      });
+      if (!changed) continue;
+      (sheet as SheetImpl).config.opaque = { ...data, fragments };
+      touched.push(sheet as SheetImpl);
+    }
+    let graphChanged = false;
+    if (this.opaque?.partAnchors !== undefined) {
+      const partAnchors = this.opaque.partAnchors.map((entry) => {
+        const anchors = moveRowIds(entry.anchors, entry.sheet ?? '', sheetId, rows);
+        if (anchors === entry.anchors) return entry;
+        graphChanged = true;
+        return { ...entry, anchors: anchors as OpaqueAnchorData[] };
+      });
+      if (graphChanged) {
+        this.opaque = { ...this.opaque, partAnchors };
+        this.keptGeneration++;
+      }
+    }
+    if (touched.length === 0 && !graphChanged) return;
+    if (!this.collabHandle || this.isApplyingRemoteChange) return;
+    const ydoc = this.collabHandle.ydoc;
+    ydoc.transact(() => {
+      const types = getWorkbookYTypes(ydoc);
+      if (graphChanged) types.meta.set('opaque', sanitizeWorkbookOpaque(this.opaque));
+      for (const sheet of touched) {
+        const ySheet = types.sheets.get(sheet.id);
+        if (ySheet) writeSheetOpaque(getSheetYTypes(ySheet).meta, sheet.config.opaque);
+      }
+    });
   }
 
   /**

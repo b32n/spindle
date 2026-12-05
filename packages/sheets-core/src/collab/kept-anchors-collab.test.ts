@@ -149,6 +149,34 @@ describe('kept content that names cells, in a room', () => {
     hb.detach();
   });
 
+  it('a sort by one peer keeps the ranges at their places on every peer (the ids moved, the anchors with them, in one transaction), and an undo restores both', async () => {
+    const a = await opened('tables.xlsx');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-sort' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-sort' });
+    await settle();
+    const table = async (wb: WorkbookImpl): Promise<string[]> => {
+      const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+      return ((await (zip.file('xl/tables/table1.xml') as JSZip.JSZipObject).async('string')).match(/ref="[^"]*"/g) ?? []) as string[];
+    };
+    const start = await table(b);
+    expect(start).toEqual(['ref="A1:E6"', 'ref="A1:E5"']);
+    const id = a.getSheet().id;
+    a.setSortOrder([{ column: 0, direction: 'desc' }], id);
+    a.getSheet().setSortRegion({ startRow: 1, startCol: 0, endRow: 4, endCol: 4 });
+    await settle();
+    a.sortSheet(id);
+    await settle();
+    expect(await table(a)).toEqual(start);
+    expect(await table(b)).toEqual(start);
+    expect(a.getCell(undefined, 1, 0)?.value).toBe(b.getCell(undefined, 1, 0)?.value);
+    expect(a.undo()).toBe(true);
+    await settle();
+    expect(await table(b)).toEqual(start);
+    ha.detach();
+    hb.detach();
+  });
+
   it('a workbook that was edited before it is shared seeds the room with the count of its edits, and a peer that joins tells the same', async () => {
     const a = await opened('sparklines.xlsx');
     edit(a, (s) => s.deleteCols(1, 1));
