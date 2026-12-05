@@ -26,6 +26,15 @@ import { intAttr, numAttr, xsdBoolAttr } from './values';
 export const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 export const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
 
+/**
+ * Whether a `Choice` of markup compatibility ([ISO/IEC 29500-3] 7.5) is one this code reads: its `Requires` names prefixes (whitespace-separated, at least one),
+ * each of which must stand for the x14 namespace where the `Choice` is (`resolve` gives a prefix's namespace there). The one rule for reading and for detecting.
+ */
+export function requiresX14(requires: string | undefined, resolve: (prefix: string) => string | undefined): boolean {
+  const prefixes = (requires ?? '').split(/\s+/).filter((r) => r !== '');
+  return prefixes.length > 0 && prefixes.every((r) => resolve(r) === NS_X14);
+}
+
 /** The largest `iconId` (`xsd:unsignedInt`): the schema gives no smaller one, so the reader accepts any (a file Excel wrote is not refused); the writer writes only the ids a set has. */
 export const MAX_ICON_ID = 4_294_967_295;
 
@@ -198,9 +207,8 @@ export class FilterReader {
     if (p.alternates > 1 || p.kind !== undefined) p.branch = 'skip';
     else if (tag === 'Fallback') p.branch = p.picked ? 'skip' : 'Fallback';
     else {
-      // Requires names prefixes, each of which must stand for the x14 namespace in scope (a reader that does not know one of them takes the Fallback)
-      const requires = (attrs.Requires ?? '').split(/\s+/).filter((r) => r !== '');
-      const understood = !p.picked && requires.length > 0 && requires.every((r) => resolvePrefix(scope, r) === NS_X14);
+      // a reader that does not know one of the Requires prefixes takes the Fallback
+      const understood = !p.picked && requiresX14(attrs.Requires, (r) => resolvePrefix(scope, r));
       if (understood) p.picked = true;
       p.branch = understood ? 'Choice' : 'skip';
     }

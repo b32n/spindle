@@ -19,6 +19,8 @@ export interface XmlElement {
   attrs: Record<string, string>;
   /** Attributes in the officeDocument relationships namespace (`r:id`, `r:embed`) by local name, whatever prefix they were written with; absent when there are none. */
   rattrs?: Record<string, string>;
+  /** The namespace declarations in scope (prefix to URI, `''` the default), kept only on an element with a `Requires` attribute (an `mc:Choice`), whose prefixes name namespaces. */
+  scope?: ReadonlyMap<string, string>;
   /** Concatenated character data directly inside the element. */
   text: string;
   children: XmlElement[];
@@ -130,6 +132,7 @@ function convert(raw: RawNode[], scope: Map<string, string>): XmlElement[] {
       ns: uri === undefined ? '' : (NAMESPACES[uri] ?? uri),
       attrs,
       ...(rattrs ? { rattrs } : {}),
+      ...('Requires' in attrs ? { scope: inner } : {}),
       text: decodeEntities(text),
       children: convert(kids, inner),
     });
