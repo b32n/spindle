@@ -392,7 +392,7 @@ describe('validateXlsxPackage: each check of the package', () => {
     ['no sheetFormatPr', SHEET1, '<sheetFormatPr defaultRowHeight="15"/>', '', '<sheetFormatPr> has no defaultRowHeight'],
     ['no sheetData', SHEET1, /<sheetData>.*<\/sheetData>/, '', 'no <sheetData>'],
     ['sheetData that is not well-formed', SHEET1, '</row></sheetData>', '</sheetData>', 'sheetData is not well-formed'],
-    ['an external relationship that is not a hyperlink', 'xl/worksheets/_rels/sheet1.xml.rels', '</Relationships>', '<Relationship Id="rId9" Type="http://x/image" Target="https://a.example/" TargetMode="External"/></Relationships>', 'an external relationship that is not a hyperlink (http://x/image)'],
+    ['an external relationship that is not a hyperlink', 'xl/worksheets/_rels/sheet1.xml.rels', '</Relationships>', '<Relationship Id="rId9" Type="http://x/image" Target="javascript:alert(1)" TargetMode="External"/></Relationships>', 'an external relationship to an address that is not kept (http://x/image)'],
   ])('worksheet: %s', async (_name, part, from, to, expected) => {
     const out = await problems(part, from, to);
     expect(out).toContain(expected);
@@ -480,4 +480,52 @@ describe('validateXlsxPackage: each check of the package', () => {
     expect(zipEntryNames(new Uint8Array(30))).toEqual([]);
     expect(zipEntryDates(rich).size).toBe(1);
   });
+});
+
+describe('validateXlsxPackage: parts kept as written', () => {
+  const sheetWithDrawing = (): SpreadsheetSheet => sheetOf('A', undefined, { opaque: { fragments: [{ element: 'drawing', xml: '<drawing r:id="rId1"/>', rels: [{ id: 'rId1', type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing', target: 'xl/drawings/drawing1.xml' }] }] } });
+  const drawing = new TextEncoder().encode('<d/>');
+  const base = async (): Promise<Uint8Array> => {
+    const hash = 'a'.repeat(64);
+    return exportXlsx({
+      sheets: [sheetWithDrawing()],
+      opaque: { workbook: { parts: [{ name: 'xl/drawings/drawing1.xml', hash, contentType: 'application/vnd.openxmlformats-officedocument.drawing+xml' }], fragments: [], rels: [] } },
+      opaqueParts: [{ hash, contentType: 'x', bytes: drawing }],
+    });
+  };
+  const withEntry = async (bytes: Uint8Array, name: string, data: string | Uint8Array): Promise<Uint8Array> => {
+    const zip = await JSZip.loadAsync(bytes);
+    zip.file(name, data, { createFolders: false });
+    return zip.generateAsync({ type: 'uint8array' });
+  };
+
+  it('accepts what the writer writes for them, and reports a name that is not a plain part name, one that repeats another in another case, and a part over the size of one', async () => {
+    const good = await base();
+    expect(await validateXlsxPackage(good)).toEqual([]);
+    for (const name of ['xl/a b.bin', 'xl/a:b.bin', 'xl/é.bin']) {
+      const problems = await validateXlsxPackage(await withEntry(good, name, 'x'));
+      expect(problems.filter((p) => p.includes(`${name} is a kept part with a name that is not a plain part name`))).toHaveLength(1);
+    }
+    const dup = await withEntry(await withEntry(good, 'xl/media/a.bin', 'x'), 'xl/media/A.bin', 'y');
+    expect((await validateXlsxPackage(dup)).some((p) => /whose name another part has in another case/.test(p))).toBe(true);
+    const big = await withEntry(good, 'xl/media/big.bin', new Uint8Array(16 * 1024 * 1024 + 1));
+    expect((await validateXlsxPackage(big)).some((p) => /is a kept part of 16777217 bytes/.test(p))).toBe(true);
+  });
+
+  it('reports parts over the total and over the number of parts, and a relationship of a kept part to an address that is not kept', async () => {
+    const good = await base();
+    let many = good;
+    const zip = await JSZip.loadAsync(good);
+    for (let i = 0; i < 10_001; i++) zip.file(`xl/media/p${i}.bin`, 'x', { createFolders: false });
+    many = await zip.generateAsync({ type: 'uint8array' });
+    expect((await validateXlsxPackage(many)).some((p) => /parts are kept as written \(at most 10000\)/.test(p))).toBe(true);
+    const total = await JSZip.loadAsync(good);
+    for (let i = 0; i < 5; i++) total.file(`xl/media/t${i}.bin`, new Uint8Array(15 * 1024 * 1024), { createFolders: false });
+    expect((await validateXlsxPackage(await total.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))).some((p) => /kept parts are \d+ bytes together \(at most 67108864\)/.test(p))).toBe(true);
+    const rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://x/hyperlink" Target="javascript:alert(1)" TargetMode="External"/></Relationships>';
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/_rels/drawing1.xml.rels', rels))).some((p) => /xl\/drawings\/drawing1\.xml: a relationship to an address that is not kept/.test(p))).toBe(true);
+    // a relationship part of the writer's own part is not a kept part's
+    const own = await withEntry(good, 'xl/worksheets/_rels/sheet1.xml.rels', rels.replace('rId1', 'rId9').replace('http://x/hyperlink', 'http://x/image'));
+    expect((await validateXlsxPackage(own)).some((p) => /sheet1\.xml: an external relationship to an address that is not kept/.test(p))).toBe(true);
+  }, 120_000);
 });
