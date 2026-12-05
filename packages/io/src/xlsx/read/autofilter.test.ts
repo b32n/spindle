@@ -240,6 +240,23 @@ describe('autoFilter: top 10, dynamic, colour and icon', () => {
     expect(one(inner).sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
   });
 
+  const AC = (choice: string, fallback = '<customFilters><customFilter operator="notEqual" val=""/></customFilters>') =>
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+
+  it('reads the x14 iconFilter in the Choice of an AlternateContent ([MS-XLSX] 2.2.4) and not the Fallback', () => {
+    expect(criteriaOf(AC('<x14:iconFilter iconSet="3Stars" iconId="2"/>'))).toEqual({ kind: 'icon', iconSet: '3Stars', iconId: 2 });
+    expect(criteriaOf(AC('<x14:iconFilter iconSet="5Boxes" iconId="0"/>', '<customFilters><customFilter val="x"/><customFilter val="y"/></customFilters>'))).toEqual({ kind: 'icon', iconSet: '5Boxes', iconId: 0 });
+    expect(criteriaOf(AC('<x14:iconFilter iconSet="3Arrows" iconId="4"/>'))).toEqual({ kind: 'icon', iconSet: '3Arrows', iconId: 4 });
+  });
+
+  it('marks the filter incomplete for an x14 iconFilter that is not an icon, and reads nothing from a Fallback alone or an iconFilter in it', () => {
+    expect(one(AC('<x14:iconFilter iconSet="3Stars" iconId="9"/>')).sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
+    expect(one(AC('<x14:iconFilter iconSet="9Hats" iconId="1"/>')).sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
+    // a Fallback is what a reader that does not know x14 uses: this one does, so nothing is taken from it
+    expect(one(AC('', '<iconFilter iconSet="3Arrows" iconId="1"/>')).sheet.autoFilter).toMatchObject({ columns: [] });
+    expect(one('<mc:AlternateContent xmlns:mc="m"><mc:Fallback><customFilters><customFilter val="x"/></customFilters></mc:Fallback></mc:AlternateContent>').sheet.autoFilter).toMatchObject({ columns: [] });
+  });
+
   it('reads every icon set of the format', () => {
     const sets = ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes'];
     for (const iconSet of sets) expect(criteriaOf(`<iconFilter iconSet="${iconSet}" iconId="1"/>`)).toEqual({ kind: 'icon', iconSet, iconId: 1 });

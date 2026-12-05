@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { artifactName, chooseFiles, D8, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
+import { artifactName, chooseFiles, D8, D8_AFTER, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
 import JSZip from 'jszip';
 import { exportToXlsx } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
@@ -109,6 +109,7 @@ describe('the lines of the run', () => {
     expect(artifactName('styles-theme')).toBe('1-styles-theme.xlsx');
     expect(artifactName('names-scopes')).toBe('9-names-scopes.xlsx');
     expect(D8.map(artifactName)).toEqual(D8.map((id, i) => `${i + 1}-${id}.xlsx`));
+    expect(D8_AFTER.map(artifactName)).toEqual(['11-filters-icons-x14.xlsx']);
     expect(artifactName('cell-types')).toBeUndefined();
     expect(artifactName('toString')).toBeUndefined();
   });

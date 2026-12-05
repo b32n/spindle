@@ -1,0 +1,190 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Item"
+          },
+          "A2": {
+            "value": "item 2"
+          },
+          "A3": {
+            "value": "item 3"
+          },
+          "A4": {
+            "value": "item 4"
+          },
+          "A5": {
+            "value": "item 5"
+          },
+          "A6": {
+            "value": "item 6"
+          },
+          "A7": {
+            "value": "item 7"
+          },
+          "B1": {
+            "value": "Stars"
+          },
+          "B2": {
+            "value": 2
+          },
+          "B3": {
+            "value": 3
+          },
+          "B4": {
+            "value": 4
+          },
+          "B5": {
+            "value": 5
+          },
+          "B6": {
+            "value": 6
+          },
+          "B7": {
+            "value": 7
+          },
+          "C1": {
+            "value": "Triangles"
+          },
+          "C2": {
+            "value": 2
+          },
+          "C3": {
+            "value": 3
+          },
+          "C4": {
+            "value": 4
+          },
+          "C5": {
+            "value": 5
+          },
+          "C6": {
+            "value": 6
+          },
+          "C7": {
+            "value": 7
+          },
+          "D1": {
+            "value": "Boxes"
+          },
+          "D2": {
+            "value": 2
+          },
+          "D3": {
+            "value": 3
+          },
+          "D4": {
+            "value": 4
+          },
+          "D5": {
+            "value": 5
+          },
+          "D6": {
+            "value": 6
+          },
+          "D7": {
+            "value": 7
+          },
+          "E1": {
+            "value": "Arrows"
+          },
+          "E2": {
+            "value": 2
+          },
+          "E3": {
+            "value": 3
+          },
+          "E4": {
+            "value": 4
+          },
+          "E5": {
+            "value": 5
+          },
+          "E6": {
+            "value": 6
+          },
+          "E7": {
+            "value": 7
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {
+            "B": {
+              "column": 1,
+              "criteria": {
+                "spec": {
+                  "iconId": 2,
+                  "iconSet": "3Stars",
+                  "kind": "icon"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "C": {
+              "column": 2,
+              "criteria": {
+                "spec": {
+                  "iconId": 0,
+                  "iconSet": "3Triangles",
+                  "kind": "icon"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "D": {
+              "column": 3,
+              "criteria": {
+                "spec": {
+                  "iconId": 4,
+                  "iconSet": "5Boxes",
+                  "kind": "icon"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "E": {
+              "column": 4,
+              "criteria": {
+                "spec": {
+                  "iconId": 1,
+                  "iconSet": "3Arrows",
+                  "kind": "icon"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            }
+          },
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [
+            4,
+            6
+          ],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Icons 2010",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

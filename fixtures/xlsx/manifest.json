@@ -545,6 +545,23 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "filters-icons-x14",
+      "filename": "filters-icons-x14.xlsx",
+      "title": "Filters by the icon sets of Excel 2010",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "filters.autoFilter",
+        "filters.criteria",
+        "layout.hidden"
+      ],
+      "notes": "One sheet with filters by the Excel 2010 icon sets 3Stars, 3Triangles and 5Boxes in the x14 form of [MS-XLSX] 2.2.4 (an mc:AlternateContent in the filterColumn: the Choice Requires the x14 namespace and holds the x14 iconFilter, the Fallback holds customFilters), beside a base iconFilter by 3Arrows; rows 4 and 6 are hidden by the file. HAND-AUTHORED from the specification text and its schema (sml-2009-9-main.xsd), NOT saved by Excel: what the Fallback holds is this fixture's choice.",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "pivots-slicers",
       "filename": "pivots-slicers.xlsx",
       "title": "Pivot table and slicer",

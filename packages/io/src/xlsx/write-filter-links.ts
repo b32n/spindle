@@ -31,17 +31,7 @@ export interface FilterLinkReport {
   links: number;
   /** Filter columns, sort conditions or whole filters not written. */
   filters: number;
-  /** The first `MAX_NAMED_FILTERS` filter columns by an Excel 2010 icon set, not written: the sheet (as named in the file) and the column's header cell. */
-  x14Icons: { sheet: string; ref: string; iconSet: string }[];
-  /** How many filter columns by an Excel 2010 icon set were not written (the named ones and the rest). */
-  x14IconsTotal: number;
 }
-
-/** The id the import reports a filter the editor cannot apply under, and the export's warning for a filter it cannot write starts with. */
-export const AUTO_FILTER_ID = 'xlsx.autoFilter';
-export const MAX_NAMED_FILTERS = 10;
-/** The icon sets Excel 2010 added: the file format's base `iconFilter` (ST_IconSetType, 17 sets) does not have them, and the x14 `iconFilter` of Microsoft's schema (which does have them) has no `ext` container (uri, parent) on the box or in a fixture to write it in, so no column by one is written. */
-const X14_ICON_SETS: ReadonlySet<string> = new Set(['3Stars', '3Triangles', '5Boxes']);
 
 const refOf = (r: SpreadsheetMergedRange): string => `${columnLetters(r.startCol)}${r.startRow + 1}:${columnLetters(r.endCol)}${r.endRow + 1}`;
 
@@ -63,6 +53,27 @@ function dateGroupXml(g: SpreadsheetDateGroup): string | undefined {
     out += ` ${name}="${v}"`;
   }
   return `${out} dateTimeGrouping="${g.grouping}"/>`;
+}
+
+/** The 17 sets of ST_IconSetType, the only ones the base (ECMA-376) `iconFilter` may hold. */
+const BASE_ICON_SET = /^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters))$/;
+/** The icon sets Excel 2010 added: [MS-XLSX] ST_IconSetType (x14) has them, the base `iconFilter` does not. */
+const X14_ICON_SETS: ReadonlySet<string> = new Set(['3Stars', '3Triangles', '5Boxes']);
+export const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+export const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+
+/**
+ * A filter by one of the Excel 2010 icon sets, in the form [MS-XLSX] 2.2.4 (Worksheet extensions) gives: the `filterColumn` holds an
+ * `mc:AlternateContent` ([ISO/IEC 29500-3] 7.5) whose `mc:Choice` Requires the x14 namespace and holds the x14 `iconFilter` (2.4.29, CT_IconFilter),
+ * and whose `mc:Fallback` holds `customFilters` (18.3.2.3), what a reader that does not know x14 uses. The Fallback is the writer's choice of
+ * content (the specification names only the element): a comparison "not equal to the empty text". The namespaces are declared on the element,
+ * so the sheet's root needs no change. Not saved by Excel; see `fixtures/xlsx/real-app-checks.md`.
+ */
+function x14IconFilter(iconSet: string, iconId: number): string {
+  return (
+    `<mc:AlternateContent xmlns:mc="${NS_MC}" xmlns:x14="${NS_X14}"><mc:Choice Requires="x14"><x14:iconFilter iconSet="${iconSet}" iconId="${iconId}"/></mc:Choice>` +
+    '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback></mc:AlternateContent>'
+  );
 }
 
 /** The `filterColumn` of one column, or `undefined` when its criteria cannot be written (a colour filter has no style to point to, and is not written). */
@@ -88,9 +99,10 @@ function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRang
     if (nums.some((n) => n !== undefined && (typeof n !== 'number' || !Number.isFinite(n)))) return undefined;
     inner = `<dynamicFilter type="${c.type}"${c.value === undefined ? '' : ` val="${c.value}"`}${c.maxValue === undefined ? '' : ` maxVal="${c.maxValue}"`}/>`;
   } else if (c.kind === 'icon') {
-    // the 17 sets of ST_IconSetType (the three of Excel 2010 are left out and reported by `filterXml`, never written into `iconFilter`)
-    if (typeof c.iconSet !== 'string' || !/^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters))$/.test(c.iconSet) || !int(c.iconId, 0, 4)) return undefined;
-    inner = `<iconFilter iconSet="${c.iconSet}" iconId="${c.iconId}"/>`;
+    if (typeof c.iconSet !== 'string' || !int(c.iconId, 0, 4)) return undefined;
+    if (BASE_ICON_SET.test(c.iconSet)) inner = `<iconFilter iconSet="${c.iconSet}" iconId="${c.iconId}"/>`;
+    else if (X14_ICON_SETS.has(c.iconSet)) inner = x14IconFilter(c.iconSet, c.iconId);
+    else return undefined;
   }
   if (inner === undefined) return undefined;
   return `<filterColumn colId="${column.column - range.startCol}"${column.hiddenButton === true ? ' hiddenButton="1"' : ''}>${inner}</filterColumn>`;
@@ -118,7 +130,7 @@ function sortXml(sort: SpreadsheetSortState | undefined, dropped: { n: number })
 }
 
 /** The `autoFilter` element (with the sort of its range inside) and the sheet-level `sortState`. */
-export function filterXml(sheet: SpreadsheetSheet, report: FilterLinkReport, sheetName: string = sheet.name): { autoFilter?: string; sortState?: string } {
+export function filterXml(sheet: SpreadsheetSheet, report: FilterLinkReport): { autoFilter?: string; sortState?: string } {
   const filter: SpreadsheetAutoFilter | undefined = sheet.autoFilter;
   const dropped = { n: 0 };
   let sort = sortXml(sheet.sortState, dropped);
@@ -129,12 +141,6 @@ export function filterXml(sheet: SpreadsheetSheet, report: FilterLinkReport, she
       const seen = new Set<number>();
       const columns: string[] = [];
       for (const column of filter.columns) {
-        // a column by an icon set of Excel 2010: named in the warning (sheet and header cell), not written
-        if (column?.criteria?.kind === 'icon' && X14_ICON_SETS.has(column.criteria.iconSet) && int(column.column, filter.range.startCol, filter.range.endCol)) {
-          report.x14IconsTotal++;
-          if (report.x14Icons.length < MAX_NAMED_FILTERS) report.x14Icons.push({ sheet: sheetName, ref: `${columnLetters(column.column)}${filter.range.startRow + 1}`, iconSet: column.criteria.iconSet });
-          continue;
-        }
         const xml = columnXml(column, filter.range);
         if (xml === undefined || seen.has(column.column)) report.filters++;
         else {
@@ -182,8 +188,8 @@ export function linksOf(cells: ReadonlyMap<string, SpreadsheetCell>, report: Fil
  * and the relationships (`rels` of the sheet) the links name: one per distinct external address. The package writer puts each child where
  * ECMA-376 has it. Nothing is returned for a part the sheet does not have.
  */
-export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, report: FilterLinkReport, sheetName: string = sheet.name): { autoFilter?: string; sortState?: string; hyperlinks?: string } {
-  const { autoFilter, sortState } = filterXml(sheet, report, sheetName);
+export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, report: FilterLinkReport): { autoFilter?: string; sortState?: string; hyperlinks?: string } {
+  const { autoFilter, sortState } = filterXml(sheet, report);
   const links = linksOf(sheet.cells, report);
   const out: { autoFilter?: string; sortState?: string; hyperlinks?: string } = {};
   if (autoFilter !== undefined) out.autoFilter = autoFilter;
@@ -210,9 +216,6 @@ export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, re
 export function filterLinkWarnings(report: FilterLinkReport): string[] {
   const out: string[] = [];
   if (report.links > 0) out.push(`${report.links} hyperlink(s) were not written: an address other than http, https, mailto or tel, a location that is not valid, or more than ${MAX_LINKS} on a sheet.`);
-  // a filter by an icon set of Excel 2010: each of the first few is named (id, sheet, header cell), the rest counted, every line with the id the import reports filters under
-  for (const f of report.x14Icons) out.push(`${AUTO_FILTER_ID}: the filter by the icon set "${f.iconSet}" on the column with header cell ${f.ref} of the sheet "${f.sheet.slice(0, 64)}" was not written: the file format's iconFilter has no such set (it is one of Excel 2010) and no form for it in a filter is written; the rows it hid stay hidden.`);
-  if (report.x14IconsTotal > report.x14Icons.length) out.push(`${AUTO_FILTER_ID}: ${report.x14IconsTotal - report.x14Icons.length} more filter(s) by an icon set of Excel 2010 were not written (the first ${report.x14Icons.length} are named above).`);
   if (report.filters > 0) out.push(`${report.filters} filter column(s) or sort condition(s) were not written (a colour filter, a sort by colour or by a custom list, or a setting the file format cannot hold).`);
   return out;
 }

@@ -103,7 +103,60 @@ describe('checkSchema: what a part may hold', () => {
     expect(check(`<worksheet xmlns="${MAIN}"><sheetData/><legacyDrawing id="rId1"/></worksheet>`)).toEqual(['p.xml: <legacyDrawing> has the attribute id, which the schema does not give it', 'p.xml: <legacyDrawing> lacks the attribute id, which the schema requires']);
   });
 
-  it('accepts the 17 icon sets of ST_IconSetType and refuses the three of Excel 2010 (3Stars, 3Triangles, 5Boxes) and any other', () => {
+  describe('the x14 icon filter of [MS-XLSX] 2.2.4 (mc:AlternateContent in a filterColumn: the one markup-compatibility allowance)', () => {
+    const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+    const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+    const NS = `xmlns:mc="${MC}" xmlns:x14="${X14}"`;
+    const FALLBACK = '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback>';
+    const column = (inner: string): string => sheet(`<autoFilter ref="A1:B2"><filterColumn colId="0">${inner}</filterColumn></autoFilter>`);
+    const form = (choice: string, fallback = FALLBACK, requires = 'Requires="x14"', ac = NS): string => `<mc:AlternateContent ${ac}><mc:Choice ${requires}>${choice}</mc:Choice>${fallback}</mc:AlternateContent>`;
+    const icon = (set: string, id = '1'): string => `<x14:iconFilter iconSet="${set}" iconId="${id}"/>`;
+
+    it('accepts the three Excel 2010 sets, and the 17, in the x14 iconFilter inside the form', () => {
+      for (const set of ['3Stars', '3Triangles', '5Boxes', '3Arrows', 'NoIcons']) expect(check(column(form(icon(set))))).toEqual([]);
+      // (prefixes are the writer's choice: the namespaces count)
+      const other = `<q:AlternateContent xmlns:q="${MC}" xmlns:z="${X14}"><q:Choice Requires="z"><z:iconFilter iconSet="3Stars" iconId="0"/></q:Choice>${FALLBACK.replace(/mc:/g, 'q:')}</q:AlternateContent>`;
+      expect(check(column(other))).toEqual([]);
+      // (declared on the root, as Excel has them)
+      expect(check(`<worksheet xmlns="${MAIN}" ${NS}><autoFilter ref="A1:B2"><filterColumn colId="0">${form(icon('5Boxes'), FALLBACK, 'Requires="x14"', '')}</filterColumn></autoFilter></worksheet>`)).toEqual([]);
+    });
+
+    it('still refuses the three sets in the base iconFilter and in the x14 form with a value outside its enumeration or id', () => {
+      const bad = (xml: string): string[] => check(column(xml));
+      expect(bad(form(icon('4Boxes')))).toHaveLength(1);
+      expect(bad(form(icon('3Stars', '-1')))).toHaveLength(1);
+      expect(bad(form('<x14:iconFilter iconSet="3Stars"/>'))).toEqual(['p.xml: <iconFilter> lacks the attribute iconId, which the schema requires']);
+      expect(bad('<iconFilter iconSet="3Stars" iconId="1"/>')).toHaveLength(1);
+      // the x14 element outside the Choice is not a child of the filterColumn
+      expect(bad(icon('3Stars').replace('<x14:iconFilter', `<x14:iconFilter ${NS}`))).toEqual(['p.xml: <iconFilter> is not a child the schema gives <filterColumn>']);
+    });
+
+    it('takes the default namespace, a declaration on the Choice, and text or a processing instruction inside it', () => {
+      const fallback = `<Fallback><customFilters xmlns="${MAIN}"><customFilter operator="notEqual" val=""/></customFilters></Fallback>`;
+      expect(check(column(`<AlternateContent xmlns="${MC}"><Choice Requires="x14" xmlns:x14="${X14}">${icon('3Stars')}</Choice>${fallback}</AlternateContent>`))).toEqual([]);
+      expect(check(column(`<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice Requires="x14" xmlns:x14="${X14}">text<?pi x?>${icon('5Boxes')}</mc:Choice>${FALLBACK}</mc:AlternateContent>`))).toEqual([]);
+    });
+
+    it('refuses a form that is not the one the allowance gives', () => {
+      const bad = (xml: string): string[] => check(column(xml));
+      expect(bad(form(icon('3Stars'), FALLBACK, ''))).toEqual(['p.xml: <Choice> does not Require the x14 namespace by a prefix in scope']);
+      expect(bad(form(icon('3Stars'), FALLBACK, 'Requires="x15"'))).toEqual(['p.xml: <Choice> does not Require the x14 namespace by a prefix in scope']);
+      expect(bad(form(icon('3Stars'), FALLBACK, 'Requires="x14 mc"'))).toEqual(['p.xml: <Choice> does not Require the x14 namespace by a prefix in scope']);
+      expect(bad(form(icon('3Stars'), FALLBACK, 'Requires="x14" Other="1"'))).toEqual(['p.xml: <Choice> has the attribute Other, which markup compatibility does not give it']);
+      expect(bad(form(icon('3Stars'), FALLBACK, 'Requires="x14"', `${NS} Ignorable="x14"`))).toEqual(['p.xml: <AlternateContent> has the attribute Ignorable, which markup compatibility does not give it']);
+      expect(bad(form(icon('3Stars'), '<mc:Fallback><filters/></mc:Fallback>'))).toEqual([]);
+      expect(bad(form(icon('3Stars'), '<mc:Fallback><x14:iconFilter iconSet="3Stars" iconId="1"/></mc:Fallback>'))).toEqual(['p.xml: <iconFilter> is not a child the schema gives <Fallback> of an <AlternateContent> in a filterColumn']);
+      expect(bad(form('<customFilters/>'))).toEqual(['p.xml: <customFilters> is not a child the schema gives <Choice> of an <AlternateContent> in a filterColumn']);
+      expect(bad(`<mc:AlternateContent ${NS}><mc:Choice Requires="x14">${icon('3Stars')}</mc:Choice></mc:AlternateContent>`)).toEqual(['p.xml: <AlternateContent> of a filterColumn must hold one Choice and then one Fallback, not Choice']);
+      expect(bad(`<mc:AlternateContent ${NS}/>`)).toEqual(['p.xml: <AlternateContent> of a filterColumn must hold one Choice and then one Fallback, not nothing']);
+      expect(bad(`<mc:AlternateContent ${NS}><mc:Other/><?pi x?>text</mc:AlternateContent>`)).toEqual(['p.xml: <Other> is not a child of <AlternateContent> (Choice, then Fallback)', 'p.xml: <AlternateContent> of a filterColumn must hold one Choice and then one Fallback, not nothing']);
+      // an AlternateContent anywhere else, or of another namespace, is no allowed child
+      expect(check(sheet(`<autoFilter ref="A1:B2">${form(icon('3Stars'))}</autoFilter>`))).toEqual(['p.xml: <AlternateContent> is not a child the schema gives <autoFilter>']);
+      expect(bad(`<q:AlternateContent xmlns:q="urn:other"/>`)).toEqual(['p.xml: <AlternateContent> is not a child the schema gives <filterColumn>']);
+    });
+  });
+
+  it('accepts the 17 icon sets of ST_IconSetType and refuses the three of Excel 2010 (3Stars, 3Triangles, 5Boxes) and any other in the base iconFilter', () => {
     const filter = (set: string): string => sheet(`<autoFilter ref="A1:B2"><filterColumn colId="0"><iconFilter iconSet="${set}" iconId="1"/></filterColumn></autoFilter>`);
     for (const set of ['3Arrows', '5Quarters', '3Symbols2', '4RedToBlack']) expect(check(filter(set))).toEqual([]);
     for (const set of ['3Stars', '3Triangles', '5Boxes', '4Boxes']) expect(check(filter(set))).toHaveLength(1);

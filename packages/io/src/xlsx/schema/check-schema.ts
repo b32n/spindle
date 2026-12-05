@@ -14,6 +14,14 @@ import type { SchemaData, ValueRule } from './xsd-attributes';
 const SCHEMA = data as unknown as SchemaData;
 
 const OPEN = '#any';
+/**
+ * The one allowance made for markup compatibility ([ISO/IEC 29500-3] 7.5), which is no schema element and so is not in the allow-list:
+ * `mc:AlternateContent` inside a `filterColumn`, with `mc:Choice` (Requires the x14 namespace; holds the x14 `iconFilter`) and then
+ * `mc:Fallback` (holds what a `filterColumn` holds), the form [MS-XLSX] 2.2.4 gives an icon filter by an Excel 2010 icon set. Nowhere else.
+ */
+const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+const MC_PARENTS: ReadonlySet<string> = new Set(['m:CT_FilterColumn']);
+const X14_ICON_FILTER = 'x14:iconFilter';
 const CODE_OF = new Map(Object.entries(SCHEMA.namespaces).map(([code, ns]) => [ns, code]));
 /** Problems reported per part: a sheet with a wrong attribute on a thousand cells says it once per distinct message, and no more than this many. */
 const MAX_PROBLEMS = 40;
@@ -92,6 +100,50 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
     return scope;
   };
 
+  const uriOf = (tag: string, scope: Scope): string | undefined => scope.get(tag.includes(':') ? tag.slice(0, tag.indexOf(':')) : '');
+
+  /** The named allowance for `mc:AlternateContent` (see `MC_PARENTS`): `parent` is the rule of the element that holds it. */
+  const visitAlternate = (node: RawNode, parent: { c: Record<string, string> }, scope: Scope): void => {
+    const tag = tagOf(node);
+    for (const key of Object.keys(node[':@'] ?? {})) if (!/^@_xmlns(?::|$)/.test(key)) say(`<AlternateContent> has the attribute ${key.slice(2)}, which markup compatibility does not give it`);
+    const order: string[] = [];
+    for (const kid of node[tag] as RawNode[]) {
+      if ('#text' in kid) continue;
+      const kidTag = tagOf(kid);
+      if (kidTag.startsWith('?')) continue;
+      const kidScope = enter(kid, scope);
+      const local = kidTag.slice(kidTag.indexOf(':') + 1);
+      if (uriOf(kidTag, kidScope) !== MC_NS || (local !== 'Choice' && local !== 'Fallback')) {
+        say(`<${local}> is not a child of <AlternateContent> (Choice, then Fallback)`);
+        continue;
+      }
+      order.push(local);
+      const attrs = kid[':@'] ?? {};
+      for (const key of Object.keys(attrs)) {
+        if (/^@_xmlns(?::|$)/.test(key)) continue;
+        if (local === 'Choice' && key === '@_Requires') continue;
+        say(`<${local}> has the attribute ${key.slice(2)}, which markup compatibility does not give it`);
+      }
+      if (local === 'Choice') {
+        // Requires names prefixes, each in scope: the only namespace the Choice may need here is the x14 one
+        const requires = (attrs['@_Requires'] ?? '').split(/\s+/).filter((r) => r !== '');
+        if (requires.length !== 1 || kidScope.get(requires[0]) !== SCHEMA.namespaces.x14) say('<Choice> does not Require the x14 namespace by a prefix in scope');
+      }
+      for (const inner of kid[kidTag] as RawNode[]) {
+        if ('#text' in inner) continue;
+        const innerTag = tagOf(inner);
+        if (innerTag.startsWith('?')) continue;
+        const innerScope = enter(inner, kidScope);
+        const key = keyOf(innerTag, innerScope, false);
+        const innerLocal = innerTag.slice(innerTag.indexOf(':') + 1);
+        const type = local === 'Choice' ? (key === X14_ICON_FILTER ? SCHEMA.roots[key] : undefined) : parent.c[key];
+        if (type !== undefined) visit(inner, type, innerScope, innerLocal);
+        else say(`<${innerLocal}> is not a child the schema gives <${local}> of an <AlternateContent> in a filterColumn`);
+      }
+    }
+    if (order.join() !== 'Choice,Fallback') say(`<AlternateContent> of a filterColumn must hold one Choice and then one Fallback, not ${order.join(', ') || 'nothing'}`);
+  };
+
   /** Checks `node` of the type `typeKey`; `scope` is the namespaces in scope inside it. */
   const visit = (node: RawNode, typeKey: string, scope: Scope, name: string): void => {
     // an element of a namespace the allow-list leaves open (the drawing, the variant types, Dublin Core) is not looked into
@@ -128,6 +180,7 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
       const childType = rule.c[keyOf(kidTag, kidScope, false)];
       const local = kidTag.slice(kidTag.indexOf(':') + 1);
       if (childType !== undefined) visit(kid, childType, kidScope, local);
+      else if (local === 'AlternateContent' && uriOf(kidTag, kidScope) === MC_NS && MC_PARENTS.has(typeKey)) visitAlternate(kid, rule, kidScope);
       else if (rule.any !== true) say(`<${local}> is not a child the schema gives <${name}>`);
     }
   };

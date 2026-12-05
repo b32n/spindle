@@ -19,7 +19,7 @@ attributes and the values they allow, which are facts of the file format).
 - ECMA-376, the Transitional schemas (also ISO/IEC 29500-4): `sml.xsd`, `shared-commonSimpleTypes.xsd`, `shared-relationshipReference.xsd`,
   `shared-documentPropertiesExtended.xsd`, `vml-main.xsd`, `vml-officeDrawing.xsd`, `vml-spreadsheetDrawing.xsd`, `vml-presentationDrawing.xsd`,
   `vml-wordprocessingDrawing.xsd` and the Open Packaging Conventions' `opc-contentTypes.xsd`, `opc-relationships.xsd`, `opc-coreProperties.xsd`.
-- Microsoft's schemas of the threaded comments: `sml-2018-threadedcomments.xsd` and `sml-2020-threadedcomments2.xsd`.
+- Microsoft's schemas of the threaded comments: `sml-2018-threadedcomments.xsd` and `sml-2020-threadedcomments2.xsd`; and of the x14 namespace `sml-2009-9-main.xsd` ([MS-XLSX]), of which only the element `iconFilter` is walked.
 - The files the data was made from, by the first 16 hex digits of their SHA-256 (the files do not name their edition):
 
   | file | SHA-256 (first 16) |
@@ -38,6 +38,7 @@ attributes and the values they allow, which are facts of the file format).
   | `opc-coreProperties.xsd` | `451958454e8588df` |
   | `sml-2018-threadedcomments.xsd` | `e33ed1e6f302a6c4` |
   | `sml-2020-threadedcomments2.xsd` | `b72616f313be866d` |
+  | `sml-2009-9-main.xsd` (only `iconFilter`) | `b1e7eb12a7f52aca` |
 
 ## How to regenerate
 
@@ -56,7 +57,12 @@ elements that carry no attribute), so an element of one is accepted with whateve
 - It finds what element order and counts cannot: `<col customFormat="1"/>` (only `<row>` has `customFormat`), an attribute that is misspelt, a value
   outside an enumeration or a range, an element in the wrong parent.
 - The schema is stricter than Excel in places and Excel is stricter than the schema in others. Three icon sets (`3Stars`, `3Triangles`, `5Boxes`)
-  that the editor model keeps are NOT in the schema's `ST_IconSetType` (17 values; they are Excel 2010's): the writer does not write a filter
-  column by one of them (the export warning names it under `xlsx.autoFilter`) and this check refuses them in `iconFilter`, like any other value outside an enumeration.
+  that the editor model keeps are NOT in the schema's `ST_IconSetType` (17 values; they are Excel 2010's): this check refuses them in the base `iconFilter`,
+  like any other value outside an enumeration. The writer writes a filter by one of them in the form of [MS-XLSX] 2.2.4 (an `mc:AlternateContent` in the
+  `filterColumn`, the `Choice` with the x14 `iconFilter`, the `Fallback` with `customFilters`), and the allow-list knows two things for it: the x14 `iconFilter`
+  (`x14:CT_IconFilter`, whose `ST_IconSetType` has the three and `NoIcons` besides the 17; made by `gen-schema-attributes.mts` from `microsoft/xlsx/sml-2009-9-main.xsd`)
+  and ONE named allowance in `check-schema.ts` (`MC_PARENTS`): `mc:AlternateContent` is markup compatibility ([ISO/IEC 29500-3] 7.5), not a
+  schema element, so it is allowed only as a child of `filterColumn`, with one `mc:Choice` (its `Requires` must be one prefix in scope that stands for the x14 namespace; it holds the
+  x14 `iconFilter` and nothing else) and then one `mc:Fallback` (it holds what a `filterColumn` may hold), and no other attribute.
 - `xml:space` on a text element is no attribute of the schema; it is the one `xml:` attribute let through.
 - The local, full-schema run (not part of CI, needs `python3` with `lxml` and the schema files): `scripts/xlsx-fidelity/xsd-check.mts`.

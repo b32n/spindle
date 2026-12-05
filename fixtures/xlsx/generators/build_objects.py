@@ -283,6 +283,27 @@ def filters_sort(path):
     b.write(path)
 
 
+def filters_icons_x14(path):
+    b = X.Book(title="Filters by the icon sets of Excel 2010")
+    # filters by the icon sets of Excel 2010 (3Stars, 3Triangles, 5Boxes), in the form [MS-XLSX] 2.2.4 gives: an mc:AlternateContent in the filterColumn, its Choice
+    # Requiring the x14 namespace with the x14 iconFilter, its Fallback customFilters. HAND-AUTHORED from that text and the schema (sml-2009-9-main.xsd), NOT saved by Excel
+    # (what the Fallback holds is this fixture's choice); beside a base iconFilter by a set of ECMA-376 (3Arrows). The file hid rows 4 and 6.
+    ic = b.sheet("Icons 2010")
+    ic.row(1, ["Item", "Stars", "Triangles", "Boxes", "Arrows"])
+    for i in range(2, 8):
+        ic.set(i, 1, f"item {i}").set(i, 2, i).set(i, 3, i).set(i, 4, i).set(i, 5, i)
+    for r in (4, 6):
+        ic.rowattrs[r] = 'hidden="1"'
+    MC, X14 = "http://schemas.openxmlformats.org/markup-compatibility/2006", "http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
+
+    def x14_icon(col, name, icon_id):
+        return (f'<filterColumn colId="{col}"><mc:AlternateContent xmlns:mc="{MC}" xmlns:x14="{X14}"><mc:Choice Requires="x14"><x14:iconFilter iconSet="{name}" iconId="{icon_id}"/></mc:Choice>'
+                '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback></mc:AlternateContent></filterColumn>')
+    ic.x["autoFilter"] = ('<autoFilter ref="A1:E7">' + x14_icon(1, "3Stars", 2) + x14_icon(2, "3Triangles", 0) + x14_icon(3, "5Boxes", 4)
+                          + '<filterColumn colId="4"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn></autoFilter>')
+    b.write(path)
+
+
 def pivots_slicers(path):
     b = X.Book(title="Pivot table and slicer")
     data = b.sheet("Data")

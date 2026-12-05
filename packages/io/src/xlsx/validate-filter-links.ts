@@ -24,6 +24,7 @@ const OPERATORS = new Set(['equal', 'lessThan', 'lessThanOrEqual', 'notEqual', '
 const SORT_BY = new Set(['value', 'cellColor', 'fontColor', 'icon']);
 const DYNAMIC = /^(?:null|aboveAverage|belowAverage|tomorrow|today|yesterday|(?:next|this|last)(?:Week|Month|Quarter|Year)|yearToDate|Q[1-4]|M(?:[1-9]|1[0-2]))$/;
 const ICON_SET = /^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters))$/;
+const X14_ICON_SET = /^(?:3Stars|3Triangles|5Boxes)$/;
 const GROUPS = ['year', 'month', 'day', 'hour', 'minute', 'second'];
 const FIELD: Record<string, [number, number]> = { year: [1, 9999], month: [1, 12], day: [1, 31], hour: [0, 23], minute: [0, 59], second: [0, 59] };
 const isInt = (v: string): boolean => /^\d{1,9}$/.test(v);
@@ -50,11 +51,35 @@ function checkColumn(part: string, col: XmlElement, width: number, seen: Set<num
   else if (seen.has(Number(id))) problems.push(`${part}: two filterColumns for colId ${id}`);
   else seen.add(Number(id));
   const kids = col.children.filter((c) => c.name !== 'extLst');
+  // an icon filter by an Excel 2010 set: [MS-XLSX] 2.2.4, an AlternateContent with the x14 iconFilter in its Choice and customFilters in its Fallback
+  if (kids.length === 1 && kids[0].name === 'AlternateContent' && kids[0].ns === 'mc') {
+    checkAlternate(part, id, kids[0], problems);
+    return;
+  }
   if (kids.length !== 1 || !CRITERIA.has(kids[0].name)) {
     problems.push(`${part}: filterColumn ${id} has not exactly one criteria element (${kids.map((k) => k.name).join(', ')})`);
     return;
   }
-  const c = kids[0];
+  checkCriteria(part, kids[0], problems);
+}
+
+function checkAlternate(part: string, id: string, ac: XmlElement, problems: string[]): void {
+  const names = ac.children.map((k) => (k.ns === 'mc' ? k.name : `${k.ns}:${k.name}`));
+  if (names.join() !== 'Choice,Fallback') {
+    problems.push(`${part}: the AlternateContent of filterColumn ${id} must hold one Choice and then one Fallback (${names.join(', ')})`);
+    return;
+  }
+  const [choice, fallback] = ac.children;
+  if ((choice.attrs.Requires ?? '') === '') problems.push(`${part}: the Choice of filterColumn ${id} has no Requires`);
+  const icon = choice.children;
+  if (icon.length !== 1 || icon[0].name !== 'iconFilter' || icon[0].ns !== 'x14') problems.push(`${part}: the Choice of filterColumn ${id} must hold one x14 iconFilter`);
+  else if (!(ICON_SET.test(attr(icon[0], 'iconSet')) || X14_ICON_SET.test(attr(icon[0], 'iconSet'))) || !/^[0-4]$/.test(attr(icon[0], 'iconId'))) problems.push(`${part}: x14 iconFilter iconSet="${attr(icon[0], 'iconSet')}" iconId="${attr(icon[0], 'iconId')}" is not an icon`);
+  const fall = fallback.children;
+  if (fall.length !== 1 || fall[0].name !== 'customFilters' || fall[0].ns !== 'main') problems.push(`${part}: the Fallback of filterColumn ${id} must hold one customFilters`);
+  else checkCriteria(part, fall[0], problems);
+}
+
+function checkCriteria(part: string, c: XmlElement, problems: string[]): void {
   if (c.name === 'filters') {
     for (const f of c.children) {
       if (f.name === 'filter') {

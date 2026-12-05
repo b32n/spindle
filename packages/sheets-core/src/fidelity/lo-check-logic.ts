@@ -10,6 +10,9 @@ import path from 'node:path';
 /** The nine files of the D8 ledger that are fixtures re-exported (the tenth is generated: `bigWorkbook`): the fixture each one is made from. */
 export const D8 = ['styles-theme', 'number-formats', 'formulas-modern', 'comments', 'filters-sort', 'links', 'layout', 'sheet-properties', 'names-scopes'];
 
+/** Fixtures re-exported for the ledger that came after its ten files (numbered from 11): a filter by the Excel 2010 icon sets in the x14 form of [MS-XLSX], hand-authored, not saved by Excel. */
+export const D8_AFTER = ['filters-icons-x14'];
+
 /**
  * Differences that are known and not the writer's: the fixture, and why LibreOffice shows something else for the re-export. A difference of a
  * file that is not here fails the run, and an entry that no longer differs is reported (the table must stay true).
@@ -127,8 +130,8 @@ export function judge(id: string, before: ReadonlyMap<string, string> | undefine
 /** The line the run prints for a file. */
 export const fileLine = (v: Verdict, id: string, sheets: number, warnings: number): string => `${v.verdict} ${id}: ${sheets} sheet(s), ${warnings} export warning(s)${v.notes.length ? `; ${v.notes.join('; ')}` : ''}`;
 
-/** The name the ledger gives a D8 file made from fixture `id` (`1-styles-theme.xlsx`), or `undefined` for one that is not on it. */
-export const artifactName = (id: string): string | undefined => (D8.includes(id) ? `${D8.indexOf(id) + 1}-${id}.xlsx` : undefined);
+/** The name the ledger gives a D8 file made from fixture `id` (`1-styles-theme.xlsx`), (`11-filters-icons-x14.xlsx` for those after the ten), or `undefined` for one that is not on it. */
+export const artifactName = (id: string): string | undefined => (D8.includes(id) ? `${D8.indexOf(id) + 1}-${id}.xlsx` : D8_AFTER.includes(id) ? `${D8_AFTER.indexOf(id) + 11}-${id}.xlsx` : undefined);
 
 /** The directory name of a file's output: the id with everything but word characters and `-` replaced. */
 export const outputDirName = (id: string): string => id.replace(/[^\w-]/g, '_');

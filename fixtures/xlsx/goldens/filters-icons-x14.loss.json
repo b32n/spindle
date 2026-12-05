@@ -1,0 +1,15 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "approximated: a filter by top 10, colour, icon, date rule or a wildcard the editor lacks is kept as the file had it and written back (a colour filter is not), but not applied by the editor, so the rows the file hid stay hidden by hand; a sort by colour, icon or custom list, or across columns, is not kept",
+      "id": "xlsx.autoFilter",
+      "label": "filter column(s) or sort setting(s) the editor cannot apply",
+      "state": "approximated",
+      "where": [
+        "Icons 2010"
+      ]
+    }
+  ]
+}

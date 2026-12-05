@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import type { SpreadsheetAutoFilter, SpreadsheetCell, SpreadsheetCommentThread, SpreadsheetFilterCriteria, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
 import { importXlsx } from './reader';
 import { validateXlsxPackage } from './validate-package';
-import { AUTO_FILTER_ID, filterLinkWarnings, filtersAndLinks, filterXml, linksOf, MAX_LINKS, MAX_NAMED_FILTERS } from './write-filter-links';
+import { filterLinkWarnings, filtersAndLinks, filterXml, linksOf, MAX_LINKS } from './write-filter-links';
 import { Relationships } from './write/package';
 import { emptySheetReport, writeSheet, type WorksheetChild } from './write/sheet';
 import { SharedStrings } from './write/strings';
@@ -38,7 +38,6 @@ async function write(sheet: SpreadsheetSheet | SpreadsheetSheet[]): Promise<Writ
 const filterOf = (xml: string): string => /<autoFilter[\s\S]*?<\/autoFilter>/.exec(xml)?.[0] ?? '';
 const column = (c: unknown, extra: Record<string, unknown> = {}) => ({ column: 0, criteria: c, ...extra });
 const filtered = async (columns: unknown[], r: unknown = A1D5) => write(sheetOf({ autoFilter: filter(columns, r) }));
-const EMPTY = () => ({ links: 0, filters: 0, x14Icons: [] as { sheet: string; ref: string; iconSet: string }[], x14IconsTotal: 0 });
 const COLUMNS_WARNING = (n: number) => `${n} filter column(s) or sort condition(s) were not written (a colour filter, a sort by colour or by a custom list, or a setting the file format cannot hold).`;
 const LINKS_WARNING = (n: number) => `${n} hyperlink(s) were not written: an address other than http, https, mailto or tel, a location that is not valid, or more than ${MAX_LINKS} on a sheet.`;
 
@@ -148,61 +147,33 @@ describe('exportXlsx: autoFilter criteria', () => {
   it('writes icon filters, and drops an unknown set or an id outside 0 to 4', async () => {
     const w = await filtered([column({ kind: 'icon', iconSet: '3Arrows', iconId: 0 }), column({ kind: 'icon', iconSet: '5Quarters', iconId: 4 }, { column: 1 })]);
     expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"><filterColumn colId="0"><iconFilter iconSet="3Arrows" iconId="0"/></filterColumn><filterColumn colId="1"><iconFilter iconSet="5Quarters" iconId="4"/></filterColumn></autoFilter>');
-    for (const bad of [{ iconSet: '9Hats', iconId: 0 }, { iconSet: '3Arrows', iconId: 5 }, { iconSet: '3Arrows', iconId: -1 }, { iconSet: '3Arrows', iconId: 1.5 }, { iconSet: '__proto__', iconId: 0 }, { iconSet: 3, iconId: 0 }]) {
+    for (const bad of [{ iconSet: '9Hats', iconId: 0 }, { iconSet: 'NoIcons', iconId: 0 }, { iconSet: '3Stars', iconId: 5 }, { iconSet: '5Boxes', iconId: -1 }, { iconSet: '3Triangles', iconId: 1.5 }, { iconSet: '3Arrows', iconId: 5 }, { iconSet: '3Arrows', iconId: -1 }, { iconSet: '3Arrows', iconId: 1.5 }, { iconSet: '__proto__', iconId: 0 }, { iconSet: 3, iconId: 0 }]) {
       const out = await filtered([column({ kind: 'icon', ...bad })]);
       expect(filterOf(out.xml)).toBe('<autoFilter ref="A1:D5"></autoFilter>');
       expect(out.warnings).toEqual([COLUMNS_WARNING(1)]);
     }
   });
 
-  // 3Stars, 3Triangles and 5Boxes are Excel 2010's: not in ST_IconSetType, the x14 `iconFilter` of Microsoft's schema has no known `ext` container (uri, parent), so the column
-  // is not written (never as a value outside the schema's list) and reported under xlsx.autoFilter with the sheet and the header cell
-  const X14_WARNING = (set: string, ref: string, sheet = 'S') => `${AUTO_FILTER_ID}: the filter by the icon set "${set}" on the column with header cell ${ref} of the sheet "${sheet}" was not written: the file format's iconFilter has no such set (it is one of Excel 2010) and no form for it in a filter is written; the rows it hid stay hidden.`;
-  it('reports a filter by an icon set of Excel 2010 under xlsx.autoFilter with its sheet and header cell, and does not write it', async () => {
-    for (const [set, id] of [['3Stars', 0], ['3Triangles', 1], ['5Boxes', 4]] as const) {
-      const out = await filtered([column({ kind: 'icon', iconSet: set, iconId: id }, { column: 2 }), column(values('a'), { column: 1 })], range(2, 0, 6, 3));
-      expect(filterOf(out.xml)).toBe('<autoFilter ref="A3:D7"><filterColumn colId="1"><filters><filter val="a"/></filters></filterColumn></autoFilter>');
-      expect(out.xml).not.toContain(set);
-      expect(out.warnings).toEqual([X14_WARNING(set, 'C3')]);
-    }
+  // [MS-XLSX] 2.2.4: a filter by an Excel 2010 icon set is an mc:AlternateContent in the filterColumn (Choice Requires x14 with the x14 iconFilter, Fallback customFilters),
+  // and never a value outside ST_IconSetType in the base iconFilter
+  const AC = (set: string, id: number) =>
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="${set}" iconId="${id}"/></mc:Choice><mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback></mc:AlternateContent>`;
+  it('writes a filter by 3Stars, 3Triangles or 5Boxes in the x14 form of MS-XLSX, with no warning, and the base iconFilter stays within the 17 sets', async () => {
+    const w = await filtered([column({ kind: 'icon', iconSet: '3Stars', iconId: 2 }), column({ kind: 'icon', iconSet: '3Triangles', iconId: 0 }, { column: 1 }), column({ kind: 'icon', iconSet: '5Boxes', iconId: 4, }, { column: 2, hiddenButton: true }), column({ kind: 'icon', iconSet: '3Arrows', iconId: 1 }, { column: 3 })]);
+    expect(filterOf(w.xml)).toBe(
+      `<autoFilter ref="A1:D5"><filterColumn colId="0">${AC('3Stars', 2)}</filterColumn><filterColumn colId="1">${AC('3Triangles', 0)}</filterColumn><filterColumn colId="2" hiddenButton="1">${AC('5Boxes', 4)}</filterColumn><filterColumn colId="3"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn></autoFilter>`
+    );
+    expect(w.warnings).toEqual([]);
+    // no base iconFilter anywhere holds one of the three
+    expect(/<iconFilter[^>]*iconSet="(?:3Stars|3Triangles|5Boxes)"/.test(w.xml)).toBe(false);
   });
 
-  it('names the first ten such columns and counts the rest, every line with the id; the name of the sheet is the one in the file', async () => {
-    const many = Array.from({ length: MAX_NAMED_FILTERS + 3 }, (_, i) => column({ kind: 'icon', iconSet: '3Stars', iconId: 0 }, { column: i }));
-    const wide = range(0, 0, 4, MAX_NAMED_FILTERS + 2);
-    const written = await write(sheetOf({ name: 'a/b', autoFilter: filter(many, wide) }));
-    // (the first warning is the rename of the sheet)
-    expect(written.warnings[0]).toContain('The sheet "a/b" is named "a_b" in the file');
-    const out = written.warnings.slice(1);
-    expect(out).toHaveLength(MAX_NAMED_FILTERS + 1);
-    expect(out.every((m) => m.startsWith('xlsx.autoFilter: '))).toBe(true);
-    expect(out[0]).toBe(X14_WARNING('3Stars', 'A1', 'a_b'));
-    expect(out[MAX_NAMED_FILTERS - 1]).toBe(X14_WARNING('3Stars', 'J1', 'a_b'));
-    expect(out[MAX_NAMED_FILTERS]).toBe(`xlsx.autoFilter: 3 more filter(s) by an icon set of Excel 2010 were not written (the first ${MAX_NAMED_FILTERS} are named above).`);
-  });
-
-  it('a file with an icon filter by 3Stars (written by another producer) is read, and its export reports it under xlsx.autoFilter', async () => {
-    const first = await filtered([column({ kind: 'icon', iconSet: '3Arrows', iconId: 2 }, { column: 3 })]);
-    const zip = await JSZip.loadAsync(first.bytes);
-    zip.file('xl/worksheets/sheet1.xml', first.xml.replace('iconSet="3Arrows"', 'iconSet="3Stars"'));
-    const imported = await importXlsx(await zip.generateAsync({ type: 'uint8array' }));
-    expect(imported.sheets[0].autoFilter?.columns).toEqual([{ column: 3, criteria: { kind: 'icon', iconSet: '3Stars', iconId: 2 } }]);
-    const again = await write(imported.sheets[0]);
-    expect(again.xml).not.toContain('3Stars');
-    expect(again.warnings).toEqual([X14_WARNING('3Stars', 'D1', 'S')]);
-  });
-
-  it('a column outside the filter range, or a duplicate, is counted as before and not named as an icon set', async () => {
-    const out = await filtered([column({ kind: 'icon', iconSet: '3Stars', iconId: 0 }, { column: 9 }), null, column(null)]);
-    expect(out.warnings).toEqual([COLUMNS_WARNING(3)]);
-  });
-
-  it('the sheet name of a warning defaults to the sheet\'s own', () => {
-    const report = EMPTY();
-    filterXml(sheetOf({ autoFilter: filter([column({ kind: 'icon', iconSet: '5Boxes', iconId: 0 })]) }), report);
-    filtersAndLinks(sheetOf({ name: 'T', autoFilter: filter([column({ kind: 'icon', iconSet: '5Boxes', iconId: 0 })]) }), new Relationships(), report, 'File name');
-    expect(report.x14Icons.map((i) => i.sheet)).toEqual(['S', 'File name']);
-    expect(report.x14IconsTotal).toBe(2);
+  it('reads the x14 form back as the same model (round trip), beside a base icon filter', async () => {
+    const columns = [column({ kind: 'icon', iconSet: '3Stars', iconId: 2 }), column({ kind: 'icon', iconSet: '5Boxes', iconId: 4 }, { column: 1, hiddenButton: true }), column({ kind: 'icon', iconSet: '3Triangles', iconId: 0 }, { column: 2 }), column({ kind: 'icon', iconSet: '5Quarters', iconId: 3 }, { column: 3 })];
+    const w = await filtered(columns);
+    const back = await importXlsx(w.bytes);
+    expect(back.sheets[0].autoFilter).toEqual({ range: A1D5, columns });
+    expect(back.sheets[0].autoFilter?.incomplete).toBeUndefined();
   });
 
   it('does not write a colour filter (it has no style to point to), counts it, and still writes the filter and the other columns', async () => {
@@ -549,7 +520,7 @@ describe('exportXlsx: hyperlinks', () => {
   }, 180_000);
 
   it('counts a link on a cell at a place the sheet cannot have', () => {
-    const report = EMPTY();
+    const report = { links: 0, filters: 0 };
     const cells = new Map<string, SpreadsheetCell>([['1048576:0', { value: null, hyperlink: 'https://a.example/' }], ['0:16384', { value: null, hyperlink: 'https://a.example/' }], ['x:y', { value: null, hyperlink: 'https://a.example/' }], ['1:1', { value: null, hyperlink: 'https://a.example/' }], ['0:0', { value: 1 }]]);
     expect(linksOf(cells, report)).toEqual([{ ref: 'B2', url: 'https://a.example/' }]);
     expect(report.links).toBe(3);
@@ -582,7 +553,7 @@ describe('exportXlsx: the order of the elements', () => {
   it('puts the three children where CT_Worksheet has them among every later sibling, each before the first of its successors', () => {
     const sheet = sheetOf({ autoFilter: filter([column(values('a'))]), sortState: { range: range(1, 0, 9, 3), conditions: [{ column: 0 }] } }, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]);
     const rels = new Relationships();
-    const found = filtersAndLinks(sheet, rels, EMPTY());
+    const found = filtersAndLinks(sheet, rels, { links: 0, filters: 0 });
     // the sheet writer is given every sibling the schema has after sheetData, and puts the three where they belong
     const siblings: Partial<Record<WorksheetChild, string>> = {
       sheetProtection: '<sheetProtection sheet="1"/>', dataConsolidate: '<dataConsolidate/>', customSheetViews: '<customSheetViews/>', phoneticPr: '<phoneticPr/>',
@@ -606,30 +577,30 @@ describe('exportXlsx: the order of the elements', () => {
   it('names a link by the next relationship id of the sheet, after the relationships it has', () => {
     const rels = new Relationships();
     rels.add('http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments', '../comments1.xml');
-    const found = filtersAndLinks(sheetOf({}, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]), rels, EMPTY());
+    const found = filtersAndLinks(sheetOf({}, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]), rels, { links: 0, filters: 0 });
     expect(found).toEqual({ hyperlinks: '<hyperlinks><hyperlink ref="A1" r:id="rId2"/></hyperlinks>' });
     expect(rels.xml()).toMatch(/<Relationship Id="rId1"[^>]*\/><Relationship Id="rId2"[^>]*Target="https:\/\/a.example\/" TargetMode="External"\/>/);
   });
 
   it('a sheet with nothing to write gives nothing and adds no relationship', () => {
     const rels = new Relationships();
-    const report = EMPTY();
+    const report = { links: 0, filters: 0 };
     expect(filtersAndLinks(sheetOf(), rels, report)).toEqual({});
     expect(rels.list).toEqual([]);
-    expect(report).toEqual(EMPTY());
+    expect(report).toEqual({ links: 0, filters: 0 });
   });
 
   it('filterXml puts the sort inside only when the sort range is the filter range', () => {
-    const report = EMPTY();
+    const report = { links: 0, filters: 0 };
     const out = filterXml(sheetOf({ autoFilter: filter([]), sortState: { range: A1D5, conditions: [{ column: 0 }] } }), report);
     expect(out.sortState).toBeUndefined();
     expect(out.autoFilter).toContain('<sortState ref="A1:D5">');
-    expect(report).toEqual(EMPTY());
+    expect(report).toEqual({ links: 0, filters: 0 });
   });
 
   it('filterLinkWarnings says nothing for an empty report', () => {
-    expect(filterLinkWarnings(EMPTY())).toEqual([]);
-    expect(filterLinkWarnings({ ...EMPTY(), links: 2, filters: 3 })).toEqual([LINKS_WARNING(2), COLUMNS_WARNING(3)]);
+    expect(filterLinkWarnings({ links: 0, filters: 0 })).toEqual([]);
+    expect(filterLinkWarnings({ links: 2, filters: 3 })).toEqual([LINKS_WARNING(2), COLUMNS_WARNING(3)]);
   });
 });
 

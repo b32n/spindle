@@ -154,6 +154,36 @@ describe('checkFiltersAndLinks: criteria', () => {
     for (const type of ['M0', 'M13', 'Q5', 'q1', 'thisDecade', '', 'M01']) expect(one(`<dynamicFilter type="${type}"/>`)).toEqual([`P: dynamicFilter type="${type}" is not a dynamic filter type`]);
   });
 
+  describe('an icon filter by an Excel 2010 set ([MS-XLSX] 2.2.4: AlternateContent, Choice with the x14 iconFilter, Fallback with customFilters)', () => {
+    const X14 = 'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"';
+    const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+    const FALLBACK = '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback>';
+    const ac = (choice: string, fallback = FALLBACK, attrs = 'Requires="x14"') => `<mc:AlternateContent ${MC} ${X14}><mc:Choice ${attrs}>${choice}</mc:Choice>${fallback}</mc:AlternateContent>`;
+    const icon = (set: string, id = '1') => `<x14:iconFilter iconSet="${set}" iconId="${id}"/>`;
+
+    it('accepts the three sets and any of the 17 in the x14 iconFilter', () => {
+      for (const set of ['3Stars', '3Triangles', '5Boxes', '3Arrows', '5Quarters']) expect(one(ac(icon(set)))).toEqual([]);
+    });
+
+    it('refuses what is not the form: a set or id that is not an icon, a Choice without Requires or with another child, a missing or wrong Fallback, a wrong order', () => {
+      expect(one(ac(icon('9Hats')))).toEqual(['P: x14 iconFilter iconSet="9Hats" iconId="1" is not an icon']);
+      expect(one(ac(icon('NoIcons')))).toEqual(['P: x14 iconFilter iconSet="NoIcons" iconId="1" is not an icon']);
+      expect(one(ac(icon('3Stars', '5')))).toEqual(['P: x14 iconFilter iconSet="3Stars" iconId="5" is not an icon']);
+      expect(one(ac(icon('3Stars'), FALLBACK, ''))).toEqual(['P: the Choice of filterColumn 0 has no Requires']);
+      expect(one(ac('<iconFilter iconSet="3Arrows" iconId="1"/>'))).toEqual(['P: the Choice of filterColumn 0 must hold one x14 iconFilter']);
+      expect(one(ac(icon('3Stars') + icon('3Stars')))).toEqual(['P: the Choice of filterColumn 0 must hold one x14 iconFilter']);
+      expect(one(ac(icon('3Stars'), '<mc:Fallback><filters/></mc:Fallback>'))).toEqual(['P: the Fallback of filterColumn 0 must hold one customFilters']);
+      expect(one(ac(icon('3Stars'), '<mc:Fallback><customFilters/></mc:Fallback>'))).toEqual(['P: customFilters has 0 children (one or two customFilter)']);
+      expect(one(`<mc:AlternateContent ${MC} ${X14}><mc:Choice Requires="x14">${icon('3Stars')}</mc:Choice></mc:AlternateContent>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (Choice)']);
+      expect(one(`<mc:AlternateContent ${MC} ${X14}>${FALLBACK}<mc:Choice Requires="x14">${icon('3Stars')}</mc:Choice></mc:AlternateContent>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (Fallback, Choice)']);
+      expect(one(`<mc:AlternateContent ${MC} ${X14}><x14:iconFilter iconSet="3Stars" iconId="1"/></mc:AlternateContent>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (x14:iconFilter)']);
+    });
+
+    it('does not take the three sets in the base iconFilter, and takes only one criteria in a column', () => {
+      expect(one(ac(icon('3Stars')) + '<iconFilter iconSet="3Arrows" iconId="1"/>')).toEqual(['P: filterColumn 0 has not exactly one criteria element (AlternateContent, iconFilter)']);
+    });
+  });
+
   it('iconFilter: an icon set of the enumeration and an id from 0 to 4', () => {
     for (const set of ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters']) {
       expect(one(`<iconFilter iconSet="${set}" iconId="2"/>`)).toEqual([]);

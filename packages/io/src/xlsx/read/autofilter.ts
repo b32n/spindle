@@ -36,7 +36,7 @@ const DYNAMIC_TYPES: ReadonlySet<string> = new Set([
   'Q1', 'Q2', 'Q3', 'Q4', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12',
 ]);
 
-/** ST_IconSetType. */
+/** ST_IconSetType: the 17 sets of ECMA-376 and the three of Excel 2010 ([MS-XLSX]; written only in the x14 `iconFilter`, read in either). */
 const ICON_SETS: ReadonlySet<string> = new Set([
   '3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray',
   '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes',
@@ -72,6 +72,8 @@ interface Pending {
   and: boolean;
   items: Array<{ operator: SpreadsheetFilterOperator; value: string }>;
   criteria?: SpreadsheetFilterCriteria;
+  /** The branch of an `mc:AlternateContent` of the column being read. */
+  branch?: 'Choice' | 'Fallback';
   invalid: boolean;
   cut: boolean;
 }
@@ -116,7 +118,11 @@ export class FilterReader {
       if (depth === 3 && tag === 'filterColumn') this.openColumn(attrs);
       else if (depth === 3 && tag === 'sortState') this.openSort('inner', attrs);
       else if (depth === 4 && this.pending !== undefined && this.sortCurrent === undefined) this.openCriteria(tag, attrs);
-      else if (depth === 5 && this.pending !== undefined) this.openItem(tag, attrs);
+      else if (depth === 5 && this.pending !== undefined) {
+        // an mc:AlternateContent in the column ([MS-XLSX] 2.2.4): a Choice holds the x14 criteria (read here, as this reader knows x14), a Fallback what a reader that does not know x14 uses (not read)
+        if (tag === 'Choice' || tag === 'Fallback') this.pending.branch = tag;
+        else this.openItem(tag, attrs);
+      } else if (depth === 6 && this.pending?.branch === 'Choice' && tag === 'iconFilter') this.openCriteria(tag, attrs);
       else if (depth === 4 && tag === 'sortCondition') this.openCondition(attrs);
     } else if (top === 'sortState' && depth === 3 && tag === 'sortCondition') this.openCondition(attrs);
   }

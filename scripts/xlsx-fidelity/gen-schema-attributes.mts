@@ -22,6 +22,8 @@ const SCHEMA_SOURCES = [
   { file: 'transitional/shared-documentPropertiesExtended.xsd', code: 'ep', roots: ['*'] },
   { file: 'microsoft/xlsx/sml-2018-threadedcomments.xsd', code: 'tc', roots: ['*'] },
   { file: 'microsoft/xlsx/sml-2020-threadedcomments2.xsd', code: 'tc2', roots: [] },
+  // [MS-XLSX] x14 namespace: only `iconFilter` (CT_IconFilter, whose ST_IconSetType has the Excel 2010 sets), the child of a `filterColumn`'s mc:Choice
+  { file: 'microsoft/xlsx/sml-2009-9-main.xsd', code: 'x14', roots: ['iconFilter'] },
   { file: 'transitional/vml-main.xsd', code: 'v', roots: ['*'] },
   { file: 'transitional/vml-officeDrawing.xsd', code: 'o', roots: ['*'] },
   { file: 'transitional/vml-presentationDrawing.xsd', code: 'pvml', roots: [] },
