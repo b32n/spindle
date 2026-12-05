@@ -226,3 +226,11 @@ describe('buildLedger', () => {
     });
   });
 });
+
+describe('notesDrawings with a relationship that has no type', () => {
+  it('reads a relationship whose type is missing as no kind at all', () => {
+    const names = ['xl/worksheets/_rels/sheet1.xml.rels'];
+    const xml = { 'xl/worksheets/_rels/sheet1.xml.rels': '<Relationships><Relationship Id="a" Target="../comments1.xml"/><Relationship Id="b" Type="http://x/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/></Relationships>' };
+    expect([...notesDrawings({ names, xml })]).toEqual([]);
+  });
+});
