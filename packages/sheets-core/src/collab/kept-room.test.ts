@@ -155,7 +155,7 @@ describe('a file with kept content opened into a shared workbook', () => {
     detach();
   });
 
-  it('a peer that held the old parts takes the new ones although the old ones filled its store (a replacement leaves the caps counting what the room holds now)', async () => {
+  it('a peer that held the old parts takes the new ones and drops the old ones (its store is started again when parts leave the room, so the caps count what the room holds now)', async () => {
     const { a, b, detach } = await roomOf('kept-caps');
     await importFromXlsx(load('charts.xlsx'), a);
     await settle();
@@ -164,6 +164,25 @@ describe('a file with kept content opened into a shared workbook', () => {
     await settle();
     expect([...b.opaqueParts.keys()].sort()).toEqual([...a.opaqueParts.keys()].sort());
     expect(kept(await names(b), /pivotTable/)).not.toEqual([]);
+    detach();
+  });
+
+  it('a read of the parts that is still running when a second open replaces them is dropped: the peer ends with the second file\'s parts only, none of the first\'s', async () => {
+    const pa = new GatedProvider();
+    const { a, b, detach } = await roomOf('kept-inflight', (() => {
+      const list: InMemoryProvider[] = [pa, new InMemoryProvider()];
+      return () => list.shift() as InMemoryProvider;
+    })());
+    pa.gate();
+    await importFromXlsx(load('charts.xlsx'), a);
+    const first = [...a.opaqueParts.keys()];
+    await importFromXlsx(load('pivots-slicers.xlsx'), a);
+    const second = [...a.opaqueParts.keys()].sort();
+    // both updates reach the peer in the same turn: the first starts a read (hashing is asynchronous), the second removes what that read is about
+    pa.release();
+    await settle();
+    expect([...b.opaqueParts.keys()].sort()).toEqual(second);
+    expect(first.some((h) => b.opaqueParts.has(h))).toBe(false);
     detach();
   });
 
