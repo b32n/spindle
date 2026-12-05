@@ -620,7 +620,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-31 a row inserted above kept sparklines moves them in the download, a column deleted from their data is told in the list and stays where the file had it', async ({
+  test('S-FIO-31 a row inserted above kept sparklines moves them in the download, a column deleted from their data shrinks them onto the columns that stay', async ({
     page,
   }) => {
     const sparkRanges = async (file: Downloaded) =>
@@ -655,16 +655,52 @@ test.describe('sheets: file open / download round-trips', () => {
     await expect(page.getByTestId('preserved-in-place')).toBeHidden();
     await page.keyboard.press('Escape');
 
-    // a column deleted that holds the first column of the data: told in the list, and the data stays where the file had it
+    // a column deleted that holds the first column of the data: the ranges shrink onto the columns that stay
     const q = await sheet.cellCenter(0, 1);
     await page.mouse.click(q.x, q.y, { button: 'right' });
     await page.getByText('Delete Column', { exact: true }).click();
     await button.click();
+    await expect(page.getByText('xlsx.package.keptAnchor')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    const shrunk = await sparkRanges(await downloadXlsx(page));
+    expect(shrunk.slice(0, 4)).toEqual(['Sparks!B3:D3', 'E3', 'Sparks!B4:D4', 'E4']);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-32 every column of a kept sparkline range deleted: the fragment stays where the file had it and the list tells it with xlsx.package.keptAnchor', async ({
+    page,
+  }) => {
+    const sparkRanges = async (file: Downloaded) =>
+      [
+        ...(
+          await (
+            (
+              await JSZip.loadAsync(file.bytes)
+            ).file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject
+          ).async('string')
+        ).matchAll(/<xm:(?:sqref|f)>([^<]*)<\/xm:(?:sqref|f)>/g),
+      ].map((m) => m[1]);
+    await openViaChooser(page, OPEN, {
+      name: 'sparklines.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: await readFile(path.resolve(__dirname, '../../fixtures/xlsx/sparklines.xlsx')),
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+    const button = page.getByTestId('preserved-content-button');
+    await slowExpect(button).toHaveText('Preserved content (1)');
+
+    // the four data columns (B..E) deleted one after the other: the range shrinks each time, then nothing of it stays
+    const q = await sheet.cellCenter(0, 1);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.click(q.x, q.y, { button: 'right' });
+      await page.getByText('Delete Column', { exact: true }).click();
+    }
+    await button.click();
     const told = page.getByTestId('preserved-told');
     await expect(told).toContainText('xlsx.package.keptAnchor: sheet "Sparks"');
-    await expect(told).toContainText(
-      'Sparks!B2:E2: a corner row or column of the range was deleted'
-    );
     await page.keyboard.press('Escape');
     const kept = await sparkRanges(await downloadXlsx(page));
     expect(kept[0]).toBe('Sparks!B2:E2');
