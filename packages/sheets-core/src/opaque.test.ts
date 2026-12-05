@@ -87,6 +87,20 @@ describe('sanitizeSheetOpaque', () => {
   });
 });
 
+describe('the sheetId a sheet remembers', () => {
+  it('is kept when it is a whole number of the file format, alone or with the rest, and left out otherwise', () => {
+    expect(sanitizeSheetOpaque({ sheetId: 7 })).toEqual({ sheetId: 7, fragments: [] });
+    expect(sanitizeSheetOpaque({ sheetId: 7, fragments: [{ element: 'e', xml: 'x' }] })).toEqual({ sheetId: 7, fragments: [{ element: 'e', xml: 'x' }] });
+    for (const bad of [0, -1, 1.5, 65_001, '7', null, NaN, Infinity]) expect(sanitizeSheetOpaque({ sheetId: bad })).toBeUndefined();
+    expect(sanitizeSheetOpaque({ sheetId: 0, fragments: [{ element: 'e', xml: 'x' }] })).toEqual({ fragments: [{ element: 'e', xml: 'x' }] });
+  });
+  it('goes through anchoring and resolving', () => {
+    const sheet = { ensureRowId: (n: number) => `r${n}`, ensureColId: (n: number) => `c${n}`, getRowIndex: () => undefined, getColIndex: () => undefined };
+    expect(anchorSheetOpaque(sheet, { sheetId: 4, fragments: [] })).toEqual({ sheetId: 4, fragments: [] });
+    expect(resolveSheetOpaque(sheet, { sheetId: 4, fragments: [] })).toEqual({ sheetId: 4, fragments: [] });
+  });
+});
+
 describe('anchoring to rows and columns and back', () => {
   /** A sheet whose rows and columns are numbered the way their ids are (`r0`...), made on demand. */
   const sheet = () => {
