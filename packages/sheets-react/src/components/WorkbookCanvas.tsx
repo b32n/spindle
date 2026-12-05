@@ -548,7 +548,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   const handleOpenFile = useCallback(async (file: File) => {
     try {
       // Ask before replacing the workbook if the file has things we can't import.
-      if (!(await confirmImport(file, await inspectWorkbookFile(file)))) return;
+      if (!(await confirmImport(file, await inspectWorkbookFile(file, { inRoom: workbook.getCollabHandle() !== null })))) return;
       const { warnings, loss } = await importWorkbookFile(workbook, file, { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad });
       // setData swapped every sheet; drop any state pointing into the old one.
       setActiveCell(null);

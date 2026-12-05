@@ -3,7 +3,7 @@
 // `onWarning` the lines it gets, so all three say the same, from the order maps of the sheets (which every peer of a room has).
 
 import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
-import { resolveSheetOpaqueNoted, type KeptNote } from './opaque';
+import { resolveSheetOpaqueNoted, stayPut, type KeptNote } from './opaque';
 import { resolveRefs, type RefResolveEnv } from './opaque-refs';
 import type { SheetImpl } from './sheet';
 import type { WorkbookImpl } from './workbook';
@@ -102,4 +102,24 @@ const REASONS: Record<KeptNote['reason'], string> = {
 /** The line for a note: the stable id first, then where, what and which range, and why. */
 export function keptAnchorLine(note: KeptNoteAt): string {
   return `${KEPT_ANCHOR_ID}: ${note.where}, ${note.what}${note.range === '' ? '' : ` ${note.range.length > 64 ? `${note.range.slice(0, 63)}…` : note.range}`}: ${REASONS[note.reason]}.`;
+}
+
+/** What the editor keeps that does not follow the rows and columns of its sheet, for the import report: ranges that are not one plain range, and what is anchored inside drawings. */
+export function unfollowedKept(workbook: WorkbookImpl): { count: number; where: string[] } {
+  let count = 0;
+  const where: string[] = [];
+  const add = (name: string, n: number): void => {
+    if (n > 0 && !where.includes(name)) where.push(name);
+    count += n;
+  };
+  for (const sheet of workbook.sheets.values()) {
+    const data = (sheet as SheetImpl).config.opaque;
+    if (data === undefined) continue;
+    add(`sheet "${short(sheet.name)}"`, data.fragments.reduce((n, f) => n + (f.anchors?.filter((a) => a.fixed !== undefined).length ?? 0) + (stayPut(f.element) ? 1 : 0), 0));
+  }
+  for (const entry of workbook.opaque?.partAnchors ?? []) {
+    const sheet = entry.sheet === undefined ? undefined : workbook.sheets.get(entry.sheet);
+    add(sheet === undefined ? `part ${short(entry.name)}` : `sheet "${short(sheet.name)}"`, entry.anchors.filter((a) => a.fixed !== undefined).length);
+  }
+  return { count, where: where.slice(0, 5) };
 }

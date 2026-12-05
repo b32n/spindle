@@ -1,6 +1,6 @@
-import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
+import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
-import { keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
+import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
 import { anchorSheetOpaque, type OpaquePartAnchors } from '../opaque';
 import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
@@ -89,8 +89,8 @@ export async function keptForExport(workbook: WorkbookImpl, fileNames?: Readonly
   const graph = workbook.opaque ?? { parts: [], fragments: [], rels: [] };
   const changed = new Map<string, OpaquePart>();
   for (const [name, text] of resolved.partTexts) {
-    const old = graph.parts.find((p) => p.name === name);
-    if (old === undefined) continue;
+    // (a text is only resolved for a part the graph names)
+    const old = graph.parts.find((p) => p.name === name) as XlsxOpaquePart;
     const bytes = new TextEncoder().encode(text);
     changed.set(name, { hash: await hashBytes(bytes), contentType: old.contentType, bytes });
   }
@@ -101,6 +101,19 @@ export async function keptForExport(workbook: WorkbookImpl, fileNames?: Readonly
   for (const part of changed.values()) if (!kept.some((p) => p.hash === part.hash)) kept.push(part);
   const { partAnchors: _anchors, ...rest } = graph;
   return { resolved, workbook: { opaque: { workbook: { ...rest, parts } }, opaqueParts: kept }, warnings };
+}
+
+/** The import item for kept content that does not follow the rows and columns of its sheet (what does follow them is not reported: nothing is lost). */
+export function keptAnchorItem(count: number, where: string[]): ImportLossItem {
+  return {
+    id: KEPT_ANCHOR_ID,
+    label: 'kept range(s) and anchor(s) that do not follow inserted or deleted rows and columns',
+    count,
+    where,
+    effect:
+      'kept: ranges inside kept content that are not one plain range (a name, a formula, a 3-D or structured reference) and the anchors inside drawings, form controls and embedded objects (plan S16 moves those) stay where the file put them when rows or columns are inserted or deleted; every other range of kept content (sparklines, extensions, protected ranges, custom views, tables, pivot tables and caches, chart series) follows the rows and columns; a save after such an edit tells each one that stayed or went, with this id',
+    state: 'kept',
+  };
 }
 
 const REASONS: Record<XlsxOpaqueDropped['reason'], { label: string; effect: string }> = {

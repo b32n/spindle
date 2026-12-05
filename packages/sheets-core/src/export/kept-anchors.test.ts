@@ -202,3 +202,77 @@ describe('kept parts: tables, pivot tables and caches, charts', () => {
     expect(await out.text('xl/tables/table1.xml')).toBe(await (before.file('xl/tables/table1.xml') as JSZip.JSZipObject).async('string'));
   });
 });
+
+describe('what is left out or stays when rows and columns go, told by the export and the indicator', () => {
+  async function withKept(tail: string, rows = 12): Promise<WorkbookImpl> {
+    const base = new WorkbookImpl('wb', 'WB');
+    for (let r = 0; r < rows; r++) for (let c = 0; c < 6; c++) base.setCellValue(undefined, r, c, r * 10 + c);
+    const zip = await JSZip.loadAsync(await exportToXlsx(base));
+    zip.file('xl/worksheets/sheet1.xml', (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace('</sheetData>', `</sheetData>${tail}`));
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), wb);
+    return wb;
+  }
+
+  it('a page break and an ignored range that lose their row or column are left out and told, with where they were', async () => {
+    const wb = await withKept('<rowBreaks count="1" manualBreakCount="1"><brk id="9" max="16383" man="1"/></rowBreaks><colBreaks count="1"><brk id="3" man="1"/></colBreaks><ignoredErrors><ignoredError sqref="A3:B6 D2" numberStoredAsText="1"/></ignoredErrors>');
+    const sheet = wb.getSheet() as SheetImpl;
+    sheet.deleteRows(9, 1);
+    sheet.deleteCols(3, 1);
+    sheet.deleteRows(2, 1); // the first row of the first range
+    const out = await save(wb);
+    expect(kept(out.warnings)).toEqual([
+      'xlsx.package.keptAnchor: sheet "Sheet1", ignored errors A3:B6: its row or column was deleted, so it is not written.',
+      'xlsx.package.keptAnchor: sheet "Sheet1", ignored errors D2: its row or column was deleted, so it is not written.',
+      'xlsx.package.keptAnchor: sheet "Sheet1", page breaks row 10: its row or column was deleted, so it is not written.',
+      'xlsx.package.keptAnchor: sheet "Sheet1", page breaks column D: its row or column was deleted, so it is not written.',
+    ]);
+    expect(wb.getPreservedContent().sheets[0].told).toEqual(kept(out.warnings));
+  });
+
+  it('scenarios, watched cells, consolidation references and x14 validations move; a list of ranges moves range by range', async () => {
+    const wb = await withKept(
+      '<scenarios current="0"><scenario name="s" count="1"><inputCells r="B2" val="1"/></scenario></scenarios><cellWatches><cellWatch r="C3"/></cellWatches>' +
+        '<dataConsolidate function="sum"><dataRefs count="1"><dataRef ref="A1:B2" sheet="Sheet1"/></dataRefs></dataConsolidate>' +
+        '<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:dataValidations count="1"><x14:dataValidation type="list"><x14:formula1><xm:f>Sheet1!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>D4:D6 F1</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>'
+    );
+    (wb.getSheet() as SheetImpl).insertRows(0, 2);
+    (wb.getSheet() as SheetImpl).insertCols(0, 1);
+    const xml = await (await save(wb)).text('xl/worksheets/sheet1.xml');
+    expect(xml).toContain('<inputCells r="C4" val="1"/>');
+    expect(xml).toContain('<cellWatch r="D5"/>');
+    expect(xml).toContain('<dataRef ref="B3:C4" sheet="Sheet1"/>');
+    expect(xml).toContain('<xm:f>Sheet1!$B$3:$B$5</xm:f>');
+    expect(xml).toContain('<xm:sqref>E6:E8 G3</xm:sqref>');
+  });
+
+  it('a name or a formula in a place of a range is kept as written and told once rows or columns are inserted, never before', async () => {
+    const wb = await withKept('<extLst><ext uri="{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"><x14:dataValidations count="1"><x14:dataValidation type="list"><x14:formula1><xm:f>Rates</xm:f></x14:formula1><xm:sqref>D4</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>');
+    expect(kept((await save(wb)).warnings)).toEqual([]);
+    (wb.getSheet() as SheetImpl).insertRows(0, 1);
+    const out = await save(wb);
+    expect(kept(out.warnings)).toEqual(['xlsx.package.keptAnchor: sheet "Sheet1", extensions (sparklines, slicers, conditional formats) Rates: it is a name, a formula or a 3-D or structured reference, not one plain range, so it stays as the file had it and does not follow inserted or deleted rows or columns.']);
+    expect(await out.text('xl/worksheets/sheet1.xml')).toContain('<xm:f>Rates</xm:f>');
+    expect(await out.text('xl/worksheets/sheet1.xml')).toContain('<xm:sqref>D5</xm:sqref>');
+  });
+
+  it('tells at most 20 lines one by one and counts the rest', async () => {
+    const ranges = Array.from({ length: 25 }, (_, i) => `<protectedRange sqref="A${i + 1}:B${i + 2}" name="r${i}"/>`).join('');
+    const wb = await withKept(`<protectedRanges>${ranges}</protectedRanges>`, 40);
+    (wb.getSheet() as SheetImpl).deleteCols(1, 1);
+    const out = await save(wb);
+    expect(kept(out.warnings)).toHaveLength(21);
+    expect(kept(out.warnings)[20]).toBe('xlsx.package.keptAnchor: 5 more ranges and anchors of kept content did not follow the rows and columns, in the same way.');
+  });
+
+  it('a sheet that is deleted takes its kept content with it; what names it from another sheet stays as written and is told', async () => {
+    const wb = await opened('pivots-slicers.xlsx');
+    wb.deleteSheet(wb.getSheetIdByName('Data') as string);
+    // (the cache is the workbook's own: its lines are the workbook's, not a sheet's)
+    const notes = wb.getPreservedContent().told;
+    expect(notes).toHaveLength(2);
+    expect(notes[0]).toMatch(/^xlsx\.package\.keptAnchor: part xl\/pivotCache\/pivotCacheDefinition1\.xml, pivot cache A1:D6: the sheet it names was deleted, so it stays as the file had it\.$/);
+    expect(notes[1]).toMatch(/pivot cache Data: the sheet it names was deleted/);
+    expect((await save(wb)).warnings.filter((m) => m.startsWith(KEPT_ANCHOR_ID))).toEqual(notes);
+  });
+});

@@ -30,7 +30,8 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
-import { anchorSheets, keptForExport, opaqueDroppedItems, opaqueOfResult } from './xlsx-opaque';
+import { unfollowedKept } from '../kept-resolve';
+import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -405,7 +406,8 @@ export async function importFromXlsx(
   const result = await io.importXlsx(bytes, readerOptions);
   const detected = await io.detectXlsxLoss(bytes, lossOptions(io));
   // what the import limits cut is only known to the reader, so its items join the detector's: the host gets one report
-  const loss: ImportLossReport = result.limitLoss?.length ? { ...detected, items: [...detected.items, ...result.limitLoss] } : detected;
+  const withLimits: ImportLossReport = result.limitLoss?.length ? { ...detected, items: [...detected.items, ...result.limitLoss] } : detected;
+  const loss = workbook.getCollabHandle() === null ? withLimits : withRoomNote(withLimits);
   // what the reader would have kept as written and could not (not valid, executable, in the way of the notes) is told too
   loss.items.push(...opaqueDroppedItems(result.opaqueDropped));
   // setData() replaces the whole workbook; a file with no worksheets (e.g. a zip that isn't
@@ -452,6 +454,8 @@ export async function importFromXlsx(
   if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
   // what the file keeps as written (drawings, pivot tables, page setup...): each sheet's elements, anchored to its rows and columns now that they have ids
   anchorSheets(workbook, sheetIds, result);
+  const unfollowed = unfollowedKept(workbook);
+  if (unfollowed.count > 0) loss.items.push(keptAnchorItem(unfollowed.count, unfollowed.where));
   // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
   result.sheets.forEach((sheet, i) => {
@@ -473,6 +477,36 @@ export async function importFromXlsx(
   if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
   if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
   return { warnings, loss };
+}
+
+/** The ids of the report items that are content the editor keeps as written (the kept store of S15). */
+const KEPT_CONTENT_IDS: ReadonlySet<string> = new Set([
+  'xlsx.sheetProtection', 'xlsx.workbookProtection', 'xlsx.sparklines', 'xlsx.charts', 'xlsx.images', 'xlsx.tables', 'xlsx.pivotTables', 'xlsx.externalLinks', 'xlsx.slicers',
+  'xlsx.sheet.customViews', 'xlsx.print.setup', 'xlsx.print.breaks', 'xlsx.print.headersFooters', 'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt',
+  'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
+]);
+
+/** The id of the item that says a file's kept content does not reach a room it is opened into. */
+export const KEPT_NOT_SHARED_ID = 'xlsx.package.keptNotShared';
+
+/**
+ * A file opened into a workbook that is in a room replaces this copy only (the S9 rule: a file open writes nothing of the file to the shared state, its cells and sheets
+ * included), and the room is where the sheets are that kept content is anchored to, so the room cannot carry it: peers do not have it, their export does not keep it,
+ * and this copy loses it at the next change a collaborator makes. The report says so before the file is opened (`inspectXlsx` with `inRoom`) and after (`importFromXlsx`).
+ * The kept content a room has is what the workbook held when the room was started: open the file in a workbook that is not shared first, then share it.
+ */
+export function withRoomNote(report: ImportLossReport): ImportLossReport {
+  const kept = report.items.filter((item) => item.state === 'kept' && KEPT_CONTENT_IDS.has(item.id));
+  if (kept.length === 0) return report;
+  const item: ImportLossItem = {
+    id: KEPT_NOT_SHARED_ID,
+    label: 'kept content (drawings, charts, pivot tables, page setup...) of a file opened into a shared workbook, which the room does not carry',
+    count: kept.reduce((n, i) => n + i.count, 0),
+    where: kept.map((i) => i.label).slice(0, 5),
+    effect: 'lost: the workbook is shared, and a file open writes nothing of the file to the shared state (its cells and sheets either), so the others do not get this content, their copy does not save it, and the next change by another collaborator replaces your copy without it; to share it, open the file in a workbook that is not shared and share that workbook (the room is started from it, kept content included)',
+    state: 'lost',
+  };
+  return { ...report, items: [...report.items, item] };
 }
 
 /**
@@ -501,8 +535,10 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
  * charts, comments, formulas the engine cannot calculate…). Read-only: nothing is imported or modified.
  * `detail: 'full'` (default `'summary'`, what the import dialog shows) adds the finer ids the fidelity harness records.
  */
-export function inspectXlsx(bytes: Uint8Array, options: Pick<DetectXlsxLossOptions, 'detail'> = {}): Promise<ImportLossReport> {
-  return loadIo().then((io) => io.detectXlsxLoss(bytes, lossOptions(io, options.detail)));
+export function inspectXlsx(bytes: Uint8Array, options: { detail?: 'summary' | 'full'; inRoom?: boolean } = {}): Promise<ImportLossReport> {
+  return loadIo()
+    .then((io) => io.detectXlsxLoss(bytes, lossOptions(io, options.detail)))
+    .then((report) => (options.inRoom === true ? withRoomNote(report) : report));
 }
 
 function toWorkbookData(

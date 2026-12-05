@@ -135,7 +135,7 @@ function sanitizePartAnchors(value: unknown): OpaquePartAnchors[] | undefined {
     if (!isObject(item) || !str(item.name, MAX_NAME) || typeof item.scope !== 'string' || !PART_SCOPES.has(item.scope)) continue;
     const anchors = sanitizeAnchors(item.anchors);
     if (!anchors) continue;
-    out.push({ name: `\0${item.name}`.slice(1), scope: item.scope as RefScope, ...(str(item.sheet, 64) ? { sheet: `\0${item.sheet}`.slice(1) } : {}), anchors });
+    out.push({ name: `\0${item.name}`.slice(1), scope: item.scope as RefScope, ...(isLineId(item.sheet) ? { sheet: `\0${item.sheet}`.slice(1) } : {}), anchors });
   }
   return out.length > 0 ? out : undefined;
 }
@@ -225,7 +225,7 @@ export function anchorSheetOpaque(sheet: AnchorSheet, raw: XlsxOpaqueSheet, refs
   const ignored: OpaqueIgnoredErrorData[] | undefined = raw.ignoredErrors?.map((e: XlsxOpaqueIgnoredError) => ({
     regions: e.ranges.map((r) => ({ startRowId: sheet.ensureRowId(r.startRow), startColId: sheet.ensureColId(r.startCol), endRowId: sheet.ensureRowId(r.endRow), endColId: sheet.ensureColId(r.endCol) })),
     flags: e.flags,
-    ranges: e.ranges.map((r) => `${columnLetters(r.startCol)}${r.startRow + 1}:${columnLetters(r.endCol)}${r.endRow + 1}`).slice(0, MAX_REGIONS),
+    ranges: e.ranges.map((r) => (r.startRow === r.endRow && r.startCol === r.endCol ? `${columnLetters(r.startCol)}${r.startRow + 1}` : `${columnLetters(r.startCol)}${r.startRow + 1}:${columnLetters(r.endCol)}${r.endRow + 1}`)).slice(0, MAX_REGIONS),
   }));
   const rowBreaks = breaks(raw.rowBreaks, (n) => sheet.ensureRowId(n));
   const colBreaks = breaks(raw.colBreaks, (n) => sheet.ensureColId(n));
@@ -258,6 +258,9 @@ export interface KeptNote {
 /** The elements whose own anchors sit inside a part the editor does not read: they stay where the file put them (plan S16 moves drawing objects). */
 const STAYS_PUT: ReadonlySet<string> = new Set(['drawing', 'legacyDrawing', 'controls', 'oleObjects', 'picture']);
 
+/** Whether a kept sheet element holds anchors the editor does not move (plan S16 moves drawing objects). */
+export const stayPut = (element: string): boolean => STAYS_PUT.has(element);
+
 /** A sheet's kept elements with the anchors at the positions they are at now (what the export writes), and what did not follow. An anchor whose row or column has been deleted is left out and told. */
 export function resolveSheetOpaqueNoted(sheet: Pick<AnchorSheet, 'getRowIndex' | 'getColIndex'>, data: SheetOpaqueData, refs?: { env: RefResolveEnv; sheetId: string }): { sheet: XlsxOpaqueSheet; notes: KeptNote[] } {
   const notes: KeptNote[] = [];
@@ -266,7 +269,7 @@ export function resolveSheetOpaqueNoted(sheet: Pick<AnchorSheet, 'getRowIndex' |
     for (const { id, at: was, ...rest } of list ?? []) {
       const index = at(id);
       if (index !== undefined) out.push({ id: index, ...rest });
-      else notes.push({ what: 'page breaks', range: was === undefined ? axis : `${axis} ${was + (axis === 'row' ? 1 : 0)}`, reason: 'dropped' });
+      else notes.push({ what: 'page breaks', range: was === undefined ? '' : axis === 'row' ? `row ${was + 1}` : `column ${columnLetters(was)}`, reason: 'dropped' });
     }
     return out.length > 0 ? out : undefined;
   };
@@ -362,6 +365,8 @@ export interface PreservedContent {
   /** Parts kept (bytes), and their total size. */
   parts: number;
   bytes: number;
+  /** The lines the export tells about kept content that is on no sheet of its own (a pivot cache, a chart) and did not follow the rows and columns. */
+  told: string[];
 }
 
 /** Items from names, one per label, in the order first met. */

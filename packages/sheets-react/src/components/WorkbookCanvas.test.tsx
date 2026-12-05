@@ -4,6 +4,10 @@ import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { WorkbookProvider } from '../context/WorkbookContext';
 import { WorkbookCanvas } from './WorkbookCanvas';
 import * as fileIo from '../file-io';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
+import type { ImportLossReport } from '@b32nio/spindle-shared';
 
 // The toolbar is replaced by a stub that keeps the `onOpenFile` the canvas gives it, so the test can open a file as the Open button would.
 let onOpenFile: ((file: File) => Promise<void>) | undefined;
@@ -166,5 +170,43 @@ describe('WorkbookCanvas toolbar: underline, strike and fill', () => {
     toolbar.onBackgroundColor?.(undefined);
     expect(styleOf(again)?.fillPattern).toBeUndefined();
     expect(styleOf(again)?.patternColor).toBeUndefined();
+  });
+});
+
+describe('WorkbookCanvas opening a file with kept content in a shared workbook (S15)', () => {
+  beforeAll(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterAll(() => jest.restoreAllMocks());
+  afterEach(() => __resetInMemoryRooms());
+
+  const file = (): File => new File([readFileSync(resolve(__dirname, '../../../../fixtures/xlsx/charts.xlsx'))], 'charts.xlsx');
+  async function ask(wb: WorkbookImpl): Promise<ImportLossReport> {
+    const reports: ImportLossReport[] = [];
+    onOpenFile = undefined;
+    renderToStaticMarkup(
+      <WorkbookProvider workbook={wb}>
+        <WorkbookCanvas
+          fileActions
+          importConfirmation={async (report) => {
+            reports.push(report);
+            return false;
+          }}
+        />
+      </WorkbookProvider>
+    );
+    await (onOpenFile as unknown as (f: File) => Promise<void>)(file());
+    return reports[0];
+  }
+
+  it('tells before the file replaces the copy that the room does not carry its kept content, and says nothing of the kind in a workbook that is not shared', async () => {
+    const plain = await ask(new WorkbookImpl('wb', 'WB'));
+    expect(plain.items.map((i) => i.id)).not.toContain('xlsx.package.keptNotShared');
+    expect(plain.items.length).toBeGreaterThan(0);
+    const shared = new WorkbookImpl('wb', 'WB');
+    const handle = await shared.attachCollab(new InMemoryProvider(), { userId: 'a', displayName: 'A', color: '#123456' }, { roomId: 'canvas-room' });
+    const report = await ask(shared);
+    expect(report.items.find((i) => i.id === 'xlsx.package.keptNotShared')).toMatchObject({ state: 'lost', count: 5 });
+    handle.detach();
   });
 });

@@ -6,8 +6,9 @@ import type { PreservedContent, PreservedItem } from '@b32nio/spindle-sheets-cor
 export interface PreservedSummary {
   /** The button's text, e.g. `Preserved content (3)`. */
   label: string;
-  /** What the workbook keeps as a whole. */
+  /** What the workbook keeps as a whole, and what it tells about it that did not follow the rows and columns. */
   workbook: string[];
+  workbookTold: string[];
   /** What the sheet shown keeps, and whether it stayed in place when rows or columns were inserted or deleted. */
   sheet?: { name: string; items: string[]; keptInPlace: boolean; told: string[] };
   /** The other sheets that keep something, by name and what. */
@@ -25,6 +26,7 @@ export function summarizePreserved(content: PreservedContent, activeSheetId: str
   return {
     label: `Preserved content (${total})`,
     workbook: content.workbook.map(line),
+    workbookTold: content.told,
     ...(active ? { sheet: { name: active.name, items: active.items.map(line), keptInPlace: active.keptInPlace, told: active.told } } : {}),
     others,
   };

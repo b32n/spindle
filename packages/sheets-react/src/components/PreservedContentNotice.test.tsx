@@ -19,6 +19,7 @@ const content = (over: Partial<PreservedContent> = {}): PreservedContent => ({
   sheets: [{ sheetId: 'a', name: 'Data', items: [{ label: 'drawing (charts, shapes, images)', count: 1 }], keptInPlace: false, told: [] }, { sheetId: 'b', name: 'Other', items: [{ label: 'tables', count: 1 }], keptInPlace: false, told: [] }],
   parts: 3,
   bytes: 9,
+  told: [],
   ...over,
 });
 const byId = (tree: unknown, id: string) => findAll(tree, (el) => el.props['data-testid'] === id)[0] as MiniElement | undefined;
@@ -27,7 +28,7 @@ const call = (el: MiniElement | undefined, handler: string, event: unknown = {})
 
 describe('PreservedContentNotice', () => {
   it('is nothing when the workbook keeps nothing, and a button that is closed when it does', () => {
-    expect(settle(root({ workbook: [], sheets: [], parts: 0, bytes: 0 }))).toBeNull();
+    expect(settle(root({ workbook: [], sheets: [], parts: 0, bytes: 0, told: [] }))).toBeNull();
     const tree = settle(root(content()));
     const button = byId(tree, 'preserved-content-button');
     expect(button?.type).toBe('button');
@@ -101,3 +102,16 @@ describe('PreservedContentNotice', () => {
 });
 
 // (the canvas mounting the notice is run in workbookCanvasPreserved.test.tsx)
+
+describe('the workbook\'s own kept content that did not follow the rows and columns', () => {
+  it('lists the lines under the workbook\'s content, with the sentence, and only when there are some', () => {
+    const r = root(content({ told: ['xlsx.package.keptAnchor: part xl/pivotCache/pivotCacheDefinition1.xml, pivot cache Data: x.'] }));
+    call(byId(settle(r), 'preserved-content-button'), 'onClick');
+    const tree = settle(r);
+    expect(textOf(byId(tree, 'preserved-workbook-told'))).toMatch(/did not follow the rows or columns.*pivot cache Data/);
+    reset();
+    const plain = root(content());
+    call(byId(settle(plain), 'preserved-content-button'), 'onClick');
+    expect(byId(settle(plain), 'preserved-workbook-told')).toBeUndefined();
+  });
+});

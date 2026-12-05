@@ -236,7 +236,7 @@ export function scanRefSpans(xml: string, scope: RefScope): Span[] | undefined {
       const end = xml.indexOf('>', i);
       if (end < 0) return undefined;
       const frame = stack.pop();
-      for (const span of frame?.units ?? []) span.unit = [frame?.start ?? 0, end + 1];
+      if (frame?.units !== undefined) for (const span of frame.units) span.unit = [frame.start, end + 1];
       i = end + 1;
     } else {
       NAME.lastIndex = i;
@@ -470,17 +470,18 @@ export function resolveRefs(xml: string, anchors: readonly OpaqueAnchorData[], o
     const parts: string[] = [];
     let changed = false;
     // the cell of a sparkline whose row or column was deleted: the sparkline goes (as in Excel, where a sparkline lives in its cell)
-    if (a.unit !== undefined && a.unit[1] <= xml.length && a.unit[0] <= a.start && a.unit[1] >= a.end && (a.refs ?? []).length > 0 && (a.refs ?? []).every((ref) => wiped(ref, ref.sheet ?? own, env))) {
+    const list = a.refs ?? [];
+    if (a.unit !== undefined && a.unit[1] <= xml.length && a.unit[0] <= a.start && a.unit[1] >= a.end && list.length > 0 && list.every((ref) => wiped(ref, ref.sheet ?? own, env))) {
       while (pieces.length > 0 && pieces[pieces.length - 1].start >= a.unit[0]) pieces.pop();
-      const first = marks.find((m) => m.start >= (a.unit as [number, number])[0]);
-      if (first !== undefined) notes.length = first.notes;
+      // (this anchor's own mark is at or after the start of the sparkline, so there is always one)
+      notes.length = (marks.find((m) => m.start >= (a.unit as [number, number])[0]) as { notes: number }).notes;
       pieces.push({ start: a.unit[0], end: a.unit[1], text: '' });
-      for (const ref of a.refs ?? []) notes.push({ range: decode(ref.text), reason: 'dropped' });
+      for (const ref of list) notes.push({ range: decode(ref.text), reason: 'dropped' });
       last = a.unit[1];
       dropped = true;
       continue;
     }
-    for (const ref of a.refs ?? []) {
+    for (const ref of list) {
       const sheetId = ref.sheet ?? own;
       const name = env.fileName(sheetId);
       if (name === undefined) {

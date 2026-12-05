@@ -395,7 +395,7 @@ export class WorkbookImpl implements Workbook {
     }
     let bytes = 0;
     for (const part of this.opaqueParts.values()) bytes += part.bytes.byteLength;
-    return { workbook: this.opaque ? workbookItems(this.opaque) : [], sheets, parts: this.opaque?.parts.length ?? 0, bytes };
+    return { workbook: this.opaque ? workbookItems(this.opaque) : [], sheets, parts: this.opaque?.parts.length ?? 0, bytes, told: lines(undefined) };
   }
 
   /** @internal Set the places that hold ranges in the kept parts, found when the file was read (`anchorSheets`). */

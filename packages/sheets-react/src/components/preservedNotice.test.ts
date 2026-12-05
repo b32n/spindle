@@ -9,6 +9,7 @@ const content: PreservedContent = {
   ],
   parts: 4,
   bytes: 100,
+  told: ['xlsx.package.keptAnchor: part p, chart: x.'],
 };
 
 describe('summarizePreserved', () => {
@@ -16,6 +17,7 @@ describe('summarizePreserved', () => {
     expect(summarizePreserved(content, 'a')).toEqual({
       label: 'Preserved content (4)',
       workbook: ['external links'],
+      workbookTold: ['xlsx.package.keptAnchor: part p, chart: x.'],
       sheet: { name: 'Data', items: ['drawing (charts, shapes, images) (2)', 'page setup'], keptInPlace: true, told: ['xlsx.package.keptAnchor: sheet "Data", extensions: F2: x.'] },
       others: ['Other: tables'],
     });
@@ -25,8 +27,8 @@ describe('summarizePreserved', () => {
     expect(summarizePreserved(content, 'zzz')?.sheet).toBeUndefined();
   });
   it('is nothing for a workbook that keeps nothing; the workbook\'s own content alone is enough', () => {
-    expect(summarizePreserved({ workbook: [], sheets: [], parts: 0, bytes: 0 }, 'a')).toBeUndefined();
-    expect(summarizePreserved({ workbook: [{ label: 'custom XML', count: 1 }], sheets: [], parts: 1, bytes: 1 }, 'a')).toMatchObject({ label: 'Preserved content (1)', others: [] });
+    expect(summarizePreserved({ workbook: [], sheets: [], parts: 0, bytes: 0, told: [] }, 'a')).toBeUndefined();
+    expect(summarizePreserved({ workbook: [{ label: 'custom XML', count: 1 }], sheets: [], parts: 1, bytes: 1, told: [] }, 'a')).toMatchObject({ label: 'Preserved content (1)', others: [] });
   });
   it('says in a sentence that content stayed where it was', () => {
     expect(KEPT_IN_PLACE_TEXT).toMatch(/did not follow the rows or columns/);

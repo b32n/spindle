@@ -1,5 +1,7 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { exportWorkbookFile, importWorkbookFile, inspectWorkbookFile, SHEETS_EXPORT_FORMATS } from './file-io';
 
 function makeWorkbook(): WorkbookImpl {
@@ -71,6 +73,16 @@ describe('sheets import loss report', () => {
     );
     return asFile(await zip.generateAsync({ type: 'uint8array' }), 'cf.xlsx');
   }
+
+  it('inspectWorkbookFile adds what a room does not carry only for a workbook in a room (inRoom)', async () => {
+    const bytes = new Uint8Array(readFileSync(resolve(__dirname, '../../../fixtures/xlsx/charts.xlsx')));
+    const file = asFile(bytes, 'charts.xlsx');
+    expect((await inspectWorkbookFile(file)).items.map((i) => i.id)).not.toContain('xlsx.package.keptNotShared');
+    expect((await inspectWorkbookFile(file, { inRoom: false })).items.map((i) => i.id)).not.toContain('xlsx.package.keptNotShared');
+    expect((await inspectWorkbookFile(file, { inRoom: true })).items.map((i) => i.id)).toContain('xlsx.package.keptNotShared');
+    // (a csv has no kept content: the option does not matter)
+    expect((await inspectWorkbookFile(asFile('a,b\n1,2', 'ok.csv'), { inRoom: true })).items).toEqual([]);
+  });
 
   it('inspectWorkbookFile reports losses without touching the workbook', async () => {
     const wb = makeWorkbook();

@@ -1,0 +1,105 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, unfollowedKept, type KeptNoteAt } from './kept-resolve';
+import { importFromXlsx } from './export/xlsx';
+import type { SheetImpl } from './sheet';
+import { WorkbookImpl } from './workbook';
+
+const FIXTURES = path.resolve(__dirname, '../../../fixtures/xlsx');
+async function opened(name: string): Promise<WorkbookImpl> {
+  const wb = new WorkbookImpl('wb', 'WB');
+  await importFromXlsx(new Uint8Array(fs.readFileSync(path.join(FIXTURES, name))), wb);
+  return wb;
+}
+
+describe('partText', () => {
+  it('is the UTF-8 text of the bytes, a byte order mark kept as a character so the places in it stay valid, and the same text for the same bytes', () => {
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, 0x3c, 0x61, 0x2f, 0x3e]);
+    expect(partText(bytes)).toBe('﻿<a/>');
+    expect(partText(bytes)).toBe('﻿<a/>');
+    expect(partText(new TextEncoder().encode('é<b/>'))).toBe('é<b/>');
+  });
+  it('is undefined for bytes that are not UTF-8 text (and stays so)', () => {
+    const bad = new Uint8Array([0xff, 0xfe, 0x3c, 0x00]);
+    expect(partText(bad)).toBeUndefined();
+    expect(partText(bad)).toBeUndefined();
+  });
+});
+
+describe('keptAnchorLine', () => {
+  const note: KeptNoteAt = { where: 'sheet "Data"', what: 'tables', range: 'A1:C5', reason: 'size' };
+  it('begins with the id, then where, what and the range, and why', () => {
+    expect(keptAnchorLine(note)).toBe(`${KEPT_ANCHOR_ID}: sheet "Data", tables A1:C5: it would change size (a table or a pivot table does not grow or shrink here), so it stays where the file had it.`);
+  });
+  it('leaves out an empty range, and cuts a long one', () => {
+    expect(keptAnchorLine({ ...note, range: '', reason: 'stays' })).toBe(`${KEPT_ANCHOR_ID}: sheet "Data", tables: its anchors are inside the drawing and stay where the file had them (moving them with the rows and columns is plan S16).`);
+    const long = keptAnchorLine({ ...note, range: `X${'1'.repeat(100)}`, reason: 'notPlain' });
+    expect(long).toContain(` X${'1'.repeat(62)}…:`);
+  });
+  it('has a sentence for every reason', () => {
+    for (const reason of ['deleted', 'sheet', 'notPlain', 'size', 'dropped', 'stays'] as const) expect(keptAnchorLine({ ...note, reason })).toMatch(/\.$/);
+  });
+});
+
+describe('resolveKept', () => {
+  it('names a sheet with a long name shortened, and takes the names the file will have', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const sheet = wb.getSheet() as SheetImpl;
+    // the sparklines' sheet name is the file's: the data refs say so
+    expect(resolveKept(wb, new Map([[sheet.id, 'Renamed']])).sheets.get(sheet.id)?.fragments[0].xml).toContain('Renamed!B2:E2');
+    wb.renameSheet(sheet.id, 'S'.repeat(80));
+    sheet.deleteCols(1, 1);
+    expect(resolveKept(wb).notes[0].where).toBe(`sheet "${'S'.repeat(63)}…"`);
+    expect(resolveKept(wb, new Map([[sheet.id, 'Renamed']])).notes[0].where).toBe('sheet "Renamed"');
+  });
+
+  it('skips a part whose bytes the workbook does not hold (a host that could not verify them) or that is not text, and a part the graph does not name', async () => {
+    const wb = await opened('tables.xlsx');
+    (wb.getSheet() as SheetImpl).insertRows(0, 1);
+    expect(resolveKept(wb).partTexts.size).toBe(1);
+    const hash = wb.opaque?.parts.find((p) => p.name.includes('table'))?.hash as string;
+    const bytes = wb.opaqueParts.get(hash);
+    wb.opaqueParts.delete(hash);
+    expect(resolveKept(wb).partTexts.size).toBe(0);
+    wb.opaqueParts.set(hash, { ...(bytes as NonNullable<typeof bytes>), bytes: new Uint8Array([0xff, 0xfe, 0x00]) });
+    expect(resolveKept(wb).partTexts.size).toBe(0);
+    wb.opaqueParts.set(hash, bytes as NonNullable<typeof bytes>);
+    const entry = wb.opaque?.partAnchors?.[0] as NonNullable<NonNullable<typeof wb.opaque>['partAnchors']>[number];
+    wb.setPartAnchors([{ ...entry, name: 'xl/tables/other.xml' }]);
+    expect(resolveKept(wb).partTexts.size).toBe(0);
+  });
+
+  it('tells a part that is not a plain range once its sheet had rows or columns inserted or deleted, and one that is on no sheet always; each by what it is', async () => {
+    const wb = await opened('tables.xlsx');
+    const sheet = (): SheetImpl => wb.getSheet() as SheetImpl;
+    const entry = wb.opaque?.partAnchors?.[0] as NonNullable<NonNullable<typeof wb.opaque>['partAnchors']>[number];
+    const fixed = [{ start: 0, end: 1, fixed: 'Sales[#All]' }];
+    const scopes = [['table', 'table'], ['pivotTable', 'pivot table'], ['pivotCache', 'pivot cache'], ['chart', 'chart']] as const;
+    for (const [scope, what] of scopes) {
+      wb.setPartAnchors([{ ...entry, scope, anchors: fixed }]);
+      expect(resolveKept(wb).notes).toEqual([]);
+      sheet().insertRows(0, 1);
+      const [note] = resolveKept(wb).notes;
+      expect(note).toMatchObject({ what, range: 'Sales[#All]', reason: 'notPlain', where: `sheet "${sheet().name}", part ${entry.name}`, sheetId: sheet().id });
+      wb.setData({ ...wb.getData(), sheets: wb.getData().sheets.map((s) => ({ ...s, config: { ...s.config, opaque: s.config.opaque && { ...s.config.opaque, edits: undefined } } })) });
+    }
+    wb.setPartAnchors([{ name: entry.name, scope: 'chart', anchors: fixed }]);
+    const [loose] = resolveKept(wb).notes;
+    expect(loose).toMatchObject({ what: 'chart', where: `part ${entry.name}` });
+    expect(loose.sheetId).toBeUndefined();
+  });
+});
+
+describe('unfollowedKept', () => {
+  it('counts what does not follow the rows and columns: ranges that are not plain, in elements and in parts, and the anchors inside drawings', async () => {
+    const wb = await opened('charts.xlsx');
+    expect(unfollowedKept(wb)).toEqual({ count: 1, where: ['sheet "Charts"'] });
+    const entry = wb.opaque?.partAnchors?.[0] as NonNullable<NonNullable<typeof wb.opaque>['partAnchors']>[number];
+    wb.setPartAnchors([{ name: entry.name, scope: 'chart', anchors: [{ start: 0, end: 1, fixed: 'x' }, { start: 2, end: 3, fixed: 'y' }] }, { name: 'p2', scope: 'table', sheet: wb.getSheet().id, anchors: [{ start: 0, end: 1, fixed: 'z' }] }]);
+    expect(unfollowedKept(wb)).toEqual({ count: 4, where: ['sheet "Charts"', `part ${entry.name}`] });
+    // a sheet that keeps nothing, and a workbook with no kept parts
+    expect(unfollowedKept(new WorkbookImpl('n', 'N'))).toEqual({ count: 0, where: [] });
+    const bare = await opened('sparklines.xlsx');
+    expect(unfollowedKept(bare)).toEqual({ count: 0, where: [] });
+  });
+});

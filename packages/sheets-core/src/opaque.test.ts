@@ -1,5 +1,7 @@
 import {
   anchorSheetOpaque,
+  resolveSheetOpaqueNoted,
+  stayPut,
   hasUnanchoredOpaque,
   resolveSheetOpaque,
   sanitizeSheetOpaque,
@@ -179,5 +181,72 @@ describe('what is kept, for the editor', () => {
       sheetItems({ fragments: [{ element: 'extLst', xml: 'x' }], rels: [{ id: 'a', type: `${R}/pivotTable`, target: 'x' }], rowBreaks: [{ id: 'r' }], colBreaks: [{ id: 'c' }], ignoredErrors: [{ regions: [], flags: [] }] })
     ).toEqual([{ label: 'extensions (sparklines, slicers, conditional formats)', count: 1 }, { label: 'pivot tables', count: 1 }, { label: 'page breaks', count: 2 }, { label: 'ignored errors', count: 1 }]);
     expect(workbookItems({ parts: [], fragments: [{ element: 'externalReferences', xml: 'x' }], rels: [{ id: 'a', type: `${R}/customXml`, target: 'x' }] })).toEqual([{ label: 'external links', count: 1 }, { label: 'custom XML', count: 1 }]);
+  });
+});
+
+describe('the places of ranges inside kept content (S15)', () => {
+  const anchor = { start: 1, end: 3, refs: [{ text: 'B2', form: 'cell', at: [1, 1, 1, 1] }] };
+  it('sanitizeWorkbookOpaque keeps the part anchors of a part: its name, the kind of text it is, the sheet it is on, and its places; and nothing else', () => {
+    const graph = { parts: [part('xl/tables/t1.xml')], fragments: [], rels: [] };
+    expect(
+      sanitizeWorkbookOpaque({ ...graph, partAnchors: [{ name: 'xl/tables/t1.xml', scope: 'table', sheet: 's1', anchors: [anchor], extra: 1 }, { name: 'xl/c.xml', scope: 'chart', anchors: [anchor] }] })?.partAnchors
+    ).toEqual([
+      { name: 'xl/tables/t1.xml', scope: 'table', sheet: 's1', anchors: [anchor] },
+      { name: 'xl/c.xml', scope: 'chart', anchors: [anchor] },
+    ]);
+    const bad = [null, 4, { name: '', scope: 'table', anchors: [anchor] }, { name: 'a', scope: 'cube', anchors: [anchor] }, { name: 'a', scope: 7, anchors: [anchor] }, { name: 'a', scope: 'table', anchors: [] }, { name: 'a', scope: 'table', anchors: 'x' }, { name: 'a', scope: 'table', sheet: '__proto__', anchors: [anchor] }];
+    expect(sanitizeWorkbookOpaque({ ...graph, partAnchors: bad })?.partAnchors).toEqual([{ name: 'a', scope: 'table', anchors: [anchor] }]);
+    expect(sanitizeWorkbookOpaque({ ...graph, partAnchors: bad.slice(0, 7) })?.partAnchors).toBeUndefined();
+    expect(sanitizeWorkbookOpaque({ ...graph, partAnchors: 'x' })?.partAnchors).toBeUndefined();
+    expect(sanitizeWorkbookOpaque({ ...graph, partAnchors: Array.from({ length: MAX_OPAQUE_PARTS + 5 }, () => ({ name: 'a', scope: 'table', anchors: [anchor] })) })?.partAnchors).toHaveLength(MAX_OPAQUE_PARTS);
+  });
+
+  it('sanitizeSheetOpaque keeps the anchors of an element, the count of structural edits, where a break was, and the ranges of an ignored error as text', () => {
+    const out = sanitizeSheetOpaque({
+      fragments: [{ element: 'extLst', xml: '<extLst/>', anchors: [anchor, 5] }],
+      edits: 3,
+      rowBreaks: [{ id: 'r1', at: 9 }, { id: 'r2', at: -1 }, { id: 'r3', at: 'x' }],
+      ignoredErrors: [{ regions: [{ startRowId: 'a', startColId: 'b', endRowId: 'c', endColId: 'd' }], flags: [], ranges: ['A1:B2', 5, '', 'x'.repeat(40)] }, { regions: [{ startRowId: 'a', startColId: 'b', endRowId: 'c', endColId: 'd' }], flags: [], ranges: 'A1' }],
+    });
+    expect(out).toEqual({
+      edits: 3,
+      fragments: [{ element: 'extLst', xml: '<extLst/>', anchors: [anchor] }],
+      rowBreaks: [{ id: 'r1', at: 9 }, { id: 'r2' }, { id: 'r3' }],
+      ignoredErrors: [{ regions: [{ startRowId: 'a', startColId: 'b', endRowId: 'c', endColId: 'd' }], flags: [], ranges: ['A1:B2'] }, { regions: [{ startRowId: 'a', startColId: 'b', endRowId: 'c', endColId: 'd' }], flags: [] }],
+    });
+    for (const edits of [0, -1, 1.5, '2', 2e9, null]) expect(sanitizeSheetOpaque({ fragments: [{ element: 'extLst', xml: 'x' }], edits })?.edits).toBeUndefined();
+  });
+
+  it('says what it left out without a place when the file had none (a peer wrote the break and the ignored range without it), and by the element’s own name when it has no label', () => {
+    const rows = new Map([['r1', 4]]);
+    const s = { getRowIndex: (id: string) => rows.get(id), getColIndex: () => undefined };
+    const data: SheetOpaqueData = {
+      fragments: [{ element: 'somethingNew', xml: '<somethingNew/>' }, { element: 'drawing', xml: '<drawing/>' }],
+      edits: 1,
+      colBreaks: [{ id: 'cx' }, { id: 'cy', at: 27 }],
+      rowBreaks: [{ id: 'rx' }],
+      ignoredErrors: [{ regions: [{ startRowId: 'r1', startColId: 'c1', endRowId: 'r1', endColId: 'c1' }], flags: ['formula'] }],
+    };
+    const { sheet, notes } = resolveSheetOpaqueNoted(s, data);
+    expect(sheet.fragments.map((f) => f.element)).toEqual(['somethingNew', 'drawing']);
+    expect(notes).toEqual([
+      { what: 'ignored errors', range: '', reason: 'dropped' },
+      { what: 'page breaks', range: '', reason: 'dropped' },
+      { what: 'page breaks', range: '', reason: 'dropped' },
+      { what: 'page breaks', range: 'column AB', reason: 'dropped' },
+      { what: 'drawing (charts, shapes, images)', range: '', reason: 'stays' },
+    ]);
+    expect(stayPut('drawing')).toBe(true);
+    expect(stayPut('extLst')).toBe(false);
+  });
+
+  it('tells a text that is not a plain range only once the sheet was edited', () => {
+    const s = { getRowIndex: () => undefined, getColIndex: () => undefined };
+    const fragments = [{ element: 'extLst', xml: '<a>Rates</a>', anchors: [{ start: 3, end: 8, fixed: 'Rates' }] }];
+    const env = { fileName: () => 'S', rowIndex: () => undefined, colIndex: () => undefined };
+    expect(resolveSheetOpaqueNoted(s, { fragments }, { env, sheetId: 'x' }).notes).toEqual([]);
+    expect(resolveSheetOpaqueNoted(s, { fragments, edits: 2 }, { env, sheetId: 'x' }).notes).toEqual([{ what: 'extensions (sparklines, slicers, conditional formats)', range: 'Rates', reason: 'notPlain' }]);
+    // (an element with anchors, resolved without the places to look them up in, comes back as it was)
+    expect(resolveSheetOpaqueNoted(s, { fragments, edits: 2 }).sheet.fragments).toEqual([{ element: 'extLst', xml: '<a>Rates</a>' }]);
   });
 });

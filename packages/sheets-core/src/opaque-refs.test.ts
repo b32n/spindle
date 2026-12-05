@@ -134,6 +134,11 @@ describe('scanRefSpans', () => {
     expect(scanRefSpans('<a>'.repeat(256) + '</a>'.repeat(256), 'sheet')).toEqual([]);
     expect(scanRefSpans(`<a>${'<b sqref="A1"/>'.repeat(50_001)}</a>`, 'sheet')).toBeUndefined();
   });
+  it('reads a closing tag with nothing open, and an element that has no sparkline in it, as nothing special', () => {
+    expect(texts('</a><b><xm:f>A1</xm:f></b>', 'sheet')).toEqual(['A1']);
+    const spark = '<x14:sparkline><xm:f>A1</xm:f><xm:sqref>B1</xm:sqref></x14:sparkline>';
+    expect((scanRefSpans(spark, 'sheet') as NonNullable<ReturnType<typeof scanRefSpans>>).map((s) => s.unit)).toEqual([undefined, [0, spark.length]]);
+  });
   it('reads text after the last tag as nothing, and a text element at the very end of the text as nothing', () => {
     expect(texts('<a ref="A1"/>trailing', 'table')).toEqual([]);
     expect(texts('<xm:f>A1', 'sheet')).toEqual([]);
@@ -333,6 +338,44 @@ describe('anchoring and resolving a text', () => {
     expect(resolveRefs(xml, bad, 'd', w.resolve).text).toBe('<xm:sqref>B3</xm:sqref>');
   });
 
+  it('goes with its cell: a sparkline whose cell is wiped is left out whole, with the group and the extension when it was the last; an unwiped or partly wiped one stays', () => {
+    const one = (cell: string, data = 'Data!B2:E2'): string => `<x14:sparkline><xm:f>${data}</xm:f><xm:sqref>${cell}</xm:sqref></x14:sparkline>`;
+    const wrap = (inner: string): string => `<extLst><ext uri="u"><x14:sparklineGroups><x14:sparklineGroup type="column"><x14:colorSeries rgb="FF000000"/><x14:sparklines>${inner}</x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst>`;
+    const xml = wrap(one('F2') + one('F3', 'Data!B3:E3'));
+    const w = world();
+    const anchors = anchorRefs(xml, 'sheet', 'd', w.anchor);
+    expect(anchors.filter((a) => a.unit !== undefined)).toHaveLength(2);
+    deleteRows(w.sheets.get('d') as Lines, 2, 1); // row 3: the second sparkline's data and cell
+    const done = resolveRefs(xml, anchors, 'd', w.resolve);
+    expect(done.text).toBe(wrap(one('F2')));
+    expect(done.notes).toEqual([{ range: 'F3', reason: 'dropped' }]);
+    deleteRows(w.sheets.get('d') as Lines, 1, 1); // row 2: the first
+    const none = resolveRefs(xml, anchors, 'd', w.resolve);
+    expect(none.text).toBe('');
+    expect(none.notes.map((n) => n.reason)).toEqual(['dropped', 'dropped']);
+    // a column deleted that was the cell's column
+    const wc = world();
+    const ac = anchorRefs(wrap(one('F2')), 'sheet', 'd', wc.anchor);
+    deleteCols(wc.sheets.get('d') as Lines, 5, 1);
+    expect(resolveRefs(wrap(one('F2')), ac, 'd', wc.resolve).text).toBe('');
+    // a cell of a range of several rows is not wiped by one row (the range keeps the rest), and an anchor with a unit and no ranges, or one on a deleted sheet, is not dropped
+    const wm = world();
+    const xm = wrap(one('F2:F4'));
+    const am = anchorRefs(xm, 'sheet', 'd', wm.anchor);
+    deleteRows(wm.sheets.get('d') as Lines, 1, 1);
+    expect(resolveRefs(xm, am, 'd', wm.resolve).notes).toEqual([{ range: 'F2:F4', reason: 'deleted' }, { range: 'Data!B2:E2', reason: 'deleted' }].sort((x, y) => (xm.indexOf(x.range) - xm.indexOf(y.range))));
+    expect(resolveRefs('<a>x</a>', [{ start: 3, end: 4, unit: [0, 8] }], 'd', w.resolve)).toEqual({ text: '<a>x</a>', notes: [] });
+    const ws = world();
+    const as = anchorRefs(wrap(one('F2')), 'sheet', 'd', ws.anchor);
+    ws.sheets.delete('d');
+    expect(resolveRefs(wrap(one('F2')), as, 'd', ws.resolve).notes.map((n) => n.reason)).toEqual(['sheet', 'sheet']);
+    // a unit that is not around its anchor (a peer's value) is ignored
+    const bad = anchors.map((a) => ({ ...a, unit: [a.start + 1, a.end] as [number, number] }));
+    const wb = world();
+    deleteRows(wb.sheets.get('d') as Lines, 1, 2);
+    expect(resolveRefs(xml, bad, 'd', wb.resolve).text).toBe(xml);
+  });
+
   it('gives a text with no anchors, or none that changed, back as it was', () => {
     const w = world();
     expect(resolveRefs('<a/>', [], 'd', w.resolve)).toEqual({ text: '<a/>', notes: [] });
@@ -372,6 +415,10 @@ describe('sanitizeAnchors', () => {
     expect(sanitizeAnchors([{ start: 1, end: 3, refs: bad }])).toBeUndefined();
     const out = sanitizeAnchors([{ start: 1, end: 3, refs: [{ ...ref, sheet: '__proto__', r1: 3, c1: 'constructor', r2: '', c2: 'x'.repeat(100), abs: 99, pre: 'yes', extra: 1 }] }]);
     expect(out).toEqual([{ start: 1, end: 3, refs: [{ text: 'B2', form: 'cell', at: [1, 1, 1, 1] }] }]);
+    // (the place of a sparkline: around the anchor and in the text)
+    const withUnit = (unit: unknown): unknown => sanitizeAnchors([{ start: 5, end: 8, refs: [ref], unit }]);
+    expect(withUnit([1, 20])).toEqual([{ start: 5, end: 8, refs: [ref], unit: [1, 20] }]);
+    for (const unit of [[6, 20], [1, 7], [1, 9e9], [1.5, 20], ['a', 20], [1], 'x', [-1, 20]]) expect(withUnit(unit)).toEqual([{ start: 5, end: 8, refs: [ref] }]);
     expect(sanitizeAnchors(Array.from({ length: 20_001 }, (_, i) => ({ start: i, end: i, fixed: 'x' })))).toHaveLength(20_000);
     expect(sanitizeAnchors([{ start: 1, end: 3, refs: Array.from({ length: 5000 }, () => ref) }])?.[0].refs).toHaveLength(4096);
   });

@@ -55,6 +55,16 @@ export const PreservedContentNotice = memo(function PreservedContentNotice({ con
                   <li key={text}>{text}</li>
                 ))}
               </ul>
+              {summary.workbookTold.length > 0 && (
+                <div role="status" data-testid="preserved-workbook-told" style={{ margin: '0 0 6px', color: '#92400e' }}>
+                  <p style={{ margin: 0 }}>{KEPT_IN_PLACE_TEXT}</p>
+                  <ul style={{ margin: '2px 0 0', paddingLeft: 18 }}>
+                    {summary.workbookTold.map((text) => (
+                      <li key={text}>{text}</li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </>
           )}
           {summary.sheet !== undefined && (

@@ -189,7 +189,7 @@ describe('rows and columns inserted and deleted on a sheet that keeps content', 
     expect(plain.getPreservedContent().sheets[0].keptInPlace).toBe(false);
     // a sheet that keeps nothing is not in the list, and opening a file again clears the mark
     const none = new WorkbookImpl('n', 'N');
-    expect(none.getPreservedContent()).toEqual({ workbook: [], sheets: [], parts: 0, bytes: 0 });
+    expect(none.getPreservedContent()).toEqual({ workbook: [], sheets: [], parts: 0, bytes: 0, told: [] });
     await importFromXlsx(load('charts.xlsx'), wb);
     expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
   });
@@ -348,5 +348,17 @@ describe('the sheetId of a sheet whose workbook keeps content that names sheets 
     const again = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(out, again);
     expect(again.getData().sheets.map((s) => s.config.opaque?.sheetId)).toEqual([9, undefined, 4]);
+  });
+});
+
+describe('anchoring the ranges of what a file keeps', () => {
+  it('reads a result that brings no bytes for its parts (a host that did not keep them): the sheets are anchored, the parts have no places', async () => {
+    const { anchorSheets } = await import('./xlsx-opaque');
+    const wb = new WorkbookImpl('wb', 'WB');
+    const id = (wb.getSheet() as SheetImpl).id;
+    wb.setData({ ...wb.getData(), opaque: { parts: [{ name: 'xl/tables/t1.xml', hash: 'a'.repeat(64), contentType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml' }], fragments: [], rels: [] } });
+    anchorSheets(wb, [(wb.getSheet() as SheetImpl).id], { sheets: [{ name: 'Sheet1', cells: [], opaque: { fragments: [{ element: 'extLst', xml: '<extLst/>' }] } }] } as never);
+    expect(wb.opaque?.partAnchors).toBeUndefined();
+    expect(((wb.getSheet(id) as SheetImpl).config.opaque as { fragments: unknown[] }).fragments).toHaveLength(1);
   });
 });

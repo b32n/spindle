@@ -145,11 +145,12 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
 /**
  * Headless pre-check for "Open": what importing `file` would lose, without touching the
  * workbook. Hosts that render their own confirmation call this, show `describeImportLoss(report)`
- * when `hasImportLoss(report)`, and only then call `importWorkbookFile`.
+ * when `hasImportLoss(report)`, and only then call `importWorkbookFile`. `inRoom` (the workbook is in a shared room) adds what the room does not carry.
  */
-export async function inspectWorkbookFile(file: File): Promise<ImportLossReport> {
+export async function inspectWorkbookFile(file: File, options: { inRoom?: boolean } = {}): Promise<ImportLossReport> {
   const ext = fileExtension(file.name);
-  if (XLSX_READER_EXTENSIONS.includes(ext)) return inspectXlsx(new Uint8Array(await file.arrayBuffer()));
+  // (`inRoom`: the workbook is shared, and a room does not carry the kept content of a file opened into it: the report says so before the file replaces this copy)
+  if (XLSX_READER_EXTENSIONS.includes(ext)) return inspectXlsx(new Uint8Array(await file.arrayBuffer()), { inRoom: options.inRoom === true });
   if (ext === 'csv') {
     assertCsvSize(file);
     return inspectCsv(await file.text());
