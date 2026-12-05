@@ -1,0 +1,169 @@
+import path from 'node:path';
+
+// ---------------------------------------------------------------------------
+// The logic of `lo-check.mts` (the local LibreOffice second opinion on what the XLSX package writer writes): which files are checked, what the comparison of two
+// LibreOffice CSV sets says, which differences are known, and the generated workbook of the D8 ledger. All of it is plain functions of their arguments, run and
+// measured by jest (`lo-check-logic.test.ts`, beside this file); `lo-check.mts` is the glue that starts `soffice`, reads and writes files and
+// prints, and has none of it.
+// ---------------------------------------------------------------------------
+
+/** The nine files of the D8 ledger that are fixtures re-exported (the tenth is generated: `bigWorkbook`): the fixture each one is made from. */
+export const D8 = ['styles-theme', 'number-formats', 'formulas-modern', 'comments', 'filters-sort', 'links', 'layout', 'sheet-properties', 'names-scopes'];
+
+/** Fixtures re-exported for the ledger that came after its ten files (numbered from 11): a filter by the Excel 2010 icon sets in the x14 form of [MS-XLSX], hand-authored, not saved by Excel. */
+export const D8_AFTER = ['filters-icons-x14'];
+
+/**
+ * Differences that are known and not the writer's: the fixture, and why LibreOffice shows something else for the re-export. A difference of a
+ * file that is not here fails the run, and an entry that no longer differs is reported (the table must stay true).
+ */
+export const EXPECTED: Readonly<Record<string, string>> = {
+  'cell-types': 'an error value in a plain cell is held by the editor as text and written as text (a t="e" #REF! is shown by LibreOffice as #NAME?, the text as #REF!)',
+  'formula-too-long': 'LibreOffice does not compile a formula over 8,192 characters either (the 8,193-character one shows as Err:513 in the file); the writer holds it as its value, which LibreOffice shows',
+  tables: 'the table definitions (ListObjects) are not written yet, so the structured references of the formulas have no table to name (opaque parts, S15)',
+  'pivots-slicers': 'the pivot table is not written yet: LibreOffice draws its cells from the pivot definition, which the re-export lacks (opaque parts, S15)',
+  'xlsxwriter-rich': 'the file spells SORT `_xlfn.SORT`, which LibreOffice does not know (#NAME?); the writer spells it `_xlfn._xlws.SORT`, so the re-export shows the sorted results',
+};
+
+export interface Options {
+  /** Where the files are written; `undefined` for a directory made for the run. */
+  out: string | undefined;
+  /** The ids to check, or all. */
+  only: string[] | undefined;
+  /** Where to write the ten files of the D8 ledger, or not. */
+  artifacts: string | undefined;
+}
+
+/** The options of the command line: `--out <dir>`, `--only id,id`, `--artifacts <dir>` (an option with no value after it is not given). */
+export function parseOptions(argv: readonly string[]): Options {
+  const args = [...argv];
+  const option = (name: string): string | undefined => {
+    const i = args.indexOf(name);
+    return i === -1 ? undefined : args.splice(i, 2)[1];
+  };
+  return { out: option('--out'), only: option('--only')?.split(','), artifacts: option('--artifacts') };
+}
+
+export interface CheckedFile {
+  id: string;
+  file: string;
+}
+
+interface ManifestEntry {
+  id: string;
+  filename: string;
+  generatedAtRuntime?: boolean;
+  expectImportError?: boolean;
+}
+
+/** The files the run covers: the fixtures of the manifest that are files a person can open (not the run-time ones, the ones that must fail to import, the edge files), then the `.xlsx` of the e2e fixtures; `only` narrows them by id. */
+export function chooseFiles(manifest: readonly ManifestEntry[], e2eNames: readonly string[], root: string, only: readonly string[] | undefined): CheckedFile[] {
+  const files: CheckedFile[] = [];
+  for (const f of manifest) {
+    if (f.generatedAtRuntime || f.expectImportError || f.id.startsWith('edge-')) continue;
+    files.push({ id: f.id, file: path.join(root, 'fixtures/xlsx', f.filename) });
+  }
+  for (const name of e2eNames.filter((n) => /\.xlsx$/i.test(n))) files.push({ id: `e2e:${name.replace(/\.xlsx$/i, '')}`, file: path.join(root, 'e2e/fixtures', name) });
+  return files.filter((f) => only === undefined || only.includes(f.id));
+}
+
+/** The CSV of each sheet by sheet name, from the names LibreOffice gave the files of a conversion (`<base>-<sheet>.csv`); `read` gives a file's text. */
+export function sheetsOf(base: string, names: readonly string[], read: (name: string) => string): Map<string, string> {
+  const sheets = new Map<string, string>();
+  for (const name of names) {
+    if (name.startsWith(`${base}-`) && name.endsWith('.csv')) sheets.set(name.slice(base.length + 1, -4), read(name));
+  }
+  return sheets;
+}
+
+export interface Verdict {
+  /** `ok  `, `ok* ` (a known difference) or `FAIL`. */
+  verdict: 'ok  ' | 'ok* ' | 'FAIL';
+  notes: string[];
+}
+
+/** The first line at which two CSVs differ, as the note says it. */
+const differs = (name: string, before: string, after: string): string => {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  const at = a.findIndex((line, i) => line !== b[i]);
+  return `sheet "${name}": line ${at + 1} differs: ${JSON.stringify(a[at])} -> ${JSON.stringify(b[at])}`;
+};
+
+/**
+ * What LibreOffice showed for the original (`before`) and for the re-export (`after`): `undefined` when it refused the file. The run passes when it opens
+ * the re-export and shows what it shows for the original (the same sheets, in the same order, with the same text in every cell), except for a fixture in
+ * `EXPECTED`, which must differ (an entry that does not is a failure: the table must stay true).
+ */
+export function judge(id: string, before: ReadonlyMap<string, string> | undefined, after: ReadonlyMap<string, string> | undefined, expected: Readonly<Record<string, string>> = EXPECTED): Verdict {
+  let verdict: Verdict['verdict'] = 'ok  ';
+  const notes: string[] = [];
+  if (after === undefined) {
+    verdict = 'FAIL';
+    notes.push('LibreOffice refused the re-export');
+  } else if (before === undefined) {
+    notes.push('LibreOffice refused the original: nothing to compare with');
+  } else {
+    const names = [...before.keys()];
+    if (names.join('\u0000') !== [...after.keys()].join('\u0000')) {
+      verdict = 'FAIL';
+      notes.push(`sheets differ: ${names.join(', ')} -> ${[...after.keys()].join(', ')}`);
+    }
+    for (const [name, text] of before) {
+      if (after.get(name) !== text) {
+        verdict = 'FAIL';
+        notes.push(differs(name, text, after.get(name) ?? ''));
+      }
+    }
+  }
+  const why = Object.prototype.hasOwnProperty.call(expected, id) ? expected[id] : undefined;
+  if (verdict === 'FAIL' && why !== undefined) {
+    verdict = 'ok* ';
+    notes.push(`expected: ${why}`);
+  } else if (verdict === 'ok  ' && why !== undefined) {
+    verdict = 'FAIL';
+    notes.push('listed as expected to differ, and it does not: remove it from EXPECTED');
+  }
+  return { verdict, notes };
+}
+
+/** The line the run prints for a file. */
+export const fileLine = (v: Verdict, id: string, sheets: number, warnings: number): string => `${v.verdict} ${id}: ${sheets} sheet(s), ${warnings} export warning(s)${v.notes.length ? `; ${v.notes.join('; ')}` : ''}`;
+
+/** The name the ledger gives a D8 file made from fixture `id` (`1-styles-theme.xlsx`), (`11-filters-icons-x14.xlsx` for those after the ten), or `undefined` for one that is not on it. */
+export const artifactName = (id: string): string | undefined => (D8.includes(id) ? `${D8.indexOf(id) + 1}-${id}.xlsx` : D8_AFTER.includes(id) ? `${D8_AFTER.indexOf(id) + 11}-${id}.xlsx` : undefined);
+
+/** The directory name of a file's output: the id with everything but word characters and `-` replaced. */
+export const outputDirName = (id: string): string => id.replace(/[^\w-]/g, '_');
+
+/** The last line of the run. */
+export const summaryLine = (checked: number, failed: number, out: string): string => `${checked - failed} of ${checked} files shown as before; output in ${out}`;
+
+/** The editor's workbook surface the generated file needs (a `WorkbookImpl` of sheets-core has it). */
+export interface BigWorkbook {
+  setCellValue(sheetId: undefined, row: number, col: number, value: number | string | boolean): void;
+  setFormula(sheetId: undefined, row: number, col: number, formula: string): void;
+  getSheet(sheetId: undefined): { setColFormat(col: number, format: { styleId?: string; formatId?: string }): void; setRowFormat(row: number, format: { styleId?: string; formatId?: string }): void };
+  getStylePool(): { getOrCreate(style: { bold?: boolean; italic?: boolean; fontColor?: string }): string };
+  getFormatPool(): { getOrCreate(format: { type: 'percentage'; decimalPlaces: number }): string };
+}
+
+/**
+ * The tenth file of the D8 ledger: `rows` x 10 cells (20,000 rows in the ledger) with numbers, texts, formulas with their results and booleans, in four kinds of
+ * column, and the formats of whole columns and of one row (a bold percentage format on column E and an italic one on column J, an italic red one on row 2): the
+ * sheet file's `style` on `<col>` and `s` with `customFormat` on `<row>`, which the file format gives a column and a row differently.
+ */
+export function fillBigWorkbook(wb: BigWorkbook, rows: number): void {
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < 10; c++) {
+      if (c % 4 === 0) wb.setCellValue(undefined, r, c, r * c);
+      else if (c % 4 === 1) wb.setCellValue(undefined, r, c, `text ${r % 5000}`);
+      else if (c % 4 === 2) wb.setFormula(undefined, r, c, `=A${r + 1}*2`);
+      else wb.setCellValue(undefined, r, c, r % 2 === 0);
+    }
+  }
+  const sheet = wb.getSheet(undefined);
+  sheet.setColFormat(4, { styleId: wb.getStylePool().getOrCreate({ bold: true }), formatId: wb.getFormatPool().getOrCreate({ type: 'percentage', decimalPlaces: 1 }) });
+  sheet.setColFormat(9, { styleId: wb.getStylePool().getOrCreate({ italic: true }) });
+  sheet.setRowFormat(1, { styleId: wb.getStylePool().getOrCreate({ italic: true, fontColor: '#c00000' }) });
+}

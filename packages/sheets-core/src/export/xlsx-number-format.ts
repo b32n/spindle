@@ -153,16 +153,16 @@ export const BUILTIN_NUMBER_FORMAT_CODES: Readonly<Record<number, string>> = {
   50: 'm/d/yyyy', 51: 'mmmm d, yyyy', 52: 'h:mm AM/PM', 53: 'h:mm:ss AM/PM', 54: 'mmmm d, yyyy', 55: 'h:mm AM/PM', 56: 'h:mm:ss AM/PM', 57: 'm/d/yyyy', 58: 'mmmm d, yyyy',
 };
 
-// exceljs resolves built-in ids itself and reports the ECMA table's spelling of ids 14 and 22 ("mm-dd-yy" and
-// 'm/d/yy "h":mm'); Excel shows both in the system date format, which is m/d/yyyy [h:mm] in en-US.
-const EXCELJS_SPELLING: Record<string, string> = {
+// The ECMA table names ids 14 and 22 "mm-dd-yy" and 'm/d/yy "h":mm', and a file may spell the code that way; Excel shows both
+// in the system date format, which is m/d/yyyy [h:mm] in en-US.
+const ECMA_SPELLING: Record<string, string> = {
   'mm-dd-yy': BUILTIN_NUMBER_FORMAT_CODES[14],
   'm/d/yy "h":mm': BUILTIN_NUMBER_FORMAT_CODES[22],
 };
 
-/** The code as the editor stores it: the spelling the importer library gives a built-in id is replaced by what the id means. */
+/** The code as the editor stores it: the ECMA table's spelling of a built-in id is replaced by what the id means. */
 export function normalizeExcelNumberFormatCode(code: string): string {
-  return EXCELJS_SPELLING[code] ?? code;
+  return ECMA_SPELLING[code] ?? code;
 }
 
 const CURRENCY_CODE_FOR_SYMBOL: Record<string, string> = {
@@ -222,7 +222,7 @@ function structuredCandidate(code: string): CellFormat | undefined {
  * Translate an Excel number format code into a CellFormat. A code that maps exactly onto a structured type (the
  * structured format writes the very same code back) keeps that type; every other code is stored verbatim as `custom`,
  * so the code survives import and export unchanged and the number-format engine decides how it looks. The spelling
- * exceljs gives built-in ids 14 and 22 is first replaced by the en-US code the id means.
+ * some files give built-in ids 14 and 22 is first replaced by the en-US code the id means.
  */
 export function fromExcelNumberFormatCode(code: string): CellFormat {
   const normalized = normalizeExcelNumberFormatCode(code);

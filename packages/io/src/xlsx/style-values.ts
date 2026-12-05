@@ -1,5 +1,5 @@
 // The values a style may hold in a file, as ECMA-376 defines them (18.18 simple types). The reader keeps only what is in range and the
-// writer never writes anything else, so a hostile file (or a hostile peer in a shared room) cannot make styles.xml that Excel repairs.
+// writer never writes anything else, so a hostile file (or a hostile peer in a shared room) cannot make a styles.xml with a value the file format does not allow.
 
 /** `ST_PatternType`: the 19 names of a pattern fill. */
 export const FILL_PATTERNS: ReadonlySet<string> = new Set([

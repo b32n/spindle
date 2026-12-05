@@ -19,6 +19,8 @@ export interface XmlElement {
   attrs: Record<string, string>;
   /** Attributes in the officeDocument relationships namespace (`r:id`, `r:embed`) by local name, whatever prefix they were written with; absent when there are none. */
   rattrs?: Record<string, string>;
+  /** Set (true) on an element with a `Requires` attribute (an `mc:Choice`) that `requiresX14` accepts under the namespace declarations in scope there: a flag, so no namespace map outlives the parse. */
+  x14?: true;
   /** Concatenated character data directly inside the element. */
   text: string;
   children: XmlElement[];
@@ -37,6 +39,18 @@ const NAMESPACES: Record<string, string> = {
   'http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing': 'xdr',
   'http://schemas.openxmlformats.org/package/2006/relationships': 'rel',
 };
+
+/** The x14 namespace of [MS-XLSX], where the `iconFilter` of a filter column lives. */
+export const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+
+/**
+ * Whether a `Choice` of markup compatibility ([ISO/IEC 29500-3] 7.5) is one this code reads: its `Requires` names prefixes (whitespace-separated, at least one),
+ * each of which must stand for the x14 namespace where the `Choice` is (`resolve` gives a prefix's namespace there). The one rule for reading and for detecting.
+ */
+export function requiresX14(requires: string | undefined, resolve: (prefix: string) => string | undefined): boolean {
+  const prefixes = (requires ?? '').split(/\s+/).filter((r) => r !== '');
+  return prefixes.length > 0 && prefixes.every((r) => resolve(r) === NS_X14);
+}
 
 const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 // network-allow: XML namespace identifier of the ISO strict variant, never requested
@@ -130,6 +144,7 @@ function convert(raw: RawNode[], scope: Map<string, string>): XmlElement[] {
       ns: uri === undefined ? '' : (NAMESPACES[uri] ?? uri),
       attrs,
       ...(rattrs ? { rattrs } : {}),
+      ...('Requires' in attrs && requiresX14(attrs.Requires, (r) => inner.get(r)) ? { x14: true as const } : {}),
       text: decodeEntities(text),
       children: convert(kids, inner),
     });

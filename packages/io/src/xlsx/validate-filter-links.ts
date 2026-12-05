@@ -5,7 +5,7 @@ import { MAX_LINKS } from './write-filter-links';
 import type { XmlElement } from './xml';
 
 // ---------------------------------------------------------------------------
-// The structural check of what the writer produces for filters, sorts and links (S10), part of the package validator (`validate-notes.ts`).
+// The structural check of what the writer produces for filters, sorts and links (S10), part of the package validator (`validate-package.ts`).
 // Not a validation against the ECMA-376 schema files (none is in the repository): it checks the element order of `autoFilter`
 // (`filterColumn`s, then `sortState`), the single criteria element of each column with the values the enumerations allow, the `ref`s, the
 // `colId` against the filter's width, the sort conditions, and each hyperlink against its relationship (external, an allowed address) or its location.
@@ -23,7 +23,11 @@ const CRITERIA = new Set(['filters', 'top10', 'customFilters', 'dynamicFilter', 
 const OPERATORS = new Set(['equal', 'lessThan', 'lessThanOrEqual', 'notEqual', 'greaterThanOrEqual', 'greaterThan']);
 const SORT_BY = new Set(['value', 'cellColor', 'fontColor', 'icon']);
 const DYNAMIC = /^(?:null|aboveAverage|belowAverage|tomorrow|today|yesterday|(?:next|this|last)(?:Week|Month|Quarter|Year)|yearToDate|Q[1-4]|M(?:[1-9]|1[0-2]))$/;
-const ICON_SET = /^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2|Stars|Triangles)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters|Boxes))$/;
+const ICON_SET = /^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters))$/;
+const X14_ICON_SET = /^(?:3Stars|3Triangles|5Boxes|NoIcons)$/;
+
+/** Whether `id` is one an icon set has (0 to the number in its name less one; `NoIcons` has 0 only), as the writer writes it. */
+const iconIdOk = (set: string, id: string): boolean => /^(?:0|[1-9]\d?)$/.test(id) && Number(id) <= (set === 'NoIcons' ? 0 : Number(set[0]) - 1);
 const GROUPS = ['year', 'month', 'day', 'hour', 'minute', 'second'];
 const FIELD: Record<string, [number, number]> = { year: [1, 9999], month: [1, 12], day: [1, 31], hour: [0, 23], minute: [0, 59], second: [0, 59] };
 const isInt = (v: string): boolean => /^\d{1,9}$/.test(v);
@@ -50,11 +54,38 @@ function checkColumn(part: string, col: XmlElement, width: number, seen: Set<num
   else if (seen.has(Number(id))) problems.push(`${part}: two filterColumns for colId ${id}`);
   else seen.add(Number(id));
   const kids = col.children.filter((c) => c.name !== 'extLst');
+  // an icon filter by an Excel 2010 set: [MS-XLSX] 2.2.4, an AlternateContent with the x14 iconFilter in its Choice and customFilters in its Fallback
+  if (kids.length === 1 && kids[0].name === 'AlternateContent' && kids[0].ns === 'mc') {
+    checkAlternate(part, id, kids[0], problems);
+    return;
+  }
   if (kids.length !== 1 || !CRITERIA.has(kids[0].name)) {
     problems.push(`${part}: filterColumn ${id} has not exactly one criteria element (${kids.map((k) => k.name).join(', ')})`);
     return;
   }
-  const c = kids[0];
+  checkCriteria(part, kids[0], problems);
+}
+
+function checkAlternate(part: string, id: string, ac: XmlElement, problems: string[]): void {
+  const names = ac.children.map((k) => (k.ns === 'mc' ? k.name : `${k.ns}:${k.name}`));
+  const choice = ac.children[0];
+  const icon = choice?.children ?? [];
+  // `NoIcons` is not a filter: its Choice stands alone (a Fallback would be a filter for a reader that does not know x14); the other sets have both
+  const noIcons = icon.length === 1 && icon[0].ns === 'x14' && attr(icon[0], 'iconSet') === 'NoIcons';
+  if (names.join() !== (noIcons ? 'Choice' : 'Choice,Fallback')) {
+    problems.push(`${part}: the AlternateContent of filterColumn ${id} must hold ${noIcons ? 'one Choice alone (NoIcons is not a filter)' : 'one Choice and then one Fallback'} (${names.join(', ')})`);
+    return;
+  }
+  if ((choice.attrs.Requires ?? '') === '') problems.push(`${part}: the Choice of filterColumn ${id} has no Requires`);
+  if (icon.length !== 1 || icon[0].name !== 'iconFilter' || icon[0].ns !== 'x14') problems.push(`${part}: the Choice of filterColumn ${id} must hold one x14 iconFilter`);
+  else if (!(ICON_SET.test(attr(icon[0], 'iconSet')) || X14_ICON_SET.test(attr(icon[0], 'iconSet'))) || !iconIdOk(attr(icon[0], 'iconSet'), attr(icon[0], 'iconId'))) problems.push(`${part}: x14 iconFilter iconSet="${attr(icon[0], 'iconSet')}" iconId="${attr(icon[0], 'iconId')}" is not an icon`);
+  if (noIcons) return;
+  const fall = ac.children[1].children;
+  if (fall.length !== 1 || fall[0].name !== 'customFilters' || fall[0].ns !== 'main') problems.push(`${part}: the Fallback of filterColumn ${id} must hold one customFilters`);
+  else checkCriteria(part, fall[0], problems);
+}
+
+function checkCriteria(part: string, c: XmlElement, problems: string[]): void {
   if (c.name === 'filters') {
     for (const f of c.children) {
       if (f.name === 'filter') {
@@ -81,7 +112,7 @@ function checkColumn(part: string, col: XmlElement, width: number, seen: Set<num
   } else if (c.name === 'dynamicFilter') {
     if (!DYNAMIC.test(attr(c, 'type'))) problems.push(`${part}: dynamicFilter type="${attr(c, 'type')}" is not a dynamic filter type`);
   } else if (c.name === 'iconFilter') {
-    if (!ICON_SET.test(attr(c, 'iconSet')) || !/^[0-4]$/.test(attr(c, 'iconId'))) problems.push(`${part}: iconFilter iconSet="${attr(c, 'iconSet')}" iconId="${attr(c, 'iconId')}" is not an icon`);
+    if (!ICON_SET.test(attr(c, 'iconSet')) || !iconIdOk(attr(c, 'iconSet'), attr(c, 'iconId'))) problems.push(`${part}: iconFilter iconSet="${attr(c, 'iconSet')}" iconId="${attr(c, 'iconId')}" is not an icon`);
   }
 }
 
@@ -112,6 +143,8 @@ export function checkFiltersAndLinks(part: string, root: XmlElement, rels: reado
   const links = root.children.filter((c) => c.name === 'hyperlinks');
   if (links.length > 1) problems.push(`${part}: more than one <hyperlinks>`);
   const refs = new Set<string>();
+  // (by id in one table: a sheet has up to 65,530 links, and a search in the list for each would be quadratic)
+  const relById = new Map(rels.map((r) => [r.id, r] as const));
   for (const list of links.slice(0, 1)) {
     const items = list.children;
     if (items.length < 1 || items.length > MAX_LINKS) problems.push(`${part}: <hyperlinks> has ${items.length} links (1 to ${MAX_LINKS})`);
@@ -129,7 +162,7 @@ export function checkFiltersAndLinks(part: string, root: XmlElement, rels: reado
       const location = h.attrs.location;
       if (id === undefined && location === undefined) problems.push(`${part}: hyperlink ${ref} has neither r:id nor location`);
       if (id !== undefined) {
-        const rel = rels.find((r) => r.id === id);
+        const rel = relById.get(id);
         if (rel === undefined || !rel.type.endsWith('/hyperlink') || !rel.external) problems.push(`${part}: hyperlink ${ref} names ${id}, which is not an external hyperlink relationship of the sheet`);
         else {
           const checked = checkLinkAddress(rel.target);

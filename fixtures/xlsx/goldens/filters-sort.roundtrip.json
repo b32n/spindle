@@ -1,6 +1,6 @@
 {
   "diff": {
-    "added": 55,
+    "added": 0,
     "after": {
       "cells": 140,
       "formats": 5,
@@ -18,216 +18,19 @@
       "styles": 1
     },
     "byField": {
-      "added sheets[].config.colWidths.*": 20,
-      "added sheets[].config.rowHeights.*": 35,
       "removed sheets[].config.filters.*": 1
     },
     "changed": 0,
     "entries": [
       {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.A"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.B"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.C"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.D"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.1"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.2"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.3"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.4"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.5"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.6"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[1].config.colWidths.A"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[1].config.colWidths.B"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[1].config.colWidths.C"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.1"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.10"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.2"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.3"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.4"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.5"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.6"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.7"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.8"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[1].config.rowHeights.9"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[2].config.colWidths.A"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[2].config.colWidths.B"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[2].config.colWidths.C"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[2].config.colWidths.D"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[2].config.colWidths.E"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[2].config.colWidths.F"
-      },
-      {
-        "after": "100",
-        "kind": "added",
-        "path": "sheets[2].config.colWidths.G"
-      },
-      {
         "before": "{\"column\":4,\"type\":\"text\",\"criteria\":{\"type\":\"extra\",\"spec\":{\"kind\":\"color\",\"...",
         "kind": "removed",
         "path": "sheets[2].config.filters.E"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.1"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.2"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.3"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.4"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.5"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.6"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.7"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.8"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[2].config.rowHeights.9"
       }
     ],
     "removed": 1,
-    "total": 56,
-    "truncated": true
+    "total": 1,
+    "truncated": false
   },
   "exportWarnings": [
     "1 filter column(s) or sort condition(s) were not written (a colour filter, a sort by colour or by a custom list, or a setting the file format cannot hold)."

@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
-import ExcelJS from 'exceljs';
 import { SheetsPage } from '../support/sheets';
 import { collectAlerts, collectPageErrors, openViaChooser } from '../support/file-io';
+import { buildXlsx } from '../support/xlsx-package';
 
 const OPEN = 'Open file (.xlsx, .csv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -16,16 +16,17 @@ const CASES: Array<[number, string, string]> = [
   [150, '[>100]"big";"small"', 'big'], // condition
 ];
 
-async function workbookWithFormats(): Promise<Buffer> {
-  const workbook = new ExcelJS.Workbook();
-  const sheet = workbook.addWorksheet('Formats');
-  CASES.forEach(([value, code], row) => {
-    const cell = sheet.getCell(row + 1, 1);
-    cell.value = value;
-    cell.numFmt = code;
+const workbookWithFormats = (): Promise<Buffer> =>
+  buildXlsx({
+    sheets: [
+      {
+        name: 'Formats',
+        cells: Object.fromEntries(
+          CASES.map(([value, numFmt], row) => [`A${row + 1}`, { value, numFmt }])
+        ),
+      },
+    ],
   });
-  return Buffer.from(await workbook.xlsx.writeBuffer());
-}
 
 const cellFormat = (page: Page, row: number, col: number) =>
   page.evaluate(

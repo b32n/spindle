@@ -11,7 +11,7 @@ Spindle is an npm-workspaces monorepo:
 ```
 packages/
   spindle-shared               Framework-agnostic utilities & collaboration primitives
-  spindle-io                   XLSX / DOCX readers & writers (exceljs, docx, jszip, fast-xml-parser)
+  spindle-io                   XLSX / DOCX readers & writers (own XLSX code on jszip + fast-xml-parser; docx)
   spindle-sheets-core          Spreadsheet engine (sparse store, formulas) — zero React
   spindle-sheets-react         React canvas grid, formula bar, toolbar & dialogs
   spindle-docs-core            Document engine (True Layout) — zero React

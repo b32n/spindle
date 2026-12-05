@@ -210,7 +210,7 @@ test.describe('sheets: notes and threaded comments of a file', () => {
     await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).toBe('CANVAS');
   });
 
-  test('S-CMT-06 Download writes the threads as notes, and opening that file again lists them (a threaded comment as one note)', async ({
+  test('S-CMT-06 Download writes the notes and the threaded comment with its reply, and opening that file again lists them the same', async ({
     page,
   }) => {
     const first = (await dumpWorkbook(page))[0].threads;
@@ -220,22 +220,27 @@ test.describe('sheets: notes and threaded comments of a file', () => {
     const zip = await JSZip.loadAsync(file.bytes);
     const notes = await zip.file('xl/comments1.xml')!.async('string');
     expect(notes).toContain('Plain note on the first region.');
-    expect(notes).toContain('Confirmed.');
     expect(zip.file('xl/drawings/vmlDrawing1.vml')).not.toBeNull();
+    // the thread is a threaded comment with its reply and its person, and a placeholder note stands beside it for the programs that do not read them
+    const threaded = await zip.file('xl/threadedComments/threadedComment1.xml')!.async('string');
+    expect(threaded).toContain('Please confirm this figure.');
+    expect(threaded).toContain('Confirmed.');
+    expect(threaded).toMatch(/parentId="\{[0-9A-F-]{36}\}"/);
+    expect(await zip.file('xl/persons/person.xml')!.async('string')).toContain('Reviewer Two');
+    expect(notes).toMatch(/<author>tc=\{[0-9A-F-]{36}\}<\/author>/);
     await openViaChooser(
       page,
       OPEN,
       asUpload(file, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     );
-    // the reopened workbook is the one the file holds: the threaded comment is one note with both comments in its text
+    // the reopened workbook is the one the file holds: the thread is two comments again (it was one note holding both before S14)
     await expect
       .poll(async () => (await dumpWorkbook(page))[0].threads[2]?.comments, { timeout: 60_000 })
       .toEqual([
-        ['Reviewer One', 'Reviewer One:\nPlease confirm this figure.\n\nReviewer Two:\nConfirmed.'],
+        ['Reviewer One', 'Please confirm this figure.'],
+        ['Reviewer Two', 'Confirmed.'],
       ]);
-    const again = (await dumpWorkbook(page))[0].threads;
-    expect(again.map((t) => [t.cell, t.status])).toEqual(first.map((t) => [t.cell, 'open']));
-    expect(again.slice(0, 2)).toEqual(first.slice(0, 2));
+    expect((await dumpWorkbook(page))[0].threads).toEqual(first);
   });
 
   test('S-CMT-07 Escape over an unsent comment keeps it and the panel and says so; the next Escape closes', async ({

@@ -8,6 +8,7 @@
 //     Cells stay attached to their stable IDs across inserts and sorts; the
 //     numeric index a cell appears at changes, but its identity does not.
 
+import { isInertFilter } from './filters';
 import { sanitizeLineFormat } from './line-format';
 import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
 import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
@@ -809,11 +810,19 @@ export class SheetImpl implements Sheet {
    * consumers don't have to re-translate.
    */
   getFilters(): Map<number, import('./types').ColumnFilter> {
-    if (!this.config.filters) return new Map();
+    return this.filtersWhere(false);
+  }
+
+  /** The preserved, inert records (`isInertFilter`: the x14 `NoIcons` icon filter of a file) by column index: not filters, kept to be written back. */
+  getInertFilters(): Map<number, import('./types').ColumnFilter> {
+    return this.filtersWhere(true);
+  }
+
+  private filtersWhere(inert: boolean): Map<number, import('./types').ColumnFilter> {
     const out = new Map<number, import('./types').ColumnFilter>();
-    for (const [colId, filter] of this.config.filters) {
+    for (const [colId, filter] of this.config.filters ?? []) {
       const col = this.colIdToIndex.get(colId);
-      if (col === undefined) continue;
+      if (col === undefined || isInertFilter(filter) !== inert) continue;
       out.set(col, { ...filter, column: col });
     }
     return out;
@@ -821,7 +830,8 @@ export class SheetImpl implements Sheet {
 
   hasFilter(column: number): boolean {
     const colId = this.colOrder.get(column);
-    return colId ? (this.config.filters?.has(colId) ?? false) : false;
+    const filter = colId ? this.config.filters?.get(colId) : undefined;
+    return filter !== undefined && !isInertFilter(filter);
   }
 
   clearAllFilters(): void {

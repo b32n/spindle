@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import type { SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { MAIN_NS, REL_NS } from './read/test-support';
 import { checkFiltersAndLinks, type SheetRelationship } from './validate-filter-links';
-import { validateNotesPackage } from './validate-notes';
+import { validateXlsxPackage } from './validate-package';
 import { MAX_LINKS } from './write-filter-links';
 import { exportXlsx } from './writer';
 import { parseXml } from './xml';
@@ -42,7 +42,7 @@ describe('checkFiltersAndLinks: a valid sheet', () => {
           sort(cond('A1:A5') + cond('D1:D5', ' sortBy="cellColor" descending="1"'))
       ) + links('<hyperlink ref="A1" r:id="r1" tooltip="t"/><hyperlink ref="B1" location="S!A1"/>');
     expect(check(body)).toEqual([]);
-    expect(check(af(col(0, '<iconFilter iconSet="5Boxes" iconId="4"/>') + col(1, '<colorFilter cellColor="0"/>')))).toEqual([]);
+    expect(check(af(col(0, '<iconFilter iconSet="5Quarters" iconId="4"/>') + col(1, '<colorFilter cellColor="0"/>')))).toEqual([]);
   });
 
   it('accepts a filter with no columns, extLst in the filter and in a column, and a sheet-level sort', () => {
@@ -154,10 +154,57 @@ describe('checkFiltersAndLinks: criteria', () => {
     for (const type of ['M0', 'M13', 'Q5', 'q1', 'thisDecade', '', 'M01']) expect(one(`<dynamicFilter type="${type}"/>`)).toEqual([`P: dynamicFilter type="${type}" is not a dynamic filter type`]);
   });
 
-  it('iconFilter: an icon set of the enumeration and an id from 0 to 4', () => {
-    for (const set of ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '3Stars', '3Triangles', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '5Boxes']) {
+  describe('an icon filter by an Excel 2010 set ([MS-XLSX] 2.2.4: AlternateContent, Choice with the x14 iconFilter, Fallback with customFilters)', () => {
+    const X14 = 'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"';
+    const MC = 'xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+    const FALLBACK = '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback>';
+    const ac = (choice: string, fallback = FALLBACK, attrs = 'Requires="x14"') => `<mc:AlternateContent ${MC} ${X14}><mc:Choice ${attrs}>${choice}</mc:Choice>${fallback}</mc:AlternateContent>`;
+    const icon = (set: string, id = '1') => `<x14:iconFilter iconSet="${set}" iconId="${id}"/>`;
+
+    it('accepts the three sets, NoIcons (id 0) and any of the 17 in the x14 iconFilter', () => {
+      for (const set of ['3Stars', '3Triangles', '5Boxes', '3Arrows', '5Quarters']) expect(one(ac(icon(set)))).toEqual([]);
+    });
+
+    // NoIcons is a record the specification says to ignore ([MS-XLSX] CT_IconFilter), so its Choice stands alone: a Fallback would be a filter for a reader that does not know x14
+    it('NoIcons: the Choice alone with id 0; a Fallback, a wrong id, no Requires or an empty AlternateContent is refused, and the other sets still need their Fallback', () => {
+      expect(one(ac(icon('NoIcons', '0'), ''))).toEqual([]);
+      expect(one(ac(icon('NoIcons', '0')))).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice alone (NoIcons is not a filter) (Choice, Fallback)']);
+      expect(one(ac(icon('NoIcons', '1'), ''))).toEqual(['P: x14 iconFilter iconSet="NoIcons" iconId="1" is not an icon']);
+      expect(one(ac(icon('NoIcons', '0'), '', ''))).toEqual(['P: the Choice of filterColumn 0 has no Requires']);
+      expect(one(ac(icon('3Stars', '1'), ''))).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (Choice)']);
+      expect(one(`<mc:AlternateContent ${MC}/>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback ()']);
+    });
+
+    it('refuses what is not the form: a set or id that is not an icon, a Choice without Requires or with another child, a missing or wrong Fallback, a wrong order', () => {
+      expect(one(ac(icon('9Hats')))).toEqual(['P: x14 iconFilter iconSet="9Hats" iconId="1" is not an icon']);
+      expect(one(ac(icon('3Stars', '5')))).toEqual(['P: x14 iconFilter iconSet="3Stars" iconId="5" is not an icon']);
+      // (an id the set has not: 3Stars has 0 to 2, 5Boxes 0 to 4; the form of the number is the schema's unsigned int, without leading zeros as written)
+      expect(one(ac(icon('3Stars', '3')))).toEqual(['P: x14 iconFilter iconSet="3Stars" iconId="3" is not an icon']);
+      expect(one(ac(icon('5Boxes', '4')))).toEqual([]);
+      expect(one(ac(icon('5Boxes', '04')))).toEqual(['P: x14 iconFilter iconSet="5Boxes" iconId="04" is not an icon']);
+      expect(one(ac(icon('5Boxes', '-1')))).toEqual(['P: x14 iconFilter iconSet="5Boxes" iconId="-1" is not an icon']);
+      expect(one(ac(icon('3Stars'), FALLBACK, ''))).toEqual(['P: the Choice of filterColumn 0 has no Requires']);
+      expect(one(ac('<iconFilter iconSet="3Arrows" iconId="1"/>'))).toEqual(['P: the Choice of filterColumn 0 must hold one x14 iconFilter']);
+      expect(one(ac(icon('3Stars') + icon('3Stars')))).toEqual(['P: the Choice of filterColumn 0 must hold one x14 iconFilter']);
+      expect(one(ac(icon('3Stars'), '<mc:Fallback><filters/></mc:Fallback>'))).toEqual(['P: the Fallback of filterColumn 0 must hold one customFilters']);
+      expect(one(ac(icon('3Stars'), '<mc:Fallback><customFilters/></mc:Fallback>'))).toEqual(['P: customFilters has 0 children (one or two customFilter)']);
+      expect(one(`<mc:AlternateContent ${MC} ${X14}><mc:Choice Requires="x14">${icon('3Stars')}</mc:Choice></mc:AlternateContent>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (Choice)']);
+      expect(one(`<mc:AlternateContent ${MC} ${X14}>${FALLBACK}<mc:Choice Requires="x14">${icon('3Stars')}</mc:Choice></mc:AlternateContent>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (Fallback, Choice)']);
+      expect(one(`<mc:AlternateContent ${MC} ${X14}><x14:iconFilter iconSet="3Stars" iconId="1"/></mc:AlternateContent>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (x14:iconFilter)']);
+    });
+
+    it('does not take the three sets in the base iconFilter, and takes only one criteria in a column', () => {
+      expect(one(ac(icon('3Stars')) + '<iconFilter iconSet="3Arrows" iconId="1"/>')).toEqual(['P: filterColumn 0 has not exactly one criteria element (AlternateContent, iconFilter)']);
+    });
+  });
+
+  it('iconFilter: an icon set of the enumeration and an id the set has', () => {
+    for (const set of ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters']) {
       expect(one(`<iconFilter iconSet="${set}" iconId="2"/>`)).toEqual([]);
     }
+    for (const set of ['3Stars', '3Triangles', '5Boxes', 'NoIcons']) expect(one(`<iconFilter iconSet="${set}" iconId="${set === 'NoIcons' ? 0 : 2}"/>`)).toEqual([`P: iconFilter iconSet="${set}" iconId="${set === 'NoIcons' ? 0 : 2}" is not an icon`]);
+    expect(one('<iconFilter iconSet="3Arrows" iconId="3"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="3" is not an icon']);
+    expect(one('<iconFilter iconSet="5Quarters" iconId="4"/>')).toEqual([]);
     expect(one('<iconFilter iconSet="9Hats" iconId="0"/>')).toEqual(['P: iconFilter iconSet="9Hats" iconId="0" is not an icon']);
     expect(one('<iconFilter iconSet="3Arrows" iconId="5"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="5" is not an icon']);
     expect(one('<iconFilter iconSet="3Arrows" iconId="-1"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="-1" is not an icon']);
@@ -271,7 +318,7 @@ describe('checkFiltersAndLinks: hyperlinks', () => {
   });
 });
 
-describe('validateNotesPackage on a written package that is then damaged', () => {
+describe('validateXlsxPackage on a written package that is then damaged', () => {
   const sheet: SpreadsheetSheet = {
     name: 'S',
     cells: new Map([
@@ -290,14 +337,14 @@ describe('validateNotesPackage on a written package that is then damaged', () =>
     const text = await (zip.file(part) as JSZip.JSZipObject).async('string');
     const edited = edit(text);
     expect(edited).not.toBe(text);
-    zip.file(part, edited);
-    return validateNotesPackage(await zip.generateAsync({ type: 'uint8array' }));
+    zip.file(part, edited, { createFolders: false });
+    return validateXlsxPackage(await zip.generateAsync({ type: 'uint8array' }));
   }
   const SHEET = 'xl/worksheets/sheet1.xml';
   const RELS_PART = 'xl/worksheets/_rels/sheet1.xml.rels';
 
   it('accepts the package as written', async () => {
-    expect(await validateNotesPackage(good)).toEqual([]);
+    expect(await validateXlsxPackage(good)).toEqual([]);
   });
 
   it('reports a filter damaged in the sheet part, with the part named', async () => {
@@ -313,9 +360,9 @@ describe('validateNotesPackage on a written package that is then damaged', () =>
 
   it('reports a link damaged in the sheet part or its relationships', async () => {
     expect(await changed(SHEET, (t) => t.replace('ref="A2"', 'ref="A1"'))).toEqual([`${SHEET}: two hyperlinks on A1`]);
-    expect(await changed(SHEET, (t) => t.replace('r:id="rIdLink1"', 'r:id="rIdGone"'))).toEqual([`${SHEET}: hyperlink A1 names rIdGone, which is not an external hyperlink relationship of the sheet`]);
+    expect(await changed(SHEET, (t) => t.replace('r:id="rId1"', 'r:id="rIdGone"'))).toEqual([`${SHEET}: hyperlink A1 names rIdGone, which is not an external hyperlink relationship of the sheet`]);
     expect(await changed(RELS_PART, (t) => t.replace('Target="https://a.example/"', 'Target="javascript:alert(1)"'))).toEqual([`${SHEET}: hyperlink A1 points at an address that is not http, https, mailto or tel`]);
-    expect(await changed(RELS_PART, (t) => t.replace(' TargetMode="External"', ''))).toEqual([`${RELS_PART}: relationship rIdLink1 points at https://a.example/, which is not a part of the package`, `${SHEET}: hyperlink A1 names rIdLink1, which is not an external hyperlink relationship of the sheet`]);
+    expect(await changed(RELS_PART, (t) => t.replace(' TargetMode="External"', ''))).toEqual([`${RELS_PART}: relationship rId1 points at https://a.example/, which is not a part of the package`, `${SHEET}: hyperlink A1 names rId1, which is not an external hyperlink relationship of the sheet`]);
     expect(await changed(SHEET, (t) => t.replace('tooltip="tip"', 'tooltip="' + 'x'.repeat(300) + '"'))).toEqual([expect.stringMatching(/hyperlink A2 has a tooltip over 255 characters/)]);
   });
 });

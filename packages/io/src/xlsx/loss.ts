@@ -497,7 +497,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.dv.customFormula', 'custom-formula validation rule(s)', t.dvCustom.total, 'lost: not imported', t.dvCustom.where);
   addFull('xlsx.dv.messages', 'validation rule(s) with an input or error message', t.dvMessages.total, 'lost: not imported', t.dvMessages.where);
   addFull('xlsx.dv.crossSheet', 'validation rule(s) referring to another sheet', t.dvCrossSheet.total, 'lost: not imported', t.dvCrossSheet.where);
-  addFull('xlsx.comments.threaded', 'threaded comment(s)', t.commentsThreaded.total, 'approximated: imported as comment threads with their replies; saved as a note holding the whole thread (the replies in its text, the resolved state not kept) until the writer can write threaded comments', t.commentsThreaded.where);
+  addFull('xlsx.comments.threaded', 'threaded comment(s)', t.commentsThreaded.total, 'kept: imported as comment threads with their authors, dates, replies and resolved state, and written back as threaded comments (with the note Excel keeps beside each for old versions); the persons are kept by name and id only', t.commentsThreaded.where, 'kept');
   addFull('xlsx.comments.richFormatting', 'comment(s) with formatted text', t.commentsRich.total, 'approximated: the text is imported without its formatting (bold, italics, colours, sizes)', t.commentsRich.where);
   addFull('xlsx.links.internal', 'internal hyperlink(s) (to a cell, a range or a name)', t.linksInternal.total, 'kept: the link jumps to its place in the workbook (a place that is not there is told when the link is followed)', t.linksInternal.where, 'kept');
   addFull(
@@ -785,8 +785,21 @@ function columnSupported(col: XmlElement): boolean {
     const items = kids(custom, 'customFilter').map((f) => ({ operator: (f.attrs.operator ?? 'equal') as SpreadsheetFilterOperator, value: f.attrs.val ?? '' }));
     return items.length >= 1 && items.length <= 2 && isEvaluableCriteria({ kind: 'custom', ...(isTrue(custom.attrs.and) ? { and: true as const } : {}), items });
   }
-  // a column that has no criteria filters nothing; the other kinds (top 10, dynamic, colour, icon) are not evaluated
-  return !col.children.some((e) => ['top10', 'dynamicFilter', 'colorFilter', 'iconFilter'].includes(e.name));
+  // a column whose one record is the x14 `NoIcons` icon filter does not filter either: [MS-XLSX] CT_IconFilter says the record "does not specify a filter and MUST be ignored";
+  // the editor keeps it as inert data and writes it back, so nothing of it is lost
+  if (isNoIconsColumn(col)) return true;
+  // a column that has no criteria filters nothing; the other kinds (top 10, dynamic, colour, icon) are not evaluated, nor is an `mc:AlternateContent`
+  // ([MS-XLSX] 2.2.4: the x14 icon filter, or the x14 forms of the others, with a Fallback), which the editor does not evaluate whatever its Choice holds
+  return !col.children.some((e) => ['top10', 'dynamicFilter', 'colorFilter', 'iconFilter', 'AlternateContent'].includes(e.name));
+}
+
+/** A `filterColumn` whose only content is an `mc:AlternateContent` ([MS-XLSX] 2.2.4) with the x14 `iconFilter` of `NoIcons` in its first `Choice` the reader understands (`x14`, set by `requiresX14` as the reader uses it; a `Fallback` is not read). */
+function isNoIconsColumn(col: XmlElement): boolean {
+  const content = col.children.filter((e) => e.name !== 'extLst');
+  if (content.length !== 1 || content[0].name !== 'AlternateContent' || content[0].ns !== 'mc') return false;
+  const choice = content[0].children.find((c) => c.name === 'Choice' && c.ns === 'mc' && c.x14);
+  const icons = choice?.children ?? [];
+  return choice !== undefined && icons.length === 1 && icons[0].name === 'iconFilter' && icons[0].ns === 'x14' && icons[0].attrs.iconSet === 'NoIcons';
 }
 
 function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): void {

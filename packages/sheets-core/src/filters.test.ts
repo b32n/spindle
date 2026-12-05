@@ -174,6 +174,9 @@ describe('sanitizeSpec', () => {
     expect(sanitizeSpec({ kind: 'color' })).toEqual({ kind: 'color', cellColor: true });
     expect(sanitizeSpec({ kind: 'color', cellColor: false })).toEqual({ kind: 'color', cellColor: false });
     expect(sanitizeSpec({ kind: 'icon', iconSet: '3Arrows', iconId: 2 })).toEqual({ kind: 'icon', iconSet: '3Arrows', iconId: 2 });
+    // the "No icon set" filter of [MS-XLSX], and an id any unsigned int (the writer writes only the ids a set has)
+    expect(sanitizeSpec({ kind: 'icon', iconSet: 'NoIcons', iconId: 0 })).toEqual({ kind: 'icon', iconSet: 'NoIcons', iconId: 0 });
+    expect(sanitizeSpec({ kind: 'icon', iconSet: '3Stars', iconId: 4294967295 })).toEqual({ kind: 'icon', iconSet: '3Stars', iconId: 4294967295 });
   });
 
   it('refuses a malformed one of each kind', () => {
@@ -187,7 +190,7 @@ describe('sanitizeSpec', () => {
       { kind: 'custom', items: [{ operator: 'equal', value: 'a' }, { operator: 'equal', value: 'b' }, { operator: 'equal', value: 'c' }] },
       { kind: 'top10', value: 0 }, { kind: 'top10', value: -1 }, { kind: 'top10', value: NaN }, { kind: 'top10', value: '5' },
       { kind: 'dynamic', type: '' }, { kind: 'dynamic', type: 5 }, { kind: 'dynamic', type: 'a b' }, { kind: 'dynamic', type: 'x'.repeat(25) },
-      { kind: 'icon', iconSet: 'Arrows', iconId: 1 }, { kind: 'icon', iconSet: '3A', iconId: 5 }, { kind: 'icon', iconSet: '3A', iconId: -1 }, { kind: 'icon', iconSet: '3A', iconId: 1.5 }, { kind: 'icon', iconSet: '3A' },
+      { kind: 'icon', iconSet: 'Arrows', iconId: 1 }, { kind: 'icon', iconSet: '3A', iconId: 4294967296 }, { kind: 'icon', iconSet: '3A', iconId: -1 }, { kind: 'icon', iconSet: 'NoIcon', iconId: 0 }, { kind: 'icon', iconSet: 'NoIcons2', iconId: 0 }, { kind: 'icon', iconSet: 'noIcons', iconId: 0 }, { kind: 'icon', iconSet: '3A', iconId: 1.5 }, { kind: 'icon', iconSet: '3A' },
     ];
     for (const b of bad) expect(sanitizeSpec(b)).toBeUndefined();
   });

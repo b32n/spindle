@@ -9,7 +9,7 @@ import type { CellFormat } from '../types';
 
 // Number format codes that carry a backslash escape, through the path the editor uses (S2b: the reader keeps the backslash where
 // it is what makes a character a literal, and drops it before a character Excel shows without quotes). Each code is written by
-// ExcelJS as a file would have it, opened with `importFromXlsx`, shown by the S3 engine, written by `exportToXlsx` and read again.
+// hand into a package as a file would have it, opened with `importFromXlsx`, shown by the S3 engine, written by `exportToXlsx` and read again.
 //
 //   raw        the code as the file writes it
 //   editor     the code the editor holds (the importer's answer)
@@ -47,7 +47,7 @@ const NS = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
 const RELS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const attr = (code: string): string => code.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-/** A workbook whose A1..An hold the values of CASES, formatted with `codes` written as given (ExcelJS would rewrite a code on the way out, so the package is built by hand). */
+/** A workbook whose A1..An hold the values of CASES, formatted with `codes` written as given (the package is built by hand, so a code is written exactly as given). */
 async function fileWith(codes: string[]): Promise<Uint8Array> {
   const zip = new JSZip();
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
@@ -105,7 +105,7 @@ describe('number formats with backslash escapes, through the editor', () => {
     const written = [...styles.matchAll(/<numFmt numFmtId="\d+" formatCode="([^"]*)"/g)].map((m) => m[1].replace(/&quot;/g, '"').replace(/&amp;/g, '&'));
     for (const c of CASES) expect(written).toContain(c.editor);
     for (const c of CASES) expect(isValidFormatCode(c.editor)).toBe(isValidFormatCode(c.raw));
-    // (not through ExcelJS's reader: it drops every escape, which is what the S2b reader no longer does) a second import gives the same formats and the same values to show
+    // (a reader that dropped every escape would fail this, which is what the S2b reader no longer does) a second import gives the same formats and the same values to show
     const second = new WorkbookImpl('wb2', 'WB2');
     await importFromXlsx(out, second);
     const pool = second.getFormatPool();

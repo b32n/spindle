@@ -17,7 +17,7 @@ cores and their React layers.
 - **`@b32nio/spindle-shared/export/xlsx`**, **`/export/docx`**: the format types and
   import-loss helpers, plus **deprecated** async shims (`exportXlsx`/`importXlsx`,
   `exportDocx`/`importDocx`, `detect*Loss`) that load `@b32nio/spindle-io` on first
-  call. The implementations (and `exceljs` / `docx` / `jszip` / `fast-xml-parser`) moved
+  call. The implementations (and `docx` / `jszip` / `fast-xml-parser`) moved
   to [`@b32nio/spindle-io`](../io/README.md); install it and import from
   `@b32nio/spindle-io/xlsx` / `/docx` instead. It is an optional peer dependency here.
 

@@ -28,7 +28,7 @@ from catalog import CATALOG, LICENSE, OS, RUNTIME  # noqa: E402
 
 BUILDERS = {
     "cell-types": C.cell_types, "dates-1904": C.dates_1904, "dates-1904-formulas": C.dates_1904_formulas, "all-sheets-hidden": C.all_sheets_hidden, "styles-basic": C.styles_basic, "layout": C.layout, "sheet-properties": C.sheet_properties,
-    "names": C.names, "names-scopes": C.names_scopes, "implicit-intersection": C.implicit_intersection, "cf-basic": C.cf_basic, "data-validation": C.data_validation,
+    "formula-too-long": C.formula_too_long, "names": C.names, "names-scopes": C.names_scopes, "implicit-intersection": C.implicit_intersection, "cf-basic": C.cf_basic, "data-validation": C.data_validation,
     "formulas-core": P.formulas_core, "number-format-probe": P.numfmt_probe, "formula-syntax": P.formula_syntax,
     "openpyxl-image": PR.openpyxl_image, "openpyxl-chart": PR.openpyxl_chart, "openpyxl-comment": PR.openpyxl_comment, "xlsxwriter-rich": PR.xlsxwriter_rich,
     "libreoffice-rich": PR.libreoffice_rich,
@@ -36,7 +36,7 @@ BUILDERS = {
     "edge-encrypted": E.encrypted, "edge-legacy-xls": E.legacy_xls, "edge-duplicate-sheet-names": E.duplicate_sheet_names,
     "edge-index-out-of-range": E.index_out_of_range, "edge-invalid-xml": E.invalid_xml, "edge-empty-workbook": E.empty_workbook,
     "styles-theme": SF.styles_theme, "number-formats": SF.number_formats, "formulas-modern": SF.formulas_modern, "references": SF.references,
-    "images": O.images, "charts": O.charts, "comments": O.comments, "links": O.links, "tables": O.tables, "filters-sort": O.filters_sort,
+    "images": O.images, "charts": O.charts, "comments": O.comments, "links": O.links, "tables": O.tables, "filters-sort": O.filters_sort, "filters-icons-x14": O.filters_icons_x14,
     "pivots-slicers": O.pivots_slicers, "sparklines": O.sparklines, "cf-x14": O.x14_cf, "protection": O.protection, "print-setup": O.print_setup,
     "rich-text": O.rich_text, "macro-enabled": O.macro_enabled,
 }

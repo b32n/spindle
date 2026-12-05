@@ -1,21 +1,20 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import ExcelJS from 'exceljs';
-import JSZip from 'jszip';
 import { resolve } from 'node:path';
 import type { SpreadsheetCell, SpreadsheetCellStyle, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../common/import-error';
 import { importXlsx } from './reader';
-import { importXlsxExceljs } from './reader-exceljs';
+import { oldReader as importXlsxExceljs } from './oracle/old-reader';
 import { isDateFormat } from './read/cell-style';
 import { checkLinkAddress } from './links';
 import { numberFormatCode } from './read/styles';
 import { corpus, MAIN_NS, REL_NS, workbookZip } from './read/test-support';
 import { exportXlsx } from './writer';
+import { validateXlsxPackage } from './validate-package';
 
 // ---------------------------------------------------------------------------
-// The differential test (S2): the own reader (`importXlsx`) against the `exceljs` reader it replaces (`importXlsxExceljs`, kept in
-// the tree until S14) over the whole corpus, and over generated workbooks. On everything the old reader produced the output must
-// be identical, apart from the differences below. Each is an improvement, named here, and a difference that is not one of them
+// The differential test (S2): the own reader (`importXlsx`) against what the `exceljs` reader it replaced gave (`importXlsxExceljs` here is the frozen oracle of
+// `oracle/`: `exceljs` was removed in S14, its results over these files are kept as data) over the whole corpus and the e2e files. On everything the old reader produced the output must
+// be identical, apart from the differences below (the generated workbooks at the end are held to the model they were made from instead). Each is an improvement, named here, and a difference that is not one of them
 // fails the test; the corpus run also pins how often each one happens, so a new difference cannot hide among the old ones.
 //
 //   colourResolved          a theme, indexed or tinted colour (font, fill, border) the old reader dropped is now its #rrggbb
@@ -70,7 +69,12 @@ interface Entry {
   expectImportError?: boolean;
 }
 const manifest = JSON.parse(readFileSync(resolve(__dirname, '../../../../fixtures/xlsx/manifest.json'), 'utf8')) as { fixtures: Entry[] };
-const committed = manifest.fixtures.filter((f) => !f.generatedAtRuntime);
+/**
+ * Fixtures added to the corpus after the oracle was frozen: the old reader was never run on them and cannot be (it is gone), so they have no entry and are not
+ * compared. Each is held to its own goldens (`fixtures/xlsx/goldens`), and the test below keeps this list honest: the oracle has no entry for exactly these.
+ */
+const AFTER_THE_ORACLE: ReadonlySet<string> = new Set(['formula-too-long', 'filters-icons-x14']);
+const committed = manifest.fixtures.filter((f) => !f.generatedAtRuntime && !AFTER_THE_ORACLE.has(f.id));
 
 type Category =
   | 'colourResolved'
@@ -365,6 +369,14 @@ describe('differential: own reader against the exceljs reader, over the corpus',
     expect(committed.length).toBeGreaterThanOrEqual(40);
   });
 
+  it('leaves out only the fixtures the oracle has no entry for (added after it was frozen), and every other file of the manifest has one', async () => {
+    for (const f of manifest.fixtures.filter((x) => AFTER_THE_ORACLE.has(x.id))) {
+      await expect(importXlsxExceljs(corpus(f.filename))).rejects.toThrow(/frozen oracle has no entry/);
+    }
+    expect([...AFTER_THE_ORACLE].filter((id) => !manifest.fixtures.some((f) => f.id === id))).toEqual([]);
+    for (const f of committed) await importXlsxExceljs(corpus(f.filename)).catch((e: Error) => expect(e.message).not.toMatch(/frozen oracle has no entry/));
+  });
+
   it.each(committed.map((f) => [f.id, f.filename]))('%s: identical output where the old reader had output, apart from the named improvements', async (id, filename) => {
     const { o, n } = await both(corpus(filename));
     // the own reader never throws anything but an ImportError
@@ -504,42 +516,23 @@ describe('differential: own reader against the exceljs reader, over the corpus',
 // ---------------------------------------------------------------------------
 
 const E2E_FIXTURES = resolve(__dirname, '../../../../e2e/fixtures');
-const e2eFiles = readdirSync(E2E_FIXTURES).filter((f) => /\.(xlsx|xlsm)$/i.test(f)).sort();
-const e2eBytes = (filename: string): Uint8Array => new Uint8Array(readFileSync(resolve(E2E_FIXTURES, filename)));
+const ORACLE_DIR = resolve(__dirname, 'oracle');
+/** The LibreOffice fixture is the e2e folder's own; the other fixture is kept here as `exceljs` wrote it (the one in the e2e folder is now written without it). */
+const e2eFiles = ['exceljs-frozen.xlsx', 'styled-multisheet.xlsx'];
+const e2eBytes = (filename: string): Uint8Array => new Uint8Array(readFileSync(resolve(filename === 'exceljs-frozen.xlsx' ? ORACLE_DIR : E2E_FIXTURES, filename)));
 
-/** The cases of e2e/sheets/number-formats.spec.ts, as that spec writes them (exceljs writer). */
-const E2E_FORMAT_CASES: Array<[number, string]> = [
-  [1234.5, '"$"#,##0.00'],
-  [46024, 'dddd, mmmm d, yyyy'],
-  [46024.75, 'h:mm AM/PM'],
-  [1.5, '[h]:mm:ss'],
-  [1500000, '0.0,,"M"'],
-  [150, '[>100]"big";"small"'],
-];
-
+/** The workbooks the e2e specs build in the test itself, as the `exceljs` writer wrote them (frozen: e2e/sheets/number-formats.spec.ts and import-loss.spec.ts). */
 async function e2eWorkbooks(): Promise<Array<[string, Uint8Array]>> {
-  const formats = new ExcelJS.Workbook();
-  const sheet = formats.addWorksheet('Formats');
-  E2E_FORMAT_CASES.forEach(([value, code], row) => {
-    const cell = sheet.getCell(row + 1, 1);
-    cell.value = value;
-    cell.numFmt = code;
-  });
-  // e2e/sheets/import-loss.spec.ts: the frozen-header fixture with a conditional format and a chart bolted on
-  const zip = await JSZip.loadAsync(e2eBytes('exceljs-frozen.xlsx'));
-  const path = Object.keys(zip.files).find((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)) as string;
-  const xml = await (zip.file(path) as JSZip.JSZipObject).async('string');
-  zip.file(path, xml.replace('</sheetData>', '</sheetData><conditionalFormatting sqref="A1"><cfRule type="cellIs" priority="1" operator="equal"><formula>1</formula></cfRule></conditionalFormatting>'));
-  zip.file('xl/charts/chart1.xml', '<c:chartSpace/>');
   return [
-    ['number-formats.spec: formats.xlsx', new Uint8Array(await formats.xlsx.writeBuffer())],
-    ['import-loss.spec: features.xlsx', await zip.generateAsync({ type: 'uint8array' })],
+    ['number-formats.spec: formats.xlsx', new Uint8Array(readFileSync(resolve(ORACLE_DIR, 'e2e-formats.xlsx')))],
+    ['import-loss.spec: features.xlsx', new Uint8Array(readFileSync(resolve(ORACLE_DIR, 'e2e-features.xlsx')))],
   ];
 }
 
 describe('differential: the files the end-to-end specs open', () => {
   it('finds the e2e fixtures', () => {
-    expect(e2eFiles).toEqual(['exceljs-frozen.xlsx', 'styled-multisheet.xlsx']);
+    expect(readdirSync(E2E_FIXTURES)).toContain('styled-multisheet.xlsx');
+    expect(readdirSync(ORACLE_DIR)).toEqual(expect.arrayContaining(['exceljs-frozen.xlsx', 'e2e-formats.xlsx', 'e2e-features.xlsx']));
   });
 
   const check = async (name: string, bytes: Uint8Array) => {
@@ -735,8 +728,9 @@ describe('differential: the named improvements are no wider than their names', (
 });
 
 // ---------------------------------------------------------------------------
-// Generated workbooks: a seeded generator writes workbooks through the exceljs writer, so the old reader can read them, and both
-// readers must agree. A fixed seed: the same workbooks every run.
+// Generated workbooks: a seeded generator makes workbooks, the package writer writes them and the own reader reads them back: what comes
+// back is the model that was written. (Before S14 these were also read by the `exceljs` reader; that comparison needed the `exceljs`
+// writer's bytes, which are not what the package writer makes, so the model itself is the oracle.) A fixed seed: the same workbooks every run.
 // ---------------------------------------------------------------------------
 
 function rng(seed: number): () => number {
@@ -820,23 +814,54 @@ function generateSheet(name: string, next: () => number): SpreadsheetSheet {
   return sheet;
 }
 
-describe('differential: own reader against the exceljs reader, over generated workbooks', () => {
-  const seen: Category[] = [];
-
+describe('generated workbooks: what the writer writes the own reader reads back as the model had it', () => {
   it.each(Array.from({ length: 40 }, (_, i) => i + 1))('seed %i', async (seed) => {
     const next = rng(seed);
     const sheets = Array.from({ length: 1 + Math.floor(next() * 3) }, (_, i) => generateSheet(`Sheet ${i + 1}`, next));
-    const bytes = await exportXlsx({ sheets, activeSheetIndex: Math.floor(next() * sheets.length) });
-    const o = await importXlsxExceljs(bytes);
-    const n = await importXlsx(bytes);
-    const { unexplained, seen: s } = compare(o, n);
-    seen.push(...s);
-    expect(unexplained).toEqual([]);
+    const active = Math.floor(next() * sheets.length);
+    const bytes = await exportXlsx({ sheets, activeSheetIndex: active });
+    expect(await validateXlsxPackage(bytes)).toEqual([]);
+    const back = await importXlsx(bytes);
+    expect(back.warnings).toEqual([]);
+    expect(back.activeSheetIndex).toBe(active);
+    expect(back.sheets.map((s) => s.name)).toEqual(sheets.map((s) => s.name));
+    for (const [i, sheet] of sheets.entries()) {
+      const read = back.sheets[i];
+      // (a cell that holds nothing, no value, formula, format or link, is not in the file; an empty border is no border)
+      // (and the cells a merged range covers, the first one aside, are dropped by the reader: they cannot be seen or edited)
+      const covered = (key: string): boolean => {
+        const [r, c] = key.split(':').map(Number);
+        return (sheet.mergedRanges ?? []).some((m) => r >= m.startRow && r <= m.endRow && c >= m.startCol && c <= m.endCol && (r !== m.startRow || c !== m.startCol));
+      };
+      const held = [...sheet.cells].filter(([key]) => !covered(key)).filter(([, c]) => c.value !== null || c.formula !== undefined || c.numberFormat !== undefined || c.hyperlink !== undefined || Object.entries(c.style ?? {}).some(([k, v]) => k !== 'border' || Object.keys(v as object).length > 0));
+      expect([...read.cells.keys()].sort()).toEqual(held.map(([k]) => k).sort());
+      for (const [key, cell] of held) {
+        const got = read.cells.get(key) as SpreadsheetCell;
+        expect(got.value).toBe(cell.value);
+        if (cell.formula !== undefined) expect(got.formula).toBe(cell.formula);
+        if (cell.numberFormat !== undefined) expect(got.numberFormat).toEqual(cell.numberFormat);
+        if (cell.hyperlink !== undefined) expect(got.hyperlink).toBe(cell.hyperlink);
+        if (cell.style !== undefined) {
+          const wanted = JSON.parse(JSON.stringify(cell.style)) as Record<string, unknown>;
+          if (Object.keys((wanted.border ?? {}) as object).length === 0) delete wanted.border;
+          expect(got.style ?? {}).toMatchObject(wanted);
+        }
+      }
+      for (const [col, px] of sheet.columnWidths ?? []) expect(read.columnWidths?.get(col)).toBe(px);
+      for (const [row, px] of sheet.rowHeights ?? []) expect(read.rowHeights?.get(row)).toBe(px);
+      expect(read.hiddenCols ?? new Set()).toEqual(sheet.hiddenCols ?? new Set());
+      expect(read.hiddenRows ?? new Set()).toEqual(sheet.hiddenRows ?? new Set());
+      expect(read.mergedRanges ?? []).toEqual(sheet.mergedRanges ?? []);
+      expect(read.frozenRows ?? 0).toBe(sheet.frozenRows ?? 0);
+      expect(read.frozenCols ?? 0).toBe(sheet.frozenCols ?? 0);
+    }
   });
 
-  it('only ever needs the named improvements', () => {
-    // a falsy cached result and dates whose serial the old reader moved through a Date are what generated workbooks can show
-    expect(Object.keys(tally(seen)).sort()).toEqual(['dateFloat', 'falsyResult', 'sizePastLastCell']);
+  it('is deterministic: the same workbook gives the same bytes', async () => {
+    const next = rng(7);
+    const sheets = [generateSheet('A', next), generateSheet('B', next)];
+    const first = await exportXlsx({ sheets });
+    expect(await exportXlsx({ sheets })).toEqual(first);
   });
 });
 

@@ -1,34 +1,47 @@
-import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
-import { exportXlsx } from './writer';
+import { exportXlsx as exportRaw } from './writer';
 import { importXlsx } from './reader';
-import type { SpreadsheetExportInput } from '@b32nio/spindle-shared/export/xlsx';
+import { validateXlsxPackage } from './validate-package';
+import type { SpreadsheetExportInput, SpreadsheetImportResult } from '@b32nio/spindle-shared/export/xlsx';
 
-async function readBack(input: SpreadsheetExportInput): Promise<ExcelJS.Workbook> {
-  const bytes = await exportXlsx(input);
-  const workbook = new ExcelJS.Workbook();
-  // @types/node's newer generic Buffer<T> clashes with exceljs's older
-  // non-generic Buffer typing here; it's a real Buffer at runtime either way.
-  // @ts-expect-error -- Buffer<ArrayBuffer> vs exceljs's plain Buffer type
-  await workbook.xlsx.load(Buffer.from(bytes));
-  return workbook;
+/** Every package these tests write is checked structurally (validate-package.ts) as well as read back. */
+const exportXlsx = async (input: SpreadsheetExportInput): Promise<Uint8Array> => {
+  const bytes = await exportRaw(input);
+  expect(await validateXlsxPackage(bytes)).toEqual([]);
+  return bytes;
+};
+
+/** Writes the workbook and reads it back with the package's own reader. */
+async function readBack(input: SpreadsheetExportInput): Promise<SpreadsheetImportResult> {
+  return importXlsx(await exportXlsx(input));
 }
+
+const partOf = async (bytes: Uint8Array, name: string): Promise<string> => (await JSZip.loadAsync(bytes)).file(name)!.async('string');
+const unescape = (text: string): string => text.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
+/** The formula text of each cell that has one, by address, as the file has it. */
+const formulasOf = (xml: string): Record<string, string> => Object.fromEntries([...xml.matchAll(/<c r="([A-Z]+\d+)"[^>]*><f[^>]*>([^<]*)<\/f>/g)].map((m) => [m[1], unescape(m[2])]));
+/** The attributes of a row's element (`<row r="7" ...>`), `undefined` when the sheet has no such row. */
+const rowTag = (xml: string, row: number): string | undefined => new RegExp(`<row r="${row}"[^>]*>`).exec(xml)?.[0];
 
 describe('exportXlsx', () => {
   it('opens on the active sheet', async () => {
     const sheets = ['A', 'B', 'C'].map((name) => ({ name, cells: new Map([['0:0', { value: name }]]) }));
-    const out = await readBack({ sheets, activeSheetIndex: 2 });
-    expect(out.views[0].activeTab).toBe(2);
+    const bytes = await exportXlsx({ sheets, activeSheetIndex: 2 });
+    expect(await partOf(bytes, 'xl/workbook.xml')).toContain('activeTab="2"');
+    expect((await importXlsx(bytes)).activeSheetIndex).toBe(2);
   });
 
   it('defaults to the first sheet and clamps an out-of-range index', async () => {
     const sheets = ['A', 'B'].map((name) => ({ name, cells: new Map([['0:0', { value: name }]]) }));
-    expect((await readBack({ sheets })).views[0].activeTab).toBe(0);
-    expect((await readBack({ sheets, activeSheetIndex: 9 })).views[0].activeTab).toBe(1);
+    expect((await readBack({ sheets })).activeSheetIndex ?? 0).toBe(0);
+    expect(await partOf(await exportXlsx({ sheets }), 'xl/workbook.xml')).toContain('activeTab="0"');
+    expect(await partOf(await exportXlsx({ sheets, activeSheetIndex: 9 }), 'xl/workbook.xml')).toContain('activeTab="1"');
+    expect(await partOf(await exportXlsx({ sheets, activeSheetIndex: -3 }), 'xl/workbook.xml')).toContain('activeTab="0"');
+    expect(await partOf(await exportXlsx({ sheets, activeSheetIndex: 0.5 }), 'xl/workbook.xml')).toContain('activeTab="0"');
   });
 
   it('writes plain values of every supported type', async () => {
-    const workbook = await readBack({
+    const back = await readBack({
       sheets: [
         {
           name: 'Sheet1',
@@ -41,24 +54,25 @@ describe('exportXlsx', () => {
         },
       ],
     });
-    const ws = workbook.worksheets[0];
-    expect(ws.name).toBe('Sheet1');
-    expect(ws.getCell(1, 1).value).toBe('hello');
-    expect(ws.getCell(1, 2).value).toBe(42);
-    expect(ws.getCell(1, 3).value).toBe(true);
+    const sheet = back.sheets[0];
+    expect(sheet.name).toBe('Sheet1');
+    expect(sheet.cells.get('0:0')?.value).toBe('hello');
+    expect(sheet.cells.get('0:1')?.value).toBe(42);
+    expect(sheet.cells.get('0:2')?.value).toBe(true);
+    // a cell with nothing in it (and no format) is not written
+    expect(sheet.cells.has('1:0')).toBe(false);
   });
 
   it('writes a formula with its cached result', async () => {
-    const workbook = await readBack({
-      sheets: [{ name: 'S', cells: new Map([['0:0', { value: 3, formula: 'SUM(A2:A3)' }]]) }],
-    });
-    const cell = workbook.worksheets[0].getCell(1, 1);
-    expect(cell.formula).toBe('SUM(A2:A3)');
-    expect(cell.result).toBe(3);
+    const bytes = await exportXlsx({ sheets: [{ name: 'S', cells: new Map([['0:0', { value: 3, formula: 'SUM(A2:A3)' }]]) }] });
+    expect(formulasOf(await partOf(bytes, 'xl/worksheets/sheet1.xml'))).toEqual({ A1: 'SUM(A2:A3)' });
+    const cell = (await importXlsx(bytes)).sheets[0].cells.get('0:0');
+    expect(cell?.formula).toBe('SUM(A2:A3)');
+    expect(cell?.value).toBe(3);
   });
 
   it('writes the prefixes the file format needs on a formula, unless it is cached-only (written as it came)', async () => {
-    const workbook = await readBack({
+    const bytes = await exportXlsx({
       sheets: [
         {
           name: 'S',
@@ -72,12 +86,13 @@ describe('exportXlsx', () => {
         },
       ],
     });
-    const ws = workbook.worksheets[0];
-    expect(ws.getCell(1, 1).formula).toBe('_xlfn.IFS(A2>1,"x",TRUE,"y")');
-    expect(ws.getCell(1, 2).formula).toBe('_xlfn.SINGLE(A1:A2)');
-    expect(ws.getCell(1, 3).formula).toBe('_xlfn.LET(_xlpm.x,1,_xlpm.x)');
-    expect(ws.getCell(1, 4).formula).toBe('_xlfn.LET(_xlpm.x,1,_xlpm.x)');
-    expect(ws.getCell(1, 5).formula).toBe('IFS(1,2)');
+    expect(formulasOf(await partOf(bytes, 'xl/worksheets/sheet1.xml'))).toEqual({
+      A1: '_xlfn.IFS(A2>1,"x",TRUE,"y")',
+      B1: '_xlfn.SINGLE(A1:A2)',
+      C1: '_xlfn.LET(_xlpm.x,1,_xlpm.x)',
+      D1: '_xlfn.LET(_xlpm.x,1,_xlpm.x)',
+      E1: 'IFS(1,2)',
+    });
   });
 
   it('writes an array formula over its range (and ignores an extent that is not an A1 range)', async () => {
@@ -181,14 +196,14 @@ describe('exportXlsx', () => {
   });
 
   it('writes a number format code', async () => {
-    const workbook = await readBack({
+    const back = await readBack({
       sheets: [{ name: 'S', cells: new Map([['0:0', { value: 1234.5, numberFormat: { code: '#,##0.00' } }]]) }],
     });
-    expect(workbook.worksheets[0].getCell(1, 1).numFmt).toBe('#,##0.00');
+    expect(back.sheets[0].cells.get('0:0')?.numberFormat?.code).toBe('#,##0.00');
   });
 
   it('writes font/fill/alignment style', async () => {
-    const workbook = await readBack({
+    const back = await readBack({
       sheets: [
         {
           name: 'S',
@@ -211,17 +226,11 @@ describe('exportXlsx', () => {
         },
       ],
     });
-    const cell = workbook.worksheets[0].getCell(1, 1);
-    expect(cell.font?.bold).toBe(true);
-    expect(cell.font?.italic).toBe(true);
-    expect(cell.font?.color?.argb).toBe('FFFF0000');
-    expect((cell.fill as ExcelJS.FillPattern).fgColor?.argb).toBe('FF00FF00');
-    expect(cell.alignment?.horizontal).toBe('center');
-    expect(cell.alignment?.wrapText).toBe(true);
+    expect(back.sheets[0].cells.get('0:0')?.style).toMatchObject({ bold: true, italic: true, fontColor: '#ff0000', backgroundColor: '#00ff00', horizontalAlign: 'center', wrapText: true });
   });
 
   it('writes borders', async () => {
-    const workbook = await readBack({
+    const back = await readBack({
       sheets: [
         {
           name: 'S',
@@ -231,13 +240,11 @@ describe('exportXlsx', () => {
         },
       ],
     });
-    const border = workbook.worksheets[0].getCell(1, 1).border?.top;
-    expect(border?.style).toBe('thick');
-    expect(border?.color?.argb).toBe('FF000000');
+    expect(back.sheets[0].cells.get('0:0')?.style?.border?.top).toEqual({ style: 'thick', color: '#000000' });
   });
 
   it('writes merged ranges', async () => {
-    const workbook = await readBack({
+    const bytes = await exportXlsx({
       sheets: [
         {
           name: 'S',
@@ -246,19 +253,19 @@ describe('exportXlsx', () => {
         },
       ],
     });
-    expect(workbook.worksheets[0].getCell(2, 2).isMerged).toBe(true);
+    expect(await partOf(bytes, 'xl/worksheets/sheet1.xml')).toContain('<mergeCells count="1"><mergeCell ref="A1:B2"/></mergeCells>');
+    expect((await importXlsx(bytes)).sheets[0].mergedRanges).toEqual([{ startRow: 0, startCol: 0, endRow: 1, endCol: 1 }]);
   });
 
   it('writes frozen panes', async () => {
-    const workbook = await readBack({
-      sheets: [{ name: 'S', cells: new Map(), frozenRows: 1, frozenCols: 2 }],
-    });
-    const view = workbook.worksheets[0].views[0];
-    expect(view).toMatchObject({ state: 'frozen', xSplit: 2, ySplit: 1 });
+    const bytes = await exportXlsx({ sheets: [{ name: 'S', cells: new Map(), frozenRows: 1, frozenCols: 2 }] });
+    expect(await partOf(bytes, 'xl/worksheets/sheet1.xml')).toContain('<pane xSplit="2" ySplit="1" topLeftCell="C2" activePane="bottomRight" state="frozen"/>');
+    const sheet = (await importXlsx(bytes)).sheets[0];
+    expect([sheet.frozenRows, sheet.frozenCols]).toEqual([1, 2]);
   });
 
   it('writes hidden rows/columns', async () => {
-    const workbook = await readBack({
+    const back = await readBack({
       sheets: [
         {
           name: 'S',
@@ -268,33 +275,29 @@ describe('exportXlsx', () => {
         },
       ],
     });
-    const ws = workbook.worksheets[0];
-    expect(ws.getRow(1).hidden).toBe(true);
-    expect(ws.getColumn(1).hidden).toBe(true);
+    expect([...(back.sheets[0].hiddenRows ?? [])]).toEqual([0]);
+    expect([...(back.sheets[0].hiddenCols ?? [])]).toEqual([0]);
   });
 
   it('writes multiple sheets in order', async () => {
-    const workbook = await readBack({
+    const back = await readBack({
       sheets: [
         { name: 'First', cells: new Map() },
         { name: 'Second', cells: new Map() },
       ],
     });
-    expect(workbook.worksheets.map((ws) => ws.name)).toEqual(['First', 'Second']);
+    expect(back.sheets.map((s) => s.name)).toEqual(['First', 'Second']);
   });
 
   it('writes a hyperlink', async () => {
-    const workbook = await readBack({
+    const back = await readBack({
       sheets: [{ name: 'S', cells: new Map([['0:0', { value: 'Spindle', hyperlink: 'https://example.com' }]]) }],
     });
-    const cell = workbook.worksheets[0].getCell(1, 1);
-    expect(cell.text).toBe('Spindle');
-    expect((cell.value as ExcelJS.CellHyperlinkValue).hyperlink).toBe('https://example.com');
+    const cell = back.sheets[0].cells.get('0:0');
+    expect(cell?.value).toBe('Spindle');
+    expect(cell?.hyperlink).toBe('https://example.com');
   });
 });
-
-/** exceljs keeps a row's format in `style` (its typings leave it out). */
-const rowStyle = (row: ExcelJS.Row): Partial<ExcelJS.Style> => (row as unknown as { style: Partial<ExcelJS.Style> }).style;
 
 const sheetOf = (cells: Array<[string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]>, extra: Partial<import('@b32nio/spindle-shared/export/xlsx').SpreadsheetSheet> = {}) =>
   ({ name: 'S', cells: new Map(cells), ...extra });
@@ -302,20 +305,20 @@ const sheetOf = (cells: Array<[string, import('@b32nio/spindle-shared/export/xls
 describe('exportXlsx: styles (S6)', () => {
   it('writes every border style per side with its colour', async () => {
     const styles = ['thin', 'hair', 'dotted', 'dashed', 'dashDot', 'dashDotDot', 'double', 'medium', 'mediumDashed', 'mediumDashDot', 'mediumDashDotDot', 'slantDashDot', 'thick'] as const;
-    const wb = await readBack({
+    const back = await readBack({
       sheets: [sheetOf(styles.map((style, i) => [`${i}:0`, { value: 1, style: { border: { top: { style, color: '#ff0000' }, left: { style, color: '#00ff00' }, bottom: { style } } } }]))],
     });
     styles.forEach((style, i) => {
-      const border = wb.worksheets[0].getCell(i + 1, 1).border;
-      expect(border?.top).toMatchObject({ style, color: { argb: 'FFFF0000' } });
-      expect(border?.left).toMatchObject({ style, color: { argb: 'FF00FF00' } });
+      const border = back.sheets[0].cells.get(`${i}:0`)?.style?.border;
+      expect(border?.top).toEqual({ style, color: '#ff0000' });
+      expect(border?.left).toEqual({ style, color: '#00ff00' });
       expect(border?.bottom?.style).toBe(style);
       expect(border?.right).toBeUndefined();
     });
   });
 
   it('writes pattern fills with both colours, solid fills, underline variants, strike, indent and shrink-to-fit', async () => {
-    const wb = await readBack({
+    const back = await readBack({
       sheets: [
         sheetOf([
           ['0:0', { value: 1, style: { fillPattern: 'darkGrid', patternColor: '#112233', backgroundColor: '#445566' } }],
@@ -327,17 +330,19 @@ describe('exportXlsx: styles (S6)', () => {
         ]),
       ],
     });
-    const ws = wb.worksheets[0];
-    expect(ws.getCell('A1').fill).toMatchObject({ pattern: 'darkGrid', fgColor: { argb: 'FF112233' }, bgColor: { argb: 'FF445566' } });
-    expect(ws.getCell('A2').fill).toMatchObject({ pattern: 'lightGray', fgColor: { argb: 'FF112233' } });
-    expect(ws.getCell('A3').fill).toMatchObject({ pattern: 'solid', fgColor: { argb: 'FFABCDEF' } });
-    expect(ws.getCell('A4').font).toMatchObject({ underline: 'double', strike: true });
-    expect(ws.getCell('A5').font?.underline).toBe(true);
-    expect(ws.getCell('A6').alignment).toMatchObject({ indent: 3, shrinkToFit: true, horizontal: 'left' });
+    const style = (key: string) => back.sheets[0].cells.get(key)?.style;
+    expect(style('0:0')).toMatchObject({ fillPattern: 'darkGrid', patternColor: '#112233', backgroundColor: '#445566' });
+    expect(style('1:0')).toMatchObject({ fillPattern: 'lightGray', patternColor: '#112233' });
+    expect(style('2:0')).toMatchObject({ backgroundColor: '#abcdef' });
+    expect(style('2:0')?.fillPattern).toBeUndefined();
+    expect(style('3:0')).toMatchObject({ underline: true, underlineStyle: 'double', strikethrough: true });
+    expect(style('4:0')?.underline).toBe(true);
+    expect(style('4:0')?.underlineStyle).toBeUndefined();
+    expect(style('5:0')).toMatchObject({ indent: 3, shrinkToFit: true, horizontalAlign: 'left' });
   });
 
   it('writes column and row default formats (a row with nothing else is written without a height) and the default sizes', async () => {
-    const wb = await readBack({
+    const bytes = await exportXlsx({
       sheets: [
         sheetOf([['0:0', { value: 'x' }]], {
           columnStyles: new Map([[2, { style: { bold: true, backgroundColor: '#ffeecc' }, numberFormat: { code: '0.00' } }]]),
@@ -347,39 +352,44 @@ describe('exportXlsx: styles (S6)', () => {
         }),
       ],
     });
-    const ws = wb.worksheets[0];
-    expect(ws.getColumn(3).style).toMatchObject({ font: { bold: true }, numFmt: '0.00', fill: { fgColor: { argb: 'FFFFEECC' } } });
-    expect(rowStyle(ws.getRow(7))).toMatchObject({ font: { italic: true }, border: { bottom: { style: 'dashDot' } } });
-    expect(ws.getRow(7).height).toBeUndefined();
-    expect(ws.properties.defaultColWidth).toBeCloseTo(8.43, 1);
-    expect(ws.properties.defaultRowHeight).toBe(22.5);
+    const sheet = (await importXlsx(bytes)).sheets[0];
+    expect(sheet.columnStyles?.get(2)).toMatchObject({ style: { bold: true, backgroundColor: '#ffeecc' }, numberFormat: { code: '0.00' } });
+    expect(sheet.rowStyles?.get(6)).toMatchObject({ style: { italic: true, border: { bottom: { style: 'dashDot' } } } });
+    const xml = await partOf(bytes, 'xl/worksheets/sheet1.xml');
+    // (the row is written with its format and no height: the sheet's default one applies)
+    expect(rowTag(xml, 7)).toMatch(/^<row r="7" s="\d+" customFormat="1"\/>$/);
+    expect(xml).toContain('<sheetFormatPr defaultColWidth="8.43" defaultRowHeight="22.5" customHeight="1"/>');
+    expect([sheet.defaultColumnWidth, sheet.defaultRowHeight]).toEqual([64, 30]);
     // the row's format without a height of its own, and a default format with no style
-    const plain = await readBack({ sheets: [sheetOf([], { rowStyles: new Map([[2, { numberFormat: { code: '0%' } }]]) })] });
-    expect(rowStyle(plain.worksheets[0].getRow(3))).toMatchObject({ numFmt: '0%' });
-    expect(plain.worksheets[0].getRow(3).height).toBeUndefined();
+    const plain = await exportXlsx({ sheets: [sheetOf([], { rowStyles: new Map([[2, { numberFormat: { code: '0%' } }]]) })] });
+    expect((await importXlsx(plain)).sheets[0].rowStyles?.get(2)).toMatchObject({ numberFormat: { code: '0%' } });
+    expect(rowTag(await partOf(plain, 'xl/worksheets/sheet1.xml'), 3)).not.toContain('ht=');
   });
 
-  it.each([[100], [120], [undefined]])('writes the sheet default width (%s px) for a column that has a format and no width', async (defaultWidth) => {
+  // a column that has a format and no width of its own gets the sheet's default width (the file format wants one), or the editor's 100 px
+  it.each([[100, 100], [120, 120], [undefined, 100]])('writes the sheet default width (%s px) for a column that has a format and no width', async (defaultWidth, written) => {
     const bytes = await exportXlsx({
       sheets: [sheetOf([['0:2', { value: 'x' }]], { columnStyles: new Map([[2, { style: { bold: true } }]]), defaultColumnWidth: defaultWidth })],
     });
     const again = (await importXlsx(bytes)).sheets[0];
-    expect(again.columnWidths?.get(2)).toBe(defaultWidth ?? 64);
+    expect(again.columnWidths?.get(2)).toBe(written);
     expect(again.columnStyles?.get(2)?.style?.bold).toBe(true);
+    // the column is not marked as one with a width of its own
+    expect(await partOf(bytes, 'xl/worksheets/sheet1.xml')).not.toContain('customWidth');
   });
 
   it('writes every part of a default format\'s style: font, fill, alignment and border', async () => {
-    const wb = await readBack({
+    const back = await readBack({
       sheets: [
         sheetOf([], {
           columnStyles: new Map([[0, { style: { bold: true, underline: true, underlineStyle: 'double', strikethrough: true, fontFamily: 'Arial', fontSize: 14, fontColor: '#112233', horizontalAlign: 'center', verticalAlign: 'top', wrapText: true, indent: 2, border: { top: { style: 'thin', color: '#445566' } } } }]]),
         }),
       ],
     });
-    const col = wb.worksheets[0].getColumn(1).style;
-    expect(col.font).toMatchObject({ bold: true, underline: 'double', strike: true, name: 'Arial', size: 14, color: { argb: 'FF112233' } });
-    expect(col.alignment).toMatchObject({ horizontal: 'center', vertical: 'top', wrapText: true, indent: 2 });
-    expect(col.border).toMatchObject({ top: { style: 'thin', color: { argb: 'FF445566' } } });
+    expect(back.sheets[0].columnStyles?.get(0)?.style).toMatchObject({
+      bold: true, underline: true, underlineStyle: 'double', strikethrough: true, fontFamily: 'Arial', fontSize: 14, fontColor: '#112233',
+      horizontalAlign: 'center', verticalAlign: 'top', wrapText: true, indent: 2, border: { top: { style: 'thin', color: '#445566' } },
+    });
   });
 
   it.each([
@@ -389,22 +399,22 @@ describe('exportXlsx: styles (S6)', () => {
     ['a NaN', NaN, NaN],
     ['an Infinity', Infinity, Infinity],
     ['one just over the limit', 7 * 255 + 5 + 7, 409.5 / 0.75 + 1],
-  ])('does not write %s default size (Excel would repair the file): the sheet is written without one', async (_name, width, height) => {
-    const wb = await readBack({ sheets: [sheetOf([['0:0', { value: 'x' }]], { defaultColumnWidth: width, defaultRowHeight: height })] });
-    const ws = wb.worksheets[0];
-    expect(ws.properties.defaultColWidth).toBeUndefined();
-    expect(ws.properties.defaultRowHeight).not.toBe(height * 0.75);
-    expect(ws.properties.defaultRowHeight === undefined || (ws.properties.defaultRowHeight > 0 && ws.properties.defaultRowHeight <= 409.5)).toBe(true);
+  ])('does not write %s default size (outside what the file format holds): the sheet is written without one, and says so', async (_name, width, height) => {
+    const warnings: string[] = [];
+    const bytes = await exportXlsx({ sheets: [sheetOf([['0:0', { value: 'x' }]], { defaultColumnWidth: width, defaultRowHeight: height })], onWarning: (m) => warnings.push(m) });
+    expect(await partOf(bytes, 'xl/worksheets/sheet1.xml')).toContain('<sheetFormatPr defaultRowHeight="15"/>');
+    const sheet = (await importXlsx(bytes)).sheets[0];
+    expect(sheet.defaultColumnWidth).toBeUndefined();
+    expect(warnings).toEqual(["2 size, frozen pane or colour setting(s) were left out of the file: outside what the file format holds."]);
   });
 
   it('writes the sizes at Excel\'s limits', async () => {
-    const wb = await readBack({ sheets: [sheetOf([], { defaultColumnWidth: 7 * 255 + 5, defaultRowHeight: 409.5 / 0.75 })] });
-    expect(wb.worksheets[0].properties.defaultColWidth).toBeCloseTo(255, 1);
-    expect(wb.worksheets[0].properties.defaultRowHeight).toBe(409.5);
+    const bytes = await exportXlsx({ sheets: [sheetOf([], { defaultColumnWidth: 7 * 255 + 5, defaultRowHeight: 409.5 / 0.75 })] });
+    expect(await partOf(bytes, 'xl/worksheets/sheet1.xml')).toContain('<sheetFormatPr defaultColWidth="255" defaultRowHeight="409.5" customHeight="1"/>');
   });
 
-  it('keeps the height of a row that has one and strips only the placeholder of a row that has none', async () => {
-    const wb = await readBack({
+  it('keeps the height of a row that has one and writes none for a row that has none', async () => {
+    const bytes = await exportXlsx({
       sheets: [
         sheetOf([['3:0', { value: 'x' }]], {
           rowHeights: new Map([[1, 40]]),
@@ -412,20 +422,22 @@ describe('exportXlsx: styles (S6)', () => {
         }),
       ],
     });
-    const ws = wb.worksheets[0];
-    expect(ws.getRow(2).height).toBe(30);
-    expect(ws.getRow(3).height).toBeUndefined();
-    expect(ws.getRow(4).height).toBeUndefined();
-    expect(ws.getCell('A4').value).toBe('x');
+    const xml = await partOf(bytes, 'xl/worksheets/sheet1.xml');
+    expect(rowTag(xml, 2)).toMatch(/ ht="30" customHeight="1"/);
+    expect(rowTag(xml, 3)).not.toContain('ht=');
+    expect(rowTag(xml, 4)).not.toContain('ht=');
+    expect((await importXlsx(bytes)).sheets[0].cells.get('3:0')?.value).toBe('x');
   });
 
   it('writes a format-only row and a dynamic array in one workbook', async () => {
-    const wb = await readBack({
+    const bytes = await exportXlsx({
       sheets: [
         sheetOf([['0:0', { value: 1, formula: 'SEQUENCE(2)', dynamicArray: true, arrayRef: 'A1:A2' }]], { rowStyles: new Map([[5, { numberFormat: { code: '0%' } }]]) }),
       ],
     });
-    expect(wb.worksheets[0].getRow(6).height).toBeUndefined();
+    const xml = await partOf(bytes, 'xl/worksheets/sheet1.xml');
+    expect(rowTag(xml, 6)).not.toContain('ht=');
+    expect(xml).toContain('cm="1"');
   });
 });
 
@@ -515,4 +527,119 @@ describe('exportXlsx: a style is written only with values the file format allows
     expect(xml).not.toContain('NaN');
     expect([...xml.matchAll(/textRotation="(-?\d+)"/g)].map((m) => m[1]).sort()).toEqual(['180', '30', '90']);
   });
+});
+
+describe('exportXlsx: a workbook that is not as the editor has it, and what the writer leaves out and says so', () => {
+  const run = async (input: SpreadsheetExportInput): Promise<{ bytes: Uint8Array; warnings: string[] }> => {
+    const warnings: string[] = [];
+    const bytes = await exportXlsx({ ...input, onWarning: (m) => warnings.push(m) });
+    return { bytes, warnings };
+  };
+  const one = (cells: Array<[string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]>, extra = {}) => ({ sheets: [sheetOf(cells, extra)] });
+
+  it('writes one empty sheet for a workbook with no sheet, sheets that are not a list, or an input that is not an object', async () => {
+    for (const input of [{ sheets: [] }, {}, { sheets: 'x' }, { sheets: [null, 5, 'x'] }, null, undefined, 5]) {
+      const bytes = await exportXlsx(input as never);
+      expect((await importXlsx(bytes)).sheets.map((s) => s.name)).toEqual(['Sheet1']);
+    }
+    // a model that is not an object is left out, the others are written
+    expect((await readBack({ sheets: [null, { name: 'A', cells: new Map() }, 5] as never })).sheets.map((s) => s.name)).toEqual(['A']);
+    // no onWarning that is a function: nothing to call
+    expect(await exportXlsx({ sheets: [sheetOf([['x', { value: 1 }]])], onWarning: 'no' as never })).toBeInstanceOf(Uint8Array);
+  });
+
+  it('writes at most 65,000 sheets and says how many were left out', async () => {
+    const empty = { name: '', cells: new Map() };
+    const sheets = Array.from({ length: 65_001 }, (_, i) => ({ ...empty, name: `s${i}` }));
+    const { bytes, warnings } = await run({ sheets });
+    expect(warnings).toEqual(['1 sheet(s) were left out of the file (at most 65000 are written).']);
+    const workbook = await partOf(bytes, 'xl/workbook.xml');
+    expect(workbook.match(/<sheet /g)).toHaveLength(65_000);
+    expect(workbook).not.toContain('name="s65000"');
+  }, 180_000);
+
+  it('renames a sheet whose name the file format does not allow, one warning for each of the first twenty and one for the rest', async () => {
+    const { bytes, warnings } = await run({ sheets: Array.from({ length: 25 }, () => ({ name: `a:${'b'.repeat(80)}`, cells: new Map() })) });
+    expect(warnings).toHaveLength(21);
+    expect(warnings[0]).toBe(`The sheet "a:${'b'.repeat(62)}" is named "a_${'b'.repeat(29)}" in the file: a name has at most 31 characters, none of [ ] : * ? / \\, no apostrophe at either end, is not "History" and differs from every other name in upper and lower case.`);
+    expect(warnings[1]).toContain(`is named "a_${'b'.repeat(25)} (2)" in the file`);
+    expect(warnings[20]).toBe('5 more sheets were renamed in the file in the same way.');
+    expect((await importXlsx(bytes)).sheets).toHaveLength(25);
+  });
+
+  it('names each formula over 8,192 characters with the id the import reports the limit under, the sheet (as the file names it) and the cell, the first ten one by one and then a count', async () => {
+    const long = `"${'a'.repeat(8200)}"`;
+    const cell = (row: number): [string, { value: number; formula: string }] => [`${row}:1`, { value: 1, formula: long }];
+    const warnings: string[] = [];
+    const bytes = await exportXlsx({
+      sheets: [
+        { name: 'Data', cells: new Map([cell(0), cell(4), ['9:9', { value: 2, formula: '1+1' }]]) },
+        { name: 'a:b', cells: new Map(Array.from({ length: 10 }, (_, i) => cell(i))) },
+      ],
+      onWarning: (m) => warnings.push(m),
+    });
+    const sizes = warnings.filter((m) => m.includes('xlsx.package.sizeLimit'));
+    // the sheets keep their own order, the cells theirs: row by row
+    expect(sizes.slice(0, 3)).toEqual([
+      'xlsx.package.sizeLimit: the formula of cell B1 on the sheet "Data" has 8,202 characters, over the 8,192 a file holds, and was written as its value only.',
+      'xlsx.package.sizeLimit: the formula of cell B5 on the sheet "Data" has 8,202 characters, over the 8,192 a file holds, and was written as its value only.',
+      'xlsx.package.sizeLimit: the formula of cell B1 on the sheet "a_b" has 8,202 characters, over the 8,192 a file holds, and was written as its value only.',
+    ]);
+    expect(sizes).toHaveLength(11);
+    expect(sizes[10]).toBe('xlsx.package.sizeLimit: 2 more formula(s) over 8,192 characters were written as their value only (the first 10 are named above).');
+    expect(sizes.every((m) => m.startsWith('xlsx.package.sizeLimit: '))).toBe(true);
+    // the other formula is still a formula, and nothing else is said about these
+    expect(warnings.filter((m) => !m.includes('xlsx.package.sizeLimit'))).toEqual([expect.stringContaining('"a:b" is named "a_b" in the file')]);
+    const zip = await JSZip.loadAsync(bytes);
+    expect(await zip.file('xl/worksheets/sheet1.xml')!.async('string')).toContain('<f>1+1</f>');
+    expect(await zip.file('xl/worksheets/sheet1.xml')!.async('string')).not.toContain(long);
+  });
+
+  it('says, without the id, how many formulas were written as their value because they have no text or a character the file cannot hold', async () => {
+    const warnings: string[] = [];
+    await exportXlsx({ sheets: [{ name: 'S', cells: new Map([['0:0', { value: 1, formula: '"a\u0001"' }], ['1:0', { value: 2, formula: '=' }], ['2:0', { value: 3, formula: '1+2' }]]) }], onWarning: (m) => warnings.push(m) });
+    expect(warnings).toEqual(['2 formula(s) were written as their value only: they have no text or a character the file format cannot hold.']);
+  });
+
+  it('says what it left out of the cells and the sheet, each kind once with its count', async () => {
+    const cells: Array<[string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]> = [
+      ['0:0', { value: 'ok' }],
+      ['x:y', { value: 1 }],
+      ['1048576:0', { value: 1 }],
+      ['1:0', { value: 'x'.repeat(32_768) }],
+      ['2:0', { value: NaN }],
+      ['2:1', { value: -1e-320 }],
+      ['2:2', { value: 1e308 }],
+      ['2:3', { value: 'a\uD800' }],
+      ['3:0', { value: 1, formula: `SUM(${'1,'.repeat(5000)}1)` }],
+      ['4:0', { value: 1, formula: 'A1', arrayRef: 'B5:B6' }],
+      ['5:0', { value: 1, formula: 'A1', arrayRef: 'A6:B7' }],
+      ['5:1', { value: 1, formula: 'A1', arrayRef: 'B6:C7' }],
+    ];
+    const { bytes, warnings } = await run(one(cells, { mergedRanges: [{ startRow: 9, startCol: 0, endRow: 10, endCol: 1 }, { startRow: 10, startCol: 1, endRow: 11, endCol: 2 }, { startRow: 0, startCol: 5, endRow: 0, endCol: 5 }], defaultColumnWidth: -1 }));
+    expect(warnings).toEqual([
+      '2 cell(s) were left out of the file: not a position of the sheet (rows 1 to 1,048,576, columns A to XFD).',
+      "1 text(s) were cut at Excel's limit of 32,767 characters.",
+      '1 number(s) that are not finite were written as #NUM!.',
+      "2 number(s) outside Excel's range were changed: a magnitude under 2.2251E-308 is written as 0, one over 9.99999999999999E+307 as #NUM!.",
+      '1 text(s) had a lone surrogate half (half of a character, not valid text): it was left out.',
+      'xlsx.package.sizeLimit: the formula of cell A4 on the sheet "S" has 10,006 characters, over the 8,192 a file holds, and was written as its value only.',
+      '2 array formula(s) were written as plain formulas: their range is not valid, does not start at the cell, or meets another.',
+      '2 merged range(s) were left out of the file: not a range of the sheet, one cell, or overlapping another.',
+      '1 size, frozen pane or colour setting(s) were left out of the file: outside what the file format holds.',
+    ]);
+    const sheet = (await importXlsx(bytes)).sheets[0];
+    expect(sheet.cells.get('0:0')?.value).toBe('ok');
+    expect(sheet.mergedRanges).toEqual([{ startRow: 9, startCol: 0, endRow: 10, endCol: 1 }]);
+  });
+
+  it('says how many cell formats lost their number format (a workbook holds 200 custom ones), and how many were not written (64,000 at most)', async () => {
+    const codes = Array.from({ length: 205 }, (_, i) => [`${i}:0`, { value: 1, numberFormat: { code: `0"n${i}"` } }] as [string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]);
+    const first = await run(one(codes));
+    expect(first.warnings).toEqual(['5 cell format(s) were written without their number format: a workbook holds at most 200 custom number formats (or the code has a character the file format cannot hold, or is over 255 characters).']);
+    const colors = Array.from({ length: 64_050 }, (_, i) => [`${i}:0`, { value: 1, style: { backgroundColor: `#${(i + 1).toString(16).padStart(6, '0')}` } }] as [string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]);
+    const second = await run(one(colors));
+    expect(second.warnings).toEqual(['51 cell format(s) were not written: a workbook holds at most 64000; those cells have the default format.']);
+    expect(await partOf(second.bytes, 'xl/styles.xml')).toContain('<cellXfs count="64000">');
+  }, 180_000);
 });

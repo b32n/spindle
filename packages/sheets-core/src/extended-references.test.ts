@@ -981,15 +981,15 @@ describe('formulas the engine cannot parse keep their saved value (review fixes)
     b.f('C1', '=SUM(');
     b.f('C2', '=Undefined1');
     const { exportToXlsx } = await import('./export/xlsx');
-    const ExcelJS = (await import('exceljs')).default;
+    const JSZip = (await import('jszip')).default;
     const bytes = await exportToXlsx(b.wb);
-    const wb = new ExcelJS.Workbook();
-    await wb.xlsx.load(bytes as unknown as ArrayBuffer);
-    const ws = wb.worksheets[0];
-    expect((ws.getCell('A1').value as { result?: unknown }).result).toBe(23);
-    expect(JSON.stringify(ws.getCell('C1').value)).not.toContain('ERROR');
-    // an error result is an error value (t="e"), read back by exceljs as { error }
-    expect((ws.getCell('C2').value as { result?: unknown }).result).toEqual({ error: '#NAME?' });
+    const sheet = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet1.xml')!.async('string');
+    const cell = (ref: string) => new RegExp(`<c r="${ref}"(?:\\s[^>]*?)?(?:/>|>[\\s\\S]*?</c>)`).exec(sheet)?.[0] ?? '';
+    expect(cell('A1')).toContain('<v>23</v>');
+    expect(cell('C1')).not.toContain('ERROR');
+    // an error result is an error value (t="e") with the error as its value
+    expect(cell('C2')).toMatch(/ t="e"/);
+    expect(cell('C2')).toContain('<v>#NAME?</v>');
   });
 });
 

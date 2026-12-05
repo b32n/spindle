@@ -1,10 +1,17 @@
 import JSZip from 'jszip';
-import { exportXlsx } from './writer';
+import { exportXlsx as exportRaw } from './writer';
+import { validateXlsxPackage } from './validate-package';
 import { importXlsx } from './reader';
 import type { SpreadsheetDefinedName, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 
 // The defined names the writer puts in the file (S8): each checked again against the rules of the file format and Excel.
 
+/** Every package these tests write is checked structurally (validate-package.ts) as well as read back. */
+const exportXlsx = async (input: Parameters<typeof exportRaw>[0]): Promise<Uint8Array> => {
+  const bytes = await exportRaw(input);
+  expect(await validateXlsxPackage(bytes)).toEqual([]);
+  return bytes;
+};
 const sheet = (name: string): SpreadsheetSheet => ({ name, cells: new Map([['0:0', { value: name }]]) });
 const workbookXml = async (bytes: Uint8Array): Promise<string> => (await JSZip.loadAsync(bytes)).file('xl/workbook.xml')!.async('string');
 const write = (definedNames: unknown, sheets = ['A', 'B']) => exportXlsx({ sheets: sheets.map(sheet), definedNames: definedNames as SpreadsheetDefinedName[] });
@@ -78,7 +85,7 @@ describe('exportXlsx: defined names', () => {
       { name: 'Control', formula: '1+\u0001' },
       { name: 'Lone', formula: '"\ud800"' },
       { name: 'LoneLow', formula: '"\udc00"' },
-      { name: 'Nonchar', formula: '"￿"' },
+      { name: 'Nonchar', formula: '"\uFFFF"' },
       { name: 'Pair', formula: '"\u{1F600}"' },
       { name: 'Fine', formula: '1' },
     ];

@@ -18,3 +18,20 @@ describe('importFromXlsx on e2e/fixtures/styled-multisheet.xlsx', () => {
     expect(format(1, 6)).toEqual({ type: 'custom', pattern: '#,##0.0" kg"' });
   });
 });
+
+// e2e/fixtures/generated-frozen.xlsx is built by packages/io/src/xlsx/e2e-support/frozen-fixture.ts (whose test holds the committed file to the builder, byte for
+// byte); what the editor makes of it is what S-FIO-03 and S-FIO-19 expect.
+describe('e2e/fixtures/generated-frozen.xlsx', () => {
+  const root = path.resolve(__dirname, '../../../..');
+  const committed = (): Buffer => fs.readFileSync(path.join(root, 'e2e/fixtures/generated-frozen.xlsx'));
+
+  it('opens with its frozen panes, widths, bold header and the formula with the result the file saved', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    const { loss } = await importFromXlsx(new Uint8Array(committed()), wb);
+    expect(loss.items).toEqual([]);
+    const sheet = wb.getSheet();
+    expect([sheet.getFrozenRows(), sheet.getFrozenCols()]).toEqual([2, 1]);
+    expect(wb.getCell(undefined, 2, 3)).toMatchObject({ value: 4.5, formula: '=SUM(B3:C3)' });
+    expect(sheet.getColWidth(0)).toBeGreaterThan(sheet.getColWidth(1));
+  });
+});

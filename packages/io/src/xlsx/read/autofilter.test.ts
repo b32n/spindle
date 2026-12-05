@@ -9,9 +9,9 @@ import { el, MAIN_NS, REL_NS, relsXml } from './test-support';
 
 // The autoFilter and sortState of a sheet, as readSheet gives them (FilterReader): every criteria kind, what is not valid, the budget.
 
-function read(tail: string, limits: Partial<ImportLimits> = {}): { sheet: SpreadsheetSheet; warnings: string[] } {
+function read(tail: string, limits: Partial<ImportLimits> = {}, rootAttrs = ''): { sheet: SpreadsheetSheet; warnings: string[] } {
   const warnings: string[] = [];
-  const xml = `<worksheet ${MAIN_NS} ${REL_NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>${tail}</worksheet>`;
+  const xml = `<worksheet ${MAIN_NS} ${REL_NS}${rootAttrs}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>${tail}</worksheet>`;
   const sheet = readSheet(
     xml,
     { name: 'S', sheetId: 1, state: 'visible', relId: 'rId1', kind: 'worksheet', part: 'xl/worksheets/sheet1.xml', rels: [], commentParts: { threadedComments: [] } },
@@ -222,6 +222,11 @@ describe('autoFilter: top 10, dynamic, colour and icon', () => {
     expect(criteriaOf('<colorFilter cellColor="1"/>')).toEqual({ kind: 'color', cellColor: true });
   });
 
+  it('reads an iconId of any unsigned int, as the schema types it (a file Excel wrote is not refused for an id the set lacks); the writer writes only ids the set has', () => {
+    expect(criteriaOf('<iconFilter iconSet="3Arrows" iconId="5"/>')).toEqual({ kind: 'icon', iconSet: '3Arrows', iconId: 5 });
+    expect(criteriaOf('<iconFilter iconSet="3Stars" iconId="4294967295"/>')).toEqual({ kind: 'icon', iconSet: '3Stars', iconId: 4294967295 });
+  });
+
   it('reads iconFilter with a set and an id of 0 to 4', () => {
     expect(criteriaOf('<iconFilter iconSet="3Arrows" iconId="0"/>')).toEqual({ kind: 'icon', iconSet: '3Arrows', iconId: 0 });
     expect(criteriaOf('<iconFilter iconSet="5Boxes" iconId="4"/>')).toEqual({ kind: 'icon', iconSet: '5Boxes', iconId: 4 });
@@ -231,7 +236,7 @@ describe('autoFilter: top 10, dynamic, colour and icon', () => {
     ['unknown set', '<iconFilter iconSet="9Hats" iconId="0"/>'],
     ['no set', '<iconFilter iconId="0"/>'],
     ['no id', '<iconFilter iconSet="3Arrows"/>'],
-    ['id 5', '<iconFilter iconSet="3Arrows" iconId="5"/>'],
+    ['id 4294967296 (past unsignedInt)', '<iconFilter iconSet="3Arrows" iconId="4294967296"/>'],
     ['id -1', '<iconFilter iconSet="3Arrows" iconId="-1"/>'],
     ['id 1.5', '<iconFilter iconSet="3Arrows" iconId="1.5"/>'],
     ['__proto__ set', '<iconFilter iconSet="__proto__" iconId="0"/>'],
@@ -240,9 +245,27 @@ describe('autoFilter: top 10, dynamic, colour and icon', () => {
     expect(one(inner).sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
   });
 
+  const AC = (choice: string, fallback = '<customFilters><customFilter operator="notEqual" val=""/></customFilters>') =>
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14">${choice}</mc:Choice><mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+
+  it('reads the x14 iconFilter in the Choice of an AlternateContent ([MS-XLSX] 2.2.4) and not the Fallback', () => {
+    expect(criteriaOf(AC('<x14:iconFilter iconSet="3Stars" iconId="2"/>'))).toEqual({ kind: 'icon', iconSet: '3Stars', iconId: 2 });
+    expect(criteriaOf(AC('<x14:iconFilter iconSet="5Boxes" iconId="0"/>', '<customFilters><customFilter val="x"/><customFilter val="y"/></customFilters>'))).toEqual({ kind: 'icon', iconSet: '5Boxes', iconId: 0 });
+    expect(criteriaOf(AC('<x14:iconFilter iconSet="3Arrows" iconId="4"/>'))).toEqual({ kind: 'icon', iconSet: '3Arrows', iconId: 4 });
+  });
+
+  it('marks the filter incomplete for an x14 iconFilter that is not an icon, and reads nothing from a Fallback alone or an iconFilter in it', () => {
+    expect(one(AC('<x14:iconFilter iconSet="3Stars" iconId="4294967296"/>')).sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
+    expect(criteriaOf(AC('<x14:iconFilter iconSet="3Stars" iconId="9"/>'))).toEqual({ kind: 'icon', iconSet: '3Stars', iconId: 9 });
+    expect(one(AC('<x14:iconFilter iconSet="9Hats" iconId="1"/>')).sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
+    // a Fallback is what a reader that does not know x14 uses: this one does, so nothing is taken from it
+    expect(one(AC('', '<iconFilter iconSet="3Arrows" iconId="1"/>')).sheet.autoFilter).toMatchObject({ columns: [] });
+    expect(one('<mc:AlternateContent xmlns:mc="m"><mc:Fallback><customFilters><customFilter val="x"/></customFilters></mc:Fallback></mc:AlternateContent>').sheet.autoFilter).toMatchObject({ columns: [] });
+  });
+
   it('reads every icon set of the format', () => {
-    const sets = ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes'];
-    for (const iconSet of sets) expect(criteriaOf(`<iconFilter iconSet="${iconSet}" iconId="1"/>`)).toEqual({ kind: 'icon', iconSet, iconId: 1 });
+    const sets = ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons'];
+    for (const iconSet of sets) expect(criteriaOf(`<iconFilter iconSet="${iconSet}" iconId="1"/>`)).toEqual({ kind: 'icon', iconSet, iconId: iconSet === 'NoIcons' ? 0 : 1 });
   });
 
   it('reads only the first criteria element of a column', () => {
@@ -251,6 +274,146 @@ describe('autoFilter: top 10, dynamic, colour and icon', () => {
 
   it('a criteria kind with children it does not know (extLst) is ignored', () => {
     expect(criteriaOf('<filters><filter val="a"/></filters><extLst><ext uri="x"/></extLst>')).toEqual({ kind: 'values', values: ['a'] });
+  });
+});
+
+const X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+const MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+const NOT_X14 = 'urn:example:other';
+const CUSTOM = '<customFilters><customFilter operator="notEqual" val=""/></customFilters>';
+const ICON = (set = '3Arrows', id = 1, prefix = 'x14') => `<${prefix}:iconFilter iconSet="${set}" iconId="${id}"/>`;
+const FALLBACK_CRITERIA = { kind: 'custom', items: [{ operator: 'notEqual', value: '' }] };
+const ICON_CRITERIA = (iconSet = '3Arrows', iconId = 1) => ({ kind: 'icon', iconSet, iconId });
+/** A filterColumn's AlternateContent with its namespaces declared where the test says (`root`: on the worksheet, `ac`: on the AlternateContent). */
+const alt = (choices: string, fallback: string, ac = `xmlns:mc="${MC}" xmlns:x14="${X14}"`): string => `<mc:AlternateContent ${ac}>${choices}<mc:Fallback>${fallback}</mc:Fallback></mc:AlternateContent>`;
+const choice = (inner: string, requires = 'x14', decl = ''): string => `<mc:Choice Requires="${requires}"${decl}>${inner}</mc:Choice>`;
+const readFilter = (inner: string, rootAttrs = ''): { sheet: SpreadsheetSheet; warnings: string[] } => read(af(col(0, inner)), {}, rootAttrs);
+const criteriaIn = (inner: string, rootAttrs = ''): unknown => readFilter(inner, rootAttrs).sheet.autoFilter?.columns[0]?.criteria;
+const incompleteEmpty = (inner: string, rootAttrs = ''): void => expect(readFilter(inner, rootAttrs).sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
+
+describe('autoFilter: the mc:AlternateContent of a filter column ([MS-XLSX] 2.2.4)', () => {
+  describe('Requires and the namespace', () => {
+    it('takes the x14 iconFilter of a Choice that Requires a prefix of the x14 namespace', () => {
+      expect(criteriaIn(alt(choice(ICON()), CUSTOM))).toEqual(ICON_CRITERIA());
+    });
+    it('reads the Fallback customFilters when the Choice Requires a prefix of another namespace, though it holds an iconFilter', () => {
+      const other = alt(choice('<foo:iconFilter iconSet="3Arrows" iconId="1"/>', 'foo'), CUSTOM, `xmlns:mc="${MC}" xmlns:foo="${NOT_X14}"`);
+      expect(criteriaIn(other)).toEqual(FALLBACK_CRITERIA);
+      // the same text with the Choice's prefix standing for x14 is an icon filter
+      expect(criteriaIn(other.replace(NOT_X14, X14))).toEqual(ICON_CRITERIA());
+    });
+    it('reads the Fallback when the Requires prefix is not declared, is empty, is missing, or is one of two of which one is unknown', () => {
+      const ac = (requires: string | undefined, decl = `xmlns:mc="${MC}" xmlns:x14="${X14}"`): string =>
+        `<mc:AlternateContent ${decl}><mc:Choice${requires === undefined ? '' : ` Requires="${requires}"`}>${ICON()}</mc:Choice><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`;
+      expect(criteriaIn(ac('nope'))).toEqual(FALLBACK_CRITERIA);
+      expect(criteriaIn(ac(''))).toEqual(FALLBACK_CRITERIA);
+      expect(criteriaIn(ac('   '))).toEqual(FALLBACK_CRITERIA);
+      expect(criteriaIn(ac(undefined))).toEqual(FALLBACK_CRITERIA);
+      expect(criteriaIn(ac('x14 foo'))).toEqual(FALLBACK_CRITERIA);
+      expect(criteriaIn(ac('x14 x14'))).toEqual(ICON_CRITERIA());
+    });
+    it('does not take the iconFilter of a Choice whose element is not in the x14 namespace, whatever the Requires says', () => {
+      incompleteEmpty(alt(choice('<foo:iconFilter xmlns:foo="urn:example:other" iconSet="3Arrows" iconId="1"/>'), CUSTOM));
+      incompleteEmpty(alt(choice('<iconFilter iconSet="3Arrows" iconId="1"/>'), CUSTOM));
+    });
+    it('resolves the prefixes where they are declared: on the worksheet, on the AlternateContent, on the Choice, on the element', () => {
+      const root = ` xmlns:mc="${MC}" xmlns:x14="${X14}"`;
+      expect(criteriaIn(alt(choice(ICON()), CUSTOM, ''), root)).toEqual(ICON_CRITERIA());
+      expect(criteriaIn(alt(choice(ICON(), 'x14', ` xmlns:x14="${X14}"`), CUSTOM, `xmlns:mc="${MC}"`))).toEqual(ICON_CRITERIA());
+      expect(criteriaIn(alt(choice(`<x14:iconFilter xmlns:x14="${X14}" iconSet="3Stars" iconId="0"/>`, 'y', ` xmlns:y="${X14}"`), CUSTOM, `xmlns:mc="${MC}"`))).toEqual(ICON_CRITERIA('3Stars', 0));
+    });
+    it('takes any prefix for the same namespaces, and the default namespace', () => {
+      const ac = `<q:AlternateContent xmlns:q="${MC}" xmlns:z="${X14}"><q:Choice Requires="z"><z:iconFilter iconSet="5Boxes" iconId="2"/></q:Choice><q:Fallback>${CUSTOM}</q:Fallback></q:AlternateContent>`;
+      expect(criteriaIn(ac)).toEqual(ICON_CRITERIA('5Boxes', 2));
+      const dflt = `<AlternateContent xmlns="${MC}"><Choice Requires="z" xmlns:z="${X14}"><iconFilter xmlns="${X14}" iconSet="NoIcons" iconId="0"/></Choice><Fallback><customFilters xmlns="${MAIN_NS.replace(/^xmlns="|"$/g, '')}"/></Fallback></AlternateContent>`;
+      expect(criteriaIn(dflt)).toEqual(ICON_CRITERIA('NoIcons', 0));
+    });
+    it('uses the nearest declaration: an inner prefix of the same name for another namespace is another namespace', () => {
+      incompleteEmpty(alt(choice(`<x14:iconFilter xmlns:x14="${NOT_X14}" iconSet="3Arrows" iconId="1"/>`), CUSTOM));
+      // a prefix declared on an element goes out of scope at its end: the next Choice does not see the earlier one's declaration
+      const ac = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:o="${NOT_X14}"><mc:Choice Requires="o" xmlns:y="${X14}"><y:customFilters/></mc:Choice><mc:Choice Requires="y"><y:iconFilter iconSet="3Arrows" iconId="1"/></mc:Choice><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`;
+      expect(criteriaIn(ac)).toEqual(FALLBACK_CRITERIA);
+    });
+    it('does not take a Choice, a Fallback or an AlternateContent that is not in the markup-compatibility namespace', () => {
+      const wrongChoice = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:x14="${X14}" xmlns:o="${NOT_X14}"><o:Choice Requires="x14">${ICON()}</o:Choice><o:Fallback>${CUSTOM}</o:Fallback></mc:AlternateContent>`;
+      incompleteEmpty(wrongChoice);
+      const foreign = `<o:AlternateContent xmlns:o="${NOT_X14}" xmlns:mc="${MC}" xmlns:x14="${X14}"><mc:Choice Requires="x14">${ICON()}</mc:Choice></o:AlternateContent>`;
+      // (an element of another namespace is not a criteria: the column filters nothing)
+      expect(readFilter(foreign).sheet.autoFilter).toEqual({ range: expect.anything(), columns: [] });
+    });
+  });
+
+  describe('which branch is read', () => {
+    it('reads the Fallback customFilters (with its comparisons and `and`) when there is no Choice', () => {
+      const only = `<mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback><customFilters and="1"><customFilter operator="greaterThan" val="1"/><customFilter operator="lessThan" val="9"/></customFilters></mc:Fallback></mc:AlternateContent>`;
+      expect(criteriaIn(only)).toEqual({ kind: 'custom', and: true, items: [{ operator: 'greaterThan', value: '1' }, { operator: 'lessThan', value: '9' }] });
+    });
+    it('reads only the Fallback of a Fallback: a values filter or an icon filter in it is not read, a third comparison is not valid', () => {
+      incompleteEmpty(`<mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback><filters><filter val="a"/></filters></mc:Fallback></mc:AlternateContent>`);
+      incompleteEmpty(`<mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback><customFilters><customFilter val="1"/><customFilter val="2"/><customFilter val="3"/></customFilters></mc:Fallback></mc:AlternateContent>`);
+    });
+    it('with two Choices, the first that is understood wins, and the Fallback is not read', () => {
+      expect(criteriaIn(alt(choice(ICON('3Arrows', 1)) + choice(ICON('5Boxes', 3)), CUSTOM))).toEqual(ICON_CRITERIA('3Arrows', 1));
+      const skipFirst = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:x14="${X14}" xmlns:o="${NOT_X14}"><mc:Choice Requires="o"><o:iconFilter iconSet="3Flags" iconId="0"/></mc:Choice><mc:Choice Requires="x14">${ICON('5Boxes', 3)}</mc:Choice><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`;
+      expect(criteriaIn(skipFirst)).toEqual(ICON_CRITERIA('5Boxes', 3));
+    });
+    it('takes the first Choice that is understood even when it holds nothing the reader takes: the next Choice and the Fallback are not read', () => {
+      incompleteEmpty(alt(choice('<x14:customFilters/>') + choice(ICON('3Stars', 0)), CUSTOM));
+      incompleteEmpty(alt(choice('') + choice(ICON('3Stars', 0)), CUSTOM));
+    });
+    it('reads the first AlternateContent only, whatever the first held', () => {
+      incompleteEmpty(alt(choice('<x14:customFilters/>'), '') + alt(choice(ICON('3Stars', 0)), CUSTOM));
+      incompleteEmpty(alt(choice('<x14:customFilters/>'), '') + `<mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`);
+    });
+    it('does not carry the branch of an AlternateContent into the elements after it', () => {
+      const lone = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:x14="${X14}"><mc:Choice Requires="x14"><x14:customFilters/></mc:Choice></mc:AlternateContent>`;
+      incompleteEmpty(lone + `<foo><bar><x14:iconFilter xmlns:x14="${X14}" iconSet="3Stars" iconId="0"/></bar></foo>`);
+    });
+    it('reads only the first AlternateContent even when it gave nothing and had no Choice it understood', () => {
+      const first = `<mc:AlternateContent xmlns:mc="${MC}" xmlns:o="${NOT_X14}"><mc:Choice Requires="o"><o:iconFilter iconSet="3Arrows" iconId="1"/></mc:Choice></mc:AlternateContent>`;
+      incompleteEmpty(first + alt(choice(ICON('3Stars', 0)), CUSTOM));
+      incompleteEmpty(first + alt('', CUSTOM));
+    });
+    it('reads the first AlternateContent only', () => {
+      expect(criteriaIn(alt(choice(ICON('3Stars', 0)), CUSTOM) + alt(choice(ICON('5Boxes', 3)), CUSTOM))).toEqual(ICON_CRITERIA('3Stars', 0));
+      // the second one's Fallback does not add its comparisons to the first one's
+      expect(criteriaIn(alt(choice('<x14:customFilters/>', 'x14'), CUSTOM) + alt('', CUSTOM))).toBeUndefined();
+      const two = `<mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent><mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`;
+      expect(criteriaIn(two)).toEqual(FALLBACK_CRITERIA);
+    });
+    it('keeps a criteria element before the AlternateContent, and does not mix the comparisons of its Fallback into it', () => {
+      expect(criteriaIn(`<customFilters><customFilter val="a"/></customFilters>${alt(choice(ICON()), CUSTOM)}`)).toEqual({ kind: 'custom', items: [{ operator: 'equal', value: 'a' }] });
+      expect(criteriaIn(`<customFilters><customFilter val="a"/></customFilters><mc:AlternateContent xmlns:mc="${MC}"><mc:Fallback>${CUSTOM}</mc:Fallback></mc:AlternateContent>`)).toEqual({ kind: 'custom', items: [{ operator: 'equal', value: 'a' }] });
+    });
+    it('a Choice below a criteria element that is not an AlternateContent is no branch', () => {
+      expect(criteriaIn(`<filters><filter val="a"/><mc:Choice xmlns:mc="${MC}" Requires="x"><x14:iconFilter/></mc:Choice></filters>${alt(choice(ICON()), CUSTOM)}`)).toEqual({ kind: 'values', values: ['a'] });
+    });
+  });
+
+  describe('shapes that are not read are reported, not dropped silently', () => {
+    it('the x14 customFilters, the x14 filters and an AlternateContent nested in a Choice make the filter incomplete', () => {
+      incompleteEmpty(alt(choice('<x14:customFilters><x14:customFilter val="a"/></x14:customFilters>'), CUSTOM));
+      incompleteEmpty(alt(choice('<x14:filters><x14:filter val="a"/></x14:filters>'), `<filters><filter val="a"/></filters>`));
+      incompleteEmpty(alt(choice(`<mc:AlternateContent xmlns:mc="${MC}"><mc:Choice Requires="x14">${ICON()}</mc:Choice></mc:AlternateContent>`), CUSTOM));
+      incompleteEmpty(alt(choice('<x14:customFilters/>'), ''));
+    });
+    it('an AlternateContent with nothing in it, or only Choices the reader does not understand and no Fallback, makes it incomplete', () => {
+      incompleteEmpty(`<mc:AlternateContent xmlns:mc="${MC}"/>`);
+      incompleteEmpty(`<mc:AlternateContent xmlns:mc="${MC}" xmlns:o="${NOT_X14}"><mc:Choice Requires="o"><o:iconFilter iconSet="3Arrows" iconId="1"/></mc:Choice></mc:AlternateContent>`);
+    });
+    it('the other columns of the filter are kept, and the warning names nothing it does not know', () => {
+      const xml = af(col(0, alt(choice('<x14:customFilters/>'), CUSTOM)) + col(1, '<filters><filter val="b"/></filters>'));
+      const { sheet } = read(xml);
+      expect(sheet.autoFilter).toMatchObject({ incomplete: true, columns: [{ column: 1, criteria: { kind: 'values', values: ['b'] } }] });
+    });
+  });
+
+  it('reads NoIcons ("No icon set", a record the specification says to ignore) as a record with the one id it may have, 0, in the x14 form (a Choice alone too)', () => {
+    expect(criteriaIn(alt(choice(ICON('NoIcons', 0)), CUSTOM))).toEqual(ICON_CRITERIA('NoIcons', 0));
+    expect(criteriaIn(`<mc:AlternateContent xmlns:mc="${MC}" xmlns:x14="${X14}">${choice(ICON('NoIcons', 0))}</mc:AlternateContent>`)).toEqual(ICON_CRITERIA('NoIcons', 0));
+    expect(criteriaIn(alt(choice(ICON('NoIcons', 3)), CUSTOM))).toEqual(ICON_CRITERIA('NoIcons', 0));
+    incompleteEmpty(alt(choice('<x14:iconFilter iconSet="NoIcons"/>'), CUSTOM));
+    incompleteEmpty(alt(choice('<x14:iconFilter iconSet="NoIcon" iconId="0"/>'), CUSTOM));
   });
 });
 

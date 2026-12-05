@@ -4,7 +4,7 @@ import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names'
 import { WorkbookImpl } from '../workbook';
 import type { WorkbookData } from '../types';
 
-jest.setTimeout(60000); // the first export loads exceljs
+jest.setTimeout(60000);
 
 // The model keeps the names as typed; the file format allows fewer. The export never throws for a name: it gives each sheet a name that
 // fits (and says so), and the formulas of the file use the names the file has.
@@ -37,7 +37,7 @@ describe('exportSheetNames', () => {
     expect(exportSheetNames([long, long.toUpperCase(), `${long}b`]).names).toEqual([long, `${'A'.repeat(27)} (2)`, `${'a'.repeat(27)} (3)`]);
     // names that differ in the model but are one name once cleaned
     expect(exportSheetNames(['a:b', 'a_b', 'A_B']).names).toEqual(['a_b', 'a_b (2)', 'A_B (3)']);
-    // exceljs compares by lower-casing and Excel by upper-casing: both are kept apart
+    // Excel compares by upper-casing and readers that lower-case names by lower-casing: both are kept apart
     const { names } = exportSheetNames(['İ', 'i̇', 'ß', 'SS', 'σ', 'ς']);
     expect(new Set(names.map((n) => n.toUpperCase())).size).toBe(names.length);
     expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(names.length);
@@ -80,7 +80,7 @@ describe('renameSheetsInFormulaText', () => {
   });
 });
 
-describe('the export through exceljs', () => {
+describe('the export of sheet names', () => {
   const names = (bytes: Uint8Array): Promise<string[]> =>
     JSZip.loadAsync(bytes)
       .then((zip) => zip.file('xl/workbook.xml')!.async('string'))
@@ -102,7 +102,7 @@ describe('the export through exceljs', () => {
     ['a blank name', ['   '], ['Sheet']],
     ['an apostrophe', ["'q"], ['q']],
     ['History', ['History'], ['History_']],
-    ['names equal only for exceljs or only for Excel', ['İ', 'i̇', 'ß', 'SS'], ['İ', 'i̇ (2)', 'ß', 'SS (2)']],
+    ['names equal only when lower-cased or only when upper-cased', ['İ', 'i̇', 'ß', 'SS'], ['İ', 'i̇ (2)', 'ß', 'SS (2)']],
   ])('%s: exports without throwing, says so, and reads back', async (_label, model, expected) => {
     const wb = bookWith(model);
     const warnings: string[] = [];
@@ -147,6 +147,37 @@ describe('the export through exceljs', () => {
     const second: string[] = [];
     await exportToXlsx(back, { onWarning: (m) => second.push(m) });
     expect(second).toEqual([]);
+  });
+
+  it('names each sheet the same way in workbook.xml and in the formulas that point at it, whatever the names the model holds', async () => {
+    // names that meet only once cleaned or in the lower-casing, hold forbidden characters, apostrophes, or are too long: sheet i holds the number i + 1, the first sheet points at each other sheet
+    const model = ['Main', 'a*b', 'A_B', 'ß', 'İ', 'i̇', "o'k", 'History', 'x'.repeat(40), 'x'.repeat(31), 'x'.repeat(33), 'q?r\\s', '   '];
+    const wb = bookWith(model);
+    model.forEach((_, i) => {
+      if (i > 0) wb.setCellValue(`s${i}`, 0, 0, i + 1);
+    });
+    model.forEach((name, i) => {
+      if (i > 0) wb.setFormula('s0', i, 0, `='${name.replace(/'/g, "''")}'!A1`);
+    });
+    const bytes = await exportToXlsx(wb);
+    const fileNames = await names(bytes);
+    expect(fileNames).toHaveLength(model.length);
+    const zip = await JSZip.loadAsync(bytes);
+    const sheet1 = (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace(/&apos;/g, "'");
+    const formulas = [...sheet1.matchAll(/<c r="A(\d+)"[^>]*><f>([^<]*)<\/f>/g)].map((m) => [Number(m[1]) - 1, m[2]] as const);
+    expect(formulas).toHaveLength(model.length - 1);
+    for (const [index, formula] of formulas) {
+      // the sheet a formula names is, by the file's own names, the sheet it was written for
+      const named = /^(?:'((?:[^']|'')+)'|([^!']+))!A1$/.exec(formula);
+      const used = (named?.[1] ?? named?.[2] ?? '').replace(/''/g, "'");
+      expect(used).toBe(fileNames[index]);
+    }
+    // and the formulas still reach the values the sheets hold
+    const back = new WorkbookImpl('b', 'B');
+    await importFromXlsx(bytes, back, { recalculateOnLoad: true });
+    model.forEach((_, i) => {
+      if (i > 0) expect(back.getCell(back.getSheetIdByName(fileNames[0]), i, 0)?.value).toBe(i + 1);
+    });
   });
 
   it('counts the renames past the first 20', async () => {

@@ -23,7 +23,7 @@ updates:
       react:
         patterns: ['react', 'react-dom', '@types/react', '@types/react-dom']
       office-formats:
-        patterns: ['exceljs', 'docx', 'jszip', 'fast-xml-parser']
+        patterns: ['docx', 'jszip', 'fast-xml-parser']
       dev-minor-patch:
         dependency-type: development
         update-types: [minor, patch]

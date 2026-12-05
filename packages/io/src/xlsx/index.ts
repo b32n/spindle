@@ -12,6 +12,7 @@ export type {
   SpreadsheetCellStyle,
   SpreadsheetCellValue,
   SpreadsheetExportInput,
+  SpreadsheetExportMetadata,
   SpreadsheetImportResult,
   SpreadsheetMergedRange,
   SpreadsheetNumberFormat,

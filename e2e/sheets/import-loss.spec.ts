@@ -15,7 +15,7 @@ const lastOpened = (page: Page) =>
 /** A copy of the frozen-header fixture with a conditional format and a chart bolted on. */
 async function lossyXlsx(): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
   const zip = await JSZip.loadAsync(
-    (await import('node:fs')).readFileSync(fixture('exceljs-frozen.xlsx'))
+    (await import('node:fs')).readFileSync(fixture('generated-frozen.xlsx'))
   );
   const path = Object.keys(zip.files).find((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))!;
   const xml = await zip.file(path)!.async('string');
@@ -88,7 +88,7 @@ test.describe('sheets: import loss report and confirmation', () => {
 
   test('S-FIO-19 a file that loses nothing opens without a dialog', async ({ page }) => {
     await sheet.goto();
-    await openViaChooser(page, OPEN, fixture('exceljs-frozen.xlsx'));
+    await openViaChooser(page, OPEN, fixture('generated-frozen.xlsx'));
     await sheet.expectValue(0, 0, 'Frozen header');
     await expect(dialog(page)).toHaveCount(0);
     expect((await lastOpened(page))!.loss.items).toEqual([]);

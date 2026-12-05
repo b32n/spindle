@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { importXlsxExceljs } from '../reader-exceljs';
+import { oldReader as importXlsxExceljs } from '../oracle/old-reader';
 import * as api from './index';
 import type { SpreadsheetImportResult } from '@b32nio/spindle-shared/export/xlsx';
 import { readWorkbookParts, toImportExtras, XlsxPackage } from './index';
@@ -24,7 +24,7 @@ describe('the whole corpus', () => {
     expect(readable.length).toBeGreaterThanOrEqual(30);
   });
 
-  it.each(readable.map((f) => [f.id, f.filename]))('%s: every workbook-level part reads, with the sheets the exceljs reader finds', async (_id, filename) => {
+  it.each(readable.map((f) => [f.id, f.filename]))('%s: every workbook-level part reads, with the sheets the (frozen) exceljs reader found', async (_id, filename) => {
     const bytes = corpus(filename);
     const result = await readWorkbookParts(await XlsxPackage.open(bytes));
     expect(result.workbook.sheets.length).toBeGreaterThan(0);
@@ -36,7 +36,7 @@ describe('the whole corpus', () => {
       expect(xf.fillId).toBeLessThan(Math.max(styles.fills.length, 1));
       expect(xf.borderId).toBeLessThan(Math.max(styles.borders.length, 1));
     }
-    // differential on what the old reader also reports: the sheet names, in order, and the active tab
+    // differential on what the old reader also reported (the frozen oracle: oracle/README.md): the sheet names, in order, and the active tab
     let old;
     try {
       old = await importXlsxExceljs(bytes);

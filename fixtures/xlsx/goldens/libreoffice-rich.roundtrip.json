@@ -1,6 +1,6 @@
 {
   "diff": {
-    "added": 8,
+    "added": 0,
     "after": {
       "cells": 28,
       "formats": 0,
@@ -17,55 +17,11 @@
       "sheets": 2,
       "styles": 1
     },
-    "byField": {
-      "added sheets[].config.colWidths.*": 6,
-      "added sheets[].config.rowHeights.*": 2
-    },
+    "byField": {},
     "changed": 0,
-    "entries": [
-      {
-        "after": "66",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.A"
-      },
-      {
-        "after": "66",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.B"
-      },
-      {
-        "after": "66",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.C"
-      },
-      {
-        "after": "66",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.D"
-      },
-      {
-        "after": "66",
-        "kind": "added",
-        "path": "sheets[0].config.colWidths.E"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.6"
-      },
-      {
-        "after": "20",
-        "kind": "added",
-        "path": "sheets[0].config.rowHeights.7"
-      },
-      {
-        "after": "66",
-        "kind": "added",
-        "path": "sheets[1].config.colWidths.A"
-      }
-    ],
+    "entries": [],
     "removed": 0,
-    "total": 8,
+    "total": 0,
     "truncated": false
   },
   "exportWarnings": [],

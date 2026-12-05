@@ -34,13 +34,24 @@ export function toEditorThread(thread: SpreadsheetCommentThread): Omit<SheetComm
   };
 }
 
-/** What the exporter takes of a thread: the cell (from the anchor's current indices) and each comment's author and text; anything that is not a string is left to the writer to refuse. */
+/** The person id of a comment read from a file (the `xlsx:` prefix of `fileAuthorId` taken off), or `undefined` for an author of the editor's own (the writer makes the person from the name). */
+const personIdOf = (authorId: string): string | undefined => (authorId.startsWith('xlsx:') ? authorId.slice(5) : undefined);
+
+/**
+ * What the exporter takes of a thread: the cell (from the anchor's current indices) and each comment's author, person, date and text; anything
+ * that is not a string is left to the writer to refuse. A thread with replies, a resolved one, or one whose comments have dates (a note has none) is
+ * a threaded comment in the file; any other is a note.
+ */
 export function toFileThread(thread: SheetCommentThread, row: number, col: number): SpreadsheetCommentThread {
+  const dated = thread.comments.some((c) => c.createdAt !== UNKNOWN_DATE);
   return {
     row,
     col,
-    kind: thread.comments.length > 1 ? 'threaded' : 'note',
+    kind: thread.comments.length > 1 || thread.status === 'resolved' || dated ? 'threaded' : 'note',
     ...(thread.status === 'resolved' ? { resolved: true as const } : {}),
-    comments: thread.comments.map((c) => ({ author: c.authorName, text: c.body, ...(c.createdAt === UNKNOWN_DATE ? {} : { date: c.createdAt }) })),
+    comments: thread.comments.map((c) => {
+      const person = typeof c.authorId === 'string' ? personIdOf(c.authorId) : undefined;
+      return { author: c.authorName, text: c.body, ...(person === undefined ? {} : { authorId: person }), ...(c.createdAt === UNKNOWN_DATE ? {} : { date: c.createdAt }) };
+    }),
   };
 }

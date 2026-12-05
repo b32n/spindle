@@ -1,55 +1,16 @@
-import { foldSheetName, withSuffix, SHEET_NAME_MAX } from '../sheet-names';
+import { fileSheetNames, foldSheetName, type FileSheetNames } from '@b32nio/spindle-shared';
 import { sheetPrefix } from '../formula-parser/stable-ast';
 import { tokenizeLenient } from '../formula-parser/tokenizer';
 
-// The names Excel's file format allows for a sheet: 1 to 31 characters, none of `[ ] : * ? / \`, not starting or ending with an
-// apostrophe, not "History", and no two alike without regard to case. The editor's model holds the names as typed (it keeps a peer's
+// The names Excel's file format allows for a sheet: the rules are `fileSheetNames` of `@b32nio/spindle-shared`, the same function the package writer
+// uses, so the names in the formulas of the file are the names in `workbook.xml`. The editor's model holds the names as typed (it keeps a peer's
 // or an old document's name as it is), so the export makes each name fit; a name that changes is reported, and the formulas in the file
 // use the names the file has.
 
 /** The exported names, in the order of `names`, and the ones that changed (`from` is the model's name). */
-export interface ExportedSheetNames {
-  names: string[];
-  renamed: Array<{ from: string; to: string }>;
-}
+export type ExportedSheetNames = FileSheetNames;
 
-/** Cut to at most `SHEET_NAME_MAX` code units without splitting a surrogate pair. */
-function truncate(name: string): string {
-  if (name.length <= SHEET_NAME_MAX) return name;
-  let cut = SHEET_NAME_MAX;
-  const last = name.charCodeAt(cut - 1);
-  if (last >= 0xd800 && last <= 0xdbff) cut--;
-  return name.slice(0, cut);
-}
-
-/** `name` with what the file format forbids replaced or cut: `_` for a forbidden character, no apostrophe at either end, `Sheet` for nothing, `History_` for the reserved name. */
-function sanitize(name: string): string {
-  const unquoted = (s: string): string => s.replace(/^'+|'+$/g, '');
-  let out = truncate(unquoted(name.replace(/[[\]:*?/\\]/g, '_')));
-  out = unquoted(out);
-  if (out.trim() === '') out = 'Sheet';
-  if (out.toUpperCase() === 'HISTORY') out += '_';
-  return out;
-}
-
-export function exportSheetNames(modelNames: readonly string[]): ExportedSheetNames {
-  // exceljs compares names by lower-casing, Excel by upper-casing: a name is free when neither folding has met it
-  const upper = new Set<string>();
-  const lower = new Set<string>();
-  const taken = (name: string): boolean => upper.has(foldSheetName(name)) || lower.has(name.toLowerCase());
-  const names: string[] = [];
-  const renamed: ExportedSheetNames['renamed'] = [];
-  for (const from of modelNames) {
-    const base = sanitize(from);
-    let to = base;
-    for (let n = 2; taken(to); n++) to = withSuffix(base, ` (${n})`);
-    upper.add(foldSheetName(to));
-    lower.add(to.toLowerCase());
-    names.push(to);
-    if (to !== from) renamed.push({ from, to });
-  }
-  return { names, renamed };
-}
+export const exportSheetNames = (modelNames: readonly string[]): ExportedSheetNames => fileSheetNames(modelNames);
 
 /**
  * `formula` with the sheet prefixes that name a sheet in `renames` (folded model name to exported name) rewritten to the exported name.

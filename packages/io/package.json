@@ -1,7 +1,7 @@
 {
   "name": "@b32nio/spindle-io",
   "version": "0.4.1",
-  "description": "Optional XLSX and DOCX import/export, and the PPTX loss detector, for Spindle (exceljs, docx, jszip, fast-xml-parser)",
+  "description": "Optional XLSX and DOCX import/export, and the PPTX loss detector, for Spindle (docx, jszip, fast-xml-parser)",
   "repository": {
     "type": "git",
     "url": "https://github.com/b32n/spindle.git",
@@ -65,7 +65,6 @@
   "dependencies": {
     "@b32nio/spindle-shared": "^0.4.1",
     "docx": "^9.15.4",
-    "exceljs": "^4.4.0",
     "fast-xml-parser": "^5.12.1",
     "jszip": "^3.10.2"
   },

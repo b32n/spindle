@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 2,
-      "effect": "approximated: imported as comment threads with their replies; saved as a note holding the whole thread (the replies in its text, the resolved state not kept) until the writer can write threaded comments",
+      "effect": "kept: imported as comment threads with their authors, dates, replies and resolved state, and written back as threaded comments (with the note Excel keeps beside each for old versions); the persons are kept by name and id only",
       "id": "xlsx.comments.threaded",
       "label": "threaded comment(s)",
+      "state": "kept",
       "where": [
         "Notes"
       ]

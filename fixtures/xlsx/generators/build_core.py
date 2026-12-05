@@ -185,6 +185,17 @@ def names_scopes(path):
     b.write(path)
 
 
+def formula_too_long(path):
+    """Two LEN formulas of a long text at Excel's limit of 8,192 characters: one of exactly 8,192 (kept) and one of 8,193 (the importer keeps its value, not the formula), each with the value Excel would compute."""
+    b = X.Book(title="Formula over Excel's length limit")
+    sh = b.sheet("Limits")
+    sh.set(1, 1, "exactly 8,192 characters")
+    sh.set(1, 2, ("f", 'LEN("' + "x" * 8185 + '")', 8185, ""))
+    sh.set(2, 1, "8,193 characters")
+    sh.set(2, 2, ("f", 'LEN("' + "x" * 8186 + '")', 8186, ""))
+    b.write(path)
+
+
 def implicit_intersection(path):
     """Legacy formulas (no array mark, no cm) over a range in a scalar slot, with the results hand-authored from the plan's Excel values (not saved by Excel), and a dynamic-array reference over a blank cell."""
     b = X.Book(title="Implicit intersection in legacy formulas")

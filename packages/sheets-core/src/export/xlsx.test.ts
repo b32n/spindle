@@ -1,14 +1,63 @@
-import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { exportToXlsx, importFromXlsx } from './xlsx';
 import { describeImportLoss, hasImportLoss } from '@b32nio/spindle-shared';
 import { WorkbookImpl } from '../workbook';
 
-async function readBack(workbook: WorkbookImpl): Promise<ExcelJS.Workbook> {
-  const bytes = await exportToXlsx(workbook);
-  const out = new ExcelJS.Workbook();
-  // @ts-expect-error -- Buffer<ArrayBuffer> vs exceljs's plain Buffer type
-  await out.xlsx.load(Buffer.from(bytes));
-  return out;
+/** The written package, read as text: the assertions below are on the XML the export writes, not on what a reader makes of it. */
+interface Written {
+  workbook: string;
+  styles: string;
+  /** The sheet part (1-based), as written. */
+  sheet(n?: number): string;
+  /** The `<c>` element of a cell (`''` when none is written). */
+  cell(ref: string, n?: number): string;
+  /** The shared string a `t="s"` cell points at. */
+  text(ref: string, n?: number): string | undefined;
+  /** The `<xf>` of the cell's `s` index, with the font, fill, border and number format it points at. */
+  style(ref: string, n?: number): { xf: string; font: string; fill: string; border: string; numFmt: string | undefined };
+  sheetNames: string[];
+}
+
+const unescapeXml = (t: string) => t.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+/** The i-th child element `<tag>...</tag>` (or `<tag/>`) inside the first `<group>` of the styles part. */
+const nth = (xml: string, group: string, tag: string, i: number): string => {
+  const inner = new RegExp(`<${group}[^>]*>([\\s\\S]*?)</${group}>`).exec(xml)?.[1] ?? '';
+  return [...inner.matchAll(new RegExp(`<${tag}(?:\\s[^>]*?)?(?:/>|>[\\s\\S]*?</${tag}>)`, 'g'))][i]?.[0] ?? '';
+};
+
+async function readBack(workbook: WorkbookImpl): Promise<Written> {
+  const zip = await JSZip.loadAsync(await exportToXlsx(workbook));
+  const read = (name: string) => zip.file(name)!.async('string');
+  const [workbookXml, styles, strings] = await Promise.all([read('xl/workbook.xml'), read('xl/styles.xml'), read('xl/sharedStrings.xml')]);
+  const sheets = new Map<number, string>();
+  for (let n = 1; zip.file(`xl/worksheets/sheet${n}.xml`); n++) sheets.set(n, await read(`xl/worksheets/sheet${n}.xml`));
+  const sst = [...strings.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => unescapeXml([...m[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((t) => t[1]).join('')));
+  const sheet = (n = 1) => sheets.get(n)!;
+  const cell = (ref: string, n = 1) => new RegExp(`<c r="${ref}"(?:\\s[^>]*?)?(?:/>|>[\\s\\S]*?</c>)`).exec(sheet(n))?.[0] ?? '';
+  const attr = (xml: string, name: string) => new RegExp(`\\s${name}="([^"]*)"`).exec(xml)?.[1];
+  return {
+    workbook: workbookXml,
+    styles,
+    sheet,
+    cell,
+    sheetNames: [...workbookXml.matchAll(/<sheet name="([^"]*)"/g)].map((m) => unescapeXml(m[1])),
+    text: (ref, n) => {
+      const c = cell(ref, n);
+      return attr(c, 't') === 's' ? sst[Number(/<v>(\d+)<\/v>/.exec(c)![1])] : undefined;
+    },
+    style: (ref, n) => {
+      const xf = nth(styles, 'cellXfs', 'xf', Number(attr(cell(ref, n), 's') ?? 0));
+      const numFmtId = attr(xf, 'numFmtId');
+      const fmt = [...styles.matchAll(/<numFmt numFmtId="(\d+)" formatCode="([^"]*)"/g)].find((m) => m[1] === numFmtId);
+      return {
+        xf,
+        font: nth(styles, 'fonts', 'font', Number(attr(xf, 'fontId'))),
+        fill: nth(styles, 'fills', 'fill', Number(attr(xf, 'fillId'))),
+        border: nth(styles, 'borders', 'border', Number(attr(xf, 'borderId'))),
+        numFmt: fmt ? unescapeXml(fmt[2]) : undefined,
+      };
+    },
+  };
 }
 
 function freshWorkbook(): WorkbookImpl {
@@ -23,11 +72,11 @@ describe('exportToXlsx', () => {
     wb.setCellValue(undefined, 0, 2, true);
 
     const out = await readBack(wb);
-    const ws = out.worksheets[0];
-    expect(ws.name).toBe(wb.getSheet().name);
-    expect(ws.getCell(1, 1).value).toBe('hello');
-    expect(ws.getCell(1, 2).value).toBe(42);
-    expect(ws.getCell(1, 3).value).toBe(true);
+    expect(out.sheetNames[0]).toBe(wb.getSheet().name);
+    expect(out.text('A1')).toBe('hello');
+    expect(out.cell('B1')).toMatch(/^<c r="B1"[^>]*><v>42<\/v><\/c>$/);
+    expect(out.cell('B1')).not.toContain(' t=');
+    expect(out.cell('C1')).toMatch(/^<c r="C1"[^>]* t="b"><v>1<\/v><\/c>$/);
   });
 
   it('writes a formula with its calculated result', async () => {
@@ -37,9 +86,9 @@ describe('exportToXlsx', () => {
     wb.setFormula(undefined, 0, 2, '=SUM(A1:B1)');
 
     const out = await readBack(wb);
-    const cell = out.worksheets[0].getCell(1, 3);
-    expect(cell.formula).toBe('SUM(A1:B1)'); // no leading '=' in xlsx's own convention
-    expect(cell.result).toBe(5);
+    const cell = out.cell('C1');
+    expect(cell).toContain('<f>SUM(A1:B1)</f>'); // no leading '=' in xlsx's own convention
+    expect(cell).toContain('<v>5</v>');
   });
 
   it('never writes #CIRCULAR! (a circular reference exports as its Excel value, 0)', async () => {
@@ -48,15 +97,13 @@ describe('exportToXlsx', () => {
       wb.setCircularReferenceMode(mode);
       wb.setFormula(undefined, 0, 0, '=B1+1');
       wb.setFormula(undefined, 0, 1, '=A1+1');
-      const bytes = await exportToXlsx(wb);
-      const out = new ExcelJS.Workbook();
-      // @ts-expect-error -- Buffer<ArrayBuffer> vs exceljs's plain Buffer type
-      await out.xlsx.load(Buffer.from(bytes));
-      const ws = out.worksheets[0];
-      for (const cell of [ws.getCell(1, 1), ws.getCell(1, 2)]) {
-        expect(JSON.stringify(cell.value)).not.toContain('CIRCULAR');
-        expect(cell.result).toBe(0);
+      const out = await readBack(wb);
+      for (const cell of [out.cell('A1'), out.cell('B1')]) {
+        expect(cell).toContain('<f>');
+        expect(cell).not.toContain('CIRCULAR');
+        expect(cell).toContain('<v>0</v>');
       }
+      expect(out.sheet()).not.toContain('CIRCULAR');
     }
   });
 
@@ -75,13 +122,12 @@ describe('exportToXlsx', () => {
     wb.setCell(undefined, 0, 0, { styleId });
 
     const out = await readBack(wb);
-    const cell = out.worksheets[0].getCell(1, 1);
-    expect(cell.font?.bold).toBe(true);
-    expect(cell.font?.underline).toBe(true);
-    expect(cell.font?.color?.argb).toBe('FFFF0000');
-    expect((cell.fill as ExcelJS.FillPattern).fgColor?.argb).toBe('FF00FF00');
-    expect(cell.alignment?.horizontal).toBe('center');
-    expect(cell.alignment?.wrapText).toBe(true);
+    const { xf, font, fill } = out.style('A1');
+    expect(font).toContain('<b/>');
+    expect(font).toContain('<u/>');
+    expect(font).toContain('<color rgb="FFFF0000"/>');
+    expect(fill).toContain('<fgColor rgb="FF00FF00"/>');
+    expect(xf).toContain('<alignment horizontal="center" wrapText="1"/>');
   });
 
   it('translates a CSS border shorthand to an xlsx border', async () => {
@@ -91,9 +137,7 @@ describe('exportToXlsx', () => {
     wb.setCell(undefined, 0, 0, { styleId });
 
     const out = await readBack(wb);
-    const border = out.worksheets[0].getCell(1, 1).border?.top;
-    expect(border?.style).toBe('dashed');
-    expect(border?.color?.argb).toBe('FF123456');
+    expect(out.style('A1').border).toContain('<top style="dashed"><color rgb="FF123456"/></top>');
   });
 
   it('translates a currency format to an Excel number format code', async () => {
@@ -108,7 +152,7 @@ describe('exportToXlsx', () => {
     wb.setCell(undefined, 0, 0, { formatId });
 
     const out = await readBack(wb);
-    expect(out.worksheets[0].getCell(1, 1).numFmt).toBe('"$"#,##0.00');
+    expect(out.style('A1').numFmt).toBe('"$"#,##0.00');
   });
 
   it('carries merged regions, frozen panes, and hidden rows/columns', async () => {
@@ -122,11 +166,10 @@ describe('exportToXlsx', () => {
     wb.setCellValue(undefined, 2, 2, 'x');
 
     const out = await readBack(wb);
-    const ws = out.worksheets[0];
-    expect(ws.getCell(2, 2).isMerged).toBe(true);
-    expect(ws.views[0]).toMatchObject({ state: 'frozen', xSplit: 1, ySplit: 1 });
-    expect(ws.getRow(3).hidden).toBe(true);
-    expect(ws.getColumn(3).hidden).toBe(true);
+    expect(out.sheet()).toContain('<mergeCell ref="A1:B2"/>'); // B2 is inside it
+    expect(out.sheet()).toMatch(/<pane xSplit="1" ySplit="1"[^>]* state="frozen"\/>/);
+    expect(out.sheet()).toMatch(/<row r="3"[^>]* hidden="1"/);
+    expect(out.sheet()).toMatch(/<col min="3" max="3"[^>]* hidden="1"/);
   });
 
   it('exports every sheet, in order', async () => {
@@ -135,14 +178,18 @@ describe('exportToXlsx', () => {
     wb.addSheet('Third');
 
     const out = await readBack(wb);
-    expect(out.worksheets.map((ws) => ws.name)).toEqual(['Sheet1', 'Second', 'Third']);
+    expect(out.sheetNames).toEqual(['Sheet1', 'Second', 'Third']);
   });
 });
 
 describe('importFromXlsx on a file without worksheets', () => {
   it('rejects it and leaves the workbook untouched', async () => {
-    const empty = new ExcelJS.Workbook();
-    const bytes = new Uint8Array(await empty.xlsx.writeBuffer());
+    // a package whose workbook lists no sheet
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/></Types>');
+    zip.file('_rels/.rels', '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>');
+    zip.file('xl/workbook.xml', '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheets/></workbook>');
+    const bytes = await zip.generateAsync({ type: 'uint8array' });
     const wb = freshWorkbook();
     wb.setCellValue(undefined, 0, 0, 'keep');
     await expect(importFromXlsx(bytes, wb)).rejects.toThrow(/no worksheets/);
@@ -223,7 +270,7 @@ describe('exportToXlsx -> importFromXlsx round-trips', () => {
     await importFromXlsx(await exportToXlsx(wb), wb2);
     expect(wb2.getSheet().name).toBe('Second');
     const out = await readBack(wb);
-    expect(out.views[0].activeTab).toBe(1);
+    expect(out.workbook).toMatch(/<workbookView [^>]*activeTab="1"/);
   });
 
   it('round-trips plain values, formulas, and every sheet', async () => {

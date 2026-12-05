@@ -196,16 +196,16 @@ describe('runXlsxFixture with a scripted API', () => {
     expect(second.roundtrip).toMatchObject({ status: 'reimport-error', exportWarnings: ['kept'] });
     // the adapter over the real core passes the option on
     const real = new WorkbookImpl('w', 'W');
+    // (two threads on one cell are written as one note, which the export tells)
+    const anchor = { rowId: real.getSheet().ensureRowId(0), colId: real.getSheet().ensureColId(0) };
     real.getSheet().comments.addImported([
-      { id: 't', status: 'open', createdAt: '2026-01-01T00:00:00.000Z', anchor: { rowId: real.getSheet().ensureRowId(0), colId: real.getSheet().ensureColId(0) }, comments: [
-        { id: 'c1', authorId: 'a', authorName: 'A', body: 'q', createdAt: '2026-01-01T00:00:00.000Z', mentions: [] },
-        { id: 'c2', authorId: 'b', authorName: 'B', body: 'a', createdAt: '2026-01-02T00:00:00.000Z', mentions: [] },
-      ] } as never,
+      { id: 't1', status: 'open', createdAt: '2026-01-01T00:00:00.000Z', anchor, comments: [{ id: 'c1', authorId: 'a', authorName: 'A', body: 'q', createdAt: '2026-01-01T00:00:00.000Z', mentions: [] }] } as never,
+      { id: 't2', status: 'open', createdAt: '2026-01-02T00:00:00.000Z', anchor, comments: [{ id: 'c2', authorId: 'b', authorName: 'B', body: 'a', createdAt: '2026-01-02T00:00:00.000Z', mentions: [] }] } as never,
     ]);
     const via: string[] = [];
     await sourceApi.exportToXlsx(real, { onWarning: (m) => via.push(m) });
     expect(via).toHaveLength(1);
-    expect(via[0]).toMatch(/1 comment thread\(s\) were saved as notes/);
+    expect(via[0]).toMatch(/2 comment thread\(s\) were saved as notes/);
   });
 
   it('removes the checkout path from error messages', async () => {
