@@ -120,12 +120,22 @@ describe('validateXlsxPackage: what it reports', () => {
   it('copes with parts that are missing, attributes that are not there, absolute and external targets, and phonetic text', async () => {
     // absolute and external relationship targets, a shapeId left out and phonetic runs (not text) are all right
     let bytes = await changed(good, 'xl/worksheets/_rels/sheet1.xml.rels', (t) => t.replace('../comments1.xml', '/xl/comments1.xml').replace('</Relationships>', '<Other/><Relationship Id="rExt" Type="x/hyperlink" Target="https://example.com/" TargetMode="External"/></Relationships>'));
-    bytes = await changed(bytes, 'xl/comments1.xml', (t) => t.replace(/ shapeId="0"/g, '').replace('a note', `${'x'.repeat(32_767)}</t></r><rPh><t>${'y'.repeat(50)}</t></rPh><r><t>`).replace('<text><t xml:space="preserve">', '<text><r><t xml:space="preserve">').replace(/<\/t><\/text>/, '</t></r></text>'));
-    expect(await problemsOf(bytes)).toBe('');
+    bytes = await changed(bytes, 'xl/comments1.xml', (t) => t.replace(/ shapeId="0"/g, '').replace('a note', `${'x'.repeat(32_767)}</t></r><rPh sb="0" eb="1"><t>${'y'.repeat(50)}</t></rPh><r><t>`).replace('<text><t xml:space="preserve">', '<text><r><t xml:space="preserve">').replace(/<\/t><\/text>/, '</t></r></text>'));
+    // (an element that is no Relationship is skipped by the relationship check; the schema check is the one that says it is not allowed)
+    expect(await problemsOf(bytes)).toBe('xl/worksheets/_rels/sheet1.xml.rels: <Other> is not a child the schema gives <Relationships>');
     // attributes that are not there
     bytes = await changed(good, '[Content_Types].xml', (t) => t.replace('</Types>', '<Default/><Override/></Types>'));
     // (an empty Default names no part and breaks none; an Override that names no part is one for a part that is not there)
-    expect(await problemsOf(bytes)).toBe('[Content_Types].xml has an Override for , which is not a part of the package');
+    // (and the schema check says what each of them lacks)
+    expect(await problemsOf(bytes)).toBe(
+      [
+        '[Content_Types].xml has an Override for , which is not a part of the package',
+        '[Content_Types].xml: <Default> lacks the attribute ContentType, which the schema requires',
+        '[Content_Types].xml: <Default> lacks the attribute Extension, which the schema requires',
+        '[Content_Types].xml: <Override> lacks the attribute ContentType, which the schema requires',
+        '[Content_Types].xml: <Override> lacks the attribute PartName, which the schema requires',
+      ].join('\n')
+    );
     bytes = await changed(good, 'xl/worksheets/_rels/sheet1.xml.rels', (t) => t.replace('</Relationships>', '<Relationship/></Relationships>'));
     expect(await problemsOf(bytes)).toMatch(/relationship id "" is empty or used twice[\s\S]*points at , which is not a part/);
     bytes = await changed(good, 'xl/comments1.xml', (t) => t.replace(' ref="A1"', '').replace(' authorId="0"', ''));

@@ -3,11 +3,12 @@ import { scanXml } from './read/sax';
 import { decodeStringEscapes } from './read/shared-strings';
 import { parseXml, NOT_XML, type XmlElement } from './xml';
 import { checkFiltersAndLinks } from './validate-filter-links';
+import { checkSchema } from './schema/check-schema';
 
 // ---------------------------------------------------------------------------
 // The structural validator of an XLSX package (A4 of the fidelity plan): one check over the whole package, run by every test of the writer
-// on every package it makes and by every fixture round trip. It is NOT a validation against the ECMA-376 schema files (none is in the
-// repository and none is added): it checks what makes Excel say a file needs repair and CI cannot see,
+// on every package it makes and by every fixture round trip. It is NOT a run of the ECMA-376 schema files (they are not in the
+// repository): its attribute and child checks come from a list made from them; it checks what makes Excel say a file needs repair and CI cannot see,
 //   - the zip: no two entries with one name (read from the central directory, which a zip library would hide);
 //   - every XML part is well-formed (balanced) and holds no character XML cannot hold;
 //   - [Content_Types].xml: an Override or a Default for every part, every Override names a part that is there, and the types of the
@@ -26,6 +27,9 @@ import { checkFiltersAndLinks } from './validate-filter-links';
 //   - the notes of each sheet (comments parts and VML drawings) and its threaded comments (ids, parents, persons, the placeholder note);
 //   - the filter, the sort and the links of each worksheet (`validate-filter-links.ts`);
 //   - docProps: well-formed, and the package does not claim to have been written by Excel.
+//   - every XML part against the allow-list made from the ECMA-376 schemas (`schema/`): each element one its parent may hold, each attribute one
+//     its element may carry, the required ones present, every value one the schema allows for it. (Order and counts are the checks above.)
+//   It is still NOT the schema itself: the xsd:sequence order, the number of occurrences and the references between parts are checked by the code here.
 // Part of the test support, not of the build.
 // ---------------------------------------------------------------------------
 
@@ -63,6 +67,22 @@ const EXPECTED_TYPES: ReadonlyArray<[RegExp, string]> = [
   [/^xl\/persons\/person\.xml$/, 'application/vnd.ms-excel.person+xml'],
   [/^docProps\/core\.xml$/, 'application/vnd.openxmlformats-package.core-properties+xml'],
   [/^docProps\/app\.xml$/, 'application/vnd.openxmlformats-officedocument.extended-properties+xml'],
+];
+/** The schema root each kind of XML part must have (`schema/check-schema.ts` checks the part's elements and attributes against the schema from it). */
+const SCHEMA_ROOTS: ReadonlyArray<[RegExp, string]> = [
+  [/^\[Content_Types\]\.xml$/, 'ct:Types'],
+  [/\.rels$/, 'rel:Relationships'],
+  [/^xl\/workbook\.xml$/, 'm:workbook'],
+  [/^xl\/worksheets\/[^/]+\.xml$/, 'm:worksheet'],
+  [/^xl\/styles\.xml$/, 'm:styleSheet'],
+  [/^xl\/sharedStrings\.xml$/, 'm:sst'],
+  [/^xl\/comments[^/]*\.xml$/, 'm:comments'],
+  [/^xl\/metadata\.xml$/, 'm:metadata'],
+  [/^xl\/threadedComments\/[^/]+\.xml$/, 'tc:ThreadedComments'],
+  [/^xl\/persons\/person\.xml$/, 'tc:personList'],
+  [/\.vml$/, 'vml'],
+  [/^docProps\/app\.xml$/, 'ep:Properties'],
+  [/^docProps\/core\.xml$/, 'cp:coreProperties'],
 ];
 const SHEET_NAME_FORBIDDEN = /[[\]:*?/\\]/;
 const GUID = /^\{[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}\}$/;
@@ -523,6 +543,10 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
     return ['the bytes are not a zip'];
   }
   await checkZipAndTypes(zipEntryNames(bytes), zip, c);
+  for (const [part, text] of c.texts) {
+    const root = SCHEMA_ROOTS.find(([pattern]) => pattern.test(part))?.[1];
+    if (root !== undefined) problems.push(...checkSchema(part, text, root));
+  }
   checkRelationships(c);
   const book = checkWorkbook(c);
   const { formats } = checkStyles(c);
