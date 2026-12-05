@@ -52,6 +52,12 @@ importXlsx(bytes, { limits }).then(
         sharedStrings: result.sharedStrings?.length ?? 0,
         definedNames: result.workbook?.definedNames.length ?? 0,
         keptRelationships: result.workbook?.sheets.reduce((n, s) => n + s.rels.length, 0) ?? 0,
+        opaque: {
+          parts: result.opaque?.workbook.parts.length ?? 0,
+          bytes: (result.opaqueParts ?? []).reduce((n, p) => n + p.bytes.length, 0),
+          dropped: (result.opaqueDropped ?? []).reduce((n, d) => n + (d.count ?? 1), 0),
+          fragments: result.sheets.reduce((n, sh) => n + (sh.opaque?.fragments.length ?? 0), 0),
+        },
         warnings: result.warnings.length,
         warningChars: result.warnings.reduce((n, w) => n + w.length, 0),
         firstWarnings: result.warnings.slice(0, 40),

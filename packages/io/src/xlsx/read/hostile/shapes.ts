@@ -216,6 +216,40 @@ export const SHAPES = {
     const rels = relsOfKind(400_000, 'hyperlink');
     return manySheets(3, () => sheet(''), (i) => ({ [`xl/worksheets/_rels/sheet${i}.xml.rels`]: rels }));
   },
+  // kept content (S15): relationships are followed from the elements a sheet keeps, and a file chooses how many and how deep
+  'opaque-19k-parts': () => {
+    const files: Record<string, string> = { 'xl/worksheets/sheet1.xml': sheet('').replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>').replace(MAIN_NS, `${MAIN_NS} ${REL_NS}`), 'xl/drawings/drawing1.xml': '<d/>' };
+    for (let i = 0; i < 19_000; i++) files[`xl/media/p${i}.xml`] = '<p/>';
+    files['xl/drawings/_rels/drawing1.xml.rels'] = relsXml(Array.from({ length: 19_000 }, (_, i) => [`r${i}`, 'x', `../media/p${i}.xml`] as [string, string, string]));
+    files['xl/worksheets/_rels/sheet1.xml.rels'] = relsXml([['rId1', 'drawing', '../drawings/drawing1.xml']]);
+    return files;
+  },
+  'opaque-chain-5000': () => {
+    const files: Record<string, string> = { 'xl/worksheets/sheet1.xml': sheet('').replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>').replace(MAIN_NS, `${MAIN_NS} ${REL_NS}`), 'xl/worksheets/_rels/sheet1.xml.rels': relsXml([['rId1', 'drawing', '../chain/p0.xml']]) };
+    for (let i = 0; i < 5000; i++) {
+      files[`xl/chain/p${i}.xml`] = '<p/>';
+      files[`xl/chain/_rels/p${i}.xml.rels`] = relsXml([['r', 'x', `p${i + 1}.xml`]]);
+    }
+    files['xl/chain/p5000.xml'] = '<p/>';
+    return files;
+  },
+  'opaque-complete-graph-1500': () => {
+    const files: Record<string, string> = { 'xl/worksheets/sheet1.xml': sheet('').replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>').replace(MAIN_NS, `${MAIN_NS} ${REL_NS}`), 'xl/worksheets/_rels/sheet1.xml.rels': relsXml([['rId1', 'drawing', '../g/p0.xml']]) };
+    const all = relsXml(Array.from({ length: 1500 }, (_, j) => [`r${j}`, 'x', `p${j}.xml`] as [string, string, string]));
+    for (let i = 0; i < 1500; i++) {
+      files[`xl/g/p${i}.xml`] = '<p/>';
+      files[`xl/g/_rels/p${i}.xml.rels`] = all;
+    }
+    return files;
+  },
+  'opaque-1000-sheets-one-drawing': () => {
+    const part = '<d/>';
+    return manySheets(
+      1000,
+      () => sheet('').replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>').replace(MAIN_NS, `${MAIN_NS} ${REL_NS}`),
+      (i) => ({ [`xl/worksheets/_rels/sheet${i}.xml.rels`]: relsXml([['rId1', 'drawing', '../drawings/d.xml']]), 'xl/drawings/d.xml': part })
+    );
+  },
   'cells-4x1500k': () => {
     const part = bytesOf(sheet(numberRows(100_000)));
     return manySheets(4, () => part);

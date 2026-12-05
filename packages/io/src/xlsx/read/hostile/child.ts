@@ -205,6 +205,8 @@ export interface Probe {
   sharedStrings: number;
   definedNames: number;
   keptRelationships: number;
+  /** The kept content (S15): parts and their bytes, what was left out, and the sheet elements kept. */
+  opaque: { parts: number; bytes: number; dropped: number; fragments: number };
   warnings: number;
   warningChars: number;
   firstWarnings: string[];
