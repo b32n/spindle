@@ -56,8 +56,14 @@ export function neverKept(kind: string, target: string, contentType: string): Ne
   return undefined;
 }
 
-/** URI schemes an external relationship target may have and still be written back: the ones a link may use, and `file` (the external workbook links of Excel are file paths). A target with no scheme is a path. */
-const SAFE_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'mailto', 'tel', 'ftp', 'file']);
+/**
+ * URI schemes an external relationship target may have and still be written back: the ones a link may use (the S10/SD12 rule: `http`, `https`, `mailto`, `tel`).
+ * `file` and `ftp` are not among them: a kept part is handed on as it came, and a `file:` or `ftp:` address is what a reader downstream may open on its own
+ * (a local path, a server of the file's choosing). The text of ECMA-376 on the targets of external relationships (an external link's path, a linked object) was not
+ * available to quote, so there is no reason found to treat a workbook link differently: the same rule applies, and an element that names such an address is left out.
+ * A target with no scheme is a path (a relative path, a drive, a UNC path) and is kept as written, never fetched.
+ */
+const SAFE_SCHEMES: ReadonlySet<string> = new Set(['http', 'https', 'mailto', 'tel']);
 
 /** The longest external target kept (characters): a path or an address, never data. */
 export const MAX_EXTERNAL_TARGET = 4096;
@@ -71,7 +77,7 @@ const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 /**
  * Whether an external relationship target (the text as written) is kept: no control or line-break character (a scheme can be hidden behind one),
  * at most `MAX_EXTERNAL_TARGET` characters, and either no scheme (a path) or one of `SAFE_SCHEMES`. Anything else (`javascript:`, `data:`, `vbscript:`,
- * `ms-excel:`, `\\` UNC paths are paths and are kept) is not written back, and the element that names it is left out (never fetched either way).
+ * `ms-excel:`, `file:`, `ftp:`, any other scheme; `\\` UNC paths are paths and are kept) is not written back, and the element that names it is left out (never fetched either way).
  */
 export function safeExternalTarget(target: string): boolean {
   if (target.length > MAX_EXTERNAL_TARGET || CONTROL.test(target)) return false;

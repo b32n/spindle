@@ -48,4 +48,19 @@ describeHeavy('hostile kept content', () => {
     expect(r.probe.opaque).toMatchObject({ parts: 0, bytes: 0, fragments: 0, dropped: 1 });
     expect(r.probe.firstWarnings.some((w) => /document type declaration/.test(w))).toBe(true);
   }, 60_000);
+
+  it.each([
+    ['opaque-doctype-system', /document type declaration/],
+    ['opaque-doctype-public', /document type declaration/],
+    ['opaque-entity-external', /document type declaration/],
+    ['opaque-entity-parameter', /document type declaration/],
+    ['opaque-processing-instruction', /processing instruction/],
+    ['opaque-deep-nesting', /not well-formed/],
+    ['opaque-many-attributes', /not well-formed/],
+  ] as const)('%s: a kept drawing with that markup is left out and told, in a child with a small heap and a time limit', async (shape, why) => {
+    const r = await run(shape, 128, 30_000);
+    expect(survived(r)).toEqual(SURVIVED);
+    expect(r.probe.opaque).toMatchObject({ parts: 0, bytes: 0, fragments: 0, dropped: 1 });
+    expect(r.probe.firstWarnings.some((w) => why.test(w))).toBe(true);
+  }, 60_000);
 });

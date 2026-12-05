@@ -11,11 +11,12 @@ import type {
   XlsxOpaqueRel,
 } from '@b32nio/spindle-shared/export/xlsx';
 import { DEFAULT_IMPORT_LIMITS, isUnsafePartName } from '../../common/safe-zip';
-import { isWellFormedText } from '../opaque/closure';
+import { isWellFormed, unsafeMarkup, isWellFormedText } from '../opaque/closure';
 import { relationshipIds, wrappedElement } from '../opaque/fragments';
-import { KEPT_SHEET_ELEMENTS, KEPT_WORKBOOK_ELEMENTS, LEGACY_DRAWING_GROUP, MAX_EXTERNAL_TARGET, safeExternalTarget } from '../opaque/policy';
+import { KEPT_SHEET_ELEMENTS, KEPT_WORKBOOK_ELEMENTS, isXmlContent, LEGACY_DRAWING_GROUP, MAX_EXTERNAL_TARGET, safeExternalTarget } from '../opaque/policy';
 import { isIgnoredErrorFlag, MAX_BREAKS, MAX_IGNORED_ERRORS, MAX_IGNORED_RANGES } from '../opaque/structured';
 import { CappedWarnings } from '../read/capped';
+import { decodePart } from '../read/package';
 import { MAX_COL, MAX_ROW } from '../read/cell-ref';
 import { NOT_XML } from '../xml';
 import { readTable, tableProblem, type TableFacts } from './tables';
@@ -172,6 +173,16 @@ export class OpaqueWriter {
       if (typeof part.contentType !== 'string' || !CONTENT_TYPE.test(part.contentType) || !this.bytes.has(part.hash)) {
         this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', 'its content type is not valid or its bytes are not there');
         continue;
+      }
+      // the bytes are written as they are, so what the reader refuses in a part it keeps is refused here too (a model can hold what no file was read as): markup
+      // that is not well-formed (nesting and attributes within the scanner's bounds), a DOCTYPE, an entity declaration or a processing instruction
+      if (isXmlContent(part.contentType, name)) {
+        const bytes = this.bytes.get(part.hash) as Uint8Array;
+        const unsafe = isWellFormed(bytes) ? unsafeMarkup(decodePart(bytes)) : 'markup that is not well-formed XML';
+        if (unsafe !== undefined) {
+          this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', `it holds ${unsafe}`);
+          continue;
+        }
       }
       byName.set(name.toLowerCase(), part);
     }

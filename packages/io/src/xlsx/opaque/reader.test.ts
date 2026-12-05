@@ -109,13 +109,18 @@ describe('the elements of a sheet that are kept', () => {
     expect(r.sheets[0].opaque?.fragments.map((f) => f.element)).toEqual(['tableParts', 'extLst']);
   });
 
-  it('an element can name an address outside the package (kept as written, never fetched) unless its scheme is unsafe', async () => {
+  it('an element can name an address outside the package (kept as written, never fetched) unless its scheme is not http, https, mailto or tel', async () => {
     const link = (target: string): Book => ({ sheets: [{ tail: '<oleObjects><oleObject progId="Excel.Sheet.8" r:id="rId1"/></oleObjects>', rels: [['rId1', 'oleObject', target, 'External']] }] });
-    const ok = await read(link('file:///C:/Users/a/Book3.xls'));
-    expect(ok.sheets[0].opaque?.fragments[0].rels).toEqual([{ id: 'rId1', type: expect.stringMatching(/oleObject$/), target: 'file:///C:/Users/a/Book3.xls', external: true }]);
-    const bad = await read(link('javascript:alert(1)'));
-    expect(bad.sheets[0].opaque).toBeUndefined();
-    expect(bad.opaqueDropped).toEqual([expect.objectContaining({ what: 'oleObjects', reason: 'invalid', detail: expect.stringContaining('address that is not kept') })]);
+    for (const target of ['Book3.xls', '..\\Book3.xls', 'https://example.com/Book3.xls']) {
+      const ok = await read(link(target));
+      expect(ok.sheets[0].opaque?.fragments[0].rels).toEqual([{ id: 'rId1', type: expect.stringMatching(/oleObject$/), target, external: true }]);
+    }
+    // (the rule of the hyperlinks: file and ftp addresses are not kept either, whatever the case, the blanks or the control characters in front)
+    for (const target of ['javascript:alert(1)', 'file:///C:/Users/a/Book3.xls', 'FILE:///etc/passwd', ' \u00a0ftp://h/x', 'ftp://h/x', '\u0001file:///x', '\tjavascript:x']) {
+      const bad = await read(link(target));
+      expect(bad.sheets[0].opaque).toBeUndefined();
+      expect(bad.opaqueDropped).toEqual([expect.objectContaining({ what: 'oleObjects', reason: 'invalid', detail: expect.stringContaining('address that is not kept') })]);
+    }
   });
 
   it('a relationship that no element names and that is not a pivot table is not kept, and the part is told as an orphan', async () => {
@@ -328,7 +333,7 @@ describe('the workbook\'s own elements', () => {
       workbookRels: [['rId2', 'externalLink', 'externalLinks/externalLink1.xml'], ['rId3', 'pivotCacheDefinition', 'pivotCache/pivotCacheDefinition1.xml'], ['rId4', 'http://schemas.microsoft.com/office/2007/relationships/slicerCache', 'slicerCaches/slicerCache1.xml'], ['rId5', 'customXml', '../customXml/item1.xml'], ['rId6', 'theme', 'theme/theme1.xml']],
       files: {
         'xl/externalLinks/externalLink1.xml': '<externalLink/>',
-        'xl/externalLinks/_rels/externalLink1.xml.rels': relsXml([['rId1', 'externalLinkPath', 'file:///C:/Users/a/Book2.xlsx', 'External']]),
+        'xl/externalLinks/_rels/externalLink1.xml.rels': relsXml([['rId1', 'externalLinkPath', 'Book2.xlsx', 'External']]),
         'xl/pivotCache/pivotCacheDefinition1.xml': '<pivotCacheDefinition/>',
         'xl/slicerCaches/slicerCache1.xml': '<s/>',
         'customXml/item1.xml': '<item/>',
@@ -339,7 +344,19 @@ describe('the workbook\'s own elements', () => {
     expect(w.fragments.map((f) => f.element)).toEqual(['workbookProtection', 'externalReferences', 'oleSize', 'customWorkbookViews', 'pivotCaches', 'extLst']);
     expect(w.rels).toEqual([{ id: 'rId5', type: expect.stringMatching(/customXml$/), target: 'customXml/item1.xml' }]);
     expect(names(r)).toEqual(['customXml/item1.xml', 'xl/externalLinks/externalLink1.xml', 'xl/pivotCache/pivotCacheDefinition1.xml', 'xl/slicerCaches/slicerCache1.xml']);
-    expect(w.parts.find((p) => p.name === 'xl/externalLinks/externalLink1.xml')?.rels).toEqual([{ id: 'rId1', type: expect.stringMatching(/externalLinkPath$/), target: 'file:///C:/Users/a/Book2.xlsx', external: true }]);
+    expect(w.parts.find((p) => p.name === 'xl/externalLinks/externalLink1.xml')?.rels).toEqual([{ id: 'rId1', type: expect.stringMatching(/externalLinkPath$/), target: 'Book2.xlsx', external: true }]);
+  });
+
+  it('an external link to a workbook by a file: address is left out like any other unsafe scheme (no reason to treat it differently was found)', async () => {
+    const r = await read({
+      sheets: [{}],
+      workbook: '<externalReferences><externalReference r:id="rId2"/></externalReferences>',
+      workbookRels: [['rId2', 'externalLink', 'externalLinks/externalLink1.xml']],
+      files: { 'xl/externalLinks/externalLink1.xml': '<externalLink/>', 'xl/externalLinks/_rels/externalLink1.xml.rels': relsXml([['rId1', 'externalLinkPath', 'file:///C:/Users/a/Book2.xlsx', 'External']]) },
+    });
+    expect(r.opaque?.workbook.fragments).toEqual([]);
+    expect(names(r)).toEqual([]);
+    expect((r.opaqueDropped ?? []).map((d) => [d.what, d.reason])).toEqual([['externalReferences', 'invalid']]);
   });
 
   it('a repeated element is left out, a markup-compatibility block of the workbook is not kept, and a failing element or custom XML is told', async () => {

@@ -219,6 +219,57 @@ describe('the graph of parts', () => {
   });
 });
 
+describe('the parts a model holds (they are written as they are, so they are looked at again)', () => {
+  const nested = (n: number): string => `${'<a>'.repeat(n)}${'</a>'.repeat(n)}`;
+  const bomb = `<?xml version="1.0"?><!DOCTYPE d [<!ENTITY e0 "lol">${Array.from({ length: 8 }, (_, i) => `<!ENTITY e${i + 1} "${`&e${i};`.repeat(10)}">`).join('')}]><d>&e8;</d>`;
+  const bad: Array<[string, string, RegExp]> = [
+    ['a nested-entity DOCTYPE (10^8 at &e8;)', bomb, /document type declaration/],
+    ['an external DOCTYPE', '<!DOCTYPE d SYSTEM "file:///etc/passwd"><d/>', /document type declaration/],
+    ['a public DOCTYPE', '<!DOCTYPE d PUBLIC "-//X//EN" "http://x/d.dtd"><d/>', /document type declaration/],
+    ['an external entity', '<!ENTITY x SYSTEM "file:///etc/passwd"><d/>', /entity declaration/],
+    ['a parameter entity', '<!ENTITY % p "x"><d/>', /entity declaration/],
+    ['a processing instruction', '<?xml version="1.0"?><?xml-stylesheet href="x"?><d/>', /processing instruction/],
+    ['a processing instruction with no XML declaration', '<?php x?><d/>', /processing instruction/],
+    ['nesting past the depth the importers bound', nested(300), /not well-formed/],
+    ['more attributes than the importers bound', `<d ${Array.from({ length: 1100 }, (_, i) => `a${i}="1"`).join(' ')}/>`, /not well-formed/],
+    ['markup that is not well-formed', '<d><e></d>', /not well-formed/],
+  ];
+
+  it.each(bad)('does not write a part with %s, and tells it', async (_what, text, why) => {
+    const made = parts(['customXml/ok.xml', '<ok/>'], ['customXml/bad.xml', text]);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'customXml/ok.xml'), rel('rId2', 'customXml', 'customXml/bad.xml')]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    // (the part, and the relationship that names it)
+    expect(warnings).toEqual([expect.stringMatching(why), expect.stringContaining('is not there or is not valid')]);
+    expect(warnings[0]).toContain(INVALID_PARTS_ID);
+    expect(warnings[0]).toContain('customXml/bad.xml');
+    const written = await names(pkg);
+    expect(written).toContain('customXml/ok.xml');
+    expect(written).not.toContain('customXml/bad.xml');
+  });
+
+  it('writes a part with only the XML declaration at its start (and a byte order mark), and one that is not XML (binary)', async () => {
+    const made = parts(['customXml/a.xml', '\uFEFF<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<d><!-- a comment --></d>'], ['xl/media/a.png', new Uint8Array([0x3c, 0x3f, 0x3c, 0x21]), undefined, 'image/png']);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'customXml/a.xml')]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(warnings).toEqual([]);
+    expect(await names(pkg)).toContain('customXml/a.xml');
+  });
+
+  it.each(['file:///C:/x.xlsx', 'FILE:///etc/passwd', 'ftp://h/x', ' \u00a0ftp://h/x', '\u0001file:///x', 'javascript:alert(1)'])('does not write a part whose relationship goes to %p, nor an element that names such a relationship', async (target) => {
+    const made = parts(['customXml/a.xml', '<a/>', [rel('rId1', 'externalLinkPath', target, true)]], ['customXml/b.xml', '<b/>']);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [frag('extLst', '<extLst r:id="rId1"/>', [rel('rId1', 'hyperlink', target, true)])], [rel('rId5', 'customXml', 'customXml/a.xml'), rel('rId6', 'customXml', 'customXml/b.xml')]));
+    expect(Object.keys(w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml'))).toEqual([]);
+    w.finish();
+    expect(warnings.length).toBeGreaterThanOrEqual(2);
+    expect(warnings.every((m) => m.startsWith(`${INVALID_PARTS_ID}: `))).toBe(true);
+    expect(await names(pkg)).not.toContain('customXml/a.xml');
+    expect(await names(pkg)).toContain('customXml/b.xml');
+  });
+});
+
 describe('the elements of the workbook', () => {
   const draw = parts(['xl/externalLinks/e1.xml', '<e/>', [rel('rId1', 'externalLinkPath', 'Book2.xlsx', true)]]);
 
@@ -273,11 +324,11 @@ describe('the elements of the workbook', () => {
 
   it('writes an element that names an address outside the package under the id it gives, and the same relationship twice', async () => {
     const made = parts(['xl/a.xml', '<a/>']);
-    const link = rel('rId1', 'oleObject', 'file:///C:/x.xls', true);
+    const link = rel('rId1', 'oleObject', '..\\x.xls', true);
     const { w, pkg, warnings } = writer(made, content(made.graph, [frag('oleSize', '<oleSize r:id="rId1"/>', [link]), frag('extLst', '<extLst r:id="rId1"/>', [link])]));
     const rels = pkg.rels('xl/workbook.xml');
     expect(Object.keys(w.workbook(rels, 'xl/workbook.xml'))).toEqual(['oleSize', 'extLst']);
-    expect(rels.list).toEqual([{ id: 'rId1', type: link.type, target: 'file:///C:/x.xls', external: true }]);
+    expect(rels.list).toEqual([{ id: 'rId1', type: link.type, target: '..\\x.xls', external: true }]);
     expect(warnings).toEqual([]);
   });
 

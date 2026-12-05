@@ -29,6 +29,14 @@ function basePackage(): Parts {
 }
 
 const styles = (body: string) => ({ 'xl/styles.xml': `<styleSheet ${MAIN_NS}>${body}</styleSheet>` });
+/** A package whose one sheet keeps a drawing part with this text. */
+const keptDrawing = (text: string): Parts => ({
+  'xl/worksheets/sheet1.xml': sheet('').replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>').replace(MAIN_NS, `${MAIN_NS} ${REL_NS}`),
+  'xl/worksheets/_rels/sheet1.xml.rels': relsXml([['rId1', 'drawing', '../drawings/drawing1.xml']]),
+  'xl/drawings/drawing1.xml': text,
+});
+/** Entity declarations that nest: each is ten of the one before, so `&e8;` stands for 10^8 copies of `lol`. */
+const nestedEntities = ['<!ENTITY e0 "lol">', ...Array.from({ length: 8 }, (_, i) => `<!ENTITY e${i + 1} "${`&e${i};`.repeat(10)}">`)].join('');
 const strings = (body: string) => ({ 'xl/sharedStrings.xml': `<sst ${MAIN_NS}>${body}</sst>` });
 
 /**
@@ -251,14 +259,16 @@ export const SHAPES = {
     );
   },
   // a kept drawing whose DOCTYPE nests entities (each one ten of the one before: `&e8;` stands for 10^8 copies of the text): it is left out, never written back
-  'opaque-entity-bomb': () => {
-    const entities = ['<!ENTITY e0 "lol">', ...Array.from({ length: 8 }, (_, i) => `<!ENTITY e${i + 1} "${`&e${i};`.repeat(10)}">`)].join('');
-    return {
-      'xl/worksheets/sheet1.xml': sheet('').replace('</worksheet>', '<drawing r:id="rId1"/></worksheet>').replace(MAIN_NS, `${MAIN_NS} ${REL_NS}`),
-      'xl/worksheets/_rels/sheet1.xml.rels': relsXml([['rId1', 'drawing', '../drawings/drawing1.xml']]),
-      'xl/drawings/drawing1.xml': `<?xml version="1.0"?><!DOCTYPE d [${entities}]><d>&e8;</d>`,
-    };
-  },
+  'opaque-entity-bomb': () => keptDrawing(`<?xml version="1.0"?><!DOCTYPE d [${nestedEntities}]><d>&e8;</d>`),
+  // the other forms a kept part may take markup that a reader downstream could act on: external and public DOCTYPEs, an external entity, a parameter entity, a processing instruction
+  'opaque-doctype-system': () => keptDrawing('<?xml version="1.0"?><!DOCTYPE d SYSTEM "file:///etc/passwd"><d/>'),
+  'opaque-doctype-public': () => keptDrawing('<?xml version="1.0"?><!DOCTYPE d PUBLIC "-//X//EN" "http://127.0.0.1:9/d.dtd"><d/>'),
+  'opaque-entity-external': () => keptDrawing('<?xml version="1.0"?><!DOCTYPE d [<!ENTITY x SYSTEM "file:///etc/passwd">]><d>&x;</d>'),
+  'opaque-entity-parameter': () => keptDrawing(`<?xml version="1.0"?><!DOCTYPE d [<!ENTITY % p "${nestedEntities.replace(/"/g, "'")}"> %p;]><d/>`),
+  'opaque-processing-instruction': () => keptDrawing('<?xml version="1.0"?><?xml-stylesheet type="text/xsl" href="http://127.0.0.1:9/x.xsl"?><d/>'),
+  // nesting and attributes past the bounds of the part scanner
+  'opaque-deep-nesting': () => keptDrawing(`${'<a>'.repeat(100_000)}${'</a>'.repeat(100_000)}`),
+  'opaque-many-attributes': () => keptDrawing(`<d${rep(100_000, (i) => ` a${i}="1"`)}/>`),
   'cells-4x1500k': () => {
     const part = bytesOf(sheet(numberRows(100_000)));
     return manySheets(4, () => part);

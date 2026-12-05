@@ -47,10 +47,10 @@ describe('neverKept', () => {
 });
 
 describe('safeExternalTarget', () => {
-  it.each(['http://example.com/a', 'https://example.com', 'HTTPS://EXAMPLE.COM', 'mailto:a@b.c', 'tel:+1555', 'ftp://h/x', 'file:///C:/Users/a/Book2.xlsx', 'Book2.xlsx', '../other/Book2.xlsx', 'C:\\Users\\a\\Book2.xlsx', '\\\\server\\share\\Book2.xlsx', 'C:/x.xlsx', '[1]Sheet1', '  https://example.com  '])('keeps %p', (target) => {
+  it.each(['http://example.com/a', 'https://example.com', 'HTTPS://EXAMPLE.COM', 'mailto:a@b.c', 'tel:+1555', 'Book2.xlsx', '../other/Book2.xlsx', 'C:\\Users\\a\\Book2.xlsx', '\\\\server\\share\\Book2.xlsx', 'C:/x.xlsx', '[1]Sheet1', '  https://example.com  '])('keeps %p', (target) => {
     expect(safeExternalTarget(target)).toBe(true);
   });
-  it.each(['javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'vbscript:x', 'ms-excel:ofe|u|http://x', 'blob:x', 'java\tscript:alert(1)', 'java\u0000script:x', 'http://a\u0085b', 'http://a\u2028b', 'x'.repeat(MAX_EXTERNAL_TARGET + 1)])('refuses %p', (target) => {
+  it.each(['ftp://h/x', 'FTP://h/x', 'file:///C:/Users/a/Book2.xlsx', ' \u00a0File:///C:/x', '\ufefffile:///x', 'file:x', 'javascript:alert(1)', 'JaVaScRiPt:alert(1)', 'data:text/html,x', 'vbscript:x', 'ms-excel:ofe|u|http://x', 'blob:x', 'java\tscript:alert(1)', 'java\u0000script:x', 'http://a\u0085b', 'http://a\u2028b', 'x'.repeat(MAX_EXTERNAL_TARGET + 1)])('refuses %p', (target) => {
     expect(safeExternalTarget(target)).toBe(false);
   });
   it('takes a path of exactly the longest length', () => {

@@ -1,4 +1,6 @@
+import { XML_LIMITS } from '../../common/safe-xml';
 import { XlsxPackage } from '../read/package';
+import { MAX_ATTRIBUTES } from '../read/sax';
 import { relsXml, zipOf } from '../read/test-support';
 import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, unsafeMarkup, type ClosureBudget } from './closure';
 
@@ -83,10 +85,19 @@ describe('closeOver', () => {
     });
 
     it('an external address with an unsafe scheme, a control character or over 4,096 characters', async () => {
-      for (const target of ['javascript:alert(1)', 'java\tscript:x', `http://x/${'a'.repeat(5000)}`]) {
+      for (const target of ['javascript:alert(1)', 'file:///C:/x.xlsx', 'FILE:///etc/passwd', 'ftp://h/x', ' \u00a0ftp://h/x', '\u0001file:///x', 'java\tscript:x', `http://x/${'a'.repeat(5000)}`]) {
         const files = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'hyperlink', target, 'External']]) };
         expect(await drop(files, ['a.xml'])).toMatchObject({ kind: 'drop', reason: 'invalid', detail: expect.stringContaining('address that is not kept') });
       }
+    });
+
+    it('nesting past the depth the importers bound, and more attributes on an element than they bound, are damage like any other', async () => {
+      const deep = `${'<a>'.repeat(XML_LIMITS.maxDepth + 1)}${'</a>'.repeat(XML_LIMITS.maxDepth + 1)}`;
+      expect(await drop({ 'a.xml': deep }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('not well-formed') });
+      const attrs = (n: number): string => `<d ${Array.from({ length: n }, (_, i) => `a${i}="1"`).join(' ')}/>`;
+      expect(await drop({ 'a.xml': attrs(MAX_ATTRIBUTES + 1) }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('not well-formed') });
+      const fine = { 'a.xml': `${'<a>'.repeat(XML_LIMITS.maxDepth)}${'</a>'.repeat(XML_LIMITS.maxDepth)}`, 'b.xml': attrs(MAX_ATTRIBUTES) };
+      expect((await closeOver(await open(fine), ['a.xml', 'b.xml'], budget(), new Set())).ok).toBe(true);
     });
 
     it('executable content and what depends on a data connection, by relationship type, part name or content type', async () => {
@@ -112,6 +123,9 @@ describe('closeOver', () => {
       expect(await drop({ 'a.xml': '<!DOCTYPE d SYSTEM "file:///etc/passwd"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
       expect(await drop({ 'a.xml': '<!ENTITY x SYSTEM "file:///etc/passwd"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('entity declaration') });
       expect(await drop({ 'a.xml': '<?xml version="1.0"?><?xml-stylesheet href="x"?><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('processing instruction') });
+      expect(await drop({ 'a.xml': '<!DOCTYPE d PUBLIC "-//X//EN" "http://x/d.dtd"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
+      expect(await drop({ 'a.xml': '<!ENTITY % p "x"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('entity declaration') });
+      expect(await drop({ 'a.xml': '<d/><?php x?>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('processing instruction') });
       // (one reached through a relationship of a part that is fine itself is refused the same way)
       const via = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'b.xml']]), 'b.xml': bomb };
       expect(await drop(via, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('b.xml') });

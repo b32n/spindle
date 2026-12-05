@@ -512,6 +512,13 @@ describe('validateXlsxPackage: parts kept as written', () => {
     expect((await validateXlsxPackage(big)).some((p) => /is a kept part of 16777217 bytes/.test(p))).toBe(true);
   });
 
+  it('reports a kept XML part with a processing instruction (it is written as it came), and lets the XML declaration at its start be', async () => {
+    const good = await base();
+    const pi = await validateXlsxPackage(await withEntry(good, 'xl/drawings/drawing1.xml', '<?xml version="1.0"?><?xml-stylesheet href="x"?><d/>'));
+    expect(pi.filter((p) => /xl\/drawings\/drawing1\.xml is a kept part that holds a processing instruction/.test(p))).toHaveLength(1);
+    expect(await validateXlsxPackage(await withEntry(good, 'xl/drawings/drawing1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><d/>'))).toEqual([]);
+  });
+
   it('reports parts over the total and over the number of parts, and a relationship of a kept part to an address that is not kept', async () => {
     const good = await base();
     let many = good;
