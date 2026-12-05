@@ -54,6 +54,7 @@ import {
   OPAQUE_EDITS_KEY,
   writeSheetOpaque,
   writeKeptHeirs,
+  KEPT_HEIRS_ORIGIN,
   replaceYDocFromData,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
@@ -3053,12 +3054,12 @@ export class WorkbookImpl implements Workbook {
     if (affectsFormulas) this.recalculateAllFormulas();
     if (this.collabHandle) {
       const ydoc = this.collabHandle.ydoc;
+      // (the heirs of the corners a delete took away were worked out before it: they go out first, outside the undo, so a peer that has the delete has them, and an undo keeps them)
+      if (this.pendingHeirsWrite) ydoc.transact(() => this.writeKeptHeirs(this.pendingHeirsWrite!.sheet, this.pendingHeirsWrite!.entries), KEPT_HEIRS_ORIGIN);
       ydoc.transact(() => {
         this.mirrorSheetStructure(sheetId);
         for (const { sheetId: id, row, col } of shifted) this.mirrorCellWrite(id, row, col);
         this.mirrorNames(namesChanged);
-        // (the heirs of the corners a delete took away were worked out before it, and go with it)
-        if (this.pendingHeirsWrite) this.writeKeptHeirs(this.pendingHeirsWrite.sheet, this.pendingHeirsWrite.entries);
       });
     }
     this.pendingHeirsWrite = undefined;

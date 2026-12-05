@@ -5,6 +5,7 @@ import JSZip from 'jszip';
 import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b32nio/spindle-shared';
 import { exportToXlsx, importFromXlsx } from '../export/xlsx';
 import { KEPT_ANCHOR_ID } from '../kept-resolve';
+import { columnLetters } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
 import { OPAQUE_EDITS_KEY, getSheetYTypes, getWorkbookYTypes, hydrateYDocFromData, readSchemaVersion, serializeYDocToData } from './y-schema';
@@ -152,25 +153,280 @@ describe('kept content that names cells, in a room', () => {
     for (const h of [ha, hb, hc]) h.detach();
   });
 
-  it.each([['A then B'], ['B then A']])('two peers delete the two end columns of the data at the same moment, released %s: the ranges are the columns that stay, on both', async (order) => {
-    const pa = new GatedProvider();
-    const pb = new GatedProvider();
+  // The sparklines of sparklines.xlsx: data B2:E2, B3:E3, B4:E4 (columns 1 to 4), cells in F and G. The oracle is not the code under test: it takes the ids of the data columns
+  // as they were before anything was edited and says that the data of a sparkline runs from the first of them that stays to the last of them that stays (in the order the file
+  // had them), where the converged grid has them.
+  const dataCols = (wb: WorkbookImpl): string[] => [1, 2, 3, 4].map((i) => sheetOf(wb).getColId(i) as string);
+  /** The first sparkline's data range on this peer's grid (its row is `row`, an id of the row, when rows may have moved), or `undefined` when none of its columns stays. */
+  const gridRange = (wb: WorkbookImpl, cols: string[], row?: string): string | undefined => {
+    const at = cols.map((id) => sheetOf(wb).getColIndex(id)).filter((i): i is number => i !== undefined);
+    const line = row === undefined ? 2 : (sheetOf(wb).getRowIndex(row) as number) + 1;
+    return at.length === 0 || at[0] > at[at.length - 1] ? undefined : `Sparks!${columnLetters(at[0])}${line}:${columnLetters(at[at.length - 1])}${line}`;
+  };
+
+  /** The columns of the data ranges an export wrote (`B:D` of `Sparks!B2:D2`), one for each sparkline that is still there. */
+  const dataColumns = (out: { ranges: string[] }): string[] => out.ranges.filter((r) => r.startsWith('Sparks!')).map((r) => r.replace(/^Sparks!/, '').replace(/\d+/g, ''));
+  /** The columns of a range of the oracle (`Sparks!B2:D2` is `B:D`). */
+  const columnsOf = (range: string): string => range.replace(/^Sparks!/, '').replace(/\d+/g, '');
+
+  /** Two peers with the file, each behind a gate; `release` lets the held changes out in an order. */
+  async function racing(room: string, n = 2): Promise<{ peers: WorkbookImpl[]; gates: GatedProvider[]; ydocs: Y.Doc[]; detach: () => void }> {
+    const gates = Array.from({ length: n }, () => new GatedProvider());
+    const first = await opened('sparklines.xlsx');
+    const peers = [first];
+    const handles = [await first.attachCollab(gates[0], identity('P0'), { roomId: room })];
+    for (let i = 1; i < n; i++) {
+      const wb = new WorkbookImpl(`p${i}`, `P${i}`);
+      handles.push(await wb.attachCollab(gates[i], identity(`P${i}`), { roomId: room }));
+      peers.push(wb);
+    }
+    await settle();
+    gates.forEach((g) => g.gate());
+    return { peers, gates, ydocs: handles.map((h) => h.ydoc), detach: () => handles.forEach((h) => h.detach()) };
+  }
+  const releaseIn = async (gates: GatedProvider[], order: number[]): Promise<void> => {
+    order.forEach((i) => gates[i].release());
+    await settle();
+  };
+
+  it.each([
+    ['the two columns next to the left corner of the data', 1, 2, ['A then B', [0, 1]], 'Sparks!B2:D2'],
+    ['the two columns next to the left corner of the data', 1, 2, ['B then A', [1, 0]], 'Sparks!B2:D2'],
+    ['the two columns next to the right corner of the data', 3, 4, ['A then B', [0, 1]], 'Sparks!B2:D2'],
+    ['the two columns next to the right corner of the data', 3, 4, ['B then A', [1, 0]], 'Sparks!B2:D2'],
+    ['the two end columns of the data', 1, 4, ['A then B', [0, 1]], 'Sparks!B2:D2'],
+    ['the two end columns of the data', 1, 4, ['B then A', [1, 0]], 'Sparks!B2:D2'],
+  ] as Array<[string, number, number, [string, number[]], string]>)('two peers delete %s at the same moment (%s, %s): both end with the range of the columns that stay, never a range that is wholly deleted', async (_what, colA, colB, [order, release], expected) => {
+    const { peers, gates, detach } = await racing(`k-adj-${colA}-${colB}-${order}`);
+    const [a, b] = peers;
+    const cols = dataCols(a);
+    edit(a, (s) => s.deleteCols(colA, 1));
+    edit(b, (s) => s.deleteCols(colB, 1));
+    await releaseIn(gates, release);
+    // (the order maps of a sheet are one value, rewritten whole by the peer that edits them: of two deletes at once the grid every peer has afterwards is one of them, whichever
+    // was let out first, and one column of the data is gone from it. The ranges are the columns of the data that stay.)
+    for (const wb of peers) {
+      expect(sheetOf(wb).colCount).toBe(99);
+      expect(gridRange(wb, cols)).toBe(expected);
+    }
+    const [fromA, fromB] = [await exported(a), await exported(b)];
+    expect(fromA).toEqual(fromB);
+    expect(fromA.ranges.filter((r) => r.startsWith('Sparks!'))).toEqual(['Sparks!B2:D2', 'Sparks!B3:D3', 'Sparks!B4:D4', 'Sparks!B2:D2', 'Sparks!B3:D3', 'Sparks!B4:D4']);
+    // the false report that all of the range was deleted does not happen when columns of it stay
+    expect(fromA.told).toEqual([]);
+    detach();
+  });
+
+  it('a peer that joins after the two deletes, and a reload of the room, export the same ranges', async () => {
+    const { peers, gates, detach } = await racing('k-adj-late');
+    edit(peers[0], (s) => s.deleteCols(1, 1));
+    edit(peers[1], (s) => s.deleteCols(2, 1));
+    await releaseIn(gates, [0, 1]);
+    const late = new WorkbookImpl('late', 'L');
+    const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: 'k-adj-late' });
+    await settle();
+    expect(await exported(late)).toEqual(await exported(peers[0]));
+    expect((await exported(late)).ranges.slice(0, 2)).toEqual(['Sparks!B2:D2', 'F2'].map((r, i) => (i === 1 ? 'E2' : r)));
+    const copy = new WorkbookImpl('copy', 'C');
+    copy.setData(serializeYDocToData(hl.ydoc));
+    expect(await exported(copy)).toEqual(await exported(late));
+    hl.detach();
+    detach();
+  });
+
+  it('a delete of two columns by one peer, and two deletes one after the other, are exact for any number of lines: the range is the columns that stay (B2:C2 for the data when columns B and C go)', async () => {
     const a = await opened('sparklines.xlsx');
-    const ha = await a.attachCollab(pa, identity('A'), { roomId: `k-shrink-race-${order}` });
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-seq' });
     const b = new WorkbookImpl('b', 'B');
-    const hb = await b.attachCollab(pb, identity('B'), { roomId: `k-shrink-race-${order}` });
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-seq' });
     await settle();
-    pa.gate();
-    pb.gate();
-    edit(a, (s) => s.deleteCols(1, 1));
-    edit(b, (s) => s.deleteCols(4, 1));
-    (order === 'A then B' ? [pa, pb] : [pb, pa]).forEach((p) => p.release());
+    const cols = dataCols(a);
+    edit(a, (s) => s.deleteCols(1, 1)); // column B
     await settle();
-    const fromA = await exported(a);
-    expect(await exported(b)).toEqual(fromA);
-    expect(fromA.ranges.length).toBeGreaterThan(0);
+    edit(b, (s) => s.deleteCols(1, 1)); // what was column C
+    await settle();
+    // the data was columns B to E; B and C went, D and E are B and C now
+    for (const wb of [a, b]) expect(gridRange(wb, cols)).toBe('Sparks!B2:C2');
+    expect((await exported(a)).ranges.slice(0, 2)).toEqual(['Sparks!B2:C2', 'D2']);
+    expect(await exported(b)).toEqual(await exported(a));
+    expect((await exported(a)).told).toEqual([]);
     ha.detach();
     hb.detach();
+  });
+
+  it('a block of columns deleted by one peer is exact whatever its size: the range is what stays of it (and told, kept where the file had it, when every column of it went)', async () => {
+    const a = await opened('sparklines.xlsx');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-block' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-block' });
+    await settle();
+    edit(a, (s) => s.deleteCols(0, 3)); // A, B and C: the first two data columns and the one before them
+    await settle();
+    for (const wb of [a, b]) expect((await exported(wb)).ranges.slice(0, 2)).toEqual(['Sparks!A2:B2', 'C2']);
+    edit(b, (s) => s.deleteCols(0, 2)); // what stays of the data: all of it
+    await settle();
+    const gone = await exported(a);
+    // (the cells of the sparklines were F and G: they are the first columns now)
+    expect(gone.ranges.slice(0, 2)).toEqual(['Sparks!B2:E2', 'A2']);
+    expect(gone.told).toHaveLength(6);
+    expect(await exported(b)).toEqual(gone);
+    ha.detach();
+    hb.detach();
+  });
+
+  it('a range wholly deleted by two peers that each deleted part of it, one after the other, stays where the file had it and is told; at the same moment something of it stays', async () => {
+    const seq = await racing('k-whole-seq');
+    const [a, b] = seq.peers;
+    seq.gates.forEach((g) => g.release());
+    await settle();
+    edit(a, (s) => s.deleteCols(1, 2));
+    await settle();
+    edit(b, (s) => s.deleteCols(1, 2));
+    await settle();
+    for (const wb of seq.peers) {
+      const out = await exported(wb);
+      expect(out.ranges.slice(0, 2)).toEqual(['Sparks!B2:E2', 'B2']);
+      expect(out.told[0]).toBe('xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) Sparks!B2:E2: the rows or columns the range covered were all deleted, so it stays where the file had it.');
+    }
+    seq.detach();
+    const same = await racing('k-whole-race');
+    const cols = dataCols(same.peers[0]);
+    edit(same.peers[0], (s) => s.deleteCols(1, 2));
+    edit(same.peers[1], (s) => s.deleteCols(3, 2));
+    await releaseIn(same.gates, [0, 1]);
+    for (const wb of same.peers) expect(gridRange(wb, cols)).toBe('Sparks!B2:C2');
+    const out = await exported(same.peers[0]);
+    expect(out.ranges.slice(0, 2)).toEqual(['Sparks!B2:C2', 'D2']);
+    expect(out.told).toEqual([]);
+    expect(await exported(same.peers[1])).toEqual(out);
+    same.detach();
+  });
+
+  it.each([
+    ['A, B, C', [0, 1, 2]],
+    ['C, B, A', [2, 1, 0]],
+    ['B, C, A', [1, 2, 0]],
+  ] as Array<[string, number[]]>)('three peers at once (one deletes the column of the left corner, one the column next to it, one inserts rows), released %s: the same ranges on all three, the columns that stay of the data', async (_order, release) => {
+    const { peers, gates, detach } = await racing(`k-three-${release.join('')}`, 3);
+    const cols = dataCols(peers[0]);
+    const row = sheetOf(peers[0]).ensureRowId(1);
+    edit(peers[0], (s) => s.deleteCols(1, 1));
+    edit(peers[1], (s) => s.deleteCols(2, 1));
+    edit(peers[2], (s) => s.insertRows(0, 2));
+    await releaseIn(gates, release);
+    const outs = [];
+    for (const wb of peers) outs.push(await exported(wb));
+    expect(outs[1]).toEqual(outs[0]);
+    expect(outs[2]).toEqual(outs[0]);
+    // (of three structures at once the grid every peer has is made of them whole or in part, the same on all three: the data of every sparkline that is still there is the columns of
+    // it that stay, from the first of them to the last, and never reported as wholly deleted while one stays)
+    const range = gridRange(peers[0], cols, row);
+    expect(range).toBeDefined();
+    for (const c of dataColumns(outs[0])) expect(c).toBe(columnsOf(range as string));
+    expect(outs[0].told.filter((t) => t.includes('were all deleted'))).toEqual([]);
+    detach();
+  });
+
+  it('a delete and an insert at once, released either way: the same ranges on both, the columns that stay of the data', async () => {
+    for (const release of [[0, 1], [1, 0]]) {
+      const { peers, gates, detach } = await racing(`k-delins-${release.join('')}`);
+      const cols = dataCols(peers[0]);
+      edit(peers[0], (s) => s.deleteCols(1, 1));
+      edit(peers[1], (s) => s.insertCols(0, 1));
+      await releaseIn(gates, release);
+      const out = await exported(peers[0]);
+      expect(await exported(peers[1])).toEqual(out);
+      const range = gridRange(peers[0], cols);
+      expect(range).toBeDefined();
+      for (const c of dataColumns(out)) expect(c).toBe(columnsOf(range as string));
+      expect(out.told.filter((t) => t.includes('were all deleted'))).toEqual([]);
+      detach();
+    }
+  });
+
+  it('an undo of one peer\u2019s delete while another peer deleted next to it puts that column back and leaves the other delete: the range is what the grid says, on both', async () => {
+    const a = await opened('sparklines.xlsx');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-undo-adj' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-undo-adj' });
+    await settle();
+    const cols = dataCols(a);
+    edit(a, (s) => s.deleteCols(1, 1)); // B
+    await settle();
+    edit(b, (s) => s.deleteCols(1, 1)); // what was C
+    await settle();
+    expect(gridRange(a, cols)).toBe('Sparks!B2:C2');
+    expect(a.undo()).toBe(true);
+    await settle();
+    // (the order maps are written whole by the peer that edits them, so what an undo of a delete leaves of a later delete by another peer is the room's to say, the same on both:
+    // the ranges are the columns of the data that are in it, and all of it is told as deleted exactly when none is)
+    const range = gridRange(a, cols);
+    for (const wb of [a, b]) {
+      const out = await exported(wb);
+      expect(gridRange(wb, cols)).toBe(range);
+      expect(out.ranges[0]).toBe(range ?? 'Sparks!B2:E2');
+      expect(out.told.some((t) => t.includes('were all deleted'))).toBe(range === undefined);
+    }
+    expect(a.redo()).toBe(true);
+    await settle();
+    for (const wb of [a, b]) expect((await exported(wb)).ranges[0]).toBe(gridRange(wb, cols) ?? 'Sparks!B2:E2');
+    ha.detach();
+    hb.detach();
+  });
+
+  it('rows: two peers delete the rows next to the top corner, or next to the bottom corner, of a range at once: the range is the rows that stay, whichever is let out first', async () => {
+    for (const [top, bottom, label] of [[2, 3, 'top'], [4, 5, 'bottom']] as Array<[number, number, string]>) {
+      for (const release of [[0, 1], [1, 0]]) {
+        const base = new WorkbookImpl('wb', 'WB');
+        for (let r = 0; r < 12; r++) for (let c = 0; c < 6; c++) base.setCellValue(undefined, r, c, r * 10 + c);
+        const zip = await JSZip.loadAsync(await exportToXlsx(base));
+        zip.file('xl/worksheets/sheet1.xml', (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace('</sheetData>', '</sheetData><protectedRanges><protectedRange sqref="B3:D6" name="p"/></protectedRanges>'));
+        const gates = [new GatedProvider(), new GatedProvider()];
+        const a = new WorkbookImpl('a', 'A');
+        await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), a);
+        const room = `k-rows-${label}-${release.join('')}`;
+        const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
+        const b = new WorkbookImpl('b', 'B');
+        const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
+        await settle();
+        const rows = [2, 3, 4, 5].map((i) => sheetOf(a).ensureRowId(i));
+        gates.forEach((g) => g.gate());
+        edit(a, (s) => s.deleteRows(top, 1));
+        edit(b, (s) => s.deleteRows(bottom, 1));
+        await releaseIn(gates, release);
+        const sqref = async (wb: WorkbookImpl): Promise<string> => {
+          const xml = await (await JSZip.loadAsync(await exportToXlsx(wb))).file('xl/worksheets/sheet1.xml')!.async('string');
+          return (xml.match(/<protectedRange sqref="([^"]*)"/) as RegExpMatchArray)[1];
+        };
+        const at = rows.map((id) => sheetOf(a).getRowIndex(id)).filter((i): i is number => i !== undefined).sort((x, y) => x - y);
+        expect(await sqref(a)).toBe(`B${at[0] + 1}:D${at[at.length - 1] + 1}`);
+        expect(await sqref(b)).toBe(await sqref(a));
+        // (three rows of the four stay, so the range is three rows: B3:D5 whichever row went)
+        expect(await sqref(a)).toBe('B3:D5');
+        ha.detach();
+        hb.detach();
+      }
+    }
+  });
+
+  it('the heirs of a corner are one key each of the sheet\u2019s meta, written with the delete, so two peers\u2019 heirs never overwrite each other; what a peer wrote there is rebuilt', async () => {
+    const { peers, gates, ydocs, detach } = await racing('k-heir-keys');
+    const sheetId = peers[0].getData().sheets[0].id;
+    edit(peers[0], (s) => s.deleteCols(1, 1));
+    edit(peers[1], (s) => s.deleteCols(4, 1));
+    await releaseIn(gates, [0, 1]);
+    const meta = getSheetYTypes(getWorkbookYTypes(ydocs[0]).sheets.get(sheetId) as Y.Map<unknown>).meta;
+    const keys = [...meta.keys()].filter((k) => k.startsWith('keptHeir:'));
+    expect(keys.length).toBeGreaterThanOrEqual(2);
+    expect(keys.every((k) => /^keptHeir:c:/.test(k))).toBe(true);
+    meta.set('keptHeir:c:x', { a: ['__proto__', 7, 'ok'], b: 'no' });
+    meta.set('keptHeir:q:x', { a: ['y'] });
+    meta.set('keptHeir:c:', { a: ['y'] });
+    meta.set('keptHeir:c:z', 'no');
+    const heirs = serializeYDocToData(ydocs[0]).sheets[0].config.keptHeirs ?? [];
+    expect(heirs.find(([k]) => k === 'c:x')?.[1]).toEqual({ a: ['ok'] });
+    expect(heirs.some(([k]) => k === 'q:x' || k === 'c:' || k === 'c:z')).toBe(false);
+    detach();
   });
 
   it.each([['A then B'], ['B then A']])('two peers edit the structure at the same moment, released %s: both end with the same ranges and the same report', async (order) => {
@@ -190,8 +446,8 @@ describe('kept content that names cells, in a room', () => {
     const fromA = await exported(a);
     const fromB = await exported(b);
     expect(fromB).toEqual(fromA);
-    // (the order maps of a sheet are written whole by the peer that edits them: the structure of two edits at once is the last writer's, as for cells, and both peers have it)
-    expect(fromA.ranges.length).toBeGreaterThan(0);
+    // (the order maps of a sheet are written whole by the peer that edits them: of two edits at once the grid is made of both in part, whichever writer's value of a key the room keeps,
+    // and both peers have the same: what a sparkline is worth is the grid's to say, which is why only the agreement is asserted here; the values are in the tests of adjacent deletes above)
     ha.detach();
     hb.detach();
   });

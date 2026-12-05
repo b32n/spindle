@@ -346,6 +346,12 @@ export function readSheetOpaque(meta: Y.Map<unknown>): SheetOpaqueData | undefin
 /** The flat keys of a sheet's meta that hold the heirs of the corners of kept ranges that a delete took away (S15): `keptHeir:r:<id>` / `keptHeir:c:<id>`, one key each so that two peers deleting at once never overwrite each other. */
 const KEPT_HEIR_PREFIX = 'keptHeir:';
 
+/**
+ * The origin the heirs of a delete are written under: the room's undo manager tracks only the writes of a local edit, and an undo of a delete must not take the heirs back (the
+ * delete of another peer at the same moment may have kept the corner's line out of the order maps, and the heirs are what finds the line that stays). They go out before the delete does.
+ */
+export const KEPT_HEIRS_ORIGIN = Symbol('spindle-sheets-kept-heirs');
+
 /** Write heirs of deleted corners to a sheet's meta (a key each; the others stay). */
 export function writeKeptHeirs(meta: Y.Map<unknown>, entries: Iterable<[string, LineHeirs]>): void {
   for (const [key, heirs] of entries) {
