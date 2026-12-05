@@ -1,7 +1,7 @@
-import type { SpreadsheetAutoFilter, SpreadsheetMergedRange, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetAutoFilter, SpreadsheetFilterCriteria, SpreadsheetMergedRange, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
 import { FilterManager, filterDisplayText, filterRowLimit, filterRowsPast, type FilterDisplay } from '../features/filter';
 import { formatValue, type DateSystem } from '../number-format';
-import { criteriaFromSpec, specFromCriteria } from '../filters';
+import { criteriaFromSpec, isInertFilter, specFromCriteria } from '../filters';
 import { fromExcelNumberFormatCode } from './xlsx-number-format';
 import { MAX_SORT_KEYS } from '../sheet-properties';
 import type { ColumnFilter, Range, Sheet, SortOrder } from '../types';
@@ -11,7 +11,8 @@ import type { ColumnFilter, Range, Sheet, SortOrder } from '../types';
 //   In:  the file's filter columns become the editor's column filters (criteria it cannot evaluate are kept as extras); the filter's range
 //        and the sort's are set once the sheet exists. Rows the file hid that the filters explain are not hidden by hand: the filters
 //        hide them (so clearing a filter shows them). When some criteria are extras, or the filter is incomplete, the file's hidden rows
-//        stay hidden by hand (the editor cannot recompute them).
+//        stay hidden by hand (the editor cannot recompute them). The x14 `NoIcons` record is neither a filter nor an extra (`isInertFilter`): it is
+//        kept, inert, and written back, and the rows the file hid stay as the file says unless another filter explains them.
 //   Out: the filter columns, the sort and the rows the filters hide (as hidden rows: that is how a file stores a filtered sheet).
 // ---------------------------------------------------------------------------
 
@@ -51,15 +52,16 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
       const mapped = criteria.kind === 'values' && !formatsKnown(sheet, range, column, dateSystem) ? undefined : criteriaFromSpec(criteria);
       if (mapped) filters.push([column, { column, type: mapped.type, criteria: mapped.criteria }]);
       else {
-        out.extras++;
-        filters.push([column, { column, type: 'text', criteria: { type: 'extra', spec: criteria } }]);
+        const extra: ColumnFilter = { column, type: 'text', criteria: { type: 'extra', spec: criteria } };
+        // (the `NoIcons` record is preserved, inert data: not an extra, and nothing the filter explains)
+        if (!isInertFilter(extra)) out.extras++;
+        filters.push([column, extra]);
       }
     }
-    if (filters.length > 0) {
-      out.filters = filters;
-      out.rowsPast = filterRowsPast(range.endRow - range.startRow, filters.filter(([column]) => column >= range.startCol).length);
-    }
-    if (filters.length > 0 && out.extras === 0 && !af.incomplete && sheet.hiddenRows && sheet.hiddenRows.size > 0) out.hiddenRows = withoutExplained(sheet, range, filters, dateSystem);
+    if (filters.length > 0) out.filters = filters;
+    const active = filters.filter(([, f]) => !isInertFilter(f));
+    if (active.length > 0) out.rowsPast = filterRowsPast(range.endRow - range.startRow, active.filter(([column]) => column >= range.startCol).length);
+    if (active.length > 0 && out.extras === 0 && !af.incomplete && sheet.hiddenRows && sheet.hiddenRows.size > 0) out.hiddenRows = withoutExplained(sheet, range, active, dateSystem);
   }
   const sort = sheet.sortState;
   if (sort) {
@@ -139,10 +141,13 @@ export function filtersOut(sheet: Sheet, display?: FilterDisplay): { autoFilter?
     if (endRow >= startRow) range = { startRow: startRow - 1, endRow, startCol: 0, endCol: Math.max(...filters.keys()) };
   }
   if (range) {
-    const columns = [...filters]
+    const columns: Array<{ column: number; criteria: SpreadsheetFilterCriteria }> = [...filters]
       .filter(([column]) => column >= (range as Range).startCol && column <= (range as Range).endCol)
       .sort((a, b) => a[0] - b[0])
       .map(([column, f]) => ({ column, criteria: specFromCriteria(f.criteria) }));
+    // the preserved `NoIcons` records go back as the file had them (they are not filters, so they are not in `getFilters`)
+    for (const [column, f] of sheet.getInertFilters()) if (column >= range.startCol && column <= range.endCol) columns.push({ column, criteria: specFromCriteria(f.criteria) });
+    columns.sort((a, b) => a.column - b.column);
     out.autoFilter = { range: { ...range }, columns, ...(region?.incomplete ? { incomplete: true as const } : {}) };
   }
   const order = sheet.getSortOrder();

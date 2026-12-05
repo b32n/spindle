@@ -193,7 +193,7 @@ export type FilterCriteria =
   | { type: 'lessThanOrEqual'; value: number }
   | { type: 'between'; min: number; max: number }
   | { type: 'custom'; values: Set<string | number> } // For multi-select
-  /** A criteria the file has and the editor cannot evaluate (top 10, colour, a rule over dates...): kept as read and written back; its rows stay as the file hid them. */
+  /** A criteria the file has and the editor cannot evaluate (top 10, colour, a rule over dates...): kept as read and written back; its rows stay as the file hid them. The one exception is `NoIcons` (`isInertFilter`): preserved, inert data, no criterion. */
   | { type: 'extra'; spec: import('@b32nio/spindle-shared/export/xlsx').SpreadsheetFilterCriteria };
 
 /** Whether a sheet shows as a tab: `hidden` can be unhidden by the user, `veryHidden` only by a macro (it is never listed). */
@@ -319,6 +319,8 @@ export interface Sheet {
   setFilter(column: number, filter: ColumnFilter): void;
   clearFilter(column: number): void;
   getFilters(): Map<number, ColumnFilter>;
+  /** The preserved, inert records of a file (the x14 `NoIcons` icon filter): not filters, kept to be written back. */
+  getInertFilters(): Map<number, ColumnFilter>;
   hasFilter(column: number): boolean;
   clearAllFilters(): void;
 

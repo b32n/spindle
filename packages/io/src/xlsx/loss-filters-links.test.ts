@@ -52,6 +52,9 @@ describe('filters the editor can evaluate report nothing', () => {
     ['between (greater or equal and less or equal, joined by and)', custom([['greaterThanOrEqual', '1'], ['lessThanOrEqual', '9']], true)],
     ['between, written the other way round', custom([['lessThanOrEqual', '9'], ['greaterThanOrEqual', '1']], true)],
     ['a column with no criteria', ''],
+    // [MS-XLSX] CT_IconFilter: NoIcons "does not specify a filter and MUST be ignored": the editor keeps the record as inert data and writes it back, so nothing is lost
+    ['the x14 NoIcons record (the Choice alone, as the writer writes it)', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="NoIcons" iconId="0"/></mc:Choice></mc:AlternateContent>`],
+    ['the x14 NoIcons record with a Fallback, and an extLst beside it', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="NoIcons" iconId="0"/></mc:Choice><mc:Fallback>${custom([['notEqual', '']])}</mc:Fallback></mc:AlternateContent><extLst/>`],
   ])('%s', async (_why, criteria) => {
     const bytes = await sheetWith(af(criteria));
     expect(ids(await full(bytes))).toEqual([]);
@@ -71,6 +74,12 @@ describe('filters the editor cannot evaluate: xlsx.autoFilter, approximated', ()
     ['a colour filter', '<colorFilter dxfId="0"/>'],
     ['an icon filter', '<iconFilter iconSet="3Arrows" iconId="0"/>'],
     ['an x14 icon filter in an mc:AlternateContent ([MS-XLSX] 2.2.4)', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="1"/></mc:Choice><mc:Fallback>${custom([['notEqual', '']])}</mc:Fallback></mc:AlternateContent>`],
+    ['an x14 NoIcons record that is not the only content of its column', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="NoIcons" iconId="0"/></mc:Choice></mc:AlternateContent><top10 val="3"/>`],
+    ['an x14 NoIcons record that Requires something else', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x15"><x14:iconFilter iconSet="NoIcons" iconId="0"/></mc:Choice></mc:AlternateContent>`],
+    ['an x14 NoIcons record next to another x14 element', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="NoIcons" iconId="0"/><x14:customFilters/></mc:Choice></mc:AlternateContent>`],
+    ['an x14 NoIcons record in the base namespace (a base iconFilter)', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><iconFilter iconSet="NoIcons" iconId="0"/></mc:Choice></mc:AlternateContent>`],
+    ['an AlternateContent with no Choice', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"/>`],
+    ['an x14 icon filter of another set, alone', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="0"/></mc:Choice></mc:AlternateContent>`],
     ['an x14 customFilters in an mc:AlternateContent', '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:customFilters/></mc:Choice></mc:AlternateContent>'],
     ['date groups', '<filters><dateGroupItem year="2024" dateTimeGrouping="year"/></filters>'],
     ['date groups with values', '<filters><filter val="a"/><dateGroupItem year="2024" month="1" dateTimeGrouping="month"/></filters>'],

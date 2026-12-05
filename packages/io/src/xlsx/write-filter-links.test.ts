@@ -157,7 +157,7 @@ describe('exportXlsx: autoFilter criteria', () => {
   // [MS-XLSX] 2.2.4: a filter by an Excel 2010 icon set is an mc:AlternateContent in the filterColumn (Choice Requires x14 with the x14 iconFilter, Fallback customFilters),
   // and never a value outside ST_IconSetType in the base iconFilter
   const AC = (set: string, id: number) =>
-    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="${set}" iconId="${id}"/></mc:Choice><mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback></mc:AlternateContent>`;
+    `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="${set}" iconId="${id}"/></mc:Choice>${set === 'NoIcons' ? '' : '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback>'}</mc:AlternateContent>`;
   it('writes a filter by 3Stars, 3Triangles or 5Boxes in the x14 form of MS-XLSX, with no warning, and the base iconFilter stays within the 17 sets', async () => {
     const w = await filtered([column({ kind: 'icon', iconSet: '3Stars', iconId: 2 }), column({ kind: 'icon', iconSet: '3Triangles', iconId: 0 }, { column: 1 }), column({ kind: 'icon', iconSet: '5Boxes', iconId: 4, }, { column: 2, hiddenButton: true }), column({ kind: 'icon', iconSet: '3Arrows', iconId: 1 }, { column: 3 })]);
     expect(filterOf(w.xml)).toBe(
@@ -183,6 +183,9 @@ describe('exportXlsx: autoFilter criteria', () => {
     expect(filterOf(w.xml)).toBe(`<autoFilter ref="A1:D5"><filterColumn colId="1">${AC('NoIcons', 0)}</filterColumn><filterColumn colId="2"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn></autoFilter>`);
     expect(w.warnings).toEqual([]);
     expect(/<iconFilter[^>]*iconSet="NoIcons"/.test(w.xml)).toBe(false);
+    // no Fallback for NoIcons (a reader that does not know x14 applies no invented filter); the base 3Arrows column has no AlternateContent
+    expect(filterOf(w.xml).match(/<mc:Fallback>/g)).toBeNull();
+    expect(filterOf(w.xml)).toContain('<mc:Choice Requires="x14"><x14:iconFilter iconSet="NoIcons" iconId="0"/></mc:Choice></mc:AlternateContent>');
     const back = await importXlsx(w.bytes);
     expect(back.sheets[0].autoFilter).toEqual({ range: A1D5, columns });
   });

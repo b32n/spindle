@@ -265,7 +265,7 @@ describe('autoFilter: top 10, dynamic, colour and icon', () => {
 
   it('reads every icon set of the format', () => {
     const sets = ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons'];
-    for (const iconSet of sets) expect(criteriaOf(`<iconFilter iconSet="${iconSet}" iconId="1"/>`)).toEqual({ kind: 'icon', iconSet, iconId: 1 });
+    for (const iconSet of sets) expect(criteriaOf(`<iconFilter iconSet="${iconSet}" iconId="1"/>`)).toEqual({ kind: 'icon', iconSet, iconId: iconSet === 'NoIcons' ? 0 : 1 });
   });
 
   it('reads only the first criteria element of a column', () => {
@@ -408,9 +408,10 @@ describe('autoFilter: the mc:AlternateContent of a filter column ([MS-XLSX] 2.2.
     });
   });
 
-  it('reads NoIcons ("No icon set", a record the specification says to ignore) with iconId 0 in the x14 form, and any unsigned id', () => {
+  it('reads NoIcons ("No icon set", a record the specification says to ignore) as a record with the one id it may have, 0, in the x14 form (a Choice alone too)', () => {
     expect(criteriaIn(alt(choice(ICON('NoIcons', 0)), CUSTOM))).toEqual(ICON_CRITERIA('NoIcons', 0));
-    expect(criteriaIn(alt(choice(ICON('NoIcons', 3)), CUSTOM))).toEqual(ICON_CRITERIA('NoIcons', 3));
+    expect(criteriaIn(`<mc:AlternateContent xmlns:mc="${MC}" xmlns:x14="${X14}">${choice(ICON('NoIcons', 0))}</mc:AlternateContent>`)).toEqual(ICON_CRITERIA('NoIcons', 0));
+    expect(criteriaIn(alt(choice(ICON('NoIcons', 3)), CUSTOM))).toEqual(ICON_CRITERIA('NoIcons', 0));
     incompleteEmpty(alt(choice('<x14:iconFilter iconSet="NoIcons"/>'), CUSTOM));
     incompleteEmpty(alt(choice('<x14:iconFilter iconSet="NoIcon" iconId="0"/>'), CUSTOM));
   });

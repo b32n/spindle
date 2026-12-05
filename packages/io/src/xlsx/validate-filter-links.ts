@@ -68,16 +68,19 @@ function checkColumn(part: string, col: XmlElement, width: number, seen: Set<num
 
 function checkAlternate(part: string, id: string, ac: XmlElement, problems: string[]): void {
   const names = ac.children.map((k) => (k.ns === 'mc' ? k.name : `${k.ns}:${k.name}`));
-  if (names.join() !== 'Choice,Fallback') {
-    problems.push(`${part}: the AlternateContent of filterColumn ${id} must hold one Choice and then one Fallback (${names.join(', ')})`);
+  const choice = ac.children[0];
+  const icon = choice?.children ?? [];
+  // `NoIcons` is not a filter: its Choice stands alone (a Fallback would be a filter for a reader that does not know x14); the other sets have both
+  const noIcons = icon.length === 1 && icon[0].ns === 'x14' && attr(icon[0], 'iconSet') === 'NoIcons';
+  if (names.join() !== (noIcons ? 'Choice' : 'Choice,Fallback')) {
+    problems.push(`${part}: the AlternateContent of filterColumn ${id} must hold ${noIcons ? 'one Choice alone (NoIcons is not a filter)' : 'one Choice and then one Fallback'} (${names.join(', ')})`);
     return;
   }
-  const [choice, fallback] = ac.children;
   if ((choice.attrs.Requires ?? '') === '') problems.push(`${part}: the Choice of filterColumn ${id} has no Requires`);
-  const icon = choice.children;
   if (icon.length !== 1 || icon[0].name !== 'iconFilter' || icon[0].ns !== 'x14') problems.push(`${part}: the Choice of filterColumn ${id} must hold one x14 iconFilter`);
   else if (!(ICON_SET.test(attr(icon[0], 'iconSet')) || X14_ICON_SET.test(attr(icon[0], 'iconSet'))) || !iconIdOk(attr(icon[0], 'iconSet'), attr(icon[0], 'iconId'))) problems.push(`${part}: x14 iconFilter iconSet="${attr(icon[0], 'iconSet')}" iconId="${attr(icon[0], 'iconId')}" is not an icon`);
-  const fall = fallback.children;
+  if (noIcons) return;
+  const fall = ac.children[1].children;
   if (fall.length !== 1 || fall[0].name !== 'customFilters' || fall[0].ns !== 'main') problems.push(`${part}: the Fallback of filterColumn ${id} must hold one customFilters`);
   else checkCriteria(part, fall[0], problems);
 }

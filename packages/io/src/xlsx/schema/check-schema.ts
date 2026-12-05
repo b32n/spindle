@@ -17,7 +17,7 @@ const OPEN = '#any';
 /**
  * The one allowance made for markup compatibility ([ISO/IEC 29500-3] 7.5), which is no schema element and so is not in the allow-list:
  * `mc:AlternateContent` inside a `filterColumn`, with `mc:Choice` (Requires the x14 namespace; holds the x14 `iconFilter`) and then
- * `mc:Fallback` (holds what a `filterColumn` holds), the form [MS-XLSX] 2.2.4 gives an icon filter by an Excel 2010 icon set. Nowhere else.
+ * `mc:Fallback` (holds what a `filterColumn` holds; none for `NoIcons`, a record to be ignored), the form [MS-XLSX] 2.2.4 gives an icon filter by an Excel 2010 icon set. Nowhere else.
  */
 const MC_NS = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 const MC_PARENTS: ReadonlySet<string> = new Set(['m:CT_FilterColumn']);
@@ -110,6 +110,8 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
     const tag = tagOf(node);
     for (const key of Object.keys(node[':@'] ?? {})) if (!/^@_xmlns(?::|$)/.test(key)) say(`<AlternateContent> has the attribute ${key.slice(2)}, which markup compatibility does not give it`);
     const order: string[] = [];
+    // `NoIcons` is a record the specification says to ignore, so its Choice stands without a Fallback (a Fallback would be a filter for a reader that does not know x14)
+    let noIcons = false;
     for (const kid of node[tag] as RawNode[]) {
       if ('#text' in kid) continue;
       const kidTag = tagOf(kid);
@@ -140,11 +142,12 @@ export function checkSchema(part: string, xml: string, root: string): string[] {
         const key = keyOf(innerTag, innerScope, false);
         const innerLocal = innerTag.slice(innerTag.indexOf(':') + 1);
         const type = local === 'Choice' ? (key === X14_ICON_FILTER ? own(SCHEMA.roots, key) : undefined) : own(parent.c, key);
+        if (local === 'Choice' && key === X14_ICON_FILTER && inner[':@']?.['@_iconSet'] === 'NoIcons') noIcons = true;
         if (type !== undefined) visit(inner, type, innerScope, innerLocal);
         else say(`<${innerLocal}> is not a child the schema gives <${local}> of an <AlternateContent> in a filterColumn`);
       }
     }
-    if (order.join() !== 'Choice,Fallback') say(`<AlternateContent> of a filterColumn must hold one Choice and then one Fallback, not ${order.join(', ') || 'nothing'}`);
+    if (order.join() !== (noIcons ? 'Choice' : 'Choice,Fallback')) say(`<AlternateContent> of a filterColumn must hold ${noIcons ? 'one Choice alone (NoIcons is not a filter)' : 'one Choice and then one Fallback'}, not ${order.join(', ') || 'nothing'}`);
   };
 
   /** Checks `node` of the type `typeKey`; `scope` is the namespaces in scope inside it. */

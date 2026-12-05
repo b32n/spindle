@@ -44,7 +44,7 @@ const DYNAMIC_TYPES: ReadonlySet<string> = new Set([
 ]);
 
 /** ST_IconSetType: the 17 sets of ECMA-376, the three of Excel 2010 and `NoIcons` ([MS-XLSX] x14, "No icon set"; the four are written only in the x14 `iconFilter`, read in either). `NoIcons` is not a filter on cells
- * without an icon: CT_IconFilter says "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored." The record is kept as the file had it. */
+ * without an icon: CT_IconFilter says "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored." The record is kept (with `iconId` 0) as preserved, inert data: the editor's model never takes it for a criterion. */
 const ICON_SETS: ReadonlySet<string> = new Set([
   '3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray',
   '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons',
@@ -240,7 +240,8 @@ export class FilterReader {
       p.kind = 'icon';
       const id = intAttr(attrs.iconId);
       if (attrs.iconSet === undefined || !ICON_SETS.has(attrs.iconSet) || id === undefined || id < 0 || id > MAX_ICON_ID) p.invalid = true;
-      else p.criteria = { kind: 'icon', iconSet: attrs.iconSet, iconId: id };
+      // (a `NoIcons` record is kept as an inert record with the one id it may have, 0: the editor never takes it for a filter, and the writer re-emits it without a Fallback)
+      else p.criteria = { kind: 'icon', iconSet: attrs.iconSet, iconId: attrs.iconSet === 'NoIcons' ? 0 : id };
     }
   }
 

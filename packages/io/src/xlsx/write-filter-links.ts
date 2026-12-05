@@ -63,15 +63,16 @@ const BASE_ICON_SET = /^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLig
  * "No icon set": [MS-XLSX] ST_IconSetType (x14) lists them), in the form [MS-XLSX] 2.2.4 (Worksheet extensions) gives: the `filterColumn` holds an
  * `mc:AlternateContent` ([ISO/IEC 29500-3] 7.5) whose `mc:Choice` Requires the x14 namespace and holds the x14 `iconFilter` (2.4.29, CT_IconFilter),
  * and whose `mc:Fallback` holds `customFilters` (18.3.2.3), what a reader that does not know x14 uses. The Fallback is the writer's choice of
- * content (the specification names only the element): a comparison "not equal to the empty text". For `NoIcons` the Choice says to ignore the record
- * (CT_IconFilter: "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored.") while this Fallback is a real filter for a reader that does not know x14: a named decision for review, not changed here. The namespaces are declared on the element,
- * so the sheet's root needs no change. Not saved by Excel; see `fixtures/xlsx/real-app-checks.md`.
+ * content (the specification names only the element): a comparison "not equal to the empty text". `NoIcons` is not a filter (CT_IconFilter: "If
+ * iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored."), so it is written as the Choice alone:
+ * a Fallback would be a real filter for a reader that does not know x14 (the owner's ruling of 2026-12-05; `mc:Fallback` is optional in markup
+ * compatibility, [ISO/IEC 29500-3] 7.5, and the schema check accepts a Choice alone). The namespaces are declared on the element,
+ * so the sheet's root needs no change. Not saved by Excel; see `fixtures/xlsx/real-app-checks.md` (the `NoIcons` form is UNVERIFIED there).
  */
 function x14IconFilter(iconSet: string, iconId: number): string {
-  return (
-    `<mc:AlternateContent xmlns:mc="${NS_MC}" xmlns:x14="${NS_X14}"><mc:Choice Requires="x14"><x14:iconFilter iconSet="${iconSet}" iconId="${iconId}"/></mc:Choice>` +
-    '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback></mc:AlternateContent>'
-  );
+  const choice = `<mc:Choice Requires="x14"><x14:iconFilter iconSet="${iconSet}" iconId="${iconId}"/></mc:Choice>`;
+  const fallback = iconSet === 'NoIcons' ? '' : '<mc:Fallback><customFilters><customFilter operator="notEqual" val=""/></customFilters></mc:Fallback>';
+  return `<mc:AlternateContent xmlns:mc="${NS_MC}" xmlns:x14="${NS_X14}">${choice}${fallback}</mc:AlternateContent>`;
 }
 
 /** The `filterColumn` of one column, or `undefined` when its criteria cannot be written (a colour filter has no style to point to, and is not written). */

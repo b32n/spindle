@@ -163,13 +163,20 @@ describe('checkFiltersAndLinks: criteria', () => {
 
     it('accepts the three sets, NoIcons (id 0) and any of the 17 in the x14 iconFilter', () => {
       for (const set of ['3Stars', '3Triangles', '5Boxes', '3Arrows', '5Quarters']) expect(one(ac(icon(set)))).toEqual([]);
-      expect(one(ac(icon('NoIcons', '0')))).toEqual([]);
+    });
+
+    // NoIcons is a record the specification says to ignore ([MS-XLSX] CT_IconFilter), so its Choice stands alone: a Fallback would be a filter for a reader that does not know x14
+    it('NoIcons: the Choice alone with id 0; a Fallback, a wrong id, no Requires or an empty AlternateContent is refused, and the other sets still need their Fallback', () => {
+      expect(one(ac(icon('NoIcons', '0'), ''))).toEqual([]);
+      expect(one(ac(icon('NoIcons', '0')))).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice alone (NoIcons is not a filter) (Choice, Fallback)']);
+      expect(one(ac(icon('NoIcons', '1'), ''))).toEqual(['P: x14 iconFilter iconSet="NoIcons" iconId="1" is not an icon']);
+      expect(one(ac(icon('NoIcons', '0'), '', ''))).toEqual(['P: the Choice of filterColumn 0 has no Requires']);
+      expect(one(ac(icon('3Stars', '1'), ''))).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback (Choice)']);
+      expect(one(`<mc:AlternateContent ${MC}/>`)).toEqual(['P: the AlternateContent of filterColumn 0 must hold one Choice and then one Fallback ()']);
     });
 
     it('refuses what is not the form: a set or id that is not an icon, a Choice without Requires or with another child, a missing or wrong Fallback, a wrong order', () => {
       expect(one(ac(icon('9Hats')))).toEqual(['P: x14 iconFilter iconSet="9Hats" iconId="1" is not an icon']);
-      expect(one(ac(icon('NoIcons')))).toEqual(['P: x14 iconFilter iconSet="NoIcons" iconId="1" is not an icon']);
-      expect(one(ac(icon('NoIcons', '2')))).toEqual(['P: x14 iconFilter iconSet="NoIcons" iconId="2" is not an icon']);
       expect(one(ac(icon('3Stars', '5')))).toEqual(['P: x14 iconFilter iconSet="3Stars" iconId="5" is not an icon']);
       // (an id the set has not: 3Stars has 0 to 2, 5Boxes 0 to 4; the form of the number is the schema's unsigned int, without leading zeros as written)
       expect(one(ac(icon('3Stars', '3')))).toEqual(['P: x14 iconFilter iconSet="3Stars" iconId="3" is not an icon']);

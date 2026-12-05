@@ -113,7 +113,11 @@ describe('checkSchema: what a part may hold', () => {
     const icon = (set: string, id = '1'): string => `<x14:iconFilter iconSet="${set}" iconId="${id}"/>`;
 
     it('accepts the three Excel 2010 sets, and the 17, in the x14 iconFilter inside the form', () => {
-      for (const set of ['3Stars', '3Triangles', '5Boxes', '3Arrows', 'NoIcons']) expect(check(column(form(icon(set))))).toEqual([]);
+      for (const set of ['3Stars', '3Triangles', '5Boxes', '3Arrows']) expect(check(column(form(icon(set))))).toEqual([]);
+      // (NoIcons is a record to be ignored: its Choice stands alone, and a Fallback or a Choice alone for another set is refused)
+      expect(check(column(form(icon('NoIcons', '0'), '')))).toEqual([]);
+      expect(check(column(form(icon('NoIcons', '0'))))).toEqual(['p.xml: <AlternateContent> of a filterColumn must hold one Choice alone (NoIcons is not a filter), not Choice, Fallback']);
+      expect(check(column(form(icon('3Stars'), '')))).toEqual(['p.xml: <AlternateContent> of a filterColumn must hold one Choice and then one Fallback, not Choice']);
       // (prefixes are the writer's choice: the namespaces count)
       const other = `<q:AlternateContent xmlns:q="${MC}" xmlns:z="${X14}"><q:Choice Requires="z"><z:iconFilter iconSet="3Stars" iconId="0"/></q:Choice>${FALLBACK.replace(/mc:/g, 'q:')}</q:AlternateContent>`;
       expect(check(column(other))).toEqual([]);

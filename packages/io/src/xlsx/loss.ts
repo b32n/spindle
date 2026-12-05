@@ -785,9 +785,21 @@ function columnSupported(col: XmlElement): boolean {
     const items = kids(custom, 'customFilter').map((f) => ({ operator: (f.attrs.operator ?? 'equal') as SpreadsheetFilterOperator, value: f.attrs.val ?? '' }));
     return items.length >= 1 && items.length <= 2 && isEvaluableCriteria({ kind: 'custom', ...(isTrue(custom.attrs.and) ? { and: true as const } : {}), items });
   }
+  // a column whose one record is the x14 `NoIcons` icon filter does not filter either: [MS-XLSX] CT_IconFilter says the record "does not specify a filter and MUST be ignored";
+  // the editor keeps it as inert data and writes it back, so nothing of it is lost
+  if (isNoIconsColumn(col)) return true;
   // a column that has no criteria filters nothing; the other kinds (top 10, dynamic, colour, icon) are not evaluated, nor is an `mc:AlternateContent`
   // ([MS-XLSX] 2.2.4: the x14 icon filter, or the x14 forms of the others, with a Fallback), which the editor does not evaluate whatever its Choice holds
   return !col.children.some((e) => ['top10', 'dynamicFilter', 'colorFilter', 'iconFilter', 'AlternateContent'].includes(e.name));
+}
+
+/** A `filterColumn` whose only content is an `mc:AlternateContent` ([MS-XLSX] 2.2.4) with the x14 `iconFilter` of `NoIcons` in its first `Choice` (a `Fallback` is not read). */
+function isNoIconsColumn(col: XmlElement): boolean {
+  const content = col.children.filter((e) => e.name !== 'extLst');
+  if (content.length !== 1 || content[0].name !== 'AlternateContent') return false;
+  const choice = kid(content[0], 'Choice');
+  const icons = choice?.children ?? [];
+  return choice?.attrs.Requires === 'x14' && icons.length === 1 && icons[0].name === 'iconFilter' && icons[0].ns === 'x14' && icons[0].attrs.iconSet === 'NoIcons';
 }
 
 function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): void {
