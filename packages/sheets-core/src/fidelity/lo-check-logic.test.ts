@@ -94,9 +94,10 @@ describe('judge', () => {
     for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) expect(judge(id, same, csv([...same]))).toEqual({ verdict: 'ok  ', notes: [] });
   });
   it('has known differences that say why (the table of the real run)', () => {
-    expect(Object.keys(EXPECTED).sort()).toEqual(['cell-types', 'formula-too-long', 'pivots-slicers', 'tables', 'xlsxwriter-rich']);
+    expect(Object.keys(EXPECTED).sort()).toEqual(['cell-types', 'formula-too-long', 'xlsxwriter-rich']);
     for (const why of Object.values(EXPECTED)) expect(why.length).toBeGreaterThan(40);
-    expect(judge('tables', same, csv([['S1', 'Err:507'], ['S2', 'x']])).verdict).toBe('ok* ');
+    // (the tables and the pivot table are kept as written since S15, so LibreOffice shows the re-export as it shows the fixture: they are no longer here)
+    expect(judge('cell-types', same, csv([['S1', 'Err:507'], ['S2', 'x']])).verdict).toBe('ok* ');
   });
 });
 
@@ -109,7 +110,7 @@ describe('the lines of the run', () => {
     expect(artifactName('styles-theme')).toBe('1-styles-theme.xlsx');
     expect(artifactName('names-scopes')).toBe('9-names-scopes.xlsx');
     expect(D8.map(artifactName)).toEqual(D8.map((id, i) => `${i + 1}-${id}.xlsx`));
-    expect(D8_AFTER.map(artifactName)).toEqual(['11-filters-icons-x14.xlsx']);
+    expect(D8_AFTER.map(artifactName)).toEqual(['11-filters-icons-x14.xlsx', '12-charts.xlsx', '13-images.xlsx', '14-pivots-slicers.xlsx', '15-sparklines.xlsx', '16-tables.xlsx', '17-print-setup.xlsx', '18-protection.xlsx', '19-references.xlsx', '20-cf-x14.xlsx', '21-opaque-extras.xlsx']);
     expect(artifactName('cell-types')).toBeUndefined();
     expect(artifactName('toString')).toBeUndefined();
   });

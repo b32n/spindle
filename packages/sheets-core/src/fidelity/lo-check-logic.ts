@@ -10,8 +10,12 @@ import path from 'node:path';
 /** The nine files of the D8 ledger that are fixtures re-exported (the tenth is generated: `bigWorkbook`): the fixture each one is made from. */
 export const D8 = ['styles-theme', 'number-formats', 'formulas-modern', 'comments', 'filters-sort', 'links', 'layout', 'sheet-properties', 'names-scopes'];
 
-/** Fixtures re-exported for the ledger that came after its ten files (numbered from 11): a filter by the Excel 2010 icon sets in the x14 form of [MS-XLSX], hand-authored, not saved by Excel. */
-export const D8_AFTER = ['filters-icons-x14'];
+/**
+ * Fixtures re-exported for the ledger that came after its ten files (numbered from 11): a filter by the Excel 2010 icon sets in the x14 form of [MS-XLSX]
+ * (hand-authored, not saved by Excel), and the kept content of S15 (12 to 21: charts, pictures, a pivot table and slicer, sparklines, a table, page setup,
+ * protection, an external link, Excel 2010 conditional formats, and the extras: form controls, an embedded object, custom XML...), all hand-authored.
+ */
+export const D8_AFTER = ['filters-icons-x14', 'charts', 'images', 'pivots-slicers', 'sparklines', 'tables', 'print-setup', 'protection', 'references', 'cf-x14', 'opaque-extras'];
 
 /**
  * Differences that are known and not the writer's: the fixture, and why LibreOffice shows something else for the re-export. A difference of a
@@ -20,8 +24,6 @@ export const D8_AFTER = ['filters-icons-x14'];
 export const EXPECTED: Readonly<Record<string, string>> = {
   'cell-types': 'an error value in a plain cell is held by the editor as text and written as text (a t="e" #REF! is shown by LibreOffice as #NAME?, the text as #REF!)',
   'formula-too-long': 'LibreOffice does not compile a formula over 8,192 characters either (the 8,193-character one shows as Err:513 in the file); the writer holds it as its value, which LibreOffice shows',
-  tables: 'the table definitions (ListObjects) are not written yet, so the structured references of the formulas have no table to name (opaque parts, S15)',
-  'pivots-slicers': 'the pivot table is not written yet: LibreOffice draws its cells from the pivot definition, which the re-export lacks (opaque parts, S15)',
   'xlsxwriter-rich': 'the file spells SORT `_xlfn.SORT`, which LibreOffice does not know (#NAME?); the writer spells it `_xlfn._xlws.SORT`, so the re-export shows the sorted results',
 };
 
