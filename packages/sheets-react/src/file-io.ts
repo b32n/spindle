@@ -110,6 +110,12 @@ export interface SheetsFileImportOptions {
    * saved result either way. Not used for `.csv`.
    */
   recalculateOnLoad?: boolean;
+  /**
+   * Required (`true`) when `workbook` is in a shared room: opening a file there replaces the shared workbook for everyone, so `importWorkbookFile` refuses (an error with
+   * `code` `room-replace-unconfirmed`, the workbook untouched) unless the caller says the people who would lose it were asked: pass what `inspectWorkbookFile(file, { inRoom: true })`
+   * and your confirmation produced. Ignored for a workbook that is not shared.
+   */
+  replaceSharedWorkbook?: boolean;
 }
 
 /**
@@ -120,6 +126,13 @@ export interface SheetsFileImportOptions {
  * throws an `ImportError` (with a `code`) and leaves the workbook as it was.
  */
 export async function importWorkbookFile(workbook: WorkbookImpl, file: File, options: SheetsFileImportOptions = {}): Promise<SheetsFileImportResult> {
+  // (a file replaces a shared workbook for everyone in the room: not without the caller saying it was confirmed, whatever the host did or did not pass to `inspectWorkbookFile`)
+  if (workbook.getCollabHandle() !== null && options.replaceSharedWorkbook !== true) {
+    throw Object.assign(new Error('This workbook is shared: opening a file replaces it for everyone in the room. Confirm first (inspectWorkbookFile with inRoom), then pass replaceSharedWorkbook: true.'), {
+      name: 'ImportError',
+      code: 'room-replace-unconfirmed',
+    });
+  }
   const ext = fileExtension(file.name);
   if (XLSX_READER_EXTENSIONS.includes(ext)) {
     return importFromXlsx(new Uint8Array(await file.arrayBuffer()), workbook, {

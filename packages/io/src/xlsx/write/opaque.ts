@@ -59,7 +59,7 @@ export function plannedNames(plan: WriterPlan): Set<string> {
 /** The names the writer owns by folder or extension: no number gets a name out of their way, so such a part goes under `opaque/`. */
 const WRITER_AREAS: readonly RegExp[] = [/\.rels$/i, /(^|\/)_rels\//i, /^docprops\//i, /^xl\/threadedcomments\//i, /^xl\/persons\//i];
 
-/** Longest part name Excel accepts (characters). */
+/** The writer's own bound on the length of a part name (characters); it is not a limit taken from a specification or from Excel. */
 const MAX_PART_NAME = 260;
 const REL_ID = /^[A-Za-z_][A-Za-z0-9_.-]{0,63}$/;
 const CONTENT_TYPE = /^[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*\/[A-Za-z0-9][A-Za-z0-9!#$&^_.+-]*$/;

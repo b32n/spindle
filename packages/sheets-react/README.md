@@ -63,7 +63,7 @@ Opening a file replaces the whole workbook (a CSV becomes a single-sheet
 workbook); CSV download exports the active sheet. Files are read locally via
 `<input type="file">`; nothing is uploaded. For a host-owned button use the
 exported helpers `exportWorkbookFile(workbook, 'xlsx')` and
-`importWorkbookFile(workbook, file)` (options: `limits`, `maxArrayCells`, `maxStyles` (most distinct cell formats an import keeps, default 65,536), `recalculateOnLoad`; `exportWorkbookFile` takes
+`importWorkbookFile(workbook, file)` (options: `limits`, `maxArrayCells`, `maxStyles` (most distinct cell formats an import keeps, default 65,536), `recalculateOnLoad`, and `replaceSharedWorkbook: true` when the workbook is in a room (the call refuses without it: a file replaces a shared workbook for everyone, so ask first); `exportWorkbookFile` takes
 `{ onWarning }` as its fourth argument), or the `Toolbar` props `onOpenFile` /
 `onDownload` / `downloadFormats`.
 

@@ -498,7 +498,7 @@ export function withRoomNote(report: ImportLossReport): ImportLossReport {
     label: 'the shared workbook (its sheets, cells and kept content), replaced for everyone in the room',
     count: 1,
     where: ['every collaborator\'s copy'],
-    effect: 'lost: the workbook is shared, so opening this file replaces the shared workbook for everyone in the room, not only your copy; what is in it now is not kept and cannot be brought back with undo (the file\'s own content, kept content included, is shared with them)',
+    effect: 'lost: the workbook is shared, so opening this file replaces the shared workbook for everyone in the room, not only your copy; what is in it now is not kept and cannot be brought back with undo (the file\'s own content, kept content included, is shared with them); if another collaborator opens a file at the same moment only one of the two files stays, and the other and any edit made meanwhile are replaced',
     state: 'lost',
   };
   return { ...report, items: [...report.items, item] };

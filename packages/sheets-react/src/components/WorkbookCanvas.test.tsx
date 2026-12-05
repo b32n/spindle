@@ -58,7 +58,7 @@ describe('WorkbookCanvas importLimits', () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     const opened: unknown[] = [];
     await render({ importLimits: { maxTotalCells: 7 }, onFileOpened: (info) => opened.push(info) })(csv());
-    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: { maxTotalCells: 7 } });
+    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: { maxTotalCells: 7 }, replaceSharedWorkbook: false });
     expect(opened).toMatchObject([{ fileName: 'data.csv', warnings: [], loss: { items: [] } }]);
     spy.mockRestore();
   });
@@ -66,14 +66,14 @@ describe('WorkbookCanvas importLimits', () => {
   it('passes no limits when the prop is not given (the reader defaults)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({})(csv());
-    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined });
+    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, replaceSharedWorkbook: false });
     spy.mockRestore();
   });
 
   it('hands recalculateOnLoad to the import (off unless the host asks)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({ recalculateOnLoad: true })(csv());
-    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, recalculateOnLoad: true });
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, recalculateOnLoad: true, replaceSharedWorkbook: false });
     await render({})(csv());
     expect(spy.mock.lastCall?.[2]?.recalculateOnLoad).toBeUndefined();
     spy.mockRestore();
@@ -82,7 +82,7 @@ describe('WorkbookCanvas importLimits', () => {
   it('hands maxArrayCells to the import (the reader default unless the host sets it)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({ maxArrayCells: 50 })(csv());
-    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxArrayCells: 50 });
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxArrayCells: 50, replaceSharedWorkbook: false });
     await render({})(csv());
     expect(spy.mock.lastCall?.[2]?.maxArrayCells).toBeUndefined();
     spy.mockRestore();
@@ -91,7 +91,7 @@ describe('WorkbookCanvas importLimits', () => {
   it('hands maxStyles to the import (the default unless the host sets it)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({ maxStyles: 7 })(csv());
-    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxStyles: 7 });
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxStyles: 7, replaceSharedWorkbook: false });
     await render({})(csv());
     expect(spy.mock.lastCall?.[2]?.maxStyles).toBeUndefined();
     spy.mockRestore();

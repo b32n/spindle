@@ -92,7 +92,10 @@ describe('sheets import loss report', () => {
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'csv-room' });
     await new Promise((r) => setTimeout(r, 40));
-    const { loss } = await importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'));
+    await expect(importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'))).rejects.toMatchObject({ name: 'ImportError', code: 'room-replace-unconfirmed' });
+    await expect(importWorkbookFile(a, asFile(new Uint8Array([1]), 'x.xlsx'), { replaceSharedWorkbook: false })).rejects.toMatchObject({ code: 'room-replace-unconfirmed' });
+    expect(a.getSheet().getCell(0, 0)?.value).not.toBe('x');
+    const { loss } = await importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'), { replaceSharedWorkbook: true });
     expect(loss.items.map((i) => i.id)).toEqual(['xlsx.package.roomReplaced']);
     await new Promise((r) => setTimeout(r, 40));
     expect(b.getSheet().getCell(0, 0)?.value).toBe('x');

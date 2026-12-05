@@ -7,7 +7,7 @@ jest.mock('react-dom', () => ({
   ...jest.requireActual('react-dom'),
   createPortal: (node: unknown) => node,
 }));
-import { ImportConfirmDialog } from './import-confirm';
+import { ImportConfirmDialog, ROOM_REPLACED_REPORT_ID, skipsConfirmation } from './import-confirm';
 
 (globalThis as { document?: unknown }).document = { body: {} }; // only the portal target; effects do not run in static markup
 
@@ -73,5 +73,43 @@ describe('ImportConfirmDialog', () => {
     expect(html).not.toContain('import-loss-list"');
     expect(html).not.toContain('approximated');
     expect(html).toContain('import-loss-kept-list');
+  });
+});
+
+describe('ImportConfirmDialog for a shared workbook (S15)', () => {
+  const room = (...others: ImportLossItem[]) => [...others, { ...item(ROOM_REPLACED_REPORT_ID, 'lost'), label: 'the shared workbook' }];
+
+  it('says in the room’s words what is replaced for everyone, as a list, and offers Replace the shared workbook / Cancel', () => {
+    const html = render(room());
+    expect(html).toContain('Replace the shared workbook with “f.pptx”?');
+    expect(html).toContain('data-testid="import-room-list"');
+    expect(html).toContain('Undo cannot bring them back');
+    expect(html).toContain('only one of the two files stays');
+    expect(html).toContain('Nothing in this file is lost.');
+    expect(html).toContain('Replace the shared workbook</button>');
+    expect(html).toContain('Cancel');
+    // (not the dialog of a file that cannot be fully imported, and the room's own line is not one of the file's losses)
+    expect(html).not.toContain('can’t be fully imported');
+    expect(html).not.toContain('Will be lost:');
+    expect(html).not.toContain('Import anyway');
+  });
+
+  it('lists what the file itself loses, kept and approximated after the room’s list', () => {
+    const html = render(room(item('macro', 'lost'), item('chart', 'kept')));
+    expect(html).toContain('This file contains things that can’t be fully imported:');
+    expect(html).toContain('Will be lost:');
+    expect(html).toContain('macro');
+    expect(html).toContain('Kept, not editable');
+    expect(html).not.toContain('Nothing in this file is lost.');
+    expect(html.indexOf('import-room-list')).toBeLessThan(html.indexOf('Will be lost:'));
+  });
+
+  it('never skips the question for a shared workbook, whatever the mode; it skips it for an empty report and, with never, for a workbook that is not shared', () => {
+    const report = (items: ImportLossItem[]) => ({ format: 'xlsx', items } as ImportLossReport);
+    expect(skipsConfirmation(report([]), 'dialog')).toBe(true);
+    expect(skipsConfirmation(report([item('a')]), 'never')).toBe(true);
+    expect(skipsConfirmation(report([item('a')]), 'dialog')).toBe(false);
+    expect(skipsConfirmation(report(room()), 'never')).toBe(false);
+    expect(skipsConfirmation(report(room()), () => true)).toBe(false);
   });
 });
