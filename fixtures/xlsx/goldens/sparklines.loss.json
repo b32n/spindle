@@ -3,7 +3,7 @@
   "items": [
     {
       "count": 2,
-      "effect": "kept: stored unchanged and saved back; the sparklines are not drawn and do not follow rows or columns that are inserted or deleted",
+      "effect": "kept: stored unchanged and saved back; the sparklines are not drawn; their cells and data ranges follow rows or columns that are inserted or deleted (a save tells any that cannot, with xlsx.package.keptAnchor)",
       "id": "xlsx.sparklines",
       "label": "sparkline group(s)",
       "state": "kept",

@@ -18,14 +18,14 @@
     },
     {
       "count": 1,
-      "effect": "kept: the pivot table and its cache are stored unchanged and saved back; the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)",
+      "effect": "kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)",
       "id": "xlsx.pivotTables",
       "label": "pivot table(s)",
       "state": "kept"
     },
     {
       "count": 1,
-      "effect": "kept: the table definition is stored unchanged and saved back, but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)",
+      "effect": "kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)",
       "id": "xlsx.tables",
       "label": "table(s)",
       "state": "kept"

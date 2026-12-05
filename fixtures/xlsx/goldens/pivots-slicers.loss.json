@@ -3,7 +3,7 @@
   "items": [
     {
       "count": 1,
-      "effect": "kept: the pivot table and its cache are stored unchanged and saved back; the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)",
+      "effect": "kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)",
       "id": "xlsx.pivotTables",
       "label": "pivot table(s)",
       "state": "kept"
