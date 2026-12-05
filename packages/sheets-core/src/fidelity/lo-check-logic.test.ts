@@ -180,7 +180,7 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
       'tables-shifted': /ref="C4:G9"/,
       'pivots-shifted': /<location ref="A5:B9"/,
       'charts-shifted': /<c:f>Charts!\$B\$4:\$B\$8<\/c:f>/,
-      'sparklines-deleted': /<xm:f>Sparks!B4:E4<\/xm:f><xm:sqref>E3<\/xm:sqref>/,
+      'sparklines-deleted': /<xm:f>Sparks!B3:D3<\/xm:f><xm:sqref>E3<\/xm:sqref>/,
     };
     expect(text).toMatch(expected[entry.name]);
     expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'charts-shifted');

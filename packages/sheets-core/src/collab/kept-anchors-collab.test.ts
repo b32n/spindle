@@ -92,7 +92,7 @@ describe('kept content that names cells, in a room', () => {
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-told' });
     await settle();
     expect((await exported(b)).told).toEqual([]);
-    edit(b, (s) => s.deleteCols(1, 1)); // the first column of the data of every sparkline
+    edit(b, (s) => s.deleteCols(1, 4)); // every column of the data of every sparkline
     await settle();
     const fromA = await exported(a);
     const fromB = await exported(b);
@@ -113,7 +113,7 @@ describe('kept content that names cells, in a room', () => {
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-undo' });
     await settle();
-    edit(a, (s) => s.deleteCols(1, 1));
+    edit(a, (s) => s.deleteCols(1, 4));
     await settle();
     expect((await exported(b)).told).toHaveLength(6);
     expect(a.undo()).toBe(true);
@@ -122,6 +122,53 @@ describe('kept content that names cells, in a room', () => {
     expect(a.redo()).toBe(true);
     await settle();
     for (const wb of [a, b]) expect((await exported(wb)).told).toHaveLength(6);
+    ha.detach();
+    hb.detach();
+  });
+
+  it('a corner column deleted by one peer shrinks the ranges on every peer, a late joiner included, written with the delete; an undo takes both back and a redo does both again', async () => {
+    const a = await opened('sparklines.xlsx');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-shrink' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-shrink' });
+    await settle();
+    edit(a, (s) => s.insertRows(0, 2));
+    await settle();
+    edit(b, (s) => s.deleteCols(1, 1)); // the first column of the data of every sparkline, after rows were inserted
+    await settle();
+    const SHRUNK = ['Sparks!B4:D4', 'E4', 'Sparks!B5:D5', 'E5', 'Sparks!B6:D6', 'E6', 'Sparks!B4:D4', 'F4', 'Sparks!B5:D5', 'F5', 'Sparks!B6:D6', 'F6'];
+    expect(await exported(a)).toEqual({ ranges: SHRUNK, told: [] });
+    expect(await exported(b)).toEqual({ ranges: SHRUNK, told: [] });
+    const c = new WorkbookImpl('c', 'C');
+    const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'k-shrink' });
+    await settle();
+    expect(await exported(c)).toEqual({ ranges: SHRUNK, told: [] });
+    expect(b.undo()).toBe(true);
+    await settle();
+    for (const wb of [a, b, c]) expect((await exported(wb)).ranges).toEqual(SHIFTED);
+    expect(b.redo()).toBe(true);
+    await settle();
+    for (const wb of [a, b, c]) expect(await exported(wb)).toEqual({ ranges: SHRUNK, told: [] });
+    for (const h of [ha, hb, hc]) h.detach();
+  });
+
+  it.each([['A then B'], ['B then A']])('two peers delete the two end columns of the data at the same moment, released %s: the ranges are the columns that stay, on both', async (order) => {
+    const pa = new GatedProvider();
+    const pb = new GatedProvider();
+    const a = await opened('sparklines.xlsx');
+    const ha = await a.attachCollab(pa, identity('A'), { roomId: `k-shrink-race-${order}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(pb, identity('B'), { roomId: `k-shrink-race-${order}` });
+    await settle();
+    pa.gate();
+    pb.gate();
+    edit(a, (s) => s.deleteCols(1, 1));
+    edit(b, (s) => s.deleteCols(4, 1));
+    (order === 'A then B' ? [pa, pb] : [pb, pa]).forEach((p) => p.release());
+    await settle();
+    const fromA = await exported(a);
+    expect(await exported(b)).toEqual(fromA);
+    expect(fromA.ranges.length).toBeGreaterThan(0);
     ha.detach();
     hb.detach();
   });
@@ -199,7 +246,7 @@ describe('kept content that names cells, in a room', () => {
 
   it('a workbook that was edited before it is shared seeds the room with the count of its edits, and a peer that joins tells the same', async () => {
     const a = await opened('sparklines.xlsx');
-    edit(a, (s) => s.deleteCols(1, 1));
+    edit(a, (s) => s.deleteCols(1, 4));
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-seed' });
     const sheetId = a.getData().sheets[0].id;
     expect(getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetId) as Y.Map<unknown>).meta.get(OPAQUE_EDITS_KEY)).toBe(1);

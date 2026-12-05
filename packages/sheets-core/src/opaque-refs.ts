@@ -6,10 +6,10 @@
 // holds the same bytes on every peer, an undo or a late joiner needs nothing special, and the answer to "did it follow the rows" comes from the order maps of the
 // sheets, which every peer has.
 //
-// A range that cannot follow (a corner row or column was deleted, the sheet it names was deleted, a table or pivot table that would change its size) is written
+// A range that cannot follow (all of its rows or columns were deleted, the sheet it names was deleted, a table or pivot table that would change its size) is written
 // where the file had it, and told. A text that is not one plain range (a name, a 3-D or structured reference, a formula) is kept as written and told too.
-// Excel's own rules (insert a row inside a range and the range grows; delete the rows of a range and it shrinks or goes) are the model; a delete that takes a
-// corner row is the one place this differs, as it does for the merged regions of the editor.
+// Excel's own rules (insert a row inside a range and the range grows; delete a corner row and it shrinks) are the model: the corner is moved at deletion time
+// (`shrinkRangeCorners`); a range that is wholly deleted is the one place this differs (Excel removes it; the editor keeps it where the file had it and tells it).
 
 /** The last row and column of a sheet (0-based). */
 const MAX_ROW = 1_048_575;
@@ -438,7 +438,6 @@ function nameOf(raw: string): string | undefined {
 export interface ResolveOptions {
   /** A table or pivot table: a range whose size changed is not followed (Excel repairs a table whose columns do not fit its range), and nothing of the text moves with it. */
   keepSize?: boolean;
-  /** A range that cannot follow is not written back where it was but left out (an element a range of the sheet was the whole of is not in this text: nothing here is left out today). */
 }
 
 /**
@@ -564,6 +563,51 @@ export function moveRowIds(anchors: readonly OpaqueAnchorData[], own: string, ta
       if (r1 === undefined && r2 === undefined) return ref;
       any = true;
       return { ...ref, ...(r1 === undefined ? {} : { r1 }), ...(r2 === undefined ? {} : { r2 }) };
+    });
+    if (!any) return a;
+    changed = true;
+    return { ...a, refs };
+  });
+  return changed ? next : anchors;
+}
+
+// ---- deleting rows or columns (the corners of a range) ----------------------------------------------------------------------------------------
+
+/** What a delete of rows or columns of sheet `target` leaves at its edges: the ids that go, the id that moves into the place of the first deleted line, and the one just before it. */
+export interface DeletedLines {
+  axis: 'row' | 'col';
+  target: string;
+  gone: ReadonlySet<string>;
+  /** The id of the line after the deleted ones (it takes the place of the first deleted), when there is one. */
+  after?: string;
+  /** The id of the line before the deleted ones, when there is one. */
+  before?: string;
+}
+
+/**
+ * `anchors` with the corners of the ranges on `target` that a delete removes moved onto the lines that stay: a deleted top (or left) corner becomes the line now at its place
+ * (the next one that stays inside the range), a deleted bottom (or right) corner the one before the deleted lines (the last one that stays inside): the range shrinks, as a range
+ * of the sheet does. A range with both corners deleted (or a corner with no line left to move onto) is left as it is (nothing of it stays: the export keeps it where the file had it and tells it as `deleted`). `own` is the
+ * sheet the text is of. The same array when nothing changed.
+ */
+export function shrinkRangeCorners(anchors: readonly OpaqueAnchorData[], own: string, lines: DeletedLines): readonly OpaqueAnchorData[] {
+  const rows = lines.axis === 'row';
+  let changed = false;
+  const next = anchors.map((a) => {
+    if (a.refs === undefined) return a;
+    let any = false;
+    const refs = a.refs.map((ref) => {
+      if ((ref.sheet ?? own) !== lines.target) return ref;
+      const first = rows ? ref.r1 : ref.c1;
+      const last = rows ? ref.r2 : ref.c2;
+      const goneFirst = first !== undefined && lines.gone.has(first);
+      const goneLast = last !== undefined && lines.gone.has(last);
+      // (both corners gone: nothing of the range stays; a corner with no line to move onto stays, and is told when it is the whole range that is gone)
+      if ((goneFirst && (goneLast || lines.after === undefined)) || (goneLast && lines.before === undefined)) return ref;
+      if (!goneFirst && !goneLast) return ref;
+      any = true;
+      if (goneFirst) return rows ? { ...ref, r1: lines.after } : { ...ref, c1: lines.after };
+      return rows ? { ...ref, r2: lines.before } : { ...ref, c2: lines.before };
     });
     if (!any) return a;
     changed = true;

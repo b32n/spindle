@@ -91,7 +91,7 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
 }
 
 const REASONS: Record<KeptNote['reason'], string> = {
-  deleted: 'a corner row or column of the range was deleted, so it stays where the file had it',
+  deleted: 'the rows or columns the range covered were all deleted, so it stays where the file had it',
   sheet: 'the sheet it names was deleted, so it stays as the file had it',
   notPlain: 'it is a name, a formula or a 3-D or structured reference, not one plain range, so it stays as the file had it and does not follow inserted or deleted rows or columns',
   size: 'it would change size (a table or a pivot table does not grow or shrink here), so it stays where the file had it',

@@ -48,7 +48,7 @@ describe('resolveKept', () => {
     // the sparklines' sheet name is the file's: the data refs say so
     expect(resolveKept(wb, new Map([[sheet.id, 'Renamed']])).sheets.get(sheet.id)?.fragments[0].xml).toContain('Renamed!B2:E2');
     wb.renameSheet(sheet.id, 'S'.repeat(80));
-    sheet.deleteCols(1, 1);
+    sheet.deleteCols(1, 4); // the data of every sparkline
     expect(resolveKept(wb).notes[0].where).toBe(`sheet "${'S'.repeat(63)}…"`);
     expect(resolveKept(wb, new Map([[sheet.id, 'Renamed']])).notes[0].where).toBe('sheet "Renamed"');
   });

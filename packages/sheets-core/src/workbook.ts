@@ -58,7 +58,7 @@ import {
 import { isLineId, sanitizeLineFormat } from './line-format';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { keptAnchorLine, resolveKept } from './kept-resolve';
-import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
+import { moveRowIds, shrinkRangeCorners, type DeletedLines, type OpaqueAnchorData } from './opaque-refs';
 import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
@@ -2925,7 +2925,10 @@ export class WorkbookImpl implements Workbook {
     sheet.__setStructureChangeListener((affectsFormulas, edit) =>
       this.onStructureChange(sheet, affectsFormulas, edit),
     );
-    sheet.__setBeforeDeleteListener((edit) => this.retargetRangeCorners(sheet, edit));
+    sheet.__setBeforeDeleteListener((edit) => {
+      this.retargetRangeCorners(sheet, edit);
+      this.shrinkKeptRanges(sheet, edit);
+    });
     sheet.__setRowsPermutedListener((rows) => this.keepKeptRangesInPlace(sheet.id, rows));
   }
 
@@ -2935,13 +2938,52 @@ export class WorkbookImpl implements Workbook {
    * maps of its sheet whole, so two sorts at once are last writer's, as they are for the rows).
    */
   private keepKeptRangesInPlace(sheetId: string, rows: ReadonlyMap<string, string>): void {
+    const changes = this.editKeptAnchors((anchors, own) => moveRowIds(anchors, own, sheetId, rows));
+    if (!this.collabHandle || this.isApplyingRemoteChange) return;
+    this.collabHandle.ydoc.transact(() => this.writeKeptAnchors(changes));
+  }
+
+  /**
+   * Before a delete drops rows or columns: a range of kept content whose top (left) or bottom (right) corner is among them shrinks, as a range of the sheet does (the corner
+   * becomes the line that takes its place, or the last one that stays before the deleted ones), so it stays where the rows and columns it covered are now, whatever was
+   * inserted before. A range of which nothing stays is left alone (the export keeps it where the file had it and tells it). The corners are written to the room with the delete
+   * (`onStructureChange` carries them in its transaction), so a peer's export has them and an undo takes both back.
+   */
+  private shrinkKeptRanges(edited: SheetImpl, edit: StructuralEdit): void {
+    if (edit.count <= 0) return;
+    const rows = edit.axis === 'row';
+    const idAt = (i: number): string | undefined => (rows ? edited.getRowId(i) : edited.getColId(i));
+    const gone = new Set<string>();
+    for (let i = edit.start; i < edit.start + edit.count; i++) {
+      const id = idAt(i);
+      if (id !== undefined) gone.add(id);
+    }
+    if (gone.size === 0) return;
+    const size = rows ? edited.rowCount : edited.colCount;
+    // (a line with no id yet gets one: the corner needs something to be)
+    const ensure = (i: number): string => (rows ? edited.ensureRowId(i) : edited.ensureColId(i));
+    const lines: DeletedLines = {
+      axis: edit.axis,
+      target: edited.id,
+      gone,
+      after: edit.start + edit.count < size ? ensure(edit.start + edit.count) : undefined,
+      before: edit.start > 0 ? ensure(edit.start - 1) : undefined,
+    };
+    const changes = this.editKeptAnchors((anchors, own) => shrinkRangeCorners(anchors, own, lines));
+    this.pendingKeptWrite = changes.touched.length > 0 || changes.graphChanged ? changes : undefined;
+  }
+
+  private pendingKeptWrite: { touched: SheetImpl[]; graphChanged: boolean } | undefined;
+
+  /** Apply `edit` to the anchors of every kept fragment and of the kept parts; returns what changed (the sheets whose kept content, and whether the kept graph). */
+  private editKeptAnchors(edit: (anchors: readonly OpaqueAnchorData[], own: string) => readonly OpaqueAnchorData[]): { touched: SheetImpl[]; graphChanged: boolean } {
     const touched: SheetImpl[] = [];
     for (const sheet of this.sheets.values()) {
       const data = (sheet as SheetImpl).config.opaque;
       if (data === undefined) continue;
       let changed = false;
       const fragments = data.fragments.map((f) => {
-        const anchors = f.anchors === undefined ? undefined : moveRowIds(f.anchors, sheet.id, sheetId, rows);
+        const anchors = f.anchors === undefined ? undefined : edit(f.anchors, sheet.id);
         if (anchors === f.anchors) return f;
         changed = true;
         return { ...f, anchors: anchors as OpaqueAnchorData[] };
@@ -2953,7 +2995,7 @@ export class WorkbookImpl implements Workbook {
     let graphChanged = false;
     if (this.opaque?.partAnchors !== undefined) {
       const partAnchors = this.opaque.partAnchors.map((entry) => {
-        const anchors = moveRowIds(entry.anchors, entry.sheet ?? '', sheetId, rows);
+        const anchors = edit(entry.anchors, entry.sheet ?? '');
         if (anchors === entry.anchors) return entry;
         graphChanged = true;
         return { ...entry, anchors: anchors as OpaqueAnchorData[] };
@@ -2963,17 +3005,18 @@ export class WorkbookImpl implements Workbook {
         this.keptGeneration++;
       }
     }
-    if (touched.length === 0 && !graphChanged) return;
-    if (!this.collabHandle || this.isApplyingRemoteChange) return;
-    const ydoc = this.collabHandle.ydoc;
-    ydoc.transact(() => {
-      const types = getWorkbookYTypes(ydoc);
-      if (graphChanged) types.meta.set('opaque', sanitizeWorkbookOpaque(this.opaque));
-      for (const sheet of touched) {
-        const ySheet = types.sheets.get(sheet.id);
-        if (ySheet) writeSheetOpaque(getSheetYTypes(ySheet).meta, sheet.config.opaque);
-      }
-    });
+    return { touched, graphChanged };
+  }
+
+  /** Write kept content that changed to the room (inside the caller's transaction). */
+  private writeKeptAnchors(changes: { touched: SheetImpl[]; graphChanged: boolean }): void {
+    if (changes.touched.length === 0 && !changes.graphChanged) return;
+    const types = getWorkbookYTypes(this.collabHandle!.ydoc);
+    if (changes.graphChanged) types.meta.set('opaque', sanitizeWorkbookOpaque(this.opaque));
+    for (const sheet of changes.touched) {
+      const ySheet = types.sheets.get(sheet.id);
+      if (ySheet) writeSheetOpaque(getSheetYTypes(ySheet).meta, sheet.config.opaque);
+    }
   }
 
   /**
@@ -2999,8 +3042,11 @@ export class WorkbookImpl implements Workbook {
         this.mirrorSheetStructure(sheetId);
         for (const { sheetId: id, row, col } of shifted) this.mirrorCellWrite(id, row, col);
         this.mirrorNames(namesChanged);
+        // (the corners a delete moved were changed before it, and go with it)
+        if (this.pendingKeptWrite) this.writeKeptAnchors(this.pendingKeptWrite);
       });
     }
+    this.pendingKeptWrite = undefined;
   }
 
   /**

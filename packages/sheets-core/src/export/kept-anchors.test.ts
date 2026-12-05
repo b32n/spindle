@@ -9,8 +9,8 @@ import { exportToXlsx, importFromXlsx } from './xlsx';
 
 // Kept content whose text names cells follows the rows and columns that are inserted and deleted (S15, plan: "opaque fragments carry their sqref / anchor and are shifted
 // on row/column insert and delete where the anchor is a plain range"). Excel's rules for a range, which are the model: a row or column inserted before a range moves it,
-// inside it makes it bigger, after it leaves it; deleted before it moves it back, inside it makes it smaller. A corner row or column that is deleted is where the editor
-// differs (as for its merged regions): the range stays where the file had it, and the export tells it.
+// inside it makes it bigger, after it leaves it; deleted before it moves it back, inside it makes it smaller, and a corner row or column that is deleted moves the corner onto the line that stays (the range shrinks, as in Excel; not Excel-verified).
+// A range of which nothing stays is where the editor differs: it stays where the file had it, and the export tells it.
 
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
 const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
@@ -78,14 +78,32 @@ describe('sparklines (x14 extension of a sheet)', () => {
     expect(kept(none.warnings)).toHaveLength(6);
   });
 
-  it('stay where the file had them, and are told, when the corner of their data is deleted but their cell is not', async () => {
+  it('shrink when a corner of their data is deleted but their cell is not (the corner is the line that takes its place), after earlier inserts too', async () => {
     const wb = await opened('sparklines.xlsx');
     const sheet = sheetNamed(wb, 'Sparks');
     sheet.deleteCols(1, 1); // column B: the first column of every sparkline's data
     const out = await save(wb);
-    expect(ranges(await out.text('xl/worksheets/sheet1.xml'))).toEqual(['Sparks!B2:E2', 'E2', 'Sparks!B3:E3', 'E3', 'Sparks!B4:E4', 'E4', 'Sparks!B2:E2', 'F2', 'Sparks!B3:E3', 'F3', 'Sparks!B4:E4', 'F4']);
+    expect(ranges(await out.text('xl/worksheets/sheet1.xml'))).toEqual(['Sparks!B2:D2', 'E2', 'Sparks!B3:D3', 'E3', 'Sparks!B4:D4', 'E4', 'Sparks!B2:D2', 'F2', 'Sparks!B3:D3', 'F3', 'Sparks!B4:D4', 'F4']);
+    expect(kept(out.warnings)).toEqual([]);
+    // the last column of the data (the bottom/right corner): the range ends on the column before it
+    sheet.deleteCols(3, 1);
+    expect(ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml')).slice(0, 2)).toEqual(['Sparks!B2:C2', 'D2']);
+    // earlier inserts first: the range is where the data is, not where the file had it (the column goes through the corner, the rows moved it down)
+    const again = await opened('sparklines.xlsx');
+    const two = sheetNamed(again, 'Sparks');
+    two.insertRows(0, 2);
+    two.deleteCols(4, 1); // column E: the last column of the data
+    expect(ranges(await (await save(again)).text('xl/worksheets/sheet1.xml')).slice(0, 2)).toEqual(['Sparks!B4:D4', 'E4']);
+  });
+
+  it('stay where the file had them, and are told, when all of their data is deleted but their cell is not', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const sheet = sheetNamed(wb, 'Sparks');
+    sheet.deleteCols(1, 4); // B:E, all the data columns of every sparkline
+    const out = await save(wb);
+    expect(ranges(await out.text('xl/worksheets/sheet1.xml'))).toEqual(['Sparks!B2:E2', 'B2', 'Sparks!B3:E3', 'B3', 'Sparks!B4:E4', 'B4', 'Sparks!B2:E2', 'C2', 'Sparks!B3:E3', 'C3', 'Sparks!B4:E4', 'C4']);
     expect(kept(out.warnings)).toHaveLength(6);
-    expect(kept(out.warnings)[0]).toBe('xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) Sparks!B2:E2: a corner row or column of the range was deleted, so it stays where the file had it.');
+    expect(kept(out.warnings)[0]).toBe('xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) Sparks!B2:E2: the rows or columns the range covered were all deleted, so it stays where the file had it.');
     // the indicator says the same lines
     expect(wb.getPreservedContent().sheets[0].told).toEqual(kept(out.warnings));
     expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(true);
@@ -125,6 +143,31 @@ describe('x14 conditional formats and validations, protected ranges, custom view
     sheet.deleteRows(0, 0);
     const out = await save(wb);
     expect(kept(out.warnings)).toEqual([]);
+  });
+
+  it('a corner row or column of a range that is deleted moves onto the line that stays (top and left: the line that takes its place; bottom and right: the one before), per range of a list; a range deleted whole stays where the file had it and is told', async () => {
+    const wb = await withKept('<protectedRanges><protectedRange sqref="B3:D6 F2:F8" name="p"/></protectedRanges>');
+    const sheet = wb.getSheet() as SheetImpl;
+    const sqref = async (): Promise<string> => ((await tail(wb)).match(/sqref="([^"]*)"/) as RegExpMatchArray)[1];
+    expect(await sqref()).toBe('B3:D6 F2:F8');
+    sheet.insertRows(0, 2); // earlier inserts: the ranges are where their rows are now
+    expect(await sqref()).toBe('B5:D8 F4:F10');
+    sheet.deleteRows(4, 1); // the top row of the first range
+    expect(await sqref()).toBe('B5:D7 F4:F9');
+    sheet.deleteRows(6, 1); // its bottom row
+    expect(await sqref()).toBe('B5:D6 F4:F8');
+    sheet.deleteCols(1, 1); // its left column
+    expect(await sqref()).toBe('B5:C6 E4:E8');
+    sheet.deleteCols(2, 1); // its right column
+    expect(await sqref()).toBe('B5:B6 D4:D8');
+    sheet.deleteRows(5, 1); // the bottom row of the first range again: it is one row now
+    expect(await sqref()).toBe('B5:B5 D4:D7');
+    expect(kept((await save(wb)).warnings)).toEqual([]);
+    sheet.deleteRows(4, 1); // the one row that is left of the first range (and a row inside the second)
+    const out = await save(wb);
+    expect(await sqref()).toBe('B3:D6 D4:D6');
+    expect(kept(out.warnings)).toHaveLength(1);
+    expect(kept(out.warnings)[0]).toContain('B3:D6');
   });
 
   it('custom views: the selection, the pane and the filter range of a view move', async () => {
@@ -259,7 +302,7 @@ describe('what is left out or stays when rows and columns go, told by the export
   it('tells at most 20 lines one by one and counts the rest', async () => {
     const ranges = Array.from({ length: 25 }, (_, i) => `<protectedRange sqref="A${i + 1}:B${i + 2}" name="r${i}"/>`).join('');
     const wb = await withKept(`<protectedRanges>${ranges}</protectedRanges>`, 40);
-    (wb.getSheet() as SheetImpl).deleteCols(1, 1);
+    (wb.getSheet() as SheetImpl).deleteRows(0, 27); // every range is deleted whole
     const out = await save(wb);
     expect(kept(out.warnings)).toHaveLength(21);
     expect(kept(out.warnings)[20]).toBe('xlsx.package.keptAnchor: 5 more ranges and anchors of kept content did not follow the rows and columns, in the same way.');
@@ -314,7 +357,7 @@ describe('a sort, an undo and a redo', () => {
     const wb = await opened('sparklines.xlsx');
     const first = ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'));
     wb.recordHistory();
-    (wb.getSheet() as SheetImpl).deleteCols(1, 1);
+    (wb.getSheet() as SheetImpl).deleteCols(1, 4);
     const edited = await save(wb);
     expect(kept(edited.warnings)).toHaveLength(6);
     expect(wb.undo()).toBe(true);
@@ -324,5 +367,18 @@ describe('a sort, an undo and a redo', () => {
     expect(wb.getPreservedContent().sheets[0].told).toEqual([]);
     expect(wb.redo()).toBe(true);
     expect(kept((await save(wb)).warnings)).toHaveLength(6);
+  });
+
+  it('an undo of a delete that shrank the ranges puts the corners back, a redo shrinks them again', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const first = ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'));
+    wb.recordHistory();
+    (wb.getSheet() as SheetImpl).deleteCols(1, 1);
+    const shrunk = ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'));
+    expect(shrunk[0]).toBe('Sparks!B2:D2');
+    expect(wb.undo()).toBe(true);
+    expect(ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'))).toEqual(first);
+    expect(wb.redo()).toBe(true);
+    expect(ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'))).toEqual(shrunk);
   });
 });
