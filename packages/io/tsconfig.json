@@ -7,6 +7,6 @@
     "jsx": "react-jsx"
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts", "src/xlsx/read/test-support.ts", "src/xlsx/read/hostile", "src/xlsx/write/hostile", "src/xlsx/validate-package.ts"]
+  "exclude": ["node_modules", "dist", "**/*.test.ts", "src/xlsx/read/test-support.ts", "src/xlsx/read/hostile", "src/xlsx/write/hostile", "src/xlsx/validate-package.ts", "src/xlsx/e2e-support", "src/xlsx/oracle", "src/xlsx/schema"]
 }
 
