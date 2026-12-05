@@ -18,10 +18,11 @@ import { isIgnoredErrorFlag, MAX_BREAKS, MAX_IGNORED_ERRORS, MAX_IGNORED_RANGES 
 import { CappedWarnings } from '../read/capped';
 import { MAX_COL, MAX_ROW } from '../read/cell-ref';
 import { NOT_XML } from '../xml';
+import { readTable, tableProblem, type TableFacts } from './tables';
 import { int, validRange } from './overlap';
 import type { PackageBuilder, Relationships } from './package';
 import { rangeRef, type WorksheetChild } from './sheet';
-import { NS_R } from './xml';
+import { NS_R, xmlAttr } from './xml';
 
 // ---------------------------------------------------------------------------
 // The kept content of a workbook written back (S15): the parts as the store holds them (byte for byte), their relationships (ids as the file had
@@ -37,19 +38,17 @@ export const INVALID_PARTS_ID = 'xlsx.package.invalidParts';
 /** The children of `workbook` that are kept, in the order of CT_Workbook (the writer puts each where the schema has it). */
 export type WorkbookChild = 'workbookProtection' | 'externalReferences' | 'oleSize' | 'customWorkbookViews' | 'pivotCaches' | 'extLst';
 
-/** The names of the parts the writer makes: a kept part named like one is given another name. */
+/** The names of the parts the writer makes that a numbered name gets out of the way of (`sheet1.xml` is `sheet1-2.xml`). */
 const WRITER_NAMES: readonly RegExp[] = [
   /^\[content_types\]\.xml$/i,
-  /\.rels$/i,
-  /(^|\/)_rels\//i,
-  /^docprops\//i,
   /^xl\/(workbook|styles|sharedstrings|metadata)\.xml$/i,
   /^xl\/worksheets\/sheet\d+\.xml$/i,
   /^xl\/comments\d+\.xml$/i,
-  /^xl\/threadedcomments\//i,
-  /^xl\/persons\//i,
   /^xl\/drawings\/vmldrawing\d+\.vml$/i,
 ];
+
+/** The names the writer owns by folder or extension: no number gets a name out of their way, so such a part goes under `opaque/`. */
+const WRITER_AREAS: readonly RegExp[] = [/\.rels$/i, /(^|\/)_rels\//i, /^docprops\//i, /^xl\/threadedcomments\//i, /^xl\/persons\//i];
 
 /** Longest part name Excel accepts (characters). */
 const MAX_PART_NAME = 260;
@@ -209,15 +208,18 @@ export class OpaqueWriter {
   /** The name `name` is written under: itself unless it is the writer's, or another kept part has it in some case; characters outside `A-Za-z0-9._/-` become `_`. */
   private allocate(name: string, taken: Set<string>): string {
     const clean = name.replace(ABSOLUTE_NO, '_');
-    const free = (candidate: string): boolean => !taken.has(candidate.toLowerCase()) && !WRITER_NAMES.some((re) => re.test(candidate));
+    const free = (candidate: string): boolean => !taken.has(candidate.toLowerCase()) && !WRITER_NAMES.some((re) => re.test(candidate)) && !WRITER_AREAS.some((re) => re.test(candidate));
     let final = clean;
-    if (!free(final)) {
+    if (!free(clean)) {
+      // (a name with no extension in its last segment is numbered whole)
       const dot = clean.lastIndexOf('.');
-      const slash = clean.lastIndexOf('/');
-      const stem = dot > slash ? clean.slice(0, dot) : clean;
-      const ext = dot > slash ? clean.slice(dot) : '';
+      const hasExt = dot > clean.lastIndexOf('/');
+      const stem = hasExt ? clean.slice(0, dot) : clean;
+      const ext = hasExt ? clean.slice(dot) : '';
+      const inArea = WRITER_AREAS.some((re) => re.test(clean));
+      // (a numbered name ends the loop: the writer's own names end in digits only, and the taken ones are finite; a name in an area of the writer's has no number that gets out of it)
       for (let n = 2; ; n++) {
-        final = `${stem}-${n}${ext}`;
+        final = inArea ? `opaque/part-${n - 1}.bin` : `${stem}-${n}${ext}`;
         if (free(final)) break;
       }
     }
@@ -293,6 +295,22 @@ export class OpaqueWriter {
     }
   }
 
+  /** The `tableParts` of a sheet without the tables whose header the cells no longer hold (each is reported as `xlsx.tables`); `undefined` when none is left. */
+  private tables(f: XlsxOpaqueFragment, sheet: SpreadsheetSheet, where: string): XlsxOpaqueFragment | undefined {
+    const rels: XlsxOpaqueRel[] = Array.isArray(f.rels) ? f.rels : [];
+    const keep: XlsxOpaqueRel[] = [];
+    for (const rel of rels) {
+      const part = typeof rel === 'object' && rel !== null && rel.external !== true && typeof rel.target === 'string' ? this.good.get(rel.target) : undefined;
+      const bytes = part === undefined ? undefined : this.bytes.get(part.hash);
+      const facts = bytes === undefined ? undefined : readTable(bytes);
+      const problem = facts === undefined ? undefined : tableProblem(facts, sheet);
+      if (problem === undefined) keep.push(rel);
+      else this.warnings.add(`xlsx.tables: the table "${(facts as TableFacts).name.slice(0, 64)}" of ${where} was not written: ${problem}.`);
+    }
+    if (keep.length === rels.length) return f;
+    return keep.length === 0 ? undefined : { element: 'tableParts', xml: `<tableParts count="${keep.length}">${keep.map((r) => `<tablePart r:id="${xmlAttr(r.id)}"/>`).join('')}</tableParts>`, rels: keep };
+  }
+
   /** The kept elements of `workbook.xml`, written; their relationships and the custom XML of the workbook are put into `rels` (the relationships of `xl/workbook.xml`). */
   workbook(rels: Relationships, owner: string): Partial<Record<WorkbookChild, string>> {
     const out: Partial<Record<WorkbookChild, string>> = {};
@@ -337,7 +355,9 @@ export class OpaqueWriter {
         this.warn(element === 'legacyDrawing' ? 'the legacy drawing' : element, where, 'the sheet has notes, which are written in the same legacy drawing');
         continue;
       }
-      if (this.accept(f, allowed, rels, owner, where)) out.children[element as WorksheetChild] = f.xml;
+      // a table is written only while its header cells hold its column names (Excel repairs the file otherwise)
+      const written = element === 'tableParts' ? this.tables(f, sheet, where) : f;
+      if (written !== undefined && this.accept(written, allowed, rels, owner, where)) out.children[element as WorksheetChild] = written.xml;
     }
     const bare = Array.isArray(opaque.rels) ? opaque.rels : [];
     for (const rel of bare) {

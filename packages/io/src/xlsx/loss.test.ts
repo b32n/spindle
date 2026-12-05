@@ -970,6 +970,15 @@ describe('drawing objects', () => {
     expect(item(report, 'xlsx.images')).toMatchObject({ count: 1 });
   });
 
+  it('counts a control that names an ActiveX relationship apart from the form controls, as lost (ActiveX is never kept), and the form controls as kept', async () => {
+    const bytes = await build({
+      sheets: [{ name: 'D', tail: '<controls><control shapeId="1" r:id="rId1"/><control shapeId="2" r:id="rId2"/><control shapeId="3"/></controls>', rels: [rel('rId1', 'control', '../activeX/activeX1.xml'), rel('rId2', 'ctrlProp', '../ctrlProps/ctrlProp1.xml')] }],
+    });
+    const report = await full(bytes);
+    expect(item(report, 'xlsx.objects.activeX')).toMatchObject({ count: 1, where: ['D'], effect: expect.stringMatching(/^lost: /) });
+    expect(item(report, 'xlsx.objects.formControls')).toMatchObject({ count: 2, state: 'kept' });
+  });
+
   it('falls back to the control and embedding parts when the sheet does not list them', async () => {
     const bytes = await build({ files: { 'xl/ctrlProps/ctrlProp1.xml': '<formControlPr/>', 'xl/ctrlProps/ctrlProp2.xml': '<formControlPr/>', 'xl/embeddings/oleObject1.bin': 'x' } });
     const report = await full(bytes);

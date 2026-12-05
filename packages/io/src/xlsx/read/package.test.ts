@@ -227,3 +227,42 @@ describe('decodePart', () => {
     expect((await pkg.xml('u.xml'))?.name).toBe('a');
   });
 });
+
+describe('XlsxPackage: what the kept content reads', () => {
+  const OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  it('knows the size a part is declared with, and 0 for a part that is not there', async () => {
+    const pkg = await XlsxPackage.open(await zipOf({ 'a.xml': '<a>1234</a>' }));
+    expect(pkg.declaredSize('a.xml')).toBe(11);
+    expect(pkg.declaredSize('/A.XML')).toBe(11);
+    expect(pkg.declaredSize('nope.xml')).toBe(0);
+  });
+
+  it('reads every relationship of a part, of any kind, once (the list is shared and frozen), and the package\'s own', async () => {
+    const pkg = await XlsxPackage.open(await zipOf({ '_rels/.rels': relsXml([['r1', 'officeDocument', 'xl/workbook.xml']]), 'xl/d.xml': '<d/>', 'xl/_rels/d.xml.rels': relsXml([['a', 'image', '../media/a.png'], ['b', 'hyperlink', 'https://x', 'External']]) }));
+    const rels = await pkg.relsAll('xl/d.xml');
+    expect(rels.map((r) => [r.id, r.kind, r.external])).toEqual([['a', 'image', false], ['b', 'hyperlink', true]]);
+    expect(await pkg.relsAll('/xl/d.xml')).toBe(rels);
+    expect(Object.isFrozen(rels[0])).toBe(true);
+    expect((await pkg.relsAll('')).map((r) => r.id)).toEqual(['r1']);
+    expect(await pkg.relsAll('xl/none.xml')).toEqual([]);
+  });
+
+  it('says when a relationships part is damaged, or is over a limit its own pass did not count, and counts the limit once', async () => {
+    const damaged = await XlsxPackage.open(await zipOf({ 'xl/d.xml': '<d/>', 'xl/_rels/d.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="a" Type="${OD}/image" Target="x.png"/><Relationship` }));
+    expect((await damaged.relsAll('xl/d.xml')).map((r) => r.id)).toEqual(['a']);
+    expect(damaged.warnings).toEqual(['The part xl/_rels/d.xml.rels is not well-formed XML; it was read as far as the damage.']);
+    const many = relsXml(Array.from({ length: 5 }, (_, i) => [`r${i}`, 'image', `p${i}.png`] as [string, string, string]));
+    // (the reader's own pass over this part has not run: the limit is counted by this one)
+    const over = await XlsxPackage.open(await zipOf({ 'xl/d.xml': '<d/>', 'xl/_rels/d.xml.rels': many }), { limits: { maxPartElements: 3 } });
+    expect(await over.relsAll('xl/d.xml')).toHaveLength(3);
+    expect(over.loss.items()).toEqual([expect.objectContaining({ label: 'part(s) and element(s) kept as written that are over a limit', where: ['xl/_rels/d.xml.rels'] })]);
+    expect(over.warnings).toHaveLength(1);
+    // the reader's own pass counted it: this one does not count it again
+    const counted = await XlsxPackage.open(await zipOf({ 'xl/d.xml': '<d/>', 'xl/_rels/d.xml.rels': many }), { limits: { maxPartElements: 3 } });
+    await counted.rels('xl/d.xml');
+    const before = counted.warnings.length;
+    expect(await counted.relsAll('xl/d.xml')).toHaveLength(3);
+    expect(counted.warnings).toHaveLength(before);
+    expect(counted.loss.items().map((i) => i.label)).toEqual(['part(s) over the element limit']);
+  });
+});

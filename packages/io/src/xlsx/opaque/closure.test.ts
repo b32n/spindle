@@ -1,0 +1,166 @@
+import { XlsxPackage } from '../read/package';
+import { relsXml, zipOf } from '../read/test-support';
+import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, type ClosureBudget } from './closure';
+
+const CT = (extra = ''): string =>
+  `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="application/octet-stream"/>${extra}</Types>`;
+
+const open = async (files: Record<string, string | Uint8Array>, types = CT()): Promise<XlsxPackage> => XlsxPackage.open(await zipOf({ '[Content_Types].xml': types, ...files }));
+
+const budget = (over: Partial<ClosureBudget> = {}): ClosureBudget => ({ kept: new Set(), structural: new Set(), bytes: 1_000_000, parts: 1000, partBytes: 1_000_000, ...over });
+
+const text = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
+
+describe('closeOver', () => {
+  it('collects a part, its relationships\' targets and theirs, with the ids as written, each part once', async () => {
+    const pkg = await open({
+      'xl/drawings/drawing1.xml': '<d/>',
+      'xl/drawings/_rels/drawing1.xml.rels': relsXml([['rId1', 'chart', '../charts/chart1.xml'], ['rId2', 'image', '/xl/media/image1.png'], ['rId3', 'hyperlink', 'https://example.com/', 'External']]),
+      'xl/charts/chart1.xml': '<c/>',
+      'xl/charts/_rels/chart1.xml.rels': relsXml([['rId1', 'package', '../embeddings/book.bin'], ['rId2', 'image', '../media/image1.png']]),
+      'xl/media/image1.png': new Uint8Array([1, 2, 3]),
+      'xl/embeddings/book.bin': new Uint8Array([9]),
+    });
+    const closure = await closeOver(pkg, ['xl/drawings/drawing1.xml'], budget());
+    if (!closure.ok) throw new Error('not ok');
+    expect(closure.parts.map((p) => p.name).sort()).toEqual(['xl/charts/chart1.xml', 'xl/drawings/drawing1.xml', 'xl/embeddings/book.bin', 'xl/media/image1.png']);
+    const drawing = closure.parts.find((p) => p.name === 'xl/drawings/drawing1.xml');
+    expect(text(drawing!.bytes)).toBe('<d/>');
+    expect(drawing!.contentType).toBe('application/xml');
+    expect(drawing!.rels).toEqual([
+      { id: 'rId1', type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart', target: 'xl/charts/chart1.xml' },
+      { id: 'rId2', type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/image', target: 'xl/media/image1.png' },
+      { id: 'rId3', type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink', target: 'https://example.com/', external: true },
+    ]);
+  });
+
+  it('follows a cycle once and does not walk into what is already kept', async () => {
+    const pkg = await open({
+      'a.xml': '<a/>',
+      '_rels/a.xml.rels': relsXml([['r', 'x', 'b.xml']]),
+      'b.xml': '<b/>',
+      '_rels/b.xml.rels': relsXml([['r', 'x', 'a.xml'], ['s', 'x', 'k.xml']]),
+      'k.xml': '<k/>',
+      '_rels/k.xml.rels': relsXml([['r', 'x', 'never-read-missing.xml']]),
+    });
+    const closure = await closeOver(pkg, ['a.xml'], budget({ kept: new Set(['k.xml']) }));
+    if (!closure.ok) throw new Error('not ok');
+    expect(closure.parts.map((p) => p.name).sort()).toEqual(['a.xml', 'b.xml']);
+    expect(closure.parts.find((p) => p.name === 'b.xml')!.rels.map((r) => r.target)).toEqual(['a.xml', 'k.xml']);
+  });
+
+  it('spells a name as the package does, whatever case the relationship used', async () => {
+    const pkg = await open({ 'xl/Drawings/Drawing1.xml': '<d/>' });
+    const closure = await closeOver(pkg, ['XL/drawings/drawing1.XML'], budget());
+    expect(closure.ok && closure.parts[0].name).toBe('xl/Drawings/Drawing1.xml');
+  });
+
+  describe('fails whole, with the reason', () => {
+    const drop = async (files: Record<string, string | Uint8Array>, roots: string[], over: Partial<ClosureBudget> = {}) => {
+      const closure = await closeOver(await open(files), roots, budget(over));
+      if (closure.ok) throw new Error('ok');
+      return closure;
+    };
+
+    it('a part that is not there, and a name that is not a safe part name', async () => {
+      expect(await drop({}, ['xl/missing.xml'])).toMatchObject({ kind: 'drop', reason: 'invalid', detail: expect.stringContaining('not a part of the package') });
+      expect(await drop({ 'x.xml': '<x/>' }, ['../x.xml'])).toMatchObject({ kind: 'drop', reason: 'invalid' });
+      expect(await drop({ 'x.xml': '<x/>' }, ['/x.xml'])).toMatchObject({ kind: 'drop', reason: 'invalid' });
+      expect(await drop({ 'x.xml': '<x/>' }, ['a\\x.xml'])).toMatchObject({ kind: 'drop', reason: 'invalid' });
+    });
+
+    it('a relationship to a part that is not there, to a name outside the package, and to the workbook\'s own parts', async () => {
+      const files = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'gone.xml']]) };
+      expect(await drop(files, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('gone.xml') });
+      const up = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'x\\..\\y.xml']]) };
+      expect(await drop(up, ['a.xml'])).toMatchObject({ reason: 'invalid' });
+      // (a percent-encoded NUL is a character no part name has)
+      const nul = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'b%00.xml']]) };
+      expect(await drop(nul, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('not a part of the package') });
+      const own = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'xl/styles.xml']]), 'xl/styles.xml': '<s/>' };
+      expect(await drop(own, ['a.xml'], { structural: new Set(['xl/styles.xml']) })).toMatchObject({ reason: 'invalid', detail: expect.stringContaining("workbook's own") });
+      expect(await drop(own, ['xl/styles.xml'], { structural: new Set(['xl/styles.xml']) })).toMatchObject({ reason: 'invalid' });
+    });
+
+    it('an external address with an unsafe scheme, a control character or over 4,096 characters', async () => {
+      for (const target of ['javascript:alert(1)', 'java\tscript:x', `http://x/${'a'.repeat(5000)}`]) {
+        const files = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'hyperlink', target, 'External']]) };
+        expect(await drop(files, ['a.xml'])).toMatchObject({ kind: 'drop', reason: 'invalid', detail: expect.stringContaining('address that is not kept') });
+      }
+    });
+
+    it('executable content and what depends on a data connection, by relationship type, part name or content type', async () => {
+      const kinds: Array<[string, string, string]> = [
+        ['vbaProject', 'xl/vbaProject.bin', 'macro project'],
+        ['control', 'xl/activeX/activeX1.xml', 'ActiveX control'],
+        ['connections', 'xl/connections.xml', 'data connection'],
+      ];
+      for (const [kind, target, what] of kinds) {
+        const files = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', kind, `/${target}`]]), [target]: '<x/>' };
+        expect(await drop(files, ['a.xml'])).toMatchObject({ kind: 'drop', reason: 'never-kept', detail: expect.stringContaining(what) });
+      }
+      // named as a root, or by a type of its own
+      expect(await drop({ 'xl/vbaProject.bin': 'x' }, ['xl/vbaProject.bin'])).toMatchObject({ reason: 'never-kept' });
+      // or by the content type it is registered under
+      const typed = await open({ 'x.dat': 'x' }, CT('<Override PartName="/x.dat" ContentType="application/vnd.ms-office.vbaProject"/>'));
+      expect(await closeOver(typed, ['x.dat'], budget())).toMatchObject({ ok: false, reason: 'never-kept' });
+    });
+
+    it('a part that is not well-formed XML (a binary part is not looked at)', async () => {
+      expect(await drop({ 'a.xml': '<a><b></a>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('not well-formed XML') });
+      expect(await drop({ 'a.xml': '' }, ['a.xml'])).toMatchObject({ reason: 'invalid' });
+      const ok = await closeOver(await open({ 'a.bin': new Uint8Array([60, 60, 0, 1]) }), ['a.bin'], budget());
+      expect(ok.ok).toBe(true);
+    });
+
+    it('a part over the size of one part, and more bytes in all than may be kept (judged by the declared sizes)', async () => {
+      const files = { 'a.xml': '<a>' + 'x'.repeat(100) + '</a>', '_rels/a.xml.rels': relsXml([['r', 'x', 'b.bin']]), 'b.bin': new Uint8Array(100) };
+      expect(await drop(files, ['a.xml'], { partBytes: 50 })).toMatchObject({ kind: 'limit', what: 'part' });
+      expect(await drop(files, ['a.xml'], { bytes: 150 })).toMatchObject({ kind: 'limit', what: 'parts', detail: 'more bytes than the package may keep' });
+      expect((await closeOver(await open(files), ['a.xml'], budget({ bytes: 300 }))).ok).toBe(true);
+    });
+
+    it('more parts than one element may gather, or than the package may keep, and relationships followed too deep', async () => {
+      const wide: Record<string, string> = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml(Array.from({ length: MAX_ROOT_PARTS + 1 }, (_, i) => [`r${i}`, 'x', `p${i}.bin`] as [string, string, string])) };
+      for (let i = 0; i <= MAX_ROOT_PARTS; i++) wide[`p${i}.bin`] = 'x';
+      expect(await drop(wide, ['a.xml'])).toMatchObject({ kind: 'limit', what: 'parts', detail: expect.stringContaining(`${MAX_ROOT_PARTS} parts`) });
+      expect(await drop({ 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'b.xml']]), 'b.xml': '<b/>' }, ['a.xml'], { parts: 1 })).toMatchObject({ kind: 'limit', detail: 'more parts than the package may keep' });
+      const deep: Record<string, string> = {};
+      for (let i = 0; i <= MAX_DEPTH + 1; i++) {
+        deep[`p${i}.xml`] = '<p/>';
+        deep[`_rels/p${i}.xml.rels`] = relsXml([['r', 'x', `p${i + 1}.xml`]]);
+      }
+      deep[`p${MAX_DEPTH + 2}.xml`] = '<p/>';
+      expect(await drop(deep, ['p0.xml'])).toMatchObject({ kind: 'limit', what: 'relationship chain' });
+      // a chain that ends where depth allows is fine
+      const exact: Record<string, string> = {};
+      for (let i = 0; i <= MAX_DEPTH; i++) exact[`p${i}.xml`] = '<p/>';
+      for (let i = 0; i < MAX_DEPTH; i++) exact[`_rels/p${i}.xml.rels`] = relsXml([['r', 'x', `p${i + 1}.xml`]]);
+      expect((await closeOver(await open(exact), ['p0.xml'], budget())).ok).toBe(true);
+    });
+
+    it('a part that cannot be read from the archive', async () => {
+      const pkg = await open({ 'a.xml': '<a/>' });
+      jest.spyOn(pkg, 'bytes').mockResolvedValue(undefined);
+      const closure = await closeOver(pkg, ['a.xml'], budget());
+      expect(closure).toMatchObject({ ok: false, kind: 'drop', reason: 'invalid', detail: expect.stringContaining('could not be read') });
+    });
+  });
+
+  it('a content type that is not there is octet-stream', async () => {
+    const pkg = await open({ 'x/y.dat': new Uint8Array([1]) });
+    const closure = await closeOver(pkg, ['x/y.dat'], budget());
+    expect(closure.ok && closure.parts[0].contentType).toBe('application/octet-stream');
+  });
+});
+
+describe('isWellFormed', () => {
+  it('is true for balanced markup with a root and false for damage or no element', () => {
+    expect(isWellFormedText('<a><b/></a>')).toBe(true);
+    expect(isWellFormedText('<a>')).toBe(false);
+    expect(isWellFormedText('text')).toBe(false);
+    expect(isWellFormedText('')).toBe(false);
+    expect(isWellFormed(new TextEncoder().encode('<a/>'))).toBe(true);
+    expect(isWellFormed(new Uint8Array([0xef, 0xbb, 0xbf, 60, 97, 47, 62]))).toBe(true);
+  });
+});

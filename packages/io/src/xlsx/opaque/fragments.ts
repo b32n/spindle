@@ -79,8 +79,8 @@ export function scanTags(xml: string, onTag: (tag: FragmentTag) => void): boolea
   return true;
 }
 
-/** The prefix of a name as written (`''` for none). */
-const prefixOf = (name: string): string => (name.includes(':') ? name.slice(0, name.indexOf(':')) : '');
+/** The prefix of a prefixed name as written. */
+const prefixOf = (name: string): string => name.slice(0, name.indexOf(':'));
 
 /** The namespaces a name's prefix stands for in the declarations of a tag (`xmlns`, `xmlns:p`), as a map prefix to URI. */
 function declarationsOf(tag: FragmentTag): Array<[string, string]> {
