@@ -82,7 +82,7 @@ export function fuzzModel(seed: number): SpreadsheetExportInput {
       { kind: 'top10', top: chance(0.5), percent: chance(0.5), value: pick([1, 10, 0, 1000]) },
       { kind: 'dynamic', type: pick(['today', 'aboveAverage', 'nope']), ...(chance(0.5) && { value: 1 }) },
       { kind: 'color', cellColor: chance(0.5) },
-      { kind: 'icon', iconSet: pick(['3Arrows', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'nope']), iconId: pick([0, 2, 4, 9]) },
+      { kind: 'icon', iconSet: pick(['3Arrows', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons', 'nope']), iconId: pick([0, 2, 4, 9, 4294967295]) },
     ]);
   const sheet = (index: number): SpreadsheetSheet => {
     const cells = new Map<string, SpreadsheetCell>();

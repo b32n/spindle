@@ -144,10 +144,10 @@ describe('exportXlsx: autoFilter criteria', () => {
     }
   });
 
-  it('writes icon filters, and drops an unknown set or an id outside 0 to 4', async () => {
+  it('writes icon filters, and drops an unknown set or an id the set does not have (0 to the number in its name less one)', async () => {
     const w = await filtered([column({ kind: 'icon', iconSet: '3Arrows', iconId: 0 }), column({ kind: 'icon', iconSet: '5Quarters', iconId: 4 }, { column: 1 })]);
     expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"><filterColumn colId="0"><iconFilter iconSet="3Arrows" iconId="0"/></filterColumn><filterColumn colId="1"><iconFilter iconSet="5Quarters" iconId="4"/></filterColumn></autoFilter>');
-    for (const bad of [{ iconSet: '9Hats', iconId: 0 }, { iconSet: 'NoIcons', iconId: 0 }, { iconSet: '3Stars', iconId: 5 }, { iconSet: '5Boxes', iconId: -1 }, { iconSet: '3Triangles', iconId: 1.5 }, { iconSet: '3Arrows', iconId: 5 }, { iconSet: '3Arrows', iconId: -1 }, { iconSet: '3Arrows', iconId: 1.5 }, { iconSet: '__proto__', iconId: 0 }, { iconSet: 3, iconId: 0 }]) {
+    for (const bad of [{ iconSet: '9Hats', iconId: 0 }, { iconSet: 'NoIcons', iconId: 1 }, { iconSet: 'NoIcons', iconId: -1 }, { iconSet: 'noicons', iconId: 0 }, { iconSet: '3Stars', iconId: 3 }, { iconSet: '3Stars', iconId: 5 }, { iconSet: '3Arrows', iconId: 3 }, { iconSet: '4Rating', iconId: 4 }, { iconSet: '5Boxes', iconId: 5 }, { iconSet: '3Triangles', iconId: 4294967295 }, { iconSet: '5Boxes', iconId: -1 }, { iconSet: '3Triangles', iconId: 1.5 }, { iconSet: '3Arrows', iconId: 5 }, { iconSet: '3Arrows', iconId: -1 }, { iconSet: '3Arrows', iconId: 1.5 }, { iconSet: '__proto__', iconId: 0 }, { iconSet: 3, iconId: 0 }]) {
       const out = await filtered([column({ kind: 'icon', ...bad })]);
       expect(filterOf(out.xml)).toBe('<autoFilter ref="A1:D5"></autoFilter>');
       expect(out.warnings).toEqual([COLUMNS_WARNING(1)]);
@@ -166,6 +166,31 @@ describe('exportXlsx: autoFilter criteria', () => {
     expect(w.warnings).toEqual([]);
     // no base iconFilter anywhere holds one of the three
     expect(/<iconFilter[^>]*iconSet="(?:3Stars|3Triangles|5Boxes)"/.test(w.xml)).toBe(false);
+  });
+
+  it('writes the ids an n-icon set has, 0 to n-1, and no others', async () => {
+    const ids = { '3Arrows': 3, '3Flags': 3, '4Arrows': 4, '4TrafficLights': 4, '5Quarters': 5, '3Stars': 3, '3Triangles': 3, '5Boxes': 5 };
+    for (const [iconSet, n] of Object.entries(ids)) {
+      for (let iconId = 0; iconId < n; iconId++) expect((await filtered([column({ kind: 'icon', iconSet, iconId })])).warnings).toEqual([]);
+      expect((await filtered([column({ kind: 'icon', iconSet, iconId: n })])).warnings).toEqual([COLUMNS_WARNING(1)]);
+    }
+  });
+
+  // [MS-XLSX] ST_IconSetType (x14) lists NoIcons, "No icon set" (Excel's "No Cell Icon" filter); the schema gives iconId only as an unsigned int, so 0 is the one id written
+  it('writes a filter by NoIcons in the x14 form with iconId 0, never in the base iconFilter, and reads it back', async () => {
+    const columns = [column({ kind: 'icon', iconSet: 'NoIcons', iconId: 0 }, { column: 1 }), column({ kind: 'icon', iconSet: '3Arrows', iconId: 1 }, { column: 2 })];
+    const w = await filtered(columns);
+    expect(filterOf(w.xml)).toBe(`<autoFilter ref="A1:D5"><filterColumn colId="1">${AC('NoIcons', 0)}</filterColumn><filterColumn colId="2"><iconFilter iconSet="3Arrows" iconId="1"/></filterColumn></autoFilter>`);
+    expect(w.warnings).toEqual([]);
+    expect(/<iconFilter[^>]*iconSet="NoIcons"/.test(w.xml)).toBe(false);
+    const back = await importXlsx(w.bytes);
+    expect(back.sheets[0].autoFilter).toEqual({ range: A1D5, columns });
+  });
+
+  it('an id the set lacks, read from a file (any unsigned int is read), is not written back: the column is counted as left out', async () => {
+    const w = await filtered([column({ kind: 'icon', iconSet: '3Stars', iconId: 7 })]);
+    expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"></autoFilter>');
+    expect(w.warnings).toEqual([COLUMNS_WARNING(1)]);
   });
 
   it('reads the x14 form back as the same model (round trip), beside a base icon filter', async () => {

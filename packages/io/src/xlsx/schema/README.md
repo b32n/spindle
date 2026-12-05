@@ -56,8 +56,8 @@ elements that carry no attribute), so an element of one is accepted with whateve
 - It is a check against what the SCHEMA allows, as data. It is not Excel: nothing here says Excel opens a file (`fixtures/xlsx/real-app-checks.md`).
 - It finds what element order and counts cannot: `<col customFormat="1"/>` (only `<row>` has `customFormat`), an attribute that is misspelt, a value
   outside an enumeration or a range, an element in the wrong parent.
-- The schema is stricter than Excel in places and Excel is stricter than the schema in others. Three icon sets (`3Stars`, `3Triangles`, `5Boxes`)
-  that the editor model keeps are NOT in the schema's `ST_IconSetType` (17 values; they are Excel 2010's): this check refuses them in the base `iconFilter`,
+- The schema is stricter than Excel in places and Excel is stricter than the schema in others. Four icon sets (`3Stars`, `3Triangles`, `5Boxes`, `NoIcons`)
+  that the editor model keeps are NOT in the schema's base `ST_IconSetType` (17 values; the first three are Excel 2010's, `NoIcons` is "No icon set"): this check refuses them in the base `iconFilter`,
   like any other value outside an enumeration. The writer writes a filter by one of them in the form of [MS-XLSX] 2.2.4 (an `mc:AlternateContent` in the
   `filterColumn`, the `Choice` with the x14 `iconFilter`, the `Fallback` with `customFilters`), and the allow-list knows two things for it: the x14 `iconFilter`
   (`x14:CT_IconFilter`, whose `ST_IconSetType` has the three and `NoIcons` besides the 17; made by `gen-schema-attributes.mts` from `microsoft/xlsx/sml-2009-9-main.xsd`)

@@ -785,8 +785,9 @@ function columnSupported(col: XmlElement): boolean {
     const items = kids(custom, 'customFilter').map((f) => ({ operator: (f.attrs.operator ?? 'equal') as SpreadsheetFilterOperator, value: f.attrs.val ?? '' }));
     return items.length >= 1 && items.length <= 2 && isEvaluableCriteria({ kind: 'custom', ...(isTrue(custom.attrs.and) ? { and: true as const } : {}), items });
   }
-  // a column that has no criteria filters nothing; the other kinds (top 10, dynamic, colour, icon) are not evaluated
-  return !col.children.some((e) => ['top10', 'dynamicFilter', 'colorFilter', 'iconFilter'].includes(e.name));
+  // a column that has no criteria filters nothing; the other kinds (top 10, dynamic, colour, icon) are not evaluated, nor is an `mc:AlternateContent`
+  // ([MS-XLSX] 2.2.4: the x14 icon filter, or the x14 forms of the others, with a Fallback), which the editor does not evaluate whatever its Choice holds
+  return !col.children.some((e) => ['top10', 'dynamicFilter', 'colorFilter', 'iconFilter', 'AlternateContent'].includes(e.name));
 }
 
 function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): void {

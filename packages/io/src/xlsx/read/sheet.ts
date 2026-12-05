@@ -592,7 +592,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     text === undefined
       ? true
       : scanXml(text, {
-          open(tag, attrs, selfClosing, start, end) {
+          open(tag, attrs, selfClosing, start, end, scope, qname) {
             depth++;
             if (depth === 2) {
               top = tag;
@@ -601,7 +601,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
                 listsSeen.add(tag);
               }
               if (SMALL.has(tag) || tag === 'extLst') smallStart = start;
-              if (tag === 'autoFilter' || tag === 'sortState') filters.open(depth, top, tag, attrs);
+              if (tag === 'autoFilter' || tag === 'sortState') filters.open(depth, top, tag, attrs, scope, qname);
               if (selfClosing && SMALL.has(tag)) {
                 keepTree(tag, start, end);
                 smallStart = -1;
@@ -609,7 +609,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
             } else if (depth > 2 && (top === 'autoFilter' || top === 'sortState')) {
               // (the filter's children: each is checked against the file format and counted against the package's budget)
               if (budget.scanned-- <= 0) scanCut = true;
-              filters.open(depth, top, tag, attrs);
+              filters.open(depth, top, tag, attrs, scope, qname);
             } else if (depth === 3 && tag === 'mergeCell' && top === 'mergeCells') {
               const bounds = attrs.ref === undefined ? undefined : parseRangeRef(attrs.ref);
               if (bounds !== undefined) {

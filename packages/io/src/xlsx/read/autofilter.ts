@@ -10,7 +10,7 @@ import type {
 } from '@b32nio/spindle-shared/export/xlsx';
 import { flat } from './capped';
 import { MAX_COL, parseRangeRef } from './cell-ref';
-import type { SaxAttrs } from './sax';
+import { namespaceOf, resolvePrefix, type SaxAttrs, type SaxScope } from './sax';
 import { intAttr, numAttr, xsdBoolAttr } from './values';
 
 // ---------------------------------------------------------------------------
@@ -21,6 +21,13 @@ import { intAttr, numAttr, xsdBoolAttr } from './values';
 // counted. The items kept (values, date groups, comparisons, sort conditions) draw on one budget for the package (`ImportLimits.maxFilterItems`);
 // a column whose criteria were cut or invalid marks the filter `incomplete`: the rows the file hid are then kept hidden, not recomputed.
 // ---------------------------------------------------------------------------
+
+/** Markup compatibility ([ISO/IEC 29500-3] 7.5) and the x14 namespace of [MS-XLSX]: where the `mc:AlternateContent` of a filter column and its `iconFilter` live. */
+export const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+export const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
+
+/** The largest `iconId` (`xsd:unsignedInt`): the schema gives no smaller one, so the reader accepts any (a file Excel wrote is not refused); the writer writes only the ids a set has. */
+export const MAX_ICON_ID = 4_294_967_295;
 
 /** Longest text of a filter value (Excel's own limit). */
 export const MAX_FILTER_TEXT = 255;
@@ -36,11 +43,18 @@ const DYNAMIC_TYPES: ReadonlySet<string> = new Set([
   'Q1', 'Q2', 'Q3', 'Q4', 'M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7', 'M8', 'M9', 'M10', 'M11', 'M12',
 ]);
 
-/** ST_IconSetType: the 17 sets of ECMA-376 and the three of Excel 2010 ([MS-XLSX]; written only in the x14 `iconFilter`, read in either). */
+/** ST_IconSetType: the 17 sets of ECMA-376, the three of Excel 2010 and `NoIcons` ([MS-XLSX] x14, "No icon set": the filter on cells without an icon; the four are written only in the x14 `iconFilter`, read in either). */
 const ICON_SETS: ReadonlySet<string> = new Set([
   '3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray',
-  '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes',
+  '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons',
 ]);
+
+/**
+ * The largest `iconId` an icon set has: the number in its name is how many icons it holds, numbered from 0 (`3Stars` has 0 to 2); `NoIcons`
+ * has the one id 0 (the schema types `iconId` as an unsigned int only, so what Excel writes for it is a question for the Excel check).
+ * `undefined` for a name that is no set.
+ */
+export const maxIconId = (set: string): number | undefined => (set === 'NoIcons' ? 0 : ICON_SETS.has(set) ? Number(set[0]) - 1 : undefined);
 
 const GROUPINGS: ReadonlySet<string> = new Set(['year', 'month', 'day', 'hour', 'minute', 'second']);
 const SORT_BY: ReadonlySet<string> = new Set(['value', 'cellColor', 'fontColor', 'icon']);
@@ -72,8 +86,14 @@ interface Pending {
   and: boolean;
   items: Array<{ operator: SpreadsheetFilterOperator; value: string }>;
   criteria?: SpreadsheetFilterCriteria;
-  /** The branch of an `mc:AlternateContent` of the column being read. */
-  branch?: 'Choice' | 'Fallback';
+  /** `mc:AlternateContent` elements of the column ([MS-XLSX] 2.2.4): only the first is read. */
+  alternates: number;
+  /** The last child of the column is an `mc:AlternateContent` (so a `Choice` or `Fallback` below it is one). */
+  inAlternate: boolean;
+  /** A `Choice` the reader understands (it Requires only the x14 namespace) was met: the first is read, the others and the `Fallback` are not. */
+  picked: boolean;
+  /** The branch of the `mc:AlternateContent` being read: `skip` for one that is not read. */
+  branch?: 'Choice' | 'Fallback' | 'skip';
   invalid: boolean;
   cut: boolean;
 }
@@ -107,7 +127,7 @@ export class FilterReader {
    * One start tag below the worksheet: `depth` 2 is the element itself. Only `autoFilter` and `sortState` elements at the top (the first of each
    * is read, as for the other single elements) and their descendants matter.
    */
-  open(depth: number, top: string, tag: string, attrs: SaxAttrs): void {
+  open(depth: number, top: string, tag: string, attrs: SaxAttrs, scope: SaxScope | undefined, qname: string): void {
     if (depth === 2) {
       this.inFirstFilter = tag === 'autoFilter' && !this.filterSeen;
       if (tag === 'autoFilter') this.openFilter(attrs);
@@ -117,12 +137,20 @@ export class FilterReader {
     if (top === 'autoFilter' && this.inFirstFilter && this.range !== undefined) {
       if (depth === 3 && tag === 'filterColumn') this.openColumn(attrs);
       else if (depth === 3 && tag === 'sortState') this.openSort('inner', attrs);
-      else if (depth === 4 && this.pending !== undefined && this.sortCurrent === undefined) this.openCriteria(tag, attrs);
-      else if (depth === 5 && this.pending !== undefined) {
-        // an mc:AlternateContent in the column ([MS-XLSX] 2.2.4): a Choice holds the x14 criteria (read here, as this reader knows x14), a Fallback what a reader that does not know x14 uses (not read)
-        if (tag === 'Choice' || tag === 'Fallback') this.pending.branch = tag;
+      else if (depth === 4 && this.pending !== undefined && this.sortCurrent === undefined) {
+        const alternate = tag === 'AlternateContent' && namespaceOf(scope, qname) === NS_MC;
+        this.pending.inAlternate = alternate;
+        this.pending.branch = undefined;
+        if (alternate) this.pending.alternates++;
+        else this.openCriteria(tag, attrs);
+      } else if (depth === 5 && this.pending !== undefined) {
+        // an mc:AlternateContent in the column ([MS-XLSX] 2.2.4): the first Choice that Requires only the x14 namespace is read (the x14 `iconFilter`),
+        // else the Fallback, what a reader that does not know x14 uses; a Choice of other markup, and what is below the one read, is not
+        if (this.pending.inAlternate && (tag === 'Choice' || tag === 'Fallback') && namespaceOf(scope, qname) === NS_MC) this.openBranch(tag, attrs, scope);
         else this.openItem(tag, attrs);
-      } else if (depth === 6 && this.pending?.branch === 'Choice' && tag === 'iconFilter') this.openCriteria(tag, attrs);
+      } else if (depth === 6 && this.pending?.branch === 'Choice' && tag === 'iconFilter' && namespaceOf(scope, qname) === NS_X14) this.openCriteria(tag, attrs);
+      else if (depth === 6 && this.pending?.branch === 'Fallback' && tag === 'customFilters') this.openCriteria(tag, attrs);
+      else if (depth === 7 && this.pending?.branch === 'Fallback') this.openItem(tag, attrs);
       else if (depth === 4 && tag === 'sortCondition') this.openCondition(attrs);
     } else if (top === 'sortState' && depth === 3 && tag === 'sortCondition') this.openCondition(attrs);
   }
@@ -155,9 +183,26 @@ export class FilterReader {
       dateGroups: [],
       and: false,
       items: [],
+      alternates: 0,
+      inAlternate: false,
+      picked: false,
       invalid: false,
       cut: false,
     };
+  }
+
+  /** A `Choice` or `Fallback` of the column's `mc:AlternateContent`: which of them is read (see `open`). */
+  private openBranch(tag: 'Choice' | 'Fallback', attrs: SaxAttrs, scope: SaxScope | undefined): void {
+    const p = this.pending as Pending;
+    if (p.alternates > 1 || p.kind !== undefined) p.branch = 'skip';
+    else if (tag === 'Fallback') p.branch = p.picked ? 'skip' : 'Fallback';
+    else {
+      // Requires names prefixes, each of which must stand for the x14 namespace in scope (a reader that does not know one of them takes the Fallback)
+      const requires = (attrs.Requires ?? '').split(/\s+/).filter((r) => r !== '');
+      const understood = !p.picked && requires.length > 0 && requires.every((r) => resolvePrefix(scope, r) === NS_X14);
+      if (understood) p.picked = true;
+      p.branch = understood ? 'Choice' : 'skip';
+    }
   }
 
   private openCriteria(tag: string, attrs: SaxAttrs): void {
@@ -193,7 +238,7 @@ export class FilterReader {
     } else if (tag === 'iconFilter') {
       p.kind = 'icon';
       const id = intAttr(attrs.iconId);
-      if (attrs.iconSet === undefined || !ICON_SETS.has(attrs.iconSet) || id === undefined || id < 0 || id > 4) p.invalid = true;
+      if (attrs.iconSet === undefined || !ICON_SETS.has(attrs.iconSet) || id === undefined || id < 0 || id > MAX_ICON_ID) p.invalid = true;
       else p.criteria = { kind: 'icon', iconSet: attrs.iconSet, iconId: id };
     }
   }
@@ -267,7 +312,8 @@ export class FilterReader {
     if (p.kind === 'values') criteria = { kind: 'values', values: p.values, ...(p.blank ? { blank: true as const } : {}), ...(p.dateGroups.length > 0 ? { dateGroups: p.dateGroups } : {}) };
     else if (p.kind === 'custom' && p.items.length > 0) criteria = { kind: 'custom', ...(p.and ? { and: true as const } : {}), items: p.items };
     // a column whose criteria were cut or invalid (or that names a kind with nothing in it) cannot be evaluated: the rows the file hid stay hidden
-    if (p.invalid || p.cut || (p.kind !== undefined && criteria === undefined)) {
+    // (as is one whose `mc:AlternateContent` gave nothing: a shape this reader does not read, such as the x14 `customFilters` or `filters`, or one nested)
+    if (p.invalid || p.cut || (p.kind !== undefined && criteria === undefined) || (p.alternates > 0 && p.kind === undefined)) {
       this.incomplete = true;
       return;
     }

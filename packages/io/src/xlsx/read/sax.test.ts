@@ -1,4 +1,4 @@
-import { MAX_ATTRIBUTES, scanXml, type SaxAttrs } from './sax';
+import { MAX_ATTRIBUTES, namespaceOf, resolvePrefix, scanXml, type SaxAttrs, type SaxScope } from './sax';
 
 type Event = ['open', string, SaxAttrs, boolean] | ['close', string] | ['text', string];
 
@@ -228,5 +228,52 @@ describe('scanXml without a text handler', () => {
     const ok = scanXml('<a> &amp; <b><![CDATA[x<y]]></b>tail<c/></a>', { open: (name) => void opened.push(name), close: () => undefined });
     expect(ok).toBe(true);
     expect(opened).toEqual(['a', 'b', 'c']);
+  });
+});
+
+describe('the namespace scope of scanXml', () => {
+  /** Per start tag: `qname=resolved namespace of the element, p=resolved namespace of the prefix p`, as the scope in the event says. */
+  function scopes(xml: string, ask: string[] = []): string[] {
+    const out: string[] = [];
+    const ok = scanXml(xml, {
+      open: (_name, _attrs, _self, _start, _end, scope: SaxScope | undefined, qname: string) => out.push([`${qname}=${namespaceOf(scope, qname)}`, ...ask.map((p) => `${p}=${resolvePrefix(scope, p)}`)].join(' ')),
+      close: () => undefined,
+    });
+    expect(ok).toBe(true);
+    return out;
+  }
+
+  it('gives an element the declarations of its own tag, its parent and its ancestors, nearest first', () => {
+    expect(scopes('<a xmlns="urn:d" xmlns:x="urn:x"><x:b xmlns:y="urn:y"><y:c/><c xmlns="urn:e" xmlns:x="urn:x2"><x:d/></c></x:b></a>', ['x', 'y', ''])).toEqual([
+      'a=urn:d x=urn:x y=undefined =urn:d',
+      'x:b=urn:x x=urn:x y=urn:y =urn:d',
+      'y:c=urn:y x=urn:x y=urn:y =urn:d',
+      'c=urn:e x=urn:x2 y=urn:y =urn:e',
+      'x:d=urn:x2 x=urn:x2 y=urn:y =urn:e',
+    ]);
+  });
+  it('takes a declaration out of scope at the end tag of its element, and at a self-closing one', () => {
+    expect(scopes('<a><b xmlns:x="urn:x"><x:c/></b><x:d/><e xmlns:x="urn:x"/><x:f/></a>', ['x'])).toEqual([
+      'a=undefined x=undefined',
+      'b=undefined x=urn:x',
+      'x:c=urn:x x=urn:x',
+      'x:d=undefined x=undefined',
+      'e=undefined x=urn:x',
+      'x:f=undefined x=undefined',
+    ]);
+  });
+  it('has no scope for a part that declares nothing, and reads the value as written (entities decoded)', () => {
+    let seen: SaxScope | undefined | 'unset' = 'unset';
+    scanXml('<a><b/></a>', { open: (_n, _a, _s, _st, _e, scope) => (seen = scope), close: () => undefined });
+    expect(seen).toBeUndefined();
+    expect(scopes('<a xmlns:x="urn:x&amp;y"><x:b/></a>')).toEqual(['a=undefined', 'x:b=urn:x&y']);
+  });
+  it('answers undefined for a prefix nobody declared, and resolves an unprefixed name by the default namespace', () => {
+    expect(resolvePrefix(undefined, 'x')).toBeUndefined();
+    expect(namespaceOf(undefined, 'a')).toBeUndefined();
+    expect(scopes('<a xmlns="urn:d"><b/></a>')).toEqual(['a=urn:d', 'b=urn:d']);
+  });
+  it('keeps the last of a prefix declared twice on one tag', () => {
+    expect(scopes('<a xmlns:x="urn:1" xmlns:x="urn:2"><x:b/></a>')).toEqual(['a=undefined', 'x:b=urn:2']);
   });
 });

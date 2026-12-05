@@ -70,6 +70,8 @@ describe('filters the editor cannot evaluate: xlsx.autoFilter, approximated', ()
     ['a dynamic filter', '<dynamicFilter type="aboveAverage"/>'],
     ['a colour filter', '<colorFilter dxfId="0"/>'],
     ['an icon filter', '<iconFilter iconSet="3Arrows" iconId="0"/>'],
+    ['an x14 icon filter in an mc:AlternateContent ([MS-XLSX] 2.2.4)', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:iconFilter iconSet="3Stars" iconId="1"/></mc:Choice><mc:Fallback>${custom([['notEqual', '']])}</mc:Fallback></mc:AlternateContent>`],
+    ['an x14 customFilters in an mc:AlternateContent', '<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><mc:Choice Requires="x14"><x14:customFilters/></mc:Choice></mc:AlternateContent>'],
     ['date groups', '<filters><dateGroupItem year="2024" dateTimeGrouping="year"/></filters>'],
     ['date groups with values', '<filters><filter val="a"/><dateGroupItem year="2024" month="1" dateTimeGrouping="month"/></filters>'],
     ['a ? wildcard', custom([['equal', 'a?b']])],

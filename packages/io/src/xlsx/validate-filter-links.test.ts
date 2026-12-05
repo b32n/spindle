@@ -161,14 +161,21 @@ describe('checkFiltersAndLinks: criteria', () => {
     const ac = (choice: string, fallback = FALLBACK, attrs = 'Requires="x14"') => `<mc:AlternateContent ${MC} ${X14}><mc:Choice ${attrs}>${choice}</mc:Choice>${fallback}</mc:AlternateContent>`;
     const icon = (set: string, id = '1') => `<x14:iconFilter iconSet="${set}" iconId="${id}"/>`;
 
-    it('accepts the three sets and any of the 17 in the x14 iconFilter', () => {
+    it('accepts the three sets, NoIcons (id 0) and any of the 17 in the x14 iconFilter', () => {
       for (const set of ['3Stars', '3Triangles', '5Boxes', '3Arrows', '5Quarters']) expect(one(ac(icon(set)))).toEqual([]);
+      expect(one(ac(icon('NoIcons', '0')))).toEqual([]);
     });
 
     it('refuses what is not the form: a set or id that is not an icon, a Choice without Requires or with another child, a missing or wrong Fallback, a wrong order', () => {
       expect(one(ac(icon('9Hats')))).toEqual(['P: x14 iconFilter iconSet="9Hats" iconId="1" is not an icon']);
       expect(one(ac(icon('NoIcons')))).toEqual(['P: x14 iconFilter iconSet="NoIcons" iconId="1" is not an icon']);
+      expect(one(ac(icon('NoIcons', '2')))).toEqual(['P: x14 iconFilter iconSet="NoIcons" iconId="2" is not an icon']);
       expect(one(ac(icon('3Stars', '5')))).toEqual(['P: x14 iconFilter iconSet="3Stars" iconId="5" is not an icon']);
+      // (an id the set has not: 3Stars has 0 to 2, 5Boxes 0 to 4; the form of the number is the schema's unsigned int, without leading zeros as written)
+      expect(one(ac(icon('3Stars', '3')))).toEqual(['P: x14 iconFilter iconSet="3Stars" iconId="3" is not an icon']);
+      expect(one(ac(icon('5Boxes', '4')))).toEqual([]);
+      expect(one(ac(icon('5Boxes', '04')))).toEqual(['P: x14 iconFilter iconSet="5Boxes" iconId="04" is not an icon']);
+      expect(one(ac(icon('5Boxes', '-1')))).toEqual(['P: x14 iconFilter iconSet="5Boxes" iconId="-1" is not an icon']);
       expect(one(ac(icon('3Stars'), FALLBACK, ''))).toEqual(['P: the Choice of filterColumn 0 has no Requires']);
       expect(one(ac('<iconFilter iconSet="3Arrows" iconId="1"/>'))).toEqual(['P: the Choice of filterColumn 0 must hold one x14 iconFilter']);
       expect(one(ac(icon('3Stars') + icon('3Stars')))).toEqual(['P: the Choice of filterColumn 0 must hold one x14 iconFilter']);
@@ -184,11 +191,13 @@ describe('checkFiltersAndLinks: criteria', () => {
     });
   });
 
-  it('iconFilter: an icon set of the enumeration and an id from 0 to 4', () => {
+  it('iconFilter: an icon set of the enumeration and an id the set has', () => {
     for (const set of ['3Arrows', '3ArrowsGray', '3Flags', '3TrafficLights1', '3TrafficLights2', '3Signs', '3Symbols', '3Symbols2', '4Arrows', '4ArrowsGray', '4RedToBlack', '4Rating', '4TrafficLights', '5Arrows', '5ArrowsGray', '5Rating', '5Quarters']) {
       expect(one(`<iconFilter iconSet="${set}" iconId="2"/>`)).toEqual([]);
     }
-    for (const set of ['3Stars', '3Triangles', '5Boxes']) expect(one(`<iconFilter iconSet="${set}" iconId="2"/>`)).toEqual([`P: iconFilter iconSet="${set}" iconId="2" is not an icon`]);
+    for (const set of ['3Stars', '3Triangles', '5Boxes', 'NoIcons']) expect(one(`<iconFilter iconSet="${set}" iconId="${set === 'NoIcons' ? 0 : 2}"/>`)).toEqual([`P: iconFilter iconSet="${set}" iconId="${set === 'NoIcons' ? 0 : 2}" is not an icon`]);
+    expect(one('<iconFilter iconSet="3Arrows" iconId="3"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="3" is not an icon']);
+    expect(one('<iconFilter iconSet="5Quarters" iconId="4"/>')).toEqual([]);
     expect(one('<iconFilter iconSet="9Hats" iconId="0"/>')).toEqual(['P: iconFilter iconSet="9Hats" iconId="0" is not an icon']);
     expect(one('<iconFilter iconSet="3Arrows" iconId="5"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="5" is not an icon']);
     expect(one('<iconFilter iconSet="3Arrows" iconId="-1"/>')).toEqual(['P: iconFilter iconSet="3Arrows" iconId="-1" is not an icon']);

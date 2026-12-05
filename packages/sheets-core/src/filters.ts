@@ -126,7 +126,8 @@ export function sanitizeSpec(value: unknown): SpreadsheetFilterCriteria | undefi
     case 'color':
       return { kind: 'color', cellColor: v.cellColor !== false };
     case 'icon':
-      return typeof v.iconSet === 'string' && /^[0-9][A-Za-z0-9]{1,24}$/.test(v.iconSet) && typeof v.iconId === 'number' && Number.isInteger(v.iconId) && v.iconId >= 0 && v.iconId <= 4
+      // (the sets are `3Arrows`.. and `NoIcons`; an id is any unsigned int, as [MS-XLSX] types it: whether a set has it is for the writer to say)
+      return typeof v.iconSet === 'string' && /^(?:[0-9][A-Za-z0-9]{1,24}|NoIcons)$/.test(v.iconSet) && typeof v.iconId === 'number' && Number.isInteger(v.iconId) && v.iconId >= 0 && v.iconId <= 4_294_967_295
         ? { kind: 'icon', iconSet: v.iconSet, iconId: v.iconId }
         : undefined;
     default:

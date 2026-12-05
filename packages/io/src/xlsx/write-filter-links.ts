@@ -9,7 +9,7 @@ import type {
 } from '@b32nio/spindle-shared/export/xlsx';
 import { writableLink } from './links';
 import { columnLetters, MAX_COL, MAX_ROW } from './read/cell-ref';
-import { MAX_FILTER_TEXT, MAX_SORT_CONDITIONS } from './read/autofilter';
+import { maxIconId, MAX_FILTER_TEXT, MAX_SORT_CONDITIONS, NS_MC, NS_X14 } from './read/autofilter';
 import { NOT_XML } from './xml';
 import { REL_TYPE, type Relationships } from './write/package';
 import { int, validRange } from './write/overlap';
@@ -57,13 +57,10 @@ function dateGroupXml(g: SpreadsheetDateGroup): string | undefined {
 
 /** The 17 sets of ST_IconSetType, the only ones the base (ECMA-376) `iconFilter` may hold. */
 const BASE_ICON_SET = /^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters))$/;
-/** The icon sets Excel 2010 added: [MS-XLSX] ST_IconSetType (x14) has them, the base `iconFilter` does not. */
-const X14_ICON_SETS: ReadonlySet<string> = new Set(['3Stars', '3Triangles', '5Boxes']);
-export const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
-export const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
 
 /**
- * A filter by one of the Excel 2010 icon sets, in the form [MS-XLSX] 2.2.4 (Worksheet extensions) gives: the `filterColumn` holds an
+ * A filter by an icon set the base `iconFilter` does not have (`3Stars`, `3Triangles` and `5Boxes`, the sets Excel 2010 added, and `NoIcons`,
+ * "No icon set": [MS-XLSX] ST_IconSetType (x14) lists them), in the form [MS-XLSX] 2.2.4 (Worksheet extensions) gives: the `filterColumn` holds an
  * `mc:AlternateContent` ([ISO/IEC 29500-3] 7.5) whose `mc:Choice` Requires the x14 namespace and holds the x14 `iconFilter` (2.4.29, CT_IconFilter),
  * and whose `mc:Fallback` holds `customFilters` (18.3.2.3), what a reader that does not know x14 uses. The Fallback is the writer's choice of
  * content (the specification names only the element): a comparison "not equal to the empty text". The namespaces are declared on the element,
@@ -99,10 +96,10 @@ function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRang
     if (nums.some((n) => n !== undefined && (typeof n !== 'number' || !Number.isFinite(n)))) return undefined;
     inner = `<dynamicFilter type="${c.type}"${c.value === undefined ? '' : ` val="${c.value}"`}${c.maxValue === undefined ? '' : ` maxVal="${c.maxValue}"`}/>`;
   } else if (c.kind === 'icon') {
-    if (typeof c.iconSet !== 'string' || !int(c.iconId, 0, 4)) return undefined;
-    if (BASE_ICON_SET.test(c.iconSet)) inner = `<iconFilter iconSet="${c.iconSet}" iconId="${c.iconId}"/>`;
-    else if (X14_ICON_SETS.has(c.iconSet)) inner = x14IconFilter(c.iconSet, c.iconId);
-    else return undefined;
+    // only the ids a set has are written (the reader takes any unsigned int, as the schema types it)
+    const last = typeof c.iconSet === 'string' ? maxIconId(c.iconSet) : undefined;
+    if (last === undefined || !int(c.iconId, 0, last)) return undefined;
+    inner = BASE_ICON_SET.test(c.iconSet) ? `<iconFilter iconSet="${c.iconSet}" iconId="${c.iconId}"/>` : x14IconFilter(c.iconSet, c.iconId);
   }
   if (inner === undefined) return undefined;
   return `<filterColumn colId="${column.column - range.startCol}"${column.hiddenButton === true ? ' hiddenButton="1"' : ''}>${inner}</filterColumn>`;

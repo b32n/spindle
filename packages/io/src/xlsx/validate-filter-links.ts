@@ -24,7 +24,10 @@ const OPERATORS = new Set(['equal', 'lessThan', 'lessThanOrEqual', 'notEqual', '
 const SORT_BY = new Set(['value', 'cellColor', 'fontColor', 'icon']);
 const DYNAMIC = /^(?:null|aboveAverage|belowAverage|tomorrow|today|yesterday|(?:next|this|last)(?:Week|Month|Quarter|Year)|yearToDate|Q[1-4]|M(?:[1-9]|1[0-2]))$/;
 const ICON_SET = /^(?:3(?:Arrows|ArrowsGray|Flags|TrafficLights1|TrafficLights2|Signs|Symbols|Symbols2)|4(?:Arrows|ArrowsGray|RedToBlack|Rating|TrafficLights)|5(?:Arrows|ArrowsGray|Rating|Quarters))$/;
-const X14_ICON_SET = /^(?:3Stars|3Triangles|5Boxes)$/;
+const X14_ICON_SET = /^(?:3Stars|3Triangles|5Boxes|NoIcons)$/;
+
+/** Whether `id` is one an icon set has (0 to the number in its name less one; `NoIcons` has 0 only), as the writer writes it. */
+const iconIdOk = (set: string, id: string): boolean => /^(?:0|[1-9]\d?)$/.test(id) && Number(id) <= (set === 'NoIcons' ? 0 : Number(set[0]) - 1);
 const GROUPS = ['year', 'month', 'day', 'hour', 'minute', 'second'];
 const FIELD: Record<string, [number, number]> = { year: [1, 9999], month: [1, 12], day: [1, 31], hour: [0, 23], minute: [0, 59], second: [0, 59] };
 const isInt = (v: string): boolean => /^\d{1,9}$/.test(v);
@@ -73,7 +76,7 @@ function checkAlternate(part: string, id: string, ac: XmlElement, problems: stri
   if ((choice.attrs.Requires ?? '') === '') problems.push(`${part}: the Choice of filterColumn ${id} has no Requires`);
   const icon = choice.children;
   if (icon.length !== 1 || icon[0].name !== 'iconFilter' || icon[0].ns !== 'x14') problems.push(`${part}: the Choice of filterColumn ${id} must hold one x14 iconFilter`);
-  else if (!(ICON_SET.test(attr(icon[0], 'iconSet')) || X14_ICON_SET.test(attr(icon[0], 'iconSet'))) || !/^[0-4]$/.test(attr(icon[0], 'iconId'))) problems.push(`${part}: x14 iconFilter iconSet="${attr(icon[0], 'iconSet')}" iconId="${attr(icon[0], 'iconId')}" is not an icon`);
+  else if (!(ICON_SET.test(attr(icon[0], 'iconSet')) || X14_ICON_SET.test(attr(icon[0], 'iconSet'))) || !iconIdOk(attr(icon[0], 'iconSet'), attr(icon[0], 'iconId'))) problems.push(`${part}: x14 iconFilter iconSet="${attr(icon[0], 'iconSet')}" iconId="${attr(icon[0], 'iconId')}" is not an icon`);
   const fall = fallback.children;
   if (fall.length !== 1 || fall[0].name !== 'customFilters' || fall[0].ns !== 'main') problems.push(`${part}: the Fallback of filterColumn ${id} must hold one customFilters`);
   else checkCriteria(part, fall[0], problems);
@@ -106,7 +109,7 @@ function checkCriteria(part: string, c: XmlElement, problems: string[]): void {
   } else if (c.name === 'dynamicFilter') {
     if (!DYNAMIC.test(attr(c, 'type'))) problems.push(`${part}: dynamicFilter type="${attr(c, 'type')}" is not a dynamic filter type`);
   } else if (c.name === 'iconFilter') {
-    if (!ICON_SET.test(attr(c, 'iconSet')) || !/^[0-4]$/.test(attr(c, 'iconId'))) problems.push(`${part}: iconFilter iconSet="${attr(c, 'iconSet')}" iconId="${attr(c, 'iconId')}" is not an icon`);
+    if (!ICON_SET.test(attr(c, 'iconSet')) || !iconIdOk(attr(c, 'iconSet'), attr(c, 'iconId'))) problems.push(`${part}: iconFilter iconSet="${attr(c, 'iconSet')}" iconId="${attr(c, 'iconId')}" is not an icon`);
   }
 }
 

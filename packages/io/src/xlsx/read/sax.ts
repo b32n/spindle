@@ -25,9 +25,34 @@ import { XML_LIMITS } from '../../common/safe-xml';
 
 export type SaxAttrs = Readonly<Record<string, string>>;
 
+/**
+ * The namespace declarations in scope at an element: its own and its ancestors', a link per element that declares any (an element that
+ * declares none shares its parent's, so a sheet of a million cells makes none). `undefined` when no declaration is in scope.
+ */
+export interface SaxScope {
+  readonly parent: SaxScope | undefined;
+  /** Prefix (`''` for the default namespace) to namespace, as declared on this element. */
+  readonly declared: ReadonlyMap<string, string>;
+}
+
+/** The namespace `prefix` stands for in `scope` (`''` is the default namespace), `undefined` when it is not declared. */
+export function resolvePrefix(scope: SaxScope | undefined, prefix: string): string | undefined {
+  for (let s = scope; s !== undefined; s = s.parent) {
+    const uri = s.declared.get(prefix);
+    if (uri !== undefined) return uri;
+  }
+  return undefined;
+}
+
+/** The namespace of an element or attribute named `qname` as written (`x14:iconFilter`), by its prefix in `scope`. */
+export const namespaceOf = (scope: SaxScope | undefined, qname: string): string | undefined => resolvePrefix(scope, qname.includes(':') ? qname.slice(0, qname.indexOf(':')) : '');
+
 export interface SaxHandler {
-  /** A start tag (`selfClosing` for `<a/>`, which is followed by its own `close`). `start`/`end` are the tag's offsets in the text. */
-  open(name: string, attrs: SaxAttrs, selfClosing: boolean, start: number, end: number): void;
+  /**
+   * A start tag (`selfClosing` for `<a/>`, which is followed by its own `close`). `start`/`end` are the tag's offsets in the text.
+   * `scope` holds the namespaces in scope inside the element (its own declarations included), `qname` is its name as written.
+   */
+  open(name: string, attrs: SaxAttrs, selfClosing: boolean, start: number, end: number, scope: SaxScope | undefined, qname: string): void;
   /** An end tag, or the implied one of a self-closing element. `end` is the offset just after it. */
   close(name: string, end: number): void;
   /** Character data (entities decoded, CDATA included), possibly in several pieces per element. */
@@ -48,6 +73,9 @@ const local = (name: string): string => name.slice(name.indexOf(':') + 1);
 /** Scan `xml`, reporting to `handler`. Returns `true` when the whole text was well-formed (balanced, within the depth cap), or the handler ended the scan before the damage, if any, was reached. */
 export function scanXml(xml: string, handler: SaxHandler, maxDepth: number = XML_LIMITS.maxDepth): boolean {
   const stack: string[] = [];
+  // the scope outside each open element, to go back to at its end tag
+  const outer: Array<SaxScope | undefined> = [];
+  let scope: SaxScope | undefined;
   const n = xml.length;
   let i = 0;
   while (i < n) {
@@ -93,6 +121,7 @@ export function scanXml(xml: string, handler: SaxHandler, maxDepth: number = XML
       if (end < 0) return false;
       const name = local(xml.slice(i + 1, end).trim());
       if (stack.pop() !== name) return false;
+      scope = outer.pop();
       handler.close(name, end + 1);
       i = end + 1;
     } else {
@@ -102,6 +131,8 @@ export function scanXml(xml: string, handler: SaxHandler, maxDepth: number = XML
       const name = local(m[0]);
       i += m[0].length;
       const attrs: Record<string, string> = Object.create(null);
+      const outside = scope;
+      let declared: Map<string, string> | undefined;
       for (let seen = 0; ; ) {
         ATTR.lastIndex = i;
         const a = ATTR.exec(xml);
@@ -109,7 +140,10 @@ export function scanXml(xml: string, handler: SaxHandler, maxDepth: number = XML
         if (++seen > MAX_ATTRIBUTES) return false;
         i += a[0].length;
         const key = a[1];
-        if (key === 'xmlns' || key.startsWith('xmlns:')) continue;
+        if (key === 'xmlns' || key.startsWith('xmlns:')) {
+          (declared ??= new Map()).set(key === 'xmlns' ? '' : key.slice(6), flat(decodeEntities(a[2] ?? a[3])));
+          continue;
+        }
         const short = local(key);
         // an unprefixed attribute beats a prefixed one of the same local name
         if (short === key || !(short in attrs)) attrs[short] = flat(decodeEntities(a[2] ?? a[3]));
@@ -120,10 +154,14 @@ export function scanXml(xml: string, handler: SaxHandler, maxDepth: number = XML
       if (xml.charCodeAt(i) !== 62 /* > */) return false;
       const start = lt;
       i++;
-      handler.open(name, attrs, selfClosing, start, i);
-      if (selfClosing) handler.close(name, i);
-      else {
+      if (declared !== undefined) scope = { parent: outside, declared };
+      handler.open(name, attrs, selfClosing, start, i, scope, m[0]);
+      if (selfClosing) {
+        handler.close(name, i);
+        scope = outside;
+      } else {
         stack.push(name);
+        outer.push(outside);
         if (stack.length > maxDepth) return false;
       }
     }
