@@ -9,8 +9,8 @@ import type {
 } from '@b32nio/spindle-shared/export/xlsx';
 import { writableLink } from './links';
 import { columnLetters, MAX_COL, MAX_ROW } from './read/cell-ref';
-import { maxIconId, MAX_FILTER_TEXT, MAX_SORT_CONDITIONS, NS_MC, NS_X14 } from './read/autofilter';
-import { NOT_XML } from './xml';
+import { maxIconId, MAX_FILTER_TEXT, MAX_SORT_CONDITIONS, NS_MC } from './read/autofilter';
+import { NOT_XML, NS_X14 } from './xml';
 import { REL_TYPE, type Relationships } from './write/package';
 import { int, validRange } from './write/overlap';
 import { xmlAttr } from './write/xml';

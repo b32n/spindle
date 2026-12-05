@@ -17,7 +17,6 @@ import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/s
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
 import { cleanLocation, isEvaluableCriteria } from '@b32nio/spindle-shared';
 import { checkLinkAddress } from './links';
-import { requiresX14 } from './read/autofilter';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
 import { parseStyles } from './styles-scan';
@@ -794,11 +793,11 @@ function columnSupported(col: XmlElement): boolean {
   return !col.children.some((e) => ['top10', 'dynamicFilter', 'colorFilter', 'iconFilter', 'AlternateContent'].includes(e.name));
 }
 
-/** A `filterColumn` whose only content is an `mc:AlternateContent` ([MS-XLSX] 2.2.4) with the x14 `iconFilter` of `NoIcons` in its first `Choice` the reader understands (`requiresX14`, as the reader; a `Fallback` is not read). */
+/** A `filterColumn` whose only content is an `mc:AlternateContent` ([MS-XLSX] 2.2.4) with the x14 `iconFilter` of `NoIcons` in its first `Choice` the reader understands (`x14`, set by `requiresX14` as the reader uses it; a `Fallback` is not read). */
 function isNoIconsColumn(col: XmlElement): boolean {
   const content = col.children.filter((e) => e.name !== 'extLst');
   if (content.length !== 1 || content[0].name !== 'AlternateContent' || content[0].ns !== 'mc') return false;
-  const choice = content[0].children.find((c) => c.name === 'Choice' && c.ns === 'mc' && requiresX14(c.attrs.Requires, (r) => c.scope?.get(r)));
+  const choice = content[0].children.find((c) => c.name === 'Choice' && c.ns === 'mc' && c.x14);
   const icons = choice?.children ?? [];
   return choice !== undefined && icons.length === 1 && icons[0].name === 'iconFilter' && icons[0].ns === 'x14' && icons[0].attrs.iconSet === 'NoIcons';
 }

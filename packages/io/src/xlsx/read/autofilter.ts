@@ -8,6 +8,7 @@ import type {
   SpreadsheetSortCondition,
   SpreadsheetSortState,
 } from '@b32nio/spindle-shared/export/xlsx';
+import { NS_X14, requiresX14 } from '../xml';
 import { flat } from './capped';
 import { MAX_COL, parseRangeRef } from './cell-ref';
 import { namespaceOf, resolvePrefix, type SaxAttrs, type SaxScope } from './sax';
@@ -24,16 +25,6 @@ import { intAttr, numAttr, xsdBoolAttr } from './values';
 
 /** Markup compatibility ([ISO/IEC 29500-3] 7.5) and the x14 namespace of [MS-XLSX]: where the `mc:AlternateContent` of a filter column and its `iconFilter` live. */
 export const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
-export const NS_X14 = 'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main';
-
-/**
- * Whether a `Choice` of markup compatibility ([ISO/IEC 29500-3] 7.5) is one this code reads: its `Requires` names prefixes (whitespace-separated, at least one),
- * each of which must stand for the x14 namespace where the `Choice` is (`resolve` gives a prefix's namespace there). The one rule for reading and for detecting.
- */
-export function requiresX14(requires: string | undefined, resolve: (prefix: string) => string | undefined): boolean {
-  const prefixes = (requires ?? '').split(/\s+/).filter((r) => r !== '');
-  return prefixes.length > 0 && prefixes.every((r) => resolve(r) === NS_X14);
-}
 
 /** The largest `iconId` (`xsd:unsignedInt`): the schema gives no smaller one, so the reader accepts any (a file Excel wrote is not refused); the writer writes only the ids a set has. */
 export const MAX_ICON_ID = 4_294_967_295;
