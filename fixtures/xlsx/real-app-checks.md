@@ -12,7 +12,7 @@ npm run build
 npx tsx scripts/xlsx-fidelity/lo-check.mts --artifacts <dir>          # also runs the LibreOffice comparison of every fixture
 ```
 
-`<dir>` gets the files below (`1-styles-theme.xlsx` ... `9-names-scopes.xlsx`, the generated `10-generated-20k-x-10.xlsx`, which is never committed, `11-filters-icons-x14.xlsx`, and `12` to `21` for the kept content of S15).
+`<dir>` gets the files below (`1-styles-theme.xlsx` ... `9-names-scopes.xlsx`, the generated `10-generated-20k-x-10.xlsx`, which is never committed, `11-filters-icons-x14.xlsx`, `12` to `21` for the kept content of S15, and `22` to `26`, a fixture opened, **edited** (rows and columns inserted or deleted) and written again).
 Each is a fixture of `fixtures/xlsx` read by the editor and **written again by Spindle**, so it is the writer's output that is checked, not the fixture.
 
 ## The ledger (to be filled in by hand)
@@ -40,6 +40,11 @@ Each is a fixture of `fixtures/xlsx` read by the editor and **written again by S
 | 19 | `19-references.xlsx` | S15: an external link part with an external relationship (a path, never fetched), `externalReferences`, and the formulas that use it | | | | | |
 | 20 | `20-cf-x14.xlsx` | S15: Excel 2010 data bars and icon sets in the extension list **without** their base conditional formats (those are not imported until S17): to see whether Excel opens it without a repair prompt | | | | | |
 | 21 | `21-opaque-extras.xlsx` | S15: a form control (the legacy drawing is renamed `vmlDrawing1-2.vml` only when the writer makes one of that name), an embedded object, custom XML with its properties part, ignored errors, a protected range, a custom sheet view with the workbook's custom view, the OLE size | | | | | |
+| 22 | `22-sparklines-shifted.xlsx` | S15: `sparklines.xlsx` with two rows inserted above the sparklines and a column before them: the sparklines and their data must be one column right and two rows down, in the same cells as the numbers they draw | | | | | |
+| 23 | `23-tables-shifted.xlsx` | S15: `tables.xlsx` with three rows inserted above the table and two columns before it: the table (range, filter, totals row) must be at C4 and cover its cells, no repair prompt | | | | | |
+| 24 | `24-pivots-shifted.xlsx` | S15: `pivots-slicers.xlsx` with two rows inserted above the pivot table and three rows and a column above and before its source data: the location is A5:B9 and the cache's source B4:E9; after "Refresh all" the pivot table must still be built from the data | | | | | |
+| 25 | `25-charts-shifted.xlsx` | S15: `charts.xlsx` with two rows and a column inserted before the data: the series of the charts follow the data (`Charts!$B$4:$B$8`...) and the charts stay where the file had them (plan S16 moves them); the export says so (`xlsx.package.keptAnchor`) | | | | | |
+| 26 | `26-sparklines-deleted.xlsx` | S15: `sparklines.xlsx` with row 3 deleted (its sparklines are not written) and column B deleted (the data of the others stays where the file had it, `Sparks!B4:E4`): to see whether Excel opens it without a repair prompt and what it shows for data that is not where the numbers are | | | | | |
 
 What to look for: the repair prompt (and the "Removed Records" or "Repaired Records" text it shows), a sheet that is missing or reordered, a threaded
 comment that opens as a note, a filter button that is missing, a dynamic array shown with `@` or `{}`, a number format shown as `General`, the file

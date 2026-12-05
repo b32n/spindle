@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { artifactName, chooseFiles, D8, D8_AFTER, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
+import { artifactName, chooseFiles, D8, D8_AFTER, D8_EDITED, editedArtifactName, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
 import JSZip from 'jszip';
 import { exportToXlsx } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
@@ -155,5 +155,34 @@ describe('fillBigWorkbook', () => {
     expect(cols).toHaveLength(2);
     expect(cols.every((c) => / style="\d+"/.test(c) && !c.includes('customFormat'))).toBe(true);
     expect(await xml).toMatch(/<row r="2" s="\d+" customFormat="1">/);
+  });
+});
+
+describe('the D8 files that are a fixture edited and written again (S15)', () => {
+  it('are numbered from 22 and named for what is done to them', () => {
+    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx']);
+  });
+
+  it.each(D8_EDITED.map((e) => [e.name, e] as const))('%s: the edit runs on the fixture and what is written is the kept content moved (or told)', async (_name, entry) => {
+    const { WorkbookImpl } = await import('../workbook');
+    const { importFromXlsx, exportToXlsx } = await import('../export/xlsx');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const JSZip = (await import('jszip')).default;
+    const wb = new WorkbookImpl('w', 'W');
+    await importFromXlsx(new Uint8Array(fs.readFileSync(path.resolve(__dirname, `../../../../fixtures/xlsx/${entry.fixture}.xlsx`))), wb);
+    entry.edit(wb as never);
+    const warnings: string[] = [];
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) }));
+    const text = (await Promise.all(Object.keys(zip.files).filter((n) => /\.xml$/.test(n)).map((n) => (zip.file(n) as { async(t: 'string'): Promise<string> }).async('string')))).join('\n');
+    const expected: Record<string, RegExp> = {
+      'sparklines-shifted': /<xm:f>Sparks!C4:F4<\/xm:f><xm:sqref>G4<\/xm:sqref>/,
+      'tables-shifted': /ref="C4:G9"/,
+      'pivots-shifted': /<location ref="A5:B9"/,
+      'charts-shifted': /<c:f>Charts!\$B\$4:\$B\$8<\/c:f>/,
+      'sparklines-deleted': /<xm:f>Sparks!B4:E4<\/xm:f><xm:sqref>E3<\/xm:sqref>/,
+    };
+    expect(text).toMatch(expected[entry.name]);
+    expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'charts-shifted');
   });
 });

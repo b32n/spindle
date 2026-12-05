@@ -20,7 +20,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { artifactName, chooseFiles, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from '../../packages/sheets-core/src/fidelity/lo-check-logic';
+import { artifactName, chooseFiles, D8_EDITED, editedArtifactName, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from '../../packages/sheets-core/src/fidelity/lo-check-logic';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const options = parseOptions(process.argv.slice(2));
@@ -80,6 +80,22 @@ for (const { id, file } of chosen) {
 }
 
 if (options.artifacts !== undefined) {
+  // 22 and after: a fixture opened, edited (rows and columns inserted or deleted) and written again; LibreOffice must open them too
+  const manifestFiles = new Map(chosen.map((c) => [c.id, c.file]));
+  for (const [i, entry] of D8_EDITED.entries()) {
+    const file = manifestFiles.get(entry.fixture) ?? path.join(root, 'fixtures/xlsx', `${entry.fixture}.xlsx`);
+    const wb = new core.WorkbookImpl(entry.fixture, entry.fixture);
+    await core.importFromXlsx(new Uint8Array(readFileSync(file)), wb);
+    entry.edit(wb as never);
+    const warnings: string[] = [];
+    const bytes = await core.exportToXlsx(wb, { onWarning: (m: string) => warnings.push(m) });
+    const target = path.join(options.artifacts, editedArtifactName(i));
+    mkdirSync(options.artifacts, { recursive: true });
+    writeFileSync(target, bytes);
+    const shown = csvOf(target, path.join(out, `edited-${entry.name}`));
+    if (shown === undefined) failed++;
+    console.log(`${shown === undefined ? 'FAIL' : 'ok  '} ${editedArtifactName(i)}: ${entry.what}; ${warnings.length} export warning(s)${warnings.length ? `: ${warnings.map((w) => w.slice(0, 160)).join(' | ')}` : ''}`);
+  }
   // the tenth: a generated 20,000 x 10 workbook with styles, formulas, text and dates (built here, never committed)
   const wb = new core.WorkbookImpl('big', 'big');
   fillBigWorkbook(wb, 20_000);
