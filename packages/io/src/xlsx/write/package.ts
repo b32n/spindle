@@ -102,7 +102,7 @@ export class PackageBuilder {
     return this.names.has(name);
   }
 
-  /** Add a part. A part that is already there is not written over: that is a bug of the writer, and the package would be one Excel repairs. */
+  /** Add a part. A part that is already there is not written over: that is a bug of the writer, and the package would have a part twice. */
   add(name: string, data: string | Uint8Array, type?: string): void {
     if (this.names.has(name)) throw new Error(`the package already has the part ${name}`);
     this.names.add(name);

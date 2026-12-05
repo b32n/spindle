@@ -29,7 +29,7 @@ interface Run {
 }
 
 const run = (sheet: unknown, over: Partial<SheetContext> = {}): Run => {
-  const ctx: SheetContext = { styles: new StyleTable(), strings: new SharedStrings(), report: emptySheetReport(), selected: false, children: {}, usesRelationships: false, ...over };
+  const ctx: SheetContext = { sheetName: 'S', styles: new StyleTable(), strings: new SharedStrings(), report: emptySheetReport(), selected: false, children: {}, usesRelationships: false, ...over };
   const written = writeSheet({ name: 'S', ...(sheet as object) } as SpreadsheetSheet, ctx);
   const xml = new TextDecoder().decode(written.bytes);
   const root = parseXml(xml);
@@ -369,13 +369,31 @@ describe('formulas', () => {
     const kept = one({ value: 'v', formula: exact });
     expect(kept.report.formulasDropped).toBe(0);
     expect(kept.xml).toContain('<f>');
-    const over = one({ value: 'v', formula: `${exact}&"b"` });
-    expect(over.report.formulasDropped).toBe(1);
+    const over = one({ value: 'v', formula: `${exact}&"b"` }, { sheetName: 'Data' });
+    expect(over.report.formulasTooLong).toBe(1);
+    expect(over.report.formulasDropped).toBe(0);
+    expect(over.report.longFormulas).toEqual([{ sheet: 'Data', ref: 'A1', length: 8196 }]);
     expect(over.xml).not.toContain('<f>');
     expect(cellXml({ value: 'v', formula: `${exact}&"b"` })).toBe('<c r="A1" t="s"><v>0</v></c>');
     const longCached = one({ value: 1, formula: `${exact}&"b"`, cachedOnly: true });
-    expect(longCached.report.formulasDropped).toBe(1);
+    expect(longCached.report.formulasTooLong).toBe(1);
+    expect(longCached.report.formulasDropped).toBe(0);
     expect(longCached.written.cachedOnly).toBe(false);
+  });
+  it('names the first ten formulas over the limit with their sheet and cell, over all the sheets that share a report, and counts the rest', () => {
+    const report = emptySheetReport();
+    const long = `"${'a'.repeat(8200)}"`;
+    const sheet = (name: string, refs: string[]): void => {
+      writeSheet({ name, cells: new Map(refs.map((ref) => [ref, { value: 1, formula: long }])) } as never, { sheetName: name, styles: new StyleTable(), strings: new SharedStrings(), report, selected: false, children: {}, usesRelationships: false });
+    };
+    sheet('First', ['0:0', '1:2', '2:1', '3:1', '4:1', '5:1', '6:1']);
+    sheet('Second', ['0:0', '0:1', '0:2', '0:3', '0:4', '0:5']);
+    expect(report.formulasTooLong).toBe(13);
+    expect(report.longFormulas).toHaveLength(10);
+    expect(report.longFormulas.slice(0, 3)).toEqual([{ sheet: 'First', ref: 'A1', length: 8202 }, { sheet: 'First', ref: 'C2', length: 8202 }, { sheet: 'First', ref: 'B3', length: 8202 }]);
+    expect(report.longFormulas[7]).toEqual({ sheet: 'Second', ref: 'A1', length: 8202 });
+    expect(report.longFormulas[9]).toEqual({ sheet: 'Second', ref: 'C1', length: 8202 });
+    expect(report.formulasDropped).toBe(0);
   });
   it('writes a formula with a character XML cannot hold as its value, counting it (a tab and a line feed are fine)', () => {
     for (const formula of ['"a\u0001"', '"a\u0000"', '"a\uD800"', '"￾"']) {
@@ -757,12 +775,12 @@ describe('merged cells', () => {
 
 describe('the report', () => {
   it('starts at zero', () => {
-    expect(emptySheetReport()).toEqual({ badCells: 0, cutTexts: 0, badNumbers: 0, outOfRangeNumbers: 0, loneSurrogates: 0, formulasDropped: 0, arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
+    expect(emptySheetReport()).toEqual({ badCells: 0, cutTexts: 0, badNumbers: 0, outOfRangeNumbers: 0, loneSurrogates: 0, formulasDropped: 0, formulasTooLong: 0, longFormulas: [], arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
     expect(emptySheetReport()).not.toBe(emptySheetReport());
   });
   it('adds up over the sheets that share it', () => {
     const report = emptySheetReport();
-    const ctx = (): SheetContext => ({ styles: new StyleTable(), strings: new SharedStrings(), report, selected: false, children: {}, usesRelationships: false });
+    const ctx = (): SheetContext => ({ sheetName: 'S', styles: new StyleTable(), strings: new SharedStrings(), report, selected: false, children: {}, usesRelationships: false });
     writeSheet({ name: 'A', cells: new Map([['x', { value: 1 }], ['0:0', { value: NaN }]]) } as never, ctx());
     writeSheet({ name: 'B', cells: new Map([['y', { value: 1 }], ['0:0', { value: Infinity }]]) } as never, ctx());
     expect(report.badCells).toBe(2);

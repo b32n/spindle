@@ -8,7 +8,7 @@ import { checkSchema } from './schema/check-schema';
 // ---------------------------------------------------------------------------
 // The structural validator of an XLSX package (A4 of the fidelity plan): one check over the whole package, run by every test of the writer
 // on every package it makes and by every fixture round trip. It is NOT a run of the ECMA-376 schema files (they are not in the
-// repository): its attribute and child checks come from a list made from them; it checks what makes Excel say a file needs repair and CI cannot see,
+// repository): its attribute and child checks come from a list made from them; it checks what the file format forbids and CI cannot otherwise see (nothing here has been run in Excel),
 //   - the zip: no two entries with one name (read from the central directory, which a zip library would hide);
 //   - every XML part is well-formed (balanced) and holds no character XML cannot hold;
 //   - [Content_Types].xml: an Override or a Default for every part, every Override names a part that is there, and the types of the

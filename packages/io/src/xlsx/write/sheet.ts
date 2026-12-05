@@ -34,6 +34,8 @@ export type WorksheetChild = (typeof WORKSHEET_ORDER)[number];
 export const MAX_CELL_TEXT = 32_767;
 /** Excel's longest formula (characters of its text). */
 export const MAX_FORMULA_CHARS = 8192;
+/** How many formulas over the limit are named one by one in the warning (the others are counted in one more line). */
+export const MAX_LONG_FORMULAS_NAMED = 10;
 /** The smallest and the largest magnitude Excel stores in a cell (zero excepted): 2.2251E-308 and 9.99999999999999E+307, as Microsoft's "Excel specifications and limits" give them. */
 export const MIN_NUMBER = 2.2250738585072014e-308;
 export const MAX_NUMBER = 9.99999999999999e307;
@@ -75,8 +77,12 @@ export interface SheetReport {
   outOfRangeNumbers: number;
   /** Texts with a lone surrogate half, which has no character to write and is left out. */
   loneSurrogates: number;
-  /** Formulas written as their value only: over the length limit, or with a character XML cannot hold. */
+  /** Formulas written as their value only because the file format cannot hold their text: it has a character XML cannot hold, or no text at all. */
   formulasDropped: number;
+  /** Formulas over `MAX_FORMULA_CHARS`, written as their value only. */
+  formulasTooLong: number;
+  /** The first `MAX_LONG_FORMULAS_NAMED` of them over the workbook, named for the warning (the sheet's name in the file, the cell, the length). */
+  longFormulas: Array<{ sheet: string; ref: string; length: number }>;
   /** Array formula extents that are not valid, do not start at their cell, or overlap another (the formula is written as a plain one). */
   arraysDropped: number;
   /** Merged ranges that are not valid or overlap another. */
@@ -85,10 +91,12 @@ export interface SheetReport {
   settingsDropped: number;
 }
 
-export const emptySheetReport = (): SheetReport => ({ badCells: 0, cutTexts: 0, badNumbers: 0, outOfRangeNumbers: 0, loneSurrogates: 0, formulasDropped: 0, arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
+export const emptySheetReport = (): SheetReport => ({ badCells: 0, cutTexts: 0, badNumbers: 0, outOfRangeNumbers: 0, loneSurrogates: 0, formulasDropped: 0, formulasTooLong: 0, longFormulas: [], arraysDropped: 0, mergesDropped: 0, settingsDropped: 0 });
 
 /** What the writer of a sheet is given besides the sheet. */
 export interface SheetContext {
+  /** The name the sheet has in the file (the warnings name the cell with it). */
+  sheetName: string;
   styles: StyleTable;
   strings: SharedStrings;
   report: SheetReport;
@@ -216,7 +224,10 @@ function cellXml(ref: string, cell: SpreadsheetCell, ctx: SheetContext, arrays: 
       const { t, v } = result(cell.value, report);
       return `<c r="${ref}"${dynamic ? ' cm="1"' : ''}${style}${t === undefined ? '' : ` t="${t}"`}><f${array}>${xmlFormula(text)}</f>${v === undefined ? '' : `<v>${v}</v>`}</c>`;
     }
-    report.formulasDropped++;
+    if (text.length > MAX_FORMULA_CHARS) {
+      report.formulasTooLong++;
+      if (report.longFormulas.length < MAX_LONG_FORMULAS_NAMED) report.longFormulas.push({ sheet: ctx.sheetName, ref, length: text.length });
+    } else report.formulasDropped++;
   }
   let value = cell.value;
   const droppedFormula = typeof cell.formula === 'string' && cell.formula !== '';
@@ -237,7 +248,7 @@ function cellXml(ref: string, cell: SpreadsheetCell, ctx: SheetContext, arrays: 
   return `<c r="${ref}"${style} t="s"><v>${ctx.strings.add(cellText(value, report))}</v></c>`;
 }
 
-/** The default sizes written for `sheetFormatPr`: a default outside Excel's range (a column up to 255 characters, a row up to 409.5 points) is not written, as Excel would repair the file. */
+/** The default sizes written for `sheetFormatPr`: a default outside Excel's range (a column up to 255 characters, a row up to 409.5 points) is not written, as the file format does not hold it. */
 function sheetFormat(sheet: SpreadsheetSheet, report: SheetReport): { xml: string; defaultWidthChars: number | undefined } {
   let widthChars: number | undefined;
   if (sheet.defaultColumnWidth !== undefined) {

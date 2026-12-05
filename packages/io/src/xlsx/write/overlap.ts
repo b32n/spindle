@@ -2,7 +2,7 @@ import type { SpreadsheetMergedRange } from '@b32nio/spindle-shared/export/xlsx'
 import { MAX_COL, MAX_ROW } from '../read/cell-ref';
 
 // ---------------------------------------------------------------------------
-// Ranges that must not overlap (merged cells, the extents of array formulas: Excel repairs a file where two of either meet) are kept
+// Ranges that must not overlap (merged cells, the extents of array formulas: the file format does not allow two of either to meet) are kept
 // apart with a sweep over the rows: O(n log n) in the number of ranges, whatever their size.
 // ---------------------------------------------------------------------------
 

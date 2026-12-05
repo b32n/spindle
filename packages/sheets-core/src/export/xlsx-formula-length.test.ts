@@ -6,7 +6,9 @@ import { WorkbookImpl } from '../workbook';
 
 // Excel's longest formula is 8,192 characters (S14). A longer one is never in a file: the importer keeps its value and not the formula, and says so
 // (`xlsx.package.sizeLimit`, "formula(s) not imported"); the editor accepts a formula of up to 10,000 characters, and the exporter writes one over the
-// file's limit as its value only and says so in the same breath (the export's warning, which the app shows). One limit, told on both ways.
+// file's limit as its value only and says so to `onWarning`, one line for each of the first ten formulas (the id `xlsx.package.sizeLimit`, the sheet and
+// the cell) and one line counting the rest. Who sees that line is the host that sets `onExportWarning` on the editor (or `onWarning` of `exportWorkbookFile`):
+// the editor shows nothing of its own, so a host that sets neither loses the formula's text without being told. One limit, told on both ways.
 
 /** `SUM(1,1,...,1)`, exactly `length` characters, which the engine calculates (the engine takes a chain of `+1` only so far, and keeps such a formula as cached-only). */
 const sumOfOnes = (length: number): string => {
@@ -32,7 +34,7 @@ describe('formulas at Excel\'s length limit', () => {
     expect(wb.getCell(undefined, 1, 1)).toEqual({ value: 8186 });
   });
 
-  it('exports a typed formula of 8,192 characters as a formula, and one of 8,193 and one of 9,999 as their value only, with one warning that counts them', async () => {
+  it('exports a typed formula of 8,192 characters as a formula, and one of 8,193 and one of 9,999 as their value only, with a warning for each that names the id, the sheet and the cell', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     for (const [row, length] of [[0, 8192], [1, 8193], [2, 9999]]) {
       expect(sumOfOnes(length)).toHaveLength(length);
@@ -42,7 +44,10 @@ describe('formulas at Excel\'s length limit', () => {
     const warnings: string[] = [];
     const bytes = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
     expect(formulasOf(await sheetXml(bytes))).toEqual([sumOfOnes(8192)]);
-    expect(warnings).toEqual(['2 formula(s) were written as their value only: over 8,192 characters, or with a character the file format cannot hold.']);
+    expect(warnings).toEqual([
+      'xlsx.package.sizeLimit: the formula of cell A2 on the sheet "Sheet1" has 8,193 characters, over the 8,192 a file holds, and was written as its value only.',
+      'xlsx.package.sizeLimit: the formula of cell A3 on the sheet "Sheet1" has 9,999 characters, over the 8,192 a file holds, and was written as its value only.',
+    ]);
     // what the file gives back: the formula of the first, the value of the others
     const back = new WorkbookImpl('back', 'Back');
     await importFromXlsx(bytes, back);

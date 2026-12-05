@@ -19,7 +19,7 @@ import { definedNamesXml, DYNAMIC_ARRAY_METADATA, filterDatabaseName, workbookXm
 // The same model gives the same bytes: the zip entries have one date and a fixed order, the ids are counted (sheets, relationships) or made from
 // what they name (the GUIDs of threads and persons), and no part reads a clock (`metadata.created` and `modified` are the caller's).
 // Everything the model holds is checked again (a peer or a hostile document can put anything there): what the file format cannot hold is left
-// out or cut, counted, and told to `onWarning`, so the file is never one Excel would repair and the writer never throws for a model.
+// out or cut, counted, and told to `onWarning`, so the file keeps to the limits of the file format and the writer never throws for a model.
 // ---------------------------------------------------------------------------
 
 /** How many sheets a package holds (Excel has no fixed limit; a sheet part and its relationships each, so a bound keeps the package's own tables small). */
@@ -33,6 +33,11 @@ const MAX_NAME_WARNINGS = 20;
 /** `$A$1:$C$9` for a range. */
 const absoluteRef = (r: SpreadsheetMergedRange): string => `$${columnLetters(r.startCol)}$${r.startRow + 1}:$${columnLetters(r.endCol)}$${r.endRow + 1}`;
 
+const thousands = (n: number): string => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+
+/** The id the import reports a limit of the file under (a formula over `MAX_FORMULA_CHARS` is `xlsx.package.sizeLimit` when a file is opened), and the export's warning for the same formula starts with. */
+export const SIZE_LIMIT_ID = 'xlsx.package.sizeLimit';
+
 const sheetWarnings = (r: SheetReport): string[] => {
   const out: string[] = [];
   if (r.badCells > 0) out.push(`${r.badCells} cell(s) were left out of the file: not a position of the sheet (rows 1 to 1,048,576, columns A to XFD).`);
@@ -40,7 +45,10 @@ const sheetWarnings = (r: SheetReport): string[] => {
   if (r.badNumbers > 0) out.push(`${r.badNumbers} number(s) that are not finite were written as #NUM!.`);
   if (r.outOfRangeNumbers > 0) out.push(`${r.outOfRangeNumbers} number(s) outside Excel's range were changed: a magnitude under 2.2251E-308 is written as 0, one over 9.99999999999999E+307 as #NUM!.`);
   if (r.loneSurrogates > 0) out.push(`${r.loneSurrogates} text(s) had a lone surrogate half (half of a character, not valid text): it was left out.`);
-  if (r.formulasDropped > 0) out.push(`${r.formulasDropped} formula(s) were written as their value only: over 8,192 characters, or with a character the file format cannot hold.`);
+  // a formula over the file's limit: each of the first few is named (id, sheet, cell) and the rest are counted, every line with the id the import reports the same limit under
+  for (const f of r.longFormulas) out.push(`${SIZE_LIMIT_ID}: the formula of cell ${f.ref} on the sheet "${f.sheet.slice(0, 64)}" has ${thousands(f.length)} characters, over the 8,192 a file holds, and was written as its value only.`);
+  if (r.formulasTooLong > r.longFormulas.length) out.push(`${SIZE_LIMIT_ID}: ${r.formulasTooLong - r.longFormulas.length} more formula(s) over 8,192 characters were written as their value only (the first ${r.longFormulas.length} are named above).`);
+  if (r.formulasDropped > 0) out.push(`${r.formulasDropped} formula(s) were written as their value only: they have no text or a character the file format cannot hold.`);
   if (r.arraysDropped > 0) out.push(`${r.arraysDropped} array formula(s) were written as plain formulas: their range is not valid, does not start at the cell, or meets another.`);
   if (r.mergesDropped > 0) out.push(`${r.mergesDropped} merged range(s) were left out of the file: not a range of the sheet, one cell, or overlapping another.`);
   if (r.settingsDropped > 0) out.push(`${r.settingsDropped} size, frozen pane or colour setting(s) were left out of the file: outside what the file format holds.`);
@@ -101,7 +109,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
     const found = commentsOf(sheet.threads, number, (author, authorId) => persons.idOf(author, authorId));
     const comments = addComments(pkg, rels, number, found, blocks, noteReport.written, noteReport);
     if (comments !== undefined) children.legacyDrawing = `<legacyDrawing r:id="${comments.legacyDrawing}"/>`;
-    const written = writeSheet(sheet, { styles, strings, report: sheetReport, selected: index === active, children, usesRelationships: rels.list.length > 0 });
+    const written = writeSheet(sheet, { sheetName: named.names[index], styles, strings, report: sheetReport, selected: index === active, children, usesRelationships: rels.list.length > 0 });
     dynamicArrays ||= written.dynamicArrays;
     cachedOnly ||= written.cachedOnly;
     pkg.add(part, written.bytes, TYPE.worksheet);

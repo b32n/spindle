@@ -24,7 +24,7 @@ interface WorkbookCanvasProps {
   maxArrayCells?: number;      // most cells the array formulas of one sheet may cover when an .xlsx opens; default 1,000,000
   maxStyles?: number;          // most distinct cell formats (and number formats) an .xlsx import keeps; default 65,536
   onFileOpened?: (info: { fileName: string; warnings: string[]; loss: ImportLossReport }) => void;
-  onExportWarning?: (message: string) => void;  // what a downloaded .xlsx left out (a spilled array result over the export's caps); the editor shows nothing itself
+  onExportWarning?: (message: string) => void;  // what a downloaded .xlsx left out or changed (a formula over 8,192 characters written as its value: `xlsx.package.sizeLimit`, the sheet and the cell; a spilled array result over the export's caps); the editor shows nothing itself, and neither the demo nor the website set it
   onFileError?: (error: Error, action: 'open' | 'download') => void;
 }
 

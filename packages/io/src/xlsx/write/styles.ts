@@ -10,7 +10,7 @@ import { NS_MAIN, XML_DECLARATION, xmlAttr } from './xml';
 //
 // Every value is one ECMA-376 allows (a style can come from a peer or a hostile file): what is not is left out, as the reader leaves it out.
 // The limits are Excel's: at most 64,000 cell formats and 200 custom number formats; a format past them is not written and the cell has
-// the default one (counted in `lost`, for the writer's warning), never a file Excel repairs.
+// the default one (counted in `lost`, for the writer's warning), never a value the file format does not allow.
 // ---------------------------------------------------------------------------
 
 /** Excel's limit on cell formats (`cellXfs`) in a workbook. */

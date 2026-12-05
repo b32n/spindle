@@ -54,7 +54,7 @@ function App() {
   exportFormats={['xlsx', 'csv']}           // optional; default is both
   fileName="Budget"                         // optional; defaults to the workbook name
   onFileOpened={({ fileName, warnings }) => {}}
-  onExportWarning={(message) => {}}         // optional; what an .xlsx download cut (a spilled array result over the export's caps)
+  onExportWarning={(message) => {}}         // optional; what an .xlsx download cut or changed (a formula over 8,192 characters, a spilled array result over the export's caps); nothing is shown unless you set it
   onFileError={(error, action) => {}}       // action: 'open' | 'download'
 />
 ```

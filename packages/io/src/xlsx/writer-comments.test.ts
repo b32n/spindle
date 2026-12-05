@@ -84,7 +84,7 @@ describe('exportXlsx: notes', () => {
 
   it('puts the legacyDrawing before tableParts and extLst, after pageMargins, and declares r once', () => {
     const children: Partial<Record<WorksheetChild, string>> = { tableParts: '<tableParts count="0"/>', extLst: '<extLst/>', legacyDrawing: '<legacyDrawing r:id="rId2"/>' };
-    const written = writeSheet(sheetOf('A'), { styles: new StyleTable(), strings: new SharedStrings(), report: emptySheetReport(), selected: true, children, usesRelationships: true });
+    const written = writeSheet(sheetOf('A'), { sheetName: 'A', styles: new StyleTable(), strings: new SharedStrings(), report: emptySheetReport(), selected: true, children, usesRelationships: true });
     const xml = new TextDecoder().decode(written.bytes);
     expect(xml).toMatch(/<pageMargins [^>]*\/><legacyDrawing r:id="rId2"\/><tableParts count="0"\/><extLst\/><\/worksheet>$/);
     expect(xml.match(/xmlns:r=/g)).toHaveLength(1);

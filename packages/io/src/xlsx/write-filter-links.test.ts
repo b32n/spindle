@@ -538,7 +538,7 @@ describe('exportXlsx: the order of the elements', () => {
       conditionalFormatting: '<conditionalFormatting sqref="A1"/>', dataValidations: '<dataValidations count="0"/>', printOptions: '<printOptions/>', pageSetup: '<pageSetup/>',
       headerFooter: '<headerFooter/>', rowBreaks: '<rowBreaks/>', colBreaks: '<colBreaks/>', drawing: '<drawing r:id="d"/>', legacyDrawing: '<legacyDrawing r:id="l"/>', tableParts: '<tableParts count="0"/>', extLst: '<extLst/>',
     };
-    const written = writeSheet(sheet, { styles: new StyleTable(), strings: new SharedStrings(), report: emptySheetReport(), selected: true, children: { ...siblings, ...found }, usesRelationships: true });
+    const written = writeSheet(sheet, { sheetName: 'S', styles: new StyleTable(), strings: new SharedStrings(), report: emptySheetReport(), selected: true, children: { ...siblings, ...found }, usesRelationships: true });
     const xml = new TextDecoder().decode(written.bytes);
     const names = [...xml.matchAll(/<([A-Za-z]+)[\s/>]/g)].map((m) => m[1]);
     // (sortState is inside the autoFilter here: its range is the data rows of the filter's)

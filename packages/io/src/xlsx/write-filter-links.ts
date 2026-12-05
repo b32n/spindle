@@ -20,7 +20,7 @@ import { xmlAttr } from './write/xml';
 // (the sheet writer puts them where ECMA-376 gives them, CT_Worksheet order). Everything is checked again, as the editor can hold what a peer or a hostile
 // document put there: a range must be inside the sheet, a criteria must be one the format has with values in range, a link must pass the same
 // check as on import (`writableLink`), and at most `MAX_LINKS` links are written per sheet (Excel's own limit). What cannot be written is
-// left out and counted, so the file is never one Excel would repair.
+// left out and counted, so the file keeps to what the file format holds.
 // ---------------------------------------------------------------------------
 
 export const MAX_LINKS = 65_530;

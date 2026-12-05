@@ -399,7 +399,7 @@ describe('exportXlsx: styles (S6)', () => {
     ['a NaN', NaN, NaN],
     ['an Infinity', Infinity, Infinity],
     ['one just over the limit', 7 * 255 + 5 + 7, 409.5 / 0.75 + 1],
-  ])('does not write %s default size (Excel would repair the file): the sheet is written without one, and says so', async (_name, width, height) => {
+  ])('does not write %s default size (outside what the file format holds): the sheet is written without one, and says so', async (_name, width, height) => {
     const warnings: string[] = [];
     const bytes = await exportXlsx({ sheets: [sheetOf([['0:0', { value: 'x' }]], { defaultColumnWidth: width, defaultRowHeight: height })], onWarning: (m) => warnings.push(m) });
     expect(await partOf(bytes, 'xl/worksheets/sheet1.xml')).toContain('<sheetFormatPr defaultRowHeight="15"/>');
@@ -567,6 +567,34 @@ describe('exportXlsx: a workbook that is not as the editor has it, and what the 
     expect((await importXlsx(bytes)).sheets).toHaveLength(25);
   });
 
+  it('names each formula over 8,192 characters with the id the import reports the limit under, the sheet (as the file names it) and the cell, the first ten one by one and then a count', async () => {
+    const long = `"${'a'.repeat(8200)}"`;
+    const cell = (row: number): [string, { value: number; formula: string }] => [`${row}:1`, { value: 1, formula: long }];
+    const warnings: string[] = [];
+    const bytes = await exportXlsx({
+      sheets: [
+        { name: 'Data', cells: new Map([cell(0), cell(4), ['9:9', { value: 2, formula: '1+1' }]]) },
+        { name: 'a:b', cells: new Map(Array.from({ length: 10 }, (_, i) => cell(i))) },
+      ],
+      onWarning: (m) => warnings.push(m),
+    });
+    const sizes = warnings.filter((m) => m.includes('xlsx.package.sizeLimit'));
+    // the sheets keep their own order, the cells theirs: row by row
+    expect(sizes.slice(0, 3)).toEqual([
+      'xlsx.package.sizeLimit: the formula of cell B1 on the sheet "Data" has 8,202 characters, over the 8,192 a file holds, and was written as its value only.',
+      'xlsx.package.sizeLimit: the formula of cell B5 on the sheet "Data" has 8,202 characters, over the 8,192 a file holds, and was written as its value only.',
+      'xlsx.package.sizeLimit: the formula of cell B1 on the sheet "a_b" has 8,202 characters, over the 8,192 a file holds, and was written as its value only.',
+    ]);
+    expect(sizes).toHaveLength(11);
+    expect(sizes[10]).toBe('xlsx.package.sizeLimit: 2 more formula(s) over 8,192 characters were written as their value only (the first 10 are named above).');
+    expect(sizes.every((m) => m.startsWith('xlsx.package.sizeLimit: '))).toBe(true);
+    // the other formula is still a formula, and nothing else is said about these
+    expect(warnings.filter((m) => !m.includes('xlsx.package.sizeLimit'))).toEqual([expect.stringContaining('"a:b" is named "a_b" in the file')]);
+    const zip = await JSZip.loadAsync(bytes);
+    expect(await zip.file('xl/worksheets/sheet1.xml')!.async('string')).toContain('<f>1+1</f>');
+    expect(await zip.file('xl/worksheets/sheet1.xml')!.async('string')).not.toContain(long);
+  });
+
   it('says what it left out of the cells and the sheet, each kind once with its count', async () => {
     const cells: Array<[string, import('@b32nio/spindle-shared/export/xlsx').SpreadsheetCell]> = [
       ['0:0', { value: 'ok' }],
@@ -589,7 +617,7 @@ describe('exportXlsx: a workbook that is not as the editor has it, and what the 
       '1 number(s) that are not finite were written as #NUM!.',
       "2 number(s) outside Excel's range were changed: a magnitude under 2.2251E-308 is written as 0, one over 9.99999999999999E+307 as #NUM!.",
       '1 text(s) had a lone surrogate half (half of a character, not valid text): it was left out.',
-      '1 formula(s) were written as their value only: over 8,192 characters, or with a character the file format cannot hold.',
+      'xlsx.package.sizeLimit: the formula of cell A4 on the sheet "S" has 10,006 characters, over the 8,192 a file holds, and was written as its value only.',
       '2 array formula(s) were written as plain formulas: their range is not valid, does not start at the cell, or meets another.',
       '2 merged range(s) were left out of the file: not a range of the sheet, one cell, or overlapping another.',
       '1 size, frozen pane or colour setting(s) were left out of the file: outside what the file format holds.',

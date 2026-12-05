@@ -23,7 +23,7 @@ const MAX_NAME_WARNINGS = 20;
  * The `<definedNames>` element for the names given, or undefined when none can be written. Each name is checked again: a name the rules of
  * the file format and Excel refuse (`definedNameProblem`), a built-in other than the print area and titles, a name local to a sheet that
  * is not there (or a built-in with none), a definition empty, over the length limit or with a character XML cannot hold, and a name repeated
- * in its scope (the first stays) are left out, and so is everything past `MAX_DEFINED_NAMES`: the file is never one Excel would repair.
+ * in its scope (the first stays) are left out, and so is everything past `MAX_DEFINED_NAMES`: the file keeps to the limits of the file format.
  * Each name (and each comment) left out is reported to `warn` (the first `MAX_NAME_WARNINGS` by name, then a count).
  */
 export function definedNamesXml(names: readonly SpreadsheetDefinedName[] | undefined, sheetCount: number, warn?: (message: string) => void, extra: readonly string[] = []): string | undefined {
