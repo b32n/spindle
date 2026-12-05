@@ -63,6 +63,6 @@ elements that carry no attribute), so an element of one is accepted with whateve
   (`x14:CT_IconFilter`, whose `ST_IconSetType` has the three and `NoIcons` besides the 17; made by `gen-schema-attributes.mts` from `microsoft/xlsx/sml-2009-9-main.xsd`)
   and ONE named allowance in `check-schema.ts` (`MC_PARENTS`): `mc:AlternateContent` is markup compatibility ([ISO/IEC 29500-3] 7.5), not a
   schema element, so it is allowed only as a child of `filterColumn`, with one `mc:Choice` (its `Requires` must be one prefix in scope that stands for the x14 namespace; it holds the
-  x14 `iconFilter` and nothing else) and then one `mc:Fallback` (it holds what a `filterColumn` may hold), and no other attribute.
+  x14 `iconFilter` and nothing else) and then one `mc:Fallback` (it holds what a `filterColumn` may hold), and no other attribute; the one exception is an x14 `iconFilter` of `NoIcons` (a record the specification says to ignore): its `Choice` stands alone, with no `Fallback`, and a `Fallback` after it is refused (UNVERIFIED in Excel).
 - `xml:space` on a text element is no attribute of the schema; it is the one `xml:` attribute let through.
 - The local, full-schema run (not part of CI, needs `python3` with `lxml` and the schema files): `scripts/xlsx-fidelity/xsd-check.mts`.
