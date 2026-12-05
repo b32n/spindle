@@ -65,7 +65,7 @@ export async function openDocxConfirmingLoss(page: Page, file: string): Promise<
   await openViaChooser(page, 'Open file (.docx)', file);
   const confirm = page
     .getByRole('dialog', { name: /Import/ })
-    .getByRole('button', { name: 'Import anyway' });
+    .getByRole('button', { name: /^Import( anyway)?$/ });
   if (
     await confirm.waitFor({ state: 'visible', timeout: 2000 }).then(
       () => true,

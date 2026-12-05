@@ -52,6 +52,19 @@ describe('ImportConfirmDialog', () => {
     const kept = html.slice(html.indexOf('data-testid="import-loss-kept-list"'));
     expect(kept).toContain('2 × chart — because');
     expect(kept).not.toContain('macro');
+    expect(html).toContain('Import anyway');
+    expect(html).toContain('can’t be fully imported');
+  });
+
+  it('with only kept items says nothing is lost and offers Import, not Import anyway (also with an unstated item or an approximated one it does not)', () => {
+    const html = render([item('chart', 'kept'), item('table', 'kept')]);
+    expect(html).toContain('Nothing in this file is lost.');
+    expect(html).not.toContain('Import anyway');
+    expect(html).not.toContain('can’t be fully imported');
+    expect(html).toMatch(/>Import<\/button>/);
+    expect(html).toContain('import-loss-kept-list');
+    expect(render([item('chart', 'kept'), item('fmt', 'approximated')])).toContain('Import anyway');
+    expect(render([item('chart', 'kept'), item('macro')])).toContain('Import anyway');
   });
 
   it('omits the empty groups', () => {

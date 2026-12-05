@@ -27,7 +27,7 @@ test.describe('docs: internal links from a .docx', () => {
     // The file has tracked changes, notes and more that cannot be imported, so the import is confirmed first.
     await page
       .getByRole('dialog', { name: /Import/ })
-      .getByRole('button', { name: 'Import anyway' })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
       .click();
 
     // An entry of the table of contents is an internal link (the ProseMirror instance is hidden

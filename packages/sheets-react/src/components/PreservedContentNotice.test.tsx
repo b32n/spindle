@@ -1,6 +1,4 @@
 import React from 'react';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { PreservedContent } from '@b32nio/spindle-sheets-core';
 import { findAll, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
 
@@ -101,10 +99,4 @@ describe('PreservedContentNotice', () => {
   });
 });
 
-describe('the canvas shows it', () => {
-  it('hands the workbook\'s preserved content and the active sheet to the notice (a source-level guard: the canvas cannot be mounted under node)', () => {
-    const source = readFileSync(join(__dirname, 'WorkbookCanvas.tsx'), 'utf8');
-    expect(source).toMatch(/<PreservedContentNotice content=\{workbook\.getPreservedContent\(\)\} activeSheetId=\{workbook\.activeSheetId\} \/>/);
-    expect(source).toContain("import { PreservedContentNotice } from './PreservedContentNotice';");
-  });
-});
+// (the canvas mounting the notice is run in workbookCanvasPreserved.test.tsx)

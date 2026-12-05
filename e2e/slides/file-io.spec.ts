@@ -93,7 +93,9 @@ test.describe('slides: file open / download', () => {
     expect(await lastOpened(page)).toBeUndefined();
 
     await openFile(page, fixture('transitions-charts.pptx'));
-    await dialog(page).getByRole('button', { name: 'Import anyway' }).click();
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
     await expect(slides.thumbs).toHaveCount(3);
     await expect
       .poll(async () => (await lastOpened(page))?.fileName)

@@ -25,7 +25,7 @@ export interface ImportConfirmDialogProps {
 
 /**
  * "This file contains things Spindle can't import" — lists the lost features and offers
- * Import anyway / Cancel. Cancel is focused first and Escape cancels, so a stray Enter keeps the open document.
+ * Import anyway / Cancel (Import / Cancel when the report lists only kept items: nothing is lost). Cancel is focused first and Escape cancels, so a stray Enter keeps the open document.
  */
 export function ImportConfirmDialog({
   fileName,
@@ -51,6 +51,8 @@ export function ImportConfirmDialog({
       ))}
     </ul>
   );
+  // Nothing is lost or approximated (only kept items: stored unchanged and saved back): the dialog says so and the button does not say "anyway"
+  const nothingLost = grouped && groups.lost.length === 0 && groups.approximated.length === 0;
   const intro = { margin: '12px 0 8px', fontSize: 14, color: '#3c4043' };
 
   useEffect(() => {
@@ -110,8 +112,9 @@ export function ImportConfirmDialog({
         {grouped ? (
           <div id="spindle-import-confirm-desc">
             <p style={intro}>
-              This file contains things that can’t be fully imported. The current content will be
-              replaced.
+              {nothingLost
+                ? 'Nothing in this file is lost. The current content will be replaced.'
+                : 'This file contains things that can’t be fully imported. The current content will be replaced.'}
             </p>
             {groups.lost.length > 0 && (
               <>
@@ -169,7 +172,7 @@ export function ImportConfirmDialog({
             onClick={onConfirm}
             style={{ ...button, color: '#fff', background: '#1a73e8', border: 'none' }}
           >
-            Import anyway
+            {nothingLost ? 'Import' : 'Import anyway'}
           </button>
         </div>
       </div>

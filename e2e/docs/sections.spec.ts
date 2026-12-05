@@ -85,7 +85,7 @@ test.describe('docs: sections', () => {
   async function openSections(page: Page) {
     await openViaChooser(page, OPEN, SECTIONS_DOCX);
     const confirm = page.getByRole('dialog', { name: /Import/ });
-    await confirm.getByRole('button', { name: 'Import anyway' }).click();
+    await confirm.getByRole('button', { name: /^Import( anyway)?$/ }).click();
     await expect(page.locator('.page').first()).toBeVisible();
   }
 

@@ -327,7 +327,7 @@ The other changes of the export (a name or text cut at its limit, cells and rang
 ## Confirmation dialog
 
 The sheets and docs editors (when `fileActions` is on) check the file before replacing the open document. If the report is empty the file opens
-straight away; otherwise an **Import anyway / Cancel** dialog lists what would be lost. Cancel (or Escape) leaves the document untouched and
+straight away; otherwise an **Import anyway / Cancel** dialog lists what would be lost. A report that lists only `kept` items (stored unchanged and saved back: nothing is lost or approximated) still asks, since the open replaces the document, but says "Nothing in this file is lost" and offers **Import / Cancel**, with the kept items listed under "Kept, not editable" (a decision of S15: the dialog is not skipped, so the open of a file always confirms the replacement when the report names anything, and no "anyway" suggests a loss). Cancel (or Escape) leaves the document untouched and
 `onFileOpened` is not called.
 
 ```tsx

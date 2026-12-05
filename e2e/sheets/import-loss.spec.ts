@@ -78,7 +78,9 @@ test.describe('sheets: import loss report and confirmation', () => {
   }) => {
     await sheet.goto();
     await openViaChooser(page, OPEN, await lossyXlsx());
-    await dialog(page).getByRole('button', { name: 'Import anyway' }).click();
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
     await expect(dialog(page)).toBeHidden();
     await sheet.expectValue(0, 0, 'Frozen header');
     await expect
@@ -106,7 +108,9 @@ test.describe('sheets: import loss report and confirmation', () => {
     await expect(dialog(page).getByTestId('import-loss-list').locator('li')).toHaveText([
       /semicolon-separated/,
     ]);
-    await dialog(page).getByRole('button', { name: 'Import anyway' }).click();
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
     await expect
       .poll(async () => (await lastOpened(page))?.loss.items.map((i) => i.id))
       .toEqual(['csv.delimiter']);
