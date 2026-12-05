@@ -13,7 +13,9 @@ describeHeavy('hostile kept content', () => {
   it('opaque-19k-parts: one element that reaches 19,000 parts is left out whole, as a counted limit, in time and memory that do not grow with it', async () => {
     const r = await run('opaque-19k-parts');
     expect(survived(r)).toEqual(SURVIVED);
-    expect(r.probe.opaque).toEqual({ parts: 0, bytes: 0, dropped: 0, fragments: 0 });
+    // (the 18,700 parts the walk never reached are told as orphans: nothing kept names them, and they are counted, 200 told one by one)
+    expect(r.probe.opaque).toMatchObject({ parts: 0, bytes: 0, fragments: 0 });
+    expect(r.probe.opaque.dropped).toBeGreaterThan(18_000);
     expect(r.probe.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringContaining('kept as written'), count: 1 })]);
     expect(r.probe.firstWarnings.some((w) => /more than 256 parts/.test(w))).toBe(true);
   }, 120_000);

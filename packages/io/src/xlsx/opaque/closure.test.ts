@@ -21,7 +21,7 @@ describe('closeOver', () => {
       'xl/media/image1.png': new Uint8Array([1, 2, 3]),
       'xl/embeddings/book.bin': new Uint8Array([9]),
     });
-    const closure = await closeOver(pkg, ['xl/drawings/drawing1.xml'], budget());
+    const closure = await closeOver(pkg, ['xl/drawings/drawing1.xml'], budget(), new Set());
     if (!closure.ok) throw new Error('not ok');
     expect(closure.parts.map((p) => p.name).sort()).toEqual(['xl/charts/chart1.xml', 'xl/drawings/drawing1.xml', 'xl/embeddings/book.bin', 'xl/media/image1.png']);
     const drawing = closure.parts.find((p) => p.name === 'xl/drawings/drawing1.xml');
@@ -43,7 +43,7 @@ describe('closeOver', () => {
       'k.xml': '<k/>',
       '_rels/k.xml.rels': relsXml([['r', 'x', 'never-read-missing.xml']]),
     });
-    const closure = await closeOver(pkg, ['a.xml'], budget({ kept: new Set(['k.xml']) }));
+    const closure = await closeOver(pkg, ['a.xml'], budget({ kept: new Set(['k.xml']) }), new Set());
     if (!closure.ok) throw new Error('not ok');
     expect(closure.parts.map((p) => p.name).sort()).toEqual(['a.xml', 'b.xml']);
     expect(closure.parts.find((p) => p.name === 'b.xml')!.rels.map((r) => r.target)).toEqual(['a.xml', 'k.xml']);
@@ -51,13 +51,13 @@ describe('closeOver', () => {
 
   it('spells a name as the package does, whatever case the relationship used', async () => {
     const pkg = await open({ 'xl/Drawings/Drawing1.xml': '<d/>' });
-    const closure = await closeOver(pkg, ['XL/drawings/drawing1.XML'], budget());
+    const closure = await closeOver(pkg, ['XL/drawings/drawing1.XML'], budget(), new Set());
     expect(closure.ok && closure.parts[0].name).toBe('xl/Drawings/Drawing1.xml');
   });
 
   describe('fails whole, with the reason', () => {
     const drop = async (files: Record<string, string | Uint8Array>, roots: string[], over: Partial<ClosureBudget> = {}) => {
-      const closure = await closeOver(await open(files), roots, budget(over));
+      const closure = await closeOver(await open(files), roots, budget(over), new Set());
       if (closure.ok) throw new Error('ok');
       return closure;
     };
@@ -103,13 +103,13 @@ describe('closeOver', () => {
       expect(await drop({ 'xl/vbaProject.bin': 'x' }, ['xl/vbaProject.bin'])).toMatchObject({ reason: 'never-kept' });
       // or by the content type it is registered under
       const typed = await open({ 'x.dat': 'x' }, CT('<Override PartName="/x.dat" ContentType="application/vnd.ms-office.vbaProject"/>'));
-      expect(await closeOver(typed, ['x.dat'], budget())).toMatchObject({ ok: false, reason: 'never-kept' });
+      expect(await closeOver(typed, ['x.dat'], budget(), new Set())).toMatchObject({ ok: false, reason: 'never-kept' });
     });
 
     it('a part that is not well-formed XML (a binary part is not looked at)', async () => {
       expect(await drop({ 'a.xml': '<a><b></a>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('not well-formed XML') });
       expect(await drop({ 'a.xml': '' }, ['a.xml'])).toMatchObject({ reason: 'invalid' });
-      const ok = await closeOver(await open({ 'a.bin': new Uint8Array([60, 60, 0, 1]) }), ['a.bin'], budget());
+      const ok = await closeOver(await open({ 'a.bin': new Uint8Array([60, 60, 0, 1]) }), ['a.bin'], budget(), new Set());
       expect(ok.ok).toBe(true);
     });
 
@@ -117,7 +117,7 @@ describe('closeOver', () => {
       const files = { 'a.xml': '<a>' + 'x'.repeat(100) + '</a>', '_rels/a.xml.rels': relsXml([['r', 'x', 'b.bin']]), 'b.bin': new Uint8Array(100) };
       expect(await drop(files, ['a.xml'], { partBytes: 50 })).toMatchObject({ kind: 'limit', what: 'part' });
       expect(await drop(files, ['a.xml'], { bytes: 150 })).toMatchObject({ kind: 'limit', what: 'parts', detail: 'more bytes than the package may keep' });
-      expect((await closeOver(await open(files), ['a.xml'], budget({ bytes: 300 }))).ok).toBe(true);
+      expect((await closeOver(await open(files), ['a.xml'], budget({ bytes: 300 }), new Set())).ok).toBe(true);
     });
 
     it('more parts than one element may gather, or than the package may keep, and relationships followed too deep', async () => {
@@ -136,20 +136,20 @@ describe('closeOver', () => {
       const exact: Record<string, string> = {};
       for (let i = 0; i <= MAX_DEPTH; i++) exact[`p${i}.xml`] = '<p/>';
       for (let i = 0; i < MAX_DEPTH; i++) exact[`_rels/p${i}.xml.rels`] = relsXml([['r', 'x', `p${i + 1}.xml`]]);
-      expect((await closeOver(await open(exact), ['p0.xml'], budget())).ok).toBe(true);
+      expect((await closeOver(await open(exact), ['p0.xml'], budget(), new Set())).ok).toBe(true);
     });
 
     it('a part that cannot be read from the archive', async () => {
       const pkg = await open({ 'a.xml': '<a/>' });
       jest.spyOn(pkg, 'bytes').mockResolvedValue(undefined);
-      const closure = await closeOver(pkg, ['a.xml'], budget());
+      const closure = await closeOver(pkg, ['a.xml'], budget(), new Set());
       expect(closure).toMatchObject({ ok: false, kind: 'drop', reason: 'invalid', detail: expect.stringContaining('could not be read') });
     });
   });
 
   it('a content type that is not there is octet-stream', async () => {
     const pkg = await open({ 'x/y.dat': new Uint8Array([1]) });
-    const closure = await closeOver(pkg, ['x/y.dat'], budget());
+    const closure = await closeOver(pkg, ['x/y.dat'], budget(), new Set());
     expect(closure.ok && closure.parts[0].contentType).toBe('application/octet-stream');
   });
 });

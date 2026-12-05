@@ -18,7 +18,7 @@ import { scanXml } from '../read/sax';
 import { NS_R } from '../write/xml';
 import { closeOver, type ClosureBudget } from './closure';
 import { declaredIn, keptElement, relationshipIds, standalone, wrappedElement } from './fragments';
-import { BARE_SHEET_KINDS, BARE_WORKBOOK_KINDS, KEPT_WORKBOOK_ELEMENTS, LEGACY_DRAWING_GROUP, WRAPPED_SHEET_ELEMENTS, safeExternalTarget, vmlHoldsControls } from './policy';
+import { BARE_SHEET_KINDS, BARE_WORKBOOK_KINDS, isKeptArea, KEPT_WORKBOOK_ELEMENTS, LEGACY_DRAWING_GROUP, WRAPPED_SHEET_ELEMENTS, safeExternalTarget, vmlHoldsControls } from './policy';
 
 // ---------------------------------------------------------------------------
 // The kept content of a package (S15): for each element of a sheet or of the workbook that is kept as written, the relationships it names are
@@ -49,6 +49,8 @@ export class OpaqueReader {
   /** The parts that an element named directly (its roots): a second element naming one is refused. */
   private readonly claimed = new Set<string>();
   private keptBytes = 0;
+  /** The names (lower-cased) of the parts looked at while following relationships, kept or not. */
+  private readonly seen = new Set<string>();
   private readonly warnings: CappedWarnings;
   /** Reports kept after the first `MAX_DROPPED`: counted into one entry, so the result does not grow with what a file can make this refuse. */
   private overflow = 0;
@@ -114,7 +116,7 @@ export class OpaqueReader {
       roots.push(exact);
       out.push({ id: rel.id, type: rel.type, target: exact });
     }
-    const closure = await closeOver(this.pkg, roots, this.budget());
+    const closure = await closeOver(this.pkg, roots, this.budget(), this.seen);
     if (!closure.ok) {
       if (closure.kind === 'limit') {
         this.loss.add('opaque', where);
@@ -216,6 +218,12 @@ export class OpaqueReader {
 
   private workbookContent: { fragments: XlsxOpaqueFragment[]; rels: XlsxOpaqueRel[] } = { fragments: [], rels: [] };
 
+  /** The parts an element left out names are looked at (they are not orphans: they went with the element). */
+  private async markSeen(owner: string, xml: string): Promise<void> {
+    const ids = relationshipIds(xml, INHERITED) ?? [];
+    for (const rel of await this.pkg.relsAll(owner)) if (!rel.external && ids.includes(rel.id)) this.seen.add((this.pkg.resolve(rel.target) ?? rel.target).toLowerCase());
+  }
+
   /** Whether the VML a `legacyDrawing` names holds shapes other than notes. */
   private async holdsControls(owner: string, xml: string): Promise<boolean> {
     const ids = relationshipIds(xml, INHERITED) ?? [];
@@ -256,6 +264,7 @@ export class OpaqueReader {
       if (hasNotes && LEGACY_DRAWING_GROUP.has(element)) {
         // the legacy drawing of a sheet with notes is the notes' own, which the editor writes again: only what else is in it is a loss
         if (element !== 'legacyDrawing' || (await this.holdsControls(part, f.xml))) this.drop(element === 'legacyDrawing' ? 'form controls in the legacy drawing' : element, where, 'conflict', 'the sheet has notes, which are written in the same legacy drawing');
+        await this.markSeen(part, f.xml);
         continue;
       }
       const kept = await this.fragment(part, element, f.xml, where);
@@ -273,6 +282,8 @@ export class OpaqueReader {
 
   /** The kept content of the package, and the bytes of its parts. */
   result(): OpaqueResult {
+    // the parts of the kinds that are kept that nothing named: told, as the part is not kept
+    for (const name of this.pkg.partNames) if (isKeptArea(name) && !this.seen.has(name.toLowerCase())) this.drop('part', name, 'orphan', 'no relationship of the workbook or of a kept sheet or part names it');
     this.warnings.close();
     if (this.overflow > 0) this.dropped.push({ what: 'more elements', where: 'the workbook', reason: 'invalid', detail: `${this.overflow} more were left out in the same way`, count: this.overflow });
     return { workbook: { parts: this.parts, fragments: this.workbookContent.fragments, rels: this.workbookContent.rels }, parts: this.store.list(), dropped: this.dropped };

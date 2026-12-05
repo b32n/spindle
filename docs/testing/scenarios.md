@@ -101,6 +101,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-26 | the tab menu opens from the keyboard: Hide, Unhide and the zoom menu work without a mouse | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-27 | a click on the grid at 150% and at 50% selects the cell under the pointer | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-28 | a workbook with a defined name and a print area opens without a warning, the formula that uses the name follows its cell, and the download keeps both | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-30 | a workbook with a chart and a pivot table keeps them: the preserved content button lists them (and works from the keyboard), the download holds their parts byte for byte, and the re-opened file still has them | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-07 | CSV with quotes, commas and newlines opens into the right cells | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-08 | CSV -> CSV: the downloaded text is valid CSV that re-opens to the same cells | covered | yes |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-09 | unicode CSV (accents, CJK, emoji, RTL, CRLF) round-trips byte for byte | covered |  |  | `e2e/sheets/file-io.spec.ts` |
@@ -546,7 +547,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 482
+- covered: 483
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

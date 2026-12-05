@@ -51,6 +51,10 @@ const REASONS: Record<XlsxOpaqueDropped['reason'], { label: string; effect: stri
     label: 'kept content left out because it needs a macro, ActiveX control or data connection',
     effect: 'lost: left out of the workbook (executable content and data connections are never kept, and what depends on them is not kept without them); it is not saved back',
   },
+  orphan: {
+    label: 'part(s) that no relationship names',
+    effect: 'lost: not kept (a drawing, chart, image, table, pivot table, link, control or custom XML part that nothing in the workbook points at); it is not saved back',
+  },
   conflict: {
     label: 'form controls and embedded objects left out because the sheet has notes',
     effect: 'lost: left out of the workbook (the sheet’s notes are written in the same legacy drawing as the controls, and the editor writes that drawing itself); they are not saved back',

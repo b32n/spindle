@@ -445,9 +445,10 @@ export interface XlsxOpaqueWorkbook {
  * Why a part or element was not kept, other than a size or count limit (those are counted as `xlsx.package.sizeLimit` import losses):
  * `never-kept`: executable content (macros, ActiveX controls) or something that depends on a part that is never kept (data connections);
  * `invalid`: a target outside the package or missing, an address with an unsafe scheme, a part that is not well-formed XML, a part two elements claim;
- * `conflict`: it cannot be kept next to something the editor writes itself (the form controls and the notes of one sheet share a drawing).
+ * `conflict`: it cannot be kept next to something the editor writes itself (the form controls and the notes of one sheet share a drawing);
+ * `orphan`: a part of the kinds that are kept that no relationship of the workbook, a kept sheet or a kept part names.
  */
-export type XlsxOpaqueDropReason = 'never-kept' | 'invalid' | 'conflict';
+export type XlsxOpaqueDropReason = 'never-kept' | 'invalid' | 'conflict' | 'orphan';
 
 /** Kept content the import left out (reported as `xlsx.package.invalidParts`): what it was, where, why. */
 export interface XlsxOpaqueDropped {

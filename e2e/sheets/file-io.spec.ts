@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
@@ -544,6 +545,78 @@ test.describe('sheets: file open / download round-trips', () => {
       value: 'Data!$A$1:$B$2',
     });
     expect(out.sheet('Data').cell('B1')).toMatchObject({ formula: 'Base*3', result: 15 });
+  });
+
+  test('S-FIO-30 a workbook with a chart and a pivot table keeps them: the preserved content button lists them (and works from the keyboard), the download holds their parts byte for byte, and the re-opened file still has them', async ({
+    page,
+  }) => {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const original = await JSZip.loadAsync(await readFile(path.join(root, 'pivots-slicers.xlsx')));
+    const chartFile = await readFile(path.join(root, 'charts.xlsx'));
+    const confirm = async () => {
+      // (what the editor keeps but does not show is told before the file replaces the open one: nothing is lost, so the one button)
+      await page
+        .getByRole('dialog', { name: /Import/ })
+        .getByRole('button', { name: 'Import anyway' })
+        .click();
+    };
+    const button = page.getByTestId('preserved-content-button');
+    const panel = page.getByTestId('preserved-content-panel');
+
+    // a chart: the button is there, and the keyboard opens and closes the list
+    await openViaChooser(page, OPEN, {
+      name: 'charts.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: chartFile,
+    });
+    await confirm();
+    await slowExpect(button).toHaveText('Preserved content (1)');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'drawing (charts, shapes, images)'
+    );
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(button).toBeFocused();
+
+    // a pivot table and a slicer: what the workbook keeps and what the sheet keeps are listed apart
+    await openViaChooser(page, OPEN, {
+      name: 'pivots-slicers.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: Buffer.from(await original.generateAsync({ type: 'uint8array' })),
+    });
+    await confirm();
+    await slowExpect(button).toHaveText(/Preserved content \(\d+\)/);
+    await button.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('preserved-workbook')).toContainText('pivot caches');
+    await page.getByTestId('preserved-content-close').click();
+    await expect(panel).toBeHidden();
+
+    // the download: the parts of the pivot table, the cache, the records and the slicer are in it, as they were
+    const file = await downloadXlsx(page);
+    const saved = await JSZip.loadAsync(file.bytes);
+    const kept = Object.keys(original.files).filter((n) =>
+      /^xl\/(pivotTables|pivotCache|slicers|slicerCaches)\/[^/]+\.xml$/.test(n)
+    );
+    expect(kept.length).toBeGreaterThanOrEqual(5);
+    for (const name of kept) {
+      expect(saved.file(name), name).not.toBeNull();
+      expect(
+        Buffer.from(await (saved.file(name) as JSZip.JSZipObject).async('uint8array')).equals(
+          Buffer.from(await (original.file(name) as JSZip.JSZipObject).async('uint8array'))
+        ),
+        name
+      ).toBe(true);
+    }
+
+    // and the file opens again with the same content kept
+    await openViaChooser(page, OPEN, asUpload(file, XLSX_MIME));
+    await confirm();
+    await slowExpect(button).toHaveText(/Preserved content \(\d+\)/);
+    expect(pageErrors).toEqual([]);
   });
 
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({

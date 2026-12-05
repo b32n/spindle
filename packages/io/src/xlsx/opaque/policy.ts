@@ -100,3 +100,9 @@ const DEFAULT_MARGINS: Readonly<Record<string, number>> = { left: 0.7, right: 0.
 export function isDefaultMargins(attrs: Readonly<Record<string, string>>): boolean {
   return Object.entries(DEFAULT_MARGINS).every(([name, value]) => attrs[name] !== undefined && Math.abs(Number(attrs[name]) - value) < 1e-9);
 }
+
+/** The folders whose parts are kept when a relationship names them: a part of one that nothing names is an orphan (it is told, not kept). VML is left out (the notes' own drawing is not kept as a part). */
+const KEPT_AREAS = /^(?:xl\/(?:drawings|charts|media|tables|pivotTables|pivotCache|slicers|slicerCaches|timelines|timelineCaches|externalLinks|ctrlProps|embeddings|printerSettings)\/|customXml\/)/i;
+
+/** Whether a package part is of a kind that is kept when named, and so is an orphan when nothing names it. */
+export const isKeptArea = (name: string): boolean => KEPT_AREAS.test(name) && !/\.(?:vml|rels)$/i.test(name);

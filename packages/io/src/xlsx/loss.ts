@@ -424,8 +424,11 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   const cellImages = await scanRichData(pkg, names);
   const mediaParts = count(/^xl\/media\//);
   const pictures = t.images.total + scan.backgroundPictures + cellImages.images;
-  add('xlsx.charts', 'chart(s)', t.charts.total > 0 ? t.charts.total : count(/^xl\/charts\/chart\d*\.xml$/), 'kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only), and it does not follow rows or columns that are inserted or deleted', t.charts.where, false, 'kept');
-  add('xlsx.images', 'image(s)', pictures > 0 ? pictures : mediaParts, 'kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and it does not follow rows or columns that are inserted or deleted', t.images.where, false, 'kept');
+  // (what is counted by its part alone, with no drawing that holds it, is not kept: nothing names the part)
+  if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, 'kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only), and it does not follow rows or columns that are inserted or deleted', t.charts.where, false, 'kept');
+  else add('xlsx.charts', 'chart(s)', count(/^xl\/charts\/chart\d*\.xml$/), 'lost: no drawing holds the chart, so nothing names its part and it is not kept');
+  if (pictures > 0) add('xlsx.images', 'image(s)', pictures, 'kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and it does not follow rows or columns that are inserted or deleted', t.images.where, false, 'kept');
+  else add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored unchanged and saved back, but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored unchanged and saved back; the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
   add('xlsx.macros', 'macro project', count(/^xl\/vbaProject\.bin$/), 'lost: macros are dropped');
@@ -529,9 +532,11 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // ---- drawing objects ----------------------------------------------------
   addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, 'kept: stored unchanged with the drawing and saved back; not drawn and not editable', t.shapes.where, 'kept');
   addFull('xlsx.objects.textBoxes', 'text box(es)', t.textBoxes.total, 'kept: stored unchanged with the drawing and saved back; not drawn and not editable', t.textBoxes.where, 'kept');
-  addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', Math.max(t.formControls.total, count(/^xl\/ctrlProps\//)), 'kept: stored unchanged and saved back, with the legacy drawing that holds their shapes; they are not drawn or usable, and a sheet that also has notes cannot keep them (the notes are written in the same drawing: the import says so)', t.formControls.where, 'kept');
+  addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', t.formControls.total, 'kept: stored unchanged and saved back, with the legacy drawing that holds their shapes; they are not drawn or usable, and a sheet that also has notes cannot keep them (the notes are written in the same drawing: the import says so)', t.formControls.where, 'kept');
+  if (t.formControls.total === 0) addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', count(/^xl\/ctrlProps\//), 'lost: no sheet names the control properties, so they are not kept');
   addFull('xlsx.objects.activeX', 'ActiveX control(s)', t.activeX.total, 'lost: ActiveX controls are components that run code, like macros, and are never kept', t.activeX.where);
-  addFull('xlsx.objects.embeddedObjects', 'embedded object(s) (OLE)', t.embedded.total > 0 ? t.embedded.total : count(/^xl\/embeddings\//), 'kept: stored unchanged and saved back, never opened or run; not drawn and not editable', t.embedded.where, 'kept');
+  if (t.embedded.total > 0) addFull('xlsx.objects.embeddedObjects', 'embedded object(s) (OLE)', t.embedded.total, 'kept: stored unchanged and saved back, never opened or run; not drawn and not editable', t.embedded.where, 'kept');
+  else addFull('xlsx.objects.embeddedObjects', 'embedded object(s) (OLE)', count(/^xl\/embeddings\//), 'lost: no sheet names the embedded object, so it is not kept');
   addFull('xlsx.objects.cellImages', 'picture(s) placed in cells', cellImages.images, 'lost: not imported');
 
   // ---- workbook -----------------------------------------------------------

@@ -61,15 +61,21 @@ export const isWellFormed = (bytes: Uint8Array): boolean => isWellFormedText(dec
  * The closure of `roots` (part names, as relationship targets resolved them). Fails whole: a missing part, a target that is not a safe part
  * name or is the document's own, an unsafe external address, a part that is not well-formed XML, executable content (`neverKept`), too many parts or bytes.
  */
-export async function closeOver(pkg: XlsxPackage, roots: readonly string[], budget: ClosureBudget): Promise<Closure> {
+export async function closeOver(pkg: XlsxPackage, roots: readonly string[], budget: ClosureBudget, seen: Set<string>): Promise<Closure> {
   const found = new Map<string, ClosurePart>();
   let bytes = 0;
   let queue = roots.map((name) => ({ name, depth: 0 }));
   while (queue.length > 0) {
     const next: typeof queue = [];
     for (const { name, depth } of queue) {
+      // (every part looked at, whether or not the element is kept: the reader tells the parts nothing names)
+      seen.add((pkg.resolve(name) ?? name).toLowerCase());
       const part = await gather(pkg, name, found, budget, bytes);
-      if ('ok' in part) return part;
+      if ('ok' in part) {
+        // (what the part that failed names is looked at too, one step: it is left out with the element, not an orphan of its own)
+        for (const rel of await pkg.relsAll(name)) if (!rel.external) seen.add((pkg.resolve(rel.target) ?? rel.target).toLowerCase());
+        return part;
+      }
       if (part.part === undefined) continue;
       found.set(part.part.name.toLowerCase(), part.part);
       bytes += part.part.bytes.length;

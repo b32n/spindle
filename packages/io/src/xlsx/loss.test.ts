@@ -979,6 +979,15 @@ describe('drawing objects', () => {
     expect(item(report, 'xlsx.objects.formControls')).toMatchObject({ count: 2, state: 'kept' });
   });
 
+  it('counts what no sheet or drawing holds by its part, as lost: nothing names the part, so it is not kept', async () => {
+    const bytes = await build({ files: { 'xl/charts/chart1.xml': '<c/>', 'xl/media/image1.png': 'x', 'xl/ctrlProps/ctrlProp1.xml': '<c/>', 'xl/embeddings/oleObject1.bin': 'x' } });
+    const report = await full(bytes);
+    for (const id of ['xlsx.charts', 'xlsx.images', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects']) {
+      expect(item(report, id)).toMatchObject({ count: 1, effect: expect.stringMatching(/^lost: /) });
+      expect(item(report, id)?.state).toBeUndefined();
+    }
+  });
+
   it('falls back to the control and embedding parts when the sheet does not list them', async () => {
     const bytes = await build({ files: { 'xl/ctrlProps/ctrlProp1.xml': '<formControlPr/>', 'xl/ctrlProps/ctrlProp2.xml': '<formControlPr/>', 'xl/embeddings/oleObject1.bin': 'x' } });
     const report = await full(bytes);

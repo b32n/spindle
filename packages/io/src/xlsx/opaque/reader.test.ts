@@ -117,9 +117,24 @@ describe('the elements of a sheet that are kept', () => {
     expect(bad.opaqueDropped).toEqual([expect.objectContaining({ what: 'oleObjects', reason: 'invalid', detail: expect.stringContaining('address that is not kept') })]);
   });
 
-  it('a relationship that no element names and that is not a pivot table is not kept', async () => {
+  it('a relationship that no element names and that is not a pivot table is not kept, and the part is told as an orphan', async () => {
     const r = await read({ sheets: [{ rels: [['rId1', 'image', '../media/a.png']] }], files: { 'xl/media/a.png': new Uint8Array([1]) } });
     expect(names(r)).toEqual([]);
+    expect(r.opaqueDropped).toEqual([expect.objectContaining({ what: 'part', where: 'xl/media/a.png', reason: 'orphan' })]);
+  });
+
+  it('parts of the kinds that are kept that nothing names are orphans (a drawing, a chart, a table, custom XML...); the notes\' drawing, relationship parts and other folders are not', async () => {
+    const r = await read({
+      sheets: [{}],
+      files: { 'xl/charts/chart1.xml': '<c/>', 'xl/tables/t1.xml': '<t/>', 'customXml/item1.xml': '<i/>', 'xl/drawings/vmlDrawing1.vml': '<x/>', 'xl/drawings/_rels/d.xml.rels': '<Relationships/>', 'xl/other/x.xml': '<x/>', 'docProps/custom.xml': '<c/>' },
+    });
+    expect((r.opaqueDropped ?? []).map((d) => d.where).sort()).toEqual(['customXml/item1.xml', 'xl/charts/chart1.xml', 'xl/tables/t1.xml']);
+    expect(r.warnings.filter((w) => /no relationship/.test(w))).toHaveLength(3);
+  });
+
+  it('a part that was looked at when its element failed is not told a second time as an orphan', async () => {
+    const r = await read({ sheets: [{ tail: '<drawing r:id="rId1"/>', rels: [['rId1', 'drawing', '../drawings/d.xml']] }], files: { 'xl/drawings/d.xml': '<d>', 'xl/drawings/_rels/d.xml.rels': relsXml([['r', 'image', '../media/a.png']]), 'xl/media/a.png': new Uint8Array([1]) } });
+    expect((r.opaqueDropped ?? []).map((d) => [d.what, d.reason])).toEqual([['drawing', 'invalid']]);
   });
 });
 
@@ -232,6 +247,12 @@ describe('what is left out, and told', () => {
     expect(dropped(big)).toEqual([]);
     const external = await read({ sheets: [{ tail: '<legacyDrawing r:id="rId3"/>', rels: [...notes, ['rId3', 'vmlDrawing', 'file:///x.vml', 'External']] }], files });
     expect(dropped(external)).toEqual([]);
+  });
+
+  it('controls of a sheet with notes whose part is not in the package are left out too, and the relationship they name is not looked for twice', async () => {
+    const comments = '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><authors><author>A</author></authors><commentList/></comments>';
+    const r = await read({ sheets: [{ tail: '<controls><control r:id="rId3"/></controls>', rels: [['rId1', 'comments', '../comments1.xml'], ['rId3', 'ctrlProp', '../ctrlProps/gone.xml']] }], files: { 'xl/comments1.xml': comments } });
+    expect(dropped(r)).toEqual([['controls', 'conflict', 'sheet "S1"']]);
   });
 
   it('controls and a legacy drawing are kept when the sheet has no notes, an mc:AlternateContent standing for what it wraps', async () => {

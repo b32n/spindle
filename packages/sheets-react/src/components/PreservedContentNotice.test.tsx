@@ -69,13 +69,16 @@ describe('PreservedContentNotice', () => {
     call(byId(tree, 'preserved-content-button'), 'onClick');
     tree = settle(r);
     const stop = jest.fn();
-    call(byId(tree, 'preserved-content-panel'), 'onKeyDown', { key: 'a', stopPropagation: stop });
+    call(byId(tree, 'preserved-content'), 'onKeyDown', { key: 'a', stopPropagation: stop });
     expect(byId(settle(r), 'preserved-content-panel')).toBeDefined();
     expect(focus).not.toHaveBeenCalled();
-    call(byId(tree, 'preserved-content-panel'), 'onKeyDown', { key: 'Escape', stopPropagation: stop });
+    call(byId(tree, 'preserved-content'), 'onKeyDown', { key: 'Escape', stopPropagation: stop });
     expect(stop).toHaveBeenCalledTimes(1);
     expect(focus).toHaveBeenCalledTimes(1);
     expect(byId(settle(r), 'preserved-content-panel')).toBeUndefined();
+    // closed: Escape does nothing (it is not the notice's key then)
+    call(byId(settle(r), 'preserved-content'), 'onKeyDown', { key: 'Escape', stopPropagation: stop });
+    expect(stop).toHaveBeenCalledTimes(1);
   });
 
   it('says so, as a status, when content stayed in place after rows or columns moved, and leaves out the parts that are empty', () => {

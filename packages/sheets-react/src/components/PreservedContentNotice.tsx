@@ -10,7 +10,7 @@ interface Props {
 /**
  * The "preserved content" indicator (S15): a button, only when the workbook keeps content the editor neither shows nor edits (drawings, pivot tables,
  * page setup...), that opens a list of it. A real button (Tab, Enter, Space) with `aria-expanded`; the list is a labelled region, Escape closes it and
- * puts the focus back on the button. When rows or columns were inserted or deleted on a sheet whose content does not move with them, the list says so.
+ * puts the focus back on the button (from the button or from inside the list). When rows or columns were inserted or deleted on a sheet whose content does not move with them, the list says so.
  */
 export const PreservedContentNotice = memo(function PreservedContentNotice({ content, activeSheetId }: Props) {
   const [open, setOpen] = useState(false);
@@ -23,7 +23,17 @@ export const PreservedContentNotice = memo(function PreservedContentNotice({ con
     button.current?.focus();
   };
   return (
-    <div data-testid="preserved-content" style={{ position: 'absolute', right: 8, bottom: 62, zIndex: 20, fontSize: 12, textAlign: 'right' }}>
+    <div
+      data-testid="preserved-content"
+      // (Escape closes the list wherever the focus is in the notice: on the button that opened it, or inside the list)
+      onKeyDown={(e) => {
+        if (open && e.key === 'Escape') {
+          e.stopPropagation();
+          close();
+        }
+      }}
+      style={{ position: 'absolute', right: 8, bottom: 62, zIndex: 20, fontSize: 12, textAlign: 'right' }}
+    >
       <button type="button" data-testid="preserved-content-button" ref={button} aria-expanded={open} aria-controls={panelId} onClick={() => setOpen(!open)}>
         {summary.label}
       </button>
@@ -34,12 +44,6 @@ export const PreservedContentNotice = memo(function PreservedContentNotice({ con
           aria-label="Preserved content"
           data-testid="preserved-content-panel"
           tabIndex={-1}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              e.stopPropagation();
-              close();
-            }
-          }}
           style={{ marginTop: 4, maxWidth: 360, maxHeight: 240, overflow: 'auto', padding: '6px 10px', background: '#fff', border: '1px solid #dadce0', borderRadius: 4, boxShadow: '0 1px 4px rgba(0,0,0,0.2)', textAlign: 'left' }}
         >
           <p style={{ margin: '0 0 4px' }}>{PRESERVED_INTRO}</p>
