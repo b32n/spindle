@@ -382,9 +382,19 @@ export class WorkbookImpl implements Workbook {
    * rows and columns of its sheet (`xlsx.package.keptAnchor`). Nothing here is editable: it is written back as it was, with its ranges where the rows and columns are now.
    */
   getPreservedContent(): PreservedContent {
+    // (the canvas asks on every render: the answer is kept while nothing that it is made of has changed: the sheets and their rows and columns, the kept graph, the parts)
+    const key = `${this.keptGeneration}|${this.opaqueParts.size}|${[...this.sheets.values()].map((s) => `${s.id}:${s.name}:${(s as SheetImpl).getContentVersion()}`).join(',')}`;
+    if (this.keptCache?.key !== key) this.keptCache = { key, content: this.preservedContent() };
+    return this.keptCache.content;
+  }
+
+  private keptGeneration = 0;
+  private keptCache: { key: string; content: PreservedContent } | undefined;
+
+  private preservedContent(): PreservedContent {
     const sheets: PreservedContent['sheets'] = [];
-    const kept = this.opaque !== undefined || this.sheets.size > 0 ? resolveKept(this) : undefined;
-    const lines = (id: string | undefined): string[] => (kept?.notes ?? []).filter((n) => n.sheetId === id).map(keptAnchorLine);
+    const kept = resolveKept(this);
+    const lines = (id: string | undefined): string[] => kept.notes.filter((n) => n.sheetId === id).map(keptAnchorLine);
     for (const sheet of this.sheets.values()) {
       const items = sheet.config.opaque === undefined ? [] : sheetItems(sheet.config.opaque);
       // (a sheet that only remembers its `sheetId` keeps nothing to list)
@@ -403,6 +413,7 @@ export class WorkbookImpl implements Workbook {
     if (this.opaque === undefined) return;
     const { partAnchors: _old, ...rest } = this.opaque;
     this.opaque = list.length > 0 ? { ...rest, partAnchors: [...list] } : rest;
+    this.keptGeneration++;
   }
 
   /** Store the calculation settings (validated; `undefined` clears them). The editor does not apply them. */
@@ -2270,6 +2281,7 @@ export class WorkbookImpl implements Workbook {
     // What is kept as written: the graph is rebuilt from whatever the data holds, and the parts' bytes are the data's (a document read back
     // from a shared room brings none: the parts arrive verified and are added as they do, so the ones already held are kept for it)
     this.opaque = sanitizeWorkbookOpaque(data.opaque);
+    this.keptGeneration++;
     if (options.keepOpaqueParts !== true || data.opaqueParts !== undefined) {
       this.opaqueParts = new Map();
       for (const part of data.opaqueParts ?? []) this.addOpaquePart(part);

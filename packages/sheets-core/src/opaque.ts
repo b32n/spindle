@@ -93,6 +93,9 @@ const MAX_FLAG = 32;
 const MAX_FLAGS = 16;
 const MAX_ELEMENT = 40;
 
+/** A count of structural edits that is a whole number above zero and bounded, or `undefined`. */
+export const editCount = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 1_000_000_000 ? v : undefined);
+
 const str = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const count = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < max;
@@ -194,7 +197,7 @@ export function sanitizeSheetOpaque(value: unknown): SheetOpaqueData | undefined
   const colBreaks = sanitizeBreaks(value.colBreaks);
   const ignoredErrors = sanitizeIgnored(value.ignoredErrors);
   const sheetId = typeof value.sheetId === 'number' && Number.isInteger(value.sheetId) && value.sheetId >= 1 && value.sheetId <= 65_000 ? value.sheetId : undefined;
-  const edits = count(value.edits, 1_000_000_000) && value.edits > 0 ? value.edits : undefined;
+  const edits = editCount(value.edits);
   if (fragments.length === 0 && !rels && !rowBreaks && !colBreaks && !ignoredErrors && sheetId === undefined) return undefined;
   return { ...(sheetId === undefined ? {} : { sheetId }), ...(edits === undefined ? {} : { edits }), fragments, ...(rels ? { rels } : {}), ...(rowBreaks ? { rowBreaks } : {}), ...(colBreaks ? { colBreaks } : {}), ...(ignoredErrors ? { ignoredErrors } : {}) };
 }
@@ -309,11 +312,6 @@ export function resolveSheetOpaque(sheet: Pick<AnchorSheet, 'getRowIndex' | 'get
 }
 
 // ---- what is kept, for the editor ------------------------------------------------------------------------------------------------------------
-
-/** Whether a sheet keeps anything whose anchors the editor does not move (a drawing, a form control, an embedded object). */
-export function hasUnanchoredOpaque(data: SheetOpaqueData | undefined): boolean {
-  return data !== undefined && data.fragments.some((f) => STAYS_PUT.has(f.element));
-}
 
 /** The names of what is kept, as the editor says them (`element` of a sheet fragment, or the kind of a relationship), by what a person would call it. */
 const LABELS: Record<string, string> = {

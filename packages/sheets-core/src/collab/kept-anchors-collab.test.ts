@@ -149,6 +149,21 @@ describe('kept content that names cells, in a room', () => {
     hb.detach();
   });
 
+  it('a workbook that was edited before it is shared seeds the room with the count of its edits, and a peer that joins tells the same', async () => {
+    const a = await opened('sparklines.xlsx');
+    edit(a, (s) => s.deleteCols(1, 1));
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-seed' });
+    const sheetId = a.getData().sheets[0].id;
+    expect(getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetId) as Y.Map<unknown>).meta.get(OPAQUE_EDITS_KEY)).toBe(1);
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-seed' });
+    await settle();
+    expect(await exported(b)).toEqual(await exported(a));
+    expect((await exported(b)).told).toHaveLength(6);
+    ha.detach();
+    hb.detach();
+  });
+
   it('a version 6 room is stamped 7 before the count of edits is first written, so a version 6 client is refused from then on', async () => {
     const a = await opened('sparklines.xlsx');
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-stamp' });

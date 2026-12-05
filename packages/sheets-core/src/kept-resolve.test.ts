@@ -90,6 +90,19 @@ describe('resolveKept', () => {
   });
 });
 
+describe('setPartAnchors', () => {
+  it('is for a workbook that keeps parts: it sets the places and clears them with an empty list, and does nothing for one that keeps none', async () => {
+    const empty = new WorkbookImpl('e', 'E');
+    empty.setPartAnchors([{ name: 'x', scope: 'table', anchors: [{ start: 0, end: 1, fixed: 'x' }] }]);
+    expect(empty.opaque).toBeUndefined();
+    const wb = await opened('tables.xlsx');
+    expect(wb.opaque?.partAnchors).toHaveLength(1);
+    wb.setPartAnchors([]);
+    expect(wb.opaque?.partAnchors).toBeUndefined();
+    expect(wb.opaque?.parts).toHaveLength(1);
+  });
+});
+
 describe('unfollowedKept', () => {
   it('counts what does not follow the rows and columns: ranges that are not plain, in elements and in parts, and the anchors inside drawings', async () => {
     const wb = await opened('charts.xlsx');

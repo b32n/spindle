@@ -194,6 +194,20 @@ describe('rows and columns inserted and deleted on a sheet that keeps content', 
     expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
   });
 
+  it('gives the same answer while nothing it is made of changed, and a new one after an edit, a rename or a new file', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const first = wb.getPreservedContent();
+    expect(wb.getPreservedContent()).toBe(first);
+    (wb.getSheet() as SheetImpl).insertRows(0, 1);
+    const second = wb.getPreservedContent();
+    expect(second).not.toBe(first);
+    expect(wb.getPreservedContent()).toBe(second);
+    wb.renameSheet(wb.getSheet().id, 'Renamed');
+    expect(wb.getPreservedContent().sheets[0].name).toBe('Renamed');
+    await importFromXlsx(load('charts.xlsx'), wb);
+    expect(wb.getPreservedContent().sheets[0].items[0].label).toBe('drawing (charts, shapes, images)');
+  });
+
   it('describes what the workbook keeps: its own elements, the number of parts and their size', async () => {
     const wb = await opened('pivots-slicers.xlsx');
     const content = wb.getPreservedContent();

@@ -62,7 +62,7 @@ import type {
 } from '../types';
 import type { SheetCommentThread } from '../comments';
 import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
-import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
+import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -277,8 +277,8 @@ export const OPAQUE_EDITS_KEY = 'opaqueEdits';
 /** A sheet's kept content from its meta: the content (rebuilt from whatever a peer wrote) and its count of structural edits (a bounded whole number, or none). */
 export function readSheetOpaque(meta: Y.Map<unknown>): SheetOpaqueData | undefined {
   const content = sanitizeSheetOpaque(meta.get('opaque'));
-  const edits = meta.get(OPAQUE_EDITS_KEY);
-  return content === undefined || typeof edits !== 'number' ? content : (sanitizeSheetOpaque({ ...content, edits }) ?? content);
+  const edits = editCount(meta.get(OPAQUE_EDITS_KEY));
+  return content === undefined || edits === undefined ? content : { ...content, edits };
 }
 
 const COL_FORMAT_PREFIX = 'colFormat:';
