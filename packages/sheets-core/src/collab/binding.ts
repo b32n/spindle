@@ -294,15 +294,9 @@ export async function attachCollabToWorkbook(
     if (fresh.length > 0 && !detached) workbook._applyRemoteOpaqueParts(fresh);
   };
   const reloadParts = (): void => void loadParts().catch(() => undefined);
-  const onOpaqueParts = (event: Y.YMapEvent<Uint8Array>, transaction: Y.Transaction): void => {
+  const onOpaqueParts = (_event: Y.YMapEvent<Uint8Array>, transaction: Y.Transaction): void => {
     // (parts a peer added; what this client wrote needs no verifying)
     if (transaction.local) return;
-    // A peer removed parts (a cleanup of the room): they leave the store and the workbook, so what is counted against the caps is what the room holds now
-    if ([...event.changes.keys.values()].some((change) => change.action === 'delete')) {
-      partStore = newPartStore();
-      for (const hash of [...given]) if (!yTypes.opaqueParts.has(hash)) given.delete(hash);
-      workbook._retainOpaqueParts(given);
-    }
     reloadParts();
   };
   yTypes.opaqueParts.observe(onOpaqueParts);
@@ -323,7 +317,7 @@ export async function attachCollabToWorkbook(
     if (!event.transaction.local) workbook._retainOpaqueParts(given);
     reloadParts();
     // (after this transaction: the stale roots are emptied by every peer that sees the switch, the same deletes)
-    if (!detached) queueMicrotask(() => (detached ? undefined : clearStaleGenerations(ydoc)));
+    queueMicrotask(() => (detached ? undefined : clearStaleGenerations(ydoc)));
   };
   const baseMeta = ydoc.getMap<unknown>('meta');
   baseMeta.observe(onGeneration);

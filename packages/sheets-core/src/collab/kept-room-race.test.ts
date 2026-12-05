@@ -158,4 +158,20 @@ describe('two peers open different files at the same moment: exactly one of the 
     expect(a.getData().sheets.length).toBeGreaterThan(0);
     ha.detach();
   });
+
+  it('a peer that leaves in the same moment the replacement reaches it clears nothing after it has gone', async () => {
+    const pa = new GatedProvider();
+    const a = new WorkbookImpl('a', 'A');
+    const ha = await a.attachCollab(pa, identity('A'), { roomId: 'leave' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'leave' });
+    await settle();
+    pa.gate();
+    await importFromXlsx(load('comments.xlsx'), a);
+    pa.release();
+    hb.detach();
+    await settle();
+    expect(a.getData().sheets.length).toBeGreaterThan(0);
+    ha.detach();
+  });
 });

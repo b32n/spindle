@@ -170,6 +170,15 @@ describe('x14 conditional formats and validations, protected ranges, custom view
     expect(kept(out.warnings)[0]).toContain('B3:D6');
   });
 
+  it('a range whose top row is deleted with every row to the end of the sheet has no line to move onto, and stays where the file had it, told', async () => {
+    const top = await withKept('<protectedRanges><protectedRange sqref="B3:D12" name="p"/></protectedRanges>', 12);
+    const s = top.getSheet() as SheetImpl;
+    s.deleteRows(2, s.rowCount - 2); // the top row and every row after it: nothing is left to take its place
+    const out = await save(top);
+    expect(((await tail(top)).match(/sqref="([^"]*)"/) as RegExpMatchArray)[1]).toBe('B3:D12');
+    expect(kept(out.warnings)).toHaveLength(1);
+  });
+
   it('custom views: the selection, the pane and the filter range of a view move', async () => {
     const wb = await opened('opaque-extras.xlsx');
     const sheet = wb.getSheet(wb.getSheetIdByName('Settings') ?? [...wb.sheets.keys()][2]) as SheetImpl;

@@ -7,7 +7,7 @@ jest.mock('react-dom', () => ({
   ...jest.requireActual('react-dom'),
   createPortal: (node: unknown) => node,
 }));
-import { ImportConfirmDialog, ROOM_REPLACED_REPORT_ID, skipsConfirmation } from './import-confirm';
+import { ImportConfirmDialog, ROOM_REPLACED_REPORT_ID, skipsConfirmation, useImportConfirm } from './import-confirm';
 
 (globalThis as { document?: unknown }).document = { body: {} }; // only the portal target; effects do not run in static markup
 
@@ -111,5 +111,30 @@ describe('ImportConfirmDialog for a shared workbook (S15)', () => {
     expect(skipsConfirmation(report([item('a')]), 'dialog')).toBe(false);
     expect(skipsConfirmation(report(room()), 'never')).toBe(false);
     expect(skipsConfirmation(report(room()), () => true)).toBe(false);
+  });
+});
+
+describe('useImportConfirm (the Open flow)', () => {
+  /** Renders a component that calls the hook, and returns the `confirm` it handed out. */
+  function confirmOf(mode: Parameters<typeof useImportConfirm>[0]) {
+    let confirm: ReturnType<typeof useImportConfirm>['confirm'] | undefined;
+    function Harness() {
+      confirm = useImportConfirm(mode).confirm;
+      return null;
+    }
+    renderToStaticMarkup(h(Harness));
+    return confirm as NonNullable<typeof confirm>;
+  }
+  const file = { name: 'f.xlsx' } as File;
+  const report = (items: ImportLossItem[]) => ({ format: 'xlsx', items } as ImportLossReport);
+  const room = { ...item(ROOM_REPLACED_REPORT_ID, 'lost') };
+
+  it('goes ahead without asking for an empty report, and for a loss with never; asks the host for a shared workbook even with never being a function', async () => {
+    expect(await confirmOf('dialog')(file, report([]))).toBe(true);
+    expect(await confirmOf('never')(file, report([item('a')]))).toBe(true);
+    const asked: ImportLossReport[] = [];
+    expect(await confirmOf((r) => (asked.push(r), false))(file, report([item('a'), room]))).toBe(false);
+    expect(await confirmOf(() => true)(file, report([item('a')]))).toBe(true);
+    expect(asked).toHaveLength(1);
   });
 });
