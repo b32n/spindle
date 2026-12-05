@@ -140,9 +140,16 @@ export const summaryLine = (checked: number, failed: number, out: string): strin
 export interface BigWorkbook {
   setCellValue(sheetId: undefined, row: number, col: number, value: number | string | boolean): void;
   setFormula(sheetId: undefined, row: number, col: number, formula: string): void;
+  getSheet(sheetId: undefined): { setColFormat(col: number, format: { styleId?: string; formatId?: string }): void; setRowFormat(row: number, format: { styleId?: string; formatId?: string }): void };
+  getStylePool(): { getOrCreate(style: { bold?: boolean; italic?: boolean; fontColor?: string }): string };
+  getFormatPool(): { getOrCreate(format: { type: 'percentage'; decimalPlaces: number }): string };
 }
 
-/** The tenth file of the D8 ledger: `rows` x 10 cells (20,000 rows in the ledger) with numbers, texts, formulas with their results and booleans, in four kinds of column. */
+/**
+ * The tenth file of the D8 ledger: `rows` x 10 cells (20,000 rows in the ledger) with numbers, texts, formulas with their results and booleans, in four kinds of
+ * column, and the formats of whole columns and of one row (a bold percentage format on column E and an italic one on column J, an italic red one on row 2): the
+ * sheet file's `style` on `<col>` and `s` with `customFormat` on `<row>`, which the file format gives a column and a row differently.
+ */
 export function fillBigWorkbook(wb: BigWorkbook, rows: number): void {
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < 10; c++) {
@@ -152,4 +159,8 @@ export function fillBigWorkbook(wb: BigWorkbook, rows: number): void {
       else wb.setCellValue(undefined, r, c, r % 2 === 0);
     }
   }
+  const sheet = wb.getSheet(undefined);
+  sheet.setColFormat(4, { styleId: wb.getStylePool().getOrCreate({ bold: true }), formatId: wb.getFormatPool().getOrCreate({ type: 'percentage', decimalPlaces: 1 }) });
+  sheet.setColFormat(9, { styleId: wb.getStylePool().getOrCreate({ italic: true }) });
+  sheet.setRowFormat(1, { styleId: wb.getStylePool().getOrCreate({ italic: true, fontColor: '#c00000' }) });
 }

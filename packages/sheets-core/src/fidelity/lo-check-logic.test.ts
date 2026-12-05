@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { artifactName, chooseFiles, D8, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
+import JSZip from 'jszip';
+import { exportToXlsx } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
 
 // The logic of scripts/xlsx-fidelity/lo-check.mts (`lo-check-logic.ts` here) (the local LibreOffice check of what the package writer writes), which has no LibreOffice in it: what is
@@ -134,5 +136,22 @@ describe('fillBigWorkbook', () => {
     expect(cell(5, 9)?.value).toBe('text 5');
     expect(cell(6, 0)).toBeUndefined();
     expect(cell(0, 10)).toBeUndefined();
+  });
+
+  it('gives two columns and a row a format of their own, which the written sheet has as a style on <col> (and none of them as customFormat) and a customFormat on <row>', async () => {
+    const wb = new WorkbookImpl('big', 'big');
+    fillBigWorkbook(wb, 6);
+    const sheet = wb.getSheet(undefined)!;
+    expect(wb.getStylePool().get(sheet.getColFormat(4)?.styleId as string)).toMatchObject({ bold: true });
+    expect(sheet.getColFormat(4)?.formatId).toBeDefined();
+    expect(wb.getStylePool().get(sheet.getColFormat(9)?.styleId as string)).toMatchObject({ italic: true });
+    expect(sheet.getColFormat(9)?.formatId).toBeUndefined();
+    expect(wb.getStylePool().get(sheet.getRowFormat(1)?.styleId as string)).toMatchObject({ italic: true, fontColor: '#c00000' });
+    expect(sheet.getColFormat(0)).toBeUndefined();
+    const xml = (await JSZip.loadAsync(await exportToXlsx(wb))).file('xl/worksheets/sheet1.xml')!.async('string');
+    const cols = [...(await xml).matchAll(/<col [^>]*\/>/g)].map((m) => m[0]);
+    expect(cols).toHaveLength(2);
+    expect(cols.every((c) => / style="\d+"/.test(c) && !c.includes('customFormat'))).toBe(true);
+    expect(await xml).toMatch(/<row r="2" s="\d+" customFormat="1">/);
   });
 });
