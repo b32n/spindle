@@ -270,10 +270,37 @@ describe('unsafeBytes: decode, then search; binary only by a signature', () => {
     for (const e of ['UTF-8', 'utf8', 'UTF-16', 'UTF-16LE', 'UTF-16BE', 'UTF-32', 'UTF-32LE', 'UCS-2', 'US-ASCII', 'ISO-8859-1', 'ISO-8859-15', 'windows-1252', 'cp1251', 'IBM037', 'cp500', 'EBCDIC-CP-US']) {
       expect([e, unsafeBytes(decl(e), vml)]).toEqual([e, undefined]);
     }
+    // (every encoding of the declaration is looked at: a value that holds `>` or `encoding=` is a value, and a later one counts; the first searched one does not excuse the rest)
+    for (const d of [`<?xml version="1.0" a=">" encoding="UTF-7"?><x/>`, `<?xml version="1.0" foo="encoding='UTF-8'" encoding="UTF-7"?><x/>`, `<?xml encoding="UTF-8" encoding="UTF-7"?><x/>`, `<?xml version='1.0' a='>' ENCODING = 'SCSU' ?><x/>`]) {
+      expect([d, unsafeBytes(enc(d), vml)]).toEqual([d, expect.stringMatching(/cannot be checked/)]);
+    }
+    for (const d of [`<?xml version="1.0" a=">" encoding="UTF-8"?><x/>`, `<?xml version="1.0" foo="encoding='UTF-7'" encoding="UTF-8"?><x/>`, `<?xml version="1.0" foo="encoding='UTF-7'"?><x/>`, `<?xml version="1.0" encoding="UTF-8"?><x a="encoding='UTF-7'"/>`]) {
+      expect([d, unsafeBytes(enc(d), vml)]).toEqual([d, undefined]);
+    }
     expect(unsafeBytes(enc('<?xml version="1.0"?><x/>'), vml)).toBeUndefined();
     expect(unsafeBytes(enc('<x encoding="UTF-7"/>'), vml)).toBeUndefined();
     // (the name is shortened in the reason)
     expect(unsafeBytes(decl('x'.repeat(500)), vml)?.length).toBeLessThan(200);
+  });
+
+  it('searches the EBCDIC view when an ASCII XML declaration names an EBCDIC encoding, whatever the first bytes', () => {
+    const vml = 'application/vnd.openxmlformats-officedocument.vmlDrawing';
+    const ebcdic = ENCODINGS.find(([name]) => name === 'EBCDIC cp037')![1];
+    const join = (a: Uint8Array, b: Uint8Array): Uint8Array => new Uint8Array([...a, ...b]);
+    for (const e of ['cp037', 'IBM037', 'cp500', 'EBCDIC-CP-US', 'ibm-500']) {
+      const head = enc(`<?xml version="1.0" encoding="${e}"?>`);
+      for (const [what, text, why] of PAYLOADS.slice(0, 3)) {
+        const body = text.replace('<?xml version="1.0"?>', '');
+        expect([e, what, unsafeBytes(join(head, ebcdic(body)), vml)]).toEqual([e, what, expect.stringMatching(why)]);
+        // (also behind a declaration the first bytes of a markup part: a part of any other type is searched the same)
+        expect([e, what, unsafeBytes(join(head, ebcdic(body)), 'application/xml')]).toEqual([e, what, expect.stringMatching(why)]);
+      }
+      // (ASCII bytes after the declaration stay kept: the EBCDIC view of them holds nothing)
+      expect(unsafeBytes(join(head, enc('<x a="b">text</x>')), vml)).toBeUndefined();
+    }
+    // (no EBCDIC name declared, no EBCDIC view: the same bytes are not searched as EBCDIC)
+    const hidden = join(enc('<?xml version="1.0" encoding="UTF-8"?>'), ebcdic('<!DOCTYPE x><x/>'));
+    expect(unsafeBytes(hidden, vml)).toBeUndefined();
   });
 
   it('refuses a part of a markup type that has zero bytes and is markup in no encoding (it cannot be checked), and keeps printer settings the same shape', () => {

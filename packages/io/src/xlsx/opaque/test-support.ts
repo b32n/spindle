@@ -11,7 +11,7 @@ export const ENCODINGS: Array<[string, (t: string) => Uint8Array]> = (() => {
     }
     return new Uint8Array(out);
   };
-  const ebcdic: Record<string, number> = { '<': 0x4c, '?': 0x6f, '!': 0x5a, ' ': 0x40, '>': 0x6e, '/': 0x61, '=': 0x7e, '"': 0x7f, '.': 0x4b, '&': 0x50, ';': 0x5e, '-': 0x60, '[': 0xba, ']': 0xbb };
+  const ebcdic: Record<string, number> = { '<': 0x4c, '?': 0x6f, '!': 0x5a, ' ': 0x40, '>': 0x6e, '/': 0x61, '=': 0x7e, '"': 0x7f, "'": 0x7d, '.': 0x4b, '&': 0x50, ';': 0x5e, '-': 0x60, '[': 0xba, ']': 0xbb };
   const ranges: Array<[string, number]> = [['0', 0xf0], ['A', 0xc1], ['J', 0xd1], ['S', 0xe2], ['a', 0x81], ['j', 0x91], ['s', 0xa2]];
   const ebcdicOf = (c: string, bang: number): number => {
     if (c === '!') return bang;
@@ -48,5 +48,7 @@ export const PAYLOADS: Array<[string, string, RegExp]> = [
   ['an entity declaration', '<?xml version="1.0"?><x/><!ENTITY a "b">', /ENTITY/],
   ['a processing instruction', '<?xml version="1.0"?><?pi x?><x/>', /processing instruction/],
   ['a declared encoding that is not decoded', '<?xml version="1.0" encoding="UTF-7"?><x/>', /cannot be checked/],
+  ['an encoding after an attribute value that holds a >', '<?xml version="1.0" a=">" encoding="UTF-7"?><x/>', /cannot be checked/],
+  ['an encoding after an attribute value that holds an encoding', `<?xml version="1.0" foo="encoding='UTF-8'" encoding="UTF-7"?><x/>`, /cannot be checked/],
 ];
 

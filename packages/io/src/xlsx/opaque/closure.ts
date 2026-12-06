@@ -145,18 +145,25 @@ function ebcdicPrologue(bytes: Uint8Array): boolean {
   return bytes[at] === 0x4c && bytes[at + 1] === 0x6f && bytes[at + 2] === 0xa7 && bytes[at + 3] === 0x94;
 }
 
+/** The EBCDIC encodings that are searched (the names `SEARCHED_ENCODING` has for them). */
+const EBCDIC_ENCODING = /^(?:cp-?037|cp-?500|ibm-?037|ibm-?500|ebcdic-cp-(?:us|ca|nl|wt|ch))$/i;
+
 /**
  * The ways a part can be read as text by a reader that detects its encoding from the bytes: as UTF-8 (or UTF-16 with a byte order mark), with every zero
  * byte left out (UTF-16 and UTF-32 of either order, with or without a mark, with white space or a zero byte before the document, at any alignment), and as
- * EBCDIC when it begins as the EBCDIC prologue does. A reader can take only one of them, but which is up to the bytes, so all are searched.
+ * EBCDIC when it begins as the EBCDIC prologue does or when an XML declaration in one of the other views names an EBCDIC encoding (an ASCII declaration, then
+ * bytes in EBCDIC: a reader may switch). A reader can take only one of them, but which is up to the bytes, so all are searched. `whole` is set for the
+ * EBCDIC view of a declared encoding: its start is the ASCII declaration, not markup in that view, so all of it is searched.
  */
-function textViews(bytes: Uint8Array): string[] {
-  const views = [decodePart(bytes)];
-  if (bytes.includes(0)) views.push(new TextDecoder('latin1').decode(bytes.filter((b) => b !== 0)));
-  if (ebcdicPrologue(bytes)) {
+function textViews(bytes: Uint8Array): Array<{ text: string; whole: boolean }> {
+  const views = [{ text: decodePart(bytes), whole: false }];
+  if (bytes.includes(0)) views.push({ text: new TextDecoder('latin1').decode(bytes.filter((b) => b !== 0)), whole: false });
+  const prologue = ebcdicPrologue(bytes);
+  const declared = !prologue && views.some(({ text }) => declaredEncodings(markupFrom(text) ?? '').some((e) => EBCDIC_ENCODING.test(e)));
+  if (prologue || declared) {
     let text = '';
     for (const b of bytes) text += EBCDIC[b];
-    views.push(text);
+    views.push({ text, whole: declared });
   }
   return views;
 }
@@ -170,8 +177,21 @@ const isMarkupType = (contentType: string): boolean => /vmldrawing|(?:\+xml|\/xm
 /** The encodings the views of `textViews` cover: Unicode, ASCII, the ISO-8859 and windows-125x pages (ASCII-compatible, the declarations are the same bytes), and the EBCDIC pages searched. */
 const SEARCHED_ENCODING = /^(?:utf-?8|utf-?16(?:le|be)?|utf-?32(?:le|be)?|ucs-?[24]|us-ascii|ascii|iso[-_]?8859-\d{1,2}|windows-125\d|cp125\d|cp-?037|cp-?500|ibm-?037|ibm-?500|ebcdic-cp-(?:us|ca|nl|wt|ch))$/i;
 
-/** The encoding the XML declaration at the start of markup names, or `undefined` for none. */
-const declaredEncoding = (markup: string): string | undefined => /^<\?xml\s[^>]*?\bencoding\s*=\s*(["'])([^"']*)\1/i.exec(markup)?.[2];
+/**
+ * The encodings the XML declaration at the start of markup names: every `encoding=` of the declaration (up to its `?>`), read as tokens, so that the text
+ * of an attribute value (`a=">"`, `foo="encoding='UTF-8'"`) is a value and is skipped, and one that comes after it is seen. A reader that is lenient about a
+ * declaration may honour any of them, so all must be searched.
+ */
+function declaredEncodings(markup: string): string[] {
+  if (!/^<\?xml\s/i.test(markup)) return [];
+  const found: string[] = [];
+  for (const token of markup.matchAll(/\?>|"[^"]*"|'[^']*'|\bencoding\s*=\s*(?:"([^"]*)"|'([^']*)')|[^"']/gi)) {
+    if (token[0] === '?>') break;
+    const value = token[1] ?? token[2];
+    if (value !== undefined) found.push(value);
+  }
+  return found;
+}
 
 /**
  * What in a kept part makes it unsafe to write back as it came, whatever its name or type (VML, an XML part under any extension, any encoding a reader
@@ -188,16 +208,16 @@ export function unsafeBytes(bytes: Uint8Array, contentType = ''): string | undef
   const signed = hasSignature(bytes);
   if (signed && !markupType) return undefined;
   let markup = false;
-  for (const text of textViews(bytes)) {
+  for (const { text, whole } of textViews(bytes)) {
     const unsafe = unsafeDeclaration(text);
     if (unsafe !== undefined) return unsafe;
-    const from = signed ? text : markupFrom(text);
+    const from = signed || whole ? text : markupFrom(text);
     if (from === undefined) continue;
     markup = true;
     const instruction = unsafeInstruction(from);
     if (instruction !== undefined) return instruction;
-    const encoding = declaredEncoding(from);
-    if (encoding !== undefined && !SEARCHED_ENCODING.test(encoding)) return `an XML declaration that names the encoding ${abbreviate(encoding)} (it cannot be checked)`;
+    const encoding = declaredEncodings(from).find((e) => !SEARCHED_ENCODING.test(e));
+    if (encoding !== undefined) return `an XML declaration that names the encoding ${abbreviate(encoding)} (it cannot be checked)`;
   }
   if (!markup && markupType && bytes.subarray(0, 1024).includes(0)) return 'bytes that cannot be checked (a zero byte, and no encoding of markup)';
   return undefined;
