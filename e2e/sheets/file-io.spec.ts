@@ -660,6 +660,10 @@ test.describe('sheets: file open / download round-trips', () => {
     await page.mouse.click(q.x, q.y, { button: 'right' });
     await page.getByText('Delete Column', { exact: true }).click();
     await button.click();
+    // (the list is rendered first: the sparklines are in it, and nothing told, in place or kept-anchor is)
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'extensions (sparklines, slicers, conditional formats)'
+    );
     await expect(page.getByText('xlsx.package.keptAnchor')).toHaveCount(0);
     await page.keyboard.press('Escape');
     const shrunk = await sparkRanges(await downloadXlsx(page));
@@ -700,7 +704,10 @@ test.describe('sheets: file open / download round-trips', () => {
     }
     await button.click();
     const told = page.getByTestId('preserved-told');
-    await expect(told).toContainText('xlsx.package.keptAnchor: sheet "Sparks"');
+    // (the whole line: its id, where, which range, and that it stays where the file had it)
+    await expect(told).toContainText(
+      'xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) Sparks!B2:E2: the rows or columns the range covered were all deleted, so it stays where the file had it.'
+    );
     await page.keyboard.press('Escape');
     const kept = await sparkRanges(await downloadXlsx(page));
     expect(kept[0]).toBe('Sparks!B2:E2');
