@@ -1,4 +1,4 @@
-import type { PreservedContent, PreservedItem } from '@b32nio/spindle-sheets-core';
+import { MAX_KEPT_WARNINGS, type PreservedContent, type PreservedItem } from '@b32nio/spindle-sheets-core';
 
 // What the "preserved content" indicator says (S15): the editor keeps drawings, pivot tables, page setup and other content it neither edits nor draws,
 // and writes it back as it was. The text is made here, as plain data, so it is tested without a DOM.
@@ -15,6 +15,12 @@ export interface PreservedSummary {
   others: string[];
 }
 
+/** The lines the panel lists: the first `MAX_KEPT_WARNINGS` and one that counts the rest (a hostile file may have 20,000; the export tells the same number one by one). */
+export function cappedTold(told: readonly string[]): string[] {
+  if (told.length <= MAX_KEPT_WARNINGS) return [...told];
+  return [...told.slice(0, MAX_KEPT_WARNINGS), `${told.length - MAX_KEPT_WARNINGS} more of the ${told.length} that did not follow, told in the same way`];
+}
+
 const line = (item: PreservedItem): string => (item.count > 1 ? `${item.label} (${item.count})` : item.label);
 
 /** The summary for the sheet that is shown, or `undefined` when the workbook keeps nothing (no indicator is shown then). */
@@ -26,8 +32,8 @@ export function summarizePreserved(content: PreservedContent, activeSheetId: str
   return {
     label: `Preserved content (${total})`,
     workbook: content.workbook.map(line),
-    workbookTold: content.told,
-    ...(active ? { sheet: { name: active.name, items: active.items.map(line), keptInPlace: active.keptInPlace, told: active.told } } : {}),
+    workbookTold: cappedTold(content.told),
+    ...(active ? { sheet: { name: active.name, items: active.items.map(line), keptInPlace: active.keptInPlace, told: cappedTold(active.told) } } : {}),
     others,
   };
 }

@@ -1,5 +1,5 @@
-import type { PreservedContent } from '@b32nio/spindle-sheets-core';
-import { KEPT_IN_PLACE_TEXT, summarizePreserved } from './preservedNotice';
+import { MAX_KEPT_WARNINGS, type PreservedContent } from '@b32nio/spindle-sheets-core';
+import { KEPT_IN_PLACE_TEXT, cappedTold, summarizePreserved } from './preservedNotice';
 
 const content: PreservedContent = {
   workbook: [{ label: 'external links', count: 1 }],
@@ -29,6 +29,16 @@ describe('summarizePreserved', () => {
   it('is nothing for a workbook that keeps nothing; the workbook\'s own content alone is enough', () => {
     expect(summarizePreserved({ workbook: [], sheets: [], parts: 0, bytes: 0, told: [] }, 'a')).toBeUndefined();
     expect(summarizePreserved({ workbook: [{ label: 'custom XML', count: 1 }], sheets: [], parts: 1, bytes: 1, told: [] }, 'a')).toMatchObject({ label: 'Preserved content (1)', others: [] });
+  });
+  it('lists at most MAX_KEPT_WARNINGS lines of what did not follow and counts the rest in one more', () => {
+    expect(cappedTold([])).toEqual([]);
+    const lines = (n: number): string[] => Array.from({ length: n }, (_, i) => `line ${i}`);
+    expect(cappedTold(lines(MAX_KEPT_WARNINGS))).toEqual(lines(MAX_KEPT_WARNINGS));
+    const over = cappedTold(lines(MAX_KEPT_WARNINGS + 1));
+    expect(over).toEqual([...lines(MAX_KEPT_WARNINGS), '1 more of the 21 that did not follow, told in the same way']);
+    const summary = summarizePreserved({ ...content, told: lines(500), sheets: [{ sheetId: 'a', name: 'D', items: [{ label: 'tables', count: 1 }], keptInPlace: true, told: lines(500) }] }, 'a');
+    expect(summary?.workbookTold).toHaveLength(MAX_KEPT_WARNINGS + 1);
+    expect(summary?.sheet?.told).toHaveLength(MAX_KEPT_WARNINGS + 1);
   });
   it('says in a sentence that content stayed where it was', () => {
     expect(KEPT_IN_PLACE_TEXT).toMatch(/did not follow the rows or columns/);

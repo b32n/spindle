@@ -55,7 +55,7 @@ export interface OpaqueAnchorData {
 export interface KeptAnchorNote {
   /** The range as written in the file. */
   range: string;
-  reason: 'deleted' | 'sheet' | 'notPlain' | 'size' | 'dropped';
+  reason: 'deleted' | 'sheet' | 'notPlain' | 'size' | 'dropped' | 'absent' | 'absentDropped';
 }
 
 // ---- tokens ---------------------------------------------------------------------------------------------------------------------------------
@@ -394,6 +394,11 @@ export interface RefResolveEnv {
   /** Where a row is now. With `toward`, a row that was deleted is the first of its heirs on that side that stays (`kept-heirs.ts`): a top corner looks `after`, a bottom corner `before`. */
   rowIndex(sheetId: string, id: string, toward?: 'after' | 'before'): number | undefined;
   colIndex(sheetId: string, id: string, toward?: 'after' | 'before'): number | undefined;
+  /**
+   * Whether a line that is not in the sheet was deleted (a delete of it left its heirs): when it was not, it is not there for another reason (two peers changed the same
+   * place at once, and the order of the lines kept one of them), and the report says so. Not given: it was deleted.
+   */
+  deleted?(sheetId: string, axis: 'row' | 'col', id: string): boolean;
 }
 
 interface Placed {
@@ -405,14 +410,24 @@ interface Placed {
 }
 
 /** Where a range is now, or why it is not anywhere. */
-function place(ref: OpaqueRefData, sheetId: string, env: RefResolveEnv): Placed | 'deleted' {
-  const row = (id: string | undefined, fallback: number, toward: 'after' | 'before'): number | undefined => (id === undefined ? fallback : env.rowIndex(sheetId, id, toward));
-  const col = (id: string | undefined, fallback: number, toward: 'after' | 'before'): number | undefined => (id === undefined ? fallback : env.colIndex(sheetId, id, toward));
+function place(ref: OpaqueRefData, sheetId: string, env: RefResolveEnv): Placed | 'deleted' | 'absent' {
+  // (the lines of the corners that are nowhere: deleted, or just not in the sheet)
+  const lost: Array<['row' | 'col', string]> = [];
+  const row = (id: string | undefined, fallback: number, toward: 'after' | 'before'): number | undefined => {
+    const at = id === undefined ? fallback : env.rowIndex(sheetId, id, toward);
+    if (at === undefined) lost.push(['row', id as string]);
+    return at;
+  };
+  const col = (id: string | undefined, fallback: number, toward: 'after' | 'before'): number | undefined => {
+    const at = id === undefined ? fallback : env.colIndex(sheetId, id, toward);
+    if (at === undefined) lost.push(['col', id as string]);
+    return at;
+  };
   const r1 = row(ref.r1, 0, 'after');
   const c1 = col(ref.c1, 0, 'after');
   const r2 = row(ref.r2, MAX_ROW, 'before');
   const c2 = col(ref.c2, MAX_COL, 'before');
-  if (r1 === undefined || c1 === undefined || r2 === undefined || c2 === undefined) return 'deleted';
+  if (r1 === undefined || c1 === undefined || r2 === undefined || c2 === undefined) return lost.every(([axis, id]) => env.deleted?.(sheetId, axis, id) ?? true) ? 'deleted' : 'absent';
   // (corners that crossed each other: the rows between them were deleted and others moved in; it is no range of the file's any more)
   if (r2 < r1 || c2 < c1) return 'deleted';
   return { r1, c1, r2, c2 };
@@ -472,12 +487,12 @@ export function resolveRefs(xml: string, anchors: readonly OpaqueAnchorData[], o
     let changed = false;
     // the cell of a sparkline whose row or column was deleted: the sparkline goes (as in Excel, where a sparkline lives in its cell)
     const list = a.refs ?? [];
-    if (a.unit !== undefined && a.unit[1] <= xml.length && a.unit[0] <= a.start && a.unit[1] >= a.end && list.length > 0 && list.every((ref) => wiped(ref, ref.sheet ?? own, env))) {
+    if (a.unit !== undefined && a.unit[1] <= xml.length && a.unit[0] <= a.start && a.unit[1] >= a.end && list.length > 0 && list.every((ref) => wiped(ref, ref.sheet ?? own, env) !== undefined)) {
       while (pieces.length > 0 && pieces[pieces.length - 1].start >= a.unit[0]) pieces.pop();
       // (this anchor's own mark is at or after the start of the sparkline, so there is always one)
       notes.length = (marks.find((m) => m.start >= (a.unit as [number, number])[0]) as { notes: number }).notes;
       pieces.push({ start: a.unit[0], end: a.unit[1], text: '' });
-      for (const ref of list) notes.push({ range: decode(ref.text), reason: 'dropped' });
+      for (const ref of list) notes.push({ range: decode(ref.text), reason: wiped(ref, ref.sheet ?? own, env) as 'dropped' | 'absentDropped' });
       last = a.unit[1];
       dropped = true;
       continue;
@@ -491,8 +506,8 @@ export function resolveRefs(xml: string, anchors: readonly OpaqueAnchorData[], o
         continue;
       }
       const placed = place(ref, sheetId, env);
-      if (placed === 'deleted') {
-        notes.push({ range: decode(ref.text), reason: 'deleted' });
+      if (placed === 'deleted' || placed === 'absent') {
+        notes.push({ range: decode(ref.text), reason: placed });
         parts.push(ref.text);
         continue;
       }
@@ -525,10 +540,16 @@ export function resolveRefs(xml: string, anchors: readonly OpaqueAnchorData[], o
   return { text: dropped ? withoutEmptySparklines(text) : text, notes };
 }
 
-/** Whether the row (or the column) a one-row (or one-column) range was in has been deleted: all of the range is gone, so there is nothing for it to shrink to. */
-function wiped(ref: OpaqueRefData, sheetId: string, env: RefResolveEnv): boolean {
-  if (env.fileName(sheetId) === undefined) return false;
-  return (ref.r1 !== undefined && ref.at[0] === ref.at[2] && env.rowIndex(sheetId, ref.r1) === undefined) || (ref.c1 !== undefined && ref.at[1] === ref.at[3] && env.colIndex(sheetId, ref.c1) === undefined);
+/**
+ * Whether the row (or the column) a one-row (or one-column) range was in is not in the sheet: all of the range is gone, so there is nothing for it to shrink to. `dropped` when it
+ * was deleted, `absentDropped` when it was not (see `RefResolveEnv.deleted`), `undefined` when it is there.
+ */
+function wiped(ref: OpaqueRefData, sheetId: string, env: RefResolveEnv): 'dropped' | 'absentDropped' | undefined {
+  if (env.fileName(sheetId) === undefined) return undefined;
+  const row = ref.r1 !== undefined && ref.at[0] === ref.at[2] && env.rowIndex(sheetId, ref.r1) === undefined;
+  const col = !row && ref.c1 !== undefined && ref.at[1] === ref.at[3] && env.colIndex(sheetId, ref.c1) === undefined;
+  if (!row && !col) return undefined;
+  return env.deleted?.(sheetId, row ? 'row' : 'col', (row ? ref.r1 : ref.c1) as string) ?? true ? 'dropped' : 'absentDropped';
 }
 
 const P = '(?:[A-Za-z_][\\w.-]*:)?';

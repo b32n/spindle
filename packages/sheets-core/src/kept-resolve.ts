@@ -3,7 +3,7 @@
 // `onWarning` the lines it gets, so all three say the same, from the order maps of the sheets (which every peer of a room has).
 
 import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
-import { resolveLine } from './kept-heirs';
+import { heirKey, resolveLine } from './kept-heirs';
 import { resolveSheetOpaqueNoted, stayPut, type KeptNote } from './opaque';
 import { resolveRefs, type RefResolveEnv } from './opaque-refs';
 import type { SheetImpl } from './sheet';
@@ -58,6 +58,7 @@ export function resolveEnv(workbook: WorkbookImpl, fileNames?: ReadonlyMap<strin
       const s = sheet(id);
       return s === undefined ? undefined : toward === undefined ? s.getRowIndex(line) : resolveLine(s.config.keptHeirs, 'row', line, toward, (x) => s.getRowIndex(x));
     },
+    deleted: (id, axis, line) => sheet(id)?.config.keptHeirs?.has(heirKey(axis, line)) === true,
     colIndex: (id, line, toward) => {
       const s = sheet(id);
       return s === undefined ? undefined : toward === undefined ? s.getColIndex(line) : resolveLine(s.config.keptHeirs, 'col', line, toward, (x) => s.getColIndex(x));
@@ -103,6 +104,8 @@ const REASONS: Record<KeptNote['reason'], string> = {
   notPlain: 'it is a name, a formula or a 3-D or structured reference, not one plain range, so it stays as the file had it and does not follow inserted or deleted rows or columns',
   size: 'it would change size (a table or a pivot table does not grow or shrink here), so it stays where the file had it',
   dropped: 'its row or column was deleted, so it is not written',
+  absent: 'the rows or columns the range covered are no longer in the sheet (none of them was deleted: two peers changed the same place at once, and the order of the lines kept one change), so it stays where the file had it',
+  absentDropped: 'its row or column is no longer in the sheet (it was not deleted: two peers changed the same place at once, and the order of the lines kept one change), so it is not written',
   stays: 'its anchors are inside the drawing and stay where the file had them (moving them with the rows and columns is plan S16)',
 };
 

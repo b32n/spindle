@@ -37,7 +37,15 @@ describe('keptAnchorLine', () => {
     expect(long).toContain(` X${'1'.repeat(62)}…:`);
   });
   it('has a sentence for every reason', () => {
-    for (const reason of ['deleted', 'sheet', 'notPlain', 'size', 'dropped', 'stays'] as const) expect(keptAnchorLine({ ...note, reason })).toMatch(/\.$/);
+    for (const reason of ['deleted', 'sheet', 'notPlain', 'size', 'dropped', 'absent', 'absentDropped', 'stays'] as const) expect(keptAnchorLine({ ...note, reason })).toMatch(/\.$/);
+  });
+  it('says a line that is not in the sheet but was not deleted is not in the sheet, and not that it was deleted', () => {
+    const absent = keptAnchorLine({ ...note, reason: 'absent' });
+    const dropped = keptAnchorLine({ ...note, reason: 'absentDropped' });
+    expect(absent).toBe(`${KEPT_ANCHOR_ID}: sheet "Data", tables A1:C5: the rows or columns the range covered are no longer in the sheet (none of them was deleted: two peers changed the same place at once, and the order of the lines kept one change), so it stays where the file had it.`);
+    expect(dropped).toContain('is no longer in the sheet (it was not deleted');
+    for (const text of [absent, dropped]) expect(text).not.toMatch(/were all deleted|row or column was deleted/);
+    expect(keptAnchorLine({ ...note, reason: 'dropped' })).toContain('its row or column was deleted, so it is not written');
   });
 });
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import type { PreservedContent } from '@b32nio/spindle-sheets-core';
+import { MAX_KEPT_WARNINGS, type PreservedContent } from '@b32nio/spindle-sheets-core';
 import { findAll, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
 
 jest.mock('react', () => {
@@ -98,6 +98,36 @@ describe('PreservedContentNotice', () => {
     t2 = settle(other);
     expect(byId(t2, 'preserved-sheet')).toBeUndefined();
     expect(textOf(byId(t2, 'preserved-others'))).toContain('Data: drawing');
+  });
+});
+
+describe('a hostile file with thousands of anchors that did not follow', () => {
+  const many = (n: number): string[] => Array.from({ length: n }, (_, i) => `xlsx.package.keptAnchor: sheet "Data", extensions: F${i + 1}: x.`);
+  const lis = (tree: unknown, id: string): MiniElement[] => findAll(byId(tree, id), (el) => el.type === 'li') as MiniElement[];
+
+  it('lists the first 20 of the sheet\'s lines and one that counts the rest, as the export does; the buttons are still there', () => {
+    const r = root(content({ sheets: [{ sheetId: 'a', name: 'Data', items: [{ label: 'tables', count: 1 }], keptInPlace: true, told: many(20_000) }] }));
+    call(byId(settle(r), 'preserved-content-button'), 'onClick');
+    const tree = settle(r);
+    const items = lis(tree, 'preserved-told');
+    expect(items).toHaveLength(MAX_KEPT_WARNINGS + 1);
+    expect(textOf(items[0])).toContain('F1:');
+    expect(textOf(items[MAX_KEPT_WARNINGS - 1])).toContain('F20:');
+    expect(textOf(items[MAX_KEPT_WARNINGS])).toBe('19980 more of the 20000 that did not follow, told in the same way');
+    expect(byId(tree, 'preserved-content-close')).toBeDefined();
+    expect(byId(tree, 'preserved-content-button')?.props['aria-expanded']).toBe(true);
+  });
+
+  it('does the same for the workbook\'s own, and lists exactly 20 with no count line', () => {
+    const r = root(content({ told: many(20_000) }));
+    call(byId(settle(r), 'preserved-content-button'), 'onClick');
+    const tree = settle(r);
+    const own = findAll(byId(tree, 'preserved-workbook-told'), (el) => el.type === 'li');
+    expect(own).toHaveLength(MAX_KEPT_WARNINGS + 1);
+    reset();
+    const exact = root(content({ told: many(MAX_KEPT_WARNINGS) }));
+    call(byId(settle(exact), 'preserved-content-button'), 'onClick');
+    expect(findAll(byId(settle(exact), 'preserved-workbook-told'), (el) => el.type === 'li')).toHaveLength(MAX_KEPT_WARNINGS);
   });
 });
 

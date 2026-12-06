@@ -400,6 +400,9 @@ export interface PreservedSheet {
   told: string[];
 }
 
+/** The most lines about content that did not follow the rows and columns that are told one by one, by the export (`onWarning`) and by the editor's indicator (the others are counted in one more). */
+export const MAX_KEPT_WARNINGS = 20;
+
 /** What a workbook keeps as written, for the editor's indicator: the workbook's own, and each sheet's. Empty lists when nothing is kept. */
 export interface PreservedContent {
   workbook: PreservedItem[];

@@ -146,6 +146,11 @@ export class SheetImpl implements Sheet {
     return this.cells.version + this.structureVersion;
   }
 
+  /** A number that is different after any change to the order of rows and columns or the settings of the sheet, and not after an edit of a cell (what the kept ranges are resolved from). */
+  getStructureVersion(): number {
+    return this.structureVersion;
+  }
+
   protected notifyStructureChange(affectsFormulas = false, edit?: StructuralEdit): void {
     this.structureVersion++;
     this.structureChangeListener?.(affectsFormulas, edit);

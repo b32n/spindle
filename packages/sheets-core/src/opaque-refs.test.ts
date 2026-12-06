@@ -339,6 +339,39 @@ describe('anchoring and resolving a text', () => {
     expect(resolveRefs(xml, bad, 'd', w.resolve).text).toBe('<xm:sqref>B3</xm:sqref>');
   });
 
+  it('tells a line that is not in the sheet but was not deleted apart from one that was: `deleted` of the environment says which (without it, deleted)', () => {
+    const one = (cell: string, data = 'Data!B2:E2'): string => `<x14:sparkline><xm:f>${data}</xm:f><xm:sqref>${cell}</xm:sqref></x14:sparkline>`;
+    const wrap = (inner: string): string => `<extLst><ext uri="u"><x14:sparklineGroups><x14:sparklineGroup type="column"><x14:colorSeries rgb="FF000000"/><x14:sparklines>${inner}</x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst>`;
+    const sparkline = wrap(one('F2'));
+    const reasons = (text: string, gone: (sheet: string, axis: 'row' | 'col', id: string) => boolean, delRow: number): string[] => {
+      const w = world();
+      const a = anchorRefs(text, 'sheet', 'd', w.anchor);
+      deleteRows(w.sheets.get('d') as Lines, delRow, 1);
+      return resolveRefs(text, a, 'd', { ...w.resolve, deleted: gone }).notes.map((n) => n.reason);
+    };
+    const asked: string[] = [];
+    // the cell's row is gone
+    expect(reasons(sparkline, () => true, 1)).toEqual(['dropped']);
+    expect(reasons(sparkline, (sheet, axis, id) => (asked.push(`${sheet}:${axis}:${id.length > 0}`), false), 1)).toEqual(['absentDropped']);
+    expect(new Set(asked)).toEqual(new Set(['d:row:true']));
+    // and the column of the cell
+    const w = world();
+    const cell = anchorRefs(sparkline, 'sheet', 'd', w.anchor);
+    deleteCols(w.sheets.get('d') as Lines, 5, 1);
+    expect(resolveRefs(sparkline, cell, 'd', { ...w.resolve, deleted: (_s, axis) => axis !== 'col' }).notes.map((n) => n.reason)).toEqual(['absentDropped']);
+    expect(resolveRefs(sparkline, cell, 'd', { ...w.resolve, deleted: (_s, axis) => axis === 'col' }).notes.map((n) => n.reason)).toEqual(['dropped']);
+    // a range of which nothing is in the sheet stays where the file had it, told as deleted or as not in the sheet
+    const range = '<xm:sqref>B2:C3</xm:sqref>';
+    const wr = world();
+    const ar = anchorRefs(range, 'sheet', 'd', wr.anchor);
+    deleteRows(wr.sheets.get('d') as Lines, 1, 2);
+    expect(resolveRefs(range, ar, 'd', wr.resolve).notes.map((n) => n.reason)).toEqual(['deleted']);
+    expect(resolveRefs(range, ar, 'd', { ...wr.resolve, deleted: () => true }).notes.map((n) => n.reason)).toEqual(['deleted']);
+    expect(resolveRefs(range, ar, 'd', { ...wr.resolve, deleted: () => false }).notes.map((n) => n.reason)).toEqual(['absent']);
+    // (one corner that was deleted and one that is only not there: not told as deleted)
+    expect(resolveRefs(range, ar, 'd', { ...wr.resolve, deleted: (_s, _a, id) => id === 'dr1' }).notes.map((n) => n.reason)).toEqual(['absent']);
+  });
+
   it('goes with its cell: a sparkline whose cell is wiped is left out whole, with the group and the extension when it was the last; an unwiped or partly wiped one stays', () => {
     const one = (cell: string, data = 'Data!B2:E2'): string => `<x14:sparkline><xm:f>${data}</xm:f><xm:sqref>${cell}</xm:sqref></x14:sparkline>`;
     const wrap = (inner: string): string => `<extLst><ext uri="u"><x14:sparklineGroups><x14:sparklineGroup type="column"><x14:colorSeries rgb="FF000000"/><x14:sparklines>${inner}</x14:sparklines></x14:sparklineGroup></x14:sparklineGroups></ext></extLst>`;

@@ -391,4 +391,65 @@ describe('a sort, an undo and a redo', () => {
     expect(wb.redo()).toBe(true);
     expect(ranges(await (await save(wb)).text('xl/worksheets/sheet1.xml'))).toEqual(shrunk);
   });
+
+  it('the indicator is worked out again after a change of the rows and columns (an insert, a delete, an undo of one), and not after an edit of a cell: the kept ranges do not depend on the cells', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const sheet = sheetNamed(wb, 'Sparks');
+    const first = wb.getPreservedContent();
+    expect(wb.getPreservedContent()).toBe(first);
+    // (a cell of the data, a cell outside it, a formula: no new answer)
+    sheet.setCellValue(1, 1, 99);
+    sheet.setCellValue(40, 7, 'x');
+    wb.setCellValue(sheet.id, 2, 2, 5);
+    expect(wb.getPreservedContent()).toBe(first);
+    // (a change of the lines does)
+    wb.recordHistory();
+    sheet.insertRows(0, 1);
+    const inserted = wb.getPreservedContent();
+    expect(inserted).not.toBe(first);
+    expect(wb.getPreservedContent()).toBe(inserted);
+    sheet.deleteCols(1, 4);
+    const deleted = wb.getPreservedContent();
+    expect(deleted).not.toBe(inserted);
+    expect(deleted.sheets[0].told).toHaveLength(6);
+    expect(wb.undo()).toBe(true);
+    const undone = wb.getPreservedContent();
+    expect(undone).not.toBe(deleted);
+    expect(undone.sheets[0].told).toEqual([]);
+    // (the heirs a delete wrote are part of what it is made of: a delete that has none new and one that has)
+    const other = await opened('sparklines.xlsx');
+    const o = sheetNamed(other, 'Sparks');
+    const before = other.getPreservedContent();
+    o.deleteCols(1, 1);
+    expect(other.getPreservedContent()).not.toBe(before);
+  });
+
+  it('a corner line that is not in the sheet and was not deleted is told as that (two edits at one index can leave it so), a deleted one as deleted; both in the indicator and the export', async () => {
+    const wb = await opened('sparklines.xlsx');
+    const sheet = sheetNamed(wb, 'Sparks');
+    // (the order maps lose the lines of the data's columns B:E without a delete: no heirs for them)
+    const { rowOrder, colOrder } = sheet.snapshotOrderMaps();
+    for (let c = 1; c <= 4; c++) colOrder.delete(c);
+    sheet.replaceOrderMaps(rowOrder, colOrder);
+    const out = await save(wb);
+    const told = kept(out.warnings);
+    expect(told).toHaveLength(6);
+    expect(told[0]).toBe('xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) Sparks!B2:E2: the rows or columns the range covered are no longer in the sheet (none of them was deleted: two peers changed the same place at once, and the order of the lines kept one change), so it stays where the file had it.');
+    expect(told.join('\n')).not.toMatch(/were all deleted|row or column was deleted/);
+    expect(wb.getPreservedContent().sheets[0].told).toEqual(told);
+    // the cells of the sparklines are gone the same way: they are not written, and that is told as not in the sheet
+    const cells = await opened('sparklines.xlsx');
+    const s2 = sheetNamed(cells, 'Sparks');
+    const maps = s2.snapshotOrderMaps();
+    maps.colOrder.delete(1);
+    maps.colOrder.delete(2);
+    s2.replaceOrderMaps(maps.rowOrder, maps.colOrder);
+    const sparks = kept((await save(cells)).warnings);
+    expect(sparks.length).toBeGreaterThan(0);
+    expect(sparks.join('\n')).not.toMatch(/row or column was deleted/);
+    // a delete that is made is told as deleted
+    const deleted = await opened('sparklines.xlsx');
+    sheetNamed(deleted, 'Sparks').deleteCols(1, 4);
+    expect(kept((await save(deleted)).warnings)[0]).toContain('were all deleted');
+  });
 });

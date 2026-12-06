@@ -153,6 +153,16 @@ interface SheetSnapshot {
   colCount: number;
 }
 
+/** A number for the heirs map a sheet holds now (a new map, which every change of them makes, is a new number): `0` for none. */
+const heirsStamps = new WeakMap<object, number>();
+let heirsCount = 0;
+function heirsStamp(heirs: object | undefined): number {
+  if (heirs === undefined) return 0;
+  let n = heirsStamps.get(heirs);
+  if (n === undefined) heirsStamps.set(heirs, (n = ++heirsCount));
+  return n;
+}
+
 export class WorkbookImpl implements Workbook {
   id: string;
   name: string;
@@ -416,8 +426,9 @@ export class WorkbookImpl implements Workbook {
    * rows and columns of its sheet (`xlsx.package.keptAnchor`). Nothing here is editable: it is written back as it was, with its ranges where the rows and columns are now.
    */
   getPreservedContent(): PreservedContent {
-    // (the canvas asks on every render: the answer is kept while nothing that it is made of has changed: the sheets and their rows and columns, the kept graph, the parts)
-    const key = `${this.keptGeneration}|${this.opaqueParts.size}|${[...this.sheets.values()].map((s) => `${s.id}:${s.name}:${(s as SheetImpl).getContentVersion()}`).join(',')}`;
+    // (the canvas asks on every render: the answer is kept while nothing that it is made of has changed: the sheets, their rows and columns (the structure, and the heirs of the
+    // corners a delete took away), the kept graph, the parts. An edit of a cell changes none of them: the kept ranges are resolved from the order of the lines, not the cells)
+    const key = `${this.keptGeneration}|${this.opaqueParts.size}|${[...this.sheets.values()].map((s) => `${s.id}:${s.name}:${(s as SheetImpl).getStructureVersion()}:${heirsStamp(s.config.keptHeirs)}`).join(',')}`;
     if (this.keptCache?.key !== key) this.keptCache = { key, content: this.preservedContent() };
     return this.keptCache.content;
   }

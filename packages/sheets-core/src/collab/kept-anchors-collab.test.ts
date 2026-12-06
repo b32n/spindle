@@ -451,9 +451,11 @@ describe('kept content that names cells, in a room', () => {
         expect([label, written.length]).toEqual([label, present.length * 3]);
         if (present.length > 0) {
           expect([label, written[0]]).toEqual([label, grid ?? 'Sparks!B2:E2']);
-          expect([label, out.told.some((t) => t.includes('were all deleted'))]).toEqual([label, grid === undefined]);
+          expect([label, out.told.some((t) => t.includes('were all deleted') || t.includes('are no longer in the sheet (none of them was deleted'))]).toEqual([label, grid === undefined]);
         }
-        expect([label, out.told.some((t) => t.includes('its row or column was deleted'))]).toEqual([label, present.length < 2]);
+        // (nobody deleted the column of a cell, so what is told is that it is not in the sheet, never that it was deleted)
+        expect([label, out.told.some((t) => t.includes('its row or column is no longer in the sheet (it was not deleted'))]).toEqual([label, present.length < 2]);
+        expect([label, out.told.some((t) => t.includes('its row or column was deleted'))]).toEqual([label, false]);
       }
     };
     await agree('after the deletes');

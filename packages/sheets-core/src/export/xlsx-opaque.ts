@@ -1,7 +1,7 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
-import { ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
+import { MAX_KEPT_WARNINGS, ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
 import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
 import type { WorkbookData } from '../types';
@@ -76,9 +76,6 @@ export interface KeptForExport {
   /** The lines for `onWarning`: one for each thing that did not follow, the first 20 one by one and the rest counted. */
   warnings: string[];
 }
-
-/** The most lines the export tells one by one (the others are counted in the last). */
-const MAX_KEPT_WARNINGS = 20;
 
 /** `fileNames` are the names the sheets have in the file (by sheet id), when they differ from the editor's. */
 export async function keptForExport(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): Promise<KeptForExport> {
