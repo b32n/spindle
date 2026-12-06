@@ -253,6 +253,10 @@ describe('the parts a model holds (they are written as they are, so they are loo
     ['nesting past the depth the importers bound', nested(300), /not well-formed/],
     ['more attributes than the importers bound', `<d ${Array.from({ length: 1100 }, (_, i) => `a${i}="1"`).join(' ')}/>`, /not well-formed/],
     ['markup that is not well-formed', '<d><e></d>', /not well-formed/],
+    ['an unquoted encoding in the XML declaration', '<?xml version="1.0" encoding=UTF-7?><d/>', /not the one the XML grammar has/],
+    ['an unterminated quote in the XML declaration', '<?xml version="1.0 encoding="UTF-7"?><d/>', /not the one the XML grammar has/],
+    ['the XML declaration names out of order', '<?xml encoding="UTF-8" version="1.0"?><d/>', /not the one the XML grammar has/],
+    ['an upper-case XML declaration', '<?xml VERSION="1.0"?><d/>', /not the one the XML grammar has/],
   ];
 
   it.each(bad)('does not write a part with %s, and tells it', async (_what, text, why) => {
