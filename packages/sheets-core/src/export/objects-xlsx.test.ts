@@ -267,3 +267,27 @@ describe('what the import cuts is told', () => {
     expect(loss.items.find((i) => i.id === 'xlsx.package.sizeLimit' && /picture/.test(i.label))).toMatchObject({ count: 2, state: 'kept' });
   });
 });
+
+describe('open, export, open again: every fixture keeps its objects', () => {
+  const roots = [FIXTURES, path.resolve(__dirname, '../../../../e2e/fixtures')];
+  const files = roots.flatMap((root) => fs.readdirSync(root).filter((f) => /\.xlsx$/.test(f) && !/^edge-/.test(f)).map((f) => path.join(root, f)));
+
+  it.each(files.map((f) => [path.relative(path.resolve(__dirname, '../../../..'), f), f] as const))('%s', async (_name, file) => {
+    const dump = (wb: WorkbookImpl): unknown =>
+      wb.getData().sheets.map((s) => {
+        const sheet = wb.getSheet(s.id) as SheetImpl;
+        return sheet.getResolvedObjects().map((r) => [r.object.kind, r.object.name, r.object.alt, r.object.image?.shown, r.from && [r.from.row, r.from.col, r.from.rowOff, r.from.colOff], r.to && [r.to.row, r.to.col, r.to.rowOff, r.to.colOff], r.object.anchor.pos, r.stays ?? null]);
+      });
+    const a = new WorkbookImpl('a', 'A');
+    await importFromXlsx(new Uint8Array(fs.readFileSync(file)), a);
+    const b = new WorkbookImpl('b', 'B');
+    await importFromXlsx(await exportToXlsx(a), b);
+    expect(dump(b)).toEqual(dump(a));
+    // and the second write is the same drawing as the first
+    const first = await JSZip.loadAsync(await exportToXlsx(a));
+    const second = await JSZip.loadAsync(await exportToXlsx(b));
+    const drawings = Object.keys(first.files).filter((n) => /^xl\/drawings\/drawing\d+\.xml$/.test(n));
+    expect(Object.keys(second.files).filter((n) => /^xl\/drawings\/drawing\d+\.xml$/.test(n))).toEqual(drawings);
+    for (const n of drawings) expect(await second.file(n)!.async('string')).toBe(await first.file(n)!.async('string'));
+  });
+});
