@@ -97,6 +97,11 @@ describe('reading the objects of grid-objects.xlsx', () => {
     expect(kept(out.warnings)).toEqual([]);
   });
 
+  it('says in the indicator how many anchors of the drawing are kept as written and neither drawn nor moved', async () => {
+    const { wb } = await opened('grid-objects.xlsx', { limits: { maxObjects: 6 } });
+    expect(wb.getPreservedContent().sheets[0].items.slice(-1)[0]).toEqual({ label: 'drawing objects that are kept as written, not drawn or moved', count: 2 });
+  });
+
   it('lists what it keeps for the editor’s indicator by what is in the drawing, with the pictures shown read only', async () => {
     const { wb } = await opened('grid-objects.xlsx');
     const sheet = wb.getPreservedContent().sheets[0];
@@ -331,6 +336,21 @@ describe('anchoring the objects of a reader’s result', () => {
     });
     expect(missing.getObjects()).toEqual([]);
     expect(missing.config.objectsRest).toBe(8);
+    // (a result with no bytes at all, a drawing the graph does not name)
+    const none = await again((_o, result) => {
+      delete result.opaqueParts;
+    });
+    expect(none.config.objectsRest).toBe(8);
+    const unnamed = await again((o) => {
+      for (const object of o.objects ?? []) object.drawing = 'xl/drawings/other.xml';
+    });
+    expect(unnamed.config.objectsRest).toBe(8);
+    // (a workbook that keeps no graph)
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    const result = await importXlsx(load('grid-objects.xlsx'));
+    wb.opaque = undefined;
+    anchorSheets(wb, [sheet.id], result);
+    expect((wb.getSheet() as SheetImpl).config.objectsRest).toBe(8);
   });
 });
 
