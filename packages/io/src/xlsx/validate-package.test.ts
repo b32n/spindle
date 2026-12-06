@@ -564,6 +564,16 @@ describe('validateXlsxPackage: parts kept as written', () => {
     expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/legacy8.xml', new Uint8Array([0x41, 0, 0, 0, 0x99, 0xfe])))).some((p) => /legacy8\.xml is a kept part that holds bytes that cannot be checked/.test(p))).toBe(true);
     // (a binary part with the words inside is not markup)
     expect((await validateXlsxPackage(await withEntry(good, 'xl/media/e.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...enc.encode('<!DOCTYPE <!ENTITY <?')])))).filter((p) => p.includes('xl/media/e.png is a kept part that holds'))).toEqual([]);
+    // (the XML declaration of a kept markup part is the one the XML grammar has, or the part cannot be checked; one that has it is kept)
+    for (const [what, d] of [['unquoted UTF-7', '<?xml version="1.0" encoding=UTF-7?><xml/>'], ['unterminated quote', '<?xml version="1.0 encoding="UTF-7"?><xml/>'], ['unquoted UTF-8', '<?xml version="1.0" encoding=UTF-8?><xml/>']]) {
+      const name = 'xl/drawings/legacy7.vml';
+      const problems = (await validateXlsxPackage(await withEntry(good, name, d))).filter((p) => p.includes(`${name} is a kept part that holds`));
+      expect([what, problems.length]).toEqual([what, 1]);
+      expect(problems[0]).toMatch(/not the one the XML grammar has \(it cannot be checked\)/);
+    }
+    const ebcdic = ENCODINGS.find(([n]) => n === 'EBCDIC cp037')![1];
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/legacy7.vml', new Uint8Array([...enc.encode('<?xml version="1.0" encoding=cp037?>'), ...ebcdic('<!DOCTYPE x><x/>')])))).some((p) => /legacy7\.vml is a kept part that holds an XML declaration that is not the one/.test(p))).toBe(true);
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/legacy7.vml', `<?xml version='1.0' encoding='windows-1252' standalone='yes'?><xml/>`))).filter((p) => p.includes('legacy7.vml is a kept part'))).toEqual([]);
     // (the writer's own legacy drawing is looked at as an XML part, in any case)
     expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/vmlDrawing1.vml', '<!doctype xml><xml/>'))).some((p) => /vmlDrawing1\.vml holds a DOCTYPE or an entity declaration/.test(p))).toBe(true);
   });

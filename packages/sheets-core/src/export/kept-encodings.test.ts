@@ -78,3 +78,52 @@ describe('a payload in a kept part is refused in every encoding, by the whole im
     expect((await JSZip.loadAsync(await exportToXlsx(wb))).file(PART)).toBeNull();
   });
 });
+
+// The XML declaration of a kept markup part must be the one the XML grammar has: one that is not (an unquoted value, a quote never closed) cannot be checked,
+// whatever encoding a lenient reader might take from it, and the part is refused by the import, the export and the validator.
+describe('a kept part whose XML declaration is not the one the XML grammar has', () => {
+  const ebcdic = ENCODINGS.find(([name]) => name === 'EBCDIC cp037')![1];
+  const ascii = (s: string): Uint8Array => new TextEncoder().encode(s);
+  const join = (a: Uint8Array, b: Uint8Array): Uint8Array => new Uint8Array([...a, ...b]);
+  const bad: Array<[string, Uint8Array]> = [
+    ['unquoted UTF-7', ascii('<?xml version="1.0" encoding=UTF-7?><xml/>')],
+    ['unterminated quote', ascii('<?xml version="1.0 encoding="UTF-7"?><xml/>')],
+    ['unquoted cp037 and an EBCDIC DOCTYPE', join(ascii('<?xml version="1.0" encoding=cp037?>'), ebcdic('<!DOCTYPE x><x/>'))],
+    ['unquoted UTF-8 (a searched name)', ascii('<?xml version="1.0" encoding=UTF-8?><xml/>')],
+  ];
+
+  it.each(bad)('import: %s', async (_what, payload) => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    const imported = await importFromXlsx(await withPayload(payload), wb);
+    expect(imported.loss.items.some((i) => i.id === 'xlsx.package.invalidParts')).toBe(true);
+    const read = await importXlsx(await withPayload(payload));
+    expect(read.opaqueDropped).toEqual([expect.objectContaining({ reason: 'invalid', detail: expect.stringContaining('not the one the XML grammar has') })]);
+    expect(wb.opaque?.parts.some((p) => p.name === PART)).toBe(false);
+    expect((await JSZip.loadAsync(await exportToXlsx(wb))).file(PART)).toBeNull();
+  });
+
+  it.each(bad)('export: %s', async (_what, payload) => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(new Uint8Array(fs.readFileSync(FILE)), wb);
+    const kept = wb.opaque?.parts.find((p) => p.name === PART) as { hash: string };
+    const held = wb.opaqueParts.get(kept.hash) as { bytes: Uint8Array };
+    wb.opaqueParts.set(kept.hash, { ...held, bytes: payload } as never);
+    const warnings: string[] = [];
+    const out = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    expect((await JSZip.loadAsync(out)).file(PART)).toBeNull();
+    expect(warnings.some((m) => m.includes('xlsx.package.invalidParts') && m.includes(PART))).toBe(true);
+  });
+
+  it('keeps a part with a strict declaration (single quotes, standalone, windows-1252)', async () => {
+    for (const d of [`<?xml version='1.0' encoding='windows-1252' standalone='yes'?><xml/>`, `<?xml version="1.0" encoding="UTF-8" standalone="no" ?><xml/>`]) {
+      const wb = new WorkbookImpl('wb', 'WB');
+      const imported = await importFromXlsx(await withPayload(ascii(d)), wb);
+      expect(imported.loss.items.filter((i) => i.id === 'xlsx.package.invalidParts')).toEqual([]);
+      expect(wb.opaque?.parts.some((p) => p.name === PART)).toBe(true);
+      const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+      expect(zip.file(PART)).not.toBeNull();
+      zip.file(PART, ascii(d), { createFolders: false });
+      expect(await validateXlsxPackage(await zip.generateAsync({ type: 'uint8array' }))).toEqual([]);
+    }
+  });
+});

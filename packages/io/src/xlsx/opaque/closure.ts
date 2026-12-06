@@ -159,7 +159,7 @@ function textViews(bytes: Uint8Array): Array<{ text: string; whole: boolean }> {
   const views = [{ text: decodePart(bytes), whole: false }];
   if (bytes.includes(0)) views.push({ text: new TextDecoder('latin1').decode(bytes.filter((b) => b !== 0)), whole: false });
   const prologue = ebcdicPrologue(bytes);
-  const declared = !prologue && views.some(({ text }) => declaredEncodings(markupFrom(text) ?? '').some((e) => EBCDIC_ENCODING.test(e)));
+  const declared = !prologue && views.some(({ text }) => EBCDIC_ENCODING.test(xmlDeclaration(markupFrom(text) ?? '')?.encoding ?? ''));
   if (prologue || declared) {
     let text = '';
     for (const b of bytes) text += EBCDIC[b];
@@ -177,20 +177,18 @@ const isMarkupType = (contentType: string): boolean => /vmldrawing|(?:\+xml|\/xm
 /** The encodings the views of `textViews` cover: Unicode, ASCII, the ISO-8859 and windows-125x pages (ASCII-compatible, the declarations are the same bytes), and the EBCDIC pages searched. */
 const SEARCHED_ENCODING = /^(?:utf-?8|utf-?16(?:le|be)?|utf-?32(?:le|be)?|ucs-?[24]|us-ascii|ascii|iso[-_]?8859-\d{1,2}|windows-125\d|cp125\d|cp-?037|cp-?500|ibm-?037|ibm-?500|ebcdic-cp-(?:us|ca|nl|wt|ch))$/i;
 
+/** The XML declaration as the XML 1.0 grammar has it (`XMLDecl`, productions 23 to 36): `<?xml` S version=quoted [S encoding=quoted] [S standalone=quoted] S? `?>`, quotes matched, names in that order and in lower case. */
+const XML_DECLARATION = /^<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(?:"1\.[0-9]+"|'1\.[0-9]+')(?:[ \t\r\n]+encoding[ \t\r\n]*=[ \t\r\n]*(?:"([A-Za-z][A-Za-z0-9._-]*)"|'([A-Za-z][A-Za-z0-9._-]*)'))?(?:[ \t\r\n]+standalone[ \t\r\n]*=[ \t\r\n]*(?:"(?:yes|no)"|'(?:yes|no)'))?[ \t\r\n]*\?>/;
+
 /**
- * The encodings the XML declaration at the start of markup names: every `encoding=` of the declaration (up to its `?>`), read as tokens, so that the text
- * of an attribute value (`a=">"`, `foo="encoding='UTF-8'"`) is a value and is skipped, and one that comes after it is seen. A reader that is lenient about a
- * declaration may honour any of them, so all must be searched.
+ * The XML declaration at the start of markup: `undefined` when the markup does not begin with `<?xml` (as a name: `<?xml-stylesheet` is another instruction),
+ * `null` when it does and the declaration is not the one the XML grammar has (an unquoted or unterminated value, names out of order, another case: a
+ * lenient reader may honour what a strict one refuses, so the part cannot be checked), else the encoding it names (`''` when it names none).
  */
-function declaredEncodings(markup: string): string[] {
-  if (!/^<\?xml\s/i.test(markup)) return [];
-  const found: string[] = [];
-  for (const token of markup.matchAll(/\?>|"[^"]*"|'[^']*'|\bencoding\s*=\s*(?:"([^"]*)"|'([^']*)')|[^"']/gi)) {
-    if (token[0] === '?>') break;
-    const value = token[1] ?? token[2];
-    if (value !== undefined) found.push(value);
-  }
-  return found;
+function xmlDeclaration(markup: string): { encoding: string } | null | undefined {
+  if (!/^<\?xml(?=[\s?])/i.test(markup)) return undefined;
+  const match = XML_DECLARATION.exec(markup);
+  return match ? { encoding: match[1] ?? match[2] ?? '' } : null;
 }
 
 /**
@@ -198,7 +196,7 @@ function declaredEncodings(markup: string): string[] {
  * detects), or `undefined`. A part that begins with a binary signature (`SIGNATURES`) and has a type that is not markup is binary and is not searched; one
  * of a markup type (VML, XML) is searched all the same (it is no image, and a tolerant reader may skip a prefix), as a whole. Every other part is read in each
  * plausible encoding (`textViews`) and searched for a DOCTYPE and an entity declaration; where a view is markup, also for a processing instruction other
- * than the XML declaration (Office writes none in a part of a package), and its XML declaration must name an encoding that is searched (`SEARCHED_ENCODING`:
+ * than the XML declaration (Office writes none in a part of a package), and its XML declaration must be the one the XML grammar has and name an encoding that is searched (`SEARCHED_ENCODING`:
  * UTF-7, ISO-2022, SCSU and the like are not decoded, so nothing hidden in them could be seen). A part of a markup content type (`contentType`) that has
  * a zero byte in its first KiB and is markup in no encoding cannot be checked and is refused as such; a part of any other type with no signature
  * (printer settings) is searched and kept.
@@ -216,8 +214,9 @@ export function unsafeBytes(bytes: Uint8Array, contentType = ''): string | undef
     markup = true;
     const instruction = unsafeInstruction(from);
     if (instruction !== undefined) return instruction;
-    const encoding = declaredEncodings(from).find((e) => !SEARCHED_ENCODING.test(e));
-    if (encoding !== undefined) return `an XML declaration that names the encoding ${abbreviate(encoding)} (it cannot be checked)`;
+    const declaration = xmlDeclaration(from);
+    if (declaration === null) return 'an XML declaration that is not the one the XML grammar has (it cannot be checked)';
+    if (declaration !== undefined && declaration.encoding !== '' && !SEARCHED_ENCODING.test(declaration.encoding)) return `an XML declaration that names the encoding ${abbreviate(declaration.encoding)} (it cannot be checked)`;
   }
   if (!markup && markupType && bytes.subarray(0, 1024).includes(0)) return 'bytes that cannot be checked (a zero byte, and no encoding of markup)';
   return undefined;

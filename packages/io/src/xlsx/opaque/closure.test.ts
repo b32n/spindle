@@ -271,12 +271,20 @@ describe('unsafeBytes: decode, then search; binary only by a signature', () => {
       expect([e, unsafeBytes(decl(e), vml)]).toEqual([e, undefined]);
     }
     // (every encoding of the declaration is looked at: a value that holds `>` or `encoding=` is a value, and a later one counts; the first searched one does not excuse the rest)
-    for (const d of [`<?xml version="1.0" a=">" encoding="UTF-7"?><x/>`, `<?xml version="1.0" foo="encoding='UTF-8'" encoding="UTF-7"?><x/>`, `<?xml encoding="UTF-8" encoding="UTF-7"?><x/>`, `<?xml version='1.0' a='>' ENCODING = 'SCSU' ?><x/>`]) {
+    for (const d of [`<?xml version="1.0" a=">" encoding="UTF-7"?><x/>`, `<?xml version="1.0" foo="encoding='UTF-8'" encoding="UTF-7"?><x/>`, `<?xml encoding="UTF-8" encoding="UTF-7"?><x/>`, `<?xml version='1.0' a='>' ENCODING = 'SCSU' ?><x/>`,
+      // (the declaration must be the one the XML grammar has: a value that is not quoted, a quote never closed, names out of order or in another case, an attribute it has not)
+      `<?xml version="1.0" encoding=UTF-7?><x/>`, `<?xml version="1.0 encoding="UTF-7"?><x/>`, `<?xml version="1.0" encoding="UTF-7?><x/>`, `<?xml version="1.0" encoding='UTF-7"?><x/>`, `<?xml version=1.0 encoding="UTF-8"?><x/>`,
+      `<?xml encoding="UTF-8" version="1.0"?><x/>`, `<?xml version="1.0" standalone="yes" encoding="UTF-8"?><x/>`, `<?xml version="1.0" ENCODING="UTF-8"?><x/>`, `<?xml version="1.0"encoding="UTF-8"?><x/>`,
+      `<?xml version="1.0" encoding="UTF-8" standalone=yes?><x/>`, `<?xml version="1.0" encoding="UTF-8" standalone="maybe"?><x/>`, `<?xml version="2.0" encoding="UTF-8"?><x/>`, `<?xml version="1.0" encoding="UTF-8" foo="x"?><x/>`, `<?xml version="1.0" encoding="UTF-8"><x/>`, '<?xml?><x/>', '<?xml ?><x/>',
+      `<?xml version="1.0" encoding="UTF&#45;8"?><x/>`, `<?xml version="1.0" encoding=""?><x/>`, `<?xml version="1.0" encoding="8bit"?><x/>`]) {
       expect([d, unsafeBytes(enc(d), vml)]).toEqual([d, expect.stringMatching(/cannot be checked/)]);
     }
-    for (const d of [`<?xml version="1.0" a=">" encoding="UTF-8"?><x/>`, `<?xml version="1.0" foo="encoding='UTF-7'" encoding="UTF-8"?><x/>`, `<?xml version="1.0" foo="encoding='UTF-7'"?><x/>`, `<?xml version="1.0" encoding="UTF-8"?><x a="encoding='UTF-7'"/>`]) {
+    for (const d of [`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><x/>`, `<?xml version='1.0' encoding='UTF-8' standalone='no'?><x/>`, `<?xml version = "1.0"\n encoding\t=\r\n'windows-1252' ?><x/>`, `<?xml version="1.1" encoding="ISO-8859-2"?><x/>`, `<?xml version="1.0" standalone="yes" ?><x/>`, `<?xml version="1.0"?><x/>`, `<?xml version="1.0" encoding="UTF-8"?><x a="encoding='UTF-7'"/>`]) {
       expect([d, unsafeBytes(enc(d), vml)]).toEqual([d, undefined]);
     }
+    // (another case of the name is no XML declaration: the processing instruction check refuses it first)
+    expect(unsafeBytes(enc('<?XML version="1.0" encoding="UTF-8"?><x/>'), vml)).toMatch(/processing instruction/);
+    expect(unsafeBytes(enc('<?xml version="1.0" encoding=UTF-7?><x/>'), vml)).toMatch(/not the one the XML grammar has/);
     expect(unsafeBytes(enc('<?xml version="1.0"?><x/>'), vml)).toBeUndefined();
     expect(unsafeBytes(enc('<x encoding="UTF-7"/>'), vml)).toBeUndefined();
     // (the name is shortened in the reason)
@@ -298,6 +306,8 @@ describe('unsafeBytes: decode, then search; binary only by a signature', () => {
       // (ASCII bytes after the declaration stay kept: the EBCDIC view of them holds nothing)
       expect(unsafeBytes(join(head, enc('<x a="b">text</x>')), vml)).toBeUndefined();
     }
+    // (an unquoted encoding is no declaration of EBCDIC and no view of it is built: the part is refused for its declaration, so the payload is not kept)
+    expect(unsafeBytes(join(enc('<?xml version="1.0" encoding=cp037?>'), ebcdic('<!DOCTYPE x><x/>')), vml)).toMatch(/not the one the XML grammar has/);
     // (no EBCDIC name declared, no EBCDIC view: the same bytes are not searched as EBCDIC)
     const hidden = join(enc('<?xml version="1.0" encoding="UTF-8"?>'), ebcdic('<!DOCTYPE x><x/>'));
     expect(unsafeBytes(hidden, vml)).toBeUndefined();
