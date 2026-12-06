@@ -152,7 +152,7 @@ describe('sniffImage: vector, metafile and unknown content', () => {
     expect(sniffImage(bytes(''))).toEqual({ format: 'unknown' });
   });
 
-  it('answers in time for a megabyte of markup that is nothing but comments (a prefix of 4 KiB is read)', () => {
+  it('is not fooled by a megabyte of markup that is nothing but comments (a prefix of 4 KiB is read; the time it takes is measured in a child process, in reader-objects-hostile.test.ts)', () => {
     expect(sniffImage(bytes('<!--'.repeat(300_000)))).toEqual({ format: 'unknown' });
   });
 });

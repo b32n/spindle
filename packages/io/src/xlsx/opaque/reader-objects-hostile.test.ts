@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
-import { DETECT_PROBE, describeHeavy, importInChild, SURVIVED, survived } from '../read/hostile/child';
+import { resolve } from 'node:path';
+import { DETECT_PROBE, describeHeavy, importInChild, runChild, SURVIVED, survived } from '../read/hostile/child';
 import { MAIN_NS, REL_NS, relsXml } from '../read/test-support';
 
 // Hostile drawings (S16), imported in child processes with a limited heap and a time limit: memory and time are facts a process proves by surviving, not numbers read in this process (they
@@ -41,6 +42,28 @@ describeHeavy('hostile drawings, in child processes', () => {
     expect(run.probe.limitLoss).toEqual(expect.arrayContaining([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: 'drawing object(s) not modelled', count: 20_000, state: 'kept' })]));
     // (the warnings do not grow with the file)
     expect(run.probe.warnings).toBeLessThan(10);
+  });
+
+  it('the image sniffer on a megabyte of comments, and on SVGs of the most bytes that are nothing but comments, links, links with a run of white space after them, or url references: each answers at once, in a small heap, and an SVG of megabytes is refused by its size before it is read', () => {
+    const run = runChild<Record<string, { format: string; refused?: string; ms: number }>>(resolve(__dirname, '../read/hostile/sniff-probe.ts'), [], { heapMb: 128, timeoutMs: 30_000 });
+    expect({ status: run.status, signal: run.signal }).toEqual({ status: 0, signal: null });
+    expect(run.out.comments).toMatchObject({ format: 'unknown' });
+    for (const name of ['svgComments', 'svgLinks', 'svgHrefSpaces', 'svgUrls']) expect([name, run.out[name].format]).toEqual([name, 'svg']);
+    expect(run.out.svgComments.refused).toBeUndefined();
+    expect(run.out.svgLinks.refused).toBeUndefined();
+    expect(run.out.svgHrefSpaces.refused).toBeUndefined();
+    expect(run.out.svgUrls.refused).toBeUndefined();
+    expect(run.out.svgOver).toEqual({ format: 'svg', refused: 'bytes', ms: expect.any(Number) });
+    // (what the child took is generous: a second each; a quadratic scan of 256 KiB takes minutes)
+    for (const r of Object.values(run.out)) expect(r.ms).toBeLessThan(1_000);
+  });
+
+  it('a limit that is not a number (NaN, which a child gets as null) does not take the cap away: 30,000 anchors under the default of 20,000 objects give 20,000 objects and 10,000 anchors that stay', async () => {
+    const anchor = (i: number): string => `<xdr:oneCellAnchor>${corner('from', i % 100, Math.floor(i / 100))}<xdr:ext cx="10" cy="10"/>${pic('rId1')}</xdr:oneCellAnchor>`;
+    const bytes = await book(Array.from({ length: 30_000 }, (_, i) => anchor(i)).join(''));
+    const run = importInChild(bytes, { heapMb: 1024, timeoutMs: 240_000, limits: { maxObjects: Number.NaN, maxImages: undefined } });
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.objects).toMatchObject({ count: 20_000, rest: 10_000 });
   });
 
   it('a drawing of over 16 MB that is a few hundred KB of zip (200,000 anchors) is refused by the ratio of the part, before anything of it is read', async () => {

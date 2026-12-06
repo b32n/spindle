@@ -479,24 +479,31 @@ describe('a room that holds objects', () => {
       return x / 0x1_0000_0000;
     };
   };
-  const operation = (rnd: () => number): ((s: SheetImpl) => void) => {
+  const operation = (rnd: () => number): ((s: SheetImpl, wb: WorkbookImpl) => void) => {
     const row = Math.floor(rnd() * 30);
     const col = Math.floor(rnd() * 14);
     const size = 5 + Math.floor(rnd() * 90);
-    const kind = Math.floor(rnd() * 8);
-    return (s) => {
+    // (the last three: a filter on the first column that shows only "North" (rows 2 to 6 of the sample are hidden, above the objects), the filter taken off, and a sort of the sheet by its second column)
+    const kind = Math.floor(rnd() * 11);
+    return (s, wb) => {
       if (kind === 0) s.insertRows(row, 1 + Math.floor(size / 40));
       else if (kind === 1) s.deleteRows(row, 1 + Math.floor(size / 40));
       else if (kind === 2) s.insertCols(col, 1);
       else if (kind === 3) s.deleteCols(col, 1);
       else if (kind === 4 || kind === 5) s.setRowHeight(row, size);
       else if (kind === 6) s.setColWidth(col, size * 2);
-      else s.hideRow(row);
+      else if (kind === 7) s.hideRow(row);
+      else if (kind === 8) wb.setFilter(0, { column: 0, type: 'text', criteria: { type: 'equals', value: 'North' } } as never);
+      else if (kind === 9) wb.clearFilter(0);
+      else {
+        wb.setSortOrder([{ column: 1, direction: size % 2 === 0 ? 'asc' : 'desc' }]);
+        wb.sortSheet();
+      }
     };
   };
 
-  describe('convergence under random concurrent inserts, deletes, hides and resizes (editAs twoCell, oneCell and absolute together)', () => {
-    const seeds = Array.from({ length: 10 }, (_, i) => i + 1);
+  describe('convergence under random concurrent inserts, deletes, hides, resizes, filters and sorts (editAs twoCell, oneCell and absolute together)', () => {
+    const seeds = Array.from({ length: 16 }, (_, i) => i + 1);
     it.each(seeds.flatMap((seed) => [[seed, [0, 1]], [seed, [1, 0]]] as Array<[number, number[]]>))('seed %i released %j: every peer, and a joiner, has the same corners and writes the same drawing', async (seed, release) => {
       const gates = [new GatedProvider(), new GatedProvider()];
       const room = `o-fuzz-${seed}-${release.join('')}`;
@@ -509,7 +516,7 @@ describe('a room that holds objects', () => {
       const rnd = lcg(seed * 7919);
       for (const peer of [a, b]) {
         const ops = Array.from({ length: 4 }, () => operation(rnd));
-        edit(peer, (s) => ops.forEach((op) => op(s)));
+        edit(peer, (s) => ops.forEach((op) => op(s, peer)));
       }
       release.forEach((i) => gates[i].release());
       await settle();

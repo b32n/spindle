@@ -515,6 +515,14 @@ describe('XLSX construct probes', () => {
     expect(findConstruct(id)?.count(parts)).toBe(expected);
   });
 
+  it('counts the shapes and the text boxes of a drawing whatever prefix the file gives its namespace, and `true` as the boolean of a text box', () => {
+    const drawing = mk(draw('<s:sp><s:cNvSpPr/></s:sp><s:sp><s:cNvSpPr txBox="true"/></s:sp><s:sp><s:cNvSpPr/></s:sp><s:spPr/><sp><cNvSpPr txBox="1"/></sp>'));
+    expect(findConstruct('objects.shapes')?.count(drawing)).toBe(2);
+    expect(findConstruct('objects.textBoxes')?.count(drawing)).toBe(2);
+    // (a text box that says txBox="0" is a shape)
+    expect(findConstruct('objects.textBoxes')?.count(mk(draw('<s:sp><s:cNvSpPr txBox="0"/></s:sp>')))).toBe(0);
+  });
+
   it.each(CONSTRUCTS.map((c) => [c.id, c] as const))(
     '%s counts nothing in an empty package',
     (_id, c) => {

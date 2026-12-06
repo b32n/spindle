@@ -559,12 +559,13 @@ export const CONSTRUCTS: XlsxConstruct[] = [
   {
     id: 'objects.shapes',
     label: 'Drawing shapes (not text boxes)',
-    count: (p) => inParts(p, drawings, /<xdr:sp\b/g) - inParts(p, drawings, /<xdr:cNvSpPr\b[^>]*\btxBox="1"/g),
+    // (the prefix of the drawing's namespace is the file's choice, and a boolean attribute is `1` or `true`)
+    count: (p) => inParts(p, drawings, /<(?:[\w.-]+:)?sp\b/g) - inParts(p, drawings, /<(?:[\w.-]+:)?cNvSpPr\b[^>]*\btxBox="(?:1|true)"/g),
   },
   {
     id: 'objects.textBoxes',
     label: 'Text boxes',
-    count: (p) => inParts(p, drawings, /<xdr:cNvSpPr\b[^>]*\btxBox="1"/g),
+    count: (p) => inParts(p, drawings, /<(?:[\w.-]+:)?cNvSpPr\b[^>]*\btxBox="(?:1|true)"/g),
   },
   {
     id: 'tables.listObjects',

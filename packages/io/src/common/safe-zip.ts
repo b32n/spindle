@@ -201,7 +201,19 @@ export interface SafeZipOptions {
   target?: string;
 }
 
-export const resolveLimits = (limits?: Partial<ImportLimits>): ImportLimits => ({ ...DEFAULT_IMPORT_LIMITS, ...limits });
+/**
+ * The limits of an import: the defaults, with each limit the caller gave that is a number from 0 up (0 cuts everything). One that is `undefined`, not a number, `NaN`, negative or infinite is
+ * the default: a spread of the options would let `{ maxImages: undefined }` or a `NaN` take a cap away, since every comparison with either is false.
+ */
+export function resolveLimits(limits?: Partial<ImportLimits>): ImportLimits {
+  const out: ImportLimits = { ...DEFAULT_IMPORT_LIMITS };
+  if (limits === undefined || limits === null) return out;
+  for (const key of Object.keys(DEFAULT_IMPORT_LIMITS) as Array<keyof ImportLimits>) {
+    const value = limits[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) out[key] = value;
+  }
+  return out;
+}
 
 const mb = (n: number): string => (n >= MB ? `${Math.round(n / MB)} MB` : `${n} bytes`);
 
