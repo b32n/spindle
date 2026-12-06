@@ -39,6 +39,7 @@ export const D8_EDITED: ReadonlyArray<{ name: string; fixture: string; what: str
   { name: 'grid-objects', fixture: 'grid-objects', what: 'the objects of the grid written again with no edit: four pictures (PNG, cropped JPEG, an SVG that holds a script, a GIF), an EMF, a chart, a shape and a text box', edit: () => undefined },
   { name: 'objects-shifted', fixture: 'grid-objects', what: 'two rows inserted above the objects and a column before them: every object that has cells is two rows down and one column right (the absolute GIF does not move), the chart series follow the data', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 2); s.insertCols(0, 1); } },
   { name: 'objects-deleted', fixture: 'grid-objects', what: 'rows 9 to 12 deleted, the rows the two-cell pictures cover: those objects stay where the file had them (Excel would delete them) and the export says so (xlsx.package.keptAnchor); the others move up four rows', edit: (wb) => { wb.getSheet().deleteRows(8, 4); } },
+  { name: 'objects-partly-deleted', fixture: 'grid-objects', what: 'rows 11 and 12 deleted, the last two rows the cropped two-cell picture covers: its bottom corner moves to the start of the row above them (offset 0), so the picture ends one row higher, the shape the editor gives it and Excel may give another (not Excel-verified); nothing is told, the object stays attached', edit: (wb) => { wb.getSheet().deleteRows(10, 2); } },
 ];
 
 /** The name of the file a `D8_EDITED` entry is written as (`22-sparklines-shifted.xlsx`). */
