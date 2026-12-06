@@ -11,6 +11,7 @@ import {
   objectLabel,
   objectRange,
   objectSpansHold,
+  objectsWithBadSpans,
   patchDrawing,
   patchesFor,
   resolveObject,
@@ -670,6 +671,94 @@ describe('patchesFor and patchDrawing: the anchor corners written where the cell
     expect(objectSpansHold(text, { from: { col: 1, row: 2, colOff: 0, rowOff: 0 }, spans: { from: span(0, 5) } })).toBe(false);
     expect(objectSpansHold(text, { from: { col: 1, row: 2, colOff: 0, rowOff: 0 }, to: { col: 4, row: 5, colOff: 0, rowOff: 0 }, spans: { from: o.spans.from } })).toBe(false);
     expect(objectSpansHold(text, { from: { col: 1, row: 2, colOff: 0, rowOff: 0 }, to: { col: 4, row: 5, colOff: 0, rowOff: 0 }, spans: { from: o.spans.from, to: span(0, 5, 'xdr:to') } })).toBe(false);
+  });
+});
+
+describe('the spans of all the objects of a drawing, looked at together', () => {
+  const four = (c: number, r: number): string => `<xdr:col>${c}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r}</xdr:row><xdr:rowOff>0</xdr:rowOff>`;
+  const anchorXml = (n: number): string => `<xdr:twoCellAnchor><xdr:from>${four(n, 1)}</xdr:from><xdr:to>${four(n, 5)}</xdr:to><xdr:sp/></xdr:twoCellAnchor>`;
+  const doc = `<xdr:wsDr>${anchorXml(1)}${anchorXml(2)}${anchorXml(3)}</xdr:wsDr>`;
+  /** The span of the `n`th `tag` element of `doc` (0-based). */
+  const spanOf = (tag: string, n: number, source = doc): { start: number; end: number; tag: string } => {
+    let at = -1;
+    for (let i = 0; i <= n; i++) at = source.indexOf(`<xdr:${tag}>`, at + 1);
+    return { start: at, end: source.indexOf(`</xdr:${tag}>`, at) + `</xdr:${tag}>`.length, tag: `xdr:${tag}` };
+  };
+  const anchorOf = (n: number, source = doc): { start: number; end: number; tag: string } => {
+    let at = -1;
+    for (let i = 0; i <= n; i++) at = source.indexOf('<xdr:twoCellAnchor>', at + 1);
+    return { start: at, end: source.indexOf('</xdr:twoCellAnchor>', at) + '</xdr:twoCellAnchor>'.length, tag: 'xdr:twoCellAnchor' };
+  };
+  const obj = (n: number, spans?: Partial<SheetObject['spans']>): SheetObject => object({ id: `o${n}`, spans: { from: spanOf('from', n), to: spanOf('to', n), anchor: anchorOf(n), ...spans } });
+  const bad = (objects: SheetObject[], source = doc): string[] => [...objectsWithBadSpans(source, objects)].map((o) => o.id).sort();
+
+  it('finds nothing wrong in objects whose spans are their own corners, inside their own anchors, apart from each other', () => {
+    expect(bad([obj(0), obj(1), obj(2)])).toEqual([]);
+    // (an absolute object has no corners: its anchor is all there is, and without one there is nothing to check)
+    expect(bad([object({ id: 'abs', anchor: { type: 'absolute', pos: { x: 1, y: 1 } }, spans: {} })])).toEqual([]);
+  });
+
+  it('leaves out both objects when the span of one is the corner of another: the one that was pointed at is wrong as well, whether or not it moves', () => {
+    expect(bad([obj(0, { from: spanOf('from', 1) }), obj(1), obj(2)])).toEqual(['o0', 'o1']);
+    expect(bad([obj(0), obj(1, { to: spanOf('to', 0) }), obj(2)])).toEqual(['o0', 'o1']);
+    // two objects that name the same corner of a third are all three
+    expect(bad([obj(0, { from: spanOf('from', 2) }), obj(1, { from: spanOf('from', 2) }), obj(2)])).toEqual(['o0', 'o1', 'o2']);
+    // the same corner twice for one object
+    expect(bad([obj(0, { to: spanOf('from', 0) })])).toEqual(['o0']);
+  });
+
+  it('requires a from span to be a from element and a to span a to element', () => {
+    expect(bad([obj(0, { from: spanOf('to', 0) })])).toEqual(['o0']);
+    expect(bad([obj(0, { to: spanOf('from', 0) })])).toEqual(['o0']);
+    expect(bad([obj(0, { to: { ...spanOf('to', 0), tag: 'xdr:from' } })])).toEqual(['o0']);
+  });
+
+  it('requires a span to hold, and to be inside the anchor element the object has', () => {
+    expect(bad([obj(0, { from: { ...spanOf('from', 0), end: spanOf('from', 0).end - 1 } })])).toEqual(['o0']);
+    // a corner of an object that has no anchor span cannot be placed inside one
+    expect(bad([obj(0, { anchor: undefined })])).toEqual(['o0']);
+    // a span that starts before its anchor, or ends after it
+    expect(bad([obj(1, { anchor: { ...anchorOf(1), start: spanOf('from', 1).start + 1 } })])).toEqual(['o1']);
+    expect(bad([obj(1, { anchor: { ...anchorOf(1), end: spanOf('to', 1).end - 1 } })])).toEqual(['o1']);
+  });
+
+  it('requires the anchor span to be the anchor element: its start tag and its end tag', () => {
+    const a = anchorOf(0);
+    const wrong = (anchor: { start: number; end: number; tag: string }, source = doc): string[] => bad([obj(0, { anchor })], source);
+    expect(wrong({ ...a, start: a.start + 1 })).toEqual(['o0']);
+    expect(wrong({ ...a, tag: 'xdr:oneCellAnchor' })).toEqual(['o0']);
+    expect(wrong({ ...a, tag: 'xdr:sp' })).toEqual(['o0']);
+    expect(wrong({ ...a, end: doc.length + 10 })).toEqual(['o0']);
+    expect(wrong({ ...a, end: a.end - 1 })).toEqual(['o0']);
+    // a name that goes on after the tag's name, an end tag that is not there, and one with something in it
+    const longer = doc.replace('<xdr:twoCellAnchor>', '<xdr:twoCellAnchorX>');
+    expect(wrong(a, longer)).toEqual(['o0']);
+    const junk = doc.replace('</xdr:twoCellAnchor>', '</xdr:twoCellAnchor junk>');
+    expect(wrong({ ...a, end: a.end + ' junk'.length }, junk)).toEqual(['o0']);
+    // (white space before the closing bracket of an end tag is still the end tag)
+    const spaced = doc.replace('</xdr:twoCellAnchor>', '</xdr:twoCellAnchor >');
+    expect(wrong({ ...a, end: a.end + 1 }, spaced)).toEqual([]);
+    // a start tag with attributes is an anchor too
+    const edited = doc.replace('<xdr:twoCellAnchor>', '<xdr:twoCellAnchor editAs="oneCell">');
+    const grown = ' editAs="oneCell"'.length;
+    expect(bad([obj(0, { from: spanOf('from', 0, edited), to: spanOf('to', 0, edited), anchor: { ...a, end: a.end + grown } })], edited)).toEqual([]);
+    // the start tag at the very end of the text, with nothing after its name
+    expect(bad([obj(0, { anchor: { start: 0, end: 19, tag: 'xdr:twoCellAnchor' } })], '<xdr:twoCellAnchor')).toEqual(['o0']);
+  });
+
+  it('leaves out the objects whose anchor elements overlap or are the same (a peer gave one object the anchor of another), and no others', () => {
+    expect(bad([obj(0, { anchor: anchorOf(1) }), obj(1), obj(2)])).toEqual(['o0', 'o1']);
+    expect(bad([obj(0), obj(1), obj(2)])).toEqual([]);
+  });
+
+  it('keeps an anchor span a peer sends when it is an anchor element and drops one that is not (the object is then left where it was when it is written)', () => {
+    const anchor = { start: 5, end: 90, tag: 'xdr:twoCellAnchor' };
+    expect(sanitizeSheetObject(object({ spans: { from: span(10, 20), to: span(30, 40, 'xdr:to'), anchor } }))?.spans.anchor).toEqual(anchor);
+    expect(sanitizeSheetObject(object({ spans: { from: span(10, 20), to: span(30, 40, 'xdr:to'), anchor: { ...anchor, tag: 'a:oneCellAnchor' } } }))?.spans.anchor).toEqual({ ...anchor, tag: 'a:oneCellAnchor' });
+    for (const bad of [null, 'x', [], { ...anchor, tag: 'xdr:from' }, { ...anchor, tag: 7 }, { ...anchor, end: 5 }, { ...anchor, start: -1 }, { ...anchor, start: 1.5 }, { ...anchor, end: 2 ** 40 }, { ...anchor, tag: 'xdr:sp' }]) {
+      expect(sanitizeSheetObject(object({ spans: { from: span(10, 20), to: span(30, 40, 'xdr:to'), anchor: bad as never } }))?.spans.anchor).toBeUndefined();
+    }
+    expect(sanitizeSheetObject(object())?.spans).toEqual({ from: span(10, 20), to: span(30, 40, 'xdr:to') });
   });
 });
 

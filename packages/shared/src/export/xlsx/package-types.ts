@@ -471,7 +471,8 @@ export interface XlsxOpaqueObject {
   image?: { format: string; width?: number; height?: number; shown: boolean; why?: 'format' | 'size' | 'count' | 'bytes' | 'missing' | 'unsafe' };
   /** A picture's crop (`a:srcRect`), each edge as a fraction of the image (0 to 1). */
   crop?: { l: number; t: number; r: number; b: number };
-  spans: { from?: XlsxObjectSpan; to?: XlsxObjectSpan };
+  /** The places in the drawing text of the anchor's corners, and of the anchor element itself (`anchor`: its start tag to its end tag, which holds the corners and nothing of another object). */
+  spans: { from?: XlsxObjectSpan; to?: XlsxObjectSpan; anchor?: XlsxObjectSpan };
 }
 
 /** What one sheet keeps: its elements as written, and the two kinds whose anchors the editor moves when rows and columns are inserted or deleted. */

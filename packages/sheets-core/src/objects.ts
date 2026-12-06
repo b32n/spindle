@@ -76,7 +76,7 @@ export interface SheetObject {
   crop?: { l: number; t: number; r: number; b: number };
   /** The drawing part the anchor is written in, and the places in its text the corners are at. */
   drawing: string;
-  spans: { from?: XlsxObjectSpan; to?: XlsxObjectSpan };
+  spans: { from?: XlsxObjectSpan; to?: XlsxObjectSpan; anchor?: XlsxObjectSpan };
 }
 
 // ---- bounds ----------------------------------------------------------------------------------------------------------------------------------
@@ -104,6 +104,7 @@ const FORMATS: ReadonlySet<string> = new Set(['png', 'jpeg', 'gif', 'webp', 'bmp
 const OBJECT_ID = /^[A-Za-z0-9_-]{1,32}$/;
 // (the element of a corner of an anchor is `from` or `to`, with the prefix the file gives it: nothing else is ever written over, whatever a peer says its span is)
 const TAG = /^(?:[A-Za-z_][A-Za-z0-9._-]{0,63}:)?(from|to)$/;
+const ANCHOR_TAG = /^(?:[A-Za-z_][A-Za-z0-9._-]{0,63}:)?(?:oneCellAnchor|twoCellAnchor|absoluteAnchor)$/;
 const localName = (tag: string): string | undefined => TAG.exec(tag)?.[1];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -127,6 +128,14 @@ function sanitizeSpan(value: unknown, corner: 'from' | 'to'): XlsxObjectSpan | u
   if (!isObject(value)) return undefined;
   const { start, end, tag } = value;
   if (!whole(start, MAX_EMU) || !whole(end, MAX_EMU) || end <= start || end - start > MAX_CORNER_CHARS || typeof tag !== 'string' || localName(tag) !== corner) return undefined;
+  return { start, end, tag: own(tag) };
+}
+
+/** The span of an anchor element (`oneCellAnchor`, `twoCellAnchor` or `absoluteAnchor`, with the prefix the file gives it) from anything a peer holds, or `undefined`. */
+function sanitizeAnchorSpan(value: unknown): XlsxObjectSpan | undefined {
+  if (!isObject(value)) return undefined;
+  const { start, end, tag } = value;
+  if (!whole(start, MAX_EMU) || !whole(end, MAX_EMU) || end <= start || typeof tag !== 'string' || !ANCHOR_TAG.test(tag)) return undefined;
   return { start, end, tag: own(tag) };
 }
 
@@ -161,6 +170,9 @@ export function sanitizeSheetObject(value: unknown): SheetObject | undefined {
     if (span === undefined) return undefined;
     out.spans.to = span;
   }
+  // (the place of the anchor element is what the spans of the corners are checked against when the drawing is written: without it the corners cannot be, and the object is left where it was)
+  const anchorSpan = spans.anchor === undefined ? undefined : sanitizeAnchorSpan(spans.anchor);
+  if (anchorSpan !== undefined) out.spans.anchor = anchorSpan;
   if (pos && type === 'absolute') out.anchor.pos = pos;
   if (anchor.editAs === 'twoCell' || anchor.editAs === 'oneCell' || anchor.editAs === 'absolute') out.anchor.editAs = anchor.editAs;
   const box = anchor.box;
@@ -513,6 +525,51 @@ const spanHolds = (source: string, span: XlsxObjectSpan): boolean =>
 /** Whether the spans of an object's anchor corners are the elements they name in `source` (the drawing's text as the editor reads it): an object whose are not cannot be written again, and is not modelled. */
 export function objectSpansHold(source: string, object: Pick<XlsxOpaqueObject, 'from' | 'to' | 'spans'>): boolean {
   return (object.from === undefined || (object.spans.from !== undefined && spanHolds(source, object.spans.from))) && (object.to === undefined || (object.spans.to !== undefined && spanHolds(source, object.spans.to)));
+}
+
+/** Whether `text` at `span` is an anchor element: its start tag (the name, then white space, `/` or `>`) and its end tag, which closes it. */
+function anchorHolds(source: string, span: XlsxObjectSpan): boolean {
+  if (!ANCHOR_TAG.test(span.tag) || span.end > source.length || !source.startsWith(`<${span.tag}`, span.start) || !/[\s>]/.test(source.charAt(span.start + span.tag.length + 1))) return false;
+  const close = source.lastIndexOf(`</${span.tag}`, span.end - 1);
+  return close > span.start && /^\s*>$/.test(source.slice(close + span.tag.length + 2, span.end));
+}
+
+/** The objects of `entries` whose place overlaps another's (or is the same): all of those involved, in one pass over the places sorted. */
+function overlapping(entries: ReadonlyArray<{ object: SheetObject; start: number; end: number }>, bad: Set<SheetObject>): void {
+  const sorted = [...entries].sort((a, b) => a.start - b.start || a.end - b.end);
+  let reach: (typeof sorted)[number] | undefined;
+  for (const entry of sorted) {
+    if (reach !== undefined && entry.start < reach.end) {
+      bad.add(entry.object);
+      bad.add(reach.object);
+    }
+    if (reach === undefined || entry.end > reach.end) reach = entry;
+  }
+}
+
+/**
+ * The objects of one drawing (`objects`: every one of them on any sheet, whether it moved or not) whose spans cannot be written over. The whole set is looked at, not the patches: each span
+ * of an object is the corner it names (`from` for a from span, `to` for a to span) in `source`, inside that object's own anchor element, and no two spans of any two objects (nor two anchor
+ * elements) overlap or are the same, so a span a peer pointed at another object's corner leaves out both objects, the one that was pointed at too.
+ */
+export function objectsWithBadSpans(source: string, objects: readonly SheetObject[]): Set<SheetObject> {
+  const bad = new Set<SheetObject>();
+  const corners: Array<{ object: SheetObject; start: number; end: number }> = [];
+  const anchors: Array<{ object: SheetObject; start: number; end: number }> = [];
+  for (const object of objects) {
+    const { from, to, anchor } = object.spans;
+    if (anchor !== undefined) anchors.push({ object, start: anchor.start, end: anchor.end });
+    const inside = (span: XlsxObjectSpan, corner: 'from' | 'to'): boolean =>
+      localName(span.tag) === corner && anchor !== undefined && anchorHolds(source, anchor) && span.start >= anchor.start && span.end <= anchor.end && spanHolds(source, span);
+    for (const [span, corner] of [[from, 'from'], [to, 'to']] as const) {
+      if (span === undefined) continue;
+      corners.push({ object, start: span.start, end: span.end });
+      if (!inside(span, corner)) bad.add(object);
+    }
+  }
+  overlapping(corners, bad);
+  overlapping(anchors, bad);
+  return bad;
 }
 
 /**

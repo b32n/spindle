@@ -46,6 +46,8 @@ interface Open {
   from?: { corner: Partial<Record<string, number>>; span: XlsxObjectSpan };
   to?: { corner: Partial<Record<string, number>>; span: XlsxObjectSpan };
   pos?: { x: number | undefined; y: number | undefined };
+  /** Where the anchor element starts (its end is put in when it closes), as the corners' spans are. */
+  span: XlsxObjectSpan;
   /** How deep the anchor element is (2 in the drawing, 4 in the branch of a markup compatibility block). */
   level: number;
   ext?: { cx: number | undefined; cy: number | undefined };
@@ -125,7 +127,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
   let chosen = 0;
   let corner: { which: 'from' | 'to'; child: string; text: string } | undefined;
 
-  const finish = (): void => {
+  const finish = (end: number): void => {
     const o = open as Open;
     open = undefined;
     const from = o.from === undefined ? undefined : cornerOf(o.from.corner);
@@ -155,7 +157,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
       anchor: o.anchor,
       drawing,
       parts: [],
-      spans: {},
+      spans: { anchor: { ...o.span, end } },
     };
     if (from) {
       object.from = from;
@@ -180,9 +182,9 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
     objects.push(object);
   };
 
-  const begin = (name: string, attrs: SaxAttrs, level: number): void => {
+  const begin = (name: string, attrs: SaxAttrs, level: number, start: number, qname: string): void => {
     const editAs = attrs.editAs;
-    open = { anchor: name === 'oneCellAnchor' ? 'oneCell' : name === 'twoCellAnchor' ? 'twoCell' : 'absolute', level, control: false, textBox: false, named: false, ...(editAs !== undefined && EDIT_AS.has(editAs) ? { editAs: editAs as Open['editAs'] } : {}) };
+    open = { span: { start, end: 0, tag: flat(qname) }, anchor: name === 'oneCellAnchor' ? 'oneCell' : name === 'twoCellAnchor' ? 'twoCell' : 'absolute', level, control: false, textBox: false, named: false, ...(editAs !== undefined && EDIT_AS.has(editAs) ? { editAs: editAs as Open['editAs'] } : {}) };
     below.length = 0;
   };
   const isNs = (scope: SaxScope | undefined, qname: string, ...uris: string[]): boolean => uris.includes(namespaceOf(scope, qname) as string);
@@ -191,7 +193,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
     depth++;
     if (!open) {
       if (depth === 2) {
-        if (ANCHORS.has(name) && isNs(scope, qname, NS_XDR, NS_XDR_STRICT)) begin(name, attrs, 2);
+        if (ANCHORS.has(name) && isNs(scope, qname, NS_XDR, NS_XDR_STRICT)) begin(name, attrs, 2, start, qname);
         else if (name === 'AlternateContent' && isNs(scope, qname, NS_MC)) {
           wrapped = true;
           chosen = 0;
@@ -201,7 +203,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
         if (depth === 3) branch = name;
         else if (depth === 4 && ANCHORS.has(name) && isNs(scope, qname, NS_XDR, NS_XDR_STRICT) && (branch === 'Choice' || (branch === 'Fallback' && chosen === 0))) {
           if (branch === 'Choice') chosen++;
-          begin(name, attrs, 4);
+          begin(name, attrs, 4, start, qname);
         }
       }
       return;
@@ -250,7 +252,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
 
   const onClose = (name: string, end: number): void => {
     if (open) {
-      if (depth === open.level) finish();
+      if (depth === open.level) finish(end);
       else {
         if (below.length === 1 && corner && (name === 'from' || name === 'to')) {
           ((corner.which === 'from' ? open.from : open.to) as NonNullable<Open['from']>).span.end = end;

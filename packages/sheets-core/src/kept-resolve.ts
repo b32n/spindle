@@ -5,7 +5,7 @@
 import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { filterHiddenRowsOf } from './features/filter';
 import { heirKey, resolveLine } from './kept-heirs';
-import { objectLabel, objectRange, patchDrawing, patchesFor, type DrawingPatch, type SheetObject } from './objects';
+import { objectLabel, objectRange, objectsWithBadSpans, patchDrawing, patchesFor, type DrawingPatch, type SheetObject } from './objects';
 import { resolveSheetOpaqueNoted, stayPut, type KeptNote } from './opaque';
 import { resolveRefs, type RefResolveEnv } from './opaque-refs';
 import type { SheetImpl } from './sheet';
@@ -89,7 +89,9 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
     for (const n of done.notes) out.notes.push({ ...n, where: `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`, sheetId: sheet.id });
   }
   // the objects of the drawings (S16): each where its cells are now; the text of a drawing is written again with the corners that moved
-  const patches = new Map<string, Array<{ patch: DrawingPatch; object: SheetObject; where: string; sheetId: string }>>();
+  const patches = new Map<string, Array<{ patch: DrawingPatch; object: SheetObject }>>();
+  // (every object of a drawing, moved or not: the spans of all of them are checked together, because a span a peer pointed at another object's corner is a wrong place for that object too)
+  const placed = new Map<string, Map<SheetObject, { where: string; sheetId: string; told: boolean }>>();
   for (const sheet of workbook.sheets.values()) {
     const impl = sheet as SheetImpl;
     const where = `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`;
@@ -98,38 +100,33 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
     for (const resolved of impl.getResolvedObjects(filterHiddenRowsOf(impl, workbook))) {
       if (resolved.moved !== undefined) out.notes.push({ what: objectLabel(resolved.object), range: objectRange(resolved.object), reason: 'moved', where, sheetId: sheet.id });
       if (resolved.stays !== undefined) out.notes.push({ what: objectLabel(resolved.object), range: objectRange(resolved.object), reason: resolved.stays, where, sheetId: sheet.id });
+      const group = placed.get(resolved.object.drawing) ?? new Map();
+      group.set(resolved.object, { where, sheetId: sheet.id, told: resolved.stays !== undefined });
+      placed.set(resolved.object.drawing, group);
       for (const patch of patchesFor(resolved)) {
         const list = patches.get(resolved.object.drawing) ?? [];
-        list.push({ patch, object: resolved.object, where, sheetId: sheet.id });
+        list.push({ patch, object: resolved.object });
         patches.set(resolved.object.drawing, list);
       }
     }
   }
-  for (const [name, list] of patches) {
+  for (const [name, group] of placed) {
     const part = workbook.opaque?.parts.find((p) => p.name === name);
     const bytes = part === undefined ? undefined : workbook.opaqueParts.get(part.hash)?.bytes;
     const source = bytes === undefined ? undefined : partText(bytes);
-    // (an object is written whole or not at all: a corner that cannot be written again, because the drawing is not there or its text is not the one the place was read from, leaves the
-    // object where the file had it, both corners, and it is told)
-    let active = source === undefined ? [] : list;
-    let text = source;
-    if (source !== undefined) {
-      // (one look at the patches finds the objects that cannot be written, a second writes the rest: the second cannot skip one, because the patches of an object that is left out are no
-      // longer there to overlap a patch, and an overlap leaves out both objects)
-      const checked = patchDrawing(source, list.map((l) => l.patch));
-      const skipped = new Set(checked.skipped);
-      const bad = new Set(list.filter((l) => skipped.has(l.patch)).map((l) => l.object));
-      active = list.filter((l) => !bad.has(l.object));
-      text = bad.size === 0 ? checked.text : patchDrawing(source, active.map((l) => l.patch)).text;
+    const list = patches.get(name) ?? [];
+    // (an object is written whole or not at all: one whose spans are not the corners of its own anchor, or overlap those of another object, or a drawing that is not there, leaves it where the
+    // file had it, both corners, and it is told; every object involved is, the one a span was pointed at too. What is left cannot overlap, so nothing more is skipped)
+    const bad = source === undefined ? new Set(list.map((l) => l.object)) : objectsWithBadSpans(source, [...group.keys()]);
+    for (const object of bad) {
+      const at = group.get(object) as { where: string; sheetId: string; told: boolean };
+      if (at.told) continue;
+      at.told = true;
+      out.notes.push({ what: objectLabel(object), range: objectRange(object), reason: 'stays', where: at.where, sheetId: at.sheetId });
     }
-    const written = new Set(active.map((l) => l.object));
-    const told = new Set<SheetObject>();
-    for (const l of list) {
-      if (written.has(l.object) || told.has(l.object)) continue;
-      told.add(l.object);
-      out.notes.push({ what: objectLabel(l.object), range: objectRange(l.object), reason: 'stays', where: l.where, sheetId: l.sheetId });
-    }
-    if (source !== undefined && text !== undefined && text !== source) out.partTexts.set(name, text);
+    if (source === undefined) continue;
+    const text = patchDrawing(source, list.filter((l) => !bad.has(l.object)).map((l) => l.patch)).text;
+    if (text !== source) out.partTexts.set(name, text);
   }
   for (const entry of workbook.opaque?.partAnchors ?? []) {
     const part = workbook.opaque?.parts.find((p) => p.name === entry.name);

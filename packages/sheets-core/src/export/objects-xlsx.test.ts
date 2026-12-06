@@ -550,4 +550,22 @@ describe('an anchor that cannot be written again stays, and the export says so',
     // the others moved
     expect(corners(out.drawing)['Sales chart'][0][1]).toBe(base['Sales chart'][0][1] + 1);
   });
+
+  it('tells an object once that stays (every row it covered was deleted) and is also the one a span was pointed at, and the object that pointed at it, and writes neither', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    const base = corners(await original('grid-objects.xlsx'));
+    const [[, top], [, bottom]] = base['Note box'];
+    const objects = sheet.getObjects();
+    const note = objects.find((o) => o.name === 'Note box') as SheetObject;
+    // (the chart's from span is the Note box's: a peer's value, well formed otherwise)
+    sheet.setObjects(objects.map((o) => (o.name === 'Sales chart' ? { ...o, spans: { ...o.spans, from: note.spans.from } } : o)));
+    wb.recordHistory();
+    sheet.deleteRows(top, bottom - top + 1);
+    const out = await save(wb);
+    const lines = kept(out.warnings).filter((l) => !/part xl\/charts/.test(l));
+    expect(lines.filter((l) => l.includes('text box "Note box"'))).toHaveLength(1);
+    expect(lines.filter((l) => l.includes('chart "Sales chart"'))).toHaveLength(1);
+    expect(corners(out.drawing)['Note box']).toEqual(base['Note box']);
+    expect(corners(out.drawing)['Sales chart']).toEqual(base['Sales chart']);
+  });
 });

@@ -243,6 +243,36 @@ describe('a room that holds objects', () => {
     [ha, hb, hl].forEach((h) => h.detach());
   });
 
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('a peer that points the span of one object at the corner of another (the chart\'s from is the Callout\'s from element) while another peer inserts rows above both, released %s: both objects stay where the file had them and are told, every other object moves, and the drawing is the same on every peer', async (_name, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const a = await opened();
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-span-${release.join('')}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-span-${release.join('')}` });
+    await settle();
+    const original = writtenCorners((await drawingOf(await opened())).text);
+    const [chart, callout] = ['Sales chart', 'Callout'].map((n) => sheetOf(a).getObjects().find((o) => o.name === n) as SheetObject);
+    const metaB = getSheetYTypes(getWorkbookYTypes(hb.ydoc).sheets.get(sheetOf(b).id) as Y.Map<unknown>).meta;
+    gates.forEach((g) => g.gate());
+    // (the peer's value is well formed in every way: the span is a from element that holds, only it is not the chart's own)
+    hb.ydoc.transact(() => metaB.set(`${OBJECT_KEY_PREFIX}${chart.id}`, { ...chart, spans: { ...chart.spans, from: callout.spans.from } }));
+    edit(a, (s) => s.insertRows(0, 3));
+    release.forEach((i) => gates[i].release());
+    await settle();
+    expect(where(a)).toEqual(where(b));
+    const [fromA, fromB] = [await drawingOf(a), await drawingOf(b)];
+    expect(fromB.text).toBe(fromA.text);
+    expect(fromB.told).toEqual(fromA.told);
+    const written = writtenCorners(fromA.text);
+    // (the chart and the Callout are where the file had them, both corners; the others moved down three rows)
+    expect(written['Sales chart']).toEqual(original['Sales chart']);
+    expect(written.Callout).toEqual(original.Callout);
+    expect(written['Red square']).toEqual(original['Red square'].map(([c, r]) => [c, r + 3]));
+    expect(written['Note box']).toEqual(original['Note box'].map(([c, r]) => [c, r + 3]));
+    expect(fromA.told.filter((m) => /chart "Sales chart"|shape "Callout"/.test(m)).map((m) => /(chart "Sales chart"|shape "Callout")/.exec(m)![1]).sort()).toEqual(['chart "Sales chart"', 'shape "Callout"']);
+    [ha, hb].forEach((h) => h.detach());
+  });
+
   it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('an insert above an object and a delete of one of its corner rows at the same moment, released %s: every peer has the same objects in the same places and writes the same drawing', async (_order, release) => {
     const gates = [new GatedProvider(), new GatedProvider()];
     const a = await opened();

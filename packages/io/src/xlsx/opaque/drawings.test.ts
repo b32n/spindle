@@ -27,10 +27,15 @@ describe('the kinds of anchor', () => {
         alt: 'A red square',
         drawing: 'xl/drawings/drawing1.xml',
         parts: ['xl/media/image1.png'],
-        spans: { from: { start: expect.any(Number), end: expect.any(Number), tag: 'xdr:from' } },
+        spans: { from: { start: expect.any(Number), end: expect.any(Number), tag: 'xdr:from' }, anchor: { start: expect.any(Number), end: expect.any(Number), tag: 'xdr:oneCellAnchor' } },
       },
     ]);
     const span = objects[0].spans.from as { start: number; end: number };
+    // (the anchor span is the whole element: its start tag to its end tag, with the corner inside it)
+    const anchor = objects[0].spans.anchor as { start: number; end: number };
+    expect(text.slice(anchor.start, anchor.end)).toMatch(/^<xdr:oneCellAnchor[ >].*<\/xdr:oneCellAnchor>$/s);
+    expect(anchor.start).toBeLessThan(span.start);
+    expect(anchor.end).toBeGreaterThan(span.end);
     expect(text.slice(span.start, span.end)).toBe(corner('from', 1, 2, 100, 200));
   });
 
