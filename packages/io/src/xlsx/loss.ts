@@ -848,15 +848,22 @@ async function scanDrawing(pkg: Package, part: string, name: string, owned: Read
   // picture's relationship names, read once for each image part; the import's own limits (count, bytes, pixels) are told by the reader, not guessed here)
   const rels = await pkg.rels(part);
   const drawn = new Map<string, boolean>();
-  const pictures: Array<{ target: string | undefined }> = [];
+  // (a picture inside a group is not drawn: the reader keeps the group as one placeholder with no parts, and the pictures in it are kept and not shown)
+  const grouped = new Set<XmlElement>();
+  const pictures: Array<{ target: string | undefined; inGroup: boolean }> = [];
   walk(drawing, (e) => {
+    if (e.ns === 'xdr' && e.name === 'grpSp' && !grouped.has(e)) walk(e, (inner) => void grouped.add(inner));
     if (e.ns !== 'xdr' || e.name !== 'pic') return;
     const id = descendants(e, 'cNvPr')[0]?.attrs.id;
     if (id !== undefined && owned.has(id)) return;
     const embed = descendants(e, 'blip')[0]?.rattrs?.embed;
-    pictures.push({ target: embed === undefined ? undefined : rels.find((r) => r.id === embed && !r.external)?.target });
+    pictures.push({ target: embed === undefined ? undefined : rels.find((r) => r.id === embed && !r.external)?.target, inGroup: grouped.has(e) });
   });
-  for (const { target } of pictures) {
+  for (const { target, inGroup } of pictures) {
+    if (inGroup) {
+      t.images.add(name);
+      continue;
+    }
     if (target !== undefined && !drawn.has(target)) {
       const bytes = await pkg.bytes(target);
       drawn.set(target, bytes !== undefined && isDrawnFormat(sniffImage(bytes).format));

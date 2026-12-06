@@ -953,6 +953,17 @@ describe('drawing objects', () => {
       expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 4, state: 'kept', where: ['D'] });
     });
 
+    it('reports a picture inside a group (at any depth) as not drawn, though its format is one the editor draws: the group is kept as one placeholder, and a picture beside it is drawn', async () => {
+      const inner = (id: number): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="P"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic>`;
+      const group = (id: number, body: string): string => `<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="${id}" name="G"/></xdr:nvGrpSpPr>${body}</xdr:grpSp>`;
+      const rels = [rel('rId1', 'image', '../media/a.png')];
+      const files = { 'xl/media/a.png': PNG };
+      const bytes = await pics(anchor(group(2, inner(3) + group(4, inner(5)))) + pic('rId1', 6), rels, files);
+      expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 2, state: 'kept', where: ['D'] });
+      // the picture beside the group alone is drawn: nothing to report
+      expect(ids(await detectXlsxLoss(await pics(pic('rId1', 6), rels, files)))).not.toContain('xlsx.images');
+    });
+
     it('reports nothing for a workbook whose pictures are all drawn (and does not call their parts orphans)', async () => {
       const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/c.svg')], { 'xl/media/a.png': PNG, 'xl/media/c.svg': SVG });
       expect(ids(await detectXlsxLoss(bytes))).not.toContain('xlsx.images');
