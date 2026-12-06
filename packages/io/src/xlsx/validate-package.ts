@@ -675,7 +675,7 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
   for (const [index] of filters) {
     if (!names.some((n) => n.attrs.name === '_xlnm._FilterDatabase' && n.attrs.localSheetId === String(index))) problems.push(`the sheet ${index} has an autoFilter and no _xlnm._FilterDatabase name`);
   }
-  problems.push(...(await checkKeptParts(parts, zip, rels)));
+  problems.push(...(await checkKeptParts(parts, zip, rels, overrides, defaults)));
   for (const part of parts) {
     if (/^xl\/comments[^/]*\.xml$/.test(part) && commentsNamed.get(part) !== 1) problems.push(`${part} is named by ${commentsNamed.get(part) ?? 0} sheets (one is right)`);
     if (/^xl\/drawings\/[^/]*\.vml$/.test(part) && vmlNamed.get(part) !== 1) problems.push(`${part} is named by ${vmlNamed.get(part) ?? 0} sheets (one is right)`);
@@ -702,7 +702,7 @@ const WRITER_PARTS: readonly RegExp[] = [
  * is within the size caps of the import (one part, all of them, how many), every relationship of it names a part of the package or an address that is kept,
  * and no part holds a DOCTYPE, an entity declaration or a processing instruction (by its content).
  */
-async function checkKeptParts(parts: string[], zip: JSZip, rels: ReadonlyMap<string, Array<{ type: string; target: string; external: boolean }>>): Promise<string[]> {
+async function checkKeptParts(parts: string[], zip: JSZip, rels: ReadonlyMap<string, Array<{ type: string; target: string; external: boolean }>>, overrides: ReadonlyMap<string, string>, defaults: ReadonlyMap<string, string>): Promise<string[]> {
   const problems: string[] = [];
   const kept = parts.filter((p) => !WRITER_PARTS.some((re) => re.test(p)));
   if (kept.length > DEFAULT_IMPORT_LIMITS.maxOpaqueParts) problems.push(`${kept.length} parts are kept as written (at most ${DEFAULT_IMPORT_LIMITS.maxOpaqueParts})`);
@@ -715,7 +715,7 @@ async function checkKeptParts(parts: string[], zip: JSZip, rels: ReadonlyMap<str
     const size = declaredEntrySize(zip.files[part] as JSZip.JSZipObject);
     // a kept part is written as it came, so by its content (not its name or type: VML, UTF-16, a byte order mark, an XML part under any extension) it has no
     // DOCTYPE, entity declaration or processing instruction (a part over the size cap is told below and is not read)
-    const markup = size > DEFAULT_IMPORT_LIMITS.maxOpaquePartBytes ? undefined : unsafeBytes(await (zip.files[part] as JSZip.JSZipObject).async('uint8array'));
+    const markup = size > DEFAULT_IMPORT_LIMITS.maxOpaquePartBytes ? undefined : unsafeBytes(await (zip.files[part] as JSZip.JSZipObject).async('uint8array'), overrides.get(part) ?? defaults.get(part.slice(part.lastIndexOf('.') + 1).toLowerCase()) ?? '');
     if (markup !== undefined) problems.push(`${part} is a kept part that holds ${markup}`);
     total += size;
     if (size > DEFAULT_IMPORT_LIMITS.maxOpaquePartBytes) problems.push(`${part} is a kept part of ${size} bytes (at most ${DEFAULT_IMPORT_LIMITS.maxOpaquePartBytes})`);

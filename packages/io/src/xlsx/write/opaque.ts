@@ -183,7 +183,7 @@ export class OpaqueWriter {
       // the bytes are written as they are, so what the reader refuses in a part it keeps is refused here too (a model can hold what no file was read as): markup
       // that is not well-formed (nesting and attributes within the scanner's bounds), a DOCTYPE, an entity declaration or a processing instruction
       const bytes = this.bytes.get(part.hash) as Uint8Array;
-      const unsafe = isXmlContent(part.contentType, name) && !isWellFormed(bytes) ? 'markup that is not well-formed XML' : unsafeBytes(bytes);
+      const unsafe = isXmlContent(part.contentType, name) && !isWellFormed(bytes) ? 'markup that is not well-formed XML' : unsafeBytes(bytes, part.contentType);
       if (unsafe !== undefined) {
         this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', `it holds ${unsafe}`);
         continue;

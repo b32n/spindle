@@ -6,6 +6,7 @@ import { exportXlsx } from '../writer';
 import { validateXlsxPackage } from '../validate-package';
 import { breaksXml, ignoredErrorsXml, INVALID_PARTS_ID, OpaqueWriter, plannedNames, relativeTarget, type WriterPlan } from './opaque';
 import { PackageBuilder } from './package';
+import { ENCODINGS, PAYLOADS } from '../opaque/test-support';
 
 const sha = (b: Uint8Array): string => createHash('sha256').update(b).digest('hex');
 const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
@@ -292,6 +293,31 @@ describe('the parts a model holds (they are written as they are, so they are loo
     expect(warnings[0]).toContain(INVALID_PARTS_ID);
     expect(warnings[0]).toContain(name);
     expect(await names(pkg)).not.toContain(name);
+  });
+
+  const VML_TYPE = 'application/vnd.openxmlformats-officedocument.vmlDrawing';
+  const everyEncoding = ENCODINGS.flatMap(([name, encode]) => PAYLOADS.map(([what, text, why]) => [name, what, encode(text), why] as const));
+  it.each(everyEncoding)('does not write a legacy drawing that holds a payload in %s (%s), and tells it', async (_name, _what, data, why) => {
+    const name = 'xl/drawings/vmlDrawing1.vml';
+    const made = parts(['customXml/ok.xml', '<ok/>'], [name, data, undefined, VML_TYPE]);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'customXml/ok.xml'), rel('rId2', 'customXml', name)]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(warnings[0]).toMatch(why);
+    expect(warnings[0]).toContain(INVALID_PARTS_ID);
+    expect(await names(pkg)).not.toContain(name);
+  });
+
+  it('writes a gzip-looking part and an embedded package as binary (kept as they are: a signature, not a name, makes a part binary), and a legacy drawing it cannot check is left out', async () => {
+    const text = new TextEncoder().encode('<!DOCTYPE x><?pi?>');
+    const made = parts(['xl/embeddings/a.bin', new Uint8Array([0x1f, 0x8b, 8, ...text]), undefined, 'application/octet-stream'], ['xl/embeddings/b.xlsx', new Uint8Array([0x50, 0x4b, 3, 4, ...text]), undefined, 'application/octet-stream'], ['xl/drawings/vmlDrawing9.vml', new Uint8Array([0x41, 0, 0, 0, 0x99, 0xfe]), undefined, VML_TYPE]);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'xl/embeddings/a.bin'), rel('rId2', 'customXml', 'xl/embeddings/b.xlsx'), rel('rId3', 'customXml', 'xl/drawings/vmlDrawing9.vml')]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(warnings).toEqual([expect.stringMatching(/cannot be checked/), expect.any(String)]);
+    const written = await names(pkg);
+    expect(written).toEqual(expect.arrayContaining(['xl/embeddings/a.bin', 'xl/embeddings/b.xlsx']));
+    expect(written).not.toContain('xl/drawings/vmlDrawing9.vml');
   });
 
   it('writes a legacy VML part with no DOCTYPE as it is (it is not well-formed XML to a parser, and is not refused for that)', async () => {

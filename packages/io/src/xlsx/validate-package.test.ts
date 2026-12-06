@@ -4,6 +4,7 @@ import { exportXlsx as exportRaw } from './writer';
 import { validateXlsxPackage, zipEntryDates, zipEntryNames } from './validate-package';
 import { MAX_COMMENT_CHARS } from './read/comments';
 import type { SpreadsheetCommentThread, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import { ENCODINGS, PAYLOADS } from './opaque/test-support';
 
 // The structural check of the notes the writer produces (validate-package.ts): it accepts what the writer writes and reports each way a
 // package can be wrong about notes. The writer's own tests send every package they make through it.
@@ -538,8 +539,21 @@ describe('validateXlsxPackage: parts kept as written', () => {
       expect([what, problems.length]).toEqual([what, 1]);
       expect(problems[0]).toMatch(why);
     }
+    for (const [encoding, encode] of ENCODINGS) {
+      for (const [what, text, why] of PAYLOADS) {
+        const name = 'xl/drawings/legacy9.vml';
+        const problems = (await validateXlsxPackage(await withEntry(good, name, encode(text)))).filter((p) => p.includes(`${name} is a kept part that holds`));
+        expect([encoding, what, problems.length]).toEqual([encoding, what, 1]);
+        expect(problems[0]).toMatch(why);
+      }
+    }
+    // (binary by a signature: gzip and an embedded package are kept as they are; a markup part that cannot be checked is reported)
+    const words = enc.encode('<!DOCTYPE <!ENTITY <?');
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/g.bin', new Uint8Array([0x1f, 0x8b, 8, ...words])))).filter((p) => p.includes('xl/media/g.bin is a kept part that holds'))).toEqual([]);
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/h.bin', new Uint8Array([0x50, 0x4b, 3, 4, ...words])))).filter((p) => p.includes('xl/media/h.bin is a kept part that holds'))).toEqual([]);
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/legacy8.xml', new Uint8Array([0x41, 0, 0, 0, 0x99, 0xfe])))).some((p) => /legacy8\.xml is a kept part that holds bytes that cannot be checked/.test(p))).toBe(true);
     // (a binary part with the words inside is not markup)
-    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/e.png', new Uint8Array([0x89, 0x50, ...enc.encode('<!DOCTYPE <!ENTITY <?')])))).filter((p) => p.includes('xl/media/e.png is a kept part that holds'))).toEqual([]);
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/e.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...enc.encode('<!DOCTYPE <!ENTITY <?')])))).filter((p) => p.includes('xl/media/e.png is a kept part that holds'))).toEqual([]);
     // (the writer's own legacy drawing is looked at as an XML part, in any case)
     expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/vmlDrawing1.vml', '<!doctype xml><xml/>'))).some((p) => /vmlDrawing1\.vml holds a DOCTYPE or an entity declaration/.test(p))).toBe(true);
   });

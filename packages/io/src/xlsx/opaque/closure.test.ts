@@ -2,7 +2,8 @@ import { XML_LIMITS } from '../../common/safe-xml';
 import { XlsxPackage } from '../read/package';
 import { MAX_ATTRIBUTES } from '../read/sax';
 import { relsXml, zipOf } from '../read/test-support';
-import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, markupText, unsafeBytes, unsafeMarkup, type ClosureBudget } from './closure';
+import { ENCODINGS, PAYLOADS } from './test-support';
+import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, unsafeBytes, unsafeMarkup, type ClosureBudget } from './closure';
 
 const CT = (extra = ''): string =>
   `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="application/octet-stream"/>${extra}</Types>`;
@@ -203,24 +204,19 @@ describe('isWellFormed', () => {
   });
 });
 
-describe('markupText and unsafeBytes: the content decides, not the name or the type', () => {
+describe('unsafeBytes: decode, then search; binary only by a signature', () => {
   const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
-  const utf16 = (t: string, bom: number[], be = false): Uint8Array => new Uint8Array([...bom, ...[...t].flatMap((c) => (be ? [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255] : [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]))]);
   const bomb = '<!DOCTYPE xml [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><xml/>';
 
-  it('reads UTF-8 (with a byte order mark, after white space) and UTF-16 (either order, with or without a mark) as markup, and binary as not', () => {
-    expect(markupText(enc(' \n<a/>'))).toBe(' \n<a/>');
-    expect(markupText(new Uint8Array([0xef, 0xbb, 0xbf, ...enc('<a/>')]))).toBe('<a/>');
-    expect(markupText(utf16('<a/>', [0xff, 0xfe]))).toBe('<a/>');
-    expect(markupText(utf16('<a/>', [0xfe, 0xff], true))).toBe('<a/>');
-    expect(markupText(utf16('<a/>', []))).toBe('<a/>');
-    expect(markupText(utf16('<a/>', [], true))).toBe('<a/>');
-    expect(markupText(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBeUndefined();
-    expect(markupText(new Uint8Array([]))).toBeUndefined();
-    expect(markupText(new Uint8Array([0x3c]))).toBe('<');
+  it.each(ENCODINGS)('refuses each form of the payload in %s', (_name, encode) => {
+    for (const [what, text, why] of PAYLOADS) expect([what, unsafeBytes(encode(text), 'application/vnd.openxmlformats-officedocument.vmlDrawing')]).toEqual([what, expect.stringMatching(why)]);
   });
 
-  it('names what is unsafe wherever it is in a markup part, in any case, and nothing in a binary part', () => {
+  it.each(ENCODINGS)('lets a part with only the XML declaration be, in %s', (_name, encode) => {
+    expect(unsafeBytes(encode('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><x><y/></x>'), 'application/vnd.openxmlformats-officedocument.vmlDrawing')).toBeUndefined();
+  });
+
+  it('names what is unsafe wherever it is in a markup part, in any case', () => {
     for (const [what, text, why] of [
       ['at the start', bomb, /DOCTYPE/],
       ['after white space', `\n\t ${bomb}`, /DOCTYPE/],
@@ -229,13 +225,36 @@ describe('markupText and unsafeBytes: the content decides, not the name or the t
       ['in mixed case', '<!DocType xml><xml/>', /DOCTYPE/],
       ['lower case', '<!doctype xml [<!entity a "x">]><xml/>', /DOCTYPE/],
       ['an entity alone', '<xml/><!Entity a "x">', /ENTITY/],
-    ] as const) {
-      expect([what, unsafeBytes(enc(text))]).toEqual([what, expect.stringMatching(why)]);
-      expect([what, unsafeBytes(utf16(text, [0xff, 0xfe]))]).toEqual([what, expect.stringMatching(why)]);
-      expect([what, unsafeBytes(utf16(text, [0xfe, 0xff], true))]).toEqual([what, expect.stringMatching(why)]);
-    }
+    ] as const) expect([what, unsafeBytes(enc(text))]).toEqual([what, expect.stringMatching(why)]);
     expect(unsafeBytes(enc('<xml/>'))).toBeUndefined();
-    expect(unsafeBytes(new Uint8Array([0, 1, 2, ...enc('<!DOCTYPE')]))).toBeUndefined();
+  });
+
+  it('takes a part for binary only by a signature: images, OLE, an embedded package, a PDF, gzip, EMF and WMF are kept as they are', () => {
+    const emf = new Uint8Array(48);
+    emf.set([1, 0, 0, 0], 0);
+    emf.set([0x20, 0x45, 0x4d, 0x46], 40);
+    emf.set(enc('<!DOCTYPE <!ENTITY <?'), 0);
+    emf.set([1, 0, 0, 0], 0);
+    for (const head of [[0x89, 0x50, 0x4e, 0x47], [0xff, 0xd8, 0xff], [0x47, 0x49, 0x46, 0x38], [0x42, 0x4d], [0x49, 0x49, 0x2a, 0], [0x4d, 0x4d, 0, 0x2a], [0xd7, 0xcd, 0xc6, 0x9a], [1, 0, 9, 0], [2, 0, 9, 0], [0x50, 0x4b, 3, 4], [0xd0, 0xcf, 0x11, 0xe0], [0x25, 0x50, 0x44, 0x46], [0x1f, 0x8b, 8]]) {
+      expect([head, unsafeBytes(new Uint8Array([...head, ...enc('<!DOCTYPE <!ENTITY <?')]))]).toEqual([head, undefined]);
+    }
+    expect(unsafeBytes(emf)).toBeUndefined();
+    expect(unsafeBytes(new Uint8Array([0, 1, 2, ...enc('<!DOCTYPE')]))).toMatch(/DOCTYPE/);
+    expect(unsafeBytes(new Uint8Array([]))).toBeUndefined();
+  });
+
+  it('refuses a part of a markup type that has zero bytes and is markup in no encoding (it cannot be checked), and keeps printer settings the same shape', () => {
+    const odd = new Uint8Array([0x41, 0, 0, 0, 0x99, 0, 0xfe, 0xfe, 0, 0]);
+    expect(unsafeBytes(odd, 'application/vnd.openxmlformats-officedocument.vmlDrawing')).toMatch(/cannot be checked/);
+    expect(unsafeBytes(odd, 'application/xml')).toMatch(/cannot be checked/);
+    expect(unsafeBytes(odd, 'application/vnd.openxmlformats-officedocument.spreadsheetml.printerSettings')).toBeUndefined();
+    expect(unsafeBytes(odd)).toBeUndefined();
+    expect(unsafeBytes(enc('not markup at all'), 'application/xml')).toBeUndefined();
+  });
+
+  it('does not take text that has "Lo" for an EBCDIC processing instruction', () => {
+    expect(unsafeBytes(enc('Lorem ipsum, a text that is no markup'))).toBeUndefined();
+    expect(unsafeBytes(enc('<x>Lorem</x>'))).toBeUndefined();
   });
 });
 
