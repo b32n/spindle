@@ -10,7 +10,7 @@ jest.mock('react', () => {
 });
 
 import { ObjectOverlay, type ObjectOverlayProps } from './ObjectOverlay';
-import { MAX_DRAW_BYTES, MAX_DRAW_TOTAL } from './objectImages';
+import { MAX_DRAW_BYTES } from './objectImages';
 import { MAX_PLACED } from './objectLayout';
 
 beforeAll(() => void mockHooks);
@@ -85,6 +85,14 @@ describe('ObjectOverlay', () => {
     expect(objects(tree).map((el) => (el.props.style as Record<string, unknown>).overflow)).toEqual(['hidden', 'hidden']);
   });
 
+  it('gives a picture the alternative text of the file only: one the file did not describe has an empty alt (decorative), never its name', () => {
+    const named = at(1, 1, { id: 'n', kind: 'image', name: 'Picture 12', partRefs: [{ name: 'a.png', hash: HASH }], image: { format: 'png', shown: true } });
+    const tree = render(props([named]));
+    const [img] = findAll(tree, (el) => el.type === 'img') as MiniElement[];
+    expect(img.props.alt).toBe('');
+    expect(JSON.stringify(tree)).not.toContain('Picture 12');
+  });
+
   it('does not draw an SVG that holds a script or another image: it is a placeholder, and the page never holds its markup', () => {
     const HASH_H = '9'.repeat(64);
     const nested = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,${Buffer.from(PNG).toString('base64')}"/></svg>`);
@@ -93,17 +101,16 @@ describe('ObjectOverlay', () => {
     const wrapped = at(5, 1, { id: 'n', kind: 'image', partRefs: [{ name: 'n.svg', hash: '8'.repeat(64) }], image: { format: 'svg', shown: true } });
     const tree = render(props([hostile, wrapped], { workbook }));
     expect(findAll(tree, (el) => el.type === 'img')).toEqual([]);
-    expect(objects(tree).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn)', 'Picture (kept, not drawn)']);
+    expect(objects(tree).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn: an SVG that loads other content or is too large): Hostile', 'Picture (kept, not drawn: an SVG that loads other content or is too large)']);
     expect(JSON.stringify(tree)).not.toContain('<script');
   });
 
-  it('draws a chart, a shape and a picture that is not drawn as placeholders whose label is text, with the name or alternative text as a title', () => {
+  it('draws a chart, a shape and a picture that is not drawn as placeholders whose label is text, with the alternative text of the file as text after it (and never the name)', () => {
     const tree = render(props([at(1, 1, { id: 'c', kind: 'chart', alt: 'Sales by region' }), at(5, 1, { id: 'sh', kind: 'shape' }), at(9, 1, { id: 'e', kind: 'image', image: { format: 'emf', shown: false } })]));
     const boxes = objects(tree);
-    expect(boxes.map((b) => textOf(b))).toEqual(['Chart (kept, not editable)', 'Shape (kept, not editable)', 'Picture (kept, not drawn)']);
+    expect(boxes.map((b) => textOf(b))).toEqual(['Chart (kept, not editable): Sales by region', 'Shape (kept, not editable)', 'Picture (kept, not drawn)']);
     expect(boxes.map((b) => b.props['data-kind'])).toEqual(['chart', 'shape', 'image']);
-    expect(boxes[0].props.title).toBe('Sales by region');
-    expect(boxes[1].props.title).toBeUndefined();
+    expect(boxes.map((b) => b.props.title)).toEqual([undefined, undefined, undefined]);
     expect(findAll(tree, (el) => el.type === 'img')).toEqual([]);
   });
 
@@ -114,7 +121,9 @@ describe('ObjectOverlay', () => {
     const big = render(props(many));
     expect(objects(big)).toHaveLength(MAX_PLACED);
     const status = findAll(big, (el) => el.props['data-testid'] === 'grid-objects-omitted')[0];
-    expect(status.props.role).toBe('status');
+    // (not a live region: the count changes as the view scrolls, and a screen reader is not told of each change)
+    expect(status.props.role).toBeUndefined();
+    expect(status.props['aria-live']).toBeUndefined();
     expect(textOf(status)).toBe('3 more objects in view are not drawn');
     expect(findAll(tree, (el) => el.props['data-testid'] === 'grid-objects-omitted')).toEqual([]);
   });
@@ -125,7 +134,7 @@ describe('ObjectOverlay', () => {
     const picture = at(1, 1, { id: 'p', kind: 'image', alt: 'A red square', partRefs: [{ name: 'a.png', hash: LATE }], image: { format: 'png', shown: true } });
     const p = props([picture], { workbook });
     const before = render(p);
-    expect(objects(before).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn)']);
+    expect(objects(before).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn): A red square']);
     expect(listeners.size).toBe(1);
     // the part arrives and the workbook says so: the overlay has a change to draw (a repaint is due), and draws the picture
     opaqueParts.set(LATE, { name: 'xl/media/a.png', hash: LATE, bytes: PNG });
@@ -138,22 +147,75 @@ describe('ObjectOverlay', () => {
     expect(listeners.size).toBe(0);
   });
 
-  it('draws only as many data URL characters as one view holds: 20,000 objects that name one 16 MiB part give one picture and placeholders for the rest, and a smaller limit can be given', () => {
-    const big = new Uint8Array(MAX_DRAW_BYTES);
-    big.set(PNG);
+  it('charges a picture once however many objects show it, and draws only as many data URL characters as one view holds: 20,000 objects that name one 16 MiB part are all that picture, three different ones give one picture and placeholders, and a smaller limit can be given', () => {
+    const big = (n: number): Uint8Array => {
+      const b = new Uint8Array(MAX_DRAW_BYTES);
+      b.set(PNG);
+      b[26] = n;
+      return b;
+    };
     const BIG = 'd'.repeat(64);
     const same = (n: number): ResolvedObject[] => Array.from({ length: n }, (_, i) => at(1, 1, { id: `p${i}`, kind: 'image', partRefs: [{ name: 'a.png', hash: BIG }], image: { format: 'png', shown: true } }));
-    const wb = fakeWorkbook([[BIG, big]]).workbook;
-    const tree = render(props(same(20_000), { workbook: wb }));
+    const tree = render(props(same(20_000), { workbook: fakeWorkbook([[BIG, big(0)]]).workbook }));
     const drawn = findAll(tree, (el) => el.type === 'img');
-    expect(drawn).toHaveLength(1);
-    expect(objects(tree)).toHaveLength(MAX_PLACED);
-    expect(objects(tree).filter((el) => textOf(el).startsWith('Picture (kept, not drawn: more pictures'))).toHaveLength(MAX_PLACED - 1);
-    expect(drawn.reduce((n, i) => n + (i.props.src as string).length, 0)).toBeLessThanOrEqual(MAX_DRAW_TOTAL);
+    // (one 16 MiB picture is 22 million characters, in the 33 million of one view: it is paid for once, and every object that shows it draws it)
+    expect(drawn).toHaveLength(MAX_PLACED);
+    expect(new Set(drawn.map((i) => i.props.src)).size).toBe(1);
+    // three different 16 MiB pictures: the first fits, the others are placeholders with their own label
+    const hashes = ['1', '2', '3'].map((c) => c.repeat(64));
+    const objectsOf = hashes.map((h, i) => at(1 + i * 4, 1, { id: `d${i}`, kind: 'image', partRefs: [{ name: `${i}.png`, hash: h }], image: { format: 'png', shown: true } }));
+    const many = render(props(objectsOf, { workbook: fakeWorkbook(hashes.map((h, i): [string, Uint8Array] => [h, big(i + 1)])).workbook }));
+    expect(findAll(many, (el) => el.type === 'img')).toHaveLength(1);
+    expect(objects(many).filter((el) => textOf(el).startsWith('Picture (kept, not drawn: more pictures than one view holds)'))).toHaveLength(2);
     // the limit is a prop
     const small = render(props(same(3), { workbook: fakeWorkbook([[BIG, PNG]]).workbook, drawLimit: 1 }));
     expect(findAll(small, (el) => el.type === 'img')).toEqual([]);
     expect(objects(small).map((el) => textOf(el))).toEqual(Array(3).fill('Picture (kept, not drawn: more pictures than one view holds)'));
+  });
+
+  it('decodes only as many pixels as one view is given: 200 different pictures of 6,000 x 6,000 give as many as the pixel limit holds and placeholders for the rest, and the limit is a prop', () => {
+    const png6k = (n: number): Uint8Array => {
+      const b = Uint8Array.from(PNG);
+      b.set(be32(6000), 16);
+      b.set(be32(6000), 20);
+      b[26] = n & 255;
+      b[27] = n >> 8;
+      return b;
+    };
+    const hash = (n: number): string => `a${n.toString(16)}`.padStart(64, '0');
+    const parts = Array.from({ length: 200 }, (_, n): [string, Uint8Array] => [hash(n), png6k(n)]);
+    const list = Array.from({ length: 200 }, (_, n) => at(n % 10, 1, { id: `m${n}`, kind: 'image', partRefs: [{ name: `${n}.png`, hash: hash(n) }], image: { format: 'png', shown: true } }));
+    const tree = render(props(list, { workbook: fakeWorkbook(parts).workbook }));
+    // (36,000,000 pixels each: one is in 64,000,000, the second is not)
+    expect(findAll(tree, (el) => el.type === 'img')).toHaveLength(1);
+    expect(objects(tree).filter((el) => textOf(el).startsWith('Picture (kept, not drawn: more pixels than one view decodes)'))).toHaveLength(199);
+    const roomy = render(props(list.slice(0, 5), { workbook: fakeWorkbook(parts).workbook, pixelLimit: 5 * 36_000_000 }));
+    expect(findAll(roomy, (el) => el.type === 'img')).toHaveLength(5);
+  });
+
+  it('draws the panes of frozen rows and columns, each its own box that clips what is in it, and an object that spans panes in each of them: a picture that has scrolled does not paint over the frozen cells', () => {
+    const spans = at(0, 0, { id: 'w', kind: 'chart', alt: 'Wide' });
+    const wide = { ...spans, to: { row: 12, col: 12, rowOff: 0, colOff: 0 } };
+    const p = props([wide], { scrollTop: 100, scrollLeft: 300 });
+    (p.sheet as unknown as { getFrozenRows: () => number; getFrozenCols: () => number }).getFrozenRows = () => 2;
+    (p.sheet as unknown as { getFrozenRows: () => number; getFrozenCols: () => number }).getFrozenCols = () => 1;
+    const tree = render(p);
+    const panes = findAll(tree, (el) => el.props['data-testid'] === 'grid-objects-pane') as MiniElement[];
+    // (frozen: rows 0 and 1, 40 px; column 0, 100 px; the area is 800 x 400)
+    expect(panes.map((el) => [el.props['data-pane'], (el.props.style as Record<string, unknown>).left, (el.props.style as Record<string, unknown>).top, (el.props.style as Record<string, unknown>).width, (el.props.style as Record<string, unknown>).height])).toEqual([
+      ['corner', 0, 0, 100, 40],
+      ['rows', 100, 0, 700, 40],
+      ['cols', 0, 40, 100, 360],
+      ['body', 100, 40, 700, 360],
+    ]);
+    for (const el of panes) expect((el.props.style as Record<string, unknown>).overflow).toBe('hidden');
+    // each pane holds its part of the one chart, the label as text in each
+    expect(objects(tree).map((el) => [el.props['data-pane'], textOf(el)])).toEqual(['corner', 'rows', 'cols', 'body'].map((n) => [n, 'Chart (kept, not editable): Wide']));
+    const inBody = objects(tree).find((el) => el.props['data-pane'] === 'body') as MiniElement;
+    // (the box is the whole sheet from 0 to 1,200 across and 0 to 240 down; the cells that scroll show it from 400 across and 140 down: 700 wide, the 100 left of it down; and it is the same box in every pane)
+    expect(inBody.props.style).toMatchObject({ left: 0, top: 0, width: 700, height: 100 });
+    const whole = findAll(inBody, (el) => 'width' in (el.props.style as Record<string, unknown> ?? {}) && (el.props.style as Record<string, unknown>).left === -400) as MiniElement[];
+    expect(whole.map((el) => el.props.style)).toEqual([expect.objectContaining({ left: -400, top: -140, width: 1200, height: 240 })]);
   });
 
   it('puts an object below a row a filter hides where the grid draws its cells, with a real workbook and filter', () => {

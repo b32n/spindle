@@ -1,19 +1,24 @@
 import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
 import type { DrawBudget, ImageCache } from './objectImages';
+import { drawBudget } from './objectImages';
 import { rowHiddenInGrid } from './sheetView';
 
 // Where the objects of a sheet's drawing are on the screen (S16), as plain data so it is tested without a DOM. An object is where its cells are now (`Sheet.getResolvedObjects`: read from the
 // converged order maps, so every peer puts it in the same place; moved by inserts and deletes, sized by the heights and widths of the rows and columns it covers, hidden rows and columns,
-// and the rows an autofilter hides, count for nothing: the rule the canvas draws by, `rowHiddenInGrid`). Only the objects in view are placed, and no more than `MAX_PLACED` of them, so a sheet with thousands of objects costs what it shows.
+// and the rows an autofilter hides, count for nothing: the rule the canvas draws by, `rowHiddenInGrid`). An object is a box on the sheet; the screen shows the sheet in up to four panes, as the
+// canvas does (the frozen corner, the frozen rows, the frozen columns, and the cells that scroll), each with its own scroll offsets and its own clip, so an object that spans panes is drawn in each
+// of them, the part of it that is there, and a picture that has scrolled never paints over the frozen cells. Only the objects in view are placed, and no more than `MAX_PLACED` of them, so a
+// sheet with thousands of objects costs what it shows.
 
 export const EMU_PER_PX = 9525;
 /** The most objects drawn at once; the others in view are counted. */
 export const MAX_PLACED = 200;
-/** The largest an object is drawn (px): a hostile extent does not make a hostile element. */
-const MAX_PX = 10_000;
+/** The largest box an element is given (px): the layout of a browser stops at about 33 million, and a box taller than this is drawn at this size, clipped to the view as every box is. */
+export const MAX_BOX_PX = 30_000_000;
 /** What a one-cell or absolute object with no extent is drawn at (px). */
 const DEFAULT_PX = { w: 96, h: 32 };
 const MAX_LINES = 1_048_576;
+const MAX_COLS = 16_384;
 
 /** What the layout needs of a sheet. */
 export interface GeometrySheet {
@@ -33,13 +38,41 @@ export interface ObjectView {
   frozenCols: number;
 }
 
-export interface Placed {
-  object: SheetObject;
-  /** Pixels from the top left of the area the cells are drawn in. */
+/** The panes the cells are drawn in: the frozen corner, the frozen rows (they scroll across), the frozen columns (they scroll down), and the cells that scroll both ways. */
+export type PaneName = 'corner' | 'rows' | 'cols' | 'body';
+
+/** One pane: where it is in the area the cells are drawn in, and where in the sheet that is (`sheetX` and `sheetY`, the sheet's distance of its top left corner). */
+export interface Pane {
+  name: PaneName;
   x: number;
   y: number;
   w: number;
   h: number;
+  sheetX: number;
+  sheetY: number;
+}
+
+export interface Placed {
+  object: SheetObject;
+  pane: PaneName;
+  /** The part of the object that is in the pane, from the top left of the pane (a box clipped by the pane or the view is the part that shows). */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** The whole box of the object (px, at most `MAX_BOX_PX`), and how much of its left and top is outside this pane (so the picture is scaled to the whole and shows its part). */
+  boxW: number;
+  boxH: number;
+  clipLeft: number;
+  clipTop: number;
+}
+
+/** Where the objects are: the panes that hold any, and what each pane holds. */
+export interface ObjectLayout {
+  panes: Pane[];
+  placed: Placed[];
+  /** How many objects in view were left out past the maximum. */
+  omitted: number;
 }
 
 /**
@@ -75,7 +108,7 @@ interface Starts {
   rows: Lines;
   cols: Float64Array;
 }
-const cache = new WeakMap<readonly ResolvedObject[], { sheet: GeometrySheet; filtered: ReadonlySet<number>; starts: Starts }>();
+const cache = new WeakMap<readonly ResolvedObject[], { sheet: GeometrySheet; filtered: ReadonlySet<number>; frozenRows: number; frozenCols: number; starts: Starts }>();
 const NO_ROWS: ReadonlySet<number> = new Set();
 
 function prefix(count: number, size: (i: number) => number, hidden: (i: number) => boolean): Float64Array {
@@ -84,87 +117,148 @@ function prefix(count: number, size: (i: number) => number, hidden: (i: number) 
   return out;
 }
 
-function startsOf(sheet: GeometrySheet, resolved: readonly ResolvedObject[], filtered: ReadonlySet<number>): Starts {
+function startsOf(sheet: GeometrySheet, resolved: readonly ResolvedObject[], filtered: ReadonlySet<number>, frozenRows: number, frozenCols: number): Starts {
   const known = cache.get(resolved);
-  // (the rows a filter hides change with the cells, not with the structure the list of objects is kept for: the set is the same object until they do)
-  if (known !== undefined && known.sheet === sheet && known.filtered === filtered) return known.starts;
+  // (the rows a filter hides change with the cells, not with the structure the list of objects is kept for: the set is the same object until they do; the columns it reads reach the frozen ones)
+  if (known !== undefined && known.sheet === sheet && known.filtered === filtered && known.frozenRows === frozenRows && known.frozenCols === frozenCols) return known.starts;
   let rows = 0;
-  let cols = 0;
+  let cols = Math.min(frozenCols, MAX_COLS);
   for (const r of resolved) {
     for (const c of [r.from, r.to]) {
       if (c === undefined) continue;
       rows = Math.max(rows, Math.min(c.row + 1, MAX_LINES));
-      cols = Math.max(cols, Math.min(c.col + 1, 16_384));
+      cols = Math.max(cols, Math.min(c.col + 1, MAX_COLS));
     }
   }
-  const starts = { rows: new Lines(rows, (i) => sheet.getRowHeight(i), (i) => rowHiddenInGrid(sheet, filtered, i)), cols: prefix(cols, (i) => sheet.getColWidth(i), (i) => sheet.isColHidden(i)) };
-  cache.set(resolved, { sheet, filtered, starts });
+  const starts = { rows: new Lines(Math.max(rows, frozenRows), (i) => sheet.getRowHeight(i), (i) => rowHiddenInGrid(sheet, filtered, i)), cols: prefix(cols, (i) => sheet.getColWidth(i), (i) => sheet.isColHidden(i)) };
+  cache.set(resolved, { sheet, filtered, frozenRows, frozenCols, starts });
   return starts;
 }
 
-const clamp = (n: number): number => Math.min(MAX_PX, Math.max(0, n));
+/** The panes of a view (the ones that have an area): the frozen rows and columns are cut to the area, and the cells that scroll begin where they end. */
+export function panesOf(view: ObjectView, frozenWidth: number, frozenHeight: number): Pane[] {
+  const fw = Math.max(0, Math.min(frozenWidth, view.width));
+  const fh = Math.max(0, Math.min(frozenHeight, view.height));
+  const all: Pane[] = [
+    { name: 'corner', x: 0, y: 0, w: fw, h: fh, sheetX: 0, sheetY: 0 },
+    { name: 'rows', x: fw, y: 0, w: view.width - fw, h: fh, sheetX: fw + view.scrollLeft, sheetY: 0 },
+    { name: 'cols', x: 0, y: fh, w: fw, h: view.height - fh, sheetX: 0, sheetY: fh + view.scrollTop },
+    { name: 'body', x: fw, y: fh, w: view.width - fw, h: view.height - fh, sheetX: fw + view.scrollLeft, sheetY: fh + view.scrollTop },
+  ];
+  return all.filter((p) => p.w > 0 && p.h > 0);
+}
 
-/** The objects that are in view, each with its box, in the order they are drawn (the order of the drawing: later ones on top), and how many in view were left out past `max`. */
-export function placeObjects(sheet: GeometrySheet, resolved: readonly ResolvedObject[], view: ObjectView, max: number = MAX_PLACED, filtered: ReadonlySet<number> = NO_ROWS): { placed: Placed[]; omitted: number } {
-  const starts = startsOf(sheet, resolved, filtered.size === 0 ? NO_ROWS : filtered);
+/** The objects that are in view, each with its box in each pane it shows in, in the order they are drawn (the order of the drawing: later ones on top), and how many in view were left out past `max`. */
+export function placeObjects(sheet: GeometrySheet, resolved: readonly ResolvedObject[], view: ObjectView, max: number = MAX_PLACED, filtered: ReadonlySet<number> = NO_ROWS): ObjectLayout {
+  const starts = startsOf(sheet, resolved, filtered.size === 0 ? NO_ROWS : filtered, view.frozenRows, view.frozenCols);
+  const colStart = (col: number): number => starts.cols[Math.min(col, starts.cols.length - 1)];
+  const panes = panesOf(view, colStart(view.frozenCols), starts.rows.at(view.frozenRows, Infinity));
+  // (the rows are read as far as the view reaches, and past it only as far as an object in view needs)
+  const cap = Math.max(...panes.map((p) => p.sheetY + p.h), 0);
   const placed: Placed[] = [];
   let omitted = 0;
-  // a corner in the frozen rows or columns does not scroll with the others
-  // (a row that starts past what the view can show, and a `MAX_PX` more for the size of a box, is as good as where it is: nothing in view is at it or reaches past it)
-  const cap = view.scrollTop + view.height + MAX_PX;
-  const y = (row: number, off: number): number => starts.rows.at(row, cap) + off / EMU_PER_PX - (row < view.frozenRows ? 0 : view.scrollTop);
-  const x = (col: number, off: number): number => starts.cols[col] + off / EMU_PER_PX - (col < view.frozenCols ? 0 : view.scrollLeft);
-  for (const { object, from, to } of resolved) {
+  let drawn = 0;
+  for (const entry of resolved) {
     // (an object the file hides is kept and saved back, and not drawn)
-    if (object.hidden === true) continue;
-    const size = object.size === undefined ? DEFAULT_PX : { w: object.size.cx / EMU_PER_PX, h: object.size.cy / EMU_PER_PX };
-    let box: { x: number; y: number; w: number; h: number };
-    if (from === undefined) {
-      const pos = object.anchor.pos;
-      box = pos === undefined ? { x: 0, y: 0, w: size.w, h: size.h } : { x: pos.x / EMU_PER_PX - view.scrollLeft, y: pos.y / EMU_PER_PX - view.scrollTop, w: size.w, h: size.h };
-    } else {
-      const left = x(from.col, from.colOff);
-      const top = y(from.row, from.rowOff);
-      const fixed = to === undefined ? undefined : object.anchor.box;
-      if (fixed !== undefined && object.anchor.editAs === 'oneCell') {
-        // (`oneCell`: moves with its cell, keeps its size, whatever the rows and columns it covers are made)
-        box = { x: left, y: top, w: fixed.cx / EMU_PER_PX, h: fixed.cy / EMU_PER_PX };
-      } else if (fixed !== undefined && object.anchor.editAs === 'absolute') {
-        // (`absolute`: a distance from the top left of the sheet, which scrolls unless its cell is frozen)
-        box = { x: fixed.x / EMU_PER_PX - (from.col < view.frozenCols ? 0 : view.scrollLeft), y: fixed.y / EMU_PER_PX - (from.row < view.frozenRows ? 0 : view.scrollTop), w: fixed.cx / EMU_PER_PX, h: fixed.cy / EMU_PER_PX };
-      } else {
-        box = to === undefined ? { x: left, y: top, w: size.w, h: size.h } : { x: left, y: top, w: x(to.col, to.colOff) - left, h: y(to.row, to.rowOff) - top };
-      }
+    if (entry.object.hidden === true) continue;
+    const approx = boxOf(entry, starts, cap);
+    if (approx === undefined) continue;
+    const hits = panes.filter((p) => approx.x < p.sheetX + p.w && approx.x + approx.w > p.sheetX && approx.y < p.sheetY + p.h && approx.y + approx.h > p.sheetY);
+    if (hits.length === 0) continue;
+    if (drawn >= max) {
+      omitted++;
+      continue;
     }
-    const w = clamp(box.w);
-    const h = clamp(box.h);
-    // (a box with no area, because every row or column it covers is hidden, is nowhere; one outside the view is not placed)
-    if (w <= 0 || h <= 0 || box.x + w <= 0 || box.y + h <= 0 || box.x >= view.width || box.y >= view.height) continue;
-    if (placed.length >= max) omitted++;
-    else placed.push({ object, x: box.x, y: box.y, w, h });
+    drawn++;
+    // (the whole box, now that it is in view: its rows are read to its bottom, so a picture over a thousand rows is scaled to all of them and clipped to the view)
+    const box = boxOf(entry, starts, Infinity) as Box;
+    const boxW = Math.min(box.w, MAX_BOX_PX);
+    const boxH = Math.min(box.h, MAX_BOX_PX);
+    for (const p of hits) {
+      const left = Math.max(box.x, p.sheetX);
+      const top = Math.max(box.y, p.sheetY);
+      const right = Math.min(box.x + box.w, p.sheetX + p.w);
+      const bottom = Math.min(box.y + box.h, p.sheetY + p.h);
+      placed.push({ object: entry.object, pane: p.name, x: left - p.sheetX, y: top - p.sheetY, w: right - left, h: bottom - top, boxW, boxH, clipLeft: Math.min(left - box.x, MAX_BOX_PX), clipTop: Math.min(top - box.y, MAX_BOX_PX) });
+    }
   }
-  return { placed, omitted };
+  return { panes: panes.filter((p) => placed.some((q) => q.pane === p.name)), placed, omitted };
+}
+
+interface Box {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/**
+ * The box of an object on the sheet (px from its top left), with the rows read as far as `cap` (past it the bottom of a box is only known to be at or past `cap`); `undefined` for a box that is not a
+ * number (a line that no prefix holds: a column past the last one), or with no area (every row or column it covers hidden).
+ */
+function boxOf({ object, from, to }: ResolvedObject, starts: Starts, cap: number): Box | undefined {
+  const size = object.size === undefined ? DEFAULT_PX : { w: object.size.cx / EMU_PER_PX, h: object.size.cy / EMU_PER_PX };
+  const colX = (col: number, off: number): number => (col < starts.cols.length ? starts.cols[col] + off / EMU_PER_PX : Number.NaN);
+  const rowY = (row: number, off: number): number => starts.rows.at(row, cap) + off / EMU_PER_PX;
+  let box: Box;
+  if (from === undefined) {
+    const pos = object.anchor.pos;
+    box = pos === undefined ? { x: 0, y: 0, ...size } : { x: pos.x / EMU_PER_PX, y: pos.y / EMU_PER_PX, ...size };
+  } else {
+    const x = colX(from.col, from.colOff);
+    const y = rowY(from.row, from.rowOff);
+    const fixed = to === undefined ? undefined : object.anchor.box;
+    if (fixed !== undefined && object.anchor.editAs === 'oneCell') {
+      // (`oneCell`: moves with its cell, keeps its size, whatever the rows and columns it covers are made)
+      box = { x, y, w: fixed.cx / EMU_PER_PX, h: fixed.cy / EMU_PER_PX };
+    } else if (fixed !== undefined && object.anchor.editAs === 'absolute') {
+      // (`absolute`: a distance from the top left of the sheet)
+      box = { x: fixed.x / EMU_PER_PX, y: fixed.y / EMU_PER_PX, w: fixed.cx / EMU_PER_PX, h: fixed.cy / EMU_PER_PX };
+    } else {
+      box = to === undefined ? { x, y, ...size } : { x, y, w: colX(to.col, to.colOff) - x, h: rowY(to.row, to.rowOff) - y };
+    }
+  }
+  // (a box with no area, because every row or column it covers is hidden, is nowhere, and so is one that is not a number)
+  return Number.isFinite(box.x) && Number.isFinite(box.y) && Number.isFinite(box.w) && Number.isFinite(box.h) && box.w > 0 && box.h > 0 ? box : undefined;
 }
 
 const KIND_LABEL: Readonly<Record<SheetObject['kind'], string>> = { image: 'Picture', chart: 'Chart', shape: 'Shape', textbox: 'Text box', control: 'Control', other: 'Object' };
 
-/** How an object is drawn: a picture as an image (`src` is a data URL) with the alternative text the file gave, anything else, or a picture that is not drawn, as a labelled placeholder. */
-export type Drawn = { type: 'image'; src: string; alt: string; crop?: SheetObject['crop'] } | { type: 'box'; label: string; title: string };
+/** The longest alternative text a placeholder shows as its text (the file's can be 2,000 characters). */
+const MAX_ALT_TEXT = 120;
 
-/** What a placed object is drawn as. `budget` is what one render may still spend on data URLs (a picture over it is a placeholder; each picture drawn takes its size from it). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it). */
-export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget = { left: Infinity }): Drawn {
-  const title = object.alt ?? object.name ?? '';
+/**
+ * How an object is drawn: a picture as an image (`src` is a data URL) with the alternative text the file gave (`alt` is empty when the file gave none: the picture is then decorative, as a name
+ * like "Picture 12" says nothing), anything else, or a picture that is not drawn, as a labelled placeholder whose text is the label and the alternative text of the file.
+ */
+export type Drawn = { type: 'image'; src: string; alt: string; crop?: SheetObject['crop'] } | { type: 'box'; label: string; alt: string };
+
+/** The text of a placeholder: its label, and the alternative text of the file after it (cut when long). */
+export const boxText = (drawn: { label: string; alt: string }): string => (drawn.alt === '' ? drawn.label : `${drawn.label}: ${drawn.alt.length > MAX_ALT_TEXT ? `${drawn.alt.slice(0, MAX_ALT_TEXT - 1)}…` : drawn.alt}`);
+
+/**
+ * What a placed object is drawn as. `budget` is what one render may still spend on data URLs and on pixels to decode (a picture over either is a placeholder; each picture drawn pays once however many
+ * objects show it). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
+ */
+export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget = drawBudget(Infinity, Infinity)): Drawn {
+  const alt = object.alt ?? '';
   if (object.kind === 'image') {
     const ref = object.partRefs[0];
     const source = ref === undefined || object.image?.shown === false ? undefined : images.get(ref.hash, () => bytes(ref.hash));
-    if (source !== undefined && 'src' in source) {
-      if (source.src.length > budget.left) return { type: 'box', label: 'Picture (kept, not drawn: more pictures than one view holds)', title };
-      budget.left -= source.src.length;
-      return { type: 'image', src: source.src, alt: title, ...(object.crop === undefined ? {} : { crop: object.crop }) };
+    if (source !== undefined && 'src' in source && ref !== undefined) {
+      if (!budget.charged.has(ref.hash)) {
+        if (source.src.length > budget.left) return { type: 'box', label: 'Picture (kept, not drawn: more pictures than one view holds)', alt };
+        if (source.pixels > budget.pixels) return { type: 'box', label: 'Picture (kept, not drawn: more pixels than one view decodes)', alt };
+        budget.left -= source.src.length;
+        budget.pixels -= source.pixels;
+        budget.charged.add(ref.hash);
+      }
+      return { type: 'image', src: source.src, alt, ...(object.crop === undefined ? {} : { crop: object.crop }) };
     }
-    return { type: 'box', label: 'Picture (kept, not drawn)', title };
+    if (source !== undefined && 'why' in source && source.why === 'unsafe') return { type: 'box', label: 'Picture (kept, not drawn: an SVG that loads other content or is too large)', alt };
+    return { type: 'box', label: 'Picture (kept, not drawn)', alt };
   }
-  return { type: 'box', label: `${KIND_LABEL[object.kind]} (kept, not editable)`, title };
+  return { type: 'box', label: `${KIND_LABEL[object.kind]} (kept, not editable)`, alt };
 }
 
 /** The style of a picture inside its box that shows only what is left after a crop (each edge a fraction of the image): the image is scaled up so the part that stays fills the box. */

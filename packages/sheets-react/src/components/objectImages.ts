@@ -1,4 +1,4 @@
-import { imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
+import { MAX_SVG_BYTES, drawnPixels, imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
 
 // The pictures of a sheet's drawing, as the page draws them (S16): an `<img>` whose source is a data URL, never markup in the page, so an SVG that holds a script is an image and the script
 // cannot run. What a peer wrote is not trusted: the format is read again from the bytes (never from a name, a content type or what the model says), and the pixels the header gives and the
@@ -7,16 +7,38 @@ import { imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
 /** The most bytes of a picture the page holds as a data URL, and the most pixels its header may say (a hard bound whatever limits the import had). */
 export const MAX_DRAW_BYTES = 16 * 1024 * 1024;
 export const MAX_DRAW_PIXELS = 36_000_000;
+/** The most bytes of an SVG the page draws (an SVG is a program for the browser's renderer more than a picture: a logo is a few KB): the one named constant of `sniffImage`'s argument. */
+export const MAX_DRAW_SVG_BYTES = MAX_SVG_BYTES;
 
-/** The most characters of data URLs one render of the overlay holds in all its pictures together (what the import allows in all, so a peer's objects cannot ask for more than a file could). */
+/**
+ * The most characters of data URLs one render of the overlay holds in all its pictures together: 32 Mi characters, which is about 24 MiB of picture bytes (base64 is four characters for three bytes). It is less than
+ * what the import allows in all (`maxImageTotalBytes`, 32 MiB of bytes, about 43 Mi characters), so a file at the import's own limit shows a placeholder for the pictures past this one; a part that many anchors name counts once.
+ */
 export const MAX_DRAW_TOTAL = 32 * 1024 * 1024;
 
-/** What one render of the overlay has left to spend on data URLs. */
+/** The most pixels one render of the overlay has the browser decode in all its pictures together, each picture once, an SVG as `SVG_PIXELS`: a few KB of PNG can be 36 million pixels (144 MB decoded), and 200 of them are not a view. */
+export const MAX_DRAW_TOTAL_PIXELS = 64_000_000;
+
+/** What the page bounds one picture by (the defaults are the constants above; a test or a host can give others). */
+export interface DrawLimits {
+  bytes: number;
+  pixels: number;
+  svgBytes: number;
+}
+export const DEFAULT_DRAW_LIMITS: DrawLimits = { bytes: MAX_DRAW_BYTES, pixels: MAX_DRAW_PIXELS, svgBytes: MAX_DRAW_SVG_BYTES };
+
+/** What one render of the overlay has left to spend: data URL characters (`left`) and pixels, and the pictures already paid for (each picture is charged once, however many objects show it). */
 export interface DrawBudget {
   left: number;
+  pixels: number;
+  charged: Set<string>;
 }
 
-export type ImageSource = { src: string } | { why: 'format' | 'size' | 'bytes' | 'missing' };
+/** A budget for one render. */
+export const drawBudget = (chars: number = MAX_DRAW_TOTAL, pixels: number = MAX_DRAW_TOTAL_PIXELS): DrawBudget => ({ left: chars, pixels, charged: new Set() });
+
+/** A picture ready to draw: its data URL and what it costs the browser to decode (pixels), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). */
+export type ImageSource = { src: string; pixels: number } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' };
 
 function base64(bytes: Uint8Array): string {
   let out = '';
@@ -25,14 +47,16 @@ function base64(bytes: Uint8Array): string {
 }
 
 /** The source of a picture from its bytes (`undefined`: the part is not here), or why it is not drawn. */
-export function imageSourceOf(bytes: Uint8Array | undefined): ImageSource {
+export function imageSourceOf(bytes: Uint8Array | undefined, limits: DrawLimits = DEFAULT_DRAW_LIMITS): ImageSource {
   if (bytes === undefined) return { why: 'missing' };
-  if (bytes.byteLength > MAX_DRAW_BYTES) return { why: 'bytes' };
-  const info = sniffImage(bytes);
+  if (bytes.byteLength > limits.bytes) return { why: 'bytes' };
+  const info = sniffImage(bytes, limits.svgBytes);
   const mime = imageMime(info.format);
   if (mime === undefined) return { why: 'format' };
-  if (!withinPixels(info, MAX_DRAW_PIXELS)) return { why: 'size' };
-  return { src: `data:${mime};base64,${base64(bytes)}` };
+  // (an SVG that loads other content, or is over its cap, is not drawn: a nested raster image is decoded by the browser at any size)
+  if (info.refused !== undefined) return { why: 'unsafe' };
+  if (!withinPixels(info, limits.pixels)) return { why: 'size' };
+  return { src: `data:${mime};base64,${base64(bytes)}`, pixels: drawnPixels(info) as number };
 }
 
 /** What the cache holds in all, in characters (data URLs and the keys of every entry): twice what one render may draw, so the pictures of two views together stay, and the number of pictures does not matter. */

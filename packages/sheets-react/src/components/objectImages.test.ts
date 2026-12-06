@@ -1,15 +1,41 @@
-import { ImageCache, MAX_CACHE_CHARS, MAX_DRAW_BYTES, MAX_DRAW_TOTAL, imageSourceOf } from './objectImages';
+import { DEFAULT_DRAW_LIMITS, ImageCache, MAX_CACHE_CHARS, MAX_DRAW_BYTES, MAX_DRAW_PIXELS, MAX_DRAW_SVG_BYTES, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget, imageSourceOf } from './objectImages';
 
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const png = (w: number, h: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
 const text = (s: string): Uint8Array => new TextEncoder().encode(s);
 
 describe('imageSourceOf: a picture as the page draws it', () => {
-  it('is a data URL of the bytes with the type their signature gives, whatever anyone called it', () => {
+  it('is a data URL of the bytes with the type their signature gives, whatever anyone called it, and what it costs the browser to decode: its pixels, and 1,000,000 for an SVG', () => {
     const bytes = png(2, 3);
-    expect(imageSourceOf(bytes)).toEqual({ src: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}` });
-    const svg = text('<svg xmlns="http://www.w3.org/2000/svg"><script>window.ran = true</script></svg>');
-    expect(imageSourceOf(svg)).toEqual({ src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` });
+    expect(imageSourceOf(bytes)).toEqual({ src: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`, pixels: 6 });
+    const svg = text('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>');
+    expect(imageSourceOf(svg)).toEqual({ src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`, pixels: 1_000_000 });
+  });
+
+  it('does not draw an SVG that holds a script, another image (a data URL with a PNG of 60,000 x 60,000), a use, a foreignObject or an address outside it, or one over the byte cap (256 KiB; the limit is an argument): it is unsafe, not size', () => {
+    const wrap = (inner: string): Uint8Array => text(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">${inner}</svg>`);
+    const nested = `<image width="60000" height="60000" href="data:image/png;base64,${Buffer.from(png(60_000, 60_000)).toString('base64')}"/>`;
+    for (const inner of ['<script>window.ran = true</script>', nested, '<use href="#a"/>', '<foreignObject/>', '<a xlink:href="https://example.com/x"/>', '<rect fill="url(https://example.com/x)"/>']) expect(imageSourceOf(wrap(inner))).toEqual({ why: 'unsafe' });
+    const big = wrap(`<rect width="1" height="1"/>${' '.repeat(MAX_DRAW_SVG_BYTES)}`);
+    expect(MAX_DRAW_SVG_BYTES).toBe(256 * 1024);
+    expect(imageSourceOf(big)).toEqual({ why: 'unsafe' });
+    expect(imageSourceOf(big, { ...DEFAULT_DRAW_LIMITS, svgBytes: big.length })).toMatchObject({ src: expect.stringMatching(/^data:image\/svg\+xml/) });
+    expect(imageSourceOf(wrap('<rect/>'), { ...DEFAULT_DRAW_LIMITS, svgBytes: 10 })).toEqual({ why: 'unsafe' });
+  });
+
+  it('takes the limits of one picture as an argument: bytes and pixels', () => {
+    expect(imageSourceOf(png(100, 100), { ...DEFAULT_DRAW_LIMITS, pixels: 9_999 })).toEqual({ why: 'size' });
+    expect(imageSourceOf(png(100, 100), { ...DEFAULT_DRAW_LIMITS, pixels: 10_000 })).toMatchObject({ pixels: 10_000 });
+    expect(imageSourceOf(png(100, 100), { ...DEFAULT_DRAW_LIMITS, bytes: 10 })).toEqual({ why: 'bytes' });
+    expect(MAX_DRAW_PIXELS).toBe(36_000_000);
+    expect(DEFAULT_DRAW_LIMITS).toEqual({ bytes: MAX_DRAW_BYTES, pixels: MAX_DRAW_PIXELS, svgBytes: MAX_DRAW_SVG_BYTES });
+  });
+
+  it('has a budget for one render: the characters and the pixels it may spend (one view holds 32 Mi characters, about 24 MiB of picture bytes, and decodes 64 million pixels), and the pictures already paid for', () => {
+    expect(MAX_DRAW_TOTAL).toBe(32 * 1024 * 1024);
+    expect(MAX_DRAW_TOTAL_PIXELS).toBe(64_000_000);
+    expect(drawBudget()).toEqual({ left: MAX_DRAW_TOTAL, pixels: MAX_DRAW_TOTAL_PIXELS, charged: new Set() });
+    expect(drawBudget(5, 6)).toEqual({ left: 5, pixels: 6, charged: new Set() });
   });
 
   it('encodes a picture of many chunks whole', () => {

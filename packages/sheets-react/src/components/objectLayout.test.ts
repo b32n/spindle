@@ -1,6 +1,6 @@
 import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
-import { EMU_PER_PX, MAX_PLACED, cropStyle, drawnAs, placeObjects, type GeometrySheet, type ObjectView } from './objectLayout';
-import { ImageCache } from './objectImages';
+import { EMU_PER_PX, MAX_BOX_PX, MAX_PLACED, boxText, cropStyle, drawnAs, panesOf, placeObjects, type GeometrySheet, type ObjectView } from './objectLayout';
+import { ImageCache, drawBudget } from './objectImages';
 
 const HASH = 'a'.repeat(64);
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -16,6 +16,8 @@ const view = (over: Partial<ObjectView> = {}): ObjectView => ({ scrollTop: 0, sc
 const obj = (over: Partial<SheetObject> = {}): SheetObject => ({ id: 'o1', kind: 'shape', anchor: { type: 'twoCell' }, partRefs: [], drawing: 'd', spans: {}, ...over });
 const two = (from: [number, number, number?, number?], to: [number, number, number?, number?], o: Partial<SheetObject> = {}): ResolvedObject => ({ object: obj(o), from: { row: from[0], col: from[1], rowOff: from[2] ?? 0, colOff: from[3] ?? 0 }, to: { row: to[0], col: to[1], rowOff: to[2] ?? 0, colOff: to[3] ?? 0 } });
 const rects = (r: readonly ResolvedObject[], s = sheet(), v = view()) => placeObjects(s, r, v).placed.map((p) => [p.x, p.y, p.w, p.h]);
+/** Each placement as `pane x y w h`, for views with frozen panes. */
+const inPanes = (r: readonly ResolvedObject[], s = sheet(), v = view()) => placeObjects(s, r, v).placed.map((p) => [p.pane, p.x, p.y, p.w, p.h]);
 
 describe('placeObjects: where each object is on the screen', () => {
   it('puts a two-cell object over the cells it covers, a one-cell and an absolute one by their extent, offsets in EMU taken as pixels at 9,525 to one', () => {
@@ -58,13 +60,20 @@ describe('placeObjects: where each object is on the screen', () => {
       expect(rects([kept('oneCell', [4, 3], [7, 6])])).toEqual([[300, 80, 300, 60]]);
     });
 
-    it('absolute: at its distance from the top left of the sheet, which scrolls (unless its cell is frozen), whatever the rows and columns before it are', () => {
+    it('absolute: at its distance from the top left of the sheet, which scrolls and is drawn in each pane it reaches, whatever the rows and columns before it are', () => {
       const r = [kept('absolute', [2, 1], [5, 4])];
       expect(rects(r)).toEqual([[100, 40, 300, 60]]);
       expect(rects([kept('absolute', [9, 9], [12, 12])], sheet({ getRowHeight: () => 50 }))).toEqual([[100, 40, 300, 60]]);
       expect(rects(r, sheet(), view({ scrollTop: 10, scrollLeft: 30 }))).toEqual([[70, 30, 300, 60]]);
-      expect(rects(r, sheet(), view({ scrollTop: 10, scrollLeft: 30, frozenRows: 3, frozenCols: 2 }))).toEqual([[100, 40, 300, 60]]);
-      expect(rects(r, sheet(), view({ scrollTop: 10, scrollLeft: 30, frozenRows: 2, frozenCols: 1 }))).toEqual([[70, 30, 300, 60]]);
+      // (three rows and two columns frozen: the object is drawn in the four panes it reaches, each the part that is there)
+      expect(inPanes(r, sheet(), view({ scrollTop: 10, scrollLeft: 30, frozenRows: 3, frozenCols: 2 }))).toEqual([
+        ['corner', 100, 40, 100, 20],
+        ['rows', 0, 40, 170, 20],
+        ['cols', 100, 0, 100, 30],
+        ['body', 0, 0, 170, 30],
+      ]);
+      // (two rows and a column frozen: the object starts below the frozen rows and past the frozen column, so only the cells that scroll show it, from where it is after the scroll)
+      expect(inPanes(r, sheet(), view({ scrollTop: 10, scrollLeft: 30, frozenRows: 2, frozenCols: 1 }))).toEqual([['body', 0, 0, 270, 50]]);
     });
 
     it('twoCell, or with no box to keep, follows its corners as before', () => {
@@ -77,9 +86,9 @@ describe('placeObjects: where each object is on the screen', () => {
   it('scrolls with the cells, except a corner in the frozen rows or columns, and leaves out what is out of view', () => {
     const r = [two([2, 1], [5, 4])];
     expect(rects(r, sheet(), view({ scrollTop: 30, scrollLeft: 50 }))).toEqual([[50, 10, 300, 60]]);
-    // the top corner is in the frozen rows (pinned), the bottom one is not (scrolls): the box stretches
-    expect(rects(r, sheet(), view({ scrollTop: 30, frozenRows: 3 }))).toEqual([[100, 40, 300, 30]]);
-    expect(rects(r, sheet(), view({ scrollLeft: 30, frozenCols: 2 }))).toEqual([[100, 40, 270, 60]]);
+    // the top is in the frozen rows and the bottom in the rows that scroll: the box does not stretch with the scroll, it is the same box seen through two panes, each clipped to its own area
+    expect(inPanes(r, sheet(), view({ scrollTop: 30, frozenRows: 3 }))).toEqual([['rows', 100, 40, 300, 20], ['body', 100, 0, 300, 10]]);
+    expect(inPanes(r, sheet(), view({ scrollLeft: 30, frozenCols: 2 }))).toEqual([['cols', 100, 40, 100, 60], ['body', 0, 40, 170, 60]]);
     expect(rects(r, sheet(), view({ scrollTop: 500 }))).toEqual([]);
     expect(rects(r, sheet(), view({ scrollLeft: 500 }))).toEqual([]);
     expect(rects(r, sheet(), view({ width: 90 }))).toEqual([]);
@@ -88,7 +97,9 @@ describe('placeObjects: where each object is on the screen', () => {
 
   it('bounds a hostile extent, an anchor far outside the sheet, and the number placed (the rest in view is counted)', () => {
     const huge = { object: obj({ anchor: { type: 'oneCell' }, size: { cx: 2_000_000_000, cy: 2_000_000_000 } }), from: { row: 0, col: 0, rowOff: 0, colOff: 0 } } as ResolvedObject;
-    expect(rects([huge])).toEqual([[0, 0, 10_000, 10_000]]);
+    // (clipped to the view, not cut short: the box is as big as it says, over 200,000 px, and what shows is the view)
+    expect(rects([huge])).toEqual([[0, 0, 1000, 600]]);
+    expect(placeObjects(sheet(), [huge], view()).placed[0]).toMatchObject({ boxW: 2_000_000_000 / EMU_PER_PX, boxH: 2_000_000_000 / EMU_PER_PX, clipLeft: 0, clipTop: 0 });
     const far = two([1_048_575, 16_383], [1_048_575, 16_383]);
     expect(rects([far])).toEqual([]);
     const many = Array.from({ length: MAX_PLACED + 5 }, (_, i) => two([i % 5, 0], [(i % 5) + 1, 1], { id: `o${i}` }));
@@ -149,16 +160,25 @@ describe('placeObjects: where each object is on the screen', () => {
     expect(placeObjects(s, last, view()).placed).toEqual([]);
     // (the view and the largest box an object is drawn at: a few hundred rows, not a million)
     expect(reads).toBeLessThan(1_000);
-    expect(placeObjects(s, [two([0, 0], [1_048_575, 3])], view()).placed.map((p) => p.h)).toEqual([10_000]);
-    expect(reads).toBeLessThan(1_500);
+    // (an object that is in view is drawn whole: its box is its rows, a million of them, clipped to the view, and they are read once)
+    const everything = [two([0, 0], [1_048_575, 3])];
+    const tall = placeObjects(s, everything, view());
+    expect(tall.placed.map((p) => [p.h, p.boxH])).toEqual([[600, 1_048_575 * 20]]);
+    const after = reads;
+    expect(after).toBeGreaterThan(1_048_000);
+    placeObjects(s, everything, view({ scrollTop: 100 }));
+    expect(reads).toBe(after);
     // scrolled to it, it is drawn at the place its rows give (20 px each)
     const there = placeObjects(sheet(), last, view({ scrollTop: 1_048_574 * 20 - 100 }));
     expect(there.placed.map((p) => [p.x, p.y, p.w, p.h])).toEqual([[100, 100, 200, 20]]);
     // a row at or past the last row any object names is the end of the last (an anchor outside the sheet is nowhere)
-    expect(placeObjects(sheet(), [{ ...two([0, 0], [3, 1]), to: { row: 2_000_000, col: 1, rowOff: 0, colOff: 0 } }], view()).placed.map((p) => p.h)).toEqual([10_000]);
+    expect(placeObjects(sheet(), [{ ...two([0, 0], [3, 1]), to: { row: 2_000_000, col: 1, rowOff: 0, colOff: 0 } }], view()).placed.map((p) => [p.h, p.boxH])).toEqual([[600, 1_048_576 * 20]]);
+    // a box taller than any element can be is given the most an element can be, and clipped to the view as every box is
+    const tallRows = placeObjects(sheet({ getRowHeight: () => 400 }), [two([0, 0], [1_048_575, 3])], view());
+    expect(tallRows.placed.map((p) => [p.h, p.boxH, p.clipTop])).toEqual([[600, MAX_BOX_PX, 0]]);
   });
 
-  it('puts every object where reading all the rows would, for random sizes, hidden rows, filters, scrolls and frozen rows (the rows are read lazily, and past what the first read holds)', () => {
+  it('puts every object where reading all the rows would, for random sizes, hidden rows, filters, scrolls and frozen rows (the rows are read lazily, and past what the first read holds): each pane shows the part of the box that is in it', () => {
     let seed = 12345;
     const random = (n: number): number => {
       seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
@@ -185,13 +205,17 @@ describe('placeObjects: where each object is on the screen', () => {
         return two([top, random(5)], [top + random(300), 5 + random(5)], { id: `o${i}` });
       });
       const v = view({ scrollTop: random(60_000), height: 300 + random(500), frozenRows: random(4) });
-      const got = placeObjects(s, objects, v, MAX_PLACED, filtered).placed.map((p) => [p.object.id, p.y, p.h]);
+      const fh = start(v.frozenRows);
+      const got = placeObjects(s, objects, v, MAX_PLACED, filtered).placed.map((p) => [p.object.id, p.pane, p.h]);
       const want = objects.flatMap((o) => {
-        const yOf = (c: { row: number; rowOff: number }): number => start(c.row) + c.rowOff / EMU_PER_PX - (c.row < v.frozenRows ? 0 : v.scrollTop);
-        const top = yOf(o.from!);
-        const h = Math.min(10_000, Math.max(0, yOf(o.to!) - top));
-        return h <= 0 || top + h <= 0 || top >= v.height ? [] : [[o.object.id, top, h]];
+        const y0 = start(o.from!.row) + o.from!.rowOff / EMU_PER_PX;
+        const y1 = start(o.to!.row) + o.to!.rowOff / EMU_PER_PX;
+        // (the box is on the sheet: the frozen rows show [0, fh), the rows that scroll show [fh + scrollTop, scrollTop + height))
+        const above = Math.max(0, Math.min(y1, fh) - Math.max(y0, 0));
+        const below = Math.max(0, Math.min(y1, v.scrollTop + v.height) - Math.max(y0, fh + v.scrollTop));
+        return [...(above > 0 ? [[o.object.id, 'rows', above]] : []), ...(below > 0 ? [[o.object.id, 'body', below]] : [])]
       });
+      // (with no frozen rows the frozen part is empty, and the cells that scroll are the one pane)
       expect(got).toEqual(want);
     }
   });
@@ -201,7 +225,107 @@ describe('placeObjects: where each object is on the screen', () => {
   });
 
   it('places nothing for an empty list', () => {
-    expect(placeObjects(sheet(), [], view())).toEqual({ placed: [], omitted: 0 });
+    expect(placeObjects(sheet(), [], view())).toEqual({ panes: [], placed: [], omitted: 0 });
+  });
+});
+
+describe('panes: the objects are drawn in the panes the canvas draws the cells in, each clipped to its own area (frozen corner, frozen rows, frozen columns, the cells that scroll)', () => {
+  const r = (from: [number, number], to: [number, number], id = 'o') => two(from, to, { id });
+  const frozen = (over: Partial<ObjectView> = {}): ObjectView => view({ frozenRows: 2, frozenCols: 1, ...over });
+
+  it('is one pane of the whole area when nothing is frozen, and up to four when rows and columns are: their areas tile the area the cells are drawn in, and an empty one is not a pane', () => {
+    expect(panesOf(view(), 0, 0)).toEqual([{ name: 'body', x: 0, y: 0, w: 1000, h: 600, sheetX: 0, sheetY: 0 }]);
+    expect(panesOf(view({ scrollTop: 30, scrollLeft: 50 }), 100, 40)).toEqual([
+      { name: 'corner', x: 0, y: 0, w: 100, h: 40, sheetX: 0, sheetY: 0 },
+      { name: 'rows', x: 100, y: 0, w: 900, h: 40, sheetX: 150, sheetY: 0 },
+      { name: 'cols', x: 0, y: 40, w: 100, h: 560, sheetX: 0, sheetY: 70 },
+      { name: 'body', x: 100, y: 40, w: 900, h: 560, sheetX: 150, sheetY: 70 },
+    ]);
+    // frozen rows only: the rows that are frozen and the cells below them; columns only: the columns and the cells beside them
+    expect(panesOf(view(), 0, 40).map((p) => p.name)).toEqual(['rows', 'body']);
+    expect(panesOf(view(), 100, 0).map((p) => p.name)).toEqual(['cols', 'body']);
+    // frozen panes wider or taller than the area are cut to it (the cells that scroll are then not in view); an area with no size has no pane
+    expect(panesOf(view({ width: 80, height: 30 }), 100, 40).map((p) => [p.name, p.w, p.h])).toEqual([['corner', 80, 30]]);
+    expect(panesOf(view({ width: 0, height: 0 }), 0, 0)).toEqual([]);
+  });
+
+  it('draws an object that is in one pane in that pane only, at its place in the pane (the corner and the frozen rows do not scroll, the frozen columns scroll down only, the rows across only)', () => {
+    const v = frozen({ scrollTop: 100, scrollLeft: 300 });
+    // frozen: rows 0 and 1 (40 px) and column 0 (100 px); the sheet is scrolled 100 px down and 300 px across
+    expect(inPanes([r([0, 0], [1, 1])], sheet(), v)).toEqual([['corner', 0, 0, 100, 20]]);
+    expect(inPanes([r([0, 5], [1, 7])], sheet(), v)).toEqual([['rows', 500 - 400, 0, 200, 20]]);
+    expect(inPanes([r([10, 0], [12, 1])], sheet(), v)).toEqual([['cols', 0, 200 - 140, 100, 40]]);
+    expect(inPanes([r([10, 5], [12, 7])], sheet(), v)).toEqual([['body', 500 - 400, 200 - 140, 200, 40]]);
+  });
+
+  it('draws an object that spans panes in each of them, the part that is there, and the same box in all: a box that starts in the frozen rows and ends in the rows that scroll does not change height with the scroll', () => {
+    const o = r([1, 2], [6, 5]);
+    // (the box is columns 2 to 4 and rows 1 to 5 of the sheet: 300 px wide, 100 px tall, from 20 px down)
+    for (const top of [0, 17, 40, 300]) {
+      const out = placeObjects(sheet(), [o], frozen({ scrollTop: top }));
+      for (const p of out.placed) expect([p.boxW, p.boxH]).toEqual([300, 100]);
+      // the frozen rows (40 px) show the 20 px of it that are in them, whatever the scroll is
+      expect(out.placed.find((p) => p.pane === 'rows')).toMatchObject({ y: 20, h: 20, clipTop: 0 });
+      // the rows that scroll begin at 40 + top on the sheet: what shows of the box is what is below that
+      const h = Math.max(0, 120 - (40 + top));
+      const body = out.placed.find((p) => p.pane === 'body');
+      if (h > 0) expect(body).toMatchObject({ y: 0, h, clipTop: 40 + top - 20 });
+      else expect(body).toBeUndefined();
+    }
+    const out = placeObjects(sheet(), [o], frozen({ scrollTop: 0 }));
+    expect(out.placed.map((p) => [p.pane, p.x, p.y, p.w, p.h, p.clipLeft, p.clipTop])).toEqual([
+      ['rows', 100, 20, 300, 20, 0, 0],
+      ['body', 100, 0, 300, 80, 0, 20],
+    ]);
+  });
+
+  it('a picture that has scrolled never paints over the frozen cells: the part of an object under the frozen columns is in the frozen pane, and the pane that scrolls begins where the frozen one ends', () => {
+    // 500 px scrolled across, one column frozen: an object over columns 0 to 8 (900 px) shows its first 100 px in the frozen column, then what is at 600 and on
+    const wide = [r([3, 0], [5, 8])];
+    const out = placeObjects(sheet(), wide, view({ frozenCols: 1, scrollLeft: 500 }));
+    expect(out.placed.map((p) => [p.pane, p.x, p.w, p.clipLeft])).toEqual([
+      ['cols', 0, 100, 0],
+      ['body', 0, 200, 600],
+    ]);
+    // (the body pane is the area right of the frozen column: nothing of the object is drawn at x < 100 outside the frozen pane)
+    expect(out.panes.map((p) => [p.name, p.x, p.w])).toEqual([['cols', 0, 100], ['body', 100, 900]]);
+  });
+
+  it('leaves out of the panes an object that is in none, counts an object that is in two once, and only places the panes that hold something', () => {
+    const v = frozen({ scrollTop: 1000 });
+    const inFrozenRows = r([0, 2], [1, 4], 'a');
+    const spans = r([1, 2], [30, 4], 'b');
+    const gone = r([3, 2], [4, 4], 'c');
+    const out = placeObjects(sheet(), [inFrozenRows, spans, gone], v, 1);
+    // (a is placed, b is in view in two panes and is one object over the maximum of 1, c is under the scroll: in no pane)
+    expect(out.placed.map((p) => [p.object.id, p.pane])).toEqual([['a', 'rows']]);
+    expect(out.omitted).toBe(1);
+    expect(out.panes.map((p) => p.name)).toEqual(['rows']);
+    const two2 = placeObjects(sheet(), [spans, inFrozenRows], frozen({ scrollTop: 100 }), 2);
+    expect(two2.omitted).toBe(0);
+    expect(two2.placed.map((p) => [p.object.id, p.pane])).toEqual([['b', 'rows'], ['b', 'body'], ['a', 'rows']]);
+  });
+
+  it('is nowhere for a corner whose column no prefix holds (a column past the last one), and does not stop the others', () => {
+    const past = two([1, 0], [2, 16_500], { id: 'past' });
+    const ok = two([1, 0], [2, 2], { id: 'ok' });
+    const out = placeObjects(sheet(), [past, ok], view());
+    expect(out.placed.map((p) => p.object.id)).toEqual(['ok']);
+  });
+
+  it('reads the lines again when the frozen rows or columns change, and not for a scroll', () => {
+    let reads = 0;
+    const s = sheet({ getRowHeight: () => (reads++, 20) });
+    const list = [two([1, 1], [3, 3])];
+    placeObjects(s, list, frozen());
+    const first = reads;
+    placeObjects(s, list, frozen({ scrollTop: 40 }));
+    expect(reads).toBe(first);
+    placeObjects(s, list, frozen({ frozenRows: 3 }));
+    expect(reads).toBeGreaterThan(first);
+    const second = reads;
+    placeObjects(s, list, frozen({ frozenRows: 3, frozenCols: 2 }));
+    expect(reads).toBeGreaterThan(second);
   });
 });
 
@@ -209,10 +333,11 @@ describe('drawnAs: what an object is drawn as', () => {
   const cache = () => new ImageCache();
   const pic = (over: Partial<SheetObject> = {}): SheetObject => obj({ kind: 'image', partRefs: [{ name: 'xl/media/a.png', hash: HASH }], image: { format: 'png', shown: true }, alt: 'A red square', name: 'Picture 1', ...over });
 
-  it('draws a picture as an image with the alternative text of the file (and its crop), reading its bytes by hash', () => {
+  it('draws a picture as an image with the alternative text of the file (and its crop), reading its bytes by hash; a picture with none is decorative, never named by its name', () => {
     const drawn = drawnAs(pic({ crop: { l: 0.1, t: 0, r: 0, b: 0 } }), (hash) => (hash === HASH ? PNG : undefined), cache());
     expect(drawn).toEqual({ type: 'image', src: expect.stringMatching(/^data:image\/png;base64,/), alt: 'A red square', crop: { l: 0.1, t: 0, r: 0, b: 0 } });
-    expect(drawnAs(pic({ alt: undefined }), () => PNG, cache())).toMatchObject({ alt: 'Picture 1' });
+    // ("Picture 1" is a name made up for the file, not a description: the file's own text is the only alternative text)
+    expect(drawnAs(pic({ alt: undefined }), () => PNG, cache())).toMatchObject({ type: 'image', alt: '' });
     expect(drawnAs(pic({ alt: undefined, name: undefined }), () => PNG, cache())).toMatchObject({ alt: '' });
   });
 
@@ -225,29 +350,76 @@ describe('drawnAs: what an object is drawn as', () => {
     expect(drawnAs(pic({ image: undefined }), () => PNG, cache())).toMatchObject({ type: 'image' });
   });
 
+  it('is a placeholder with its own reason for an SVG that loads other content or is over its cap, which a peer can write whatever the model says: its bytes are looked at again', () => {
+    const nested = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,${Buffer.from(PNG).toString('base64')}"/></svg>`);
+    expect(drawnAs(pic({ image: { format: 'svg', shown: true } }), () => nested, cache())).toEqual({ type: 'box', label: 'Picture (kept, not drawn: an SVG that loads other content or is too large)', alt: 'A red square' });
+    expect(boxText(drawnAs(pic({ image: { format: 'svg', shown: true } }), () => nested, cache()) as { label: string; alt: string })).toBe('Picture (kept, not drawn: an SVG that loads other content or is too large): A red square');
+  });
+
   it('spends a budget of data URL characters: a picture that does not fit in what is left is a placeholder with its own label, one that does takes its size from it', () => {
     const src = (drawnAs(pic(), () => PNG, cache()) as { src: string }).src;
-    const budget = { left: src.length * 2 + 1 };
+    const budget = drawBudget(src.length * 2 + 1, Infinity);
+    // (two different pictures: the same one is paid for once)
+    const other = (hash: string, alt?: string): SheetObject => pic({ partRefs: [{ name: 'b.png', hash }], ...(alt === undefined ? {} : { alt }) });
+    const SECOND = 'c'.repeat(64);
+    const THIRD = 'd'.repeat(64);
     expect(drawnAs(pic(), () => PNG, cache(), budget)).toMatchObject({ type: 'image' });
     expect(budget.left).toBe(src.length + 1);
-    expect(drawnAs(pic(), () => PNG, cache(), budget)).toMatchObject({ type: 'image' });
+    expect(drawnAs(other(SECOND), () => PNG, cache(), budget)).toMatchObject({ type: 'image' });
     expect(budget.left).toBe(1);
-    expect(drawnAs(pic({ alt: 'Third' }), () => PNG, cache(), budget)).toEqual({ type: 'box', label: 'Picture (kept, not drawn: more pictures than one view holds)', title: 'Third' });
+    expect(drawnAs(other(THIRD, 'Third'), () => PNG, cache(), budget)).toEqual({ type: 'box', label: 'Picture (kept, not drawn: more pictures than one view holds)', alt: 'Third' });
     expect(budget.left).toBe(1);
     // exactly what is left fits
-    expect(drawnAs(pic(), () => PNG, cache(), { left: src.length })).toMatchObject({ type: 'image' });
+    expect(drawnAs(pic(), () => PNG, cache(), drawBudget(src.length, Infinity))).toMatchObject({ type: 'image' });
     // a placeholder costs nothing
     expect(drawnAs(obj({ kind: 'chart' }), () => undefined, cache(), budget)).toMatchObject({ type: 'box' });
     expect(budget.left).toBe(1);
   });
 
-  it('labels every other kind as kept and not editable, with the alternative text or the name as its title', () => {
+  it('charges a picture once however many objects show it: 24 views of one logo are one logo, and the same hash is drawn again for nothing', () => {
+    const src = (drawnAs(pic(), () => PNG, cache()) as { src: string }).src;
+    const budget = drawBudget(src.length, 4);
+    for (let i = 0; i < 24; i++) expect(drawnAs(pic({ id: `o${i}` }), () => PNG, cache(), budget)).toMatchObject({ type: 'image' });
+    expect(budget).toMatchObject({ left: 0, pixels: 0 });
+    expect(budget.charged).toEqual(new Set([HASH]));
+  });
+
+  it('spends a budget of pixels to decode: 200 different pictures of 6,000 x 6,000 give as many as the budget holds and placeholders, with their own label, for the rest', () => {
+    const png6k = (n: number): Uint8Array => {
+      const p = Uint8Array.from(PNG);
+      p.set(be32(6000), 16);
+      p.set(be32(6000), 20);
+      p[26] = n;
+      p[27] = n >> 8;
+      return p;
+    };
+    const hashOf = (n: number): string => String(n).padStart(64, '0');
+    const budget = drawBudget(Infinity, 64_000_000);
+    const drawn = Array.from({ length: 200 }, (_, n) => drawnAs(pic({ id: `o${n}`, partRefs: [{ name: `p${n}.png`, hash: hashOf(n) }], alt: undefined }), (hash) => png6k(Number(hash)), cache(), budget));
+    // (36,000,000 pixels each: one fits in 64,000,000, the second does not)
+    expect(drawn.filter((d) => d.type === 'image')).toHaveLength(1);
+    expect(drawn[1]).toEqual({ type: 'box', label: 'Picture (kept, not drawn: more pixels than one view decodes)', alt: '' });
+    expect(budget.pixels).toBe(28_000_000);
+    // a smaller picture still fits what is left, and an SVG is charged 1,000,000
+    const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    expect(drawnAs(pic({ partRefs: [{ name: 's.svg', hash: 'e'.repeat(64) }] }), () => svg, cache(), budget)).toMatchObject({ type: 'image' });
+    expect(budget.pixels).toBe(27_000_000);
+  });
+
+  it('labels every other kind as kept and not editable, with the alternative text of the file as text after the label and never the name', () => {
     const label = (kind: SheetObject['kind']): unknown => drawnAs(obj({ kind, alt: kind === 'chart' ? 'Sales' : undefined, name: kind === 'shape' ? 'Callout' : undefined }), () => undefined, cache());
-    expect(label('chart')).toEqual({ type: 'box', label: 'Chart (kept, not editable)', title: 'Sales' });
-    expect(label('shape')).toEqual({ type: 'box', label: 'Shape (kept, not editable)', title: 'Callout' });
-    expect(label('textbox')).toMatchObject({ label: 'Text box (kept, not editable)', title: '' });
+    expect(label('chart')).toEqual({ type: 'box', label: 'Chart (kept, not editable)', alt: 'Sales' });
+    expect(label('shape')).toEqual({ type: 'box', label: 'Shape (kept, not editable)', alt: '' });
+    expect(label('textbox')).toMatchObject({ label: 'Text box (kept, not editable)', alt: '' });
     expect(label('control')).toMatchObject({ label: 'Control (kept, not editable)' });
     expect(label('other')).toMatchObject({ label: 'Object (kept, not editable)' });
+  });
+
+  it('writes the text of a placeholder as its label, then the alternative text, cut at 120 characters', () => {
+    expect(boxText({ label: 'Chart (kept, not editable)', alt: '' })).toBe('Chart (kept, not editable)');
+    expect(boxText({ label: 'Chart (kept, not editable)', alt: 'Sales by region' })).toBe('Chart (kept, not editable): Sales by region');
+    expect(boxText({ label: 'X', alt: 'a'.repeat(120) })).toBe(`X: ${'a'.repeat(120)}`);
+    expect(boxText({ label: 'X', alt: 'a'.repeat(121) })).toBe(`X: ${'a'.repeat(119)}…`);
   });
 });
 
