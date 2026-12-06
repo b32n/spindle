@@ -1,6 +1,6 @@
 import React from 'react';
-import type { ResolvedObject, Sheet, SheetObject } from '@b32nio/spindle-sheets-core';
-import { findAll, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
+import { WorkbookImpl, type ResolvedObject, type SheetImpl, type SheetObject } from '@b32nio/spindle-sheets-core';
+import { findAll, isDirty, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
 
 jest.mock('react', () => {
   const actual = jest.requireActual('react');
@@ -10,6 +10,7 @@ jest.mock('react', () => {
 });
 
 import { ObjectOverlay, type ObjectOverlayProps } from './ObjectOverlay';
+import { MAX_DRAW_BYTES, MAX_DRAW_TOTAL } from './objectImages';
 import { MAX_PLACED } from './objectLayout';
 
 beforeAll(() => void mockHooks);
@@ -23,9 +24,17 @@ const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><s
 const obj = (over: Partial<SheetObject>): SheetObject => ({ id: 'o1', kind: 'shape', anchor: { type: 'twoCell' }, partRefs: [], drawing: 'd', spans: {}, ...over });
 const at = (row: number, col: number, o: Partial<SheetObject>): ResolvedObject => ({ object: obj(o), from: { row, col, rowOff: 0, colOff: 0 }, to: { row: row + 2, col: col + 2, rowOff: 0, colOff: 0 } });
 
+/** What the overlay takes of a workbook: its kept parts, and the changes it tells of (`emit`). */
+function fakeWorkbook(parts: Array<[string, Uint8Array]>) {
+  const opaqueParts = new Map(parts.map(([hash, bytes]) => [hash, { name: `xl/media/${hash.slice(0, 4)}`, hash, bytes }]));
+  const listeners = new Set<() => void>();
+  const workbook = { opaqueParts, date1904: false, getFormatPool: () => new Map(), on: (_event: string, handler: () => void) => (listeners.add(handler), () => listeners.delete(handler)) };
+  return { workbook: workbook as unknown as WorkbookImpl, opaqueParts, listeners, emit: () => listeners.forEach((h) => h()) };
+}
+
 function props(resolved: ResolvedObject[], over: Partial<ObjectOverlayProps> = {}): ObjectOverlayProps {
-  const sheet = { getResolvedObjects: () => resolved, getFrozenRows: () => 0, getFrozenCols: () => 0, getRowHeight: () => 20, getColWidth: () => 100, isRowHidden: () => false, isColHidden: () => false } as unknown as Sheet;
-  return { sheet, getPart: (hash) => (hash === HASH ? PNG : hash === 'c'.repeat(64) ? SVG : undefined), scrollTop: 0, scrollLeft: 0, headerWidth: 50, headerHeight: 24, width: 850, height: 424, ...over };
+  const sheet = { getResolvedObjects: () => resolved, getFrozenRows: () => 0, getFrozenCols: () => 0, getRowHeight: () => 20, getColWidth: () => 100, isRowHidden: () => false, isColHidden: () => false, getFilters: () => new Map() } as unknown as SheetImpl;
+  return { sheet, workbook: fakeWorkbook([[HASH, PNG], ['c'.repeat(64), SVG]]).workbook, scrollTop: 0, scrollLeft: 0, headerWidth: 50, headerHeight: 24, width: 850, height: 424, ...over };
 }
 const render = (p: ObjectOverlayProps) => settle(<ObjectOverlay {...p} />);
 const objects = (tree: unknown) => findAll(tree, (el) => el.props['data-testid'] === 'grid-object') as MiniElement[];
@@ -85,6 +94,61 @@ describe('ObjectOverlay', () => {
     expect(status.props.role).toBe('status');
     expect(textOf(status)).toBe('3 more objects in view are not drawn');
     expect(findAll(tree, (el) => el.props['data-testid'] === 'grid-objects-omitted')).toEqual([]);
+  });
+
+  it('draws a picture again when its part arrives after the objects (a joining peer): the overlay is told by the workbook, and lets go of it when it goes', () => {
+    const { workbook, opaqueParts, listeners, emit } = fakeWorkbook([]);
+    const LATE = 'e'.repeat(64);
+    const picture = at(1, 1, { id: 'p', kind: 'image', alt: 'A red square', partRefs: [{ name: 'a.png', hash: LATE }], image: { format: 'png', shown: true } });
+    const p = props([picture], { workbook });
+    const before = render(p);
+    expect(objects(before).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn)']);
+    expect(listeners.size).toBe(1);
+    // the part arrives and the workbook says so: the overlay has a change to draw (a repaint is due), and draws the picture
+    opaqueParts.set(LATE, { name: 'xl/media/a.png', hash: LATE, bytes: PNG });
+    emit();
+    expect(isDirty()).toBe(true);
+    const after = render(p);
+    expect(findAll(after, (el) => el.type === 'img').map((i) => i.props.alt)).toEqual(['A red square']);
+    expect(objects(after).map((el) => el.props['data-kind'])).toEqual(['image']);
+    reset();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('draws only as many data URL characters as one view holds: 20,000 objects that name one 16 MiB part give one picture and placeholders for the rest, and a smaller limit can be given', () => {
+    const big = new Uint8Array(MAX_DRAW_BYTES);
+    big.set(PNG);
+    const BIG = 'd'.repeat(64);
+    const same = (n: number): ResolvedObject[] => Array.from({ length: n }, (_, i) => at(1, 1, { id: `p${i}`, kind: 'image', partRefs: [{ name: 'a.png', hash: BIG }], image: { format: 'png', shown: true } }));
+    const wb = fakeWorkbook([[BIG, big]]).workbook;
+    const tree = render(props(same(20_000), { workbook: wb }));
+    const drawn = findAll(tree, (el) => el.type === 'img');
+    expect(drawn).toHaveLength(1);
+    expect(objects(tree)).toHaveLength(MAX_PLACED);
+    expect(objects(tree).filter((el) => textOf(el).startsWith('Picture (kept, not drawn: more pictures'))).toHaveLength(MAX_PLACED - 1);
+    expect(drawn.reduce((n, i) => n + (i.props.src as string).length, 0)).toBeLessThanOrEqual(MAX_DRAW_TOTAL);
+    // the limit is a prop
+    const small = render(props(same(3), { workbook: fakeWorkbook([[BIG, PNG]]).workbook, drawLimit: 1 }));
+    expect(findAll(small, (el) => el.type === 'img')).toEqual([]);
+    expect(objects(small).map((el) => textOf(el))).toEqual(Array(3).fill('Picture (kept, not drawn: more pictures than one view holds)'));
+  });
+
+  it('puts an object below a row a filter hides where the grid draws its cells, with a real workbook and filter', () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const sheet = wb.getSheet();
+    wb.setCellValue(undefined, 0, 0, 'H');
+    [1, 2, 1, 2].forEach((value, i) => wb.setCellValue(undefined, i + 1, 0, value));
+    const corner = (row: number, col: number) => ({ rowId: sheet.ensureRowId(row), colId: sheet.ensureColId(col), rowOff: 0, colOff: 0, row, col });
+    sheet.setObjects([obj({ id: 'c', kind: 'chart', anchor: { type: 'twoCell', from: corner(6, 1), to: corner(8, 3) } })]);
+    const rowH = sheet.getRowHeight(0);
+    const place = () => (objects(render({ ...props([]), sheet, workbook: wb }))[0].props.style as { top: number; height: number });
+    expect(place()).toMatchObject({ top: 6 * rowH, height: 2 * rowH });
+    // the filter keeps the rows that are 1: rows 2 and 4 are hidden, and the object is two rows higher
+    wb.setFilter(0, { column: 0, type: 'text', criteria: { type: 'custom', values: new Set(['1']) } });
+    expect(place()).toMatchObject({ top: 4 * rowH, height: 2 * rowH });
+    // a hidden row of the sheet counts too, with the filter's
+    sheet.hideRow(0);
+    expect(place()).toMatchObject({ top: 3 * rowH, height: 2 * rowH });
   });
 
   it('draws nothing in a view with no area', () => {

@@ -82,6 +82,35 @@ describe('placeObjects: where each object is on the screen', () => {
     expect(reads).toBeGreaterThan(first + 5);
   });
 
+  it('counts the rows an autofilter hides for nothing, as the grid does, and reads the sizes again when that set is another', () => {
+    const r = [two([2, 1], [6, 4])];
+    const filtered = new Set([3, 4]);
+    expect(placeObjects(sheet(), r, view(), MAX_PLACED, filtered).placed.map((p) => [p.x, p.y, p.w, p.h])).toEqual([[100, 40, 300, 40]]);
+    // the row above the object hidden by the filter: it is drawn higher, where its cells are
+    const below = [two([5, 1], [6, 4])];
+    expect(placeObjects(sheet(), below, view(), MAX_PLACED, new Set([1, 2])).placed[0].y).toBe(60);
+    expect(placeObjects(sheet(), below, view()).placed[0].y).toBe(100);
+    // a row the sheet hides and one a filter hides are one rule: both at once
+    expect(placeObjects(sheet({ hiddenRows: [1] }), below, view(), MAX_PLACED, new Set([2])).placed[0].y).toBe(60);
+    // every row it covers filtered out: nowhere
+    expect(placeObjects(sheet(), r, view(), MAX_PLACED, new Set([2, 3, 4, 5])).placed).toEqual([]);
+    // the same list and sheet with another set (the cells changed): the lines are read again; the same set: not
+    let reads = 0;
+    const s = sheet({ getRowHeight: () => (reads++, 20) });
+    const set = new Set([1]);
+    placeObjects(s, r, view(), MAX_PLACED, set);
+    const first = reads;
+    placeObjects(s, r, view({ scrollTop: 3 }), MAX_PLACED, set);
+    expect(reads).toBe(first);
+    placeObjects(s, r, view(), MAX_PLACED, new Set([1]));
+    expect(reads).toBeGreaterThan(first);
+    // (an empty set is the same as none, so a sheet without a filter keeps its lines while its cells change)
+    placeObjects(s, r, view());
+    const none = reads;
+    placeObjects(s, r, view(), MAX_PLACED, new Set());
+    expect(reads).toBe(none);
+  });
+
   it('leaves out an object the file hides', () => {
     expect(rects([two([2, 1], [5, 4], { hidden: true }), two([2, 1], [5, 4])])).toEqual([[100, 40, 300, 60]]);
   });
@@ -109,6 +138,22 @@ describe('drawnAs: what an object is drawn as', () => {
     expect(drawnAs(pic(), () => undefined, cache())).toMatchObject(label);
     expect(drawnAs(pic(), () => new Uint8Array(20), cache())).toMatchObject(label);
     expect(drawnAs(pic({ image: undefined }), () => PNG, cache())).toMatchObject({ type: 'image' });
+  });
+
+  it('spends a budget of data URL characters: a picture that does not fit in what is left is a placeholder with its own label, one that does takes its size from it', () => {
+    const src = (drawnAs(pic(), () => PNG, cache()) as { src: string }).src;
+    const budget = { left: src.length * 2 + 1 };
+    expect(drawnAs(pic(), () => PNG, cache(), budget)).toMatchObject({ type: 'image' });
+    expect(budget.left).toBe(src.length + 1);
+    expect(drawnAs(pic(), () => PNG, cache(), budget)).toMatchObject({ type: 'image' });
+    expect(budget.left).toBe(1);
+    expect(drawnAs(pic({ alt: 'Third' }), () => PNG, cache(), budget)).toEqual({ type: 'box', label: 'Picture (kept, not drawn: more pictures than one view holds)', title: 'Third' });
+    expect(budget.left).toBe(1);
+    // exactly what is left fits
+    expect(drawnAs(pic(), () => PNG, cache(), { left: src.length })).toMatchObject({ type: 'image' });
+    // a placeholder costs nothing
+    expect(drawnAs(obj({ kind: 'chart' }), () => undefined, cache(), budget)).toMatchObject({ type: 'box' });
+    expect(budget.left).toBe(1);
   });
 
   it('labels every other kind as kept and not editable, with the alternative text or the name as its title', () => {

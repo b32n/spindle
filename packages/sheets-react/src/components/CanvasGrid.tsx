@@ -13,7 +13,7 @@ import { formatSelectionLabel } from './selectionLabel';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
-import { addFilterHiddenRows, canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
+import { canvasPixelRatio, dateSystemOf, gridHiddenRows, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
 import { enterStartsEditing } from './linkActions';
 import { ObjectOverlay } from './ObjectOverlay';
@@ -264,15 +264,9 @@ export const CanvasGrid = memo(function CanvasGrid({
     // Build hidden rows/cols sets and freeze config up front — the visible-range
     // calculation must account for them, or the loaded window will not match the
     // rendered one (leaving visible cells blank).
-    const hiddenRows = new Set<number>();
+    // (the rows the sheet's filters hide are hidden rows here too: headers, grid lines, selection and hit tests all skip them)
+    const hiddenRows = gridHiddenRows(sheet, workbook);
     const hiddenCols = new Set<number>();
-    for (let r = 0; r < sheet.rowCount; r++) {
-      if (sheet.isRowHidden(r)) {
-        hiddenRows.add(r);
-      }
-    }
-    // the rows the sheet's filters hide are hidden rows here too (headers, grid lines, selection and hit tests all skip them)
-    addFilterHiddenRows(hiddenRows, sheet, workbook);
     for (let c = 0; c < sheet.colCount; c++) {
       if (sheet.isColHidden(c)) {
         hiddenCols.add(c);
@@ -1487,7 +1481,7 @@ export const CanvasGrid = memo(function CanvasGrid({
       />
       <ObjectOverlay
         sheet={sheet}
-        getPart={(hash) => workbook.opaqueParts.get(hash)?.bytes}
+        workbook={workbook}
         scrollTop={scrollTop}
         scrollLeft={scrollLeft}
         headerWidth={colWidth}

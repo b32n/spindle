@@ -48,11 +48,22 @@ describe('ImageCache', () => {
     expect(reads).toBe(before + 1);
   });
 
-  it('remembers a picture that is not drawn too, and has a default limit', () => {
+  it('remembers a picture whose bytes are not drawn, and has a default limit', () => {
+    const cache = new ImageCache();
+    expect(cache.get('x', () => new Uint8Array(10))).toEqual({ why: 'format' });
+    expect(cache.get('x', () => png(1, 1))).toEqual({ why: 'format' });
+    for (let i = 0; i < 100; i++) cache.get(`h${i}`, () => new Uint8Array(10));
+    expect(cache.size).toBe(64);
+  });
+
+  it('does not remember a part that is not here: a joining peer has the objects before the parts, and the bytes drawn at the next call', () => {
     const cache = new ImageCache();
     expect(cache.get('x', () => undefined)).toEqual({ why: 'missing' });
-    expect(cache.get('x', () => png(1, 1))).toEqual({ why: 'missing' });
-    for (let i = 0; i < 100; i++) cache.get(`h${i}`, () => undefined);
-    expect(cache.size).toBe(64);
+    expect(cache.size).toBe(0);
+    expect(cache.get('x', () => png(1, 1))).toMatchObject({ src: expect.stringMatching(/^data:image\/png;base64,/) });
+    expect(cache.size).toBe(1);
+    // (a miss does not push a known picture out either)
+    for (let i = 0; i < 100; i++) cache.get(`m${i}`, () => undefined);
+    expect(cache.size).toBe(1);
   });
 });

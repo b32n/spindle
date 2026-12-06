@@ -229,7 +229,17 @@ export function filterHiddenRows(sheet: SheetImpl, workbook: WorkbookImpl): Read
   return cachedHiddenRows(sheet, sheet.getFilters(), filterDisplayOf(workbook));
 }
 
-/** Add the rows the sheet's filters hide to a set of hidden rows (what the grid draws and hit-tests with). */
-export function addFilterHiddenRows(hidden: Set<number>, sheet: SheetImpl, workbook: WorkbookImpl): void {
-  for (const r of filterHiddenRows(sheet, workbook)) hidden.add(r);
+/** Whether the grid draws a row hidden: the sheet hides it, or one of its filters does (`filtered` is `filterHiddenRows`). The canvas and the objects over it use this one rule. */
+export function rowHiddenInGrid(sheet: { isRowHidden(row: number): boolean }, filtered: ReadonlySet<number>, row: number): boolean {
+  return sheet.isRowHidden(row) || filtered.has(row);
+}
+
+/** The rows the grid hides (what it draws, scrolls and hit-tests with): the hidden rows of the sheet and the rows its filters hide. */
+export function gridHiddenRows(sheet: SheetImpl, workbook: WorkbookImpl): Set<number> {
+  const filtered = filterHiddenRows(sheet, workbook);
+  const hidden = new Set<number>();
+  for (let r = 0; r < sheet.rowCount; r++) {
+    if (rowHiddenInGrid(sheet, filtered, r)) hidden.add(r);
+  }
+  return hidden;
 }
