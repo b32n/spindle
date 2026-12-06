@@ -742,7 +742,7 @@ test.describe('sheets: file open / download round-trips', () => {
     await expect(objects.getByText('Text box (kept, not editable)')).toBeVisible();
     // the picture in a format no browser draws is a placeholder too
     await expect(objects.getByText('Picture (kept, not drawn)')).toBeVisible();
-    // an SVG that holds a script is an image: the script never ran
+    // (the script of the SVG that is only the svgBlip of the picture "Hostile SVG" is never loaded: the PNG is the picture. An SVG as the primary image is S-FIO-34.)
     expect(
       await page.evaluate(
         () => (window as unknown as { __spindleSvgScriptRan?: boolean }).__spindleSvgScriptRan
@@ -783,6 +783,73 @@ test.describe('sheets: file open / download round-trips', () => {
       ).toBe(true);
     }
     expect(saved.file('xl/drawings/drawing1.xml')).not.toBeNull();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-34 pictures whose primary image is an SVG: the one that holds a script and a nested PNG and the one that spells a nested PNG with character references are placeholders (no image element, no script, no decoding), and the plain one is drawn', async ({
+    page,
+  }) => {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const file = await readFile(path.join(root, 'grid-hostile-svg.xlsx'));
+    await openViaChooser(page, OPEN, {
+      name: 'grid-hostile-svg.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: file,
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    // the plain SVG is an image, and it is decoded by the browser (it has its size)
+    const plain = objects.getByRole('img', { name: 'Plain SVG' });
+    await expect(plain).toBeVisible();
+    await expect
+      .poll(() => plain.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth))
+      .toBeGreaterThan(0);
+    // the two that load other content are placeholders: no image element is made for either, so the browser never reads the SVG, never runs its script and never decodes what it holds
+    await expect(objects.getByRole('img', { name: 'Script SVG' })).toHaveCount(0);
+    await expect(objects.getByRole('img', { name: 'Entity SVG' })).toHaveCount(0);
+    await expect(objects.getByText('Picture (kept, not drawn)')).toHaveCount(2);
+    // the only image in the overlay is the plain one, and no element of it has a background
+    await expect(objects.locator('img')).toHaveCount(1);
+    expect(
+      await objects.evaluate(
+        (el) =>
+          [...el.querySelectorAll('*')].filter(
+            (e) => getComputedStyle(e).backgroundImage !== 'none'
+          ).length
+      )
+    ).toBe(0);
+    // give the page time to run anything a browser would have run, then look at the flag the script sets
+    await page.waitForTimeout(500);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __spindleSvgScriptRan?: boolean }).__spindleSvgScriptRan
+      )
+    ).toBeUndefined();
+
+    // the list says two pictures are kept and not drawn, and the download keeps all three images as they were
+    await page.getByTestId('preserved-content-button').click();
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'pictures (shown, not editable)'
+    );
+    await page.keyboard.press('Escape');
+    const original = await JSZip.loadAsync(file);
+    const saved = await JSZip.loadAsync((await downloadXlsx(page)).bytes);
+    const kept = Object.keys(original.files).filter((n) => /^xl\/media\/[^/]+$/.test(n));
+    expect(kept).toHaveLength(3);
+    for (const name of kept) {
+      expect(saved.file(name), name).not.toBeNull();
+      expect(
+        Buffer.from(await (saved.file(name) as JSZip.JSZipObject).async('uint8array')).equals(
+          Buffer.from(await (original.file(name) as JSZip.JSZipObject).async('uint8array'))
+        ),
+        name
+      ).toBe(true);
+    }
     expect(pageErrors).toEqual([]);
   });
 

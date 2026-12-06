@@ -1,0 +1,165 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 2138,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.svg"
+            },
+            {
+              "id": "rId2",
+              "kind": "image",
+              "target": "xl/media/image2.svg"
+            },
+            {
+              "id": "rId3",
+              "kind": "image",
+              "target": "xl/media/image3.svg"
+            }
+          ],
+          "sha256": "c04a53bfd62e66078cede0d2c6b5befdbe0418778f12a106b13539b64221da32"
+        },
+        {
+          "bytes": 376,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image1.svg",
+          "sha256": "55ec38fd46c715ad1b47908cff52e7e2026c90fb72c2f94ce0cc5ef7a7a5e290"
+        },
+        {
+          "bytes": 326,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image2.svg",
+          "sha256": "21477f11bd8f2982916fe68f25c426d415fe3135d197e9f210eb26b2456a2aa6"
+        },
+        {
+          "bytes": 160,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image3.svg",
+          "sha256": "9957ff5971e86136432e991c78008e8394c4b88226f348d5d4e10f3d6be452fd"
+        }
+      ],
+      "rels": []
+    },
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Three pictures whose image is an SVG: the two that run a script or load a nested image are placeholders, the plain one is drawn"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "objects": [
+            {
+              "alt": "Script SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B4"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Script SVG",
+              "parts": [
+                "xl/media/image1.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Entity SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "E4"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Entity SVG",
+              "parts": [
+                "xl/media/image2.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Plain SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "H4"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Plain SVG",
+              "parts": [
+                "xl/media/image3.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            }
+          ],
+          "objectsRest": 0,
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Hostile",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

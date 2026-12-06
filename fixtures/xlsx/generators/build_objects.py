@@ -153,6 +153,29 @@ def grid_objects(path):
     b.write(path)
 
 
+def grid_hostile_svg(path):
+    """Three pictures whose primary blip is an SVG (a hostile file can do what Excel never does): one with a script and a nested PNG as a data URL, one that writes `url(data:image/png...)` with character references in the text of a style, and a plain one (drawn)."""
+    b = X.Book(title="Hostile SVG")
+    sh = b.sheet("Hostile")
+    sh.set(1, 1, "Three pictures whose image is an SVG: the two that run a script or load a nested image are placeholders, the plain one is drawn")
+    nested = base64.b64encode(X.png(8, 8, fg=(200, 20, 20))).decode()
+    ns = 'xmlns="http://www.w3.org/2000/svg" width="24" height="24"'
+    media = {
+        "image1.svg": (f'<svg {ns} xmlns:xlink="http://www.w3.org/1999/xlink"><script>window.__spindleSvgScriptRan = true;</script>'
+                       f'<image width="24" height="24" xlink:href="data:image/png;base64,{nested}"/></svg>').encode(),
+        "image2.svg": (f'<svg {ns}><style>svg{{background:&#117;rl(&#100;ata:image/png;base64,{nested})}}</style><rect width="24" height="24" fill="#c83c1e"/></svg>').encode(),
+        "image3.svg": f'<svg {ns}><rect width="24" height="24" fill="#1e5ac8"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>'.encode(),
+    }
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    anchors = "".join(f'<xdr:oneCellAnchor>{_from(1 + 3 * i, 3)}<xdr:ext cx="304800" cy="304800"/>{_pic(i + 1, name, ids[f"image{i + 1}.svg"])}</xdr:oneCellAnchor>'
+                      for i, name in enumerate(["Script SVG", "Entity SVG", "Plain SVG"]))
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
 VML = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
        '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>%s</xml>')
 VSHAPE = ('<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:%dpt;width:108pt;height:60pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">'

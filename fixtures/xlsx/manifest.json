@@ -535,6 +535,22 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "grid-hostile-svg",
+      "filename": "grid-hostile-svg.xlsx",
+      "title": "Pictures whose image is a hostile SVG",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "images.svg",
+        "images.oneCell"
+      ],
+      "notes": "Three one-cell pictures whose primary image is an SVG, as a hostile file can write and Excel does not: one holds a script and a nested PNG as a data URL, one writes url(data:image/png...) with character references in the text of a style, and one is plain. The editor draws only the plain one; the other two are labelled placeholders, and nothing runs or decodes (the end-to-end test S-FIO-34 opens it in a browser).",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "tables",
       "filename": "tables.xlsx",
       "title": "Tables",
