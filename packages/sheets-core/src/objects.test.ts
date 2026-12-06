@@ -17,6 +17,7 @@ import {
   restCount,
   sanitizeSheetObject,
   sanitizeSheetObjects,
+  type ObjectLines,
   type ObjectPlaces,
   type SheetObject,
 } from './objects';
@@ -31,8 +32,16 @@ function object(over: Partial<SheetObject> = {}): SheetObject {
 }
 
 /** A sheet whose rows and columns are at the places the maps say (a line not in the map is gone). */
-function places(rows: Record<string, number>, cols: Record<string, number>, keptHeirs?: KeptHeirs): ObjectPlaces {
-  return { getRowIndex: (id) => (Object.prototype.hasOwnProperty.call(rows, id) ? rows[id] : undefined), getColIndex: (id) => (Object.prototype.hasOwnProperty.call(cols, id) ? cols[id] : undefined), keptHeirs };
+type Sizes = { row?: (i: number) => number; col?: (i: number) => number };
+/** (rows are 20 px and columns 100 px, unless `sizes` says otherwise: 0 is hidden) */
+function places(rows: Record<string, number>, cols: Record<string, number>, keptHeirs?: KeptHeirs, sizes: Sizes = {}): ObjectPlaces {
+  return {
+    getRowIndex: (id) => (Object.prototype.hasOwnProperty.call(rows, id) ? rows[id] : undefined),
+    getColIndex: (id) => (Object.prototype.hasOwnProperty.call(cols, id) ? cols[id] : undefined),
+    rowSize: sizes.row ?? (() => 20),
+    colSize: sizes.col ?? (() => 100),
+    keptHeirs,
+  };
 }
 const identity = (rows: number[], cols: number[]): ObjectPlaces => places(Object.fromEntries(rows.map((r) => [`r${r}`, r])), Object.fromEntries(cols.map((c) => [`c${c}`, c])));
 
@@ -46,6 +55,21 @@ describe('sanitizeSheetObject: what a peer or a saved document may hold', () => 
     expect(sanitizeSheetObject(JSON.parse(JSON.stringify(one)))).toEqual(one);
     const abs = object({ anchor: { type: 'absolute', pos: { x: 5, y: 6 } }, size: { cx: 1, cy: 1 }, spans: {} });
     expect(sanitizeSheetObject(JSON.parse(JSON.stringify(abs)))).toEqual(abs);
+  });
+
+  it('keeps the distance of a two-cell anchor (box) when every number is a whole distance, and only on a two-cell anchor', () => {
+    const box = { x: 952_508, y: 381_007, cx: 2_857_495, cy: 571_502 };
+    const two = object({ anchor: { type: 'twoCell', from: corner(2, 1), to: corner(5, 4), editAs: 'absolute', box } });
+    expect(sanitizeSheetObject(JSON.parse(JSON.stringify(two)))?.anchor.box).toEqual(box);
+    // the most a sheet can be long (a million rows of 409 points) is allowed, a little more is not
+    expect(sanitizeSheetObject({ ...two, anchor: { ...two.anchor, box: { ...box, y: 6_000_000_000_000 } } })?.anchor.box?.y).toBe(6_000_000_000_000);
+    for (const bad of [{ ...box, x: -1 }, { ...box, y: 6_000_000_000_001 }, { ...box, cx: 1.5 }, { ...box, cy: '5' }, { x: 1, y: 1, cx: 1 }, 'box', [], null]) {
+      expect(sanitizeSheetObject({ ...two, anchor: { ...two.anchor, box: bad } })?.anchor.box).toBeUndefined();
+    }
+    const copy = sanitizeSheetObject({ ...two, anchor: { ...two.anchor, box: { ...box, extra: 1 } } })?.anchor.box;
+    expect(copy).toEqual(box);
+    const one = object({ anchor: { type: 'oneCell', from: corner(0, 0), box }, size: { cx: 1, cy: 1 }, spans: { from: span(1, 5) } });
+    expect(sanitizeSheetObject(JSON.parse(JSON.stringify(one)))?.anchor.box).toBeUndefined();
   });
 
   it('refuses what is not an object, an id that is not a plain id, a kind or an anchor type it does not know', () => {
@@ -159,7 +183,7 @@ describe('sanitizeSheetObjects and restCount', () => {
 });
 
 describe('anchorObjects: a reader’s objects anchored by stable ids', () => {
-  const lines = (): { ensureRowId(n: number): string; ensureColId(n: number): string } => ({ ensureRowId: (n) => `R${n}`, ensureColId: (n) => `C${n}` });
+  const lines = (sizes: Sizes = {}): ObjectLines => ({ ensureRowId: (n) => `R${n}`, ensureColId: (n) => `C${n}`, rowSize: sizes.row ?? (() => 20), colSize: sizes.col ?? (() => 100) });
   const raw = (over: Partial<XlsxOpaqueObject> = {}): XlsxOpaqueObject => ({
     kind: 'image',
     anchor: 'twoCell',
@@ -183,7 +207,7 @@ describe('anchorObjects: a reader’s objects anchored by stable ids', () => {
     expect(list[0]).toEqual({
       id: 'o00001',
       kind: 'image',
-      anchor: { type: 'twoCell', from: { rowId: 'R2', colId: 'C1', rowOff: 4, colOff: 3, row: 2, col: 1 }, to: { rowId: 'R5', colId: 'C4', rowOff: 0, colOff: 0, row: 5, col: 4 }, editAs: 'oneCell' },
+      anchor: { type: 'twoCell', from: { rowId: 'R2', colId: 'C1', rowOff: 4, colOff: 3, row: 2, col: 1 }, to: { rowId: 'R5', colId: 'C4', rowOff: 0, colOff: 0, row: 5, col: 4 }, editAs: 'oneCell', box: { x: 952_503, y: 381_004, cx: 2_857_497, cy: 571_496 } },
       size: { cx: 9, cy: 8 },
       name: 'Logo',
       alt: 'Our logo',
@@ -195,6 +219,30 @@ describe('anchorObjects: a reader’s objects anchored by stable ids', () => {
     });
     expect(list[1].anchor).toEqual({ type: 'absolute', pos: { x: 1, y: 2 } });
     expect(list[1].size).toEqual({ cx: 9, cy: 8 });
+  });
+
+  describe('the distance of a two-cell anchor that does not follow the cells (box)', () => {
+    // the file's rows are 20 px (190,500 EMU) but row 3, 60 px, and column 2 is 10 px (95,250 EMU) and column 3 hidden
+    const sizes: Sizes = { row: (i) => (i === 3 ? 60 : 20), col: (i) => (i === 2 ? 10 : i === 3 ? 0 : 100) };
+
+    it('is the top left corner and the extent in EMU, with the heights and widths the file gave (a hidden line counts for nothing)', () => {
+      const [o] = anchorObjects(lines(sizes), [raw({ editAs: 'oneCell' })], new Map());
+      // from row 2 + 4 EMU and column 1 + 3; to row 5 and column 4: rows 2, 3 and 4 are 20 + 60 + 20 px, columns 1, 2 and 3 are 100 + 10 + 0 px
+      expect(o.anchor.box).toEqual({ x: 100 * 9525 + 3, y: 2 * 20 * 9525 + 4, cx: 110 * 9525 - 3, cy: 100 * 9525 - 4 });
+    });
+
+    it('is made for oneCell and absolute only, on a two-cell anchor', () => {
+      const [absolute, two, plain, one] = anchorObjects(lines(), [raw({ editAs: 'absolute' }), raw({ editAs: 'twoCell' }), raw({ editAs: undefined }), raw({ anchor: 'oneCell', to: undefined, editAs: 'oneCell' })], new Map());
+      expect(absolute.anchor.box).toBeDefined();
+      expect(two.anchor.box).toBeUndefined();
+      expect(plain.anchor.box).toBeUndefined();
+      expect(one.anchor.box).toBeUndefined();
+    });
+
+    it('has no negative extent: a bottom corner earlier in its cell than the top one is an extent of 0', () => {
+      const [o] = anchorObjects(lines(), [raw({ editAs: 'oneCell', from: { col: 1, row: 2, colOff: 500, rowOff: 500 }, to: { col: 1, row: 2, colOff: 1, rowOff: 1 } })], new Map());
+      expect(o.anchor.box).toMatchObject({ cx: 0, cy: 0 });
+    });
   });
 
   it('does not name a part that was not kept, and a picture without its part is a placeholder; other kinds and optional fields are left out when the file has none', () => {
@@ -262,60 +310,178 @@ describe('resolveObject: where an object is now, from the order maps and the hei
   });
 
   describe('a two-cell anchor says what a change of the cells does to it (editAs, ECMA-376 ST_EditAs)', () => {
-    const anchored = (editAs: 'twoCell' | 'oneCell' | 'absolute' | undefined, off = 0): SheetObject => object({ anchor: { type: 'twoCell', from: corner(2, 1, { rowOff: 7, colOff: 8 }), to: corner(5, 4, { rowOff: 9 + off, colOff: 3 }), ...(editAs ? { editAs } : {}) } });
+    /** The distance of a place in a line (EMU), summed one line at a time: the oracle for the distances the code reads. */
+    const dist = (size: (i: number) => number, line: number, off: number): number => {
+      let at = 0;
+      for (let i = 0; i < line; i++) at += Math.round(size(i) * 9525);
+      return at + off;
+    };
+    const fileSizes: Required<Sizes> = { row: () => 20, col: () => 100 };
+    // the object is at rows 2 to 5 and columns 1 to 4, with offsets into its first and last cells; its box is the distance it had in the file
+    const anchored = (editAs: 'twoCell' | 'oneCell' | 'absolute' | undefined, over: { from?: Partial<NonNullable<SheetObject['anchor']['from']>>; to?: Partial<NonNullable<SheetObject['anchor']['to']>>; box?: boolean; sizes?: Sizes } = {}): SheetObject => {
+      const from = corner(2, 1, { rowOff: 7, colOff: 8, ...over.from });
+      const to = corner(5, 4, { rowOff: 9, colOff: 3, ...over.to });
+      const rows = over.sizes?.row ?? fileSizes.row;
+      const cols = over.sizes?.col ?? fileSizes.col;
+      const x = dist(cols, from.col, from.colOff);
+      const y = dist(rows, from.row, from.rowOff);
+      return object({ anchor: { type: 'twoCell', from, to, ...(editAs ? { editAs } : {}), ...(over.box === false ? {} : { box: { x, y, cx: dist(cols, to.col, to.colOff) - x, cy: dist(rows, to.row, to.rowOff) - y } }) } });
+    };
     // two rows inserted before row 3, inside the object (its rows are 2 to 5), and a column inserted before column 2, inside it (columns 1 to 4)
     const inside = places({ r2: 2, r5: 7 }, { c1: 1, c4: 5 });
     // two rows and a column inserted above and before it
     const before = places({ r2: 4, r5: 7 }, { c1: 2, c4: 5 });
+    const same = places({ r2: 2, r5: 5 }, { c1: 1, c4: 4 });
+    /** `same` with other heights and widths. */
+    const sized = (sizes: Sizes): ObjectPlaces => places({ r2: 2, r5: 5 }, { c1: 1, c4: 4 }, undefined, sizes);
 
-    it('moves and sizes with the cells by default and for twoCell (an insert inside makes it bigger)', () => {
+    it('moves and sizes with the cells by default and for twoCell (an insert inside makes it bigger, a resize inside makes it bigger with the cells)', () => {
       for (const editAs of [undefined, 'twoCell'] as const) {
         expect(resolveObject(inside, anchored(editAs))).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 7, col: 5 } });
         expect(resolveObject(before, anchored(editAs))).toMatchObject({ from: { row: 4, col: 2 }, to: { row: 7, col: 5 } });
+        // its cells do not change with a height or a width: it is at the same cells, and the cells are taller and wider
+        expect(resolveObject(sized({ row: (i) => (i === 3 ? 60 : 20), col: (i) => (i === 2 ? 10 : 100) }), anchored(editAs))).toMatchObject({ from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
       }
     });
 
-    it('oneCell moves with its top left cell and keeps the rows and columns the file gave it, and the offsets into the last cell: an insert or a delete inside does not resize it', () => {
-      const o = anchored('oneCell');
-      expect(resolveObject(inside, o)).toEqual({ object: o, from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
-      // two rows and a column inserted above and before it: it moves, three rows tall and three columns wide as before
-      expect(resolveObject(before, o)).toMatchObject({ from: { row: 4, col: 2, rowOff: 7, colOff: 8 }, to: { row: 7, col: 5, rowOff: 9, colOff: 3 } });
-      // a row of it deleted (row 3 is not in the maps): the corners are the same for the lines that stay
-      expect(resolveObject(places({ r2: 2, r5: 4 }, { c1: 1, c4: 3 }), o)).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
-    });
-
-    it('oneCell: a deleted top corner moves onto its heir (offset 0) and the rest of the extent follows it; a deleted bottom corner changes nothing', () => {
-      const o = anchored('oneCell');
-      const heirs: KeptHeirs = new Map([['r:r2', { a: ['r3'], b: ['r1'] }], ['r:r5', { a: ['r6'], b: ['r4'] }]]);
-      const r = resolveObject(places({ r3: 2, r4: 3, r1: 1 }, { c1: 1, c4: 4 }, heirs), o);
-      expect(r.stays).toBeUndefined();
-      expect(r.from).toEqual({ row: 2, col: 1, rowOff: 0, colOff: 8 });
-      expect(r.to).toEqual({ row: 5, col: 4, rowOff: 9, colOff: 3 });
-    });
-
-    it('oneCell stays, and says so, when every row it covered is deleted, as any anchor does; and is kept within the sheet', () => {
-      const o = anchored('oneCell');
-      const heirs: KeptHeirs = new Map([['r:r2', { a: ['r6'] }], ['r:r5', { b: ['r1'] }]]);
-      expect(resolveObject(places({ r6: 2, r1: 1 }, { c1: 1, c4: 4 }, heirs), o)).toMatchObject({ stays: 'deleted', from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
-      const edge = resolveObject(places({ r2: 1_048_574, r5: 1_048_575 }, { c1: 16_383, c4: 16_383 }), o);
-      expect(edge).toMatchObject({ from: { row: 1_048_574, col: 16_383 }, to: { row: 1_048_575, col: 16_383 } });
-    });
-
-    it('absolute is where the file had it whatever is inserted or deleted, and nothing is told for it', () => {
-      const o = anchored('absolute');
-      for (const sheet of [inside, before, places({}, {}), places({}, {}, new Map([['r:r2', { a: ['x'] }]]))]) {
-        expect(resolveObject(sheet, o)).toEqual({ object: o, from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
+    it('is twoCell when it has no box to keep (a peer’s anchor that has none), whatever editAs says', () => {
+      for (const editAs of ['oneCell', 'absolute'] as const) {
+        expect(resolveObject(inside, anchored(editAs, { box: false }))).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 7, col: 5 } });
       }
-      expect(patchesFor(resolveObject(before, o))).toEqual([]);
     });
 
-    it('writes only what moved: nothing for a oneCell object inside which rows were inserted, the corners of one that moved as a whole', () => {
+    describe('oneCell: moves with its top left cell and keeps its size (the distance the file gave) whatever is inserted, deleted or resized', () => {
+      it('is at the corners of the file when nothing changed, offsets and all, even when an offset is more than its cell is long', () => {
+        const o = anchored('oneCell');
+        expect(resolveObject(same, o)).toEqual({ object: o, from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
+        const long = anchored('oneCell', { to: { rowOff: 999_999, colOff: 999_999 } });
+        expect(resolveObject(same, long)).toMatchObject({ to: { row: 5, col: 4, rowOff: 999_999, colOff: 999_999 } });
+        expect(patchesFor(resolveObject(same, long))).toEqual([]);
+      });
+
+      it('an insert or a delete inside it does not resize it: the same rows and columns of the same sizes are under it', () => {
+        const o = anchored('oneCell');
+        expect(resolveObject(inside, o)).toEqual({ object: o, from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
+        // a row of it deleted (row 3 is not in the maps), the rows of the others are what is left
+        expect(resolveObject(places({ r2: 2, r5: 4 }, { c1: 1, c4: 3 }), o)).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+      });
+
+      it('moves, three rows tall and three columns wide as before, when rows and columns are inserted above and before it', () => {
+        expect(resolveObject(before, anchored('oneCell'))).toMatchObject({ from: { row: 4, col: 2, rowOff: 7, colOff: 8 }, to: { row: 7, col: 5, rowOff: 9, colOff: 3 } });
+      });
+
+      it('a covered row made taller does not make it taller: its bottom corner is in the row the same distance on', () => {
+        // row 3 is 60 px: rows 2, 3 and 4 are 20, 60 and 20 px, and the object's 571,502 EMU from 7 EMU into row 2 end 381,009 EMU into row 3
+        const r = resolveObject(sized({ row: (i) => (i === 3 ? 60 : 20) }), anchored('oneCell'));
+        expect(r).toMatchObject({ from: { row: 2, rowOff: 7 }, to: { row: 3, rowOff: 381_009, col: 4, colOff: 3 } });
+        // the twoCell object is the one that grows with it
+        expect(resolveObject(sized({ row: (i) => (i === 3 ? 60 : 20) }), anchored('twoCell'))).toMatchObject({ to: { row: 5, rowOff: 9 } });
+        // a covered row made shorter: it ends further down, in a row after the one it ended in
+        expect(resolveObject(sized({ row: (i) => (i === 3 ? 10 : 20) }), anchored('oneCell'))).toMatchObject({ to: { row: 5, rowOff: 9 + 9525 * 10 } });
+      });
+
+      it('a covered column made wider does not make it wider, and one made narrower does not make it narrower', () => {
+        expect(resolveObject(sized({ col: (i) => (i === 2 ? 200 : 100) }), anchored('oneCell'))).toMatchObject({ from: { col: 1, colOff: 8 }, to: { col: 3, colOff: 3, row: 5 } });
+        expect(resolveObject(sized({ col: (i) => (i === 2 ? 10 : 100) }), anchored('oneCell'))).toMatchObject({ to: { col: 4, colOff: 3 + 90 * 9525 } });
+      });
+
+      it('rows and columns resized above or before it move it, and its size stays', () => {
+        // row 0 is 40 px: it is at the same cells and ends in the same cell; row 2, its own first row, 40 px: it ends two rows sooner in the cells, as the same distance is 20 px less of rows
+        expect(resolveObject(sized({ row: (i) => (i === 0 ? 40 : 20) }), anchored('oneCell'))).toMatchObject({ from: { row: 2, rowOff: 7 }, to: { row: 5, rowOff: 9 } });
+        expect(resolveObject(sized({ row: (i) => (i === 2 ? 40 : 20) }), anchored('oneCell'))).toMatchObject({ from: { row: 2 }, to: { row: 4, rowOff: 9 } });
+      });
+
+      it('a hidden row it covers counts for nothing: it keeps its size in the rows that show, so it ends in a row further on; and a hidden column the same', () => {
+        expect(resolveObject(sized({ row: (i) => (i === 3 ? 0 : 20) }), anchored('oneCell'))).toMatchObject({ to: { row: 6, rowOff: 9 } });
+        expect(resolveObject(sized({ col: (i) => (i === 2 ? 0 : 100) }), anchored('oneCell'))).toMatchObject({ to: { col: 5, colOff: 3 } });
+      });
+
+      it('ends in a visible line: a bottom corner that falls where a hidden row begins and ends is in the row after it', () => {
+        // rows 3 and 4 hidden: the 571,502 EMU from 7 EMU into row 2 end in the third row that shows after it, row 7
+        expect(resolveObject(sized({ row: (i) => (i === 3 || i === 4 ? 0 : 20) }), anchored('oneCell'))).toMatchObject({ to: { row: 7, rowOff: 9 } });
+        // an object one row tall, from the top of row 2, ends where row 3 (hidden) begins and where row 4 begins: row 4, at 0 (the corner the file gave is another place)
+        const o = anchored('oneCell', { from: { rowOff: 0 } });
+        const one = { ...o, anchor: { ...o.anchor, box: { ...(o.anchor.box as NonNullable<typeof o.anchor.box>), cy: 190_500 } } };
+        expect(resolveObject(sized({ row: (i) => (i === 3 ? 0 : 20) }), one)).toMatchObject({ from: { row: 2, rowOff: 0 }, to: { row: 4, rowOff: 0 } });
+      });
+
+      it('past the last row or column of a sheet it is at the last one, at 0', () => {
+        const edge = resolveObject(places({ r2: 1_048_574, r5: 1_048_575 }, { c1: 16_383, c4: 16_383 }), anchored('oneCell'));
+        expect(edge).toMatchObject({ from: { row: 1_048_574, col: 16_383 }, to: { row: 1_048_575, col: 16_383, rowOff: 0, colOff: 0 } });
+      });
+
+      it('a deleted top corner moves onto its heir (offset 0) and the extent follows it; a deleted bottom corner changes nothing', () => {
+        const heirs: KeptHeirs = new Map([['r:r2', { a: ['r3'], b: ['r1'] }], ['r:r5', { a: ['r6'], b: ['r4'] }]]);
+        const r = resolveObject(places({ r3: 2, r4: 3, r1: 1 }, { c1: 1, c4: 4 }, heirs), anchored('oneCell'));
+        expect(r.stays).toBeUndefined();
+        expect(r.from).toEqual({ row: 2, col: 1, rowOff: 0, colOff: 8 });
+        // (its 571,502 EMU from the top of row 2: 2 EMU into row 5)
+        expect(r.to).toEqual({ row: 5, col: 4, rowOff: 2, colOff: 3 });
+      });
+
+      it('stays, and says so, when every row it covered is deleted, as any anchor does', () => {
+        const heirs: KeptHeirs = new Map([['r:r2', { a: ['r6'] }], ['r:r5', { b: ['r1'] }]]);
+        expect(resolveObject(places({ r6: 2, r1: 1 }, { c1: 1, c4: 4 }, heirs), anchored('oneCell'))).toMatchObject({ stays: 'deleted', from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+      });
+    });
+
+    describe('absolute: is at its distance from the top left of the sheet whatever is inserted, deleted or resized above or before it', () => {
+      it('is at the corners of the file when nothing changed (offsets and all), and the order maps do not matter', () => {
+        const o = anchored('absolute');
+        for (const sheet of [same, places({}, {}), places({}, {}, new Map([['r:r2', { a: ['x'] }]]))]) {
+          expect(resolveObject(sheet, o)).toEqual({ object: o, from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
+        }
+        // rows and columns inserted or deleted that leave every row the size it was: the same distance is the same cell
+        expect(resolveObject(before, o)).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+        const long = anchored('absolute', { from: { rowOff: 999_999 }, to: { colOff: 999_999 } });
+        expect(resolveObject(same, long)).toMatchObject({ from: { row: 2, rowOff: 999_999 }, to: { col: 4, colOff: 999_999 } });
+        expect(patchesFor(resolveObject(same, long))).toEqual([]);
+        expect(patchesFor(resolveObject(before, o))).toEqual([]);
+      });
+
+      it('a row made taller above it moves it to the cells at its distance (and a row made shorter, the other way); a covered row resized resizes the cells it covers, not it', () => {
+        const taller = resolveObject(sized({ row: (i) => (i === 0 ? 40 : 20) }), anchored('absolute'));
+        expect(taller).toMatchObject({ from: { row: 1, rowOff: 7, col: 1, colOff: 8 }, to: { row: 4, rowOff: 9, col: 4, colOff: 3 } });
+        const shorter = resolveObject(sized({ row: (i) => (i === 0 ? 10 : 20) }), anchored('absolute'));
+        expect(shorter).toMatchObject({ from: { row: 2, rowOff: 7 + 95_250 } });
+        const covered = resolveObject(sized({ row: (i) => (i === 3 ? 60 : 20) }), anchored('absolute'));
+        expect(covered).toMatchObject({ from: { row: 2, rowOff: 7 }, to: { row: 3, rowOff: 381_009 } });
+      });
+
+      it('columns resized before it, and the same for a hidden row above it', () => {
+        expect(resolveObject(sized({ col: (i) => (i === 0 ? 200 : 100) }), anchored('absolute'))).toMatchObject({ from: { col: 0, colOff: 952_508 }, to: { col: 3, colOff: 3 } });
+        // a hidden row above: everything below moves up a row in the cells, so a distance is a row further on
+        expect(resolveObject(sized({ row: (i) => (i === 0 ? 0 : 20) }), anchored('absolute'))).toMatchObject({ from: { row: 3, rowOff: 7 }, to: { row: 6, rowOff: 9 } });
+      });
+
+      it('a row deleted or inserted above it with other heights keeps its distance (the sizes are those of the rows now)', () => {
+        // the file had a 60 px row 0; it was deleted, so the rows above are 20 px
+        const o = anchored('absolute', { sizes: { row: (i) => (i === 0 ? 60 : 20) } });
+        expect(resolveObject(same, o)).toMatchObject({ from: { row: 4, rowOff: 7 }, to: { row: 7, rowOff: 9 } });
+        // (and in its own file's heights it is in its own cells)
+        expect(resolveObject(sized({ row: (i) => (i === 0 ? 60 : 20) }), o)).toMatchObject({ from: { row: 2, rowOff: 7 }, to: { row: 5, rowOff: 9 } });
+      });
+
+      it('is at the last row and column when its distance is past the sheet', () => {
+        const o = anchored('absolute', { box: false });
+        const far = { ...o, anchor: { ...o.anchor, box: { x: 6_000_000_000_000, y: 6_000_000_000_000, cx: 1, cy: 1 } } };
+        expect(resolveObject(same, far)).toMatchObject({ from: { row: 1_048_575, col: 16_383, rowOff: 0, colOff: 0 }, to: { row: 1_048_575, col: 16_383 } });
+      });
+
+      it('writes nothing for an object that did not move, and the corners that did when it did', () => {
+        expect(patchesFor(resolveObject(inside, anchored('absolute')))).toEqual([]);
+        expect(patchesFor(resolveObject(sized({ row: (i) => (i === 0 ? 40 : 20) }), anchored('absolute'))).map((p) => p.span.tag)).toEqual(['xdr:from', 'xdr:to']);
+      });
+    });
+
+    it('writes only what moved: nothing for a oneCell object inside which rows were inserted or resized, the corners of one that moved as a whole', () => {
       expect(patchesFor(resolveObject(inside, anchored('oneCell')))).toEqual([]);
       expect(patchesFor(resolveObject(inside, anchored('twoCell'))).map((p) => p.span.tag)).toEqual(['xdr:to']);
       expect(patchesFor(resolveObject(before, anchored('oneCell'))).map((p) => p.span.tag)).toEqual(['xdr:from', 'xdr:to']);
+      expect(patchesFor(resolveObject(sized({ row: (i) => (i === 3 ? 60 : 20) }), anchored('oneCell'))).map((p) => p.span.tag)).toEqual(['xdr:to']);
     });
 
-    it('is not for a one-cell or absolute anchor: editAs is only read on two corners', () => {
+    it('is not for a one-cell or absolute anchor: editAs is only read on two corners (the picture keeps its extent and the position its place by their own anchor)', () => {
       const one = object({ anchor: { type: 'oneCell', from: corner(3, 3), editAs: 'absolute' }, spans: { from: span(1, 5) } });
       expect(resolveObject(places({ r3: 9 }, { c3: 2 }), one)).toEqual({ object: one, from: { row: 9, col: 2, rowOff: 0, colOff: 0 } });
     });

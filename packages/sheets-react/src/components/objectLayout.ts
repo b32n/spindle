@@ -125,7 +125,16 @@ export function placeObjects(sheet: GeometrySheet, resolved: readonly ResolvedOb
     } else {
       const left = x(from.col, from.colOff);
       const top = y(from.row, from.rowOff);
-      box = to === undefined ? { x: left, y: top, w: size.w, h: size.h } : { x: left, y: top, w: x(to.col, to.colOff) - left, h: y(to.row, to.rowOff) - top };
+      const fixed = to === undefined ? undefined : object.anchor.box;
+      if (fixed !== undefined && object.anchor.editAs === 'oneCell') {
+        // (`oneCell`: moves with its cell, keeps its size, whatever the rows and columns it covers are made)
+        box = { x: left, y: top, w: fixed.cx / EMU_PER_PX, h: fixed.cy / EMU_PER_PX };
+      } else if (fixed !== undefined && object.anchor.editAs === 'absolute') {
+        // (`absolute`: a distance from the top left of the sheet, which scrolls unless its cell is frozen)
+        box = { x: fixed.x / EMU_PER_PX - (from.col < view.frozenCols ? 0 : view.scrollLeft), y: fixed.y / EMU_PER_PX - (from.row < view.frozenRows ? 0 : view.scrollTop), w: fixed.cx / EMU_PER_PX, h: fixed.cy / EMU_PER_PX };
+      } else {
+        box = to === undefined ? { x: left, y: top, w: size.w, h: size.h } : { x: left, y: top, w: x(to.col, to.colOff) - left, h: y(to.row, to.rowOff) - top };
+      }
     }
     const w = clamp(box.w);
     const h = clamp(box.h);

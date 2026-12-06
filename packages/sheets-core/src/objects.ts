@@ -23,11 +23,24 @@ export interface ObjectCorner {
   col: number;
 }
 
+/** A distance on the sheet: from the top left (EMU), and how far across and down. */
+export interface ObjectBox {
+  x: number;
+  y: number;
+  cx: number;
+  cy: number;
+}
+
 export interface ObjectAnchor {
   type: 'oneCell' | 'twoCell' | 'absolute';
   from?: ObjectCorner;
   to?: ObjectCorner;
   editAs?: 'twoCell' | 'oneCell' | 'absolute';
+  /**
+   * Where a two-cell anchor that says `oneCell` or `absolute` was in the file, in distance (EMU from the top left of the sheet, the heights and widths of the rows and columns the file gave): its
+   * top left corner and its extent. What a change of heights or widths cannot move (`absolute`) or resize (`oneCell`) is this distance, not the cells it was in.
+   */
+  box?: ObjectBox;
   /** An absolute anchor's position (EMU from the top left of the sheet). */
   pos?: { x: number; y: number };
 }
@@ -75,6 +88,10 @@ export const MAX_ROOM_OBJECTS = 20_000;
 const MAX_ROW = 1_048_575;
 const MAX_COL = 16_383;
 const MAX_EMU = 2_147_483_647;
+/** The longest distance on a sheet (EMU): a million rows of 409 points. */
+const MAX_DIST = 6_000_000_000_000;
+/** 914,400 EMU to the inch, 9,525 to a pixel. */
+export const EMU_PER_PX = 9525;
 const MAX_NAME = 255;
 const MAX_ALT = 2000;
 const MAX_PART_NAME = 260;
@@ -144,6 +161,8 @@ export function sanitizeSheetObject(value: unknown): SheetObject | undefined {
   }
   if (pos && type === 'absolute') out.anchor.pos = pos;
   if (anchor.editAs === 'twoCell' || anchor.editAs === 'oneCell' || anchor.editAs === 'absolute') out.anchor.editAs = anchor.editAs;
+  const box = anchor.box;
+  if (type === 'twoCell' && isObject(box) && whole(box.x, MAX_DIST) && whole(box.y, MAX_DIST) && whole(box.cx, MAX_DIST) && whole(box.cy, MAX_DIST)) out.anchor.box = { x: box.x, y: box.y, cx: box.cx, cy: box.cy };
   if (sizeOk) out.size = { cx: (size as { cx: number }).cx, cy: (size as { cy: number }).cy };
   if (text(name, MAX_NAME)) out.name = own(name);
   if (text(alt, MAX_ALT)) out.alt = own(alt);
@@ -185,25 +204,89 @@ export const restCount = (v: unknown): number | undefined => (typeof v === 'numb
 
 // ---- anchoring (a file) ----------------------------------------------------------------------------------------------------------------------
 
-/** What anchoring needs of a sheet: the stable id of a row or column, made when the line has none yet. */
+/** What anchoring needs of a sheet: the stable id of a row or column, made when the line has none yet, and the size of a line in pixels (0 when it is hidden). */
 export interface ObjectLines {
   ensureRowId(row: number): string;
   ensureColId(col: number): string;
+  rowSize(row: number): number;
+  colSize(col: number): number;
+}
+
+/**
+ * Where the lines of one direction begin (EMU from the start of the sheet, each line's size rounded to a whole number of EMU so the sums are exact), worked out only as far as something asks:
+ * an object at the last of a million rows costs nothing while every object is above it. A hidden line has size 0.
+ */
+class Axis {
+  private readonly starts: number[] = [0];
+  constructor(
+    private readonly size: (i: number) => number,
+    private readonly count: number
+  ) {}
+
+  /** The start of line `i` (the end of the last line, from `count`). */
+  start(i: number): number {
+    const to = Math.min(i, this.count);
+    while (this.starts.length <= to) this.starts.push(this.starts[this.starts.length - 1] + Math.round(this.size(this.starts.length - 1) * EMU_PER_PX));
+    return this.starts[to];
+  }
+
+  /** The line `d` is in (the first one that ends past it: a hidden line, which ends where it begins, is passed) and how far into it, or the last line at 0 when `d` is past the end of all of them. */
+  find(d: number): { index: number; off: number } {
+    while (this.starts.length <= this.count && this.starts[this.starts.length - 1] <= d) this.start(this.starts.length);
+    if (this.starts[this.starts.length - 1] <= d) return { index: this.count - 1, off: 0 };
+    let lo = 0;
+    let hi = this.starts.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (this.starts[mid] <= d) lo = mid;
+      else hi = mid;
+    }
+    return { index: lo, off: d - this.starts[lo] };
+  }
+
+  /** `d` as line and offset: the line `index` at `off` when `d` is where that is (a corner of the file that has not been moved is written as it was, whatever its offset), otherwise the line `d` is in. */
+  settle(index: number, off: number, d: number): { index: number; off: number } {
+    return this.start(index) + off === d ? { index, off } : this.find(d);
+  }
+}
+
+/** The rows and columns of a sheet as distances, made when an object needs them. */
+export class Geometry {
+  private r: Axis | undefined;
+  private c: Axis | undefined;
+  constructor(private readonly sheet: Pick<ObjectLines, 'rowSize' | 'colSize'>) {}
+  get rows(): Axis {
+    return (this.r ??= new Axis((i) => this.sheet.rowSize(i), MAX_ROW + 1));
+  }
+  get cols(): Axis {
+    return (this.c ??= new Axis((i) => this.sheet.colSize(i), MAX_COL + 1));
+  }
 }
 
 /** The objects a reader found, anchored to the rows and columns by id. `hashes` are the kept parts by name; a part that is not kept (a picture the budget left out) is not named. */
 export function anchorObjects(sheet: ObjectLines, raw: readonly XlsxOpaqueObject[], hashes: ReadonlyMap<string, string>): SheetObject[] {
+  const geometry = new Geometry(sheet);
+  // (what the distance of a two-cell anchor that does not follow the cells is, with the heights and widths the file gave)
+  const boxOf = (o: XlsxOpaqueObject): ObjectBox | undefined => {
+    const { from, to } = o;
+    if (o.anchor !== 'twoCell' || from === undefined || to === undefined || (o.editAs !== 'oneCell' && o.editAs !== 'absolute')) return undefined;
+    const at = (axis: Axis, line: number, off: number): number => axis.start(line) + off;
+    const x = at(geometry.cols, from.col, from.colOff);
+    const y = at(geometry.rows, from.row, from.rowOff);
+    return { x, y, cx: Math.max(0, at(geometry.cols, to.col, to.colOff) - x), cy: Math.max(0, at(geometry.rows, to.row, to.rowOff) - y) };
+  };
   const corner = (c: NonNullable<XlsxOpaqueObject['from']>): ObjectCorner => ({ rowId: sheet.ensureRowId(c.row), colId: sheet.ensureColId(c.col), rowOff: c.rowOff, colOff: c.colOff, row: c.row, col: c.col });
   return raw.map((o, i): SheetObject => {
     const partRefs = o.parts.flatMap((name) => {
       const hash = hashes.get(name);
       return hash === undefined ? [] : [{ name, hash }];
     });
+    const box = boxOf(o);
     const object: SheetObject = {
       // (zero-padded, so the keys the objects are shared under sort in the order they are drawn)
       id: `o${String(i + 1).padStart(5, '0')}`,
       kind: o.kind,
-      anchor: { type: o.anchor, ...(o.from ? { from: corner(o.from) } : {}), ...(o.to ? { to: corner(o.to) } : {}), ...(o.editAs ? { editAs: o.editAs } : {}), ...(o.pos ? { pos: o.pos } : {}) },
+      anchor: { type: o.anchor, ...(o.from ? { from: corner(o.from) } : {}), ...(o.to ? { to: corner(o.to) } : {}), ...(o.editAs ? { editAs: o.editAs } : {}), ...(box ? { box } : {}), ...(o.pos ? { pos: o.pos } : {}) },
       partRefs,
       drawing: o.drawing,
       spans: o.spans,
@@ -228,6 +311,9 @@ export function anchorObjects(sheet: ObjectLines, raw: readonly XlsxOpaqueObject
 export interface ObjectPlaces {
   getRowIndex(rowId: string): number | undefined;
   getColIndex(colId: string): number | undefined;
+  /** The size of a row or a column now, in pixels, 0 when it is hidden. */
+  rowSize(row: number): number;
+  colSize(col: number): number;
   keptHeirs?: KeptHeirs;
 }
 
@@ -264,36 +350,55 @@ function resolveCorner(sheet: ObjectPlaces, c: ObjectCorner, toward: 'after' | '
 const fileCorner = (c: ObjectCorner): ResolvedCorner => ({ row: c.row, col: c.col, rowOff: c.rowOff, colOff: c.colOff });
 
 /**
- * The bottom right corner of a two-cell anchor that does not resize (`editAs="oneCell"`): where `a` (the top left now) puts it when the anchor keeps the extent the file gave it, as many rows
- * and columns on and the file's offsets into the last cell. The extent is the file's own (the rows and columns between its corners), so it is the same on every peer.
+ * The bottom right corner of a two-cell anchor that does not resize (`editAs="oneCell"`): where `a` (the top left now) puts it when the anchor keeps the extent the file gave it, in distance
+ * (`box`: the heights and widths of the rows and columns it covered in the file), so a covered row or column made taller or wider does not make the object so. A corner that is at the distance
+ * the file had it is the file's (offsets and all). Worked out from the sizes every peer has, so it is the same on every peer.
  */
-function keepExtent(a: ResolvedCorner, from: ObjectCorner, to: ObjectCorner): ResolvedCorner {
-  return { row: Math.min(MAX_ROW, a.row + (to.row - from.row)), col: Math.min(MAX_COL, a.col + (to.col - from.col)), rowOff: to.rowOff, colOff: to.colOff };
+function keepExtent(geo: Geometry, a: ResolvedCorner, to: ObjectCorner, box: ObjectBox): ResolvedCorner {
+  const row = geo.rows.settle(to.row, to.rowOff, geo.rows.start(a.row) + a.rowOff + box.cy);
+  const col = geo.cols.settle(to.col, to.colOff, geo.cols.start(a.col) + a.colOff + box.cx);
+  return { row: row.index, col: col.index, rowOff: row.off, colOff: col.off };
+}
+
+/** A corner of an anchor that does not move (`editAs="absolute"`) now: the cell at its distance from the top left of the sheet, which is the cell the file gave when nothing above or before it changed. */
+function holdPlace(geo: Geometry, c: ObjectCorner, x: number, y: number): ResolvedCorner {
+  const row = geo.rows.settle(c.row, c.rowOff, y);
+  const col = geo.cols.settle(c.col, c.colOff, x);
+  return { row: row.index, col: col.index, rowOff: row.off, colOff: col.off };
 }
 
 /**
  * Where `object` is now: its corners at the rows and columns they are at (an absolute anchor has none and does not move), or where the file had it with the reason it stays.
  *
- * A two-cell anchor says what a change of the cells under it does to it, in `editAs` (ECMA-376 Part 1, ST_EditAs: `twoCell` is "move and size with cells", `oneCell` is "move with cells but
- * do not resize", `absolute` is "do not move or resize"; `twoCell` when the attribute is missing or not one of the three). So both corners follow their cells for `twoCell`; `oneCell` keeps the
- * top left corner with its cell and the extent the file gave (`keepExtent`: an insert or a delete inside the object does not make it taller or wider); `absolute` is where the file had it, whatever
- * is inserted or deleted (it stays by its own rule, not because anything was lost, so nothing is told). Not Excel-verified (D8).
+ * A two-cell anchor says what a change of the cells under it does to it, in `editAs` (ECMA-376 Part 1, 18.18.10 ST_EditAs: `twoCell` is "Move and Size with Cells", `oneCell` is "Move with Cells but
+ * do not Size", `absolute` is "Do not Move or Size with Cells"; `twoCell` when the attribute is missing, as the schema's default). A change of the cells is an insert, a delete, or a resize of a row or
+ * a column. So both corners follow their cells for `twoCell`; `oneCell` keeps the top left corner with its cell and the extent in distance the file gave (`keepExtent`); `absolute` is at the distance the
+ * file gave from the top left of the sheet (`holdPlace`), so rows or columns inserted, deleted or resized above or before it do not move it, and it is not told (it is not lost). The distance is
+ * `anchor.box`, worked out when the file is read; an anchor without it (not a two-cell one, or a peer's that has none) is `twoCell`. Not Excel-verified (D8).
  */
-export function resolveObject(sheet: ObjectPlaces, object: SheetObject): ResolvedObject {
-  const { from, to, editAs } = object.anchor;
+export function resolveObject(sheet: ObjectPlaces, object: SheetObject, geo: Geometry = new Geometry(sheet)): ResolvedObject {
+  const { from, to, box, editAs } = object.anchor;
   if (from === undefined) return { object };
-  if (to !== undefined && editAs === 'absolute') return { object, from: fileCorner(from), to: fileCorner(to) };
+  const fixed = to !== undefined && box !== undefined ? { to, box } : undefined;
+  if (fixed !== undefined && editAs === 'absolute') {
+    const { x, y, cx, cy } = fixed.box;
+    return { object, from: holdPlace(geo, from, x, y), to: holdPlace(geo, fixed.to, x + cx, y + cy) };
+  }
+  const keep = fixed !== undefined && editAs === 'oneCell' ? fixed : undefined;
   const a = resolveCorner(sheet, from, 'after');
   const b = to === undefined ? undefined : resolveCorner(sheet, to, 'before');
   // a corner with nowhere to be, or a range with nothing left between its corners (all its rows or all its columns were deleted): whatever the anchor does with its size, it stays
   const gone = a === undefined || (to !== undefined && (b === undefined || a.row > b.row || a.col > b.col));
-  if (!gone) return { object, from: a, ...(b ? { to: editAs === 'oneCell' ? keepExtent(a, from, to as ObjectCorner) : b } : {}) };
+  if (!gone) return { object, from: a, ...(b ? { to: keep ? keepExtent(geo, a, keep.to, keep.box) : b } : {}) };
   const unresolved = [from, ...(to ? [to] : [])].some((c) => sheet.keptHeirs?.has(`r:${c.rowId}`) === true || sheet.keptHeirs?.has(`c:${c.colId}`) === true);
   return { object, from: fileCorner(from), ...(to ? { to: fileCorner(to) } : {}), stays: unresolved ? 'deleted' : 'absent' };
 }
 
 /** Every object of a sheet where it is now. */
-export const resolveObjects = (sheet: ObjectPlaces, objects: readonly SheetObject[]): ResolvedObject[] => objects.map((o) => resolveObject(sheet, o));
+export function resolveObjects(sheet: ObjectPlaces, objects: readonly SheetObject[]): ResolvedObject[] {
+  const geo = new Geometry(sheet);
+  return objects.map((o) => resolveObject(sheet, o, geo));
+}
 
 // ---- a sort exchanged the ids of rows ----------------------------------------------------------------------------------------------------------
 

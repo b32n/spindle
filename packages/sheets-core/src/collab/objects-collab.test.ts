@@ -66,6 +66,32 @@ const where = (wb: WorkbookImpl): unknown =>
   sheetOf(wb)
     .getResolvedObjects()
     .map((r) => [r.object.name, r.from && [r.from.row, r.from.col, r.from.rowOff, r.from.colOff], r.to && [r.to.row, r.to.col], r.stays ?? null]);
+/** Every corner of every object of a peer's sheet, offsets and all, and why it stays. */
+const exact = (wb: WorkbookImpl): unknown =>
+  sheetOf(wb)
+    .getResolvedObjects()
+    .map((r) => [r.object.name, r.from && Object.values(r.from), r.to && Object.values(r.to), r.stays ?? null]);
+/**
+ * What oneCell and absolute promise, from the sizes the sheet has now, added up row by row: "Cropped photo" (oneCell) is as long and as wide (in distance) as the file made it, and "Callout"
+ * (absolute) begins where it did, wherever the rows and columns around them went and whatever they were made.
+ */
+function keepsItsDistance(wb: WorkbookImpl): void {
+  const sheet = sheetOf(wb);
+  const rowsTo = (n: number): number => Array.from({ length: n }, (_, i) => Math.round(sheet.rowSize(i) * 9525)).reduce((a, b) => a + b, 0);
+  const colsTo = (n: number): number => Array.from({ length: n }, (_, i) => Math.round(sheet.colSize(i) * 9525)).reduce((a, b) => a + b, 0);
+  const at = (c: { row: number; col: number; rowOff: number; colOff: number }): { x: number; y: number } => ({ x: colsTo(c.col) + c.colOff, y: rowsTo(c.row) + c.rowOff });
+  const photo = sheet.getResolvedObjects().find((r) => r.object.name === 'Cropped photo');
+  const callout = sheet.getResolvedObjects().find((r) => r.object.name === 'Callout');
+  const [pBox, cBox] = [photo?.object.anchor.box, callout?.object.anchor.box];
+  if (photo?.stays === undefined && photo?.from && photo.to && pBox) {
+    expect([at(photo.to).x - at(photo.from).x, at(photo.to).y - at(photo.from).y]).toEqual([pBox.cx, pBox.cy]);
+  }
+  if (callout?.from && callout.to && cBox) {
+    expect([at(callout.from).x, at(callout.from).y]).toEqual([cBox.x, cBox.y]);
+    expect([at(callout.to).x - cBox.x, at(callout.to).y - cBox.y]).toEqual([cBox.cx, cBox.cy]);
+  }
+}
+
 const drawingOf = async (wb: WorkbookImpl): Promise<{ text: string; told: string[] }> => {
   const told: string[] = [];
   const zip = await JSZip.loadAsync(await exportToXlsx(wb, { onWarning: (m) => told.push(m) }));
@@ -304,6 +330,94 @@ describe('a room that holds objects', () => {
       expect(callout?.stays).toBeUndefined();
     }
     [ha, hb, hl].forEach((h) => h.detach());
+  });
+
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('editAs and a resize: a row made taller inside the objects and a column made wider by one peer, an insert above and a delete by the other, released %s: the same corners, the same drawing, on every peer and a late joiner; oneCell keeps its size and absolute its distance', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const room = `o-resize-${release.join('')}`;
+    const a = await opened();
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
+    await settle();
+    gates.forEach((g) => g.gate());
+    // row 9 is inside "Cropped photo" (oneCell, rows 8 to 11) and above the callout (absolute, rows 13 to 16); column 4 is inside the photo (columns 3 to 5) and before the callout (columns 7 to 9)
+    edit(a, (s) => {
+      s.setRowHeight(9, 60);
+      s.setColWidth(4, 200);
+    });
+    edit(b, (s) => {
+      s.insertRows(2, 1);
+      s.deleteRows(20, 1);
+    });
+    release.forEach((i) => gates[i].release());
+    await settle();
+    expect(exact(a)).toEqual(exact(b));
+    const late = new WorkbookImpl('late', 'L');
+    const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
+    await settle();
+    expect(exact(late)).toEqual(exact(a));
+    const [fromA, fromB, fromLate] = [await drawingOf(a), await drawingOf(b), await drawingOf(late)];
+    expect(fromA.text).toBe(fromB.text);
+    expect(fromA.text).toBe(fromLate.text);
+    expect(fromA.told).toEqual(fromB.told);
+    // the picture is as long in distance as the file made it, and the callout is at its distance, on every peer, with the sizes and the rows the two peers made
+    for (const wb of [a, b, late]) keepsItsDistance(wb);
+    [ha, hb, hl].forEach((h) => h.detach());
+  });
+
+  // a small generator, so the same operations are made on every run: the order of release and the operations are what the seed chooses
+  const lcg = (seed: number): (() => number) => {
+    let x = seed;
+    return () => {
+      x = (Math.imul(x, 1_664_525) + 1_013_904_223) >>> 0;
+      return x / 0x1_0000_0000;
+    };
+  };
+  const operation = (rnd: () => number): ((s: SheetImpl) => void) => {
+    const row = Math.floor(rnd() * 30);
+    const col = Math.floor(rnd() * 14);
+    const size = 5 + Math.floor(rnd() * 90);
+    const kind = Math.floor(rnd() * 8);
+    return (s) => {
+      if (kind === 0) s.insertRows(row, 1 + Math.floor(size / 40));
+      else if (kind === 1) s.deleteRows(row, 1 + Math.floor(size / 40));
+      else if (kind === 2) s.insertCols(col, 1);
+      else if (kind === 3) s.deleteCols(col, 1);
+      else if (kind === 4 || kind === 5) s.setRowHeight(row, size);
+      else if (kind === 6) s.setColWidth(col, size * 2);
+      else s.hideRow(row);
+    };
+  };
+
+  describe('convergence under random concurrent inserts, deletes, hides and resizes (editAs twoCell, oneCell and absolute together)', () => {
+    const seeds = Array.from({ length: 10 }, (_, i) => i + 1);
+    it.each(seeds.flatMap((seed) => [[seed, [0, 1]], [seed, [1, 0]]] as Array<[number, number[]]>))('seed %i released %j: every peer, and a joiner, has the same corners and writes the same drawing', async (seed, release) => {
+      const gates = [new GatedProvider(), new GatedProvider()];
+      const room = `o-fuzz-${seed}-${release.join('')}`;
+      const a = await opened();
+      const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
+      const b = new WorkbookImpl('b', 'B');
+      const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
+      await settle();
+      gates.forEach((g) => g.gate());
+      const rnd = lcg(seed * 7919);
+      for (const peer of [a, b]) {
+        const ops = Array.from({ length: 4 }, () => operation(rnd));
+        edit(peer, (s) => ops.forEach((op) => op(s)));
+      }
+      release.forEach((i) => gates[i].release());
+      await settle();
+      expect(exact(a)).toEqual(exact(b));
+      const late = new WorkbookImpl('late', 'L');
+      const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
+      await settle();
+      expect(exact(late)).toEqual(exact(a));
+      expect((await drawingOf(a)).text).toBe((await drawingOf(b)).text);
+      expect((await drawingOf(late)).text).toBe((await drawingOf(a)).text);
+      for (const wb of [a, b, late]) keepsItsDistance(wb);
+      [ha, hb, hl].forEach((h) => h.detach());
+    });
   });
 
   it('a sort by one peer keeps the objects at their places on every peer, and is written under the current version even when the room was version 7', async () => {

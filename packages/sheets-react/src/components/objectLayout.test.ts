@@ -43,6 +43,37 @@ describe('placeObjects: where each object is on the screen', () => {
     expect(rects(r, sheet({ hiddenCols: [1, 2, 3] }))).toEqual([]);
   });
 
+  describe('a two-cell anchor that does not follow the cells (editAs, ECMA-376 ST_EditAs) is drawn at the size and the distance the file gave it', () => {
+    const box = { x: 100 * EMU_PER_PX, y: 40 * EMU_PER_PX, cx: 300 * EMU_PER_PX, cy: 60 * EMU_PER_PX };
+    const kept = (editAs: 'twoCell' | 'oneCell' | 'absolute', from: [number, number], to: [number, number]): ResolvedObject => two(from, to, { anchor: { type: 'twoCell', editAs, box } });
+
+    it('oneCell: at its top left cell, and as big as the file made it whatever the rows and columns under it are', () => {
+      const r = [kept('oneCell', [2, 1], [5, 4])];
+      expect(rects(r)).toEqual([[100, 40, 300, 60]]);
+      // the cells under it taller, hidden or wider: its corners say where it ends in cells, its size does not change
+      expect(rects(r, sheet({ getRowHeight: (i) => (i === 3 ? 100 : 20) }))).toEqual([[100, 40, 300, 60]]);
+      expect(rects(r, sheet({ hiddenRows: [3, 4] }))).toEqual([[100, 40, 300, 60]]);
+      expect(rects(r, sheet({ getColWidth: (i) => (i === 2 ? 300 : 100) }))).toEqual([[100, 40, 300, 60]]);
+      // it moves with its cell
+      expect(rects([kept('oneCell', [4, 3], [7, 6])])).toEqual([[300, 80, 300, 60]]);
+    });
+
+    it('absolute: at its distance from the top left of the sheet, which scrolls (unless its cell is frozen), whatever the rows and columns before it are', () => {
+      const r = [kept('absolute', [2, 1], [5, 4])];
+      expect(rects(r)).toEqual([[100, 40, 300, 60]]);
+      expect(rects([kept('absolute', [9, 9], [12, 12])], sheet({ getRowHeight: () => 50 }))).toEqual([[100, 40, 300, 60]]);
+      expect(rects(r, sheet(), view({ scrollTop: 10, scrollLeft: 30 }))).toEqual([[70, 30, 300, 60]]);
+      expect(rects(r, sheet(), view({ scrollTop: 10, scrollLeft: 30, frozenRows: 3, frozenCols: 2 }))).toEqual([[100, 40, 300, 60]]);
+      expect(rects(r, sheet(), view({ scrollTop: 10, scrollLeft: 30, frozenRows: 2, frozenCols: 1 }))).toEqual([[70, 30, 300, 60]]);
+    });
+
+    it('twoCell, or with no box to keep, follows its corners as before', () => {
+      expect(rects([kept('twoCell', [2, 1], [5, 4])], sheet({ getRowHeight: (i) => (i === 3 ? 100 : 20) }))).toEqual([[100, 40, 300, 140]]);
+      const no = two([2, 1], [5, 4], { anchor: { type: 'twoCell', editAs: 'absolute' } });
+      expect(rects([no], sheet({ getRowHeight: (i) => (i === 3 ? 100 : 20) }))).toEqual([[100, 40, 300, 140]]);
+    });
+  });
+
   it('scrolls with the cells, except a corner in the frozen rows or columns, and leaves out what is out of view', () => {
     const r = [two([2, 1], [5, 4])];
     expect(rects(r, sheet(), view({ scrollTop: 30, scrollLeft: 50 }))).toEqual([[50, 10, 300, 60]]);

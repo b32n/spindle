@@ -805,6 +805,16 @@ export class SheetImpl implements Sheet {
     return this.config.objects ?? [];
   }
 
+  /** The size of a row in pixels, 0 when it is hidden (what the objects' distances are made of). */
+  rowSize(row: number): number {
+    return this.isRowHidden(row) ? 0 : this.getRowHeight(row);
+  }
+
+  /** The size of a column in pixels, 0 when it is hidden. */
+  colSize(col: number): number {
+    return this.isColHidden(col) ? 0 : this.getColWidth(col);
+  }
+
   private resolvedObjects: { key: string; list: ResolvedObject[] } | undefined;
 
   /**
@@ -815,7 +825,7 @@ export class SheetImpl implements Sheet {
     const objects = this.config.objects;
     if (objects === undefined) return [];
     const key = `${this.structureVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(objects)}`;
-    if (this.resolvedObjects?.key !== key) this.resolvedObjects = { key, list: resolveObjects({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), keptHeirs: this.config.keptHeirs }, objects) };
+    if (this.resolvedObjects?.key !== key) this.resolvedObjects = { key, list: resolveObjects({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), rowSize: (i) => this.rowSize(i), colSize: (i) => this.colSize(i), keptHeirs: this.config.keptHeirs }, objects) };
     return this.resolvedObjects.list;
   }
 

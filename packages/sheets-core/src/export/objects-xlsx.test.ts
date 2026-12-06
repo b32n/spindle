@@ -213,15 +213,78 @@ describe('objects move with their cells', () => {
     expect(corners(out.drawing)['Sales chart']).toEqual([[1, 9], [6, 21]]);
   });
 
-  it('is kept attached by hidden rows and resized lines: the anchor is the cells, so nothing is written for either', async () => {
-    const { wb, sheet } = await opened('grid-objects.xlsx');
-    for (let r = 13; r <= 20; r++) sheet.hideRow(r);
-    sheet.setRowHeight(9, 60);
-    sheet.setColWidth(2, 10);
-    expect(sheet.getResolvedObjects().map((r) => r.stays)).toEqual(new Array(8).fill(undefined));
-    const out = await save(wb);
-    expect(out.drawing).toBe(await original('grid-objects.xlsx'));
-    expect(kept(out.warnings)).toEqual([]);
+  describe('a hidden row, a height and a width: each object does what its editAs says (ECMA-376 ST_EditAs)', () => {
+    const anchorOf = (text: string, name: string): string => new RegExp(`<xdr:(one|two)CellAnchor[^>]*>(?:(?!</xdr:(?:one|two)CellAnchor>)[\\s\\S])*name="${name}"[\\s\\S]*?</xdr:(?:one|two)CellAnchor>`).exec(text)![0];
+    /** Every anchor of the drawing that is not named is the file's, byte for byte. */
+    const othersAsWritten = async (drawing: string, moved: string[]): Promise<void> => {
+      const base = await original('grid-objects.xlsx');
+      for (const name of Object.keys(corners(base))) if (!moved.includes(name) && name !== 'Corner GIF') expect(anchorOf(drawing, name)).toBe(anchorOf(base, name));
+    };
+
+    it('a hidden row inside the objects: every one stays attached and nothing is told; one that keeps its size covers the next row that shows', async () => {
+      const { wb, sheet } = await opened('grid-objects.xlsx');
+      sheet.hideRow(10);
+      expect(sheet.getResolvedObjects().map((r) => r.stays)).toEqual(new Array(8).fill(undefined));
+      // "Cropped photo" (oneCell) keeps its three rows that show: rows 9, 10 and 12 (row 11 is hidden), so it ends at the top of row 13
+      expect(at(sheet, 'Cropped photo')).toMatchObject({ from: { row: 8, col: 3 }, to: { row: 12, col: 5, rowOff: 0 } });
+      // "Metafile" (twoCell) is at the same cells, a row shorter to look at
+      expect(at(sheet, 'Metafile')).toMatchObject({ from: { row: 8 }, to: { row: 11 } });
+      // "Callout" (absolute) is where it was on the screen: with a row above it hidden, the cells at that distance are a row further down
+      expect(at(sheet, 'Callout')).toMatchObject({ from: { row: 14, col: 7 }, to: { row: 17, col: 9 } });
+      const out = await save(wb);
+      expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 8], [5, 12]]);
+      expect(corners(out.drawing)['Callout']).toEqual([[7, 14], [9, 17]]);
+      await othersAsWritten(out.drawing, ['Cropped photo', 'Callout']);
+      expect(kept(out.warnings).filter((l) => !/part xl\/charts\/chart1\.xml/.test(l))).toEqual([]);
+    });
+
+    it('a row made taller inside them: twoCell is at the same cells, oneCell keeps its size, absolute is at its distance, so the rows above it that grew move it up', async () => {
+      const { wb, sheet } = await opened('grid-objects.xlsx');
+      // row 10 (index 9) is 60 px, 40 px more than the 20 px it was: inside "Cropped photo" (oneCell) and "Metafile" (twoCell), and above "Callout" (absolute) and everything below
+      sheet.setRowHeight(9, 60);
+      expect(sheet.getResolvedObjects().map((r) => r.stays)).toEqual(new Array(8).fill(undefined));
+      // oneCell: its 60 px (three rows of 20) are one row of 20 and 40 px of the next
+      expect(at(sheet, 'Cropped photo')).toMatchObject({ from: { row: 8, col: 3, rowOff: 0 }, to: { row: 9, col: 5, rowOff: 381_000, colOff: 0 } });
+      expect(at(sheet, 'Metafile')).toMatchObject({ from: { row: 8 }, to: { row: 11 } });
+      // absolute: the same distance from the top, and 40 px more rows above it: two rows nearer the top
+      expect(at(sheet, 'Callout')).toMatchObject({ from: { row: 11, col: 7, rowOff: 0 }, to: { row: 14, col: 9, rowOff: 0 } });
+      const out = await save(wb);
+      expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 8], [5, 9]]);
+      expect(corners(out.drawing)['Callout']).toEqual([[7, 11], [9, 14]]);
+      expect(corners(out.drawing)['Metafile']).toEqual(corners(await original('grid-objects.xlsx'))['Metafile']);
+      await othersAsWritten(out.drawing, ['Cropped photo', 'Callout']);
+      expect(kept(out.warnings).filter((l) => !/part xl\/charts\/chart1\.xml/.test(l))).toEqual([]);
+    });
+
+    it('a column made wider inside them, in the same way', async () => {
+      const { wb, sheet } = await opened('grid-objects.xlsx');
+      // column E (index 4) is 200 px, 100 px more: inside "Cropped photo" (columns D to F) and the chart, before "Callout" (column H on)
+      sheet.setColWidth(4, 200);
+      expect(at(sheet, 'Cropped photo')).toMatchObject({ from: { col: 3, colOff: 0 }, to: { col: 4, colOff: 952_500, row: 11 } });
+      expect(at(sheet, 'Sales chart')).toMatchObject({ from: { col: 1 }, to: { col: 6 } });
+      expect(at(sheet, 'Callout')).toMatchObject({ from: { col: 6, colOff: 0, row: 13 }, to: { col: 8, colOff: 0, row: 16 } });
+      const out = await save(wb);
+      expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 8], [4, 11]]);
+      expect(corners(out.drawing)['Callout']).toEqual([[6, 13], [8, 16]]);
+      await othersAsWritten(out.drawing, ['Cropped photo', 'Callout']);
+    });
+
+    it('a resize below and after every object, and a resize of what is not covered, change nothing: the drawing is written byte for byte', async () => {
+      const { wb, sheet } = await opened('grid-objects.xlsx');
+      sheet.setRowHeight(60, 50);
+      sheet.setColWidth(30, 10);
+      sheet.hideRow(70);
+      const out = await save(wb);
+      expect(out.drawing).toBe(await original('grid-objects.xlsx'));
+      expect(kept(out.warnings)).toEqual([]);
+    });
+
+    it('a resize and back is nothing written: the corners come back to the file’s', async () => {
+      const { wb, sheet } = await opened('grid-objects.xlsx');
+      sheet.setRowHeight(9, 60);
+      sheet.setRowHeight(9, 20);
+      expect((await save(wb)).drawing).toBe(await original('grid-objects.xlsx'));
+    });
   });
 
   it('follows an undo and a redo of an insert: where an object is comes from the order of the rows, nothing is written', async () => {
