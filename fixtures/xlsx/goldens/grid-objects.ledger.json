@@ -68,6 +68,11 @@
       "status": "opaque"
     },
     {
+      "name": "xl/media/image6.png",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
       "name": "xl/sharedStrings.xml",
       "rule": "sharedStrings",
       "status": "mapped"
@@ -96,8 +101,8 @@
   "totals": {
     "dropped": 0,
     "mapped": 11,
-    "opaque": 7,
-    "total": 18,
+    "opaque": 8,
+    "total": 19,
     "unaccounted": 0
   }
 }

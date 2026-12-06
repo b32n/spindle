@@ -126,11 +126,11 @@ def _shape(i, name, text=None, box=False, prst="rect"):
 
 
 def grid_objects(path):
-    """One sheet with the objects S16 draws and moves: pictures (PNG one-cell, cropped JPEG two-cell, a hostile SVG, an EMF placeholder, a GIF absolute), a chart, a shape and a text box."""
+    """One sheet with the objects S16 draws and moves: pictures (PNG one-cell, cropped JPEG two-cell, a PNG with an SVG that holds a script as its svgBlip extension (the form Excel writes), an EMF placeholder, a GIF absolute), a chart, a shape and a text box."""
     b = X.Book(title="Grid objects")
     sh = sample(b.sheet("Grid"))
     sh.set(1, 6, "Objects on the grid: pictures are drawn, the chart, the shape and the text box are placeholders")
-    media = {"image1.png": X.png(32, 32), "image2.jpg": JPEG, "image3.svg": SVG_SCRIPT, "image4.emf": emf(), "image5.gif": GIF}
+    media = {"image1.png": X.png(32, 32), "image2.jpg": JPEG, "image3.svg": SVG_SCRIPT, "image4.emf": emf(), "image5.gif": GIF, "image6.png": X.png(24, 24, fg=(200, 60, 30))}
     for n, d in media.items():
         b.add(f"xl/media/{n}", d)
     # (the chart helper names the sheet of the charts fixture: this sheet is called Grid)
@@ -143,7 +143,7 @@ def grid_objects(path):
              f'<a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="{chart}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>')
     anchors = (f'<xdr:oneCellAnchor>{_from(1, 8)}<xdr:ext cx="304800" cy="304800"/>{_pic(1, "Red square", ids["image1.png"])}</xdr:oneCellAnchor>'
                f'<xdr:twoCellAnchor editAs="oneCell">{_from(3, 8, (5, 11))}{_pic(2, "Cropped photo", ids["image2.jpg"], crop)}</xdr:twoCellAnchor>'
-               f'<xdr:oneCellAnchor>{_from(6, 8)}<xdr:ext cx="304800" cy="304800"/>{_pic(3, "Hostile SVG", ids["image3.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(6, 8)}<xdr:ext cx="304800" cy="304800"/>{_pic(3, "Hostile SVG", ids["image6.png"], svg=ids["image3.svg"])}</xdr:oneCellAnchor>'
                f'<xdr:twoCellAnchor>{_from(8, 8, (10, 11))}{_pic(4, "Metafile", ids["image4.emf"])}</xdr:twoCellAnchor>'
                f'<xdr:absoluteAnchor><xdr:pos x="3810000" y="3810000"/><xdr:ext cx="304800" cy="304800"/>{_pic(5, "Corner GIF", ids["image5.gif"])}</xdr:absoluteAnchor>'
                f'<xdr:twoCellAnchor>{_from(1, 13, (6, 25))}{frame}</xdr:twoCellAnchor>'

@@ -16,7 +16,7 @@
           "sha256": "614c9fe9de9e9b7d54fc466c34183d2f0891a6134ffb228c8fec82e26550a1f1"
         },
         {
-          "bytes": 5464,
+          "bytes": 5654,
           "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
           "name": "xl/drawings/drawing1.xml",
           "rels": [
@@ -47,11 +47,16 @@
             },
             {
               "id": "rId6",
+              "kind": "image",
+              "target": "xl/media/image6.png"
+            },
+            {
+              "id": "rId7",
               "kind": "chart",
               "target": "xl/charts/chart1.xml"
             }
           ],
-          "sha256": "b53ff57eaeca271ed0eb1a25cd7e97e6dc248f9f4d544b51b201c6c3e236b332"
+          "sha256": "910fe8ea78491464fdf41cb42b18a79878df41fc6908e35abdc9fbec1f566fa7"
         },
         {
           "bytes": 213,
@@ -82,6 +87,12 @@
           "contentType": "image/gif",
           "name": "xl/media/image5.gif",
           "sha256": "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629"
+        },
+        {
+          "bytes": 185,
+          "contentType": "image/png",
+          "name": "xl/media/image6.png",
+          "sha256": "317011d3f7e99861bee1f9728e41a156f24106d98b87c6d70b1360510b247bfa"
         }
       ],
       "rels": []
@@ -236,13 +247,15 @@
                 "at": "G9"
               },
               "image": {
-                "format": "svg",
-                "shown": true
+                "format": "png",
+                "height": 24,
+                "shown": true,
+                "width": 24
               },
               "kind": "image",
               "name": "Hostile SVG",
               "parts": [
-                "xl/media/image3.svg"
+                "xl/media/image6.png"
               ],
               "size": {
                 "cx": 304800,

@@ -9,7 +9,15 @@ export interface ImageInfo {
   /** Pixels, when the header gives them (not for an SVG, a metafile or an unreadable header). */
   width?: number;
   height?: number;
+  /** An SVG that is not drawn: over `MAX_SVG_BYTES` (`bytes`), or one that loads other content, runs a script or names something outside itself (`active`). */
+  refused?: 'bytes' | 'active';
 }
+
+/** The most bytes of an SVG that is drawn (an injectable argument of `sniffImage`): a vector picture of a logo or a chart is a few KB, and one past this is a program for the browser's renderer more than a picture. */
+export const MAX_SVG_BYTES = 256 * 1024;
+
+/** What an SVG that is drawn counts for in a budget of pixels (its size on screen is the box it is drawn in, which is not known here, and a filter can cost more than its box): the whole picture is charged this much, once. */
+export const SVG_PIXELS = 1_000_000;
 
 const DRAWN: ReadonlySet<ImageFormat> = new Set(['png', 'jpeg', 'gif', 'webp', 'bmp', 'svg']);
 
@@ -18,11 +26,14 @@ export const isDrawnFormat = (format: ImageFormat): boolean => DRAWN.has(format)
 
 const MIME: Readonly<Record<string, string>> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml' };
 
-/** Whether the header gave the pixels, which a raster image must: a decoder reads what a sniffer may not (padding, an odd chunk order), so no pixels means no bound and the image is not drawn. An SVG has none. */
-export const pixelsKnown = (info: ImageInfo): boolean => info.format === 'svg' || (info.width !== undefined && info.height !== undefined);
+/** Whether the header gave the pixels, which a raster image must: a decoder reads what a sniffer may not (padding, an odd chunk order), so no pixels means no bound and the image is not drawn. An SVG has none, and is bounded by its bytes and by what it may hold instead (`refused`). */
+export const pixelsKnown = (info: ImageInfo): boolean => (info.format === 'svg' ? info.refused === undefined : info.width !== undefined && info.height !== undefined);
 
-/** Whether a drawn image is within `max` pixels by its own header: it must have pixels (see `pixelsKnown`), not zero of them, and not more than `max`. */
-export const withinPixels = (info: ImageInfo, max: number): boolean => info.format === 'svg' || (pixelsKnown(info) && (info.width as number) > 0 && (info.height as number) > 0 && (info.width as number) * (info.height as number) <= max);
+/** Whether a drawn image is within `max` pixels by its own header: it must have pixels (see `pixelsKnown`), not zero of them, and not more than `max`. An SVG is within when it is not refused (`SVG_PIXELS` is what it counts for). */
+export const withinPixels = (info: ImageInfo, max: number): boolean => (info.format === 'svg' ? info.refused === undefined : pixelsKnown(info) && (info.width as number) > 0 && (info.height as number) > 0 && (info.width as number) * (info.height as number) <= max);
+
+/** What a drawn image counts for in a budget of pixels: width times height from its header, `SVG_PIXELS` for an SVG; `undefined` when it has no pixels to count. */
+export const drawnPixels = (info: ImageInfo): number | undefined => (info.format === 'svg' ? SVG_PIXELS : info.width === undefined || info.height === undefined ? undefined : info.width * info.height);
 
 /** The media type a drawn format is given in a data URL, or `undefined` for a format that is not drawn. */
 export const imageMime = (format: ImageFormat): string | undefined => (isDrawnFormat(format) ? MIME[format] : undefined);
@@ -137,8 +148,25 @@ function isSvg(b: Uint8Array): boolean {
   return name !== null && (name[0] === 'svg' || name[0].endsWith(':svg')) && (i + 1 + name[0].length >= n || /[\s/>]/.test(text[i + 1 + name[0].length]));
 }
 
-/** What `bytes` are, by their signature (the Windows metafiles by theirs, an SVG by its root element), with the pixels the header gives. */
-export function sniffImage(bytes: Uint8Array): ImageInfo {
+// What an SVG may not hold to be drawn: anything that loads other content (a nested raster image, which a browser decodes inside an SVG used as an image whatever its size, a `data:` URL, an
+// external address, `<use>`, `foreignObject`, a script, an entity), and anything that could spell one in a way these checks do not see (a CSS escape, a character reference inside a tag).
+const ACTIVE: readonly string[] = ['<image', 'feimage', 'data:', 'foreignobject', '<use', '<script', '<iframe', '<embed', '<object', '<audio', '<video', '<!entity', '@import', 'javascript:'];
+
+/** Whether the SVG whose text is `text` loads other content, runs code or names what is outside it (so is not drawn). A forward scan of the text, which is at most `MAX_SVG_BYTES`. */
+function svgIsActive(text: string): boolean {
+  const t = text.toLowerCase();
+  if (ACTIVE.some((token) => t.includes(token))) return true;
+  // (a backslash is a CSS escape, which can write `url(` another way; a character reference inside a tag can write `data:` or `url(` in an attribute)
+  if (t.includes('\\') || /<[^<>]*&#/.test(t)) return true;
+  // a link (`href`, `xlink:href`) is a fragment of the document, nothing else; one that is not written in quotes is not XML
+  if (/href\s*=\s*[^"'\s]/.test(t)) return true;
+  for (const m of t.matchAll(/href\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (!/^\s*#[a-z0-9_.:-]*\s*$/.test(m[1] ?? m[2])) return true;
+  // a reference in a style or a presentation attribute (`fill="url(...)"`) is a fragment of the document too
+  return /url\(\s*['"]?\s*(?!#)/.test(t);
+}
+
+/** What `bytes` are, by their signature (the Windows metafiles by theirs, an SVG by its root element), with the pixels the header gives. An SVG over `maxSvgBytes` or one that holds what `svgIsActive` finds is `refused`. */
+export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTES): ImageInfo {
   const b = bytes;
   if (b.length >= 8 && b[0] === 0x89 && ascii(b, 1, 'PNG\r\n\x1a\n')) return png(b);
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpeg(b);
@@ -150,5 +178,7 @@ export function sniffImage(bytes: Uint8Array): ImageInfo {
   if (b.length >= 44 && u32le(b, 0) === 1 && ascii(b, 40, ' EMF')) return { format: 'emf' };
   if ((b.length >= 4 && u32be(b, 0) === 0xd7cdc69a) || (b.length >= 4 && u32be(b, 0) === 0x01000900) || (b.length >= 4 && u32be(b, 0) === 0x02000900)) return { format: 'wmf' };
   if (b.length >= 4 && (u32be(b, 0) === 0x49492a00 || u32be(b, 0) === 0x4d4d002a)) return { format: 'tiff' };
-  return isSvg(b) ? { format: 'svg' } : { format: 'unknown' };
+  if (!isSvg(b)) return { format: 'unknown' };
+  if (b.length > maxSvgBytes) return { format: 'svg', refused: 'bytes' };
+  return svgIsActive(new TextDecoder('utf-8').decode(b)) ? { format: 'svg', refused: 'active' } : { format: 'svg' };
 }

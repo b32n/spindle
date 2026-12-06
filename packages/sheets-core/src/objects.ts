@@ -45,7 +45,7 @@ export interface ObjectAnchor {
   pos?: { x: number; y: number };
 }
 
-export type ImageWhy = 'format' | 'size' | 'count' | 'bytes' | 'missing';
+export type ImageWhy = 'format' | 'size' | 'count' | 'bytes' | 'missing' | 'unsafe';
 
 export interface ObjectImage {
   format: string;
@@ -99,7 +99,7 @@ const MAX_PARTS = 8;
 
 const KINDS: ReadonlySet<string> = new Set(['image', 'chart', 'shape', 'textbox', 'control', 'other']);
 const ANCHORS: ReadonlySet<string> = new Set(['oneCell', 'twoCell', 'absolute']);
-const WHY: ReadonlySet<string> = new Set(['format', 'size', 'count', 'bytes', 'missing']);
+const WHY: ReadonlySet<string> = new Set(['format', 'size', 'count', 'bytes', 'missing', 'unsafe']);
 const FORMATS: ReadonlySet<string> = new Set(['png', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'emf', 'wmf', 'tiff', 'unknown']);
 const OBJECT_ID = /^[A-Za-z0-9_-]{1,32}$/;
 // (the element of a corner of an anchor is `from` or `to`, with the prefix the file gives it: nothing else is ever written over, whatever a peer says its span is)

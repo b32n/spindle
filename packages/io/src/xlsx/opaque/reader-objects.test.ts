@@ -160,3 +160,46 @@ describe('every picture is drawn or told, by the reader and the detector alike',
     expect((await detectXlsxLoss(zip)).items.find((i) => i.id === 'xlsx.images')).toMatchObject({ count: 2, state: 'kept' });
   });
 });
+
+describe('what a picture may cost the view that draws it: SVG and the total of all the pictures', () => {
+  const distinct = (i: number, w: number, h: number): Uint8Array => {
+    const p = png(w, h);
+    p[26] = i & 255;
+    p[27] = i >> 8;
+    return p;
+  };
+  const NESTED = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="4" height="4"><image width="60000" height="60000" xlink:href="data:image/png;base64,${Buffer.from(png(60_000, 60_000)).toString('base64')}"/></svg>`;
+
+  it('an SVG that holds a PNG with a header of 60,000 x 60,000 is a placeholder (not drawn, not a limit), kept as written, and the detector tells it as a picture that is kept and not drawn', async () => {
+    const zip = await book([{ anchors: anchor(0, pic('rId1', 'nested')) + anchor(1, pic('rId2', 'plain')), rels: [['rId1', 'image', '../media/n.svg'], ['rId2', 'image', '../media/p.svg']] }], { 'xl/media/n.svg': NESTED, 'xl/media/p.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>' });
+    const r = await importXlsx(zip);
+    expect(objects(r).map((o) => o.image)).toEqual([{ format: 'svg', shown: false, why: 'unsafe' }, { format: 'svg', shown: true }]);
+    expect(r.limitLoss ?? []).toEqual([]);
+    expect(r.opaqueParts?.some((p) => p.bytes.length === NESTED.length)).toBe(true);
+    expect((await detectXlsxLoss(zip)).items.find((i) => i.id === 'xlsx.images')).toMatchObject({ count: 1, state: 'kept', effect: expect.stringMatching(/SVG is drawn only when it is within 256 KiB/) });
+  });
+
+  it('an SVG over 256 KiB is a placeholder too', async () => {
+    const big = `<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/>${' '.repeat(262_144)}</svg>`;
+    const r = await importXlsx(await book([{ anchors: anchor(0, pic('rId1', 'big')), rels: [['rId1', 'image', '../media/big.svg']] }], { 'xl/media/big.svg': big }));
+    expect(objects(r)[0].image).toEqual({ format: 'svg', shown: false, why: 'unsafe' });
+  });
+
+  it('pictures that each pass the limit of one picture but are over the total (maxImageTotalPixels): the first fit, a part named twice counts once, the rest are placeholders and are told under the picture limit item', async () => {
+    const media: Record<string, Uint8Array> = {};
+    const rels: Array<[string, string, string]> = [];
+    let anchors = '';
+    // five distinct pictures of 4,500 x 4,500 (20,250,000 pixels): three fit in 64,000,000, and the first one is named by a second anchor
+    for (let i = 0; i < 5; i++) {
+      media[`xl/media/p${i}.png`] = distinct(i, 4500, 4500);
+      rels.push([`rId${i + 1}`, 'image', `../media/p${i}.png`]);
+      anchors += anchor(i, pic(`rId${i + 1}`, `p${i}`));
+    }
+    anchors += anchor(5, pic('rId1', 'again'));
+    const r = await importXlsx(await book([{ anchors, rels }], media));
+    expect(objects(r).map((o) => [o.name, o.image?.shown, o.image?.why])).toEqual([['p0', true, undefined], ['p1', true, undefined], ['p2', true, undefined], ['p3', false, 'size'], ['p4', false, 'size'], ['again', true, undefined]]);
+    expect(r.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: 2, state: 'kept', effect: expect.stringMatching(/maxImageTotalPixels \(64000000\)/) })]);
+    const lower = await importXlsx(await book([{ anchors, rels }], media), { limits: { maxImageTotalPixels: 20_250_000 } });
+    expect(objects(lower).filter((o) => o.image?.shown).length).toBe(2);
+  });
+});

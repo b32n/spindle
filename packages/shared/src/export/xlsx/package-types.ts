@@ -468,7 +468,7 @@ export interface XlsxOpaqueObject {
   /** The parts the object shows or names (the picture's image, the chart), by name, as the relationships of the drawing resolve them. */
   parts: string[];
   /** A picture: its format by signature, the pixels the header gives, and whether it is drawn (not when the format is one a browser cannot draw, or a limit cut it: `why` says which). */
-  image?: { format: string; width?: number; height?: number; shown: boolean; why?: 'format' | 'size' | 'count' | 'bytes' | 'missing' };
+  image?: { format: string; width?: number; height?: number; shown: boolean; why?: 'format' | 'size' | 'count' | 'bytes' | 'missing' | 'unsafe' };
   /** A picture's crop (`a:srcRect`), each edge as a fraction of the image (0 to 1). */
   crop?: { l: number; t: number; r: number; b: number };
   spans: { from?: XlsxObjectSpan; to?: XlsxObjectSpan };

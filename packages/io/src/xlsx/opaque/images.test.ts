@@ -2,7 +2,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import JSZip from 'jszip';
 import { sniffImage } from '@b32nio/spindle-shared';
-import { judgeImage } from './images';
+import { judgeImage, type ImageUse } from './images';
 import { DEFAULT_IMPORT_LIMITS } from '../../common/safe-zip';
 
 const L = { ...DEFAULT_IMPORT_LIMITS, maxImages: 2, maxImageBytes: 1000, maxImageTotalBytes: 1500, maxImagePixels: 10_000 };
@@ -12,7 +12,7 @@ describe('which pictures are drawn', () => {
     const used = { count: 0, bytes: 0 };
     expect(judgeImage({ format: 'png', width: 100, height: 100 }, 400, used, L)).toEqual({ format: 'png', width: 100, height: 100, shown: true });
     expect(judgeImage({ format: 'svg' }, 100, used, L)).toEqual({ format: 'svg', shown: true });
-    expect(used).toEqual({ count: 2, bytes: 500 });
+    expect(used).toEqual({ count: 2, bytes: 500, pixels: 1_010_000 });
   });
 
   it('is a placeholder for a part that is missing and for a format no browser draws', () => {
@@ -38,7 +38,7 @@ describe('which pictures are drawn', () => {
     expect(judgeImage({ format: 'jpeg', width: 7 }, 10, used, L)).toMatchObject({ shown: false, why: 'size' });
     expect(judgeImage({ format: 'jpeg', height: 7 }, 10, used, L)).toMatchObject({ shown: false, why: 'size' });
     expect(judgeImage({ format: 'svg' }, 10, used, L)).toMatchObject({ shown: true });
-    expect(used).toEqual({ count: 1, bytes: 10 });
+    expect(used).toEqual({ count: 1, bytes: 10, pixels: 1_000_000 });
   });
 
   it('is a placeholder for a picture over the byte limit, one that takes the total past it, and the one past the count', () => {
@@ -48,7 +48,32 @@ describe('which pictures are drawn', () => {
     expect(judgeImage({ format: 'gif', width: 1, height: 1 }, 600, used, L)).toMatchObject({ shown: false, why: 'bytes' });
     expect(judgeImage({ format: 'gif', width: 1, height: 1 }, 400, used, L)).toMatchObject({ shown: true });
     expect(judgeImage({ format: 'gif', width: 1, height: 1 }, 1, used, L)).toMatchObject({ shown: false, why: 'count' });
-    expect(used).toEqual({ count: 2, bytes: 1400 });
+    expect(used).toEqual({ count: 2, bytes: 1400, pixels: 2 });
+  });
+
+  it('is a placeholder for an SVG that is refused (it loads other content, or is over the byte cap): it has no pixels to bound, so what it may hold is the bound, and nothing is taken from the budgets', () => {
+    const used = { count: 0, bytes: 0 };
+    expect(judgeImage({ format: 'svg', refused: 'active' }, 10, used, L)).toEqual({ format: 'svg', shown: false, why: 'unsafe' });
+    expect(judgeImage({ format: 'svg', refused: 'bytes' }, 10, used, L)).toEqual({ format: 'svg', shown: false, why: 'unsafe' });
+    expect(used).toEqual({ count: 0, bytes: 0 });
+  });
+
+  it('bounds the pixels of all the pictures together: a part counts once however many anchors name it, an SVG counts as 1,000,000, and a picture that would pass the total is a placeholder', () => {
+    const total = { ...L, maxImages: 100, maxImageBytes: 1e9, maxImageTotalBytes: 1e9, maxImageTotalPixels: 25_000, maxImagePixels: 10_000 };
+    const used: ImageUse = { count: 0, bytes: 0 };
+    const big = { format: 'png', width: 100, height: 100 } as const;
+    expect(judgeImage(big, 1, used, total, 'a')).toMatchObject({ shown: true });
+    expect(judgeImage(big, 1, used, total, 'a')).toMatchObject({ shown: true });
+    expect(judgeImage(big, 1, used, total, 'b')).toMatchObject({ shown: true });
+    expect(judgeImage(big, 1, used, total, 'c')).toEqual({ format: 'png', width: 100, height: 100, shown: false, why: 'size' });
+    // (the part that did not fit took nothing: a smaller one still does)
+    expect(judgeImage({ format: 'png', width: 50, height: 100 }, 1, used, total, 'd')).toMatchObject({ shown: true });
+    expect(used).toMatchObject({ count: 4, pixels: 25_000 });
+    expect([...(used.parts ?? [])]).toEqual(['a', 'b', 'd']);
+    const svgs = { ...total, maxImageTotalPixels: 1_500_000 };
+    const u2 = { count: 0, bytes: 0 };
+    expect(judgeImage({ format: 'svg' }, 5, u2, svgs, 'x')).toMatchObject({ shown: true });
+    expect(judgeImage({ format: 'svg' }, 5, u2, svgs, 'y')).toMatchObject({ shown: false, why: 'size' });
   });
 
   it('reads the size of the padded JPEG of fixtures/xlsx/grid-objects.xlsx (4F bytes between its tables and its frame), and bounds the same file with a frame patched to 16000 x 16000', async () => {

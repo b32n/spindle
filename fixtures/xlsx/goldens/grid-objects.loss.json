@@ -13,7 +13,7 @@
     },
     {
       "count": 1,
-      "effect": "kept: stored unchanged and saved back; the picture is not drawn (a format a browser cannot draw such as EMF and WMF, a sheet background, or a picture in a cell), so a labelled placeholder shows at its place where it is anchored on the sheet; pictures that are drawn are shown read only and cannot be edited",
+      "effect": "kept: stored unchanged and saved back; the picture is not drawn (a format a browser cannot draw such as EMF and WMF, a header with no pixels or zero of them, a sheet background, a picture in a cell, or in a group), so a labelled placeholder shows at its place where it is anchored on the sheet (an SVG is drawn only when it is within 256 KiB and loads nothing else: a nested image, a data URL, an external address, a script, `use`, `foreignObject` or an entity make it a placeholder, because a browser decodes what an SVG holds at any size); a picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it; pictures that are drawn are shown read only and cannot be edited",
       "id": "xlsx.images",
       "label": "image(s)",
       "state": "kept",

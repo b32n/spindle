@@ -531,7 +531,7 @@
         "objects.shapes",
         "objects.textBoxes"
       ],
-      "notes": "One sheet with every kind of object the editor draws or marks (S16): a PNG (one-cell), a cropped JPEG (two-cell), an SVG that holds a script (drawn as an image, so the script cannot run), an EMF (kept, a placeholder), a GIF (absolute), a clustered column chart, a shape (two-cell, editAs absolute: it does not move or resize with cells) and a text box (two-cell, placeholders). The cropped JPEG is editAs oneCell (it moves with cells and keeps its size), the others two-cell without editAs (move and size with cells). Alternative text on every one.",
+      "notes": "One sheet with every kind of object the editor draws or marks (S16): a PNG (one-cell), a cropped JPEG (two-cell), a PNG whose svgBlip extension is an SVG that holds a script (the form Excel writes: the PNG is drawn, the SVG is kept and never run), an EMF (kept, a placeholder), a GIF (absolute), a clustered column chart, a shape (two-cell, editAs absolute: it does not move or resize with cells) and a text box (two-cell, placeholders). The cropped JPEG is editAs oneCell (it moves with cells and keeps its size), the others two-cell without editAs (move and size with cells). Alternative text on every one.",
       "generator": "generators/build_objects.py"
     },
     {

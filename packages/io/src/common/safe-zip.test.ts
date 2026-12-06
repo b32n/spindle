@@ -84,6 +84,7 @@ describe('limits', () => {
       maxImageBytes: 8 * MB,
       maxImageTotalBytes: 32 * MB,
       maxImagePixels: 25_000_000,
+      maxImageTotalPixels: 64_000_000,
     });
     expect(resolveLimits()).toEqual(DEFAULT_IMPORT_LIMITS);
     expect(resolveLimits({ maxEntries: 3 })).toEqual({ ...DEFAULT_IMPORT_LIMITS, maxEntries: 3 });

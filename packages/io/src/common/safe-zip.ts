@@ -139,6 +139,8 @@ export interface ImportLimits {
   maxImageTotalBytes: number;
   /** XLSX only. Pixels (width times height, from the image's own header) of one picture that is drawn: a small file can decode to far more memory than its size. */
   maxImagePixels: number;
+  /** XLSX only. Pixels of all the pictures that are drawn, together (a part named by many anchors counts once; an SVG counts as 1,000,000): what a view has to decode when it shows them all, which a small file can make very large with many images that each pass `maxImagePixels`. */
+  maxImageTotalPixels: number;
 }
 
 /**
@@ -190,6 +192,7 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxImageBytes: 8 * MB,
   maxImageTotalBytes: 32 * MB,
   maxImagePixels: 25_000_000,
+  maxImageTotalPixels: 64_000_000,
 };
 
 export interface SafeZipOptions {

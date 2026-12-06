@@ -322,7 +322,7 @@ export class OpaqueReader {
     for (const object of read.objects) {
       if (object.kind !== 'image') continue;
       const known = object.parts[0] === undefined ? undefined : this.images.get(object.parts[0].toLowerCase());
-      const verdict = judgeImage(known?.info, known?.size ?? 0, this.imageUse, this.limits);
+      const verdict = judgeImage(known?.info, known?.size ?? 0, this.imageUse, this.limits, object.parts[0]?.toLowerCase());
       object.image = verdict;
       // (a header that gives no pixels, or zero of them, is not over a limit: the detector tells it as a picture that is kept and not drawn, `xlsx.images`)
       if (verdict.why === 'count' || verdict.why === 'bytes' || (verdict.why === 'size' && (verdict.width ?? 0) > 0 && (verdict.height ?? 0) > 0)) {

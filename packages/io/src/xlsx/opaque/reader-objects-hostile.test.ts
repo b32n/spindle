@@ -6,7 +6,7 @@ import { MAIN_NS, REL_NS, relsXml } from '../read/test-support';
 // differ by Node version and by when the collector ran). What is asserted is what the import gave: counts, the loss items, what was left out.
 
 const XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
-const CT = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="webp" ContentType="image/webp"/><Default Extension="bmp" ContentType="image/bmp"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>';
+const CT = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="svg" ContentType="image/svg+xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="webp" ContentType="image/webp"/><Default Extension="bmp" ContentType="image/bmp"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>';
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const png = (w: number, h: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
 const pic = (rid: string): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="p" descr="d"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${rid}"/></xdr:blipFill></xdr:pic>`;
@@ -60,6 +60,34 @@ describeHeavy('hostile drawings, in child processes', () => {
     expect(survived(run)).toEqual(SURVIVED);
     expect(run.probe.objects).toMatchObject({ count: 2_000, shown: 0 });
     expect(run.probe.limitLoss).toEqual([expect.objectContaining({ label: expect.stringMatching(/picture/), count: 2_000, state: 'kept' })]);
+  });
+
+  it('200 distinct pictures of 4,500 x 4,500 (a few bytes each, one byte apart): each passes the limit of one picture, the total does not: three are drawn, 197 are placeholders and told, and the child survives', async () => {
+    const media: Record<string, Uint8Array> = {};
+    const rels: Array<[string, string, string]> = [];
+    let anchors = '';
+    for (let i = 0; i < 200; i++) {
+      const p = png(4500, 4500);
+      p[26] = i;
+      media[`xl/media/p${i}.png`] = p;
+      rels.push([`rId${i + 1}`, 'image', `../media/p${i}.png`]);
+      anchors += `<xdr:oneCellAnchor>${corner('from', 0, i)}<xdr:ext cx="10" cy="10"/>${pic(`rId${i + 1}`)}</xdr:oneCellAnchor>`;
+    }
+    const run = importInChild(await book(anchors, media, rels), { heapMb: 512, timeoutMs: 120_000 });
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.objects).toMatchObject({ count: 200, shown: 3 });
+    expect(run.probe.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: 197, state: 'kept' })]);
+  });
+
+  it('an SVG that holds a PNG whose header says 60,000 x 60,000 as a data URL, named by 2,000 anchors: it is a placeholder, told as a picture kept and not drawn, and the child survives', async () => {
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"><image width="60000" height="60000" xlink:href="data:image/png;base64,${Buffer.from(png(60_000, 60_000)).toString('base64')}"/></svg>`;
+    const anchors = Array.from({ length: 2_000 }, (_, i) => `<xdr:oneCellAnchor>${corner('from', 0, i)}<xdr:ext cx="10" cy="10"/>${pic('rId1')}</xdr:oneCellAnchor>`).join('');
+    const run = importInChild(await book(anchors, { 'xl/media/a.svg': svg }, [['rId1', 'image', '../media/a.svg']]), { heapMb: 512, timeoutMs: 120_000 });
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.objects).toMatchObject({ count: 2_000, shown: 0 });
+    expect(run.probe.limitLoss ?? []).toEqual([]);
+    const told = importInChild(await book(anchors, { 'xl/media/a.svg': svg }, [['rId1', 'image', '../media/a.svg']]), { heapMb: 512, timeoutMs: 120_000, script: DETECT_PROBE });
+    expect((told.probe as unknown as { items: Array<[string, number]> }).items).toEqual(expect.arrayContaining([['xlsx.images', 2_000]]));
   });
 
   it('a picture of 15 MB that is zeros (a few KB of zip), named by 5,000 anchors: it is a placeholder for what it is and for its size, not read more than once', async () => {

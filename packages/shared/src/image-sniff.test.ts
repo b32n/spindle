@@ -1,4 +1,4 @@
-import { imageMime, isDrawnFormat, pixelsKnown, sniffImage, withinPixels } from './image-sniff';
+import { drawnPixels, imageMime, isDrawnFormat, MAX_SVG_BYTES, pixelsKnown, SVG_PIXELS, sniffImage, withinPixels } from './image-sniff';
 
 const bytes = (...parts: Array<number[] | string>): Uint8Array => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)));
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -199,5 +199,68 @@ describe('pixels: a raster image must give them', () => {
       bytes('BM', le32(100), [0, 0, 0, 0], le32(26), le32(13), zeros(10)),
     ];
     for (const b of cut) expect(pixelsKnown(sniffImage(b))).toBe(false);
+  });
+});
+
+describe('an SVG is drawn only when it holds nothing that loads other content, and is small', () => {
+  const svg = (inner: string, attrs = ''): Uint8Array => bytes(`<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"${attrs}>${inner}</svg>`);
+  const PLAIN = [
+    '<rect width="9" height="9" fill="#ff0000"/>',
+    '<defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs><rect fill="url(#g)" width="9" height="9"/>',
+    '<defs><path id="p" d="M0 0L9 9"/></defs><text><textPath xlink:href="#p">hi &amp; bye &#169;</textPath></text>',
+    '<style>.a { fill: url(#g) }</style><rect class="a" width="1" height="1"/>',
+    '<a href="#top"><rect width="1" height="1"/></a>',
+  ];
+  it.each(PLAIN)('draws %s', (inner) => {
+    expect(sniffImage(svg(inner))).toEqual({ format: 'svg' });
+  });
+
+  const ACTIVE = [
+    ['a nested raster image', '<image href="data:image/png;base64,iVBORw0KGgo=" width="60000" height="60000"/>'],
+    ['an image element in another case', '<IMAGE width="1" height="1"/>'],
+    ['a filter image', '<filter id="f"><feImage href="#x"/></filter>'],
+    ['a data URL', '<rect style="fill:red" data-x="data:text/plain,1"/>'],
+    ['foreignObject', '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml"/></foreignObject>'],
+    ['use', '<use href="#a"/>'],
+    ['a script', '<script>alert(1)</script>'],
+    ['an iframe', '<iframe/>'],
+    ['an embed', '<embed/>'],
+    ['an object', '<object/>'],
+    ['an audio element', '<audio/>'],
+    ['a video element', '<video/>'],
+    ['an entity', '<!ENTITY x "y">'],
+    ['an import', '<style>@import "x.css";</style>'],
+    ['javascript', '<a href="javascript:alert(1)"/>'],
+    ['an external link', '<a xlink:href="http://example.com/x"/>'],
+    ['an external link in single quotes', "<a href='//example.com/x'/>"],
+    ['a link that is not in quotes', '<a href=#x/>'],
+    ['a link to a fragment with something after it', '<a href="#x y z/"/>'],
+    ['a url in a style', '<style>.a { fill: url(http://example.com/x) }</style>'],
+    ['a url in an attribute', '<rect fill="url( \'http://example.com/x\')"/>'],
+    ['a url with nothing in it', '<rect fill="url()"/>'],
+    ['a CSS escape', '<style>.a { fill: u\\72l(http://example.com/x) }</style>'],
+    ['a character reference inside a tag', '<rect fill="u&#114;l(http://example.com/x)"/>'],
+  ] as Array<[string, string]>;
+  it.each(ACTIVE)('refuses %s: it is an SVG, kept and not drawn', (_name, inner) => {
+    const info = sniffImage(svg(inner));
+    expect(info).toEqual({ format: 'svg', refused: 'active' });
+    expect(withinPixels(info, Number.MAX_SAFE_INTEGER)).toBe(false);
+    expect(pixelsKnown(info)).toBe(false);
+  });
+
+  it('refuses an SVG over the byte cap (256 KiB by default, an argument to change it), whatever it holds', () => {
+    const big = svg(`<rect width="1" height="1"/>${' '.repeat(MAX_SVG_BYTES)}`);
+    expect(MAX_SVG_BYTES).toBe(262_144);
+    expect(sniffImage(big)).toEqual({ format: 'svg', refused: 'bytes' });
+    expect(sniffImage(big, big.length)).toEqual({ format: 'svg' });
+    expect(sniffImage(svg('<rect/>'), 10)).toEqual({ format: 'svg', refused: 'bytes' });
+    expect(withinPixels({ format: 'svg', refused: 'bytes' }, 100)).toBe(false);
+  });
+
+  it('counts an SVG as SVG_PIXELS and a raster image as its pixels, and nothing for a header that gives none', () => {
+    expect(drawnPixels({ format: 'svg' })).toBe(SVG_PIXELS);
+    expect(drawnPixels({ format: 'png', width: 6000, height: 6000 })).toBe(36_000_000);
+    expect(drawnPixels({ format: 'png' })).toBeUndefined();
+    expect(drawnPixels({ format: 'png', width: 3 })).toBeUndefined();
   });
 });
