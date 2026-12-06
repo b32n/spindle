@@ -424,6 +424,56 @@ export interface XlsxOpaqueRange {
   endCol: number;
 }
 
+/** One corner of a drawing anchor (`xdr:from`, `xdr:to`): the 0-based cell, and the offsets into it in EMU (914,400 to the inch, 9,525 to a pixel). */
+export interface XlsxObjectCorner {
+  col: number;
+  row: number;
+  colOff: number;
+  rowOff: number;
+}
+
+/** Where the text of a drawing part holds an anchor corner (`from` or `to`): the characters from `start` to `end` are the whole element, `tag` is its name as written (`xdr:from`). */
+export interface XlsxObjectSpan {
+  start: number;
+  end: number;
+  tag: string;
+}
+
+/** What the editor tells an object by (S16): the kind of the drawing element in the anchor. */
+export type XlsxObjectKind = 'image' | 'chart' | 'shape' | 'textbox' | 'control' | 'other';
+
+/**
+ * One object of a kept drawing (S16): a picture, chart, shape, text box or control, with its anchor in cells and offsets as the file has it. The drawing part stays as it
+ * came (byte for byte, kept by hash); what is here is read from it, so the editor can draw the object and move it with its cells, and the export puts the anchor
+ * back where its cells are (`spans`: the places in the drawing text it is written at).
+ */
+export interface XlsxOpaqueObject {
+  kind: XlsxObjectKind;
+  anchor: 'oneCell' | 'twoCell' | 'absolute';
+  from?: XlsxObjectCorner;
+  to?: XlsxObjectCorner;
+  /** `xdr:twoCellAnchor@editAs`, as the file has it when it is one of the three values. */
+  editAs?: 'twoCell' | 'oneCell' | 'absolute';
+  /** An absolute anchor's position (EMU from the top left of the sheet). */
+  pos?: { x: number; y: number };
+  /** The extent in EMU: an absolute or one-cell anchor's `xdr:ext`, or what the content's own transform says for a two-cell one (absent when the file has none or it is not positive). */
+  size?: { cx: number; cy: number };
+  /** `cNvPr@name` and the alternative text (`descr`, else `title`), cut at 2,000 characters. */
+  name?: string;
+  alt?: string;
+  /** `cNvPr@hidden`: the file hides the object (Excel's selection pane), so it is not drawn. */
+  hidden?: true;
+  /** The drawing part the object is in. */
+  drawing: string;
+  /** The parts the object shows or names (the picture's image, the chart), by name, as the relationships of the drawing resolve them. */
+  parts: string[];
+  /** A picture: its format by signature, the pixels the header gives, and whether it is drawn (not when the format is one a browser cannot draw, or a limit cut it: `why` says which). */
+  image?: { format: string; width?: number; height?: number; shown: boolean; why?: 'format' | 'size' | 'count' | 'bytes' | 'missing' };
+  /** A picture's crop (`a:srcRect`), each edge as a fraction of the image (0 to 1). */
+  crop?: { l: number; t: number; r: number; b: number };
+  spans: { from?: XlsxObjectSpan; to?: XlsxObjectSpan };
+}
+
 /** What one sheet keeps: its elements as written, and the two kinds whose anchors the editor moves when rows and columns are inserted or deleted. */
 export interface XlsxOpaqueSheet {
   /**
@@ -437,6 +487,10 @@ export interface XlsxOpaqueSheet {
   rowBreaks?: XlsxOpaqueBreak[];
   colBreaks?: XlsxOpaqueBreak[];
   ignoredErrors?: XlsxOpaqueIgnoredError[];
+  /** The objects of the sheet's drawing that the editor draws and moves (S16); the drawing itself is a fragment and its parts are kept as for any element. */
+  objects?: XlsxOpaqueObject[];
+  /** How many anchors of the drawing are not in `objects` (over a limit, not valid, wrapped in markup compatibility, or in text the editor cannot place): they stay where the file put them. */
+  objectsRest?: number;
 }
 
 /** What the workbook keeps: the graph of kept parts, elements of `workbook.xml` as written, and relationships of the workbook part that no element names (custom XML). */

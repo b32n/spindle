@@ -15,7 +15,7 @@ import {
 } from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
-import { cleanLocation, isEvaluableCriteria } from '@b32nio/spindle-shared';
+import { cleanLocation, isDrawnFormat, isEvaluableCriteria, pixelsKnown, sniffImage } from '@b32nio/spindle-shared';
 import { checkLinkAddress } from './links';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
@@ -70,7 +70,7 @@ class Tally {
 }
 
 const TALLY_KEYS = [
-  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images',
+  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
@@ -156,6 +156,12 @@ class Package {
    * forged header cannot make a bomb inflate.
    */
   async text(name: string): Promise<string | undefined> {
+    const bytes = await this.bytes(name);
+    return bytes === undefined ? undefined : new TextDecoder().decode(bytes);
+  }
+
+  /** The bytes of a part under the same limits as `text`: `undefined` when it is absent, over the limits or unreadable. */
+  async bytes(name: string): Promise<Uint8Array | undefined> {
     const file = this.zip.file(name);
     if (!file) return undefined;
     const size = (file as unknown as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize;
@@ -169,7 +175,7 @@ class Package {
     this.read += used;
     if (bytes === 'limit') this.skipped.push(name);
     if (typeof bytes === 'string' || bytes === undefined) return undefined;
-    return new TextDecoder().decode(bytes);
+    return bytes;
   }
 
   private readonly parsed = new Map<string, XmlElement | undefined>();
@@ -425,10 +431,11 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   const mediaParts = count(/^xl\/media\//);
   const pictures = t.images.total + scan.backgroundPictures + cellImages.images;
   // (what is counted by its part alone, with no drawing that holds it, is not kept: nothing names the part)
-  if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, 'kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only); the ranges of its series follow rows or columns that are inserted or deleted, its place on the sheet does not (plan S16), and a save tells it, with xlsx.package.keptAnchor', t.charts.where, false, 'kept');
+  if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, 'kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, "Chart (kept, not editable)", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted', t.charts.where, false, 'kept');
   else add('xlsx.charts', 'chart(s)', count(/^xl\/charts\/chart\d*\.xml$/), 'lost: no drawing holds the chart, so nothing names its part and it is not kept');
-  if (pictures > 0) add('xlsx.images', 'image(s)', pictures, 'kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and its place on the sheet does not follow rows or columns that are inserted or deleted (plan S16); a save tells it, with xlsx.package.keptAnchor', t.images.where, false, 'kept');
-  else add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
+  // (S16: the pictures the editor draws, read only and moving with their cells, are not reported; what is reported is the ones it keeps and cannot draw)
+  if (pictures > 0) add('xlsx.images', 'image(s)', pictures, 'kept: stored unchanged and saved back; the picture is not drawn (a format a browser cannot draw such as EMF and WMF, a sheet background, or a picture in a cell), so a labelled placeholder shows at its place where it is anchored on the sheet; pictures that are drawn are shown read only and cannot be edited', t.images.where, false, 'kept');
+  else if (t.imagesDrawn.total === 0) add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
   add('xlsx.macros', 'macro project', count(/^xl\/vbaProject\.bin$/), 'lost: macros are dropped');
@@ -530,8 +537,8 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   );
 
   // ---- drawing objects ----------------------------------------------------
-  addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, 'kept: stored unchanged with the drawing and saved back; not drawn and not editable', t.shapes.where, 'kept');
-  addFull('xlsx.objects.textBoxes', 'text box(es)', t.textBoxes.total, 'kept: stored unchanged with the drawing and saved back; not drawn and not editable', t.textBoxes.where, 'kept');
+  addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, 'kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder ("Shape (kept, not editable)") that moves with its cells, not drawn and not editable', t.shapes.where, 'kept');
+  addFull('xlsx.objects.textBoxes', 'text box(es)', t.textBoxes.total, 'kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder ("Text box (kept, not editable)") that moves with its cells, its text not drawn and not editable', t.textBoxes.where, 'kept');
   addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', t.formControls.total, 'kept: stored unchanged and saved back, with the legacy drawing that holds their shapes; they are not drawn or usable, and a sheet that also has notes cannot keep them (the notes are written in the same drawing: the import says so)', t.formControls.where, 'kept');
   if (t.formControls.total === 0) addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', count(/^xl\/ctrlProps\//), 'lost: no sheet names the control properties, so they are not kept');
   addFull('xlsx.objects.activeX', 'ActiveX control(s)', t.activeX.total, 'lost: ActiveX controls are components that run code, like macros, and are never kept', t.activeX.where);
@@ -837,12 +844,40 @@ function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): voi
 
 async function scanDrawing(pkg: Package, part: string, name: string, owned: ReadonlySet<string>, t: Tallies): Promise<void> {
   const drawing = await pkg.xml(part);
+  // (S16: a picture of a format a browser draws is drawn by the editor, so it is not a loss; the others are kept and shown as a placeholder. The verdict is by the signature of the bytes the
+  // picture's relationship names, read once for each image part; the import's own limits (count, bytes, pixels) are told by the reader, not guessed here)
+  const rels = await pkg.rels(part);
+  const drawn = new Map<string, boolean>();
+  // (a picture inside a group is not drawn: the reader keeps the group as one placeholder with no parts, and the pictures in it are kept and not shown)
+  const grouped = new Set<XmlElement>();
+  const pictures: Array<{ target: string | undefined; inGroup: boolean }> = [];
+  walk(drawing, (e) => {
+    if (e.ns === 'xdr' && e.name === 'grpSp' && !grouped.has(e)) walk(e, (inner) => void grouped.add(inner));
+    if (e.ns !== 'xdr' || e.name !== 'pic') return;
+    const id = descendants(e, 'cNvPr')[0]?.attrs.id;
+    if (id !== undefined && owned.has(id)) return;
+    const embed = descendants(e, 'blip')[0]?.rattrs?.embed;
+    pictures.push({ target: embed === undefined ? undefined : rels.find((r) => r.id === embed && !r.external)?.target, inGroup: grouped.has(e) });
+  });
+  for (const { target, inGroup } of pictures) {
+    if (inGroup) {
+      t.images.add(name);
+      continue;
+    }
+    if (target !== undefined && !drawn.has(target)) {
+      const bytes = await pkg.bytes(target);
+      const info = bytes === undefined ? undefined : sniffImage(bytes);
+      drawn.set(target, info !== undefined && isDrawnFormat(info.format) && pixelsKnown(info));
+    }
+    if (target !== undefined && drawn.get(target) === true) t.imagesDrawn.add(name);
+    else t.images.add(name);
+  }
   walk(drawing, (e) => {
     if (e.ns !== 'xdr') return;
     const id = descendants(e, 'cNvPr')[0]?.attrs.id;
     if (id !== undefined && owned.has(id)) return;
-    if (e.name === 'pic') t.images.add(name);
-    else if (e.name === 'cxnSp') t.shapes.add(name);
+    if (e.name === 'pic') return;
+    if (e.name === 'cxnSp') t.shapes.add(name);
     else if (e.name === 'graphicFrame') {
       if (descendants(e, 'chart').length > 0) t.charts.add(name);
     } else if (e.name === 'sp') {

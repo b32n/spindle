@@ -58,6 +58,11 @@ importXlsx(bytes, { limits }).then(
           dropped: (result.opaqueDropped ?? []).reduce((n, d) => n + (d.count ?? 1), 0),
           fragments: result.sheets.reduce((n, sh) => n + (sh.opaque?.fragments.length ?? 0), 0),
         },
+        objects: {
+          count: result.sheets.reduce((n, sh) => n + (sh.opaque?.objects?.length ?? 0), 0),
+          rest: result.sheets.reduce((n, sh) => n + (sh.opaque?.objectsRest ?? 0), 0),
+          shown: result.sheets.reduce((n, sh) => n + (sh.opaque?.objects ?? []).filter((o) => o.image?.shown === true).length, 0),
+        },
         warnings: result.warnings.length,
         warningChars: result.warnings.reduce((n, w) => n + w.length, 0),
         firstWarnings: result.warnings.slice(0, 40),

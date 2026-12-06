@@ -79,6 +79,11 @@ describe('limits', () => {
       maxOpaquePartBytes: 16 * MB,
       maxOpaqueTotalBytes: 64 * MB,
       maxOpaqueParts: 10_000,
+      maxObjects: 20_000,
+      maxImages: 2_000,
+      maxImageBytes: 8 * MB,
+      maxImageTotalBytes: 32 * MB,
+      maxImagePixels: 25_000_000,
     });
     expect(resolveLimits()).toEqual(DEFAULT_IMPORT_LIMITS);
     expect(resolveLimits({ maxEntries: 3 })).toEqual({ ...DEFAULT_IMPORT_LIMITS, maxEntries: 3 });

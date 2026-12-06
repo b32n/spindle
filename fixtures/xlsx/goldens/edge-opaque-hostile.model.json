@@ -295,6 +295,8 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "objects": [],
+          "objectsRest": 0,
           "opaque": {
             "fragments": [
               {

@@ -160,6 +160,79 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "objects": [
+            {
+              "anchor": "twoCell",
+              "from": {
+                "at": "F1"
+              },
+              "kind": "chart",
+              "name": "Chart 1",
+              "parts": [
+                "xl/charts/chart1.xml"
+              ],
+              "to": {
+                "at": "M16"
+              }
+            },
+            {
+              "anchor": "twoCell",
+              "from": {
+                "at": "N1"
+              },
+              "kind": "chart",
+              "name": "Chart 2",
+              "parts": [
+                "xl/charts/chart2.xml"
+              ],
+              "to": {
+                "at": "U16"
+              }
+            },
+            {
+              "anchor": "twoCell",
+              "from": {
+                "at": "F17"
+              },
+              "kind": "chart",
+              "name": "Chart 3",
+              "parts": [
+                "xl/charts/chart3.xml"
+              ],
+              "to": {
+                "at": "M32"
+              }
+            },
+            {
+              "anchor": "twoCell",
+              "from": {
+                "at": "N17"
+              },
+              "kind": "chart",
+              "name": "Chart 4",
+              "parts": [
+                "xl/charts/chart4.xml"
+              ],
+              "to": {
+                "at": "U32"
+              }
+            },
+            {
+              "anchor": "twoCell",
+              "from": {
+                "at": "F33"
+              },
+              "kind": "chart",
+              "name": "Chart 5",
+              "parts": [
+                "xl/charts/chart5.xml"
+              ],
+              "to": {
+                "at": "M48"
+              }
+            }
+          ],
+          "objectsRest": 0,
           "opaque": {
             "fragments": [
               {

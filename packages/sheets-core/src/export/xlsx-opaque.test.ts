@@ -175,14 +175,21 @@ describe('rows and columns inserted and deleted on a sheet that keeps content', 
   it('says that what stays where the file put it did, once rows or columns are inserted or deleted (and only then, and only for a sheet that has such content)', async () => {
     const wb = await opened('charts.xlsx');
     const sheet = wb.getSheet() as SheetImpl;
-    expect(wb.getPreservedContent().sheets).toEqual([{ sheetId: sheet.id, name: sheet.name, items: [{ label: 'drawing (charts, shapes, images)', count: 1 }], keptInPlace: false, told: [] }]);
+    expect(wb.getPreservedContent().sheets).toEqual([{ sheetId: sheet.id, name: sheet.name, items: [{ label: 'charts (kept, not editable)', count: 5 }], keptInPlace: false, told: [] }]);
     sheet.setRowHeight(0, 40);
     expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
+    // the charts are objects the editor moves with their cells: nothing of them stays
     sheet.insertRows(0, 1);
-    expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(true);
-    expect(wb.getPreservedContent().sheets[0].told).toEqual([expect.stringMatching(/^xlsx\.package\.keptAnchor: sheet "Charts", drawing \(charts, shapes, images\): its anchors are inside the drawing/)]);
+    expect(wb.getPreservedContent().sheets[0].keptInPlace).toBe(false);
+    // the anchors of a drawing that are not objects stay where the file had them (the legacy form controls and the like are in their own test)
+    const unmodelled = await opened('charts.xlsx');
+    (unmodelled.getSheet() as SheetImpl).setObjects(undefined, 2);
+    (unmodelled.getSheet() as SheetImpl).insertRows(0, 1);
+    expect(unmodelled.getPreservedContent().sheets[0].keptInPlace).toBe(true);
+    expect(unmodelled.getPreservedContent().sheets[0].told).toEqual([expect.stringMatching(/^xlsx\.package\.keptAnchor: sheet "Charts", drawing objects that are not modelled: its anchors are inside a drawing/)]);
     for (const edit of ['insertCols', 'deleteRows', 'deleteCols'] as const) {
       const w = await opened('charts.xlsx');
+      (w.getSheet() as SheetImpl).setObjects(undefined, 1);
       (w.getSheet() as SheetImpl)[edit](0, 1);
       expect(w.getPreservedContent().sheets[0].keptInPlace).toBe(true);
     }
@@ -207,7 +214,7 @@ describe('rows and columns inserted and deleted on a sheet that keeps content', 
     wb.renameSheet(wb.getSheet().id, 'Renamed');
     expect(wb.getPreservedContent().sheets[0].name).toBe('Renamed');
     await importFromXlsx(load('charts.xlsx'), wb);
-    expect(wb.getPreservedContent().sheets[0].items[0].label).toBe('drawing (charts, shapes, images)');
+    expect(wb.getPreservedContent().sheets[0].items[0].label).toBe('charts (kept, not editable)');
   });
 
   it('describes what the workbook keeps: its own elements, the number of parts and their size', async () => {

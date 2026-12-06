@@ -207,6 +207,8 @@ export interface Probe {
   keptRelationships: number;
   /** The kept content (S15): parts and their bytes, what was left out, and the sheet elements kept. */
   opaque: { parts: number; bytes: number; dropped: number; fragments: number };
+  /** The objects of the drawings (S16): modelled, left as anchors that stay, and pictures that are drawn. */
+  objects?: { count: number; rest: number; shown: number };
   warnings: number;
   warningChars: number;
   firstWarnings: string[];

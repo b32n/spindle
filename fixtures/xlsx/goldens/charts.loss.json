@@ -3,7 +3,7 @@
   "items": [
     {
       "count": 5,
-      "effect": "kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only); the ranges of its series follow rows or columns that are inserted or deleted, its place on the sheet does not (plan S16), and a save tells it, with xlsx.package.keptAnchor",
+      "effect": "kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, \"Chart (kept, not editable)\", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted",
       "id": "xlsx.charts",
       "label": "chart(s)",
       "state": "kept",

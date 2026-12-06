@@ -2,8 +2,8 @@
   "format": "xlsx",
   "items": [
     {
-      "count": 5,
-      "effect": "kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and its place on the sheet does not follow rows or columns that are inserted or deleted (plan S16); a save tells it, with xlsx.package.keptAnchor",
+      "count": 1,
+      "effect": "kept: stored unchanged and saved back; the picture is not drawn (a format a browser cannot draw such as EMF and WMF, a sheet background, or a picture in a cell), so a labelled placeholder shows at its place where it is anchored on the sheet; pictures that are drawn are shown read only and cannot be edited",
       "id": "xlsx.images",
       "label": "image(s)",
       "state": "kept",

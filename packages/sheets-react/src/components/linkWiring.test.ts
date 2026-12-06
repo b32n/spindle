@@ -86,8 +86,7 @@ describe('CanvasGrid hides the rows the filters hide', () => {
   const source = read('CanvasGrid.tsx');
 
   it('adds the cached filterHiddenRows(sheet, workbook) to the hidden rows set handed to the renderer state', () => {
-    expect(squash(source)).toContain('addFilterHiddenRows(hiddenRows, sheet, workbook);');
-    expect(squash(source)).toContain('const hiddenRows = new Set<number>();');
+    expect(squash(source)).toContain('const hiddenRows = gridHiddenRows(sheet, workbook);');
     const state = source.match(/const renderState: RenderState = \{([\s\S]*?)\n\s*\};/);
     expect(state).not.toBeNull();
     expect(state![1]).toMatch(/^\s*hiddenRows,$/m);

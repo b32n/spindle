@@ -575,9 +575,7 @@ test.describe('sheets: file open / download round-trips', () => {
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(panel).toBeVisible();
-    await expect(page.getByTestId('preserved-sheet')).toContainText(
-      'drawing (charts, shapes, images)'
-    );
+    await expect(page.getByTestId('preserved-sheet')).toContainText('charts (kept, not editable)');
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(button).toBeFocused();
@@ -711,6 +709,79 @@ test.describe('sheets: file open / download round-trips', () => {
     await page.keyboard.press('Escape');
     const kept = await sparkRanges(await downloadXlsx(page));
     expect(kept[0]).toBe('Sparks!B2:E2');
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-33 a workbook with pictures and a chart: the pictures are drawn read only, the chart and the shape are labelled placeholders over the grid, the keyboard still moves the selection, and the download keeps every part', async ({
+    page,
+  }) => {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const original = await JSZip.loadAsync(await readFile(path.join(root, 'grid-objects.xlsx')));
+    await openViaChooser(page, OPEN, {
+      name: 'grid-objects.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: await readFile(path.join(root, 'grid-objects.xlsx')),
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+
+    // the overlay is in the page as DOM: a picture is an image with the alternative text of the file, the chart is a placeholder whose label is text
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    const png = objects.getByRole('img', { name: 'Red square' });
+    await expect(png).toBeVisible();
+    await expect
+      .poll(() => png.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth))
+      .toBe(32);
+    await expect(objects.getByRole('img', { name: 'Cropped photo' })).toBeVisible();
+    await expect(objects.getByRole('img', { name: 'Hostile SVG' })).toBeVisible();
+    await expect(objects.getByText('Chart (kept, not editable)')).toBeVisible();
+    await expect(objects.getByText('Shape (kept, not editable)')).toBeVisible();
+    await expect(objects.getByText('Text box (kept, not editable)')).toBeVisible();
+    // the picture in a format no browser draws is a placeholder too
+    await expect(objects.getByText('Picture (kept, not drawn)')).toBeVisible();
+    // an SVG that holds a script is an image: the script never ran
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __spindleSvgScriptRan?: boolean }).__spindleSvgScriptRan
+      )
+    ).toBeUndefined();
+    // nothing in the overlay takes the pointer or the focus
+    expect(await objects.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+    expect(await objects.locator('[tabindex]').count()).toBe(0);
+
+    // the grid is used as it was: a click selects a cell and the keys move the selection
+    await sheet.clickCell(0, 0);
+    await expect.poll(() => sheet.selectionLabel()).toBe('A1');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => sheet.selectionLabel()).toBe('B2');
+
+    // the list says what is kept, the pictures as shown and read only
+    await page.getByTestId('preserved-content-button').click();
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'pictures (shown, not editable)'
+    );
+    await expect(page.getByTestId('preserved-sheet')).toContainText('charts (kept, not editable)');
+    await page.keyboard.press('Escape');
+
+    // the download keeps the parts of the pictures and of the chart, as they were
+    const file = await downloadXlsx(page);
+    const saved = await JSZip.loadAsync(file.bytes);
+    const kept = Object.keys(original.files).filter((n) => /^xl\/(media|charts)\/[^/]+$/.test(n));
+    expect(kept.length).toBe(6);
+    for (const name of kept) {
+      expect(saved.file(name), name).not.toBeNull();
+      expect(
+        Buffer.from(await (saved.file(name) as JSZip.JSZipObject).async('uint8array')).equals(
+          Buffer.from(await (original.file(name) as JSZip.JSZipObject).async('uint8array'))
+        ),
+        name
+      ).toBe(true);
+    }
+    expect(saved.file('xl/drawings/drawing1.xml')).not.toBeNull();
     expect(pageErrors).toEqual([]);
   });
 

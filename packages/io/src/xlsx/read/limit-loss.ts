@@ -30,7 +30,9 @@ export type CutKind =
   | 'commentText'
   | 'filterItems'
   | 'opaque'
-  | 'keptItems';
+  | 'keptItems'
+  | 'objects'
+  | 'images';
 
 interface Kind {
   label: string;
@@ -60,6 +62,8 @@ const KINDS: Record<CutKind, Kind> = {
   filterItems: { label: 'filter value(s) and sort condition(s) left out', effect: (l) => `lost: the filter values, date groups, comparisons and sort conditions past maxFilterItems (${l.maxFilterItems}) over the workbook were not imported, and a filter that lost one is not applied (the rows the file hid stay hidden); ${RAISE}` },
   opaque: { label: 'part(s) and element(s) kept as written that are over a limit', effect: (l) => `lost: an element of a sheet or of the workbook, or a part, kept as written was left out whole because it is over a limit (over ${l.maxOpaquePartBytes} bytes for a part, ${l.maxOpaqueTotalBytes} bytes or ${l.maxOpaqueParts} parts for the workbook, 256 parts or 8 levels of relationships for one element, 1 Mi characters for a sheet element, or maxExtensionChars (${l.maxExtensionChars}) for all of them); ${RAISE}` },
   keptItems: { label: 'page break(s) and ignored-error range(s) left out', effect: (l) => `lost: past 4,096 page breaks on an axis, 65,536 ignored-error entries on a sheet, or maxRanges (${l.maxRanges}) over the workbook; ${RAISE}` },
+  objects: { label: 'drawing object(s) not modelled', effect: (l) => `kept: the drawing is kept as written, but the objects past maxObjects (${l.maxObjects}) over the workbook are neither drawn nor moved with their cells, so they stay where the file put them; ${RAISE}` },
+  images: { label: 'picture(s) shown as a placeholder because of a limit', effect: (l) => `kept: the picture is kept as written and saved back, but it is not drawn (a placeholder shows) because it is over maxImages (${l.maxImages}), maxImageBytes (${l.maxImageBytes}) bytes, maxImageTotalBytes (${l.maxImageTotalBytes}) bytes or maxImagePixels (${l.maxImagePixels}) pixels from its own header, or because that header gives no pixels at all (a picture is drawn only with a size to bound; a decoder reads past what the editor cannot); ${RAISE}` },
   numberFormats: { label: 'number format code(s) over 255 characters', effect: () => 'approximated: kept as written, but not read as a date or time (Excel allows 255 characters)' },
 };
 
@@ -108,7 +112,7 @@ export class LimitLoss {
         count: tally.count,
         ...(tally.where.length > 0 ? { where: tally.where } : {}),
         effect: text,
-        ...(text.startsWith('approximated') ? { state: 'approximated' as const } : {}),
+        ...(text.startsWith('approximated') ? { state: 'approximated' as const } : text.startsWith('kept') ? { state: 'kept' as const } : {}),
       });
     }
     return items;

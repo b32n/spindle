@@ -41,7 +41,7 @@ describe('keptAnchorLine', () => {
     expect(keptAnchorLine(note)).toBe(`${KEPT_ANCHOR_ID}: sheet "Data", tables A1:C5: it would change size (a table or a pivot table does not grow or shrink here), so it stays where the file had it.`);
   });
   it('leaves out an empty range, and cuts a long one', () => {
-    expect(keptAnchorLine({ ...note, range: '', reason: 'stays' })).toBe(`${KEPT_ANCHOR_ID}: sheet "Data", tables: its anchors are inside the drawing and stay where the file had them (moving them with the rows and columns is plan S16).`);
+    expect(keptAnchorLine({ ...note, range: '', reason: 'stays' })).toBe(`${KEPT_ANCHOR_ID}: sheet "Data", tables: its anchors are inside a drawing or a legacy drawing the editor does not read or cannot write again, and stay where the file had them.`);
     const long = keptAnchorLine({ ...note, range: `X${'1'.repeat(100)}`, reason: 'notPlain' });
     expect(long).toContain(` X${'1'.repeat(62)}…:`);
   });
@@ -123,7 +123,13 @@ describe('setPartAnchors', () => {
 describe('unfollowedKept', () => {
   it('counts what does not follow the rows and columns: ranges that are not plain, in elements and in parts, and the anchors inside drawings', async () => {
     const wb = await opened('charts.xlsx');
+    // (the charts of the drawing are objects the editor moves: only the anchors that are not are counted)
+    expect(unfollowedKept(wb)).toEqual({ count: 0, where: [] });
+    (wb.getSheet() as SheetImpl).setObjects(undefined, 2);
+    expect(unfollowedKept(wb)).toEqual({ count: 2, where: ['sheet "Charts"'] });
+    (wb.getSheet() as SheetImpl).setObjects(undefined, undefined);
     expect(unfollowedKept(wb)).toEqual({ count: 1, where: ['sheet "Charts"'] });
+    // (a document saved before objects were read says neither how many objects nor how many anchors: its drawing counts as one that stays, as it did)
     const entry = wb.opaque?.partAnchors?.[0] as NonNullable<NonNullable<typeof wb.opaque>['partAnchors']>[number];
     wb.setPartAnchors([{ name: entry.name, scope: 'chart', anchors: [{ start: 0, end: 1, fixed: 'x' }, { start: 2, end: 3, fixed: 'y' }] }, { name: 'p2', scope: 'table', sheet: wb.getSheet().id, anchors: [{ start: 0, end: 1, fixed: 'z' }] }]);
     expect(unfollowedKept(wb)).toEqual({ count: 4, where: ['sheet "Charts"', `part ${entry.name}`] });

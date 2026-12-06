@@ -242,8 +242,8 @@ describe('kept parts: tables, pivot tables and caches, charts', () => {
     expect(after).toContain('<c:f>Charts!$C$4:$C$8</c:f>');
     wb.renameSheet(wb.getSheetIdByName('Charts') as string, "Q1 'sales'");
     expect(await (await save(wb)).text('xl/charts/chart1.xml')).toContain("<c:f>'Q1 ''sales'!$B$4:$B$8</c:f>");
-    // the anchors of the drawing are S16's: they stay, and the export tells it
-    expect(kept(out.warnings)).toEqual([expect.stringMatching(/drawing \(charts, shapes, images\): its anchors are inside the drawing and stay where the file had them/)]);
+    // the charts of the drawing are objects the editor moves with their cells: nothing of them stays, so the export has nothing to tell
+    expect(kept(out.warnings)).toEqual([]);
   });
 
   it('a kept part that nothing changed is written byte for byte (its hash is the file’s)', async () => {

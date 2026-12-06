@@ -31,7 +31,7 @@ import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { unfollowedKept } from '../kept-resolve';
-import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult, roomPartsItem } from './xlsx-opaque';
+import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult, roomObjectsItem, roomPartsItem } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -480,6 +480,8 @@ export async function importFromXlsx(
   if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
   if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
   // a shared workbook: the file's sheets, cells and kept content become the room's (one transaction, the room's channel), for every peer
+  const objectsLeft = workbook._capObjectsForRoom();
+  if (objectsLeft !== undefined) loss.items.push(roomObjectsItem(objectsLeft));
   const leftOut = workbook._mirrorLoadToRoom();
   if (leftOut !== undefined) loss.items.push(roomPartsItem(leftOut));
   return { warnings, loss };

@@ -115,6 +115,44 @@ def charts(path):
     b.write(path)
 
 
+SVG_SCRIPT = (b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><script>window.__spindleSvgScriptRan = true;</script>'
+              b'<rect width="24" height="24" fill="#c83c1e"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>')
+
+
+def _shape(i, name, text=None, box=False, prst="rect"):
+    body = f'<xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></xdr:txBody>' if text else ""
+    return (f'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{i + 1}" name="{name}" descr="{name} (shape)"/><xdr:cNvSpPr{" txBox=\"1\"" if box else ""}/></xdr:nvSpPr>'
+            f'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1219200" cy="609600"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom></xdr:spPr>{body}</xdr:sp><xdr:clientData/>')
+
+
+def grid_objects(path):
+    """One sheet with the objects S16 draws and moves: pictures (PNG one-cell, cropped JPEG two-cell, a hostile SVG, an EMF placeholder, a GIF absolute), a chart, a shape and a text box."""
+    b = X.Book(title="Grid objects")
+    sh = sample(b.sheet("Grid"))
+    sh.set(1, 6, "Objects on the grid: pictures are drawn, the chart, the shape and the text box are placeholders")
+    media = {"image1.png": X.png(32, 32), "image2.jpg": JPEG, "image3.svg": SVG_SCRIPT, "image4.emf": emf(), "image5.gif": GIF}
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    # (the chart helper names the sheet of the charts fixture: this sheet is called Grid)
+    b.add("xl/charts/chart1.xml", chart_xml([("bar", [0, 1])]).replace("Charts!", "Grid!"), "chart")
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    chart = rels.add("chart", "../charts/chart1.xml")
+    crop = '<a:srcRect l="10000" t="20000" r="10000" b="5000"/>'
+    frame = (f'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="20" name="Sales chart" descr="Sales by region"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+             f'<a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="{chart}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>')
+    anchors = (f'<xdr:oneCellAnchor>{_from(1, 8)}<xdr:ext cx="304800" cy="304800"/>{_pic(1, "Red square", ids["image1.png"])}</xdr:oneCellAnchor>'
+               f'<xdr:twoCellAnchor editAs="oneCell">{_from(3, 8, (5, 11))}{_pic(2, "Cropped photo", ids["image2.jpg"], crop)}</xdr:twoCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(6, 8)}<xdr:ext cx="304800" cy="304800"/>{_pic(3, "Hostile SVG", ids["image3.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(8, 8, (10, 11))}{_pic(4, "Metafile", ids["image4.emf"])}</xdr:twoCellAnchor>'
+               f'<xdr:absoluteAnchor><xdr:pos x="3810000" y="3810000"/><xdr:ext cx="304800" cy="304800"/>{_pic(5, "Corner GIF", ids["image5.gif"])}</xdr:absoluteAnchor>'
+               f'<xdr:twoCellAnchor>{_from(1, 13, (6, 25))}{frame}</xdr:twoCellAnchor>'
+               f'<xdr:twoCellAnchor editAs="absolute">{_from(7, 13, (9, 16))}{_shape(30, "Callout", "Look here", prst="wedgeRectCallout")}</xdr:twoCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(7, 18, (10, 21))}{_shape(31, "Note box", "A text box", box=True)}</xdr:twoCellAnchor>')
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
 VML = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
        '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>%s</xml>')
 VSHAPE = ('<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:%dpt;width:108pt;height:60pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">'

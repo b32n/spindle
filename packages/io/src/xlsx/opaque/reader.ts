@@ -1,3 +1,4 @@
+import { sniffImage, type ImageInfo } from '@b32nio/spindle-shared';
 import { createOpaqueStore, type OpaquePart, type OpaqueStore } from '@b32nio/spindle-shared/opaque';
 import type {
   SpreadsheetSheet,
@@ -13,11 +14,13 @@ import type {
 import type { ImportLimits } from '../../common/safe-zip';
 import { abbreviate, CappedWarnings, flat } from '../read/capped';
 import { LimitLoss } from '../read/limit-loss';
-import type { XlsxPackage } from '../read/package';
+import { decodePart, type XlsxPackage } from '../read/package';
 import { scanXml } from '../read/sax';
 import { NS_R } from '../write/xml';
 import { closeOver, type ClosureBudget } from './closure';
+import { readDrawing } from './drawings';
 import { declaredIn, keptElement, relationshipIds, standalone, wrappedElement } from './fragments';
+import { judgeImage, type ImageUse } from './images';
 import { BARE_SHEET_KINDS, BARE_WORKBOOK_KINDS, isKeptArea, KEPT_WORKBOOK_ELEMENTS, LEGACY_DRAWING_GROUP, WRAPPED_SHEET_ELEMENTS, safeExternalTarget, vmlHoldsControls } from './policy';
 
 // ---------------------------------------------------------------------------
@@ -26,6 +29,9 @@ import { BARE_SHEET_KINDS, BARE_WORKBOOK_KINDS, isKeptArea, KEPT_WORKBOOK_ELEMEN
 // counted: a limit as an `xlsx.package.sizeLimit` loss (`pkg.loss`), anything else as `dropped`, which `importFromXlsx` reports as `xlsx.package.invalidParts`.
 // Elements are looked at in a fixed order (the workbook's, then each sheet's), so the same package keeps the same content.
 // ---------------------------------------------------------------------------
+
+/** The content type of a drawing part. */
+const DRAWING_TYPE = 'application/vnd.openxmlformats-officedocument.drawing+xml';
 
 /** The relationship prefix an element may use without declaring it (the writer's own root declares it). */
 const INHERITED: ReadonlyMap<string, string> = new Map([['r', NS_R]]);
@@ -56,6 +62,12 @@ export class OpaqueReader {
   private readonly warnings: CappedWarnings;
   /** Reports kept after the first `MAX_DROPPED`: counted into one entry, so the result does not grow with what a file can make this refuse. */
   private overflow = 0;
+  /** What the pictures kept say they are (by lower-cased part name), read when the part was gathered: only what the signature and the header give, never the bytes. */
+  private readonly images = new Map<string, { info: ImageInfo; size: number }>();
+  /** The bytes of the drawing parts gathered and not yet read for their objects (a drawing is read once, by the sheet that names it). */
+  private readonly drawings = new Map<string, Uint8Array>();
+  private objectsUsed = 0;
+  private readonly imageUse: ImageUse = { count: 0, bytes: 0 };
 
   constructor(
     private readonly pkg: XlsxPackage,
@@ -127,6 +139,9 @@ export class OpaqueReader {
       return undefined;
     }
     for (const part of closure.parts) {
+      const lower = part.name.toLowerCase();
+      if (/^image\//i.test(part.contentType) || lower.startsWith('xl/media/')) this.images.set(lower, { info: sniffImage(part.bytes), size: part.bytes.length });
+      if (part.contentType === DRAWING_TYPE) this.drawings.set(lower, part.bytes);
       // (the budget was checked against the sizes the zip declares, so the store cannot refuse a part it is given)
       const put = (await this.store.put({ bytes: part.bytes, contentType: part.contentType, role: 'part', partName: part.name })) as { ok: true; ref: { hash: string } };
       this.parts.push({ name: part.name, hash: put.ref.hash, contentType: part.contentType, ...(part.rels.length > 0 ? { rels: part.rels } : {}) });
@@ -278,9 +293,52 @@ export class OpaqueReader {
       const kept = await this.keep([rel], rel.kind, where);
       if (kept) (out.rels ??= []).push(...kept);
     }
+    await this.objects(out, where);
     if (out.fragments.length > 0 || out.rowBreaks || out.colBreaks || out.ignoredErrors || out.rels) sheet.opaque = out;
     else delete sheet.opaque;
     this.placed.push({ sheet, sheetId: ref.sheetId });
+  }
+
+  /**
+   * The objects of the sheet's drawing, when it keeps one (S16): read from the drawing's text (the same text the editor reads it back as, so the places in it stay valid), each
+   * picture judged (`judgeImage`). What is over a limit is counted (`objects`, `images`) and told; the anchors not read stay where the file put them (`objectsRest`).
+   */
+  private async objects(out: XlsxOpaqueSheet, where: string): Promise<void> {
+    const rel = out.fragments.find((f) => f.element === 'drawing')?.rels?.find((r) => r.external !== true);
+    if (rel === undefined) return;
+    const lower = rel.target.toLowerCase();
+    const bytes = this.drawings.get(lower);
+    this.drawings.delete(lower);
+    if (bytes === undefined) return;
+    const rels = new Map((this.parts.find((p) => p.name === rel.target)?.rels ?? []).filter((r) => r.external !== true).map((r) => [r.id, r.target] as const));
+    let text: string | undefined;
+    try {
+      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    } catch {
+      // (not UTF-8: the offsets of an anchor's corners cannot be used, so none is read and each stays as the file has it)
+      const counted = readDrawing(decodePart(bytes), rel.target, rels, 0);
+      out.objectsRest = counted.rest;
+      return;
+    }
+    const read = readDrawing(text, rel.target, rels, Math.max(0, this.limits.maxObjects - this.objectsUsed));
+    this.objectsUsed += read.objects.length;
+    if (read.overRoom > 0) {
+      this.loss.add('objects', where, read.overRoom);
+      this.warnings.add(`${abbreviate(where)}: ${read.overRoom} drawing objects were not modelled: over maxObjects (${this.limits.maxObjects}).`);
+    }
+    for (const object of read.objects) {
+      if (object.kind !== 'image') continue;
+      const known = object.parts[0] === undefined ? undefined : this.images.get(object.parts[0].toLowerCase());
+      const verdict = judgeImage(known?.info, known?.size ?? 0, this.imageUse, this.limits);
+      object.image = verdict;
+      if (verdict.why === 'size' || verdict.why === 'count' || verdict.why === 'bytes') {
+        this.loss.add('images', where);
+        this.warnings.add(`${abbreviate(where)}: the picture ${abbreviate(object.name ?? (object.parts[0] as string))} is not drawn: over a picture limit, or its pixels cannot be read (${verdict.why}).`);
+      }
+    }
+    if (read.objects.length > 0) out.objects = read.objects;
+    // (0 is told too: a drawing that was read and has nothing left over is not one nobody read)
+    out.objectsRest = read.rest;
   }
 
   /** The kept content of the package, and the bytes of its parts. */

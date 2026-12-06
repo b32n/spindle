@@ -8,7 +8,7 @@ import { KEPT_ANCHOR_ID } from '../kept-resolve';
 import { columnLetters } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
-import { OPAQUE_EDITS_KEY, getSheetYTypes, getWorkbookYTypes, hydrateYDocFromData, readSchemaVersion, serializeYDocToData } from './y-schema';
+import { COLLAB_SCHEMA_VERSION, OPAQUE_EDITS_KEY, getSheetYTypes, getWorkbookYTypes, hydrateYDocFromData, readSchemaVersion, serializeYDocToData } from './y-schema';
 
 // Kept content that names cells follows the rows and columns of a shared workbook the same way on every peer (S15): the anchors are ids of the rows and columns,
 // which every peer has, the text is never edited, and what the export and the indicator tell about content that did not follow comes from the shared order maps and
@@ -71,7 +71,7 @@ describe('kept content that names cells, in a room', () => {
     const sheetId = a.getData().sheets[0].id;
     const meta = getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetId) as Y.Map<unknown>).meta;
     expect(meta.get(OPAQUE_EDITS_KEY)).toBe(1);
-    expect(readSchemaVersion(ha.ydoc)).toBe(7);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect((await exported(a)).ranges).toEqual(SHIFTED);
     expect((await exported(b)).ranges).toEqual(SHIFTED);
     const c = new WorkbookImpl('c', 'C');
@@ -616,7 +616,7 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-stamp' });
     ha.ydoc.getMap('meta').set('schemaVersion', 6);
     edit(a, (s) => s.insertRows(0, 1));
-    expect(readSchemaVersion(ha.ydoc)).toBe(7);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.detach();
   });
 
