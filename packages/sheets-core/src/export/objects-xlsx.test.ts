@@ -269,6 +269,21 @@ describe('objects move with their cells', () => {
       await othersAsWritten(out.drawing, ['Cropped photo', 'Callout']);
     });
 
+    it('a hidden column inside them: oneCell keeps its size over the columns that show, absolute is where it was on the screen (a column to the right), twoCell is at the same cells', async () => {
+      const { wb, sheet } = await opened('grid-objects.xlsx');
+      // column E (index 4) is inside "Cropped photo" (columns D to F) and the chart (B to G), before "Callout" (H to J)
+      sheet.hideCol(4);
+      expect(sheet.getResolvedObjects().map((r) => r.stays)).toEqual(new Array(8).fill(undefined));
+      // the picture's two columns (200 px) are column D and the one after the hidden E: it ends at the left of column G
+      expect(at(sheet, 'Cropped photo')).toMatchObject({ from: { col: 3, colOff: 0 }, to: { col: 6, colOff: 0, row: 11 } });
+      expect(at(sheet, 'Sales chart')).toMatchObject({ from: { col: 1 }, to: { col: 6 } });
+      expect(at(sheet, 'Callout')).toMatchObject({ from: { col: 8, colOff: 0, row: 13 }, to: { col: 10, colOff: 0, row: 16 } });
+      const out = await save(wb);
+      expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 8], [6, 11]]);
+      expect(corners(out.drawing)['Callout']).toEqual([[8, 13], [10, 16]]);
+      await othersAsWritten(out.drawing, ['Cropped photo', 'Callout']);
+    });
+
     it('a resize below and after every object, and a resize of what is not covered, change nothing: the drawing is written byte for byte', async () => {
       const { wb, sheet } = await opened('grid-objects.xlsx');
       sheet.setRowHeight(60, 50);
