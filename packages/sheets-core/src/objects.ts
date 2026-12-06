@@ -126,7 +126,7 @@ function sanitizeCorner(value: unknown): ObjectCorner | undefined {
 function sanitizeSpan(value: unknown, corner: 'from' | 'to'): XlsxObjectSpan | undefined {
   if (!isObject(value)) return undefined;
   const { start, end, tag } = value;
-  if (!whole(start, MAX_EMU) || !whole(end, MAX_EMU) || end <= start || typeof tag !== 'string' || localName(tag) !== corner) return undefined;
+  if (!whole(start, MAX_EMU) || !whole(end, MAX_EMU) || end <= start || end - start > MAX_CORNER_CHARS || typeof tag !== 'string' || localName(tag) !== corner) return undefined;
   return { start, end, tag: own(tag) };
 }
 
@@ -449,8 +449,31 @@ export function patchesFor(resolved: ResolvedObject): DrawingPatch[] {
   return out;
 }
 
-/** Whether `text` at `span` is the whole element the span names (its start tag, and its end tag at the end): a text a patch is not written into when it is not, and never one that is not a corner (`from` or `to`: a span a peer pointed at a shape or an anchor is not written over). */
-const spanHolds = (source: string, span: XlsxObjectSpan): boolean => localName(span.tag) !== undefined && span.end <= source.length && source.startsWith(`<${span.tag}>`, span.start) && source.endsWith(`</${span.tag}>`, span.end);
+/** The most characters a corner element is allowed to be (four numbers in four elements, with the white space of a pretty-printed file): a span longer than that is not one. */
+const MAX_CORNER_CHARS = 1024;
+// (the four children of a corner and nothing else: any prefix, one of each of `col`, `colOff`, `row`, `rowOff`, a whole number in each, white space between; no other `<`, so no element nested in it)
+const CORNER_BODY = /^\s*(?:<((?:[A-Za-z_][A-Za-z0-9._-]{0,63}:)?)(col|colOff|row|rowOff)>\s*-?[0-9]{1,10}\s*<\/\1\2>\s*){4}$/;
+
+/** Whether `inner` (what is between the start and the end tag of a corner) is exactly the four children of a corner, each once. */
+function isCornerBody(inner: string): boolean {
+  if (!CORNER_BODY.test(inner)) return false;
+  const names = new Set<string>();
+  for (const m of inner.matchAll(/<(?:[A-Za-z_][A-Za-z0-9._-]*:)?(col|colOff|row|rowOff)>/g)) names.add(m[1]);
+  return names.size === 4;
+}
+
+/**
+ * Whether `text` at `span` is exactly one corner element (`from` or `to`: its start tag, the four numeric children and its end tag, no other element between): a span a peer made wide,
+ * from the first `from` to the last of a drawing, is not one, so a patch is never written over the objects between, and never over anything that is not a corner.
+ */
+const spanHolds = (source: string, span: XlsxObjectSpan): boolean =>
+  localName(span.tag) !== undefined &&
+  span.end > span.start &&
+  span.end - span.start <= MAX_CORNER_CHARS &&
+  span.end <= source.length &&
+  source.startsWith(`<${span.tag}>`, span.start) &&
+  source.endsWith(`</${span.tag}>`, span.end) &&
+  isCornerBody(source.slice(span.start + span.tag.length + 2, span.end - span.tag.length - 3));
 
 /** Whether the spans of an object's anchor corners are the elements they name in `source` (the drawing's text as the editor reads it): an object whose are not cannot be written again, and is not modelled. */
 export function objectSpansHold(source: string, object: Pick<XlsxOpaqueObject, 'from' | 'to' | 'spans'>): boolean {
@@ -458,24 +481,31 @@ export function objectSpansHold(source: string, object: Pick<XlsxOpaqueObject, '
 }
 
 /**
- * `source` (a drawing's text) with `patches` written in place of the spans they name. A patch whose span is not the element it names in this text (a text that is not the
- * one the span was read from) or that overlaps another is not written and is returned in `skipped`. The text outside the spans is untouched.
+ * `source` (a drawing's text) with `patches` written in place of the spans they name, in one pass over the patches (sorted by place) and one over the text. A patch whose span is not the
+ * corner it names in this text (a text that is not the one the span was read from) is not written; nor are patches that overlap one another (each of them: which of two overlapping spans
+ * is the right one cannot be told, and a chain of them costs no more than one), and they are returned in `skipped`. The text outside the spans is untouched.
  */
 export function patchDrawing(source: string, patches: readonly DrawingPatch[]): { text: string; skipped: DrawingPatch[] } {
-  const skipped: DrawingPatch[] = [];
-  const usable = patches.filter((p) => (spanHolds(source, p.span) ? true : (skipped.push(p), false))).sort((a, b) => a.span.start - b.span.start);
+  const skipped = new Set<DrawingPatch>();
+  const usable = patches.filter((p) => (spanHolds(source, p.span) ? true : (skipped.add(p), false))).sort((a, b) => a.span.start - b.span.start || a.span.end - b.span.end);
+  // (the patch that reaches furthest so far: one that starts before its end overlaps it, and so it does anything that patch overlaps)
+  let reach: DrawingPatch | undefined;
+  for (const patch of usable) {
+    if (reach !== undefined && patch.span.start < reach.span.end) {
+      skipped.add(patch);
+      skipped.add(reach);
+    }
+    if (reach === undefined || patch.span.end > reach.span.end) reach = patch;
+  }
   const parts: string[] = [];
   let at = 0;
   for (const patch of usable) {
-    if (patch.span.start < at) {
-      skipped.push(patch);
-      continue;
-    }
+    if (skipped.has(patch)) continue;
     parts.push(source.slice(at, patch.span.start), patch.xml);
     at = patch.span.end;
   }
   parts.push(source.slice(at));
-  return { text: parts.join(''), skipped };
+  return { text: parts.join(''), skipped: patches.filter((p) => skipped.has(p)) };
 }
 
 // ---- the report ------------------------------------------------------------------------------------------------------------------------------

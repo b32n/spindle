@@ -560,8 +560,45 @@ describe('patchesFor and patchDrawing: the anchor corners written where the cell
     const good = { span: o.spans.from as { start: number; end: number; tag: string }, xml: '<xdr:from/>' };
     const overlap = { span: span(fromAt, fromEnd), xml: '<xdr:from>2</xdr:from>' };
     const result = patchDrawing(text, [wrong, beyond, otherTag, good, overlap]);
-    expect(result.skipped).toEqual([wrong, beyond, otherTag, overlap]);
-    expect(result.text).toBe(text.slice(0, fromAt) + '<xdr:from/>' + text.slice(fromEnd));
+    // (of two patches that overlap, neither is written: which one is right cannot be told)
+    expect(result.skipped).toEqual([wrong, beyond, otherTag, good, overlap]);
+    expect(result.text).toBe(text);
+    // a patch that does not overlap the pair is written
+    const other = { span: o.spans.to as { start: number; end: number; tag: string }, xml: '<xdr:to/>' };
+    expect(patchDrawing(text, [good, overlap, other])).toEqual({ text: text.slice(0, toAt) + '<xdr:to/>' + text.slice(toEnd), skipped: [good, overlap] });
+  });
+
+  it('is one pass: a chain of 20,000 patches, each over the next, is skipped whole and the text is not copied once for each', () => {
+    const one = '<xdr:from><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>';
+    const doc = `<w>${one}${' '.repeat(100_000)}</w>`;
+    // spans that all begin in the first corner and each end one character further on: every one overlaps the next
+    const chain = Array.from({ length: 20_000 }, (_, i) => ({ span: { start: 3 + (i % 5), end: 3 + one.length, tag: 'xdr:from' }, xml: '<xdr:from/>' }));
+    const done = patchDrawing(doc, chain);
+    expect(done.text).toBe(doc);
+    expect(done.skipped).toHaveLength(20_000);
+  });
+
+  it('holds a span only when it is exactly one corner: the four numeric children, each once, in any prefix and with white space, and nothing else between the tags', () => {
+    const corner = (inner: string, tag = 'xdr:from'): string => `<${tag}>${inner}</${tag}>`;
+    const four = '<xdr:col>1</xdr:col><xdr:colOff>-5</xdr:colOff><xdr:row>2</xdr:row><xdr:rowOff>0</xdr:rowOff>';
+    const holds = (c: string, tag = 'xdr:from'): boolean => objectSpansHold(c, { from: { col: 1, row: 2, colOff: 0, rowOff: 0 }, spans: { from: span(0, c.length, tag) } });
+    expect(holds(corner(four))).toBe(true);
+    expect(holds(corner(`\n  ${four.replace(/></g, '>\n  <')}\n`))).toBe(true);
+    expect(holds(corner(four.replace(/xdr:/g, 'x:'), 'x:from'), 'x:from')).toBe(true);
+    // a corner with an element nested in it, one missing, one twice, a child that is not a number, a child of another name, a prefix that does not match, text between: none is a corner
+    expect(holds(corner(`${four}<xdr:pic/>`))).toBe(false);
+    expect(holds(corner(four.replace('<xdr:rowOff>0</xdr:rowOff>', '')))).toBe(false);
+    expect(holds(corner(four.replace('<xdr:rowOff>0</xdr:rowOff>', '<xdr:col>0</xdr:col>')))).toBe(false);
+    expect(holds(corner(four.replace('>1<', '>x<')))).toBe(false);
+    expect(holds(corner(four.replace(/rowOff/g, 'other')))).toBe(false);
+    expect(holds(corner(four.replace('</xdr:row>', '</y:row>')))).toBe(false);
+    expect(holds(corner(`${four}text`))).toBe(false);
+    expect(holds(corner(four.replace('xdr:colOff>-5<', 'xdr:colOff>--5<')))).toBe(false);
+    // the whole of a drawing between the first corner and the last one is not a corner, nor is a corner over the length a corner can be
+    const wide = `<xdr:from>${four}</xdr:from><xdr:sp/><xdr:pic/><xdr:from>${four}</xdr:from>`;
+    expect(holds(wide)).toBe(false);
+    expect(holds(corner(four + ' '.repeat(1100)))).toBe(false);
+    expect(sanitizeSheetObject({ ...object(), spans: { from: span(0, 1025) } })?.spans.from).toBeUndefined();
   });
 
   it('never writes over an element that is not a corner, whatever tag a span carries and whether or not the text at it is that whole element (defence in depth after sanitising)', () => {

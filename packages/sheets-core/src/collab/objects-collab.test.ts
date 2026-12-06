@@ -291,6 +291,41 @@ describe('a room that holds objects', () => {
     [ha, hb].forEach((h) => h.detach());
   });
 
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('a peer makes the span of a corner run from the first <xdr:from> to the last </xdr:from> of the drawing, released %s: no object between them is erased, on any peer, in the export', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const a = await opened();
+    const original = (await drawingOf(a)).text;
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-wide-${release.join('')}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-wide-${release.join('')}` });
+    await settle();
+    gates.forEach((g) => g.gate());
+    const first = original.indexOf('<xdr:from>');
+    // (the furthest `</xdr:from>` within the length a corner can be: the span covers other objects' corners and shapes but is short enough for the length bound to let it through)
+    let last = first;
+    for (let at = original.indexOf('</xdr:from>', first); at >= 0 && at + 11 - first <= 1000; at = original.indexOf('</xdr:from>', at + 1)) last = at + '</xdr:from>'.length;
+    expect(original.slice(first, last).split('<xdr:from>').length).toBeGreaterThan(2);
+    const metaB = getSheetYTypes(getWorkbookYTypes(hb.ydoc).sheets.get(sheetOf(b).id) as Y.Map<unknown>).meta;
+    const [one] = sheetOf(b).getObjects();
+    // (and, so that the span is not caught by the objects it covers, which would overlap it, the peer removes those objects from the shared sheet: their anchors are still in the drawing, which is what must stay)
+    const covered = sheetOf(b).getObjects().filter((o) => o.id !== one.id && o.spans.from !== undefined && o.spans.from.start >= first && o.spans.from.end <= last);
+    expect(covered.length).toBeGreaterThan(0);
+    hb.ydoc.transact(() => {
+      metaB.set(`${OBJECT_KEY_PREFIX}${one.id}`, { ...one, spans: { ...one.spans, from: { start: first, end: last, tag: 'xdr:from' } } });
+      for (const o of covered) metaB.delete(`${OBJECT_KEY_PREFIX}${o.id}`);
+    });
+    edit(a, (s) => s.insertRows(0, 2));
+    release.forEach((i) => gates[i].release());
+    await settle();
+    const count = (text: string, tag: string): number => text.split(`<${tag}`).length - 1;
+    for (const wb of [a, b]) {
+      const { text } = await drawingOf(wb);
+      // every element of the original is still there (the corners of the honest objects moved, nothing between them was replaced)
+      for (const tag of ['xdr:from', 'xdr:to', 'xdr:pic', 'xdr:sp', 'xdr:graphicFrame', 'xdr:oneCellAnchor', 'xdr:twoCellAnchor', 'xdr:absoluteAnchor', 'xdr:col>', 'xdr:row>']) expect([tag, count(text, tag)]).toEqual([tag, count(original, tag)]);
+    }
+    [ha, hb].forEach((h) => h.detach());
+  });
+
   it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('editAs oneCell and absolute: an insert inside them by one peer and a delete of a corner row by the other, released %s: the same places and the same drawing on every peer and a late joiner, the oneCell picture keeps its extent and the absolute callout its cells', async (_order, release) => {
     const gates = [new GatedProvider(), new GatedProvider()];
     const room = `o-edit-${release.join('')}`;

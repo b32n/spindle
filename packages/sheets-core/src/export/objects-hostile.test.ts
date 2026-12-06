@@ -36,12 +36,12 @@ async function pack(anchors: string, media: Record<string, Uint8Array | string>)
 const corner = (tag: string, c: number, r: number): string => `<xdr:${tag}><xdr:col>${c}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
 const pic = (rid: string): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="p" descr="d"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${rid}"/></xdr:blipFill></xdr:pic>`;
 
-function run(bytes: Uint8Array): ReturnType<typeof runChild<Record<string, unknown>>> {
+function run(bytes: Uint8Array, ...args: string[]): ReturnType<typeof runChild<Record<string, unknown>>> {
   const dir = mkdtempSync(join(tmpdir(), 'spindle-hostile-objects-'));
   try {
     const file = join(dir, 'package.xlsx');
     writeFileSync(file, bytes);
-    return runChild<Record<string, unknown>>(PROBE, [file], { heapMb: 1024, timeoutMs: 240_000 });
+    return runChild<Record<string, unknown>>(PROBE, [file, ...args], { heapMb: 1024, timeoutMs: 240_000 });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -64,6 +64,16 @@ describeHeavy('hostile drawings through the model, in child processes', () => {
     const r = run(bytes);
     expect({ status: r.status, signal: r.signal }).toEqual({ status: 0, signal: null });
     expect(r.out).toMatchObject({ objects: 20_000, rest: 0, resolved: 20_000, stays: 0 });
+  });
+
+  it('20,000 objects whose corner spans all point at the same corner (a hostile peer): the export is made in one pass over the patches, in a small heap and in time, every object stays where the file had it, and the stays are told in a counted few lines', async () => {
+    const anchors = Array.from({ length: 20_000 }, (_, i) => `<xdr:twoCellAnchor>${corner('from', i % 100, 5 + Math.floor(i / 100))}${corner('to', 100, 300)}${pic('rId1')}</xdr:twoCellAnchor>`).join('');
+    const r = run(await pack(anchors, { 'xl/media/a.png': png(4, 4) }), 'overlap');
+    expect({ status: r.status, signal: r.signal }).toEqual({ status: 0, signal: null });
+    // (the probe inserts a row above them, so every corner would have moved: none is written, each is told, and the warnings do not grow with the objects)
+    expect(r.out).toMatchObject({ objects: 20_000, written: expect.any(Number) });
+    expect(r.out.warnings as number).toBeLessThan(40);
+    expect(r.out.ms as number).toBeLessThan(120_000);
   });
 
   it('an SVG that holds a script and a picture whose header says 60,000 by 60,000 pixels: kept, one drawn as an image only, the other a placeholder; the script is never run', async () => {

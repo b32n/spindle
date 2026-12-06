@@ -110,14 +110,14 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
     // object where the file had it, both corners, and it is told)
     let active = source === undefined ? [] : list;
     let text = source;
-    for (;;) {
-      if (source === undefined) break;
-      const done = patchDrawing(source, active.map((l) => l.patch));
-      text = done.text;
-      if (done.skipped.length === 0) break;
-      const skipped = new Set(done.skipped);
-      const bad = new Set(active.filter((l) => skipped.has(l.patch)).map((l) => l.object));
-      active = active.filter((l) => !bad.has(l.object));
+    if (source !== undefined) {
+      // (one look at the patches finds the objects that cannot be written, a second writes the rest: the second cannot skip one, because the patches of an object that is left out are no
+      // longer there to overlap a patch, and an overlap leaves out both objects)
+      const checked = patchDrawing(source, list.map((l) => l.patch));
+      const skipped = new Set(checked.skipped);
+      const bad = new Set(list.filter((l) => skipped.has(l.patch)).map((l) => l.object));
+      active = list.filter((l) => !bad.has(l.object));
+      text = bad.size === 0 ? checked.text : patchDrawing(source, active.map((l) => l.patch)).text;
     }
     const written = new Set(active.map((l) => l.object));
     const told = new Set<SheetObject>();

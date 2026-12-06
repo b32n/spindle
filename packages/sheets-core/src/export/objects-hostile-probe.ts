@@ -12,6 +12,11 @@ const started = Date.now();
   const wb = new WorkbookImpl('w', 'W');
   const { loss } = await importFromXlsx(bytes, wb);
   const sheet = wb.getSheet() as SheetImpl;
+  // (`overlap`: every object's corner span points at the first object's corner, as a hostile peer's would; the export must leave them all where the file had them, and tell)
+  if (process.argv[3] === 'overlap') {
+    const [first] = sheet.getObjects();
+    sheet.setObjects(sheet.getObjects().map((o) => ({ ...o, spans: { ...o.spans, from: first.spans.from } })), sheet.config.objectsRest);
+  }
   const resolved = sheet.getResolvedObjects();
   sheet.insertRows(0, 1);
   sheet.deleteCols(0, 1);
