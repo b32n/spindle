@@ -1,0 +1,116 @@
+import { importXlsx } from '../reader';
+import { MAIN_NS, REL_NS, relsXml, zipOf } from '../read/test-support';
+import type { XlsxOpaqueObject } from '@b32nio/spindle-shared/export/xlsx';
+
+// The objects of a sheet's drawing, through the reader: what the sheet's `opaque` says about them, the limits, and what is told.
+
+const XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
+const CT = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="emf" ContentType="image/x-emf"/><Default Extension="svg" ContentType="image/svg+xml"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/drawings/drawing2.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>';
+const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const png = (w: number, h: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+const emf = (): Uint8Array => Uint8Array.from([1, 0, 0, 0, ...new Array<number>(36).fill(0), 0x20, 0x45, 0x4d, 0x46, 0, 0, 0, 0]);
+const corner = (tag: string, c: number, r: number): string => `<xdr:${tag}><xdr:col>${c}</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>${r}</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
+const pic = (rid: string, n: string): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="${n}" descr="${n} alt"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${rid}"/></xdr:blipFill></xdr:pic>`;
+const anchor = (c: number, inner: string): string => `<xdr:oneCellAnchor>${corner('from', c, 0)}<xdr:ext cx="100" cy="100"/>${inner}</xdr:oneCellAnchor>`;
+const chartAnchor = (rid: string): string => `<xdr:twoCellAnchor>${corner('from', 0, 5)}${corner('to', 4, 12)}<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="3" name="Chart 1"/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:chart r:id="${rid}"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>`;
+
+interface Drawing {
+  anchors: string;
+  rels: Array<[string, string, string]>;
+}
+
+async function book(drawings: Drawing[], media: Record<string, Uint8Array | string> = {}): Promise<Uint8Array> {
+  const files: Record<string, string | Uint8Array> = {
+    '[Content_Types].xml': CT,
+    '_rels/.rels': relsXml([['rId1', 'officeDocument', 'xl/workbook.xml']]),
+    'xl/workbook.xml': `<workbook ${MAIN_NS} ${REL_NS}><sheets>${drawings.map((_, i) => `<sheet name="S${i + 1}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/_rels/workbook.xml.rels': relsXml(drawings.map((_, i): [string, string, string] => [`rId${i + 1}`, 'worksheet', `worksheets/sheet${i + 1}.xml`])),
+    'xl/charts/chart1.xml': '<c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"/>',
+  };
+  drawings.forEach((d, i) => {
+    files[`xl/worksheets/sheet${i + 1}.xml`] = `<worksheet ${MAIN_NS} ${REL_NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><drawing r:id="rId1"/></worksheet>`;
+    files[`xl/worksheets/_rels/sheet${i + 1}.xml.rels`] = relsXml([['rId1', 'drawing', `../drawings/drawing${i + 1}.xml`]]);
+    files[`xl/drawings/drawing${i + 1}.xml`] = `<xdr:wsDr ${XDR}>${d.anchors}</xdr:wsDr>`;
+    files[`xl/drawings/_rels/drawing${i + 1}.xml.rels`] = relsXml(d.rels);
+  });
+  return zipOf({ ...files, ...media });
+}
+
+const objects = (r: Awaited<ReturnType<typeof importXlsx>>, sheet = 0): XlsxOpaqueObject[] => r.sheets[sheet].opaque?.objects ?? [];
+
+describe('the objects of a sheet’s drawing, through the reader', () => {
+  it('reads each object with the verdict on its picture: drawn, a metafile, a missing part; the chart with its part', async () => {
+    const r = await importXlsx(
+      await book(
+        [
+          {
+            anchors: anchor(0, pic('rId1', 'png')) + anchor(1, pic('rId2', 'emf')) + anchor(2, pic('rId9', 'gone')) + anchor(3, pic('rId3', 'svg')) + chartAnchor('rId4'),
+            rels: [['rId1', 'image', '../media/a.png'], ['rId2', 'image', '../media/b.emf'], ['rId3', 'image', '../media/c.svg'], ['rId4', 'chart', '../charts/chart1.xml']],
+          },
+        ],
+        { 'xl/media/a.png': png(10, 20), 'xl/media/b.emf': emf(), 'xl/media/c.svg': '<svg xmlns="http://www.w3.org/2000/svg" width="4" height="4"/>' }
+      )
+    );
+    const list = objects(r);
+    expect(list.map((o) => [o.kind, o.name, o.image])).toEqual([
+      ['image', 'png', { format: 'png', width: 10, height: 20, shown: true }],
+      ['image', 'emf', { format: 'emf', shown: false, why: 'format' }],
+      ['image', 'gone', { format: 'unknown', shown: false, why: 'missing' }],
+      ['image', 'svg', { format: 'svg', shown: true }],
+      ['chart', 'Chart 1', undefined],
+    ]);
+    expect(list[0].parts).toEqual(['xl/media/a.png']);
+    expect(list[4].parts).toEqual(['xl/charts/chart1.xml']);
+    expect(r.sheets[0].opaque?.objectsRest).toBeUndefined();
+    expect(r.limitLoss ?? []).toEqual([]);
+    expect(r.opaqueDropped).toEqual([]);
+  });
+
+  it('tells a picture that a limit stops, once for each cause, and keeps it as a placeholder', async () => {
+    const small = { 'xl/media/a.png': png(10, 10), 'xl/media/b.png': png(10_000, 10_000), 'xl/media/c.png': png(0, 4) };
+    const rels: Array<[string, string, string]> = [['rId1', 'image', '../media/a.png'], ['rId2', 'image', '../media/b.png'], ['rId3', 'image', '../media/c.png']];
+    const anchors = anchor(0, pic('rId1', 'ok')) + anchor(1, pic('rId2', 'bomb')) + anchor(2, pic('rId3', 'flat')) + anchor(3, pic('rId1', 'second'));
+    const r = await importXlsx(await book([{ anchors, rels }], small), { limits: { maxImages: 1 } });
+    expect(objects(r).map((o) => [o.name, o.image?.shown, o.image?.why])).toEqual([['ok', true, undefined], ['bomb', false, 'size'], ['flat', false, 'size'], ['second', false, 'count']]);
+    expect(r.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: 3, state: 'kept' })]);
+    expect(r.warnings.filter((w) => /not drawn/.test(w))).toHaveLength(3);
+    const bytes = await importXlsx(await book([{ anchors, rels }], small), { limits: { maxImageBytes: 30, maxImageTotalBytes: 10_000 } });
+    expect(objects(bytes).map((o) => o.image?.why)).toEqual(['bytes', 'size', 'size', 'bytes']);
+  });
+
+  it('keeps no more objects than the limit over the workbook (the sheets draw on one budget), and tells the rest', async () => {
+    const d: Drawing = { anchors: anchor(0, pic('rId1', 'a')) + anchor(1, pic('rId1', 'b')) + anchor(2, pic('rId1', 'c')), rels: [['rId1', 'image', '../media/a.png']] };
+    const r = await importXlsx(await book([d, d], { 'xl/media/a.png': png(1, 1) }), { limits: { maxObjects: 4 } });
+    expect(objects(r, 0)).toHaveLength(3);
+    expect(objects(r, 1)).toHaveLength(1);
+    expect(r.sheets[1].opaque?.objectsRest).toBe(2);
+    expect(r.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: 'drawing object(s) not modelled', count: 2, state: 'kept', where: ['sheet "S2"'] })]);
+    expect(r.warnings.some((w) => /2 drawing objects were not modelled/.test(w))).toBe(true);
+  });
+
+  it('counts the anchors of a drawing that is not UTF-8 as left where they are, and reads none of them', async () => {
+    const text = `<xdr:wsDr ${XDR}>${anchor(0, pic('rId1', 'a')) + anchor(1, pic('rId1', 'b'))}</xdr:wsDr>`;
+    const wide = new Uint8Array(2 + text.length * 2);
+    wide.set([0xff, 0xfe]);
+    for (let i = 0; i < text.length; i++) wide[2 + i * 2] = text.charCodeAt(i);
+    const zip = await book([{ anchors: '', rels: [['rId1', 'image', '../media/a.png']] }], { 'xl/media/a.png': png(1, 1), 'xl/drawings/drawing1.xml': wide });
+    const r = await importXlsx(zip);
+    expect(objects(r)).toEqual([]);
+    expect(r.sheets[0].opaque?.objectsRest).toBe(2);
+    expect(r.sheets[0].opaque?.fragments.map((f) => f.element)).toEqual(['drawing']);
+  });
+
+  it('reads a drawing that begins with a byte order mark, with offsets that count it', async () => {
+    const text = `${String.fromCharCode(0xfeff)}<xdr:wsDr ${XDR}>${anchor(0, pic('rId1', 'a'))}</xdr:wsDr>`;
+    const zip = await book([{ anchors: '', rels: [['rId1', 'image', '../media/a.png']] }], { 'xl/media/a.png': png(1, 1), 'xl/drawings/drawing1.xml': new TextEncoder().encode(text) });
+    const r = await importXlsx(zip);
+    const span = objects(r)[0].spans.from as { start: number; end: number };
+    expect(text.slice(span.start, span.end)).toMatch(/^<xdr:from>.*<\/xdr:from>$/);
+  });
+
+  it('keeps no objects for a sheet whose drawing has no anchors, and for a drawing the sheet’s relationship does not reach', async () => {
+    const r = await importXlsx(await book([{ anchors: '<xdr:unknown/>', rels: [] }]));
+    expect(r.sheets[0].opaque?.objects).toBeUndefined();
+    expect(r.sheets[0].opaque?.objectsRest).toBeUndefined();
+  });
+});

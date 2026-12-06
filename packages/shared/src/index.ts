@@ -10,3 +10,4 @@ export * from './defined-name';
 export * from './hyperlink';
 export * from './filter-criteria';
 export * from './sheet-names';
+export * from './image-sniff';

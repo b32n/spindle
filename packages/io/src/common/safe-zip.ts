@@ -129,6 +129,16 @@ export interface ImportLimits {
   maxOpaqueTotalBytes: number;
   /** XLSX only. Parts kept as written over the whole package (one element may also keep at most 256 parts, through relationships at most 8 deep). Past it the elements that do not fit are left out whole. */
   maxOpaqueParts: number;
+  /** XLSX only. Objects of drawings (pictures, charts, shapes, text boxes, controls) the editor draws and moves, over the workbook. The rest of a drawing's anchors stay in it, kept as written (not drawn, not moved), with a loss item. */
+  maxObjects: number;
+  /** XLSX only. Pictures drawn over the workbook. The others are kept and shown as a placeholder, with a loss item. */
+  maxImages: number;
+  /** XLSX only. Bytes of one picture that is drawn (a larger one is a placeholder: it is held as a data URL by the page). */
+  maxImageBytes: number;
+  /** XLSX only. Bytes of all the pictures that are drawn, together (equal images count once each time they are drawn). */
+  maxImageTotalBytes: number;
+  /** XLSX only. Pixels (width times height, from the image's own header) of one picture that is drawn: a small file can decode to far more memory than its size. */
+  maxImagePixels: number;
 }
 
 /**
@@ -175,6 +185,11 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxOpaquePartBytes: 16 * MB,
   maxOpaqueTotalBytes: 64 * MB,
   maxOpaqueParts: 10_000,
+  maxObjects: 20_000,
+  maxImages: 2_000,
+  maxImageBytes: 8 * MB,
+  maxImageTotalBytes: 32 * MB,
+  maxImagePixels: 25_000_000,
 };
 
 export interface SafeZipOptions {
