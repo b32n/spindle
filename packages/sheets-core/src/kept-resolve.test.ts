@@ -1,6 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, unfollowedKept, type KeptNoteAt } from './kept-resolve';
+import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveEnv, resolveKept, unfollowedKept, type KeptNoteAt } from './kept-resolve';
 import { importFromXlsx } from './export/xlsx';
 import type { SheetImpl } from './sheet';
 import { WorkbookImpl } from './workbook';
@@ -143,5 +143,24 @@ describe('a sort and the places of kept ranges', () => {
     const bare = new WorkbookImpl('b', 'B');
     (bare.getSheet() as SheetImpl).notifyRowsPermuted(new Map([[0, 'a']]), new Map([[0, 'b']]));
     expect(bare.opaque).toBeUndefined();
+  });
+});
+
+describe('resolveEnv', () => {
+  it('finds a line of a sheet that is there, and nothing for a sheet that is not (with or without a side to look at, rows and columns)', () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    const sheet = wb.getSheet() as SheetImpl;
+    const [row, col] = [sheet.ensureRowId(3), sheet.ensureColId(2)];
+    const env = resolveEnv(wb);
+    expect(env.rowIndex(sheet.id, row)).toBe(3);
+    expect(env.rowIndex(sheet.id, row, 'after')).toBe(3);
+    expect(env.colIndex(sheet.id, col)).toBe(2);
+    expect(env.colIndex(sheet.id, col, 'before')).toBe(2);
+    expect(env.rowIndex(sheet.id, 'gone', 'after')).toBeUndefined();
+    for (const toward of [undefined, 'after', 'before'] as const) {
+      expect(env.rowIndex('no-such-sheet', row, toward)).toBeUndefined();
+      expect(env.colIndex('no-such-sheet', col, toward)).toBeUndefined();
+    }
+    expect(env.fileName('no-such-sheet')).toBeUndefined();
   });
 });

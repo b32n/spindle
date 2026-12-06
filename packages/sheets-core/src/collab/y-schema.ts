@@ -670,8 +670,8 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   }
 }
 
-/** Code-unit order: the same on every peer and every runtime (`localeCompare` follows the ICU collation of the runtime). */
-const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+/** Code-unit order: the same on every peer and every runtime (`localeCompare` follows the ICU collation of the runtime). Only called for two different keys of a map. */
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : 1);
 
 /**
  * Read a Y.Map<id, idx> back into the SheetData sparse Array<[idx, id]>

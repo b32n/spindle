@@ -5,6 +5,7 @@ import {
   getWorkbookYTypes,
   getSheetYTypes,
   mergedRegionKey,
+  readKeptHeirs,
 } from './y-schema';
 import type { MergedRegion, WorkbookData } from '../types';
 
@@ -143,5 +144,22 @@ describe('y-schema order maps', () => {
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, data);
     expect(serializeYDocToData(ydoc, undefined, 's1').sheets[0].config.mergedRegions?.map((r) => r.startRowId)).toEqual(['B', 'a']);
+  });
+});
+
+describe('y-schema heirs of kept ranges', () => {
+  it('reads at most MAX_HEIR_ENTRIES heirs from what a peer wrote, rebuilt (keys of the wrong kind and lists of no id are left out)', () => {
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, blankWorkbook());
+    const meta = getSheetYTypes(getWorkbookYTypes(ydoc).sheets.get('s1') as Y.Map<unknown>).meta;
+    meta.set('keptHeir:c:', { a: ['x'] });
+    meta.set('keptHeir:q:x', { a: ['x'] });
+    meta.set('keptHeir:c:none', { a: [] });
+    expect(readKeptHeirs(meta)).toBeUndefined();
+    for (let i = 0; i < 4100; i++) meta.set(`keptHeir:c:k${i}`, { a: [`n${i}`] });
+    const heirs = readKeptHeirs(meta);
+    expect(heirs?.size).toBe(4096);
+    expect(heirs?.get('c:k0')).toEqual({ a: ['n0'] });
+    expect(heirs?.has('c:k4099')).toBe(false);
   });
 });
