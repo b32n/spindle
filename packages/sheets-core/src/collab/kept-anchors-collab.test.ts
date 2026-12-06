@@ -164,6 +164,28 @@ describe('kept content that names cells, in a room', () => {
     return at.length === 0 || at[0] > at[at.length - 1] ? undefined : `Sparks!${columnLetters(at[0])}${line}:${columnLetters(at[at.length - 1])}${line}`;
   };
 
+  /**
+   * The range the converged grid gives the first sparkline (the oracle, read from the order maps and the heirs the room holds, not from the code under test): the corners of the data
+   * (B and E in the file) are where the grid has them, a corner that is not in it is the first of its heirs (`keptHeir:c:<id>` of the sheet's meta, the line after it for the left
+   * corner and before it for the right one) that is, and a range with no corner left, or whose corners crossed, is wholly deleted: `undefined`, it stays where the file had it and is told.
+   */
+  const cornerRange = (wb: WorkbookImpl, cols: string[]): string | undefined => {
+    const handle = wb.getCollabHandle() as { ydoc: Y.Doc };
+    const meta = getSheetYTypes([...getWorkbookYTypes(handle.ydoc).sheets.values()][0]).meta;
+    const place = (id: string, side: 'a' | 'b'): number | undefined => {
+      const queue = [id];
+      for (let step = 0; step < queue.length && step < 64; step++) {
+        const at = sheetOf(wb).getColIndex(queue[step]);
+        if (at !== undefined) return at;
+        queue.push(...(((meta.get(`keptHeir:c:${queue[step]}`) as { a?: string[]; b?: string[] } | undefined)?.[side]) ?? []));
+      }
+      return undefined;
+    };
+    const [first, last] = [place(cols[0], 'a'), place(cols[cols.length - 1], 'b')];
+    if (first === undefined || last === undefined || last < first) return undefined;
+    return `Sparks!${columnLetters(first)}2:${columnLetters(last)}2`;
+  };
+
   /** Whether the converged grid still has the columns of the data in the order the file had them (a grid made of two edits in part can hold a column twice at one place, or in the wrong order). */
   const orderly = (wb: WorkbookImpl, cols: string[]): boolean => {
     const at = cols.map((id) => sheetOf(wb).getColIndex(id)).filter((i): i is number => i !== undefined);
@@ -380,6 +402,70 @@ describe('kept content that names cells, in a room', () => {
     await both('Sparks!B2:C2');
     ha.detach();
     hb.detach();
+  });
+
+  // An undo of one of two deletes next to each other (A deletes column B, another peer column C), whoever undoes, whichever delete was let out first, with a third peer and a late
+  // joiner: every peer's export is the range of the converged grid (the oracle looks at the order maps, not at the code under test), the same on all of them.
+  // (every case is run three times: the ids of the lines are random, and which of two lines at one index the grid keeps follows them)
+  it.each(
+    [1, 2, 3].flatMap((round) => [
+      ['sequential', 'A undoes', 0, [0, 1], round],
+      ['sequential', 'B undoes', 1, [0, 1], round],
+      ['at once, A released first', 'A undoes', 0, [0, 1], round],
+      ['at once, A released first', 'B undoes', 1, [0, 1], round],
+      ['at once, B released first', 'A undoes', 0, [1, 0], round],
+      ['at once, B released first', 'B undoes', 1, [1, 0], round],
+    ]) as Array<[string, string, number, number[], number]>,
+  )('an undo of one of two deletes next to each other (%s, %s, round %s), with a third peer and a late joiner: every export is the range of the converged grid', async (how, who, undoer, release, round) => {
+    const room = `k-undo-both-${how.replace(/\W+/g, '')}-${who.charAt(0)}-${release.join('')}-${round}`;
+    const { peers, gates, detach } = await racing(room, 3);
+    const [a, b] = peers;
+    const cols = dataCols(a);
+    const places = [5, 6].map((i) => sheetOf(a).getColId(i) as string); // the columns of the cells of the sparklines (F and G)
+    if (how === 'sequential') {
+      gates.forEach((g) => g.release());
+      await settle();
+      edit(a, (s) => s.deleteCols(1, 1)); // B
+      await settle();
+      edit(b, (s) => s.deleteCols(1, 1)); // what was C
+      await settle();
+    } else {
+      edit(a, (s) => s.deleteCols(1, 1));
+      edit(b, (s) => s.deleteCols(2, 1)); // C, as the grid of each of them has it
+      await releaseIn(gates, release);
+    }
+    gates.forEach((g) => g.release());
+    const late = new WorkbookImpl('late', 'LATE');
+    const lateHandle = await late.attachCollab(new InMemoryProvider(), identity('LATE'), { roomId: room });
+    await settle();
+    const all = [...peers, late];
+    // the export of every peer is what its grid says (`cornerRange`), and the grid is the same on all of them. A sparkline is written where its cell is: when the order maps of a grid
+    // that two edits made in part have lost the column of its cell, it is not written (and told), the data range or not.
+    const agree = async (label: string): Promise<void> => {
+      const grid = cornerRange(a, cols);
+      for (const wb of all) {
+        expect([label, cornerRange(wb, cols)]).toEqual([label, grid]);
+        const out = await exported(wb);
+        const written = out.ranges.filter((r) => r.startsWith('Sparks!'));
+        const present = places.map((id) => sheetOf(wb).getColIndex(id)).filter((i): i is number => i !== undefined);
+        expect([label, written.length]).toEqual([label, present.length * 3]);
+        if (present.length > 0) {
+          expect([label, written[0]]).toEqual([label, grid ?? 'Sparks!B2:E2']);
+          expect([label, out.told.some((t) => t.includes('were all deleted'))]).toEqual([label, grid === undefined]);
+        }
+        expect([label, out.told.some((t) => t.includes('its row or column was deleted'))]).toEqual([label, present.length < 2]);
+      }
+    };
+    await agree('after the deletes');
+    expect(peers[undoer].undo()).toBe(true);
+    gates.forEach((g) => g.release());
+    await settle();
+    await agree('after the undo');
+    expect(peers[undoer].redo()).toBe(true);
+    await settle();
+    await agree('after the redo');
+    lateHandle.detach();
+    detach();
   });
 
   it('rows: two peers delete the rows next to the top corner, or next to the bottom corner, of a range at once: the range is the rows that stay, whichever is let out first', async () => {

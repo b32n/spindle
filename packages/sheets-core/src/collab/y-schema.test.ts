@@ -118,3 +118,30 @@ describe('y-schema mergedRegions round-trip', () => {
     expect(outA).toEqual(outB);
   });
 });
+
+describe('y-schema order maps', () => {
+  // Two ids at one index (two peers' edits at once, an undo of an edit that another peer edited after it) are told apart by their code units, never by the collation of the
+  // runtime's ICU (`localeCompare` puts 'a' before 'B', the code units 'B' before 'a'), and whatever order the keys came in: the same grid on every peer, whatever it runs on.
+  it.each([
+    [['B', 'a', 'C', 'b']],
+    [['b', 'C', 'a', 'B']],
+  ])('reads the lines of one index in code-unit order of their ids, whichever way they were written (%j)', (writes) => {
+    const data = blankWorkbook();
+    data.sheets[0].colOrder = writes.map((id) => [1, id] as [number, string]);
+    data.sheets[0].rowOrder = writes.map((id) => [2, id] as [number, string]);
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, data);
+    const out = serializeYDocToData(ydoc, undefined, 's1').sheets[0];
+    expect(out.colOrder).toEqual([[1, 'B'], [1, 'C'], [1, 'a'], [1, 'b']]);
+    expect(out.rowOrder).toEqual([[2, 'B'], [2, 'C'], [2, 'a'], [2, 'b']]);
+  });
+
+  it('reads merged regions in code-unit order of their keys', () => {
+    const data = blankWorkbook();
+    const region = (id: string): MergedRegion => ({ startRowId: id, startColId: 'c', endRowId: id, endColId: 'c' });
+    data.sheets[0].config.mergedRegions = [region('a'), region('B')];
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, data);
+    expect(serializeYDocToData(ydoc, undefined, 's1').sheets[0].config.mergedRegions?.map((r) => r.startRowId)).toEqual(['B', 'a']);
+  });
+});

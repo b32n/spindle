@@ -17,6 +17,10 @@ const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
 const settle = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const MIB = 1024 * 1024;
 
+// The fixtures are parts of the size of the room's cap (16 MiB, the cap itself is what is under test): they are made of text that does not compress, zipped, read, hashed and verified by the
+// peer, which takes seconds on a busy machine (the default 5 s timed out on a loaded CI runner), so each test of this file has a minute.
+jest.setTimeout(60_000);
+
 /** charts.xlsx with the first chart part padded (an XML comment inside the chart) to `bytes` long. */
 async function withBigChart(bytes: number): Promise<{ file: Uint8Array; chart: string }> {
   const zip = await JSZip.loadAsync(new Uint8Array(fs.readFileSync(path.join(FIXTURES, 'charts.xlsx'))));

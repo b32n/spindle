@@ -670,16 +670,22 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   }
 }
 
+/** Code-unit order: the same on every peer and every runtime (`localeCompare` follows the ICU collation of the runtime). */
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
 /**
  * Read a Y.Map<id, idx> back into the SheetData sparse Array<[idx, id]>
- * form. Sorting by (idx, id) ensures deterministic tie-breaks across peers
- * when two rowIds end up at the same display index (rare; happens only on
- * truly-concurrent insertions).
+ * form. Sorting by (idx, id in code-unit order) ensures deterministic tie-breaks
+ * across peers when two ids end up at the same display index (two peers inserting or
+ * deleting at once, an undo of an edit that another peer edited after it): the model holds one
+ * id for an index, the last of the tie. The order of ids is the code units, not `localeCompare`
+ * (the collation of the ICU a runtime has), so the same state is the same grid on every
+ * peer whatever runtime it runs on.
  */
 function serializeOrderMap(map: Y.Map<number>): Array<[number, string]> {
   const entries: Array<[number, string]> = [];
   for (const [id, idx] of map.entries()) entries.push([idx, id]);
-  entries.sort(([a, ia], [b, ib]) => a - b || ia.localeCompare(ib));
+  entries.sort(([a, ia], [b, ib]) => a - b || byCodeUnit(ia, ib));
   return entries;
 }
 
@@ -879,7 +885,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
   // peer agrees on iteration order (drives selection / first-match lookups).
   const mergedRegionEntries: Array<[string, MergedRegion]> = [];
   for (const [k, v] of t.mergedRegions.entries()) mergedRegionEntries.push([k, v]);
-  mergedRegionEntries.sort(([a], [b]) => a.localeCompare(b));
+  mergedRegionEntries.sort(([a], [b]) => byCodeUnit(a, b));
   const mergedRegions = mergedRegionEntries.map(([, v]) => v);
 
   return {
