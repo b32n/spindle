@@ -85,18 +85,25 @@ export interface PartsLeftOut {
   where: string[];
 }
 
+/** The caps a room has on kept parts: one part, all of them, and their number. A parameter of `capPartsForRoom` so that the logic is tested with small ones; the room's are the defaults. */
+export interface RoomCaps {
+  partBytes: number;
+  totalBytes: number;
+  parts: number;
+}
+
 /**
  * The kept parts that fit the shared document's caps, in the order they come (a part over `MAX_OPAQUE_PART_BYTES`, one that would take the total past `MAX_OPAQUE_TOTAL_BYTES`
  * or the count past `MAX_OPAQUE_PARTS` is left out) and what was left out. The caps are the room's, not the import's: an import limit a host raised above them does not make a peer
  * hold a part (every peer refuses what is over them), so the opener does not write it and says so. `names` are the names the parts have in the graph, by hash, for the report.
  */
-export function capPartsForRoom(parts: readonly OpaquePart[], names: ReadonlyMap<string, string>): { carried: OpaquePart[]; left: PartsLeftOut } {
+export function capPartsForRoom(parts: readonly OpaquePart[], names: ReadonlyMap<string, string>, caps: RoomCaps = ROOM_CAPS): { carried: OpaquePart[]; left: PartsLeftOut } {
   const carried: OpaquePart[] = [];
   const left: PartsLeftOut = { count: 0, bytes: 0, where: [] };
   let total = 0;
   for (const part of parts) {
     const size = part.bytes.byteLength;
-    if (size > MAX_OPAQUE_PART_BYTES || total + size > MAX_OPAQUE_TOTAL_BYTES || carried.length >= MAX_OPAQUE_PARTS) {
+    if (size > caps.partBytes || total + size > caps.totalBytes || carried.length >= caps.parts) {
       left.count++;
       left.bytes += size;
       if (left.where.length < 5) left.where.push(names.get(part.hash) ?? part.hash.slice(0, 12));
@@ -110,6 +117,7 @@ export function capPartsForRoom(parts: readonly OpaquePart[], names: ReadonlyMap
 
 /** The most parts the graph holds (the import limit `maxOpaqueParts`), elements of a sheet, relationships of a part or element, and the longest text of an element, a name, a type. */
 export const MAX_OPAQUE_PARTS = 10_000;
+export const ROOM_CAPS: RoomCaps = { partBytes: MAX_OPAQUE_PART_BYTES, totalBytes: MAX_OPAQUE_TOTAL_BYTES, parts: MAX_OPAQUE_PARTS };
 export const MAX_SHEET_FRAGMENTS = 64;
 export const MAX_OPAQUE_RELS = 4096;
 export const MAX_FRAGMENT_TEXT = 8 * 1024 * 1024;
