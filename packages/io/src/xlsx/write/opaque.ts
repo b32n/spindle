@@ -135,6 +135,8 @@ export interface WrittenOpaqueSheet {
 export class OpaqueWriter {
   /** Source name to the part (valid ones whose bytes and every part they point at are there). */
   private readonly good = new Map<string, XlsxOpaquePart>();
+  /** The names (lower case) of parts the model names but holds no bytes for, and of those that need one: a part over what a room carries is left out of a shared workbook, a part a peer could not verify is not there. */
+  private readonly unavailable = new Set<string>();
   private readonly names = new Map<string, string>();
   private readonly bytes = new Map<string, Uint8Array>();
   private readonly needed = new Set<string>();
@@ -170,8 +172,13 @@ export class OpaqueWriter {
         this.warn('a part', 'the workbook', 'its name is not a part name, or another part has it');
         continue;
       }
-      if (typeof part.contentType !== 'string' || !CONTENT_TYPE.test(part.contentType) || !this.bytes.has(part.hash)) {
-        this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', 'its content type is not valid or its bytes are not there');
+      if (!this.bytes.has(part.hash)) {
+        this.unavailable.add(name.toLowerCase());
+        this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', 'its bytes are not in this workbook (it was left out of the shared workbook: over what a room carries, or it did not arrive)');
+        continue;
+      }
+      if (typeof part.contentType !== 'string' || !CONTENT_TYPE.test(part.contentType)) {
+        this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', 'its content type is not valid');
         continue;
       }
       // the bytes are written as they are, so what the reader refuses in a part it keeps is refused here too (a model can hold what no file was read as): markup
@@ -190,6 +197,8 @@ export class OpaqueWriter {
     // those that need one, are found by following the relationships backwards from the first kind
     const needs = new Map<string, string[]>();
     const bad: string[] = [];
+    // (the parts that need one whose bytes are not there are told as that too, not as not valid)
+    const lacking = new Set<string>();
     for (const [key, part] of byName) {
       const rels = part.rels === undefined ? [] : part.rels;
       let ok = Array.isArray(rels) && rels.length <= MAX_PART_RELS;
@@ -199,6 +208,7 @@ export class OpaqueWriter {
           const target = rel?.external === true || typeof rel?.target !== 'string' ? undefined : byName.get(rel.target.toLowerCase());
           if (!this.validRel(rel) || ids.has(rel.id) || (rel.external !== true && target?.name !== rel.target)) {
             ok = false;
+            if (rel?.external !== true && target === undefined && typeof rel?.target === 'string' && this.unavailable.has(rel.target.toLowerCase())) lacking.add(key);
             break;
           }
           ids.add(rel.id);
@@ -212,7 +222,11 @@ export class OpaqueWriter {
       const key = bad.pop() as string;
       if (gone.has(key)) continue;
       gone.add(key);
-      bad.push(...(needs.get(key) ?? []));
+      if (lacking.has(key)) this.unavailable.add(key);
+      for (const next of needs.get(key) ?? []) {
+        if (lacking.has(key)) lacking.add(next);
+        bad.push(next);
+      }
     }
     for (const [key, part] of byName) if (!gone.has(key)) this.good.set(part.name, part);
     const taken = new Set<string>();
@@ -286,7 +300,7 @@ export class OpaqueWriter {
       }
       if (rel.external !== true) {
         if (!this.good.has(rel.target)) {
-          this.warn(what, where, `the part ${rel.target.slice(0, 64)} is not there or is not valid`);
+          this.warn(what, where, this.unavailable.has(rel.target.toLowerCase()) ? `the part ${rel.target.slice(0, 64)} is not in this workbook (it was left out of the shared workbook: over what a room carries, or it did not arrive)` : `the part ${rel.target.slice(0, 64)} is not there or is not valid`);
           return false;
         }
         if (this.claimed.has(rel.target.toLowerCase())) {

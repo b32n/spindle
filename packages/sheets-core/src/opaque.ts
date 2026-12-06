@@ -10,7 +10,7 @@
 // plan S16 owns them) is kept where the file put it, and told when the file is written and in the editor (`PreservedContent`, `keptAnchorLines`).
 
 import type { XlsxOpaqueBreak, XlsxOpaqueFragment, XlsxOpaqueIgnoredError, XlsxOpaquePart, XlsxOpaqueRel, XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
-import { isOpaqueHash } from '@b32nio/spindle-shared/opaque';
+import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { sanitizePlainRegion } from './filters';
 import { isLineId } from './line-format';
 import { anchorRefs, columnLetters, resolveRefs, sanitizeAnchors, type KeptAnchorNote, type OpaqueAnchorData, type RefAnchorEnv, type RefResolveEnv, type RefScope } from './opaque-refs';
@@ -77,6 +77,36 @@ export interface OpaquePartAnchors {
  */
 export const MAX_OPAQUE_PART_BYTES = 16 * 1024 * 1024;
 export const MAX_OPAQUE_TOTAL_BYTES = 64 * 1024 * 1024;
+
+/** What a file's kept parts that the shared document cannot carry left out (`capPartsForRoom`): how many, how many bytes, and the first few names. */
+export interface PartsLeftOut {
+  count: number;
+  bytes: number;
+  where: string[];
+}
+
+/**
+ * The kept parts that fit the shared document's caps, in the order they come (a part over `MAX_OPAQUE_PART_BYTES`, one that would take the total past `MAX_OPAQUE_TOTAL_BYTES`
+ * or the count past `MAX_OPAQUE_PARTS` is left out) and what was left out. The caps are the room's, not the import's: an import limit a host raised above them does not make a peer
+ * hold a part (every peer refuses what is over them), so the opener does not write it and says so. `names` are the names the parts have in the graph, by hash, for the report.
+ */
+export function capPartsForRoom(parts: readonly OpaquePart[], names: ReadonlyMap<string, string>): { carried: OpaquePart[]; left: PartsLeftOut } {
+  const carried: OpaquePart[] = [];
+  const left: PartsLeftOut = { count: 0, bytes: 0, where: [] };
+  let total = 0;
+  for (const part of parts) {
+    const size = part.bytes.byteLength;
+    if (size > MAX_OPAQUE_PART_BYTES || total + size > MAX_OPAQUE_TOTAL_BYTES || carried.length >= MAX_OPAQUE_PARTS) {
+      left.count++;
+      left.bytes += size;
+      if (left.where.length < 5) left.where.push(names.get(part.hash) ?? part.hash.slice(0, 12));
+      continue;
+    }
+    total += size;
+    carried.push(part);
+  }
+  return { carried, left };
+}
 
 /** The most parts the graph holds (the import limit `maxOpaqueParts`), elements of a sheet, relationships of a part or element, and the longest text of an element, a name, a type. */
 export const MAX_OPAQUE_PARTS = 10_000;

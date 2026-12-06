@@ -226,6 +226,28 @@ export function readGeneration(ydoc: Y.Doc): RoomGeneration | undefined {
   return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_GENERATION && typeof id === 'string' && GENERATION_ID.test(id) ? { n, id } : undefined;
 }
 
+/**
+ * The most times a room's content can be replaced by a file open (S15). Yjs cannot remove a root type: every replacement leaves the eight root names of its generation in the
+ * shared document (`ydoc.share`, on every peer) and a little state (the deletions of the emptied roots), measured at 0.27 KB and eight names a replacement for a one-cell workbook (256
+ * replacements: 0.9 KB of state at the first, 70.8 KB at the 256th, 2,049 names; 60 replacements of a larger workbook: 27 KB to 70 KB, 489 names). The 256th is the last: every peer and a late
+ * joiner carries about 71 KB and 2,000 names for them, and a replacement past it is refused with a clear message (start a new shared workbook).
+ */
+export const MAX_ROOM_GENERATIONS = 256;
+
+/** The error of a replacement refused because the room has been replaced `MAX_ROOM_GENERATIONS` times. `code` is `room-generation-limit`. */
+export class RoomGenerationLimitError extends Error {
+  readonly code = 'room-generation-limit';
+  constructor() {
+    super(`This shared workbook has been replaced ${MAX_ROOM_GENERATIONS} times, the most a shared workbook carries (each replacement leaves names in the shared document that cannot be removed). Start a new shared workbook to open another file.`);
+    this.name = 'ImportError';
+  }
+}
+
+/** Throw a `RoomGenerationLimitError` when the room cannot be replaced once more. Call it before anything of a file open is changed. */
+export function assertRoomReplaceable(ydoc: Y.Doc): void {
+  if ((readGeneration(ydoc)?.n ?? 0) >= MAX_ROOM_GENERATIONS) throw new RoomGenerationLimitError();
+}
+
 const rootName = (base: string, generation: RoomGeneration | undefined): string => (generation === undefined ? base : `${base}@${generation.n}.${generation.id}`);
 
 /** Return the named top-level Y types of the room's current generation. Idempotent. */
@@ -540,6 +562,7 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
  * manager does not track, and clear the undo stack after.
  */
 export function replaceYDocFromData(ydoc: Y.Doc, data: WorkbookData, origin: unknown): void {
+  assertRoomReplaceable(ydoc);
   ydoc.transact(() => {
     const seen = readGeneration(ydoc);
     const id = Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join('');

@@ -104,6 +104,16 @@ describe('sheets import loss report', () => {
     hb.detach();
   });
 
+  it('a .csv opened into a room that has been replaced as often as a room can be is refused with a clear message, the workbook as it was', async () => {
+    const identity = (n: string) => ({ userId: n, displayName: n, color: '#123456' });
+    const a = makeWorkbook();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'csv-room-limit' });
+    ha.ydoc.getMap('meta').set('generation', { n: 256, id: 'limit1' });
+    await expect(importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'), { replaceSharedWorkbook: true })).rejects.toMatchObject({ name: 'ImportError', code: 'room-generation-limit' });
+    expect(a.getSheet().getCell(0, 0)?.value).toBe('Item');
+    ha.detach();
+  });
+
   it('inspectWorkbookFile reports losses without touching the workbook', async () => {
     const wb = makeWorkbook();
     const report = await inspectWorkbookFile(await xlsxWithConditionalFormatting());

@@ -160,7 +160,26 @@ describe('the graph of parts', () => {
     w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
     w.finish();
     expect(warnings.filter((m) => m.startsWith(`${INVALID_PARTS_ID}: a part of the workbook`)).length).toBeGreaterThan(0);
-    expect(warnings.some((m) => /bytes are not there/.test(m))).toBe(true);
+    expect(warnings.some((m) => /its content type is not valid/.test(m))).toBe(true);
+    expect(warnings.some((m) => /its bytes are not in this workbook \(it was left out of the shared workbook/.test(m))).toBe(true);
+  });
+
+  it('says a part the model names but holds no bytes for was left out of the shared workbook (not that it is not valid), and the same for what needs it', async () => {
+    const made = parts(['xl/charts/chart1.xml', '<c/>'], ['xl/drawings/drawing1.xml', '<d/>', [rel('r1', 'x', 'xl/charts/chart1.xml')]], ['customXml/ok.xml', '<ok/>'], ['xl/slicers/s.xml', '<s/>', [rel('r1', 'x', 'xl/drawings/drawing1.xml')]]);
+    // the chart's bytes did not make it to this peer (they were over what a room carries)
+    const bytes = made.bytes.filter((p) => p.hash !== made.graph[0].hash);
+    const { w, pkg, warnings } = writer({ graph: made.graph, bytes }, content(made.graph, [], [rel('rId1', 'x', 'xl/drawings/drawing1.xml'), rel('rId2', 'customXml', 'customXml/ok.xml'), rel('rId3', 'customXml', 'xl/charts/chart1.xml'), rel('rId4', 'x', 'xl/slicers/s.xml')]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(warnings.filter((m) => /not valid/.test(m) && !/not there or is not valid/.test(m))).toEqual([]);
+    expect(warnings.some((m) => m.includes('the part xl/charts/chart1.xml') && m.includes('its bytes are not in this workbook (it was left out of the shared workbook'))).toBe(true);
+    // (the drawing needs the chart and the slicer part needs the drawing, and the workbook's relationships name all three: each is told as left out, never as not valid)
+    expect(warnings.filter((m) => m.includes('is not in this workbook (it was left out of the shared workbook'))).toHaveLength(3);
+    expect(warnings.some((m) => m.includes('is not there or is not valid'))).toBe(false);
+    const written = await names(pkg);
+    expect(written).toContain('customXml/ok.xml');
+    expect(written).not.toContain('xl/charts/chart1.xml');
+    expect(written).not.toContain('xl/drawings/drawing1.xml');
   });
 
   it('leaves out a part whose relationships are not valid, and every part that needs one (a cycle is fine)', async () => {

@@ -31,7 +31,7 @@ import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { unfollowedKept } from '../kept-resolve';
-import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult } from './xlsx-opaque';
+import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult, roomPartsItem } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -399,6 +399,8 @@ export async function importFromXlsx(
   workbook: WorkbookImpl,
   options: ImportFromXlsxOptions = {}
 ): Promise<{ warnings: string[]; loss: ImportLossReport }> {
+  // (a room that has been replaced as often as it can be refuses before anything is read or changed)
+  workbook._assertRoomReplaceable();
   const io = await loadIo();
   const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, ...readerOptions } = options;
   const maxStyles = resolveMaxStyles(maxStylesOption);
@@ -478,7 +480,8 @@ export async function importFromXlsx(
   if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
   if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
   // a shared workbook: the file's sheets, cells and kept content become the room's (one transaction, the room's channel), for every peer
-  workbook._mirrorLoadToRoom();
+  const leftOut = workbook._mirrorLoadToRoom();
+  if (leftOut !== undefined) loss.items.push(roomPartsItem(leftOut));
   return { warnings, loss };
 }
 

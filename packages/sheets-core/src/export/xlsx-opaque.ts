@@ -1,7 +1,7 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
-import { anchorSheetOpaque, type OpaquePartAnchors } from '../opaque';
+import { MAX_OPAQUE_PART_BYTES, MAX_OPAQUE_TOTAL_BYTES, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut } from '../opaque';
 import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
 import type { WorkbookData } from '../types';
@@ -113,6 +113,18 @@ export function keptAnchorItem(count: number, where: string[]): ImportLossItem {
     effect:
       'kept: ranges inside kept content that are not one plain range (a name, a formula, a 3-D or structured reference) and the anchors inside drawings, form controls and embedded objects (plan S16 moves those) stay where the file put them when rows or columns are inserted or deleted; every other range of kept content (sparklines, extensions, protected ranges, custom views, tables, pivot tables and caches, chart series) follows the rows and columns; a save after such an edit tells each one that stayed or went, with this id',
     state: 'kept',
+  };
+}
+
+/** The import item for kept parts a file opened into a shared workbook could not bring to the room: over the room's caps (`xlsx.package.sizeLimit`, counted; they are not in the shared copy). */
+export function roomPartsItem(left: PartsLeftOut): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'kept part(s) left out of the shared workbook because they are over what a room carries',
+    count: left.count,
+    where: left.where,
+    effect: `lost: not in the shared workbook (a room carries at most ${MAX_OPAQUE_PART_BYTES} bytes for a part and ${MAX_OPAQUE_TOTAL_BYTES} bytes in all, whatever the import limits are; ${left.bytes} bytes were left out), so no collaborator's export has them and what points at them is left out of a save with a line saying so (xlsx.package.invalidParts)`,
+    state: 'lost',
   };
 }
 

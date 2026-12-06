@@ -9,6 +9,9 @@ import {
   tally,
   workbookItems,
   MAX_OPAQUE_PARTS,
+  MAX_OPAQUE_PART_BYTES,
+  MAX_OPAQUE_TOTAL_BYTES,
+  capPartsForRoom,
   MAX_SHEET_FRAGMENTS,
   type SheetOpaqueData,
 } from './opaque';
@@ -239,5 +242,31 @@ describe('the places of ranges inside kept content (S15)', () => {
     expect(resolveSheetOpaqueNoted(s, { fragments, edits: 2 }, { env, sheetId: 'x' }).notes).toEqual([{ what: 'extensions (sparklines, slicers, conditional formats)', range: 'Rates', reason: 'notPlain' }]);
     // (an element with anchors, resolved without the places to look them up in, comes back as it was)
     expect(resolveSheetOpaqueNoted(s, { fragments, edits: 2 }).sheet.fragments).toEqual([{ element: 'extLst', xml: '<a>Rates</a>' }]);
+  });
+});
+
+describe('capPartsForRoom (the room\u2019s caps on kept parts, whatever the import limits were)', () => {
+  const part = (n: number, size: number): { hash: string; contentType: string; bytes: Uint8Array } => ({ hash: n.toString(16).padStart(64, '0'), contentType: 'application/xml', bytes: { byteLength: size } as Uint8Array });
+  const names = new Map([[part(1, 0).hash, 'xl/charts/chart1.xml']]);
+
+  it('carries what is within the caps, in order, and leaves out a part over the part cap, one that would pass the total, and any past the count, counting them and naming the first few', () => {
+    const none = capPartsForRoom([part(1, 10), part(2, MAX_OPAQUE_PART_BYTES)], names);
+    expect(none.carried).toHaveLength(2);
+    expect(none.left).toEqual({ count: 0, bytes: 0, where: [] });
+    const big = capPartsForRoom([part(1, MAX_OPAQUE_PART_BYTES + 1), part(2, 5)], names);
+    expect(big.carried.map((p) => p.hash)).toEqual([part(2, 5).hash]);
+    expect(big.left).toEqual({ count: 1, bytes: MAX_OPAQUE_PART_BYTES + 1, where: ['xl/charts/chart1.xml'] });
+    // the total: four parts of the part cap fill it, the fifth does not fit (a later small one still does)
+    const fill = Array.from({ length: MAX_OPAQUE_TOTAL_BYTES / MAX_OPAQUE_PART_BYTES }, (_, i) => part(10 + i, MAX_OPAQUE_PART_BYTES));
+    const total = capPartsForRoom([...fill, part(99, MAX_OPAQUE_PART_BYTES), part(98, 1)], names);
+    expect(total.carried).toHaveLength(fill.length);
+    expect(total.left).toMatchObject({ count: 2, bytes: MAX_OPAQUE_PART_BYTES + 1 });
+    // the count, and at most five names
+    const many = Array.from({ length: MAX_OPAQUE_PARTS + 8 }, (_, i) => part(1000 + i, 1));
+    const counted = capPartsForRoom(many, names);
+    expect(counted.carried).toHaveLength(MAX_OPAQUE_PARTS);
+    expect(counted.left.count).toBe(8);
+    expect(counted.left.where).toHaveLength(5);
+    expect(counted.left.where[0]).toBe(many[MAX_OPAQUE_PARTS].hash.slice(0, 12));
   });
 });

@@ -146,6 +146,7 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
     // "Open" semantics: build a fresh single-sheet workbook from the CSV and
     // swap it in, rather than merging into whatever was open before.
     assertCsvSize(file);
+    workbook._assertRoomReplaceable();
     const scratch = new WorkbookImpl(workbook.id, stripExtension(file.name) || workbook.name);
     const text = await file.text();
     const loss = inspectCsv(text);

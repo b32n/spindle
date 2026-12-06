@@ -56,13 +56,14 @@ import {
   writeKeptHeirs,
   KEPT_HEIRS_ORIGIN,
   replaceYDocFromData,
+  assertRoomReplaceable,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { keptAnchorLine, resolveKept } from './kept-resolve';
 import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
 import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
-import { sanitizeSheetOpaque, sanitizeWorkbookOpaque, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
+import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
   sameCalcSettings,
@@ -387,16 +388,26 @@ export class WorkbookImpl implements Workbook {
     for (const hash of [...this.opaqueParts.keys()]) if (!hashes.has(hash)) this.opaqueParts.delete(hash);
   }
 
+  /** @internal Throw (a `RoomGenerationLimitError`) when the workbook is in a room that cannot be replaced once more: a file open calls it before it changes anything. */
+  _assertRoomReplaceable(): void {
+    if (this.collabHandle) assertRoomReplaceable(this.collabHandle.ydoc);
+  }
+
   /**
    * @internal A file was loaded into this workbook (`setData`, an import): when the workbook is in a room the room's whole content becomes the loaded workbook, for every
    * peer (S15, the ruling that kept content reaches peers when a file is opened in a room): the sheets with their ids, cells, names, notes and kept content together, in
    * one transaction, through the same channel as the rest of the document. Not an undo step (the undo stack of this peer is cleared, as `setData` cleared it). Nothing when not shared.
+   * The room's caps on kept parts are authoritative here (`capPartsForRoom`): a part over them is not written, whatever the import limits were, and what was left out is returned
+   * for the open's report (the graph still names it, and a peer's export says it was left out of the shared workbook).
    */
-  _mirrorLoadToRoom(): void {
+  _mirrorLoadToRoom(): PartsLeftOut | undefined {
     const handle = this.collabHandle;
-    if (!handle) return;
-    replaceYDocFromData(handle.ydoc, this.getData(), SEED_ORIGIN);
+    if (!handle) return undefined;
+    const data = this.getData();
+    const { carried, left } = capPartsForRoom(data.opaqueParts ?? [], new Map((this.opaque?.parts ?? []).map((p) => [p.hash, p.name])));
+    replaceYDocFromData(handle.ydoc, left.count > 0 ? { ...data, opaqueParts: carried } : data, SEED_ORIGIN);
     handle.undoManager.clear();
+    return left.count > 0 ? left : undefined;
   }
 
   /**
