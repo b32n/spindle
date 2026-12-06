@@ -150,6 +150,23 @@ describe('every picture is drawn or told, by the reader and the detector alike',
     expect({ drawn, told: detected?.count ?? 0, rest: r.sheets[0].opaque?.objectsRest }).toEqual(want);
   });
 
+  it('a header that gives no pixels is a placeholder that is no limit: the picture of a cut PNG header is not drawn and is not counted under the picture limit, and the detector tells it', async () => {
+    const cut = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
+    const zip = await book([{ anchors: anchor(0, pic('rId1', 'cut')), rels: [['rId1', 'image', '../media/cut.png']] }], { 'xl/media/cut.png': cut });
+    const r = await importXlsx(zip);
+    expect(objects(r)[0].image).toEqual({ format: 'png', shown: false, why: 'size' });
+    expect(r.limitLoss ?? []).toEqual([]);
+    expect(r.warnings.filter((w) => /not drawn/.test(w))).toEqual([]);
+    expect((await detectXlsxLoss(zip)).items.find((i) => i.id === 'xlsx.images')).toMatchObject({ count: 1, state: 'kept' });
+  });
+
+  it('a sheet whose drawing relationship is not of the drawing kind and whose part is not of the drawing content type has its drawing kept and no object read from it (nothing to read it as): no throw, no object', async () => {
+    const ctNone = CT.replace('<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>', '');
+    const zip = await book([{ anchors: anchor(0, pic('rId1', 'p')), rels: [['rId1', 'image', '../media/a.png']] }], { 'xl/media/a.png': png(4, 4), '[Content_Types].xml': ctNone, 'xl/worksheets/_rels/sheet1.xml.rels': relsXml([['rId1', 'chart', '../drawings/drawing1.xml']]) });
+    const r = await importXlsx(zip);
+    expect(objects(r)).toEqual([]);
+  });
+
   it('tells the pictures of a drawing that is not UTF-8 (none is read, so none is drawn)', async () => {
     const text = `<xdr:wsDr ${XDR}>${anchor(0, pic('rId1', 'a'))}${anchor(1, pic('rId1', 'b'))}</xdr:wsDr>`;
     const wide = new Uint8Array(2 + text.length * 2);

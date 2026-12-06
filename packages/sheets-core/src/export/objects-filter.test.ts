@@ -143,6 +143,22 @@ describe('rows a filter hides count for nothing in the distance of an object, as
     expect(sheet.getResolvedObjects(rows2).find((r) => r.object.name === 'Callout')!.from!.row).toBe(13 + 10);
   });
 
+  it('a sheet with no height, width or hidden row of its own has no odd lines: its default sizes are all there is, and an object is placed from them', () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const sheet = wb.getSheet() as SheetImpl;
+    const corner = (row: number, col: number) => ({ rowId: sheet.ensureRowId(row), colId: sheet.ensureColId(col), rowOff: 0, colOff: 0, row, col });
+    sheet.setObjects([{ id: 'o00001', kind: 'shape', anchor: { type: 'twoCell', from: corner(2, 1), to: corner(5, 4) }, partRefs: [], drawing: 'xl/drawings/drawing1.xml', spans: {} }]);
+    const lines = sheet.objectLines();
+    expect([...lines.rows.odd]).toEqual([]);
+    expect([...lines.cols.odd]).toEqual([]);
+    expect([lines.rows.base, lines.cols.base]).toEqual([20, 100]);
+    expect(sheet.getResolvedObjects()[0]).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+    // a row the filter hides is odd: the set the caller gives is in the list, and its size is 0
+    const hidden = sheet.objectLines(new Set([3]));
+    expect([...hidden.rows.odd]).toEqual([3]);
+    expect([hidden.rows.size(3), hidden.rows.size(4)]).toEqual([0, 20]);
+  });
+
   it('a file whose rows are hidden by hand (as Excel writes the rows of a filter) is read with them hidden: the distance of an absolute object is the one the file gave', async () => {
     const { wb } = await filtered();
     const bytes = await exportToXlsx(wb);

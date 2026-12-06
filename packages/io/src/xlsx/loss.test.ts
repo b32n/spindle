@@ -966,6 +966,12 @@ describe('drawing objects', () => {
       expect(ids(await detectXlsxLoss(await pics(pic('rId1', 6), rels, files)))).not.toContain('xlsx.images');
     });
 
+    it('does not throw on a drawing that is not well-formed XML: no anchor can be read from it, so its picture is told as an image no drawing holds (its part is not named by anything the detector can read)', async () => {
+      const bytes = await pics('<xdr:oneCellAnchor><xdr:pic', [rel('rId1', 'image', '../media/a.png')], { 'xl/media/a.png': PNG });
+      const report = await detectXlsxLoss(bytes);
+      expect(item(report, 'xlsx.images')).toMatchObject({ count: 1, effect: expect.stringMatching(/^lost: no drawing or sheet holds the image/) });
+    });
+
     it('reports a raster picture whose header gives no pixels as not drawn (the editor does not draw what it cannot bound), and a drawn one beside it as drawn', async () => {
       const cut = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
       const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/cut.png')], { 'xl/media/a.png': PNG, 'xl/media/cut.png': cut });
