@@ -111,6 +111,60 @@ describe('placeObjects: where each object is on the screen', () => {
     expect(reads).toBe(none);
   });
 
+  it('reads only the rows it needs: an object at the last of a million rows costs nothing while the view is at the top, and is where its rows put it once the view is there', () => {
+    let reads = 0;
+    const s = sheet({ getRowHeight: () => (reads++, 20) });
+    const last = [two([1_048_574, 1], [1_048_575, 3])];
+    expect(placeObjects(s, last, view()).placed).toEqual([]);
+    // (the view and the largest box an object is drawn at: a few hundred rows, not a million)
+    expect(reads).toBeLessThan(1_000);
+    expect(placeObjects(s, [two([0, 0], [1_048_575, 3])], view()).placed.map((p) => p.h)).toEqual([10_000]);
+    expect(reads).toBeLessThan(1_500);
+    // scrolled to it, it is drawn at the place its rows give (20 px each)
+    const there = placeObjects(sheet(), last, view({ scrollTop: 1_048_574 * 20 - 100 }));
+    expect(there.placed.map((p) => [p.x, p.y, p.w, p.h])).toEqual([[100, 100, 200, 20]]);
+    // a row at or past the last row any object names is the end of the last (an anchor outside the sheet is nowhere)
+    expect(placeObjects(sheet(), [{ ...two([0, 0], [3, 1]), to: { row: 2_000_000, col: 1, rowOff: 0, colOff: 0 } }], view()).placed.map((p) => p.h)).toEqual([10_000]);
+  });
+
+  it('puts every object where reading all the rows would, for random sizes, hidden rows, filters, scrolls and frozen rows (the rows are read lazily, and past what the first read holds)', () => {
+    let seed = 12345;
+    const random = (n: number): number => {
+      seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0;
+      return seed % n;
+    };
+    for (let round = 0; round < 40; round++) {
+      const heights = new Map<number, number>();
+      const hidden = new Set<number>();
+      const filtered = new Set<number>();
+      for (let i = 0; i < 300; i++) {
+        heights.set(random(6000), 1 + random(60));
+        hidden.add(random(6000));
+        filtered.add(random(6000));
+      }
+      const s = sheet({ getRowHeight: (r) => heights.get(r) ?? 20, isRowHidden: (r) => hidden.has(r) });
+      const rowHeight = (r: number): number => (hidden.has(r) || filtered.has(r) ? 0 : (heights.get(r) ?? 20));
+      const start = (row: number): number => {
+        let y = 0;
+        for (let r = 0; r < row; r++) y += rowHeight(r);
+        return y;
+      };
+      const objects = Array.from({ length: 12 }, (_, i) => {
+        const top = random(5500);
+        return two([top, random(5)], [top + random(300), 5 + random(5)], { id: `o${i}` });
+      });
+      const v = view({ scrollTop: random(60_000), height: 300 + random(500), frozenRows: random(4) });
+      const got = placeObjects(s, objects, v, MAX_PLACED, filtered).placed.map((p) => [p.object.id, p.y, p.h]);
+      const want = objects.flatMap((o) => {
+        const yOf = (c: { row: number; rowOff: number }): number => start(c.row) + c.rowOff / EMU_PER_PX - (c.row < v.frozenRows ? 0 : v.scrollTop);
+        const top = yOf(o.from!);
+        const h = Math.min(10_000, Math.max(0, yOf(o.to!) - top));
+        return h <= 0 || top + h <= 0 || top >= v.height ? [] : [[o.object.id, top, h]];
+      });
+      expect(got).toEqual(want);
+    }
+  });
+
   it('leaves out an object the file hides', () => {
     expect(rects([two([2, 1], [5, 4], { hidden: true }), two([2, 1], [5, 4])])).toEqual([[100, 40, 300, 60]]);
   });

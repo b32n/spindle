@@ -42,9 +42,37 @@ export interface Placed {
   h: number;
 }
 
-/** The start of each line (px from the start of the sheet): `starts[i]` is where line `i` begins, up to the last line an object needs. */
+/**
+ * Where each row begins (px from the start of the sheet), worked out only as far as something asks and the lines already end short of what it asks for: an object anchored at the last of a
+ * million rows costs nothing while the view is at the top (reading the million rows took 30 to 50 ms at every change of the structure), and what is in view costs what is in view.
+ */
+class Lines {
+  private starts = new Float64Array(1024);
+  private known = 0;
+  constructor(
+    private readonly count: number,
+    private readonly size: (i: number) => number,
+    private readonly hidden: (i: number) => boolean
+  ) {}
+
+  /** The start of row `i` (the end of the last row, from `count`), or, when it is not below `cap`, some place at or past `cap` (the rows before it already end there). */
+  at(i: number, cap: number): number {
+    const row = Math.min(i, this.count);
+    while (this.known < row && this.starts[this.known] < cap) {
+      if (this.known + 1 >= this.starts.length) {
+        const grown = new Float64Array(this.starts.length * 2);
+        grown.set(this.starts);
+        this.starts = grown;
+      }
+      this.starts[this.known + 1] = this.starts[this.known] + (this.hidden(this.known) ? 0 : this.size(this.known));
+      this.known++;
+    }
+    return this.known >= row ? this.starts[row] : this.starts[this.known];
+  }
+}
+
 interface Starts {
-  rows: Float64Array;
+  rows: Lines;
   cols: Float64Array;
 }
 const cache = new WeakMap<readonly ResolvedObject[], { sheet: GeometrySheet; filtered: ReadonlySet<number>; starts: Starts }>();
@@ -69,7 +97,7 @@ function startsOf(sheet: GeometrySheet, resolved: readonly ResolvedObject[], fil
       cols = Math.max(cols, Math.min(c.col + 1, 16_384));
     }
   }
-  const starts = { rows: prefix(rows, (i) => sheet.getRowHeight(i), (i) => rowHiddenInGrid(sheet, filtered, i)), cols: prefix(cols, (i) => sheet.getColWidth(i), (i) => sheet.isColHidden(i)) };
+  const starts = { rows: new Lines(rows, (i) => sheet.getRowHeight(i), (i) => rowHiddenInGrid(sheet, filtered, i)), cols: prefix(cols, (i) => sheet.getColWidth(i), (i) => sheet.isColHidden(i)) };
   cache.set(resolved, { sheet, filtered, starts });
   return starts;
 }
@@ -82,7 +110,9 @@ export function placeObjects(sheet: GeometrySheet, resolved: readonly ResolvedOb
   const placed: Placed[] = [];
   let omitted = 0;
   // a corner in the frozen rows or columns does not scroll with the others
-  const y = (row: number, off: number): number => starts.rows[row] + off / EMU_PER_PX - (row < view.frozenRows ? 0 : view.scrollTop);
+  // (a row that starts past what the view can show, and a `MAX_PX` more for the size of a box, is as good as where it is: nothing in view is at it or reaches past it)
+  const cap = view.scrollTop + view.height + MAX_PX;
+  const y = (row: number, off: number): number => starts.rows.at(row, cap) + off / EMU_PER_PX - (row < view.frozenRows ? 0 : view.scrollTop);
   const x = (col: number, off: number): number => starts.cols[col] + off / EMU_PER_PX - (col < view.frozenCols ? 0 : view.scrollLeft);
   for (const { object, from, to } of resolved) {
     // (an object the file hides is kept and saved back, and not drawn)
