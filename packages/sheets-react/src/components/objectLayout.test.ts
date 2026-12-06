@@ -1,0 +1,130 @@
+import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
+import { EMU_PER_PX, MAX_PLACED, cropStyle, drawnAs, placeObjects, type GeometrySheet, type ObjectView } from './objectLayout';
+import { ImageCache } from './objectImages';
+
+const HASH = 'a'.repeat(64);
+const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(2), ...be32(2), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+
+const sheet = (over: Partial<GeometrySheet> & { hiddenRows?: number[]; hiddenCols?: number[] } = {}): GeometrySheet => ({
+  getRowHeight: over.getRowHeight ?? (() => 20),
+  getColWidth: over.getColWidth ?? (() => 100),
+  isRowHidden: over.isRowHidden ?? ((r) => over.hiddenRows?.includes(r) === true),
+  isColHidden: over.isColHidden ?? ((c) => over.hiddenCols?.includes(c) === true),
+});
+const view = (over: Partial<ObjectView> = {}): ObjectView => ({ scrollTop: 0, scrollLeft: 0, width: 1000, height: 600, frozenRows: 0, frozenCols: 0, ...over });
+const obj = (over: Partial<SheetObject> = {}): SheetObject => ({ id: 'o1', kind: 'shape', anchor: { type: 'twoCell' }, partRefs: [], drawing: 'd', spans: {}, ...over });
+const two = (from: [number, number, number?, number?], to: [number, number, number?, number?], o: Partial<SheetObject> = {}): ResolvedObject => ({ object: obj(o), from: { row: from[0], col: from[1], rowOff: from[2] ?? 0, colOff: from[3] ?? 0 }, to: { row: to[0], col: to[1], rowOff: to[2] ?? 0, colOff: to[3] ?? 0 } });
+const rects = (r: readonly ResolvedObject[], s = sheet(), v = view()) => placeObjects(s, r, v).placed.map((p) => [p.x, p.y, p.w, p.h]);
+
+describe('placeObjects: where each object is on the screen', () => {
+  it('puts a two-cell object over the cells it covers, a one-cell and an absolute one by their extent, offsets in EMU taken as pixels at 9,525 to one', () => {
+    expect(rects([two([2, 1], [5, 4])])).toEqual([[100, 40, 300, 60]]);
+    expect(rects([two([2, 1, 9525 * 3, 9525 * 5], [5, 4, 9525 * 2, 0])])).toEqual([[105, 43, 295, 59]]);
+    const one: ResolvedObject = { object: obj({ anchor: { type: 'oneCell' }, size: { cx: 50 * EMU_PER_PX, cy: 30 * EMU_PER_PX } }), from: { row: 1, col: 2, rowOff: 0, colOff: 0 } };
+    expect(rects([one])).toEqual([[200, 20, 50, 30]]);
+    const abs: ResolvedObject = { object: obj({ anchor: { type: 'absolute', pos: { x: 40 * EMU_PER_PX, y: 60 * EMU_PER_PX } }, size: { cx: 10 * EMU_PER_PX, cy: 12 * EMU_PER_PX } }) };
+    expect(rects([abs])).toEqual([[40, 60, 10, 12]]);
+    expect(rects([abs], sheet(), view({ scrollTop: 10, scrollLeft: 5 }))).toEqual([[35, 50, 10, 12]]);
+  });
+
+  it('gives an object with no extent a default box, and an absolute one with no position the corner', () => {
+    expect(rects([{ object: obj({ anchor: { type: 'oneCell' } }), from: { row: 0, col: 0, rowOff: 0, colOff: 0 } }])).toEqual([[0, 0, 96, 32]]);
+    expect(rects([{ object: obj({ anchor: { type: 'absolute' } }) }])).toEqual([[0, 0, 96, 32]]);
+  });
+
+  it('follows the sizes of the rows and columns it covers, counts hidden ones for nothing and keeps the object attached', () => {
+    const r = [two([2, 1], [5, 4])];
+    expect(rects(r, sheet({ getRowHeight: (i) => (i === 3 ? 100 : 20) }))).toEqual([[100, 40, 300, 140]]);
+    expect(rects(r, sheet({ hiddenRows: [3, 4] }))).toEqual([[100, 40, 300, 20]]);
+    expect(rects(r, sheet({ hiddenCols: [0] }))).toEqual([[0, 40, 300, 60]]);
+    // every row it covers hidden: it has no area and is nowhere
+    expect(rects(r, sheet({ hiddenRows: [2, 3, 4] }))).toEqual([]);
+    expect(rects(r, sheet({ hiddenCols: [1, 2, 3] }))).toEqual([]);
+  });
+
+  it('scrolls with the cells, except a corner in the frozen rows or columns, and leaves out what is out of view', () => {
+    const r = [two([2, 1], [5, 4])];
+    expect(rects(r, sheet(), view({ scrollTop: 30, scrollLeft: 50 }))).toEqual([[50, 10, 300, 60]]);
+    // the top corner is in the frozen rows (pinned), the bottom one is not (scrolls): the box stretches
+    expect(rects(r, sheet(), view({ scrollTop: 30, frozenRows: 3 }))).toEqual([[100, 40, 300, 30]]);
+    expect(rects(r, sheet(), view({ scrollLeft: 30, frozenCols: 2 }))).toEqual([[100, 40, 270, 60]]);
+    expect(rects(r, sheet(), view({ scrollTop: 500 }))).toEqual([]);
+    expect(rects(r, sheet(), view({ scrollLeft: 500 }))).toEqual([]);
+    expect(rects(r, sheet(), view({ width: 90 }))).toEqual([]);
+    expect(rects(r, sheet(), view({ height: 40 }))).toEqual([]);
+  });
+
+  it('bounds a hostile extent, an anchor far outside the sheet, and the number placed (the rest in view is counted)', () => {
+    const huge = { object: obj({ anchor: { type: 'oneCell' }, size: { cx: 2_000_000_000, cy: 2_000_000_000 } }), from: { row: 0, col: 0, rowOff: 0, colOff: 0 } } as ResolvedObject;
+    expect(rects([huge])).toEqual([[0, 0, 10_000, 10_000]]);
+    const far = two([1_048_575, 16_383], [1_048_575, 16_383]);
+    expect(rects([far])).toEqual([]);
+    const many = Array.from({ length: MAX_PLACED + 5 }, (_, i) => two([i % 5, 0], [(i % 5) + 1, 1], { id: `o${i}` }));
+    const out = placeObjects(sheet(), many, view());
+    expect(out.placed).toHaveLength(MAX_PLACED);
+    expect(out.omitted).toBe(5);
+    expect(placeObjects(sheet(), many, view(), 3)).toMatchObject({ omitted: MAX_PLACED + 2 });
+    expect(out.placed[0].object.id).toBe('o0');
+  });
+
+  it('reads the sizes of the lines once for a list of resolved objects, until the sheet or the list is another', () => {
+    let reads = 0;
+    const s = sheet({ getRowHeight: () => (reads++, 20) });
+    const r = [two([2, 1], [5, 4])];
+    placeObjects(s, r, view());
+    const first = reads;
+    placeObjects(s, r, view({ scrollTop: 5 }));
+    expect(reads).toBe(first);
+    placeObjects(sheet({ getRowHeight: () => (reads++, 20) }), r, view());
+    expect(reads).toBeGreaterThan(first);
+    placeObjects(s, [two([2, 1], [5, 4])], view());
+    expect(reads).toBeGreaterThan(first + 5);
+  });
+
+  it('places nothing for an empty list', () => {
+    expect(placeObjects(sheet(), [], view())).toEqual({ placed: [], omitted: 0 });
+  });
+});
+
+describe('drawnAs: what an object is drawn as', () => {
+  const cache = () => new ImageCache();
+  const pic = (over: Partial<SheetObject> = {}): SheetObject => obj({ kind: 'image', partRefs: [{ name: 'xl/media/a.png', hash: HASH }], image: { format: 'png', shown: true }, alt: 'A red square', name: 'Picture 1', ...over });
+
+  it('draws a picture as an image with the alternative text of the file (and its crop), reading its bytes by hash', () => {
+    const drawn = drawnAs(pic({ crop: { l: 0.1, t: 0, r: 0, b: 0 } }), (hash) => (hash === HASH ? PNG : undefined), cache());
+    expect(drawn).toEqual({ type: 'image', src: expect.stringMatching(/^data:image\/png;base64,/), alt: 'A red square', crop: { l: 0.1, t: 0, r: 0, b: 0 } });
+    expect(drawnAs(pic({ alt: undefined }), () => PNG, cache())).toMatchObject({ alt: 'Picture 1' });
+    expect(drawnAs(pic({ alt: undefined, name: undefined }), () => PNG, cache())).toMatchObject({ alt: '' });
+  });
+
+  it('is a labelled placeholder for a picture that is not drawn: the model says so, it names no part, this peer does not hold it, or the bytes are not an image a browser draws', () => {
+    const label = { type: 'box', label: 'Picture (kept, not drawn)' };
+    expect(drawnAs(pic({ image: { format: 'emf', shown: false, why: 'format' } }), () => PNG, cache())).toMatchObject(label);
+    expect(drawnAs(pic({ partRefs: [] }), () => PNG, cache())).toMatchObject(label);
+    expect(drawnAs(pic(), () => undefined, cache())).toMatchObject(label);
+    expect(drawnAs(pic(), () => new Uint8Array(20), cache())).toMatchObject(label);
+    expect(drawnAs(pic({ image: undefined }), () => PNG, cache())).toMatchObject({ type: 'image' });
+  });
+
+  it('labels every other kind as kept and not editable, with the alternative text or the name as its title', () => {
+    const label = (kind: SheetObject['kind']): unknown => drawnAs(obj({ kind, alt: kind === 'chart' ? 'Sales' : undefined, name: kind === 'shape' ? 'Callout' : undefined }), () => undefined, cache());
+    expect(label('chart')).toEqual({ type: 'box', label: 'Chart (kept, not editable)', title: 'Sales' });
+    expect(label('shape')).toEqual({ type: 'box', label: 'Shape (kept, not editable)', title: 'Callout' });
+    expect(label('textbox')).toMatchObject({ label: 'Text box (kept, not editable)', title: '' });
+    expect(label('control')).toMatchObject({ label: 'Control (kept, not editable)' });
+    expect(label('other')).toMatchObject({ label: 'Object (kept, not editable)' });
+  });
+});
+
+describe('cropStyle', () => {
+  it('fills the box with an image that is not cropped, and scales and shifts one that is so only what is left shows', () => {
+    expect(cropStyle(undefined)).toEqual({ width: '100%', height: '100%' });
+    const s = cropStyle({ l: 0.1, t: 0.2, r: 0.1, b: 0.05 });
+    expect(s.position).toBe('absolute');
+    expect(parseFloat(s.width)).toBeCloseTo(125);
+    expect(parseFloat(s.height)).toBeCloseTo(133.333, 2);
+    expect(parseFloat(s.left)).toBeCloseTo(-12.5);
+    expect(parseFloat(s.top)).toBeCloseTo(-26.667, 2);
+  });
+});

@@ -322,6 +322,10 @@ export interface Sheet {
   setAutoFilter(range: Range | undefined, incomplete?: true): void;
   /** The range the sort order was applied to, when it is known. */
   getSortRegion(): Range | undefined;
+  /** The objects of the sheet's kept drawing (pictures, charts, shapes...) as the file anchored them (S16; read only). */
+  getObjects(): readonly import('./objects').SheetObject[];
+  /** The same where their cells are now (read from the order maps, so every peer of a room has the same), kept while the sheet's structure is the same. */
+  getResolvedObjects(): readonly import('./objects').ResolvedObject[];
   setSortRegion(range: Range | undefined): void;
   setFilter(column: number, filter: ColumnFilter): void;
   clearFilter(column: number): void;

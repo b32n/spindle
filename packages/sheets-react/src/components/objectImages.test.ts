@@ -1,0 +1,58 @@
+import { ImageCache, MAX_DRAW_BYTES, imageSourceOf } from './objectImages';
+
+const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const png = (w: number, h: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
+const text = (s: string): Uint8Array => new TextEncoder().encode(s);
+
+describe('imageSourceOf: a picture as the page draws it', () => {
+  it('is a data URL of the bytes with the type their signature gives, whatever anyone called it', () => {
+    const bytes = png(2, 3);
+    expect(imageSourceOf(bytes)).toEqual({ src: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}` });
+    const svg = text('<svg xmlns="http://www.w3.org/2000/svg"><script>window.ran = true</script></svg>');
+    expect(imageSourceOf(svg)).toEqual({ src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}` });
+  });
+
+  it('encodes a picture of many chunks whole', () => {
+    const big = new Uint8Array(100_000);
+    big.set(png(1, 1));
+    expect('src' in imageSourceOf(big) && imageSourceOf(big)).toMatchObject({ src: expect.stringMatching(/^data:image\/png;base64,/) });
+    expect(Buffer.from((imageSourceOf(big) as { src: string }).src.split(',')[1], 'base64').equals(Buffer.from(big))).toBe(true);
+  });
+
+  it('is not drawn when the part is missing, the format is one no browser draws (a metafile, markup that is not an SVG, anything), it is over the bytes, or its header says too many pixels or none', () => {
+    expect(imageSourceOf(undefined)).toEqual({ why: 'missing' });
+    expect(imageSourceOf(text('<html><body/></html>'))).toEqual({ why: 'format' });
+    expect(imageSourceOf(new Uint8Array(10))).toEqual({ why: 'format' });
+    expect(imageSourceOf(new Uint8Array(MAX_DRAW_BYTES + 1))).toEqual({ why: 'bytes' });
+    expect(imageSourceOf(png(100_000, 100_000))).toEqual({ why: 'size' });
+    expect(imageSourceOf(png(0, 10))).toEqual({ why: 'size' });
+    expect(imageSourceOf(png(10, 0))).toEqual({ why: 'size' });
+  });
+});
+
+describe('ImageCache', () => {
+  it('turns each picture into a data URL once, and drops the oldest past its limit (a use makes one the newest)', () => {
+    const cache = new ImageCache(2);
+    let reads = 0;
+    const read = (n: number) => () => (reads++, png(n, n));
+    const a = cache.get('a', read(1));
+    expect(cache.get('a', read(9))).toBe(a);
+    cache.get('b', read(2));
+    cache.get('a', read(1));
+    cache.get('c', read(3));
+    expect(cache.size).toBe(2);
+    const before = reads;
+    cache.get('a', read(1));
+    expect(reads).toBe(before);
+    cache.get('b', read(2));
+    expect(reads).toBe(before + 1);
+  });
+
+  it('remembers a picture that is not drawn too, and has a default limit', () => {
+    const cache = new ImageCache();
+    expect(cache.get('x', () => undefined)).toEqual({ why: 'missing' });
+    expect(cache.get('x', () => png(1, 1))).toEqual({ why: 'missing' });
+    for (let i = 0; i < 100; i++) cache.get(`h${i}`, () => undefined);
+    expect(cache.size).toBe(64);
+  });
+});

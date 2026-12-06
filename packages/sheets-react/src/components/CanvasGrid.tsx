@@ -16,6 +16,7 @@ import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-
 import { addFilterHiddenRows, canvasPixelRatio, dateSystemOf, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
 import { enterStartsEditing } from './linkActions';
+import { ObjectOverlay } from './ObjectOverlay';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
 
 export type ContextMenuType =
@@ -1483,6 +1484,16 @@ export const CanvasGrid = memo(function CanvasGrid({
         onDoubleClick={handleDoubleClick}
         onKeyDown={handleKeyDown}
         onContextMenu={handleContextMenuEvent}
+      />
+      <ObjectOverlay
+        sheet={sheet}
+        getPart={(hash) => workbook.opaqueParts.get(hash)?.bytes}
+        scrollTop={scrollTop}
+        scrollLeft={scrollLeft}
+        headerWidth={colWidth}
+        headerHeight={headerHeight}
+        width={width}
+        height={height}
       />
       <RemoteSelectionOverlay
         workbook={workbook}

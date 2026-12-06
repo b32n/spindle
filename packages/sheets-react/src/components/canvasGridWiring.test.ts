@@ -64,3 +64,15 @@ describe('CanvasGrid hands the formats of columns and rows to the renderer', () 
     expect(commented).not.toMatch(/renderer\.setState/);
   });
 });
+
+describe('CanvasGrid draws the objects of the sheet (S16)', () => {
+  const source = squash(stripComments(readFileSync(join(__dirname, 'CanvasGrid.tsx'), 'utf8')));
+
+  it('imports ObjectOverlay and hands it the sheet, the bytes of kept parts, the scroll and the header sizes, after the canvas', () => {
+    expect(source).toMatch(/import \{ ObjectOverlay \} from '\.\/ObjectOverlay'/);
+    const props = source.match(/<ObjectOverlay ([\s\S]*?)\/>/);
+    expect(props).not.toBeNull();
+    expect(props![1].trim()).toBe('sheet={sheet} getPart={(hash) => workbook.opaqueParts.get(hash)?.bytes} scrollTop={scrollTop} scrollLeft={scrollLeft} headerWidth={colWidth} headerHeight={headerHeight} width={width} height={height}');
+    expect(source.indexOf('<ObjectOverlay')).toBeGreaterThan(source.indexOf('<canvas'));
+  });
+});
