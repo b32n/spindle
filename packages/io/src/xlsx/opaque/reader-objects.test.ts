@@ -78,6 +78,12 @@ describe('the objects of a sheet’s drawing, through the reader', () => {
     expect(objects(bytes).map((o) => o.image?.why)).toEqual(['bytes', 'size', 'size', 'bytes']);
   });
 
+  it('names a picture that a limit stops by its image part when the file gives it no name', async () => {
+    const unnamed = `<xdr:oneCellAnchor>${corner('from', 0, 0)}<xdr:ext cx="1" cy="1"/><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic></xdr:oneCellAnchor>`;
+    const r = await importXlsx(await book([{ anchors: unnamed, rels: [['rId1', 'image', '../media/a.png']] }], { 'xl/media/a.png': png(5, 5) }), { limits: { maxImages: 0 } });
+    expect(r.warnings.some((w) => /xl\/media\/a\.png is not drawn/.test(w))).toBe(true);
+  });
+
   it('keeps no more objects than the limit over the workbook (the sheets draw on one budget), and tells the rest', async () => {
     const d: Drawing = { anchors: anchor(0, pic('rId1', 'a')) + anchor(1, pic('rId1', 'b')) + anchor(2, pic('rId1', 'c')), rels: [['rId1', 'image', '../media/a.png']] };
     const r = await importXlsx(await book([d, d], { 'xl/media/a.png': png(1, 1) }), { limits: { maxObjects: 4 } });

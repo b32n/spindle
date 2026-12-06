@@ -106,11 +106,27 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
     const part = workbook.opaque?.parts.find((p) => p.name === name);
     const bytes = part === undefined ? undefined : workbook.opaqueParts.get(part.hash)?.bytes;
     const source = bytes === undefined ? undefined : partText(bytes);
-    const done = source === undefined ? undefined : patchDrawing(source, list.map((l) => l.patch));
-    const skipped = new Set(done === undefined ? list.map((l) => l.patch) : done.skipped);
-    // (a corner that cannot be written again, because the drawing is not there or its text is not the one the place was read from, stays where the file had it, and is told)
-    for (const l of list) if (skipped.has(l.patch)) out.notes.push({ what: objectLabel(l.object), range: objectRange(l.object), reason: 'stays', where: l.where, sheetId: l.sheetId });
-    if (done !== undefined && source !== undefined && done.text !== source) out.partTexts.set(name, done.text);
+    // (an object is written whole or not at all: a corner that cannot be written again, because the drawing is not there or its text is not the one the place was read from, leaves the
+    // object where the file had it, both corners, and it is told)
+    let active = source === undefined ? [] : list;
+    let text = source;
+    for (;;) {
+      if (source === undefined) break;
+      const done = patchDrawing(source, active.map((l) => l.patch));
+      text = done.text;
+      if (done.skipped.length === 0) break;
+      const skipped = new Set(done.skipped);
+      const bad = new Set(active.filter((l) => skipped.has(l.patch)).map((l) => l.object));
+      active = active.filter((l) => !bad.has(l.object));
+    }
+    const written = new Set(active.map((l) => l.object));
+    const told = new Set<SheetObject>();
+    for (const l of list) {
+      if (written.has(l.object) || told.has(l.object)) continue;
+      told.add(l.object);
+      out.notes.push({ what: objectLabel(l.object), range: objectRange(l.object), reason: 'stays', where: l.where, sheetId: l.sheetId });
+    }
+    if (source !== undefined && text !== undefined && text !== source) out.partTexts.set(name, text);
   }
   for (const entry of workbook.opaque?.partAnchors ?? []) {
     const part = workbook.opaque?.parts.find((p) => p.name === entry.name);

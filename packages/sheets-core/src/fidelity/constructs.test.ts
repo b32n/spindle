@@ -433,6 +433,9 @@ const POSITIVE: Array<[string, OoxmlParts, number]> = [
   ['objects.customXml', names('customXml/item1.xml', 'customXml/itemProps1.xml'), 1],
   ['objects.formControls', names('xl/ctrlProps/ctrlProp1.xml'), 1],
   ['objects.embedded', names('xl/embeddings/oleObject1.bin'), 1],
+  // (a shape is an `xdr:sp` that is not a text box: two shapes and a text box are two shapes, and the text box is counted once)
+  ['objects.shapes', mk(draw('<xdr:sp><xdr:cNvSpPr/></xdr:sp><xdr:sp><xdr:cNvSpPr/></xdr:sp><xdr:sp><xdr:cNvSpPr txBox="1"/></xdr:sp>')), 2],
+  ['objects.textBoxes', mk(draw('<xdr:sp><xdr:cNvSpPr/></xdr:sp><xdr:sp><xdr:cNvSpPr txBox="1"/></xdr:sp>')), 1],
   ['sheet.ignoredErrors', mk(sheet('<ignoredErrors><ignoredError sqref="A1" formula="1"/></ignoredErrors>')), 1],
   ['sheet.customViews', mk(sheet('<customSheetViews><customSheetView guid="{1}"/></customSheetViews>')), 1],
   [

@@ -341,6 +341,18 @@ describe('what a file opened into a room carries is bounded by the room’s caps
   });
 });
 
+describe('a file opened into a room whose objects are over the room’s cap', () => {
+  it('reports the objects it left out under xlsx.package.sizeLimit with the other items of the open', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-report' });
+    jest.spyOn(a, '_capObjectsForRoom').mockReturnValue({ count: 3, where: ['Grid'] });
+    const { loss } = await importFromXlsx(load('grid-objects.xlsx'), a);
+    expect(loss.items.find((i) => i.id === 'xlsx.package.sizeLimit' && /shared workbook/.test(i.label))).toMatchObject({ count: 3, state: 'kept', where: ['Grid'] });
+    ha.detach();
+    jest.restoreAllMocks();
+  });
+});
+
 describe('getCollabBlockers: objects and kept parts above what a room carries', () => {
   const sheetWith = (n: number): { config: { objects: SheetObject[] } } => ({ config: { objects: Array.from({ length: n }, (_, i) => ({ id: `o${i}` }) as SheetObject) } });
   const caps = { partBytes: 100, totalBytes: 250, parts: 3, objects: 4 };

@@ -6,7 +6,9 @@ import { KEPT_ANCHOR_ID } from '../kept-resolve';
 import type { SheetObject } from '../objects';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
+import { importXlsx } from '../../../io/src/xlsx/reader';
 import { exportToXlsx, importFromXlsx } from './xlsx';
+import { anchorSheets } from './xlsx-opaque';
 
 // The objects of a kept drawing through the XLSX adapter (S16): read from the file, moved with their cells by inserts, deletes, hidden rows, resizes, sorts and undo, written back with
 // the anchors where the cells are now, and told when they cannot follow. The reading of a drawing is in io; what is tested here is the model and the export.
@@ -289,5 +291,67 @@ describe('open, export, open again: every fixture keeps its objects', () => {
     const drawings = Object.keys(first.files).filter((n) => /^xl\/drawings\/drawing\d+\.xml$/.test(n));
     expect(Object.keys(second.files).filter((n) => /^xl\/drawings\/drawing\d+\.xml$/.test(n))).toEqual(drawings);
     for (const n of drawings) expect(await second.file(n)!.async('string')).toBe(await first.file(n)!.async('string'));
+  });
+});
+
+describe('anchoring the objects of a reader’s result', () => {
+  async function again(mutate: (sheet: NonNullable<Awaited<ReturnType<typeof importXlsx>>['sheets'][number]['opaque']>, result: Awaited<ReturnType<typeof importXlsx>>) => void): Promise<SheetImpl> {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    const result = await importXlsx(load('grid-objects.xlsx'));
+    mutate(result.sheets[0].opaque!, result);
+    anchorSheets(wb, [sheet.id], result);
+    return wb.getSheet() as SheetImpl;
+  }
+
+  it('keeps only the anchors of the drawing when the reader found none that are objects, and nothing when it found no anchors either', async () => {
+    const onlyRest = await again((o) => {
+      o.objects = [];
+      o.objectsRest = 4;
+    });
+    expect(onlyRest.getObjects()).toEqual([]);
+    expect(onlyRest.config.objectsRest).toBe(4);
+    const nothing = await again((o) => {
+      o.objects = [];
+      delete o.objectsRest;
+    });
+    // (no objects and no anchors: what the sheet had is left as it was)
+    expect(nothing.getObjects()).toHaveLength(8);
+  });
+
+  it('does not model an object whose anchor corners are not where the reader said in the text the editor reads (it stays, counted), nor any when the drawing is not in the result', async () => {
+    const shifted = await again((o) => {
+      (o.objects as NonNullable<typeof o.objects>)[0].spans.from!.start += 3;
+      o.objectsRest = 2;
+    });
+    expect(shifted.getObjects()).toHaveLength(7);
+    expect(shifted.getObjects()[0].name).toBe('Cropped photo');
+    expect(shifted.config.objectsRest).toBe(3);
+    const missing = await again((_o, result) => {
+      result.opaqueParts = [];
+    });
+    expect(missing.getObjects()).toEqual([]);
+    expect(missing.config.objectsRest).toBe(8);
+  });
+});
+
+describe('an anchor that cannot be written again stays, and the export says so', () => {
+  it('tells an object whose drawing is not in the workbook, and one whose corner is not where its place says in the text, and writes nothing for either', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    const [first, second, ...others] = sheet.getObjects();
+    const spans = second.spans.from as { start: number; end: number; tag: string };
+    sheet.setObjects([{ ...first, drawing: 'xl/drawings/not-there.xml' }, { ...second, spans: { ...second.spans, from: { ...spans, start: spans.start + 2 } } }, ...others]);
+    wb.recordHistory();
+    sheet.insertRows(0, 1);
+    const out = await save(wb);
+    const lines = kept(out.warnings).filter((l) => !/part xl\/charts/.test(l));
+    expect(lines).toEqual(expect.arrayContaining([
+      `${KEPT_ANCHOR_ID}: sheet "Grid", picture "Red square" B9: its anchors are inside a drawing or a legacy drawing the editor does not read or cannot write again, and stay where the file had them.`,
+      `${KEPT_ANCHOR_ID}: sheet "Grid", picture "Cropped photo" D9:F12: its anchors are inside a drawing or a legacy drawing the editor does not read or cannot write again, and stay where the file had them.`,
+    ]));
+    const base = corners(await original('grid-objects.xlsx'));
+    expect(corners(out.drawing)['Red square']).toEqual(base['Red square']);
+    expect(corners(out.drawing)['Cropped photo']).toEqual(base['Cropped photo']);
+    // the others moved
+    expect(corners(out.drawing)['Sales chart'][0][1]).toBe(base['Sales chart'][0][1] + 1);
   });
 });

@@ -10,7 +10,7 @@ import type { ImportLossItem, ImportLossReport } from '@b32nio/spindle-shared';
 const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const X14 = 'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"';
-const XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+const XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
 
 interface SheetSpec {
   name?: string;
@@ -36,7 +36,7 @@ interface Spec {
   workbookHead?: string;
   styles?: string;
   sharedStrings?: string;
-  files?: Record<string, string>;
+  files?: Record<string, string | Uint8Array>;
 }
 
 const STYLES = (inner = '') => `<styleSheet ${MAIN}>${inner}</styleSheet>`;
@@ -934,6 +934,29 @@ describe('drawing objects', () => {
     expect(item(report, 'xlsx.objects.shapes')).toMatchObject({ count: 5, where: ['D'] });
     expect(item(report, 'xlsx.objects.textBoxes')).toMatchObject({ count: 1 });
     expect(ids(report)).not.toContain('xlsx.charts');
+  });
+
+  describe('pictures (S16: the ones the editor draws are not reported)', () => {
+    const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
+    const EMF = Uint8Array.from([1, 0, 0, 0, ...new Array<number>(36).fill(0), 0x20, 0x45, 0x4d, 0x46, 0, 0, 0, 0]);
+    const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    const pic = (embed: string | undefined, id = 2) => anchor(`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="P"/></xdr:nvPicPr><xdr:blipFill>${embed === undefined ? '<a:blip/>' : `<a:blip r:embed="${embed}"/>`}</xdr:blipFill></xdr:pic>`);
+    const pics = (inner: string, rels: string[], files: Record<string, Uint8Array | string>) =>
+      build({ sheets: [{ name: 'D', tail: '', rels: [rel('rId1', 'drawing', '../drawings/drawing1.xml')] }], files: { 'xl/drawings/drawing1.xml': drawing(inner), 'xl/drawings/_rels/drawing1.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`, ...files } });
+
+    it('reports only the pictures that are not drawn: a metafile, a picture with no image named, one whose part is missing or outside the package', async () => {
+      const bytes = await pics(
+        pic('rId1', 2) + pic('rId1', 3) + pic('rId2', 4) + pic('rId3', 5) + pic(undefined, 6) + pic('rId4', 7) + pic('rId5', 8),
+        [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/b.emf'), rel('rId3', 'image', '../media/c.svg'), rel('rId4', 'image', '../media/gone.png'), rel('rId5', 'image', 'https://example.com/x.png', true)],
+        { 'xl/media/a.png': PNG, 'xl/media/b.emf': EMF, 'xl/media/c.svg': SVG }
+      );
+      expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 4, state: 'kept', where: ['D'] });
+    });
+
+    it('reports nothing for a workbook whose pictures are all drawn (and does not call their parts orphans)', async () => {
+      const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/c.svg')], { 'xl/media/a.png': PNG, 'xl/media/c.svg': SVG });
+      expect(ids(await detectXlsxLoss(bytes))).not.toContain('xlsx.images');
+    });
   });
 
   it('counts a chart once even when its markup is repeated in a compatibility fallback', async () => {
