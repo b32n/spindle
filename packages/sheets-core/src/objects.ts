@@ -263,15 +263,31 @@ function resolveCorner(sheet: ObjectPlaces, c: ObjectCorner, toward: 'after' | '
 /** The place the file had a corner at, for an object that stays. */
 const fileCorner = (c: ObjectCorner): ResolvedCorner => ({ row: c.row, col: c.col, rowOff: c.rowOff, colOff: c.colOff });
 
-/** Where `object` is now: its corners at the rows and columns they are at (an absolute anchor has none and does not move), or where the file had it with the reason it stays. */
+/**
+ * The bottom right corner of a two-cell anchor that does not resize (`editAs="oneCell"`): where `a` (the top left now) puts it when the anchor keeps the extent the file gave it, as many rows
+ * and columns on and the file's offsets into the last cell. The extent is the file's own (the rows and columns between its corners), so it is the same on every peer.
+ */
+function keepExtent(a: ResolvedCorner, from: ObjectCorner, to: ObjectCorner): ResolvedCorner {
+  return { row: Math.min(MAX_ROW, a.row + (to.row - from.row)), col: Math.min(MAX_COL, a.col + (to.col - from.col)), rowOff: to.rowOff, colOff: to.colOff };
+}
+
+/**
+ * Where `object` is now: its corners at the rows and columns they are at (an absolute anchor has none and does not move), or where the file had it with the reason it stays.
+ *
+ * A two-cell anchor says what a change of the cells under it does to it, in `editAs` (ECMA-376 Part 1, ST_EditAs: `twoCell` is "move and size with cells", `oneCell` is "move with cells but
+ * do not resize", `absolute` is "do not move or resize"; `twoCell` when the attribute is missing or not one of the three). So both corners follow their cells for `twoCell`; `oneCell` keeps the
+ * top left corner with its cell and the extent the file gave (`keepExtent`: an insert or a delete inside the object does not make it taller or wider); `absolute` is where the file had it, whatever
+ * is inserted or deleted (it stays by its own rule, not because anything was lost, so nothing is told). Not Excel-verified (D8).
+ */
 export function resolveObject(sheet: ObjectPlaces, object: SheetObject): ResolvedObject {
-  const { from, to } = object.anchor;
+  const { from, to, editAs } = object.anchor;
   if (from === undefined) return { object };
+  if (to !== undefined && editAs === 'absolute') return { object, from: fileCorner(from), to: fileCorner(to) };
   const a = resolveCorner(sheet, from, 'after');
   const b = to === undefined ? undefined : resolveCorner(sheet, to, 'before');
-  // a corner with nowhere to be, or a range with nothing left between its corners (all its rows or all its columns were deleted)
+  // a corner with nowhere to be, or a range with nothing left between its corners (all its rows or all its columns were deleted): whatever the anchor does with its size, it stays
   const gone = a === undefined || (to !== undefined && (b === undefined || a.row > b.row || a.col > b.col));
-  if (!gone) return { object, from: a, ...(b ? { to: b } : {}) };
+  if (!gone) return { object, from: a, ...(b ? { to: editAs === 'oneCell' ? keepExtent(a, from, to as ObjectCorner) : b } : {}) };
   const unresolved = [from, ...(to ? [to] : [])].some((c) => sheet.keptHeirs?.has(`r:${c.rowId}`) === true || sheet.keptHeirs?.has(`c:${c.colId}`) === true);
   return { object, from: fileCorner(from), ...(to ? { to: fileCorner(to) } : {}), stays: unresolved ? 'deleted' : 'absent' };
 }

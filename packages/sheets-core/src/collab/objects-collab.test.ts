@@ -265,6 +265,47 @@ describe('a room that holds objects', () => {
     [ha, hb].forEach((h) => h.detach());
   });
 
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('editAs oneCell and absolute: an insert inside them by one peer and a delete of a corner row by the other, released %s: the same places and the same drawing on every peer and a late joiner, the oneCell picture keeps its extent and the absolute callout its cells', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const room = `o-edit-${release.join('')}`;
+    const a = await opened();
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
+    await settle();
+    gates.forEach((g) => g.gate());
+    // rows 9 and 14 (0-based) are inside "Cropped photo" (8 to 11) and the callout (13 to 16); row 8 is the top corner row of the picture, row 16 the bottom corner row of the callout
+    edit(a, (s) => {
+      s.insertRows(9, 2);
+      s.insertRows(15, 1);
+    });
+    edit(b, (s) => {
+      s.deleteRows(8, 1);
+      s.deleteRows(16, 1);
+    });
+    release.forEach((i) => gates[i].release());
+    await settle();
+    expect(where(a)).toEqual(where(b));
+    const late = new WorkbookImpl('late', 'L');
+    const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
+    await settle();
+    expect(where(late)).toEqual(where(a));
+    const [fromA, fromB, fromLate] = [await drawingOf(a), await drawingOf(b), await drawingOf(late)];
+    expect(fromA.text).toBe(fromB.text);
+    expect(fromA.text).toBe(fromLate.text);
+    expect(fromA.told).toEqual(fromB.told);
+    for (const wb of [a, b, late]) {
+      const photo = sheetOf(wb).getResolvedObjects().find((r) => r.object.name === 'Cropped photo');
+      const callout = sheetOf(wb).getResolvedObjects().find((r) => r.object.name === 'Callout');
+      // the picture is three rows tall as the file had it where it is placed (or, when the two edits left its top row with no place to be, where the file had it: the same on every peer, as the plain two-cell ones do); the callout is at the rows and columns of the file
+      expect([undefined, 'deleted']).toContain(photo?.stays);
+      expect(photo?.stays === undefined ? (photo?.to?.row as number) - (photo?.from?.row as number) : 3).toBe(3);
+      expect(callout).toMatchObject({ from: { row: 13, col: 7 }, to: { row: 16, col: 9 } });
+      expect(callout?.stays).toBeUndefined();
+    }
+    [ha, hb, hl].forEach((h) => h.detach());
+  });
+
   it('a sort by one peer keeps the objects at their places on every peer, and is written under the current version even when the room was version 7', async () => {
     const a = await opened();
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-sort' });

@@ -261,6 +261,66 @@ describe('resolveObject: where an object is now, from the order maps and the hei
     expect(resolveObject(places({}, {}, new Map([['r:r5', { a: ['x'] }]])), o).stays).toBe('deleted');
   });
 
+  describe('a two-cell anchor says what a change of the cells does to it (editAs, ECMA-376 ST_EditAs)', () => {
+    const anchored = (editAs: 'twoCell' | 'oneCell' | 'absolute' | undefined, off = 0): SheetObject => object({ anchor: { type: 'twoCell', from: corner(2, 1, { rowOff: 7, colOff: 8 }), to: corner(5, 4, { rowOff: 9 + off, colOff: 3 }), ...(editAs ? { editAs } : {}) } });
+    // two rows inserted before row 3, inside the object (its rows are 2 to 5), and a column inserted before column 2, inside it (columns 1 to 4)
+    const inside = places({ r2: 2, r5: 7 }, { c1: 1, c4: 5 });
+    // two rows and a column inserted above and before it
+    const before = places({ r2: 4, r5: 7 }, { c1: 2, c4: 5 });
+
+    it('moves and sizes with the cells by default and for twoCell (an insert inside makes it bigger)', () => {
+      for (const editAs of [undefined, 'twoCell'] as const) {
+        expect(resolveObject(inside, anchored(editAs))).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 7, col: 5 } });
+        expect(resolveObject(before, anchored(editAs))).toMatchObject({ from: { row: 4, col: 2 }, to: { row: 7, col: 5 } });
+      }
+    });
+
+    it('oneCell moves with its top left cell and keeps the rows and columns the file gave it, and the offsets into the last cell: an insert or a delete inside does not resize it', () => {
+      const o = anchored('oneCell');
+      expect(resolveObject(inside, o)).toEqual({ object: o, from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
+      // two rows and a column inserted above and before it: it moves, three rows tall and three columns wide as before
+      expect(resolveObject(before, o)).toMatchObject({ from: { row: 4, col: 2, rowOff: 7, colOff: 8 }, to: { row: 7, col: 5, rowOff: 9, colOff: 3 } });
+      // a row of it deleted (row 3 is not in the maps): the corners are the same for the lines that stay
+      expect(resolveObject(places({ r2: 2, r5: 4 }, { c1: 1, c4: 3 }), o)).toMatchObject({ from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+    });
+
+    it('oneCell: a deleted top corner moves onto its heir (offset 0) and the rest of the extent follows it; a deleted bottom corner changes nothing', () => {
+      const o = anchored('oneCell');
+      const heirs: KeptHeirs = new Map([['r:r2', { a: ['r3'], b: ['r1'] }], ['r:r5', { a: ['r6'], b: ['r4'] }]]);
+      const r = resolveObject(places({ r3: 2, r4: 3, r1: 1 }, { c1: 1, c4: 4 }, heirs), o);
+      expect(r.stays).toBeUndefined();
+      expect(r.from).toEqual({ row: 2, col: 1, rowOff: 0, colOff: 8 });
+      expect(r.to).toEqual({ row: 5, col: 4, rowOff: 9, colOff: 3 });
+    });
+
+    it('oneCell stays, and says so, when every row it covered is deleted, as any anchor does; and is kept within the sheet', () => {
+      const o = anchored('oneCell');
+      const heirs: KeptHeirs = new Map([['r:r2', { a: ['r6'] }], ['r:r5', { b: ['r1'] }]]);
+      expect(resolveObject(places({ r6: 2, r1: 1 }, { c1: 1, c4: 4 }, heirs), o)).toMatchObject({ stays: 'deleted', from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+      const edge = resolveObject(places({ r2: 1_048_574, r5: 1_048_575 }, { c1: 16_383, c4: 16_383 }), o);
+      expect(edge).toMatchObject({ from: { row: 1_048_574, col: 16_383 }, to: { row: 1_048_575, col: 16_383 } });
+    });
+
+    it('absolute is where the file had it whatever is inserted or deleted, and nothing is told for it', () => {
+      const o = anchored('absolute');
+      for (const sheet of [inside, before, places({}, {}), places({}, {}, new Map([['r:r2', { a: ['x'] }]]))]) {
+        expect(resolveObject(sheet, o)).toEqual({ object: o, from: { row: 2, col: 1, rowOff: 7, colOff: 8 }, to: { row: 5, col: 4, rowOff: 9, colOff: 3 } });
+      }
+      expect(patchesFor(resolveObject(before, o))).toEqual([]);
+    });
+
+    it('writes only what moved: nothing for a oneCell object inside which rows were inserted, the corners of one that moved as a whole', () => {
+      expect(patchesFor(resolveObject(inside, anchored('oneCell')))).toEqual([]);
+      expect(patchesFor(resolveObject(inside, anchored('twoCell'))).map((p) => p.span.tag)).toEqual(['xdr:to']);
+      expect(patchesFor(resolveObject(before, anchored('oneCell'))).map((p) => p.span.tag)).toEqual(['xdr:from', 'xdr:to']);
+    });
+
+    it('is not for a one-cell or absolute anchor: editAs is only read on two corners', () => {
+      const one = object({ anchor: { type: 'oneCell', from: corner(3, 3), editAs: 'absolute' }, spans: { from: span(1, 5) } });
+      expect(resolveObject(places({ r3: 9 }, { c3: 2 }), one)).toEqual({ object: one, from: { row: 9, col: 2, rowOff: 0, colOff: 0 } });
+    });
+  });
+
   it('resolves a list in order', () => {
     const list = [object({ id: 'a' }), object({ id: 'b' })];
     expect(resolveObjects(identity([2, 5], [1, 4]), list).map((r) => r.object.id)).toEqual(['a', 'b']);

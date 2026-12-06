@@ -147,7 +147,7 @@ def grid_objects(path):
                f'<xdr:twoCellAnchor>{_from(8, 8, (10, 11))}{_pic(4, "Metafile", ids["image4.emf"])}</xdr:twoCellAnchor>'
                f'<xdr:absoluteAnchor><xdr:pos x="3810000" y="3810000"/><xdr:ext cx="304800" cy="304800"/>{_pic(5, "Corner GIF", ids["image5.gif"])}</xdr:absoluteAnchor>'
                f'<xdr:twoCellAnchor>{_from(1, 13, (6, 25))}{frame}</xdr:twoCellAnchor>'
-               f'<xdr:twoCellAnchor>{_from(7, 13, (9, 16))}{_shape(30, "Callout", "Look here", prst="wedgeRectCallout")}</xdr:twoCellAnchor>'
+               f'<xdr:twoCellAnchor editAs="absolute">{_from(7, 13, (9, 16))}{_shape(30, "Callout", "Look here", prst="wedgeRectCallout")}</xdr:twoCellAnchor>'
                f'<xdr:twoCellAnchor>{_from(7, 18, (10, 21))}{_shape(31, "Note box", "A text box", box=True)}</xdr:twoCellAnchor>')
     _drawing(b, sh, anchors, rels)
     b.write(path)

@@ -16,7 +16,7 @@
           "sha256": "614c9fe9de9e9b7d54fc466c34183d2f0891a6134ffb228c8fec82e26550a1f1"
         },
         {
-          "bytes": 5446,
+          "bytes": 5464,
           "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
           "name": "xl/drawings/drawing1.xml",
           "rels": [
@@ -51,7 +51,7 @@
               "target": "xl/charts/chart1.xml"
             }
           ],
-          "sha256": "37b9cb281203fb01274ca12d91182071f40170c5791561b4b56113119d6eb971"
+          "sha256": "b53ff57eaeca271ed0eb1a25cd7e97e6dc248f9f4d544b51b201c6c3e236b332"
         },
         {
           "bytes": 213,
@@ -314,6 +314,7 @@
             {
               "alt": "Callout (shape)",
               "anchor": "twoCell",
+              "editAs": "absolute",
               "from": {
                 "at": "H14"
               },

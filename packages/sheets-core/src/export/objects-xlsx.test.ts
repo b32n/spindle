@@ -125,8 +125,45 @@ describe('objects move with their cells', () => {
     const moved = corners((await save(wb)).drawing);
     // every anchor of the drawing that has cells: two rows and one column further (all of them are below row 5 and right of column 0); the absolute one does not move
     expect(Object.keys(moved)).toEqual(Object.keys(before));
-    for (const [name, list] of Object.entries(before)) expect(moved[name]).toEqual(list.map(([c, r]) => [c + 1, r + 2]));
+    // (the callout is editAs absolute: it does not move)
+    for (const [name, list] of Object.entries(before)) expect(moved[name]).toEqual(name === 'Callout' ? list : list.map(([c, r]) => [c + 1, r + 2]));
     expect(moved['Corner GIF']).toEqual([]);
+  });
+
+  it('keeps the size of a two-cell picture that says oneCell and does not move or size one that says absolute, when rows and columns are inserted inside them; the others grow', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    expect(sheet.getObjects().map((o) => [o.name, o.anchor.editAs ?? null]).filter(([, e]) => e !== null)).toEqual([['Cropped photo', 'oneCell'], ['Callout', 'absolute']]);
+    const base = corners(await original('grid-objects.xlsx'));
+    // row 9 (0-based) is inside "Cropped photo" and "Metafile" (rows 8 to 11); row 14 is inside the chart and the callout; column 9 is inside "Metafile" and the callout
+    sheet.insertRows(9, 2);
+    sheet.insertRows(16, 3);
+    sheet.insertCols(9, 1);
+    const out = await save(wb);
+    const moved = corners(out.drawing);
+    // oneCell: the corners are where the file had them in the rows and columns (the insert is below its top and left, inside its extent), so the object has the size it had
+    expect(moved['Cropped photo']).toEqual(base['Cropped photo']);
+    // twoCell (the default): the bottom right corner moved with its cells
+    expect(moved['Metafile']).toEqual([base['Metafile'][0], [11, 13]]);
+    // absolute: where the file had it, though the rows and a column were inserted inside its cells
+    expect(moved['Callout']).toEqual(base['Callout']);
+    expect(kept(out.warnings).filter((l) => !/part xl\/charts\/chart1\.xml/.test(l))).toEqual([]);
+    // the text of the anchors that did not move is the file's, byte for byte
+    for (const name of ['Cropped photo', 'Callout']) {
+      const anchor = (text: string): string => new RegExp(`<xdr:twoCellAnchor[^>]*>(?:(?!</xdr:twoCellAnchor>)[\\s\\S])*name="${name}"[\\s\\S]*?</xdr:twoCellAnchor>`).exec(text)![0];
+      expect(anchor(out.drawing)).toBe(anchor(await original('grid-objects.xlsx')));
+    }
+  });
+
+  it('moves a oneCell picture with its top left cell when rows and columns are inserted before it, and keeps its extent', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    sheet.insertRows(0, 4);
+    sheet.insertCols(0, 2);
+    const base = corners(await original('grid-objects.xlsx'));
+    expect(corners((await save(wb)).drawing)['Cropped photo']).toEqual(base['Cropped photo'].map(([c, r]) => [c + 2, r + 4]));
+    // a row deleted inside it: the corners are still the cells of the file (three rows tall as before) for the rows that stay
+    sheet.deleteRows(4 + 9, 1);
+    const photo = at(sheet, 'Cropped photo');
+    expect([photo.from?.row, photo.to?.row]).toEqual([12, 15]);
   });
 
   it('makes an object taller when rows are inserted inside it, and leaves it when they are inserted below it', async () => {
@@ -145,19 +182,19 @@ describe('objects move with their cells', () => {
   it('follows a delete before it, and a delete of a corner moves the corner onto the line that stays (the object shrinks)', async () => {
     const { wb, sheet } = await opened('grid-objects.xlsx');
     sheet.deleteRows(0, 2);
-    expect(corners((await save(wb)).drawing)['Cropped photo']).toEqual([[3, 6], [5, 9]]);
-    // the first row of "Cropped photo" (now row 6) is deleted: its top corner is the next row, which is now at 6; the picture is two rows tall instead of three
+    expect(corners((await save(wb)).drawing)['Metafile']).toEqual([[8, 6], [10, 9]]);
+    // the first row of "Metafile" (now row 6) is deleted: its top corner is the next row, which is now at 6; the placeholder is two rows tall instead of three
     sheet.deleteRows(6, 1);
-    const photo = at(sheet, 'Cropped photo');
-    expect(photo.stays).toBeUndefined();
-    expect([photo.from?.row, photo.to?.row]).toEqual([6, 8]);
+    const metafile = at(sheet, 'Metafile');
+    expect(metafile.stays).toBeUndefined();
+    expect([metafile.from?.row, metafile.to?.row]).toEqual([6, 8]);
     const out = await save(wb);
-    expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 6], [5, 8]]);
+    expect(corners(out.drawing)['Metafile']).toEqual([[8, 6], [10, 8]]);
     // (the series of the chart name the two rows that were deleted: those are told, the objects are not)
     expect(kept(out.warnings).filter((l) => !/part xl\/charts\/chart1\.xml/.test(l))).toEqual([]);
-    // a deleted column: the right corner of the shape moves to the column before it
-    sheet.deleteCols(9, 1);
-    expect([at(sheet, 'Callout').to?.col]).toEqual([8]);
+    // a deleted column: the right corner of the text box moves to the column before it
+    sheet.deleteCols(10, 1);
+    expect([at(sheet, 'Note box').to?.col]).toEqual([9]);
   });
 
   it('stays where the file had it, and the export says so, when every row it covered is deleted', async () => {
