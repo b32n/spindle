@@ -9,7 +9,7 @@ export interface ImageInfo {
   /** Pixels, when the header gives them (not for an SVG, a metafile or an unreadable header). */
   width?: number;
   height?: number;
-  /** An SVG that is not drawn: over `MAX_SVG_BYTES` (`bytes`), or one that loads other content, runs a script or names something outside itself (`active`). */
+  /** An SVG that is not drawn: over `MAX_SVG_BYTES` (`bytes`), or one that loads other content, runs a script, names something outside itself or writes a character that is not plain (`active`). */
   refused?: 'bytes' | 'active';
 }
 
@@ -148,21 +148,22 @@ function isSvg(b: Uint8Array): boolean {
   return name !== null && (name[0] === 'svg' || name[0].endsWith(':svg')) && (i + 1 + name[0].length >= n || /[\s/>]/.test(text[i + 1 + name[0].length]));
 }
 
-// What an SVG may not hold to be drawn: anything that loads other content (a nested raster image, which a browser decodes inside an SVG used as an image whatever its size, a `data:` URL, an
-// external address, `<use>`, `foreignObject`, a script, an entity), and anything that could spell one in a way these checks do not see (a CSS escape, a character reference inside a tag).
-const ACTIVE: readonly string[] = ['<image', 'feimage', 'data:', 'foreignobject', '<use', '<script', '<iframe', '<embed', '<object', '<audio', '<video', '<!entity', '@import', 'javascript:'];
+// What an SVG may not hold to be drawn. Rules that hold by construction, on the text as written (never on a decoded copy only): no `&` that is not one of the five predefined entities (so no
+// character reference and no entity can spell anything, in text, an attribute, a comment or a CDATA section), no document type, no backslash (a CSS escape). On top of that, tokens of what loads
+// other content or runs code (a nested raster image, which a browser decodes inside an SVG used as an image whatever its size, a `data:` URL, an external address, `<use>`, `foreignObject`, a script).
+const ACTIVE: readonly string[] = ['<image', 'feimage', 'data:', 'foreignobject', '<use', '<script', '<iframe', '<embed', '<object', '<audio', '<video', '<!doctype', '<!entity', '@import', '@font-face', 'javascript:', 'image-set', 'image(', 'cross-fade', 'http', '//'];
 
 /** Whether the SVG whose text is `text` loads other content, runs code or names what is outside it (so is not drawn). A forward scan of the text, which is at most `MAX_SVG_BYTES`. */
 function svgIsActive(text: string): boolean {
-  const t = text.toLowerCase();
-  if (ACTIVE.some((token) => t.includes(token))) return true;
-  // (a backslash is a CSS escape, which can write `url(` another way; a character reference inside a tag can write `data:` or `url(` in an attribute)
-  if (t.includes('\\') || /<[^<>]*&#/.test(t)) return true;
+  if (text.includes('\\') || /&(?!(?:amp|lt|gt|quot|apos);)/.test(text)) return true;
+  // (the namespace declarations are the one place an address is written in every SVG)
+  const t = text.toLowerCase().replace(/xmlns(?::[a-z0-9._-]+)?\s*=\s*(?:"[^"]*"|'[^']*')/g, '');
+  if (ACTIVE.some((token) => t.includes(token)) || /\bsrc\s*:/.test(t)) return true;
   // a link (`href`, `xlink:href`) is a fragment of the document, nothing else; one that is not written in quotes is not XML
   if (/href\s*=\s*[^"'\s]/.test(t)) return true;
   for (const m of t.matchAll(/href\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (!/^\s*#[a-z0-9_.:-]*\s*$/.test(m[1] ?? m[2])) return true;
   // a reference in a style or a presentation attribute (`fill="url(...)"`) is a fragment of the document too
-  return /url\(\s*['"]?\s*(?!#)/.test(t);
+  return /url\s*\(\s*['"]?\s*(?!#)/.test(t);
 }
 
 /** What `bytes` are, by their signature (the Windows metafiles by theirs, an SVG by its root element), with the pixels the header gives. An SVG over `maxSvgBytes` or one that holds what `svgIsActive` finds is `refused`. */

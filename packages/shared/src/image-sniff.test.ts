@@ -136,7 +136,9 @@ describe('sniffImage: vector, metafile and unknown content', () => {
   it('knows an SVG: plain, after a byte order mark, a declaration, comments, a document type, and with a prefix', () => {
     expect(sniffImage(bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toEqual({ format: 'svg' });
     expect(sniffImage(bytes('<svg>'))).toEqual({ format: 'svg' });
-    expect(sniffImage(bytes([0xef, 0xbb, 0xbf], '\n <?xml version="1.0"?><!-- c --><!DOCTYPE svg><svg viewBox="0 0 1 1"/>'))).toEqual({ format: 'svg' });
+    expect(sniffImage(bytes([0xef, 0xbb, 0xbf], '\n <?xml version="1.0"?><!-- c --><svg viewBox="0 0 1 1"/>'))).toEqual({ format: 'svg' });
+    // (a document type before the root is still an SVG, which is then not drawn)
+    expect(sniffImage(bytes('<?xml version="1.0"?><!DOCTYPE svg><svg viewBox="0 0 1 1"/>'))).toEqual({ format: 'svg', refused: 'active' });
     expect(sniffImage(bytes('<s:svg xmlns:s="http://www.w3.org/2000/svg"/>'))).toEqual({ format: 'svg' });
     expect(sniffImage(bytes('<svg'))).toEqual({ format: 'svg' });
   });
@@ -207,7 +209,7 @@ describe('an SVG is drawn only when it holds nothing that loads other content, a
   const PLAIN = [
     '<rect width="9" height="9" fill="#ff0000"/>',
     '<defs><linearGradient id="g"><stop offset="0" stop-color="red"/></linearGradient></defs><rect fill="url(#g)" width="9" height="9"/>',
-    '<defs><path id="p" d="M0 0L9 9"/></defs><text><textPath xlink:href="#p">hi &amp; bye &#169;</textPath></text>',
+    '<defs><path id="p" d="M0 0L9 9"/></defs><text><textPath xlink:href="#p">hi &amp; &lt;bye&gt; &quot;&apos;</textPath></text>',
     '<style>.a { fill: url(#g) }</style><rect class="a" width="1" height="1"/>',
     '<a href="#top"><rect width="1" height="1"/></a>',
   ];
@@ -233,6 +235,8 @@ describe('an SVG is drawn only when it holds nothing that loads other content, a
     ['javascript', '<a href="javascript:alert(1)"/>'],
     ['an external link', '<a xlink:href="http://example.com/x"/>'],
     ['an external link in single quotes', "<a href='//example.com/x'/>"],
+    ['a link to a file in single quotes', "<a href='x.svg'/>"],
+    ['a link to a file in double quotes', '<a href="x.svg"/>'],
     ['a link that is not in quotes', '<a href=#x/>'],
     ['a link to a fragment with something after it', '<a href="#x y z/"/>'],
     ['a url in a style', '<style>.a { fill: url(http://example.com/x) }</style>'],
@@ -240,6 +244,28 @@ describe('an SVG is drawn only when it holds nothing that loads other content, a
     ['a url with nothing in it', '<rect fill="url()"/>'],
     ['a CSS escape', '<style>.a { fill: u\\72l(http://example.com/x) }</style>'],
     ['a character reference inside a tag', '<rect fill="u&#114;l(http://example.com/x)"/>'],
+    ['decimal references in the text of a style (a nested PNG)', '<style>svg{background:&#117;rl(&#100;ata:image/png;base64,iVBORw0KGgo=)}</style>'],
+    ['hex references in the text of a style', '<style>svg{background:&#x75;rl(&#x64;ata:image/png;base64,iVBORw0KGgo=)}</style>'],
+    ['a hex reference in upper case in the text', '<style>svg{background:&#X75;rl(x)}</style>'],
+    ['a reference in the text of a title', '<title>&#104;ttp</title>'],
+    ['a reference in a comment', '<!-- &#117; --><rect/>'],
+    ['a reference in a CDATA section', '<style><![CDATA[a{b:&#117;rl(x)}]]></style>'],
+    ['an entity that is not predefined', '<text>&nbsp;</text>'],
+    ['a predefined entity in the wrong case', '<text>&AMP;</text>'],
+    ['an ampersand with no entity', '<text>a & b</text>'],
+    ['a named entity with no semicolon', '<text>&amp</text>'],
+    ['a document type', '<!DOCTYPE svg [<!ELEMENT a ANY>]>'],
+    ['a CSS escape of a letter in a style text', '<style>svg{background:\\75rl(x)}</style>'],
+    ['a CSS url in upper case with white space', '<style>svg{background:URL (  "x.png")}</style>'],
+    ['image-set in a style', '<style>svg{background:image-set("x.png" 1x)}</style>'],
+    ['an image() function', '<style>svg{background:image("x.png")}</style>'],
+    ['cross-fade in a style', '<style>svg{background:cross-fade(red, blue)}</style>'],
+    ['a font face with a source', '<style>@font-face{font-family:a;src : local(x)}</style>'],
+    ['a src declaration in a rule', '<style>a{SRC\n:x}</style>'],
+    ['an address in the text of an element', '<desc>see http://example.com</desc>'],
+    ['a protocol-relative address in the text of an element', '<desc>//example.com/x</desc>'],
+    ['a data URL in the text of an element in upper case', '<desc>DATA:image/png;base64,AAAA</desc>'],
+    ['a base outside the document', '<rect xml:base="x"/><desc>HTTP</desc>'],
   ] as Array<[string, string]>;
   it.each(ACTIVE)('refuses %s: it is an SVG, kept and not drawn', (_name, inner) => {
     const info = sniffImage(svg(inner));

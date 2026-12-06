@@ -955,6 +955,16 @@ describe('drawing objects', () => {
       expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 4, state: 'kept', where: ['D'] });
     });
 
+    it('does not tell a picture the file hides (hidden on its properties): it is not drawn, Excel does not show it either, and it is the one stated exception to every picture not drawn being told', async () => {
+      const rels = [rel('rId1', 'image', '../media/a.png')];
+      const files = { 'xl/media/a.png': PNG };
+      const hidden = placed('<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="P" hidden="1"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic>');
+      expect(ids(await detectXlsxLoss(await pics(hidden, rels, files)))).not.toContain('xlsx.images');
+      // (beside a picture that is told, the text says so)
+      const report = await detectXlsxLoss(await pics(hidden + pic('rId2', 3), [...rels, rel('rId2', 'image', '../media/b.emf')], { ...files, 'xl/media/b.emf': EMF }));
+      expect(item(report, 'xlsx.images')).toMatchObject({ count: 1, effect: expect.stringContaining('hides (hidden on its properties) is neither drawn nor listed here') });
+    });
+
     it('reports a picture inside a group (at any depth) as not drawn, though its format is one the editor draws: the group is kept as one placeholder, and a picture beside it is drawn', async () => {
       const inner = (id: number): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="P"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic>`;
       const group = (id: number, body: string): string => `<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="${id}" name="G"/></xdr:nvGrpSpPr>${body}</xdr:grpSp>`;
