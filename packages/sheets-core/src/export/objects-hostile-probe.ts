@@ -15,6 +15,10 @@ const started = Date.now();
   const resolved = sheet.getResolvedObjects();
   sheet.insertRows(0, 1);
   sheet.deleteCols(0, 1);
+  // sizes above and before the objects (they have editAs oneCell and absolute: the corners are worked out again from the sizes)
+  sheet.setRowHeight(0, 50);
+  sheet.setColWidth(0, 30);
+  sheet.hideRow(1);
   const warnings: string[] = [];
   const out = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
   console.log(JSON.stringify({ ms: Date.now() - started, objects: sheet.getObjects().length, rest: sheet.config.objectsRest ?? 0, resolved: resolved.length, stays: sheet.getResolvedObjects().filter((r) => r.stays !== undefined).length, loss: loss.items.map((i) => i.id), warnings: warnings.length, written: out.length }));

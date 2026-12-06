@@ -57,6 +57,15 @@ describeHeavy('hostile drawings through the model, in child processes', () => {
     expect(r.out).toMatchObject({ objects: 20_000, rest: 0, resolved: 20_000, stays: 0 });
   });
 
+  it('20,000 two-cell objects at the far corners that keep their size (oneCell) or their distance (absolute), the rows above them resized and hidden: every one is placed again from the sizes, in a small heap and in time', async () => {
+    const anchors = Array.from({ length: 20_000 }, (_, i) => `<xdr:twoCellAnchor editAs="${i % 2 === 0 ? 'oneCell' : 'absolute'}">${corner('from', 16_383 - (i % 100), 1_048_000 - i)}${corner('to', 16_383, 1_048_575)}${pic('rId1')}</xdr:twoCellAnchor>`).join('');
+    const bytes = await pack(anchors, { 'xl/media/a.png': png(4, 4) });
+    expect(bytes.length).toBeLessThan(20 * 1024 * 1024);
+    const r = run(bytes);
+    expect({ status: r.status, signal: r.signal }).toEqual({ status: 0, signal: null });
+    expect(r.out).toMatchObject({ objects: 20_000, rest: 0, resolved: 20_000, stays: 0 });
+  });
+
   it('an SVG that holds a script and a picture whose header says 60,000 by 60,000 pixels: kept, one drawn as an image only, the other a placeholder; the script is never run', async () => {
     const anchors = `<xdr:oneCellAnchor>${corner('from', 1, 1)}<xdr:ext cx="10" cy="10"/>${pic('rId2')}</xdr:oneCellAnchor><xdr:oneCellAnchor>${corner('from', 2, 2)}<xdr:ext cx="10" cy="10"/>${pic('rId1')}</xdr:oneCellAnchor>`;
     const r = run(await pack(anchors, { 'xl/media/a.png': png(60_000, 60_000), 'xl/media/b.svg': SVG }));
