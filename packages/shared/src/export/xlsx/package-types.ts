@@ -461,6 +461,8 @@ export interface XlsxOpaqueObject {
   /** `cNvPr@name` and the alternative text (`descr`, else `title`), cut at 2,000 characters. */
   name?: string;
   alt?: string;
+  /** `cNvPr@hidden`: the file hides the object (Excel's selection pane), so it is not drawn. */
+  hidden?: true;
   /** The drawing part the object is in. */
   drawing: string;
   /** The parts the object shows or names (the picture's image, the chart), by name, as the relationships of the drawing resolve them. */

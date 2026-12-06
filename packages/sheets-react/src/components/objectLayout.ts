@@ -82,6 +82,8 @@ export function placeObjects(sheet: GeometrySheet, resolved: readonly ResolvedOb
   const y = (row: number, off: number): number => starts.rows[row] + off / EMU_PER_PX - (row < view.frozenRows ? 0 : view.scrollTop);
   const x = (col: number, off: number): number => starts.cols[col] + off / EMU_PER_PX - (col < view.frozenCols ? 0 : view.scrollLeft);
   for (const { object, from, to } of resolved) {
+    // (an object the file hides is kept and saved back, and not drawn)
+    if (object.hidden === true) continue;
     const size = object.size === undefined ? DEFAULT_PX : { w: object.size.cx / EMU_PER_PX, h: object.size.cy / EMU_PER_PX };
     let box: { x: number; y: number; w: number; h: number };
     if (from === undefined) {

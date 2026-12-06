@@ -82,6 +82,10 @@ describe('placeObjects: where each object is on the screen', () => {
     expect(reads).toBeGreaterThan(first + 5);
   });
 
+  it('leaves out an object the file hides', () => {
+    expect(rects([two([2, 1], [5, 4], { hidden: true }), two([2, 1], [5, 4])])).toEqual([[100, 40, 300, 60]]);
+  });
+
   it('places nothing for an empty list', () => {
     expect(placeObjects(sheet(), [], view())).toEqual({ placed: [], omitted: 0 });
   });

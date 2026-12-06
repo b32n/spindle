@@ -54,6 +54,8 @@ export interface SheetObject {
   name?: string;
   /** The alternative text the file gives. */
   alt?: string;
+  /** The file hides the object (`hidden` on its properties): it is kept and written back, and not drawn. */
+  hidden?: true;
   /** The kept parts the object shows or names (the picture's image, the chart), by name and hash. */
   partRefs: Array<{ name: string; hash: string }>;
   image?: ObjectImage;
@@ -143,6 +145,7 @@ export function sanitizeSheetObject(value: unknown): SheetObject | undefined {
   if (sizeOk) out.size = { cx: (size as { cx: number }).cx, cy: (size as { cy: number }).cy };
   if (text(name, MAX_NAME)) out.name = own(name);
   if (text(alt, MAX_ALT)) out.alt = own(alt);
+  if (value.hidden === true) out.hidden = true;
   if (isObject(image) && typeof image.format === 'string' && FORMATS.has(image.format) && typeof image.shown === 'boolean') {
     const img: ObjectImage = { format: image.format, shown: image.shown };
     if (whole(image.width, MAX_EMU) && whole(image.height, MAX_EMU)) {
@@ -206,6 +209,7 @@ export function anchorObjects(sheet: ObjectLines, raw: readonly XlsxOpaqueObject
     if (o.size) object.size = o.size;
     if (o.name) object.name = o.name;
     if (o.alt) object.alt = o.alt;
+    if (o.hidden) object.hidden = true;
     if (o.crop) object.crop = o.crop;
     if (o.image) {
       // (a picture whose part was not kept has nothing to draw)

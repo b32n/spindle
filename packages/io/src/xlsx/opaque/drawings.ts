@@ -45,6 +45,7 @@ interface Open {
   name?: string;
   alt?: string;
   title?: string;
+  hidden?: boolean;
   embed?: string;
   crop?: { l: number; t: number; r: number; b: number };
   size?: { cx: number; cy: number };
@@ -156,6 +157,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
     if (o.name) object.name = o.name;
     const alt = o.alt || o.title;
     if (alt) object.alt = alt;
+    if (o.hidden) object.hidden = true;
     const target = o.embed === undefined ? undefined : rels.get(o.embed);
     const chart = o.chart === undefined ? undefined : rels.get(o.chart);
     if (object.kind === 'image' && target !== undefined) object.parts.push(flat(target));
@@ -210,6 +212,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
       if (attrs.name) open.name = truncate(attrs.name, MAX_OBJECT_NAME);
       if (attrs.descr) open.alt = truncate(attrs.descr, MAX_OBJECT_ALT);
       if (attrs.title) open.title = truncate(attrs.title, MAX_OBJECT_ALT);
+      if (attrs.hidden === '1' || attrs.hidden === 'true') open.hidden = true;
     } else if (name === 'cNvSpPr' && (attrs.txBox === '1' || attrs.txBox === 'true')) open.textBox = true;
     else if (name === 'blip' && open.embed === undefined && attrs.embed) open.embed = flat(attrs.embed);
     else if (name === 'srcRect' && open.crop === undefined) open.crop = { l: edge(attrs.l), t: edge(attrs.t), r: edge(attrs.r), b: edge(attrs.b) };

@@ -40,6 +40,8 @@ describe('sanitizeSheetObject: what a peer or a saved document may hold', () => 
   it('rebuilds a valid object of each anchor kind, field by field, with copies of the text', () => {
     const full = object({ kind: 'image', size: { cx: 5, cy: 6 }, name: 'n', alt: 'a', partRefs: [{ name: 'xl/media/a.png', hash: HASH }], image: { format: 'png', width: 3, height: 4, shown: false, why: 'size' }, crop: { l: 0.1, t: 0, r: 0.2, b: 0.3 }, anchor: { type: 'twoCell', from: corner(2, 1), to: corner(5, 4), editAs: 'oneCell' } });
     expect(sanitizeSheetObject(JSON.parse(JSON.stringify(full)))).toEqual(full);
+    expect(sanitizeSheetObject({ ...JSON.parse(JSON.stringify(full)), hidden: true })?.hidden).toBe(true);
+    expect(sanitizeSheetObject({ ...JSON.parse(JSON.stringify(full)), hidden: 'yes' })?.hidden).toBeUndefined();
     const one = object({ anchor: { type: 'oneCell', from: corner(0, 0) }, size: { cx: 1, cy: 1 }, spans: { from: span(1, 5) } });
     expect(sanitizeSheetObject(JSON.parse(JSON.stringify(one)))).toEqual(one);
     const abs = object({ anchor: { type: 'absolute', pos: { x: 5, y: 6 } }, size: { cx: 1, cy: 1 }, spans: {} });
@@ -185,6 +187,7 @@ describe('anchorObjects: a reader’s objects anchored by stable ids', () => {
     const [picture] = anchorObjects(lines(), [raw()], new Map());
     expect(picture.partRefs).toEqual([]);
     expect(picture.image).toEqual({ format: 'png', width: 2, height: 3, shown: false, why: 'missing' });
+    expect(anchorObjects(lines(), [raw({ hidden: true })], new Map())[0].hidden).toBe(true);
     const [plain] = anchorObjects(lines(), [raw({ kind: 'shape', parts: [], image: undefined, crop: undefined, name: undefined, alt: undefined, size: undefined, editAs: undefined, to: undefined, anchor: 'oneCell', spans: { from: span(1, 2) } })], new Map());
     expect(plain.image).toBeUndefined();
     expect(Object.keys(plain).sort()).toEqual(['anchor', 'drawing', 'id', 'kind', 'partRefs', 'spans']);

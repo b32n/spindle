@@ -12,7 +12,7 @@ npm run build
 npx tsx scripts/xlsx-fidelity/lo-check.mts --artifacts <dir>          # also runs the LibreOffice comparison of every fixture
 ```
 
-`<dir>` gets the files below (`1-styles-theme.xlsx` ... `9-names-scopes.xlsx`, the generated `10-generated-20k-x-10.xlsx`, which is never committed, `11-filters-icons-x14.xlsx`, `12` to `21` for the kept content of S15, and `22` to `26`, a fixture opened, **edited** (rows and columns inserted or deleted) and written again).
+`<dir>` gets the files below (`1-styles-theme.xlsx` ... `9-names-scopes.xlsx`, the generated `10-generated-20k-x-10.xlsx`, which is never committed, `11-filters-icons-x14.xlsx`, `12` to `21` for the kept content of S15, and `22` to `26` and `27` to `29` (S16), a fixture opened, **edited** (rows and columns inserted or deleted) and written again).
 Each is a fixture of `fixtures/xlsx` read by the editor and **written again by Spindle**, so it is the writer's output that is checked, not the fixture.
 
 ## The ledger (to be filled in by hand)
@@ -45,6 +45,9 @@ Each is a fixture of `fixtures/xlsx` read by the editor and **written again by S
 | 24 | `24-pivots-shifted.xlsx` | S15: `pivots-slicers.xlsx` with two rows inserted above the pivot table and three rows and a column above and before its source data: the location is A5:B9 and the cache's source B4:E9; after "Refresh all" the pivot table must still be built from the data | | | | | |
 | 25 | `25-charts-shifted.xlsx` | S15: `charts.xlsx` with two rows and a column inserted before the data: the series of the charts follow the data (`Charts!$B$4:$B$8`...) and the charts move with their cells (S16: each chart is where its cells are, two rows down and one column right) | | | | | |
 | 26 | `26-sparklines-deleted.xlsx` | S15: `sparklines.xlsx` with row 3 deleted (its sparklines are not written) and column B deleted (the first column of the data of the others: the data shrinks to the columns that stay, `Sparks!B3:D3`, as Excel shrinks a range; the editor's reading, not Excel-verified): to see whether Excel opens it without a repair prompt and whether the sparklines draw the numbers that stay | | | | | |
+| 27 | `27-grid-objects.xlsx` | S16: `grid-objects.xlsx` written again with no edit: a PNG, a cropped JPEG (two-cell, move but do not size), an SVG with a script (as a picture), a GIF (absolute), an EMF, a clustered column chart, a shape and a text box, each with alternative text: every one of them is where it was in the fixture, the drawing opens without a repair prompt, the pictures keep their crop and alternative text, the chart shows its data | | | | | |
+| 28 | `28-objects-shifted.xlsx` | S16: the same with two rows inserted above the objects and a column before them: every object that has cells is two rows down and one column right (the GIF is at the same place on the sheet), the chart series follow the data (`Grid!$B$3:$B$7`...) | | | | | |
+| 29 | `29-objects-deleted.xlsx` | S16: rows 9 to 12 deleted, the rows the two-cell pictures cover: those pictures stay where the file had them (Excel deletes an object whose rows are deleted; the editor keeps it and tells it with `xlsx.package.keptAnchor`), the others are four rows up: whether Excel opens a file where an object sits on rows the editor kept it on | | | | | |
 
 What to look for: the repair prompt (and the "Removed Records" or "Repaired Records" text it shows), a sheet that is missing or reordered, a threaded
 comment that opens as a note, a filter button that is missing, a dynamic array shown with `@` or `{}`, a number format shown as `General`, the file

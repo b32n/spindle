@@ -112,6 +112,14 @@ describe('what a picture says', () => {
     expect(long.alt).toHaveLength(MAX_OBJECT_ALT);
   });
 
+  it('marks an object the file hides (hidden on its properties, 1 or true) and no other', () => {
+    const at = (attrs: string) => read(oneCell(corner('from', 0, 0), EXT, PIC('rId1', '', `id="1" ${attrs}`))).objects[0].hidden;
+    expect(at('hidden="1"')).toBe(true);
+    expect(at('hidden="true"')).toBe(true);
+    expect(at('hidden="0"')).toBeUndefined();
+    expect(at('')).toBeUndefined();
+  });
+
   it('has no name or alternative text when the file gives none', () => {
     const o = read(oneCell(corner('from', 0, 0), EXT, PIC('rId1', '', 'id="1"'))).objects[0];
     expect(o.name).toBeUndefined();
