@@ -771,7 +771,8 @@ test.describe('sheets: file open / download round-trips', () => {
     const file = await downloadXlsx(page);
     const saved = await JSZip.loadAsync(file.bytes);
     const kept = Object.keys(original.files).filter((n) => /^xl\/(media|charts)\/[^/]+$/.test(n));
-    expect(kept.length).toBe(6);
+    // (five pictures and the chart, and the PNG that is the picture of the SVG with a script as its svgBlip extension)
+    expect(kept.length).toBe(7);
     for (const name of kept) {
       expect(saved.file(name), name).not.toBeNull();
       expect(
