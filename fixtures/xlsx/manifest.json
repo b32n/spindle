@@ -773,7 +773,7 @@
       "title": "LibreOffice: many features",
       "source": {
         "tool": "openpyxl workbook converted by LibreOffice headless (soffice --convert-to xlsx)",
-        "version": "LibreOffice 26.8.3.1, openpyxl 3.1.5",
+        "version": "LibreOffice 25.2.3.2, openpyxl 3.1.5",
         "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
       },
       "license": "Original content authored for this repository (MIT, same as the repo)",

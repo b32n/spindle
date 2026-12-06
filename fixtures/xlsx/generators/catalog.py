@@ -5,6 +5,9 @@ scripts/xlsx-fidelity/constructs.ts, and every construct in that registry must b
 """
 LICENSE = "Original content authored for this repository (MIT, same as the repo)"
 OS = "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+# What the committed producer files (openpyxl, xlsxwriter, LibreOffice) were made with: the binaries are committed and never rebuilt in CI, so this is a record, not a probe of the tools installed
+# here (which change with the box: a manifest that followed them would say a file was made by a tool that did not make it). Change a value only together with the binary it describes.
+RECORDED_VERSIONS = {"openpyxl": "3.1.5", "xlsxwriter": "3.3.4", "libreoffice": "LibreOffice 25.2.3.2"}
 
 
 def f(id, title, constructs, notes, generator, tool="programmatic", ext="xlsx", **extra):
