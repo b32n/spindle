@@ -1,5 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import * as entry from './index';
+import { MAX_KEPT_WARNINGS } from './opaque';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveEnv, resolveKept, unfollowedKept, type KeptNoteAt } from './kept-resolve';
 import { importFromXlsx } from './export/xlsx';
 import type { SheetImpl } from './sheet';
@@ -23,6 +25,13 @@ describe('partText', () => {
     const bad = new Uint8Array([0xff, 0xfe, 0x3c, 0x00]);
     expect(partText(bad)).toBeUndefined();
     expect(partText(bad)).toBeUndefined();
+  });
+});
+
+describe('MAX_KEPT_WARNINGS', () => {
+  it('is one constant: the export tells that many lines one by one and the indicator (sheets-react) lists that many, and the package entry exports it', async () => {
+    expect(entry.MAX_KEPT_WARNINGS).toBe(20);
+    expect(entry.MAX_KEPT_WARNINGS).toBe(MAX_KEPT_WARNINGS);
   });
 });
 
