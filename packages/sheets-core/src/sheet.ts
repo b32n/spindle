@@ -15,7 +15,7 @@ import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from
 import { CommentStore } from './comments';
 import type { SheetOpaqueData } from './opaque';
 import { stampOf } from './stamp';
-import { resolveObjects, type ResolvedObject, type SheetObject } from './objects';
+import { resolveObjects, type ObjectLines, type ResolvedObject, type SheetObject } from './objects';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
 import { getRangeCells } from './utils/range';
@@ -67,6 +67,9 @@ export class CellMap extends Map<string, Cell> {
     return super.set(key, cell);
   }
 }
+
+/** No rows: what a sheet without filters gives. */
+const NO_ROWS: ReadonlySet<number> = new Set();
 
 export class SheetImpl implements Sheet {
   id: string;
@@ -805,27 +808,48 @@ export class SheetImpl implements Sheet {
     return this.config.objects ?? [];
   }
 
-  /** The size of a row in pixels, 0 when it is hidden (what the objects' distances are made of). */
-  rowSize(row: number): number {
-    return this.isRowHidden(row) ? 0 : this.getRowHeight(row);
+  /**
+   * The sizes of the rows and columns the objects' distances are made of (S16): a line has the sheet's default size unless it has one of its own or is hidden, and a row that a filter hides
+   * (`filtered`, the rows `filterHiddenRows` gives: the file writes them hidden, and the grid draws them so) is as hidden as one the sheet hides: size 0. The lines that can differ from the default
+   * are listed, so a distance down a long sheet costs those lines and not every line.
+   */
+  objectLines(filtered: ReadonlySet<number> = NO_ROWS): ObjectLines {
+    const rows = new Set<number>(filtered);
+    for (const id of [...(this.config.rowHeights?.keys() ?? []), ...(this.config.hiddenRows ?? [])]) {
+      const row = this.getRowIndex(id);
+      if (row !== undefined) rows.add(row);
+    }
+    const cols = new Set<number>();
+    for (const id of [...(this.config.colWidths?.keys() ?? []), ...(this.config.hiddenCols ?? [])]) {
+      const col = this.getColIndex(id);
+      if (col !== undefined) cols.add(col);
+    }
+    return {
+      ensureRowId: (row) => this.ensureRowId(row),
+      ensureColId: (col) => this.ensureColId(col),
+      rows: { base: this.config.defaultRowHeight ?? 20, odd: rows, size: (i) => (filtered.has(i) || this.isRowHidden(i) ? 0 : this.getRowHeight(i)) },
+      cols: { base: this.config.defaultColWidth ?? 100, odd: cols, size: (i) => (this.isColHidden(i) ? 0 : this.getColWidth(i)) },
+    };
   }
 
-  /** The size of a column in pixels, 0 when it is hidden. */
-  colSize(col: number): number {
-    return this.isColHidden(col) ? 0 : this.getColWidth(col);
-  }
-
-  private resolvedObjects: { key: string; list: ResolvedObject[] } | undefined;
+  private resolvedObjects: { key: string; filtered: ReadonlySet<number>; list: ResolvedObject[] } | undefined;
 
   /**
    * The objects where their cells are now, read from the order maps and the heirs of deleted corners (so every peer of a room has the same): kept while the structure of the sheet (the order of
-   * its rows and columns, their sizes and visibility) and the objects are the same, so a canvas that asks on every render pays for it once per change.
+   * its rows and columns, their sizes and visibility), the objects and the rows the filters hide (`filtered`: the same set while the cells and filters are the same, as `filterHiddenRows` and
+   * `filterHiddenRowsOf` give it) are the same, so a canvas that asks on every render pays for it once per change. The editor, the export and the import all pass the rows the filters hide, so an
+   * object is where the grid draws it and where the file puts it.
    */
-  getResolvedObjects(): readonly ResolvedObject[] {
+  getResolvedObjects(rows: ReadonlySet<number> = NO_ROWS): readonly ResolvedObject[] {
     const objects = this.config.objects;
     if (objects === undefined) return [];
+    // (no rows is one set, so a sheet without a filter keeps its list when its cells change)
+    const filtered = rows.size === 0 ? NO_ROWS : rows;
     const key = `${this.structureVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(objects)}`;
-    if (this.resolvedObjects?.key !== key) this.resolvedObjects = { key, list: resolveObjects({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), rowSize: (i) => this.rowSize(i), colSize: (i) => this.colSize(i), keptHeirs: this.config.keptHeirs }, objects) };
+    if (this.resolvedObjects?.key !== key || this.resolvedObjects.filtered !== filtered) {
+      const lines = this.objectLines(filtered);
+      this.resolvedObjects = { key, filtered, list: resolveObjects({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), rows: lines.rows, cols: lines.cols, keptHeirs: this.config.keptHeirs }, objects) };
+    }
     return this.resolvedObjects.list;
   }
 

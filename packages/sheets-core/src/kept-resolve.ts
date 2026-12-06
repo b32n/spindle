@@ -3,6 +3,7 @@
 // `onWarning` the lines it gets, so all three say the same, from the order maps of the sheets (which every peer of a room has).
 
 import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
+import { filterHiddenRowsOf } from './features/filter';
 import { heirKey, resolveLine } from './kept-heirs';
 import { objectLabel, objectRange, patchDrawing, patchesFor, type DrawingPatch, type SheetObject } from './objects';
 import { resolveSheetOpaqueNoted, stayPut, type KeptNote } from './opaque';
@@ -93,7 +94,9 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
     const impl = sheet as SheetImpl;
     const where = `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`;
     if (edited.get(sheet.id) === true && unmovedDrawing(impl) > 0) out.notes.push({ what: 'drawing objects that are not modelled', range: '', reason: 'stays', where, sheetId: sheet.id });
-    for (const resolved of impl.getResolvedObjects()) {
+    // (the rows the filters hide are hidden in the file this writes, so the corners are worked out with them hidden)
+    for (const resolved of impl.getResolvedObjects(filterHiddenRowsOf(impl, workbook))) {
+      if (resolved.moved !== undefined) out.notes.push({ what: objectLabel(resolved.object), range: objectRange(resolved.object), reason: 'moved', where, sheetId: sheet.id });
       if (resolved.stays !== undefined) out.notes.push({ what: objectLabel(resolved.object), range: objectRange(resolved.object), reason: resolved.stays, where, sheetId: sheet.id });
       for (const patch of patchesFor(resolved)) {
         const list = patches.get(resolved.object.drawing) ?? [];
@@ -154,6 +157,7 @@ const REASONS: Record<KeptNote['reason'], string> = {
   dropped: 'its row or column was deleted, so it is not written',
   absent: 'the rows or columns the range covered are no longer in the sheet (none of them was deleted: two peers changed the same place at once, and the order of the lines kept one change), so it stays where the file had it',
   absentDropped: 'its row or column is no longer in the sheet (it was not deleted: two peers changed the same place at once, and the order of the lines kept one change), so it is not written',
+  moved: 'the rows or columns it covered were all deleted, so it moved to the first row and column after them and kept its size (it is at the cells where it would have gone, and follows what is inserted there)',
   stays: 'its anchors are inside a drawing or a legacy drawing the editor does not read or cannot write again, and stay where the file had them',
 };
 

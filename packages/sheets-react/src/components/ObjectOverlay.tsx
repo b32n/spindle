@@ -53,10 +53,12 @@ export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, scr
   // (the kept parts of a peer arrive after its objects: the overlay is drawn again when the workbook says it holds more)
   const [, setChanges] = React.useState(0);
   React.useEffect(() => workbook.on('workbookChange', () => setChanges((n) => n + 1)), [workbook]);
-  const resolved = sheet.getResolvedObjects();
+  // (the rows the filters hide are hidden for the distances of the objects too: where the grid draws them, and where the file puts them)
+  const filtered = filterHiddenRows(sheet, workbook);
+  const resolved = sheet.getResolvedObjects(filtered);
   if (resolved.length === 0) return null;
   const view = { scrollTop, scrollLeft, width: Math.max(0, width - headerWidth), height: Math.max(0, height - headerHeight), frozenRows: sheet.getFrozenRows(), frozenCols: sheet.getFrozenCols() };
-  const { placed, omitted } = placeObjects(sheet, resolved, view, MAX_PLACED, filterHiddenRows(sheet, workbook));
+  const { placed, omitted } = placeObjects(sheet, resolved, view, MAX_PLACED, filtered);
   const budget = { left: drawLimit };
   return (
     <div

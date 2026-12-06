@@ -1,4 +1,4 @@
-import { cachedHiddenRows, dateStringToExcelSerial, dateTimeStringToExcelSerial, excelDateToJS } from '@b32nio/spindle-sheets-core';
+import { filterHiddenRowsOf, dateStringToExcelSerial, dateTimeStringToExcelSerial, excelDateToJS } from '@b32nio/spindle-sheets-core';
 import type { FilterDisplay, SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 
 // What the sheet tabs and the grid take from the sheet properties (S7): which sheets have a tab, how a tab is coloured, what the tab menu
@@ -226,7 +226,7 @@ const DISPLAYS = new WeakMap<object, FilterDisplay>();
 
 /** The rows the sheet's filters hide, computed again only when the sheet changed (not on a scroll, a selection or a repaint). The set is shared: do not change it. */
 export function filterHiddenRows(sheet: SheetImpl, workbook: WorkbookImpl): ReadonlySet<number> {
-  return cachedHiddenRows(sheet, sheet.getFilters(), filterDisplayOf(workbook));
+  return filterHiddenRowsOf(sheet, workbook);
 }
 
 /** Whether the grid draws a row hidden: the sheet hides it, or one of its filters does (`filtered` is `filterHiddenRows`). The canvas and the objects over it use this one rule. */

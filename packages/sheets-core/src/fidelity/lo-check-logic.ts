@@ -20,7 +20,17 @@ export const D8_AFTER = ['filters-icons-x14', 'charts', 'images', 'pivots-slicer
 /** The workbook surface an edit of the D8 files needs (a `WorkbookImpl` of sheets-core has it). */
 export interface EditableWorkbook {
   getSheetIdByName(name: string): string | undefined;
-  getSheet(sheetId?: string): { insertRows(at: number, count: number): void; insertCols(at: number, count: number): void; deleteRows(at: number, count: number): void; deleteCols(at: number, count: number): void; setRowHeight(row: number, height: number): void; setColWidth(col: number, width: number): void };
+  getSheet(sheetId?: string): {
+    insertRows(at: number, count: number): void;
+    insertCols(at: number, count: number): void;
+    deleteRows(at: number, count: number): void;
+    deleteCols(at: number, count: number): void;
+    setRowHeight(row: number, height: number): void;
+    setColWidth(col: number, width: number): void;
+    setCellValue(row: number, col: number, value: unknown): void;
+    setAutoFilter(range: { startRow: number; startCol: number; endRow: number; endCol: number } | undefined): void;
+    setFilter(column: number, filter: { column: number; type: 'text'; criteria: { type: 'equals'; value: string } }): void;
+  };
 }
 
 /**
@@ -38,7 +48,7 @@ export const D8_EDITED: ReadonlyArray<{ name: string; fixture: string; what: str
   // (S16: pictures, a chart, a shape and a text box over the grid, as the editor writes them: with no edit, with two rows and a column inserted above and before them, and with the rows of two-cell objects deleted)
   { name: 'grid-objects', fixture: 'grid-objects', what: 'the objects of the grid written again with no edit: four pictures (PNG, cropped JPEG, a PNG whose svgBlip extension is an SVG that holds a script, a GIF), an EMF, a chart, a shape and a text box', edit: () => undefined },
   { name: 'objects-shifted', fixture: 'grid-objects', what: 'two rows inserted above the objects and a column before them: every object that has cells is two rows down and one column right (the absolute GIF does not move), the chart series follow the data', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 2); s.insertCols(0, 1); } },
-  { name: 'objects-deleted', fixture: 'grid-objects', what: 'rows 9 to 12 deleted, the rows the two-cell pictures cover: those objects stay where the file had them (Excel would delete them) and the export says so (xlsx.package.keptAnchor); the others move up four rows', edit: (wb) => { wb.getSheet().deleteRows(8, 4); } },
+  { name: 'objects-deleted', fixture: 'grid-objects', what: 'rows 9 to 12 deleted, the rows the two-cell objects cover: the cropped picture (oneCell) and the one-cell pictures on them are at the row that took the place of the deleted ones, at their size, and the metafile placeholder (twoCell) stays where the file had it; the export tells each (xlsx.package.keptAnchor); what Excel does with an object whose rows are deleted is not verified; the others move up four rows', edit: (wb) => { wb.getSheet().deleteRows(8, 4); } },
   { name: 'objects-partly-deleted', fixture: 'grid-objects', what: 'rows 11 and 12 deleted, the last two rows the two-cell metafile placeholder (I9:K12, no editAs: it moves and sizes with cells) covers: its bottom corner moves to the start of the row above them (offset 0), so it ends one row higher, the shape the editor gives it and Excel may give another (not Excel-verified); nothing is told, the object stays attached; the cropped picture (oneCell) keeps its size', edit: (wb) => { wb.getSheet().deleteRows(10, 2); } },
   // (S16 review 2: what a two-cell anchor does when cells are inserted inside it depends on its editAs, ECMA-376 ST_EditAs)
   { name: 'objects-keep-size', fixture: 'grid-objects', what: 'two rows inserted before row 10, inside the rows of the cropped picture (D9:F12, editAs oneCell: moves with cells, does not resize) and of the metafile placeholder (I9:K12, no editAs: moves and sizes with cells): the picture keeps its three rows, the placeholder grows to five; the editor\'s reading of editAs, not Excel-verified', edit: (wb) => { wb.getSheet().insertRows(9, 2); } },
@@ -46,7 +56,25 @@ export const D8_EDITED: ReadonlyArray<{ name: string; fixture: string; what: str
   // (S16, ST_EditAs and the sizes of rows and columns: a covered row or column resized does not resize a oneCell object, and an absolute one does not move with the sizes of what is above or before it)
   { name: 'objects-row-taller', fixture: 'grid-objects', what: 'row 10 made 60 px tall (it was 20), inside the rows of the cropped picture (D9:F12, editAs oneCell: keeps its 60 px, so it ends 40 px into row 10 and the file says D9:F10) and the metafile placeholder (I9:K12, twoCell: stays at I9:K12, taller), and above the callout shape (H14:J17, editAs absolute: it does not move, so its cells are two rows up, H12:J15); the editor\'s reading of editAs, not Excel-verified', edit: (wb) => { wb.getSheet().setRowHeight(9, 60); } },
   { name: 'objects-col-wider', fixture: 'grid-objects', what: 'column E made 200 px wide (it was 100), inside the columns of the cropped picture (D9:F12, editAs oneCell: keeps its width, so it ends in column E) and the chart (B14:G26, twoCell: stays at B14:G26, wider), and before the callout shape (H14:J17, editAs absolute: it does not move, so its cells are one column left, G14:I17); the editor\'s reading of editAs, not Excel-verified', edit: (wb) => { wb.getSheet().setColWidth(4, 200); } },
+  // (S16, the rows an autofilter hides count for nothing in a distance, as on the grid and in the file: one file for each editAs, with the filter on column A showing only "show")
+  { name: 'objects-filter-twocell', fixture: 'grid-objects', what: 'a filter hides rows 2 to 12 (the file writes them hidden), the rows above and inside the twoCell objects: the metafile placeholder (I9:K12) and the chart (B14:G26) are at the same cells as in the fixture, the placeholder with its rows hidden (so, as high as the rows that show of them); the editor\'s reading of twoCell, not Excel-verified', edit: (wb) => filterRows(wb, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 0) },
+  { name: 'objects-filter-onecell', fixture: 'grid-objects', what: 'a filter on rows 8 to 24 hides rows 10 and 11, inside the rows of the cropped picture (D9:F12, editAs oneCell: it keeps its height over the rows that show, so it ends two rows lower, at the top of row 14, and the file says so); the editor\'s reading of oneCell, not Excel-verified', edit: (wb) => filterRows(wb, [9, 10], 7) },
+  { name: 'objects-filter-absolute', fixture: 'grid-objects', what: 'a filter hides rows 2 to 12, above the callout shape (H14:J17, editAs absolute: it does not move on the screen, so it is eleven rows lower in the cells, H25:J28, and the file says so); the editor\'s reading of absolute, not Excel-verified', edit: (wb) => filterRows(wb, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11], 0) },
+  // (S16, ruling 20:05: an object that keeps its size, all of whose rows were deleted, is at the first row after them and follows what is inserted there)
+  { name: 'objects-onecell-deleted', fixture: 'grid-objects', what: 'rows 9 to 12 deleted, the rows the cropped picture (D9:F12, editAs oneCell) and the metafile placeholder (I9:K12, twoCell) cover, then two rows inserted above: the picture is at the row that took the place of the deleted ones, three rows tall as before (D9:F11), then two rows lower (D11:F13), told as moved (xlsx.package.keptAnchor); the placeholder stays where the file had it, told; the editor\'s reading, not Excel-verified', edit: (wb) => { const s = wb.getSheet(); s.deleteRows(8, 4); s.insertRows(0, 2); } },
 ];
+
+/**
+ * A filter on column A that shows only "show", for the objects over the grid: the rows in `hidden` (0-based) have another value, the range of the filter begins at row `header` and ends at row 24, and
+ * the rows of `hidden` are the ones it hides.
+ */
+function filterRows(wb: EditableWorkbook, hidden: readonly number[], header: number): void {
+  const s = wb.getSheet();
+  for (let r = Math.max(header, 6); r < 24; r++) s.setCellValue(r, 0, hidden.includes(r) ? 'hide' : 'show');
+  // (the rows from the header to the first row that is data of the sample are the sample's own, North to Centre: they are hidden too when the range begins at the top)
+  s.setAutoFilter({ startRow: header, startCol: 0, endRow: 23, endCol: 2 });
+  s.setFilter(0, { column: 0, type: 'text', criteria: { type: 'equals', value: 'show' } });
+}
 
 /** The name of the file a `D8_EDITED` entry is written as (`22-sparklines-shifted.xlsx`). */
 export const editedArtifactName = (index: number): string => `${index + 22}-${D8_EDITED[index].name}.xlsx`;

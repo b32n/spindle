@@ -19,7 +19,8 @@ afterEach(() => reset());
 const HASH = 'b'.repeat(64);
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(2), ...be32(2), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
-const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>window.__ran = true;</script></svg>');
+const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>');
+const HOSTILE_SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"><script>window.__ran = true;</script></svg>');
 
 const obj = (over: Partial<SheetObject>): SheetObject => ({ id: 'o1', kind: 'shape', anchor: { type: 'twoCell' }, partRefs: [], drawing: 'd', spans: {}, ...over });
 const at = (row: number, col: number, o: Partial<SheetObject>): ResolvedObject => ({ object: obj(o), from: { row, col, rowOff: 0, colOff: 0 }, to: { row: row + 2, col: col + 2, rowOff: 0, colOff: 0 } });
@@ -58,6 +59,16 @@ describe('ObjectOverlay', () => {
     }
   });
 
+  it('asks the sheet for the objects with the rows the filters hide (the one set the layout is given too), so an object is where the file will put it', () => {
+    const resolved = [at(1, 1, {})];
+    const p = props(resolved);
+    const asked: unknown[] = [];
+    (p.sheet as unknown as { getResolvedObjects: (f?: unknown) => ResolvedObject[] }).getResolvedObjects = (f) => (asked.push(f), resolved);
+    render(p);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toBeInstanceOf(Set);
+  });
+
   it('draws a picture as an image element with the alternative text of the file and a data URL (never markup), and a cropped one inside a box that clips it', () => {
     const picture = at(1, 1, { id: 'p', kind: 'image', alt: 'A red square', partRefs: [{ name: 'a.png', hash: HASH }], image: { format: 'png', shown: true }, crop: { l: 0.1, t: 0, r: 0.1, b: 0 } });
     const svg = at(5, 1, { id: 's', kind: 'image', alt: 'Hostile', partRefs: [{ name: 'b.svg', hash: 'c'.repeat(64) }], image: { format: 'svg', shown: true } });
@@ -69,9 +80,21 @@ describe('ObjectOverlay', () => {
     expect((imgs[0].props.style as Record<string, string>).position).toBe('absolute');
     expect(imgs[0].props.draggable).toBe(false);
     // nothing in the page holds the markup of the SVG
-    expect(JSON.stringify(tree)).not.toContain('<script');
+    expect(JSON.stringify(tree)).not.toContain('<rect');
     expect(findAll(tree, (el) => 'dangerouslySetInnerHTML' in el.props)).toEqual([]);
     expect(objects(tree).map((el) => (el.props.style as Record<string, unknown>).overflow)).toEqual(['hidden', 'hidden']);
+  });
+
+  it('does not draw an SVG that holds a script or another image: it is a placeholder, and the page never holds its markup', () => {
+    const HASH_H = '9'.repeat(64);
+    const nested = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg"><image href="data:image/png;base64,${Buffer.from(PNG).toString('base64')}"/></svg>`);
+    const { workbook } = fakeWorkbook([[HASH_H, HOSTILE_SVG], ['8'.repeat(64), nested]]);
+    const hostile = at(1, 1, { id: 'h', kind: 'image', alt: 'Hostile', partRefs: [{ name: 'h.svg', hash: HASH_H }], image: { format: 'svg', shown: true } });
+    const wrapped = at(5, 1, { id: 'n', kind: 'image', partRefs: [{ name: 'n.svg', hash: '8'.repeat(64) }], image: { format: 'svg', shown: true } });
+    const tree = render(props([hostile, wrapped], { workbook }));
+    expect(findAll(tree, (el) => el.type === 'img')).toEqual([]);
+    expect(objects(tree).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn)', 'Picture (kept, not drawn)']);
+    expect(JSON.stringify(tree)).not.toContain('<script');
   });
 
   it('draws a chart, a shape and a picture that is not drawn as placeholders whose label is text, with the name or alternative text as a title', () => {

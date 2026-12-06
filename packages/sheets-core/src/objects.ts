@@ -206,44 +206,69 @@ export const restCount = (v: unknown): number | undefined => (typeof v === 'numb
 
 // ---- anchoring (a file) ----------------------------------------------------------------------------------------------------------------------
 
-/** What anchoring needs of a sheet: the stable id of a row or column, made when the line has none yet, and the size of a line in pixels (0 when it is hidden). */
+/**
+ * The sizes of the lines of one direction (rows or columns) as distances need them: the size every line has unless it is one of `odd`, and the size of a line in pixels (0 when it is hidden: by
+ * the sheet, or by a filter for a row). `odd` holds the lines that can differ from `base` (a size of its own, hidden, filtered): a line not in it is `base`, so a distance to a line a million
+ * lines down is worked out from the odd lines above it, not by walking every line.
+ */
+export interface LineSizes {
+  base: number;
+  odd: Iterable<number>;
+  size(line: number): number;
+}
+
+/** What anchoring needs of a sheet: the stable id of a row or column, made when the line has none yet, and the sizes of its rows and columns. */
 export interface ObjectLines {
   ensureRowId(row: number): string;
   ensureColId(col: number): string;
-  rowSize(row: number): number;
-  colSize(col: number): number;
+  rows: LineSizes;
+  cols: LineSizes;
 }
 
 /**
- * Where the lines of one direction begin (EMU from the start of the sheet, each line's size rounded to a whole number of EMU so the sums are exact), worked out only as far as something asks:
- * an object at the last of a million rows costs nothing while every object is above it. A hidden line has size 0.
+ * Where the lines of one direction begin (EMU from the start of the sheet, each line's size rounded to a whole number of EMU so the sums are exact). A line that is not odd has the base size, so the
+ * start of line `i` is `i` base sizes plus what the odd lines before it add (or take: a hidden line has size 0): a prefix sum over the odd lines, found by binary search. An object at the last of a
+ * million rows costs the odd lines above it (the rows with a height of their own, hidden, or filtered), not a million.
  */
 class Axis {
-  private readonly starts: number[] = [0];
+  private readonly odd: number[];
+  /** `extra[k]`: what the first `k` odd lines add to the sum of base sizes (negative for a line that is smaller than the base). */
+  private readonly extra: number[] = [0];
+  private readonly unit: number;
   constructor(
-    private readonly size: (i: number) => number,
+    lines: LineSizes,
     private readonly count: number
-  ) {}
+  ) {
+    this.unit = Math.round(lines.base * EMU_PER_PX);
+    this.odd = [...new Set(lines.odd)].filter((i) => Number.isInteger(i) && i >= 0 && i < count).sort((x, y) => x - y);
+    for (const i of this.odd) this.extra.push(this.extra[this.extra.length - 1] + Math.round(lines.size(i) * EMU_PER_PX) - this.unit);
+  }
 
   /** The start of line `i` (the end of the last line, from `count`). */
   start(i: number): number {
     const to = Math.min(i, this.count);
-    while (this.starts.length <= to) this.starts.push(this.starts[this.starts.length - 1] + Math.round(this.size(this.starts.length - 1) * EMU_PER_PX));
-    return this.starts[to];
+    // how many odd lines are before `to`
+    let lo = 0;
+    let hi = this.odd.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (this.odd[mid] < to) lo = mid + 1;
+      else hi = mid;
+    }
+    return to * this.unit + this.extra[lo];
   }
 
   /** The line `d` is in (the first one that ends past it: a hidden line, which ends where it begins, is passed) and how far into it, or the last line at 0 when `d` is past the end of all of them. */
   find(d: number): { index: number; off: number } {
-    while (this.starts.length <= this.count && this.starts[this.starts.length - 1] <= d) this.start(this.starts.length);
-    if (this.starts[this.starts.length - 1] <= d) return { index: this.count - 1, off: 0 };
+    if (this.start(this.count) <= d) return { index: this.count - 1, off: 0 };
     let lo = 0;
-    let hi = this.starts.length - 1;
-    while (hi - lo > 1) {
+    let hi = this.count;
+    while (lo < hi) {
       const mid = (lo + hi) >> 1;
-      if (this.starts[mid] <= d) lo = mid;
-      else hi = mid;
+      if (this.start(mid + 1) > d) hi = mid;
+      else lo = mid + 1;
     }
-    return { index: lo, off: d - this.starts[lo] };
+    return { index: lo, off: d - this.start(lo) };
   }
 
   /** `d` as line and offset: the line `index` at `off` when `d` is where that is (a corner of the file that has not been moved is written as it was, whatever its offset), otherwise the line `d` is in. */
@@ -256,12 +281,12 @@ class Axis {
 export class Geometry {
   private r: Axis | undefined;
   private c: Axis | undefined;
-  constructor(private readonly sheet: Pick<ObjectLines, 'rowSize' | 'colSize'>) {}
+  constructor(private readonly sheet: Pick<ObjectLines, 'rows' | 'cols'>) {}
   get rows(): Axis {
-    return (this.r ??= new Axis((i) => this.sheet.rowSize(i), MAX_ROW + 1));
+    return (this.r ??= new Axis(this.sheet.rows, MAX_ROW + 1));
   }
   get cols(): Axis {
-    return (this.c ??= new Axis((i) => this.sheet.colSize(i), MAX_COL + 1));
+    return (this.c ??= new Axis(this.sheet.cols, MAX_COL + 1));
   }
 }
 
@@ -313,9 +338,9 @@ export function anchorObjects(sheet: ObjectLines, raw: readonly XlsxOpaqueObject
 export interface ObjectPlaces {
   getRowIndex(rowId: string): number | undefined;
   getColIndex(colId: string): number | undefined;
-  /** The size of a row or a column now, in pixels, 0 when it is hidden. */
-  rowSize(row: number): number;
-  colSize(col: number): number;
+  /** The sizes of the rows and columns now: a row or column that is hidden, and a row a filter hides, has size 0. */
+  rows: LineSizes;
+  cols: LineSizes;
   keptHeirs?: KeptHeirs;
 }
 
@@ -334,6 +359,8 @@ export interface ResolvedObject {
   from?: ResolvedCorner;
   to?: ResolvedCorner;
   stays?: ObjectStay;
+  /** An object that keeps its size (a one-cell anchor, a two-cell one that says `oneCell`) whose cells were all deleted: it is at the first row and column after them, at its size, and follows what is inserted there later. */
+  moved?: 'deleted';
 }
 
 /**
@@ -376,7 +403,8 @@ function holdPlace(geo: Geometry, c: ObjectCorner, x: number, y: number): Resolv
  * do not Size", `absolute` is "Do not Move or Size with Cells"; `twoCell` when the attribute is missing, as the schema's default). A change of the cells is an insert, a delete, or a resize of a row or
  * a column. So both corners follow their cells for `twoCell`; `oneCell` keeps the top left corner with its cell and the extent in distance the file gave (`keepExtent`); `absolute` is at the distance the
  * file gave from the top left of the sheet (`holdPlace`), so rows or columns inserted, deleted or resized above or before it do not move it, and it is not told (it is not lost). The distance is
- * `anchor.box`, worked out when the file is read; an anchor without it (not a two-cell one, or a peer's that has none) is `twoCell`. Not Excel-verified (D8).
+ * `anchor.box`, worked out when the file is read; an anchor without it (not a two-cell one, or a peer's that has none) is `twoCell`. An anchor that keeps its size and whose cells were all deleted is at
+ * the first row and column after them (`moved`), at its size, and follows what is inserted there; one that follows its cells stays where the file had it. Not Excel-verified (D8).
  */
 export function resolveObject(sheet: ObjectPlaces, object: SheetObject, geo: Geometry = new Geometry(sheet)): ResolvedObject {
   const { from, to, box, editAs } = object.anchor;
@@ -389,9 +417,16 @@ export function resolveObject(sheet: ObjectPlaces, object: SheetObject, geo: Geo
   const keep = fixed !== undefined && editAs === 'oneCell' ? fixed : undefined;
   const a = resolveCorner(sheet, from, 'after');
   const b = to === undefined ? undefined : resolveCorner(sheet, to, 'before');
-  // a corner with nowhere to be, or a range with nothing left between its corners (all its rows or all its columns were deleted): whatever the anchor does with its size, it stays
-  const gone = a === undefined || (to !== undefined && (b === undefined || a.row > b.row || a.col > b.col));
-  if (!gone) return { object, from: a, ...(b ? { to: keep ? keepExtent(geo, a, keep.to, keep.box) : b } : {}) };
+  // an anchor that keeps its size goes with its top left cell, through the heirs when that cell was deleted (the first row and column after the deleted ones): it has its size to keep, not cells to
+  // shrink to. An anchor that follows its cells has nothing left when all its rows or all its columns were deleted (nothing between its corners): it stays where the file had it
+  const keepsSize = to === undefined || keep !== undefined;
+  const between = a !== undefined && to !== undefined && (b === undefined || a.row > b.row || a.col > b.col);
+  const gone = a === undefined || (!keepsSize && between);
+  if (!gone) {
+    // (every cell the object had was deleted: said, so that it is told that it moved)
+    const wholly = keepsSize && (sheet.getRowIndex(from.rowId) === undefined || sheet.getColIndex(from.colId) === undefined) && (to === undefined || between);
+    return { object, from: a, ...(to === undefined ? {} : { to: keep ? keepExtent(geo, a, keep.to, keep.box) : (b as ResolvedCorner) }), ...(wholly ? { moved: 'deleted' as const } : {}) };
+  }
   const unresolved = [from, ...(to ? [to] : [])].some((c) => sheet.keptHeirs?.has(`r:${c.rowId}`) === true || sheet.keptHeirs?.has(`c:${c.colId}`) === true);
   return { object, from: fileCorner(from), ...(to ? { to: fileCorner(to) } : {}), stays: unresolved ? 'deleted' : 'absent' };
 }

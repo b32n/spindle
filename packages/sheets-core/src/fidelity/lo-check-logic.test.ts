@@ -160,7 +160,7 @@ describe('fillBigWorkbook', () => {
 
 describe('the D8 files that are a fixture edited and written again (S15)', () => {
   it('are numbered from 22 and named for what is done to them', () => {
-    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx']);
+    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx']);
   });
 
   it.each(D8_EDITED.map((e) => [e.name, e] as const))('%s: the edit runs on the fixture and what is written is the kept content moved (or told)', async (_name, entry) => {
@@ -210,8 +210,31 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
         /<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>8<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>4<\/xdr:col><xdr:colOff>952500<\/xdr:colOff><xdr:row>11<\/xdr:row>/,
         /<xdr:twoCellAnchor editAs="absolute"><xdr:from><xdr:col>6<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>13<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>8<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>16<\/xdr:row>/,
       ],
+      // (a filter hides rows 2 to 12: the file writes them hidden; the metafile (twoCell) and the chart are at their cells, the oneCell picture keeps three rows that show and ends at row 15, the callout (absolute) is eleven rows lower)
+      'objects-filter-twocell': [
+        /<xdr:twoCellAnchor><xdr:from><xdr:col>8<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>8<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>10<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>11<\/xdr:row>/,
+        /<xdr:twoCellAnchor><xdr:from><xdr:col>1<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>13<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>6<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>25<\/xdr:row>/,
+        /<row r="2"[^>]*hidden="1"/,
+        /<row r="12"[^>]*hidden="1"/,
+      ],
+      // (rows 10 and 11 hidden by the filter: the oneCell picture keeps its three rows that show and ends at row index 13; the callout, absolute, is two rows lower)
+      'objects-filter-onecell': [
+        /<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>8<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>5<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>13<\/xdr:row>/,
+        /<xdr:twoCellAnchor editAs="absolute"><xdr:from><xdr:col>7<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>15<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>9<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>18<\/xdr:row>/,
+        /<row r="10"[^>]*hidden="1"/,
+        /<row r="11"[^>]*hidden="1"/,
+      ],
+      'objects-filter-absolute': [
+        /<xdr:twoCellAnchor editAs="absolute"><xdr:from><xdr:col>7<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>24<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>9<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>27<\/xdr:row>/,
+        /<row r="12"[^>]*hidden="1"/,
+      ],
+      // (rows 9 to 12 deleted, then two rows inserted: the oneCell picture is three rows tall at the row that took the place of the deleted ones, two rows lower; the metafile stays where the file had it)
+      'objects-onecell-deleted': [
+        /<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>10<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>5<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>13<\/xdr:row>/,
+        /<xdr:twoCellAnchor><xdr:from><xdr:col>8<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>8<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>10<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>11<\/xdr:row>/,
+      ],
     };
     for (const pattern of [expected[entry.name]].flat()) expect(text).toMatch(pattern);
-    expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'objects-deleted');
+    expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'objects-deleted' || entry.name === 'objects-onecell-deleted');
   });
 });

@@ -64,7 +64,7 @@ import type { SheetCommentThread } from '../comments';
 import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
 import { MAX_HEIR_ENTRIES, sanitizeLineHeirs, type KeptHeirs, type LineHeirs } from '../kept-heirs';
 import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
-import { MAX_SHEET_OBJECTS, restCount, sanitizeSheetObject, type SheetObject } from '../objects';
+import { MAX_SHEET_OBJECTS, capObjectsForRoom, restCount, sanitizeSheetObject, type SheetObject } from '../objects';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -766,6 +766,13 @@ export function serializeYDocToData(
     if (!sheetMap) continue;
     sheets.push(serializeSheetYMap(sheetMap));
   }
+  // a room holds at most `MAX_ROOM_OBJECTS` objects over all its sheets (each sheet's read is cut to its own cap): the first ones, in the order of the sheets and of the objects, which every
+  // peer has the same, so a peer that spreads objects over many sheets cannot make the room carry more; what is left out is counted as anchors that stay, as a file's is
+  const capped = capObjectsForRoom(sheets.map((s) => ({ name: s.name, objects: s.config.objects, rest: s.config.objectsRest })));
+  sheets.forEach((s, i) => {
+    s.config.objects = capped.sheets[i].objects;
+    s.config.objectsRest = capped.sheets[i].rest;
+  });
 
   // Comment threads live in a flat top-level map keyed "sheetId/threadId";
   // demux them back onto each sheet.

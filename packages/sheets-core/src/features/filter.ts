@@ -128,6 +128,14 @@ export function cachedHiddenRows(sheet: Sheet, filters: Map<number, ColumnFilter
 }
 
 /**
+ * The rows the sheet's filters hide, for a workbook (`cachedHiddenRows` with the number formats and the date system the workbook has): what the grid draws hidden and the file writes hidden. The
+ * objects over the grid, the import and the export all ask here, so they agree on it.
+ */
+export function filterHiddenRowsOf(sheet: Sheet, workbook: { date1904: boolean; getFormatPool(): FilterDisplay['formats'] }): ReadonlySet<number> {
+  return cachedHiddenRows(sheet, sheet.getFilters(), { formats: workbook.getFormatPool(), dateSystem: workbook.date1904 ? 1904 : 1900 });
+}
+
+/**
  * Manages filtering operations for a spreadsheet sheet
  */
 export class FilterManager {

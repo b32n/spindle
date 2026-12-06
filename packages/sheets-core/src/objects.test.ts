@@ -2,6 +2,7 @@ import type { XlsxOpaqueObject } from '@b32nio/spindle-shared/export/xlsx';
 import {
   MAX_ROOM_OBJECTS,
   MAX_SHEET_OBJECTS,
+  Geometry,
   anchorObjects,
   capObjectsForRoom,
   isObjectId,
@@ -17,6 +18,7 @@ import {
   restCount,
   sanitizeSheetObject,
   sanitizeSheetObjects,
+  type LineSizes,
   type ObjectLines,
   type ObjectPlaces,
   type SheetObject,
@@ -33,13 +35,18 @@ function object(over: Partial<SheetObject> = {}): SheetObject {
 
 /** A sheet whose rows and columns are at the places the maps say (a line not in the map is gone). */
 type Sizes = { row?: (i: number) => number; col?: (i: number) => number };
+/** The sizes of lines as `LineSizes`: the lines that are not `base` (looked for in the first `scan`) are the odd ones. */
+const sizesOf = (size: ((i: number) => number) | undefined, base: number, scan: number): LineSizes => {
+  const fn = size ?? (() => base);
+  return { base, odd: Array.from({ length: scan }, (_, i) => i).filter((i) => fn(i) !== base), size: fn };
+};
 /** (rows are 20 px and columns 100 px, unless `sizes` says otherwise: 0 is hidden) */
 function places(rows: Record<string, number>, cols: Record<string, number>, keptHeirs?: KeptHeirs, sizes: Sizes = {}): ObjectPlaces {
   return {
     getRowIndex: (id) => (Object.prototype.hasOwnProperty.call(rows, id) ? rows[id] : undefined),
     getColIndex: (id) => (Object.prototype.hasOwnProperty.call(cols, id) ? cols[id] : undefined),
-    rowSize: sizes.row ?? (() => 20),
-    colSize: sizes.col ?? (() => 100),
+    rows: sizesOf(sizes.row, 20, 2000),
+    cols: sizesOf(sizes.col, 100, 200),
     keptHeirs,
   };
 }
@@ -186,7 +193,7 @@ describe('sanitizeSheetObjects and restCount', () => {
 });
 
 describe('anchorObjects: a reader’s objects anchored by stable ids', () => {
-  const lines = (sizes: Sizes = {}): ObjectLines => ({ ensureRowId: (n) => `R${n}`, ensureColId: (n) => `C${n}`, rowSize: sizes.row ?? (() => 20), colSize: sizes.col ?? (() => 100) });
+  const lines = (sizes: Sizes = {}): ObjectLines => ({ ensureRowId: (n) => `R${n}`, ensureColId: (n) => `C${n}`, rows: sizesOf(sizes.row, 20, 2000), cols: sizesOf(sizes.col, 100, 200) });
   const raw = (over: Partial<XlsxOpaqueObject> = {}): XlsxOpaqueObject => ({
     kind: 'image',
     anchor: 'twoCell',
@@ -422,9 +429,51 @@ describe('resolveObject: where an object is now, from the order maps and the hei
         expect(r.to).toEqual({ row: 5, col: 4, rowOff: 2, colOff: 3 });
       });
 
-      it('stays, and says so, when every row it covered is deleted, as any anchor does', () => {
+      it('when every row it covered is deleted it is at its heir (the first row after them), at its size, told as moved, and it follows what is inserted there later (it does not stay at the cells of the file)', () => {
+        // rows 2 to 5 of the file deleted: the top corner's heir is the row now at 2 (r6), the bottom corner's the row before them (r1)
         const heirs: KeptHeirs = new Map([['r:r2', { a: ['r6'] }], ['r:r5', { b: ['r1'] }]]);
-        expect(resolveObject(places({ r6: 2, r1: 1 }, { c1: 1, c4: 4 }, heirs), anchored('oneCell'))).toMatchObject({ stays: 'deleted', from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+        const o = anchored('oneCell');
+        const r = resolveObject(places({ r6: 2, r1: 1 }, { c1: 1, c4: 4 }, heirs), o);
+        expect(r.stays).toBeUndefined();
+        expect(r.moved).toBe('deleted');
+        // (the offset into the cell it was in is gone with the cell; the size is the file's: 571,502 EMU tall is 3 rows less 2 EMU of 190,500, the bottom corner is 2 EMU into the third row after the heir)
+        expect(r.from).toEqual({ row: 2, col: 1, rowOff: 0, colOff: 8 });
+        expect(r.to).toEqual({ row: 5, col: 4, rowOff: 2, colOff: 3 });
+        // two rows are inserted above it: the heir is two rows down, and the object with it, at the same size
+        const later = resolveObject(places({ r6: 4, r1: 1 }, { c1: 1, c4: 4 }, heirs), o);
+        expect(later.moved).toBe('deleted');
+        expect(later.from).toEqual({ row: 4, col: 1, rowOff: 0, colOff: 8 });
+        expect(later.to).toEqual({ row: 7, col: 4, rowOff: 2, colOff: 3 });
+        // rows of another size under it do not change the size
+        expect(resolveObject(places({ r6: 2, r1: 1 }, { c1: 1, c4: 4 }, heirs, { row: (i) => (i === 3 ? 60 : 20) }), o).to).toMatchObject({ row: 3, rowOff: 381_002 });
+      });
+
+      it('a one-cell anchor whose row or column was deleted is at its heir, told as moved; one whose corner is where it was is not told', () => {
+        const heirs: KeptHeirs = new Map([['r:r2', { a: ['r6'] }]]);
+        const one = object({ anchor: { type: 'oneCell', from: corner(2, 1) }, size: { cx: 100, cy: 100 }, spans: { from: span(10, 20) } });
+        expect(resolveObject(places({ r6: 3 }, { c1: 1 }, heirs), one)).toMatchObject({ moved: 'deleted', from: { row: 3, col: 1, rowOff: 0 } });
+        const colHeirs: KeptHeirs = new Map([['c:c1', { a: ['c7'] }]]);
+        expect(resolveObject(places({ r2: 2 }, { c7: 5 }, colHeirs), one)).toMatchObject({ moved: 'deleted', from: { row: 2, col: 5, colOff: 0 } });
+        expect(resolveObject(places({ r2: 2 }, { c1: 1 }), one).moved).toBeUndefined();
+      });
+
+      it('a top corner that was deleted with the bottom corner still there is moved to its heir without being told (the cells it covers are not all gone)', () => {
+        const heirs: KeptHeirs = new Map([['r:r2', { a: ['r3'] }]]);
+        const r = resolveObject(places({ r3: 2, r5: 5 }, { c1: 1, c4: 4 }, heirs), anchored('oneCell'));
+        expect(r.moved).toBeUndefined();
+        expect(r.stays).toBeUndefined();
+        expect(r.from).toMatchObject({ row: 2, rowOff: 0 });
+      });
+
+      it('has nowhere to be when its top left cell has no heir either (two peers changed the same place at once): it stays where the file had it, told as absent', () => {
+        const r = resolveObject(places({ r5: 5 }, { c1: 1, c4: 4 }), anchored('oneCell'));
+        expect(r).toMatchObject({ stays: 'absent', from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
+        expect(r.moved).toBeUndefined();
+      });
+
+      it('a two-cell anchor that follows its cells (twoCell) still stays where the file had it when every row it covered is deleted', () => {
+        const heirs: KeptHeirs = new Map([['r:r2', { a: ['r6'] }], ['r:r5', { b: ['r1'] }]]);
+        expect(resolveObject(places({ r6: 2, r1: 1 }, { c1: 1, c4: 4 }, heirs), anchored('twoCell'))).toMatchObject({ stays: 'deleted', from: { row: 2, col: 1 }, to: { row: 5, col: 4 } });
       });
     });
 
@@ -667,5 +716,45 @@ describe('capObjectsForRoom: what a room carries', () => {
     expect(fits.sheets.map((s) => s.rest)).toEqual([undefined, 2]);
     expect(capObjectsForRoom(sheets(1, 1, 1, 1, 1, 1, 1, 1), 0).left.where).toHaveLength(5);
     expect(capObjectsForRoom([{ name: 'A', objects: undefined, rest: 3 }]).sheets).toEqual([{ objects: undefined, rest: 3 }]);
+  });
+});
+
+describe('Geometry: distances worked out from the lines that differ from the base, the same as adding every line up', () => {
+  const EMU = 9525;
+  // a layout of 5,000 lines of 20 px of which 300 are another size (0 is hidden), in a fixed pseudo-random order, and the same for a million lines after them
+  let seed = 7;
+  const next = (): number => (seed = (seed * 1_103_515_245 + 12_345) & 0x7fffffff);
+  const own = new Map<number, number>();
+  for (let i = 0; i < 300; i++) own.set(next() % 5000, [0, 5, 33.5, 77, 20, 0][next() % 6]);
+  const sizeOf = (i: number): number => own.get(i) ?? 20;
+  const lines: LineSizes = { base: 20, odd: [...own.keys(), -1, 1.5, Number.NaN, 2_000_000, 7, 7], size: sizeOf };
+  const geo = new Geometry({ rows: lines, cols: lines });
+  const walk = [0];
+  for (let i = 0; i < 5000; i++) walk.push(walk[i] + Math.round(sizeOf(i) * EMU));
+  const unit = 20 * EMU;
+
+  it('gives the start of every line as the sum of the lines before it, past the odd ones and the end of them, and the end of the last line from the count', () => {
+    for (let i = 0; i <= 5200; i++) expect([i, geo.rows.start(i)]).toEqual([i, i <= 5000 ? walk[i] : walk[5000] + (i - 5000) * unit]);
+    expect(geo.rows.start(1_048_576)).toBe(walk[5000] + (1_048_576 - 5000) * unit);
+    expect(geo.rows.start(5_000_000)).toBe(geo.rows.start(1_048_576));
+    expect(geo.cols.start(16_384)).toBe(walk[5000] + (16_384 - 5000) * unit);
+  });
+
+  it('finds the line a distance is in the way a walk does: the first line that ends past it (a hidden line is passed), before the start at a negative offset, the last line at 0 past the end', () => {
+    const naive = (d: number): { index: number; off: number } => {
+      if (d >= walk[5000]) return { index: 5000 + Math.floor((d - walk[5000]) / unit), off: (d - walk[5000]) % unit };
+      let i = 0;
+      while (walk[i + 1] <= d) i++;
+      return { index: i, off: d - walk[i] };
+    };
+    const probes = new Set<number>([0, 1, walk[5000], walk[5000] + 1, walk[5000] + 3 * unit + 7]);
+    for (let i = 0; i < 5000; i += 7) for (const delta of [-1, 0, 1]) probes.add(walk[i] + delta);
+    for (const d of probes) expect([d, geo.rows.find(d)]).toEqual([d, naive(d)]);
+    expect(geo.rows.find(-5)).toEqual({ index: 0, off: -5 });
+    expect(geo.rows.find(geo.rows.start(1_048_576))).toEqual({ index: 1_048_575, off: 0 });
+    expect(geo.rows.find(geo.rows.start(1_048_576) + 99)).toEqual({ index: 1_048_575, off: 0 });
+    // the line that is settled on where the distance is the corner of the file is that corner, whatever its offset
+    expect(geo.rows.settle(40, 12, geo.rows.start(40) + 12)).toEqual({ index: 40, off: 12 });
+    expect(geo.rows.settle(40, 12, geo.rows.start(41))).toEqual(geo.rows.find(geo.rows.start(41)));
   });
 });

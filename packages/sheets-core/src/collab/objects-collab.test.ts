@@ -4,6 +4,7 @@ import * as Y from 'yjs';
 import JSZip from 'jszip';
 import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b32nio/spindle-shared';
 import { exportToXlsx, importFromXlsx } from '../export/xlsx';
+import { filterHiddenRowsOf } from '../features/filter';
 import { roomObjectsItem } from '../export/xlsx-opaque';
 import { KEPT_ANCHOR_ID } from '../kept-resolve';
 import { MAX_ROOM_OBJECTS, type SheetObject } from '../objects';
@@ -62,14 +63,13 @@ const edit = (wb: WorkbookImpl, run: (sheet: SheetImpl) => void): void => {
   run(sheetOf(wb));
 };
 /** Where each object of a peer's sheet is now, by name (the ids of rows are shared, so the places compare across peers). */
+const placed = (wb: WorkbookImpl): ReturnType<SheetImpl['getResolvedObjects']> => sheetOf(wb).getResolvedObjects(filterHiddenRowsOf(sheetOf(wb), wb));
 const where = (wb: WorkbookImpl): unknown =>
-  sheetOf(wb)
-    .getResolvedObjects()
+  placed(wb)
     .map((r) => [r.object.name, r.from && [r.from.row, r.from.col, r.from.rowOff, r.from.colOff], r.to && [r.to.row, r.to.col], r.stays ?? null]);
 /** Every corner of every object of a peer's sheet, offsets and all, and why it stays. */
 const exact = (wb: WorkbookImpl): unknown =>
-  sheetOf(wb)
-    .getResolvedObjects()
+  placed(wb)
     .map((r) => [r.object.name, r.from && Object.values(r.from), r.to && Object.values(r.to), r.stays ?? null]);
 /**
  * What oneCell and absolute promise, from the sizes the sheet has now, added up row by row: "Cropped photo" (oneCell) is as long and as wide (in distance) as the file made it, and "Callout"
@@ -77,11 +77,11 @@ const exact = (wb: WorkbookImpl): unknown =>
  */
 function keepsItsDistance(wb: WorkbookImpl): void {
   const sheet = sheetOf(wb);
-  const rowsTo = (n: number): number => Array.from({ length: n }, (_, i) => Math.round(sheet.rowSize(i) * 9525)).reduce((a, b) => a + b, 0);
-  const colsTo = (n: number): number => Array.from({ length: n }, (_, i) => Math.round(sheet.colSize(i) * 9525)).reduce((a, b) => a + b, 0);
+  const rowsTo = (n: number): number => Array.from({ length: n }, (_, i) => Math.round(sheet.objectLines(filterHiddenRowsOf(sheet, wb)).rows.size(i) * 9525)).reduce((a, b) => a + b, 0);
+  const colsTo = (n: number): number => Array.from({ length: n }, (_, i) => Math.round(sheet.objectLines(filterHiddenRowsOf(sheet, wb)).cols.size(i) * 9525)).reduce((a, b) => a + b, 0);
   const at = (c: { row: number; col: number; rowOff: number; colOff: number }): { x: number; y: number } => ({ x: colsTo(c.col) + c.colOff, y: rowsTo(c.row) + c.rowOff });
-  const photo = sheet.getResolvedObjects().find((r) => r.object.name === 'Cropped photo');
-  const callout = sheet.getResolvedObjects().find((r) => r.object.name === 'Callout');
+  const photo = placed(wb).find((r) => r.object.name === 'Cropped photo');
+  const callout = placed(wb).find((r) => r.object.name === 'Callout');
   const [pBox, cBox] = [photo?.object.anchor.box, callout?.object.anchor.box];
   if (photo?.stays === undefined && photo?.from && photo.to && pBox) {
     expect([at(photo.to).x - at(photo.from).x, at(photo.to).y - at(photo.from).y]).toEqual([pBox.cx, pBox.cy]);
@@ -90,6 +90,15 @@ function keepsItsDistance(wb: WorkbookImpl): void {
     expect([at(callout.from).x, at(callout.from).y]).toEqual([cBox.x, cBox.y]);
     expect([at(callout.to).x - cBox.x, at(callout.to).y - cBox.y]).toEqual([cBox.cx, cBox.cy]);
   }
+}
+
+/** The `[col, row]` of each anchor corner in a drawing's text (`from`, then `to`), by the name of the object. */
+function writtenCorners(drawing: string): Record<string, Array<[number, number]>> {
+  const out: Record<string, Array<[number, number]>> = {};
+  for (const anchor of drawing.matchAll(/<xdr:(?:one|two|absolute)(?:Cell)?Anchor\b.*?<\/xdr:(?:one|two|absolute)(?:Cell)?Anchor>/g)) {
+    out[/<xdr:cNvPr [^>]*name="([^"]*)"/.exec(anchor[0])![1]] = [...anchor[0].matchAll(/<xdr:(?:from|to)><xdr:col>(\d+)<\/xdr:col><xdr:colOff>-?\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/g)].map((m): [number, number] => [Number(m[1]), Number(m[2])]);
+  }
+  return out;
 }
 
 const drawingOf = async (wb: WorkbookImpl): Promise<{ text: string; told: string[] }> => {
@@ -168,6 +177,31 @@ describe('schema 8: the objects in the Y layout', () => {
       ydoc.transact(() => meta.set(OBJECTS_REST_KEY, value));
       expect(readSheetObjects(meta).rest).toBe(rest);
     }
+  });
+
+  it('reads at most MAX_ROOM_OBJECTS over all the sheets of a room, the first ones in the order of the sheets, and counts the rest as anchors that stay: a peer cannot make a room carry more by spreading objects over sheets', async () => {
+    const wb = await opened();
+    wb.addSheet('Second');
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, wb.getData());
+    const good = sheetOf(wb).getObjects()[0];
+    const ids = getWorkbookYTypes(ydoc).sheetIds.toArray();
+    expect(ids).toHaveLength(2);
+    const metaOf = (id: string): Y.Map<unknown> => getSheetYTypes(getWorkbookYTypes(ydoc).sheets.get(id) as Y.Map<unknown>).meta;
+    // 12,000 objects on each of two sheets (each under the cap of a sheet, 20,000), and a count of anchors the second sheet already had
+    ydoc.transact(() => {
+      for (const id of ids) {
+        const meta = metaOf(id);
+        objectKeys(meta).forEach((k) => meta.delete(k));
+        for (let i = 1; i <= 12_000; i++) meta.set(`${OBJECT_KEY_PREFIX}o${String(i).padStart(5, '0')}`, { ...good, id: `o${String(i).padStart(5, '0')}` });
+      }
+      metaOf(ids[1]).set(OBJECTS_REST_KEY, 5);
+    });
+    const data = serializeYDocToData(ydoc);
+    expect(data.sheets.map((s) => [s.config.objects?.length, s.config.objectsRest])).toEqual([[12_000, 0], [MAX_ROOM_OBJECTS - 12_000, 5 + 12_000 - (MAX_ROOM_OBJECTS - 12_000)]]);
+    // the same on every read: the first objects of the second sheet are the ones kept
+    expect(data.sheets[1].config.objects?.[0].id).toBe('o00001');
+    expect(data.sheets[1].config.objects?.[MAX_ROOM_OBJECTS - 12_000 - 1]?.id).toBe(`o${String(MAX_ROOM_OBJECTS - 12_000).padStart(5, '0')}`);
   });
 
   it('writes an object and a count, and skips what is not valid', () => {
@@ -364,6 +398,42 @@ describe('a room that holds objects', () => {
       expect(callout).toMatchObject({ from: { row: 13, col: 7 }, to: { row: 16, col: 9 } });
       expect(callout?.stays).toBeUndefined();
     }
+    [ha, hb, hl].forEach((h) => h.detach());
+  });
+
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('a filter by one peer that hides rows above and inside the objects, a row made taller and a delete by the other, released %s: the same corners and the same drawing on every peer and a late joiner; oneCell keeps its size and absolute its distance over the rows that show', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const room = `o-filter-${release.join('')}`;
+    const a = await opened();
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
+    await settle();
+    gates.forEach((g) => g.gate());
+    // (a filter that shows only "show": rows 1 to 11, above and inside the pictures, are hidden, as the file would write them)
+    a.recordHistory();
+    for (let r = 6; r < 24; r++) a.setCellValue(undefined, r, 0, r < 12 ? 'hide' : 'show');
+    a.setFilter(0, { column: 0, type: 'text', criteria: { type: 'equals', value: 'show' } } as never);
+    edit(b, (s) => {
+      s.setRowHeight(10, 60);
+      s.deleteRows(16, 1);
+    });
+    release.forEach((i) => gates[i].release());
+    await settle();
+    expect(filterHiddenRowsOf(sheetOf(a), a).size).toBeGreaterThan(10);
+    expect(exact(a)).toEqual(exact(b));
+    const late = new WorkbookImpl('late', 'L');
+    const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
+    await settle();
+    expect(exact(late)).toEqual(exact(a));
+    const [fromA, fromB, fromLate] = [await drawingOf(a), await drawingOf(b), await drawingOf(late)];
+    expect(fromA.text).toBe(fromB.text);
+    expect(fromA.text).toBe(fromLate.text);
+    expect(fromA.told).toEqual(fromB.told);
+    for (const wb of [a, b, late]) keepsItsDistance(wb);
+    // the file has the corners the editor placed the objects at, with the rows the filter hides counted as hidden
+    const written = writtenCorners(fromA.text);
+    for (const r of placed(a)) expect([r.object.name, written[r.object.name as string]]).toEqual([r.object.name, [r.from, r.to].filter((c) => c !== undefined).map((c) => [c.col, c.row])]);
     [ha, hb, hl].forEach((h) => h.detach());
   });
 

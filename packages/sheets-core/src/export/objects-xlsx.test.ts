@@ -35,6 +35,7 @@ async function save(wb: WorkbookImpl): Promise<Saved> {
   return { zip, warnings, drawing: await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string') };
 }
 const kept = (warnings: string[]): string[] => warnings.filter((m) => m.startsWith(KEPT_ANCHOR_ID));
+const MOVED = 'the rows or columns it covered were all deleted, so it moved to the first row and column after them and kept its size (it is at the cells where it would have gone, and follows what is inserted there)';
 
 /** The `[col, row]` of each anchor corner of a drawing's text (`from`, then `to`), by the name of the object in the anchor; an absolute anchor has none. */
 function corners(drawing: string): Record<string, Array<[number, number]>> {
@@ -190,27 +191,41 @@ describe('objects move with their cells', () => {
     expect([metafile.from?.row, metafile.to?.row]).toEqual([6, 8]);
     const out = await save(wb);
     expect(corners(out.drawing)['Metafile']).toEqual([[8, 6], [10, 8]]);
-    // (the series of the chart name the two rows that were deleted: those are told, the objects are not)
-    expect(kept(out.warnings).filter((l) => !/part xl\/charts\/chart1\.xml/.test(l))).toEqual([]);
+    // (the series of the chart name the two rows that were deleted: those are told, the objects are not; the two pictures of one cell each that were on the rows deleted at the start moved to the rows after them, and are told)
+    expect(kept(out.warnings).filter((l) => !/part xl\/charts\/chart1\.xml/.test(l))).toEqual([
+      `${KEPT_ANCHOR_ID}: sheet "Grid", picture "Red square" B9: ${MOVED}.`,
+      `${KEPT_ANCHOR_ID}: sheet "Grid", picture "Hostile SVG" G9: ${MOVED}.`,
+    ]);
     // a deleted column: the right corner of the text box moves to the column before it
     sheet.deleteCols(10, 1);
     expect([at(sheet, 'Note box').to?.col]).toEqual([9]);
   });
 
-  it('stays where the file had it, and the export says so, when every row it covered is deleted', async () => {
+  it('when every row it covered is deleted an object that keeps its size is at the first row after them, at its size, and the export tells it; one that follows its cells stays where the file had it, and is told', async () => {
     const { wb, sheet } = await opened('grid-objects.xlsx');
     sheet.deleteRows(8, 4);
+    // "Cropped photo" (D9:F12, oneCell) moves to the row that takes the place of the deleted ones (row 9 of the file is now row 8), as tall as the file made it: 571,500 EMU is three rows of 20 px less nothing
     const photo = at(sheet, 'Cropped photo');
-    expect(photo.stays).toBe('deleted');
+    expect(photo.stays).toBeUndefined();
+    expect(photo.moved).toBe('deleted');
     expect([photo.from?.row, photo.to?.row]).toEqual([8, 11]);
+    // "Metafile" (I9:K12, twoCell) has nothing left to follow: it stays where the file had it
+    const metafile = at(sheet, 'Metafile');
+    expect(metafile.stays).toBe('deleted');
+    expect([metafile.from?.row, metafile.to?.row]).toEqual([8, 11]);
     const out = await save(wb);
-    // the others moved up four rows; the ones that lost every row stay as the file had them
     const lines = kept(out.warnings);
-    expect(lines).toEqual(expect.arrayContaining([`${KEPT_ANCHOR_ID}: sheet "Grid", picture "Cropped photo" D9:F12: the rows or columns the range covered were all deleted, so it stays where the file had it.`]));
-    expect(lines.some((l) => /picture "Red square"/.test(l))).toBe(false);
+    expect(lines).toEqual(expect.arrayContaining([`${KEPT_ANCHOR_ID}: sheet "Grid", picture "Cropped photo" D9:F12: ${MOVED}.`, `${KEPT_ANCHOR_ID}: sheet "Grid", picture "Metafile" I9:K12: the rows or columns the range covered were all deleted, so it stays where the file had it.`]));
+    expect(lines.some((l) => /picture "Red square" B9: the rows or columns the range/.test(l))).toBe(false);
     expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 8], [5, 11]]);
+    expect(corners(out.drawing)['Metafile']).toEqual([[8, 8], [10, 11]]);
     // the chart is below: it moved up four rows
     expect(corners(out.drawing)['Sales chart']).toEqual([[1, 9], [6, 21]]);
+    // and what is inserted at the place of the deleted rows moves it later: two rows above it, and it is two rows down at the same size
+    sheet.insertRows(0, 2);
+    const later = at(sheet, 'Cropped photo');
+    expect([later.from?.row, later.to?.row]).toEqual([10, 13]);
+    expect(corners((await save(wb)).drawing)['Cropped photo']).toEqual([[3, 10], [5, 13]]);
   });
 
   describe('a hidden row, a height and a width: each object does what its editAs says (ECMA-376 ST_EditAs)', () => {

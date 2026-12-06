@@ -325,8 +325,11 @@ export interface Sheet {
   getSortRegion(): Range | undefined;
   /** The objects of the sheet's kept drawing (pictures, charts, shapes...) as the file anchored them (S16; read only). */
   getObjects(): readonly import('./objects').SheetObject[];
-  /** The same where their cells are now (read from the order maps, so every peer of a room has the same), kept while the sheet's structure is the same. */
-  getResolvedObjects(): readonly import('./objects').ResolvedObject[];
+  /**
+   * The same where their cells are now (read from the order maps, so every peer of a room has the same), kept while the sheet's structure is the same. `filtered` is the rows the sheet's filters
+   * hide (`filterHiddenRows`), which count for nothing in a distance, as the grid draws them and the file writes them hidden.
+   */
+  getResolvedObjects(filtered?: ReadonlySet<number>): readonly import('./objects').ResolvedObject[];
   setSortRegion(range: Range | undefined): void;
   setFilter(column: number, filter: ColumnFilter): void;
   clearFilter(column: number): void;

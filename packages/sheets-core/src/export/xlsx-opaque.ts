@@ -1,5 +1,6 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
+import { filterHiddenRowsOf } from '../features/filter';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
 import { MAX_ROOM_OBJECTS, anchorObjects, objectSpansHold, type ObjectsLeftOut } from '../objects';
 import { MAX_KEPT_WARNINGS, ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
@@ -94,7 +95,7 @@ function anchorDrawingObjects(workbook: WorkbookImpl, impl: SheetImpl, raw: NonN
     return source !== undefined && objectSpansHold(source, o);
   });
   const total = rest + (list.length - held.length);
-  impl.setObjects(anchorObjects(impl, held, hashes), raw.objectsRest === undefined && total === 0 ? undefined : total);
+  impl.setObjects(anchorObjects(impl.objectLines(filterHiddenRowsOf(impl, workbook)), held, hashes), raw.objectsRest === undefined && total === 0 ? undefined : total);
 }
 
 /** What the workbook keeps, put together as it is now (ranges where the rows and columns are), for the export. */
