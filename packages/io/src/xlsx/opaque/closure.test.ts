@@ -243,6 +243,39 @@ describe('unsafeBytes: decode, then search; binary only by a signature', () => {
     expect(unsafeBytes(new Uint8Array([]))).toBeUndefined();
   });
 
+  it('searches a part of a markup type that begins with a binary signature, and keeps one of any other type', () => {
+    const vml = 'application/vnd.openxmlformats-officedocument.vmlDrawing';
+    const doctype = enc('<!DOCTYPE a [<!ENTITY x "y">]>');
+    const heads: Array<[string, number[]]> = [['PK', [0x50, 0x4b]], ['BM', [0x42, 0x4d]], ['PNG', [0x89, 0x50, 0x4e, 0x47]], ['TIFF', [0x49, 0x49, 0x2a, 0]], ['gzip', [0x1f, 0x8b, 8]]];
+    for (const [name, head] of heads) {
+      for (const type of [vml, 'application/xml', 'application/x-foo+xml']) {
+        expect([name, type, unsafeBytes(new Uint8Array([...head, ...doctype]), type)]).toEqual([name, type, expect.stringMatching(/DOCTYPE/)]);
+        expect([name, type, unsafeBytes(new Uint8Array([...head, ...enc('<x/><!ENTITY a "b">')]), type)]).toEqual([name, type, expect.stringMatching(/ENTITY/)]);
+        expect([name, type, unsafeBytes(new Uint8Array([...head, ...enc('<x/><?pi x?>')]), type)]).toEqual([name, type, expect.stringMatching(/processing instruction/)]);
+      }
+      expect([name, unsafeBytes(new Uint8Array([...head, ...doctype]), 'image/png')]).toEqual([name, undefined]);
+      expect([name, unsafeBytes(new Uint8Array([...head, ...doctype]), 'application/octet-stream')]).toEqual([name, undefined]);
+      // (a signed part of a markup type with no payload is searched and kept: nothing in it to refuse)
+      expect([name, unsafeBytes(new Uint8Array([...head, 0, 1, 2, 3]), vml)]).toEqual([name, undefined]);
+    }
+  });
+
+  it('refuses markup that declares an encoding no search decodes, and keeps one that declares an encoding it searched', () => {
+    const decl = (e: string): Uint8Array => enc(`<?xml version="1.0" encoding="${e}"?><x/>`);
+    const vml = 'application/vnd.openxmlformats-officedocument.vmlDrawing';
+    for (const e of ['UTF-7', 'utf-7', 'ISO-2022-JP', 'SCSU', 'BOCU-1', 'Shift_JIS', 'x-unknown', 'UTF-8x', '']) {
+      expect([e, unsafeBytes(decl(e), vml)]).toEqual([e, expect.stringMatching(/cannot be checked/)]);
+      expect([e, unsafeBytes(enc(`<?xml version='1.0' encoding='${e}'?><x/>`), 'application/xml')]).toEqual([e, expect.stringMatching(/cannot be checked/)]);
+    }
+    for (const e of ['UTF-8', 'utf8', 'UTF-16', 'UTF-16LE', 'UTF-16BE', 'UTF-32', 'UTF-32LE', 'UCS-2', 'US-ASCII', 'ISO-8859-1', 'ISO-8859-15', 'windows-1252', 'cp1251', 'IBM037', 'cp500', 'EBCDIC-CP-US']) {
+      expect([e, unsafeBytes(decl(e), vml)]).toEqual([e, undefined]);
+    }
+    expect(unsafeBytes(enc('<?xml version="1.0"?><x/>'), vml)).toBeUndefined();
+    expect(unsafeBytes(enc('<x encoding="UTF-7"/>'), vml)).toBeUndefined();
+    // (the name is shortened in the reason)
+    expect(unsafeBytes(decl('x'.repeat(500)), vml)?.length).toBeLessThan(200);
+  });
+
   it('refuses a part of a markup type that has zero bytes and is markup in no encoding (it cannot be checked), and keeps printer settings the same shape', () => {
     const odd = new Uint8Array([0x41, 0, 0, 0, 0x99, 0, 0xfe, 0xfe, 0, 0]);
     expect(unsafeBytes(odd, 'application/vnd.openxmlformats-officedocument.vmlDrawing')).toMatch(/cannot be checked/);

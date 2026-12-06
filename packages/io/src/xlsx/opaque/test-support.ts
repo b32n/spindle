@@ -42,10 +42,11 @@ export const ENCODINGS: Array<[string, (t: string) => Uint8Array]> = (() => {
   ];
 })();
 
-/** The three forms of the payload: a DOCTYPE with nested entities, an entity declaration alone, a processing instruction. */
+/** The forms of the payload: a DOCTYPE with nested entities, an entity declaration alone, a processing instruction, an XML declaration that names an encoding no search decodes (UTF-7: a DOCTYPE could hide in it). */
 export const PAYLOADS: Array<[string, string, RegExp]> = [
   ['a nested-entity DOCTYPE', '<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "b"><!ENTITY c "&a;&a;">]><x/>', /DOCTYPE/],
   ['an entity declaration', '<?xml version="1.0"?><x/><!ENTITY a "b">', /ENTITY/],
   ['a processing instruction', '<?xml version="1.0"?><?pi x?><x/>', /processing instruction/],
+  ['a declared encoding that is not decoded', '<?xml version="1.0" encoding="UTF-7"?><x/>', /cannot be checked/],
 ];
 

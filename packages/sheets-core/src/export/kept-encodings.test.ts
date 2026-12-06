@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { importXlsx } from '../../../io/src/xlsx/reader';
 import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import { ENCODINGS, PAYLOADS } from '../../../io/src/xlsx/opaque/test-support';
 import { WorkbookImpl } from '../workbook';
@@ -54,5 +55,26 @@ describe('a payload in a kept part is refused in every encoding, by the whole im
     expect(await validateXlsxPackage(out)).toEqual([]);
     expect((await JSZip.loadAsync(out)).file(PART)).toBeNull();
     expect(warnings.some((m) => m.includes('xlsx.package.invalidParts') && m.includes(PART))).toBe(true);
+  });
+
+  // (the reader hands the content type of the part to the check: with none, bytes that are markup in no encoding would be kept)
+  it('import: a legacy drawing with bytes that are markup in no encoding cannot be checked and is refused as such', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    const imported = await importFromXlsx(await withPayload(new Uint8Array([0x41, 0, 0, 0, 0x99, 0xfe])), wb);
+    const refused = imported.loss.items.filter((i) => i.id === 'xlsx.package.invalidParts');
+    expect(refused.length).toBeGreaterThan(0);
+    // (the reason is the reader's: the model's report counts, it does not carry the sentence)
+    const read = await importXlsx(await withPayload(new Uint8Array([0x41, 0, 0, 0, 0x99, 0xfe])));
+    expect(read.opaqueDropped).toEqual([expect.objectContaining({ reason: 'invalid', detail: expect.stringContaining('bytes that cannot be checked') })]);
+    expect(wb.opaque?.parts.some((p) => p.name === PART)).toBe(false);
+  });
+
+  // (a binary signature exempts a part only when its type is not markup)
+  it.each([['PK', [0x50, 0x4b]], ['BM', [0x42, 0x4d]], ['PNG', [0x89, 0x50, 0x4e, 0x47]], ['TIFF', [0x49, 0x49, 0x2a, 0]], ['gzip', [0x1f, 0x8b, 8]]] as const)('import: %s before a DOCTYPE in a legacy drawing is refused', async (_name, head) => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    const imported = await importFromXlsx(await withPayload(new Uint8Array([...head, ...new TextEncoder().encode('<!DOCTYPE a [<!ENTITY x "y">]><xml/>')])), wb);
+    expect(imported.loss.items.some((i) => i.id === 'xlsx.package.invalidParts')).toBe(true);
+    expect(wb.opaque?.parts.some((p) => p.name === PART)).toBe(false);
+    expect((await JSZip.loadAsync(await exportToXlsx(wb))).file(PART)).toBeNull();
   });
 });

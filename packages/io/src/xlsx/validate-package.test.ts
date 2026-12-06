@@ -547,6 +547,16 @@ describe('validateXlsxPackage: parts kept as written', () => {
         expect(problems[0]).toMatch(why);
       }
     }
+    // (a signature exempts a part only when its type is not markup: a legacy drawing that begins with one is searched)
+    for (const [i, head] of [[0x50, 0x4b], [0x42, 0x4d], [0x89, 0x50, 0x4e, 0x47], [0x49, 0x49, 0x2a, 0], [0x1f, 0x8b, 8]].entries()) {
+      const name = `xl/drawings/signed${i}.vml`;
+      const zip = await JSZip.loadAsync(await withEntry(good, name, new Uint8Array([...head, ...enc.encode('<!DOCTYPE a [<!ENTITY x "y">]><xml/>')])));
+      const types = await (zip.file('[Content_Types].xml') as JSZip.JSZipObject).async('string');
+      zip.file('[Content_Types].xml', types.replace('</Types>', `<Override PartName="/${name}" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/></Types>`));
+      const problems = (await validateXlsxPackage(await zip.generateAsync({ type: 'uint8array' }))).filter((p) => p.includes(`${name} is a kept part that holds`));
+      expect([head, problems.length]).toEqual([head, 1]);
+      expect(problems[0]).toMatch(/DOCTYPE/);
+    }
     // (binary by a signature: gzip and an embedded package are kept as they are; a markup part that cannot be checked is reported)
     const words = enc.encode('<!DOCTYPE <!ENTITY <?');
     expect((await validateXlsxPackage(await withEntry(good, 'xl/media/g.bin', new Uint8Array([0x1f, 0x8b, 8, ...words])))).filter((p) => p.includes('xl/media/g.bin is a kept part that holds'))).toEqual([]);

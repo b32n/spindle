@@ -308,6 +308,18 @@ describe('the parts a model holds (they are written as they are, so they are loo
     expect(await names(pkg)).not.toContain(name);
   });
 
+  const SIGNED: Array<[string, number[]]> = [['PK', [0x50, 0x4b]], ['BM', [0x42, 0x4d]], ['PNG', [0x89, 0x50, 0x4e, 0x47]], ['TIFF', [0x49, 0x49, 0x2a, 0]], ['gzip', [0x1f, 0x8b, 8]]];
+  it.each(SIGNED)('does not write a legacy drawing that has a %s signature before a DOCTYPE, and tells it', async (_name, head) => {
+    const name = 'xl/drawings/vmlDrawing1.vml';
+    const made = parts(['customXml/ok.xml', '<ok/>'], [name, new Uint8Array([...head, ...new TextEncoder().encode('<!DOCTYPE a [<!ENTITY x "y">]><xml/>')]), undefined, VML_TYPE]);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'customXml/ok.xml'), rel('rId2', 'customXml', name)]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(warnings[0]).toMatch(/DOCTYPE/);
+    expect(warnings[0]).toContain(INVALID_PARTS_ID);
+    expect(await names(pkg)).not.toContain(name);
+  });
+
   it('writes a gzip-looking part and an embedded package as binary (kept as they are: a signature, not a name, makes a part binary), and a legacy drawing it cannot check is left out', async () => {
     const text = new TextEncoder().encode('<!DOCTYPE x><?pi?>');
     const made = parts(['xl/embeddings/a.bin', new Uint8Array([0x1f, 0x8b, 8, ...text]), undefined, 'application/octet-stream'], ['xl/embeddings/b.xlsx', new Uint8Array([0x50, 0x4b, 3, 4, ...text]), undefined, 'application/octet-stream'], ['xl/drawings/vmlDrawing9.vml', new Uint8Array([0x41, 0, 0, 0, 0x99, 0xfe]), undefined, VML_TYPE]);

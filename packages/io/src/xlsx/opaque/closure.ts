@@ -164,26 +164,42 @@ function textViews(bytes: Uint8Array): string[] {
 /** The text from the first `<` when only white space and the bytes of a byte order mark come before it (what a reader takes for the start of a document), else `undefined`. */
 const markupFrom = (text: string): string | undefined => /^[\s\uFEFF\u00EF\u00BB\u00BF\u00FF\u00FE]*</.test(text) ? text.slice(text.indexOf('<')) : undefined;
 
+/** The type of a part that is markup (legacy VML, XML): whatever its first bytes, a reader of it can take it for a document. */
+const isMarkupType = (contentType: string): boolean => /vmldrawing|(?:\+xml|\/xml)$/i.test(contentType);
+
+/** The encodings the views of `textViews` cover: Unicode, ASCII, the ISO-8859 and windows-125x pages (ASCII-compatible, the declarations are the same bytes), and the EBCDIC pages searched. */
+const SEARCHED_ENCODING = /^(?:utf-?8|utf-?16(?:le|be)?|utf-?32(?:le|be)?|ucs-?[24]|us-ascii|ascii|iso[-_]?8859-\d{1,2}|windows-125\d|cp125\d|cp-?037|cp-?500|ibm-?037|ibm-?500|ebcdic-cp-(?:us|ca|nl|wt|ch))$/i;
+
+/** The encoding the XML declaration at the start of markup names, or `undefined` for none. */
+const declaredEncoding = (markup: string): string | undefined => /^<\?xml\s[^>]*?\bencoding\s*=\s*(["'])([^"']*)\1/i.exec(markup)?.[2];
+
 /**
  * What in a kept part makes it unsafe to write back as it came, whatever its name or type (VML, an XML part under any extension, any encoding a reader
- * detects), or `undefined`. A part is binary only by a positive signature (`SIGNATURES`) and is then not searched. Every other part is read in each plausible
- * encoding (`textViews`) and searched for a DOCTYPE and an entity declaration; where a view is markup, also for a processing instruction other than the XML
- * declaration (Office writes none in a part of a package). A part of a markup content type (`contentType`: VML, XML) that has a zero byte in its first KiB
- * and is markup in no encoding cannot be checked and is refused as such; a part of any other type with no signature (printer settings) is searched and kept.
+ * detects), or `undefined`. A part that begins with a binary signature (`SIGNATURES`) and has a type that is not markup is binary and is not searched; one
+ * of a markup type (VML, XML) is searched all the same (it is no image, and a tolerant reader may skip a prefix), as a whole. Every other part is read in each
+ * plausible encoding (`textViews`) and searched for a DOCTYPE and an entity declaration; where a view is markup, also for a processing instruction other
+ * than the XML declaration (Office writes none in a part of a package), and its XML declaration must name an encoding that is searched (`SEARCHED_ENCODING`:
+ * UTF-7, ISO-2022, SCSU and the like are not decoded, so nothing hidden in them could be seen). A part of a markup content type (`contentType`) that has
+ * a zero byte in its first KiB and is markup in no encoding cannot be checked and is refused as such; a part of any other type with no signature
+ * (printer settings) is searched and kept.
  */
 export function unsafeBytes(bytes: Uint8Array, contentType = ''): string | undefined {
-  if (hasSignature(bytes)) return undefined;
+  const markupType = isMarkupType(contentType);
+  const signed = hasSignature(bytes);
+  if (signed && !markupType) return undefined;
   let markup = false;
   for (const text of textViews(bytes)) {
     const unsafe = unsafeDeclaration(text);
     if (unsafe !== undefined) return unsafe;
-    const from = markupFrom(text);
+    const from = signed ? text : markupFrom(text);
     if (from === undefined) continue;
     markup = true;
     const instruction = unsafeInstruction(from);
     if (instruction !== undefined) return instruction;
+    const encoding = declaredEncoding(from);
+    if (encoding !== undefined && !SEARCHED_ENCODING.test(encoding)) return `an XML declaration that names the encoding ${abbreviate(encoding)} (it cannot be checked)`;
   }
-  if (!markup && /vmldrawing|(?:\+xml|\/xml)$/i.test(contentType) && bytes.subarray(0, 1024).includes(0)) return 'bytes that cannot be checked (a zero byte, and no encoding of markup)';
+  if (!markup && markupType && bytes.subarray(0, 1024).includes(0)) return 'bytes that cannot be checked (a zero byte, and no encoding of markup)';
   return undefined;
 }
 
