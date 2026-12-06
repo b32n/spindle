@@ -163,6 +163,23 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
     expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx']);
   });
 
+  it('writes a different file for each of the three filter cases (one for each editAs, not one file under three names)', async () => {
+    const { WorkbookImpl } = await import('../workbook');
+    const { importFromXlsx, exportToXlsx } = await import('../export/xlsx');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const JSZip = (await import('jszip')).default;
+    const texts = new Set<string>();
+    for (const entry of D8_EDITED.filter((e) => /^objects-filter-/.test(e.name))) {
+      const wb = new WorkbookImpl('w', 'W');
+      await importFromXlsx(new Uint8Array(fs.readFileSync(path.resolve(__dirname, `../../../../fixtures/xlsx/${entry.fixture}.xlsx`))), wb);
+      entry.edit(wb as never);
+      const zip = await JSZip.loadAsync(await exportToXlsx(wb));
+      texts.add((await (zip.file('xl/drawings/drawing1.xml') as { async(t: 'string'): Promise<string> }).async('string')) + (await (zip.file('xl/worksheets/sheet1.xml') as { async(t: 'string'): Promise<string> }).async('string')));
+    }
+    expect(texts.size).toBe(3);
+  });
+
   it.each(D8_EDITED.map((e) => [e.name, e] as const))('%s: the edit runs on the fixture and what is written is the kept content moved (or told)', async (_name, entry) => {
     const { WorkbookImpl } = await import('../workbook');
     const { importFromXlsx, exportToXlsx } = await import('../export/xlsx');
@@ -224,9 +241,10 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
         /<row r="10"[^>]*hidden="1"/,
         /<row r="11"[^>]*hidden="1"/,
       ],
+      // (rows 2 to 10 hidden by the filter: the callout, absolute, is nine rows lower, H23:J26; row 11 shows)
       'objects-filter-absolute': [
-        /<xdr:twoCellAnchor editAs="absolute"><xdr:from><xdr:col>7<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>24<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>9<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>27<\/xdr:row>/,
-        /<row r="12"[^>]*hidden="1"/,
+        /<xdr:twoCellAnchor editAs="absolute"><xdr:from><xdr:col>7<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>22<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>9<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>25<\/xdr:row>/,
+        /<row r="10"[^>]*hidden="1"/,
       ],
       // (rows 9 to 12 deleted, then two rows inserted: the oneCell picture is three rows tall at the row that took the place of the deleted ones, two rows lower; the metafile stays where the file had it)
       'objects-onecell-deleted': [
