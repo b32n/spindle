@@ -33,7 +33,7 @@ export const D8_EDITED: ReadonlyArray<{ name: string; fixture: string; what: str
   { name: 'sparklines-shifted', fixture: 'sparklines', what: 'two rows inserted above the sparklines and one column before them', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 2); s.insertCols(0, 1); } },
   { name: 'tables-shifted', fixture: 'tables', what: 'three rows inserted above the table and two columns before it', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 3); s.insertCols(0, 2); } },
   { name: 'pivots-shifted', fixture: 'pivots-slicers', what: 'two rows inserted above the pivot table, three rows and a column above and before its source data', edit: (wb) => { wb.getSheet(wb.getSheetIdByName('Pivot')).insertRows(0, 2); const d = wb.getSheet(wb.getSheetIdByName('Data')); d.insertRows(0, 3); d.insertCols(0, 1); } },
-  { name: 'charts-shifted', fixture: 'charts', what: 'two rows inserted above the data of the charts and a column before it (the charts themselves stay where they are: plan S16)', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 2); s.insertCols(0, 1); } },
+  { name: 'charts-shifted', fixture: 'charts', what: 'two rows inserted above the data of the charts and a column before it (the charts themselves move with their cells: S16)', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 2); s.insertCols(0, 1); } },
   { name: 'sparklines-deleted', fixture: 'sparklines', what: 'row 3 deleted (its sparklines go with their cells) and column B deleted (the first column of the data of the others: their data shrinks to the columns that stay, as a range does, not Excel-verified; the sparklines that went with row 3 are told)', edit: (wb) => { const s = wb.getSheet(); s.deleteRows(2, 1); s.deleteCols(1, 1); } },
 ];
 

@@ -53,6 +53,7 @@ import {
   mergedRegionKey,
   OPAQUE_EDITS_KEY,
   writeSheetOpaque,
+  writeSheetObjects,
   writeKeptHeirs,
   KEPT_HEIRS_ORIGIN,
   replaceYDocFromData,
@@ -63,6 +64,8 @@ import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { keptAnchorLine, resolveKept } from './kept-resolve';
 import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
 import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
+import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type SheetObject } from './objects';
+import { stampOf } from './stamp';
 import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
@@ -154,13 +157,13 @@ interface SheetSnapshot {
 }
 
 /** A number for the heirs map a sheet holds now (a new map, which every change of them makes, is a new number): `0` for none. */
-const heirsStamps = new WeakMap<object, number>();
-let heirsCount = 0;
-function heirsStamp(heirs: object | undefined): number {
-  if (heirs === undefined) return 0;
-  let n = heirsStamps.get(heirs);
-  if (n === undefined) heirsStamps.set(heirs, (n = ++heirsCount));
-  return n;
+const heirsStamp = stampOf;
+
+/** What an edit of kept anchors changed: the sheets whose kept content did, whether the kept graph did, and the objects of the sheet that a sort moved. */
+interface KeptChanges {
+  touched: SheetImpl[];
+  graphChanged: boolean;
+  movedObjects?: { sheet: SheetImpl; objects: SheetObject[] };
 }
 
 export class WorkbookImpl implements Workbook {
@@ -404,6 +407,22 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
+   * @internal Before a file's content is written to the room: the drawing objects over the room's cap (`capObjectsForRoom`, `max` is a parameter so the logic is tested with a small one)
+   * are left out of the sheets' object lists and counted in their `objectsRest`, so this peer holds what the room will. What was left out, or nothing (also when the workbook is not shared).
+   */
+  _capObjectsForRoom(max: number = MAX_ROOM_OBJECTS): ObjectsLeftOut | undefined {
+    if (!this.collabHandle) return undefined;
+    const sheets = [...this.sheets.values()] as SheetImpl[];
+    const { sheets: capped, left } = capObjectsForRoom(sheets.map((s) => ({ name: s.name, objects: s.config.objects, rest: s.config.objectsRest })), max);
+    if (left.count === 0) return undefined;
+    sheets.forEach((s, i) => {
+      s.config.objects = capped[i].objects;
+      s.config.objectsRest = capped[i].rest;
+    });
+    return left;
+  }
+
+  /**
    * @internal A file was loaded into this workbook (`setData`, an import): when the workbook is in a room the room's whole content becomes the loaded workbook, for every
    * peer (S15, the ruling that kept content reaches peers when a file is opened in a room): the sheets with their ids, cells, names, notes and kept content together, in
    * one transaction, through the same channel as the rest of the document. Not an undo step (the undo stack of this peer is cleared, as `setData` cleared it). Nothing when not shared.
@@ -441,7 +460,7 @@ export class WorkbookImpl implements Workbook {
     const kept = resolveKept(this);
     const lines = (id: string | undefined): string[] => kept.notes.filter((n) => n.sheetId === id).map(keptAnchorLine);
     for (const sheet of this.sheets.values()) {
-      const items = sheet.config.opaque === undefined ? [] : sheetItems(sheet.config.opaque);
+      const items = sheet.config.opaque === undefined ? [] : sheetItems(sheet.config.opaque, sheet.config.objects === undefined ? undefined : { list: sheet.config.objects, rest: sheet.config.objectsRest });
       // (a sheet that only remembers its `sheetId` keeps nothing to list)
       if (items.length > 0) {
         const told = lines(sheet.id);
@@ -2266,6 +2285,8 @@ export class WorkbookImpl implements Workbook {
         autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
         sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
         opaque: sheet.config.opaque,
+        objects: sheet.config.objects,
+        objectsRest: sheet.config.objectsRest,
         keptHeirs: sheet.config.keptHeirs ? Array.from(sheet.config.keptHeirs.entries()).map(([k, v]) => [k, { ...v }] as [string, LineHeirs]) : undefined,
       };
 
@@ -2474,6 +2495,8 @@ export class WorkbookImpl implements Workbook {
       }
       // what the sheet keeps as written (anchored by stable ids in any case)
       sheet.config.opaque = sanitizeSheetOpaque(sheetData.config.opaque);
+      sheet.config.objects = sanitizeSheetObjects(sheetData.config.objects);
+      sheet.config.objectsRest = restCount(sheetData.config.objectsRest);
       sheet.config.keptHeirs = sanitizeHeirs(sheetData.config.keptHeirs);
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
@@ -2966,6 +2989,16 @@ export class WorkbookImpl implements Workbook {
    */
   private keepKeptRangesInPlace(sheetId: string, rows: ReadonlyMap<string, string>): void {
     const changes = this.editKeptAnchors((anchors, own) => moveRowIds(anchors, own, sheetId, rows));
+    // (the objects of the sheet that was sorted stay at their places too: the ids at their corners are the ids now at those places)
+    const sorted = this.sheets.get(sheetId) as SheetImpl | undefined;
+    const objects = sorted?.config.objects;
+    if (sorted !== undefined && objects !== undefined) {
+      const moved = moveObjectRowIds(objects, rows);
+      if (moved !== objects) {
+        sorted.config.objects = moved as SheetObject[];
+        changes.movedObjects = { sheet: sorted, objects: moved.filter((o, i) => o !== objects[i]) };
+      }
+    }
     if (!this.collabHandle || this.isApplyingRemoteChange) return;
     this.collabHandle.ydoc.transact(() => this.writeKeptAnchors(changes));
   }
@@ -2986,6 +3019,8 @@ export class WorkbookImpl implements Workbook {
       const data = (sheet as SheetImpl).config.opaque;
       for (const f of data?.fragments ?? []) if (f.anchors !== undefined) cornerIds(f.anchors, sheet.id, edited.id, axis, corners);
       if (sheet === edited) {
+        // (the corners of the sheet's drawing objects: an object is as much a range of cells as a sparkline)
+        for (const o of edited.config.objects ?? []) for (const c of [o.anchor.from, o.anchor.to]) if (c !== undefined) corners.add(rows ? c.rowId : c.colId);
         for (const e of data?.ignoredErrors ?? []) {
           for (const r of e.regions) for (const id of rows ? [r.startRowId, r.endRowId] : [r.startColId, r.endColId]) corners.add(id);
         }
@@ -3008,7 +3043,7 @@ export class WorkbookImpl implements Workbook {
   private pendingHeirsWrite: { sheet: SheetImpl; entries: Map<string, LineHeirs> } | undefined;
 
   /** Apply `edit` to the anchors of every kept fragment and of the kept parts; returns what changed (the sheets whose kept content, and whether the kept graph). */
-  private editKeptAnchors(edit: (anchors: readonly OpaqueAnchorData[], own: string) => readonly OpaqueAnchorData[]): { touched: SheetImpl[]; graphChanged: boolean } {
+  private editKeptAnchors(edit: (anchors: readonly OpaqueAnchorData[], own: string) => readonly OpaqueAnchorData[]): KeptChanges {
     const touched: SheetImpl[] = [];
     for (const sheet of this.sheets.values()) {
       const data = (sheet as SheetImpl).config.opaque;
@@ -3047,9 +3082,15 @@ export class WorkbookImpl implements Workbook {
   }
 
   /** Write kept content that changed to the room (inside the caller's transaction). */
-  private writeKeptAnchors(changes: { touched: SheetImpl[]; graphChanged: boolean }): void {
-    if (changes.touched.length === 0 && !changes.graphChanged) return;
+  private writeKeptAnchors(changes: KeptChanges): void {
+    if (changes.touched.length === 0 && !changes.graphChanged && changes.movedObjects === undefined) return;
     const types = getWorkbookYTypes(this.collabHandle!.ydoc);
+    if (changes.movedObjects !== undefined) {
+      // (the version is stamped before an object is written again, in the same transaction)
+      stampSchemaVersion(this.collabHandle!.ydoc);
+      const ySheet = types.sheets.get(changes.movedObjects.sheet.id);
+      if (ySheet) writeSheetObjects(getSheetYTypes(ySheet).meta, changes.movedObjects.objects);
+    }
     if (changes.graphChanged) types.meta.set('opaque', sanitizeWorkbookOpaque(this.opaque));
     for (const sheet of changes.touched) {
       const ySheet = types.sheets.get(sheet.id);

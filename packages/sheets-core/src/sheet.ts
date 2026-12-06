@@ -14,6 +14,8 @@ import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineForm
 import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
 import type { SheetOpaqueData } from './opaque';
+import { stampOf } from './stamp';
+import { resolveObjects, type ResolvedObject, type SheetObject } from './objects';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
 import { getRangeCells } from './utils/range';
@@ -786,6 +788,35 @@ export class SheetImpl implements Sheet {
   setOpaque(data: SheetOpaqueData | undefined): void {
     this.config.opaque = data;
     this.notifyStructureChange();
+  }
+
+  /**
+   * Set the objects of the sheet's kept drawing and how many of its anchors are not among them (S16; `undefined` clears them). Not an edit: they are only ever replaced whole, when a
+   * file is opened.
+   */
+  setObjects(objects: readonly SheetObject[] | undefined, rest?: number): void {
+    this.config.objects = objects === undefined || objects.length === 0 ? undefined : [...objects];
+    this.config.objectsRest = rest;
+    this.notifyStructureChange();
+  }
+
+  /** The objects of the sheet's kept drawing, as the file anchored them (to ids; `getResolvedObjects` has them where they are now). */
+  getObjects(): readonly SheetObject[] {
+    return this.config.objects ?? [];
+  }
+
+  private resolvedObjects: { key: string; list: ResolvedObject[] } | undefined;
+
+  /**
+   * The objects where their cells are now, read from the order maps and the heirs of deleted corners (so every peer of a room has the same): kept while the structure of the sheet (the order of
+   * its rows and columns, their sizes and visibility) and the objects are the same, so a canvas that asks on every render pays for it once per change.
+   */
+  getResolvedObjects(): readonly ResolvedObject[] {
+    const objects = this.config.objects;
+    if (objects === undefined) return [];
+    const key = `${this.structureVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(objects)}`;
+    if (this.resolvedObjects?.key !== key) this.resolvedObjects = { key, list: resolveObjects({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), keptHeirs: this.config.keptHeirs }, objects) };
+    return this.resolvedObjects.list;
   }
 
   /**

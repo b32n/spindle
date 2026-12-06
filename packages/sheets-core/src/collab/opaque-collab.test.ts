@@ -39,12 +39,12 @@ afterEach(() => {
 });
 
 describe('schema 7: kept content in the Y layout', () => {
-  it('is version 7; a hydrated room holds the parts by hash, the graph and each sheet\'s elements as flat keys, a version 6 client refuses it, and nothing is a nested map', async () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(7);
+  it('is version 8; a hydrated room holds the parts by hash, the graph and each sheet\'s elements as flat keys, a version 6 client refuses it, and nothing is a nested map', async () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(8);
     const wb = await opened('charts.xlsx');
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, wb.getData());
-    expect(readSchemaVersion(ydoc)).toBe(7);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(() => assertSchemaVersion(ydoc, 6)).toThrow(CollabSchemaVersionError);
     const t = getWorkbookYTypes(ydoc);
     expect([...t.opaqueParts.keys()].sort()).toEqual([...wb.opaqueParts.keys()].sort());
@@ -100,7 +100,7 @@ describe('peers of a room that keeps content', () => {
     await settle();
     expect(kept(b)).toEqual(kept(a));
     expect(b.opaqueParts.size).toBeGreaterThan(0);
-    expect(readSchemaVersion(hb.ydoc)).toBe(7);
+    expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     // an edit of a cell does not lose the parts the workbook holds (a room's reload brings none)
     a.setCellValue(undefined, 0, 0, 'edited');
     await settle();
@@ -157,7 +157,7 @@ describe('peers of a room that keeps content', () => {
     ha.detach();
   });
 
-  it.each([['B then C'], ['C then B']])('two peers join a version 6 room that keeps content, released %s: both stamp 7, both have everything', async (order) => {
+  it.each([['B then C'], ['C then B']])('two peers join a version 6 room that keeps content, released %s: both stamp the current version, both have everything', async (order) => {
     const a = await opened('pivots-slicers.xlsx');
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: `race-${order}` });
     ha.ydoc.getMap('meta').set('schemaVersion', 6);
@@ -167,7 +167,7 @@ describe('peers of a room that keeps content', () => {
     const hs = await second.attachCollab(new InMemoryProvider(), identity('S'), { roomId: `race-${order}` });
     await settle();
     for (const wb of peers) expect(kept(wb)).toEqual(kept(a));
-    for (const h of [ha, hf, hs]) expect(readSchemaVersion(h.ydoc)).toBe(7);
+    for (const h of [ha, hf, hs]) expect(readSchemaVersion(h.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     for (const h of [ha, hf, hs]) h.detach();
   });
 

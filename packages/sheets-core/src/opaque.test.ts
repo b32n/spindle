@@ -215,22 +215,24 @@ describe('the places of ranges inside kept content (S15)', () => {
     const rows = new Map([['r1', 4]]);
     const s = { getRowIndex: (id: string) => rows.get(id), getColIndex: () => undefined };
     const data: SheetOpaqueData = {
-      fragments: [{ element: 'somethingNew', xml: '<somethingNew/>' }, { element: 'drawing', xml: '<drawing/>' }],
+      fragments: [{ element: 'somethingNew', xml: '<somethingNew/>' }, { element: 'legacyDrawing', xml: '<legacyDrawing/>' }],
       edits: 1,
       colBreaks: [{ id: 'cx' }, { id: 'cy', at: 27 }],
       rowBreaks: [{ id: 'rx' }],
       ignoredErrors: [{ regions: [{ startRowId: 'r1', startColId: 'c1', endRowId: 'r1', endColId: 'c1' }], flags: ['formula'] }],
     };
     const { sheet, notes } = resolveSheetOpaqueNoted(s, data);
-    expect(sheet.fragments.map((f) => f.element)).toEqual(['somethingNew', 'drawing']);
+    expect(sheet.fragments.map((f) => f.element)).toEqual(['somethingNew', 'legacyDrawing']);
     expect(notes).toEqual([
       { what: 'ignored errors', range: '', reason: 'dropped' },
       { what: 'page breaks', range: '', reason: 'dropped' },
       { what: 'page breaks', range: '', reason: 'dropped' },
       { what: 'page breaks', range: 'column AB', reason: 'dropped' },
-      { what: 'drawing (charts, shapes, images)', range: '', reason: 'stays' },
+      { what: 'form controls', range: '', reason: 'stays' },
     ]);
-    expect(stayPut('drawing')).toBe(true);
+    expect(stayPut('legacyDrawing')).toBe(true);
+    // (the objects of a drawing are moved, so the drawing itself no longer stays: objects.ts)
+    expect(stayPut('drawing')).toBe(false);
     expect(stayPut('extLst')).toBe(false);
   });
 

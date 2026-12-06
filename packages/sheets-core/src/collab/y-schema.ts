@@ -64,6 +64,7 @@ import type { SheetCommentThread } from '../comments';
 import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
 import { MAX_HEIR_ENTRIES, sanitizeLineHeirs, type KeptHeirs, type LineHeirs } from '../kept-heirs';
 import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
+import { MAX_SHEET_OBJECTS, restCount, sanitizeSheetObject, type SheetObject } from '../objects';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -116,8 +117,17 @@ import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqu
  * v7 client stamps the version when it attaches and in the transaction that seeds a room. The content is written once, when a file is opened, and never edited
  * in place (the anchors are ids, so an insert or a delete needs no write), so two peers cannot lose each other's edits of it. Each part a peer wrote is verified
  * against its hash before it is used, and each value read from `meta` is rebuilt by `sanitizeWorkbookOpaque` / `sanitizeSheetOpaque` (nothing is spread).
+ *
+ * 8: S16 objects on the grid. A sheet's `meta` may carry the flat keys `object:<id>` (one object of the sheet's kept drawing, `SheetObject`: its kind, its anchor in the stable ids of rows
+ * and columns with offsets, its size, name, alternative text, the kept parts it shows by name and hash, the verdict on its picture, and the places in the drawing's text its anchor corners are
+ * written at) and `objectsRest` (how many anchors of the drawing are not objects of their own: they stay where the file put them). A v7 client would not read them: it would draw nothing, its
+ * export would write the drawing back with the anchors where the file had them whatever the rows and columns did, and it would show the room differently from its peers; so it must not join a room that holds
+ * them: a v8 client stamps the version when it attaches, in the transaction that seeds or replaces a room, and before it writes an object again (a sort moves the ids of rows, and an object is a place). An
+ * object is written when a file is opened (and again only to follow a sort), never edited in place: where it is now is read from the order maps and the heirs every peer has, so an insert, a delete, a
+ * resize or a hidden row needs no write and two peers cannot lose each other's edits. Every key is flat in a map every sheet already has (no lazily created nested map). Each value read from a peer
+ * is rebuilt by `sanitizeSheetObject` (nothing is spread, the id must be the key's, at most `MAX_SHEET_OBJECTS` are read, in the order of their keys by code unit).
  */
-export const COLLAB_SCHEMA_VERSION = 7;
+export const COLLAB_SCHEMA_VERSION = 8;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -363,6 +373,36 @@ export function readSheetOpaque(meta: Y.Map<unknown>): SheetOpaqueData | undefin
   const content = sanitizeSheetOpaque(meta.get('opaque'));
   const edits = editCount(meta.get(OPAQUE_EDITS_KEY));
   return content === undefined || edits === undefined ? content : { ...content, edits };
+}
+
+/** The flat keys of a sheet's meta that hold its objects (S16): `object:<id>`, one per object, and the count of anchors that are not objects. */
+export const OBJECT_KEY_PREFIX = 'object:';
+export const OBJECTS_REST_KEY = 'objectsRest';
+
+/** Write objects to a sheet's meta, a key each (the others stay), and the count of the drawing's anchors that are not objects. Call inside a transaction. */
+export function writeSheetObjects(meta: Y.Map<unknown>, objects: Iterable<SheetObject>, rest?: number): void {
+  for (const object of objects) {
+    const clean = sanitizeSheetObject(object);
+    if (clean) meta.set(OBJECT_KEY_PREFIX + clean.id, clean);
+  }
+  if (rest !== undefined && restCount(rest) !== undefined) meta.set(OBJECTS_REST_KEY, rest);
+}
+
+/**
+ * A sheet's objects from its meta, rebuilt from whatever a peer wrote: the keys that name an object, in the order of the keys by code unit (so every peer reads the same ones when there are
+ * more than `MAX_SHEET_OBJECTS`, and the objects of a drawing, whose ids are zero-padded numbers, are in the order they are drawn), each value valid and its id the key's.
+ */
+export function readSheetObjects(meta: Y.Map<unknown>): { objects: SheetObject[] | undefined; rest: number | undefined } {
+  const keys: string[] = [];
+  for (const k of meta.keys()) if (k.startsWith(OBJECT_KEY_PREFIX)) keys.push(k);
+  keys.sort(byCodeUnit);
+  const objects: SheetObject[] = [];
+  for (const k of keys) {
+    if (objects.length >= MAX_SHEET_OBJECTS) break;
+    const object = sanitizeSheetObject(meta.get(k));
+    if (object !== undefined && OBJECT_KEY_PREFIX + object.id === k) objects.push(object);
+  }
+  return { objects: objects.length > 0 ? objects : undefined, rest: restCount(meta.get(OBJECTS_REST_KEY)) };
 }
 
 /** The flat keys of a sheet's meta that hold the heirs of the corners of kept ranges that a delete took away (S15): `keptHeir:r:<id>` / `keptHeir:c:<id>`, one key each so that two peers deleting at once never overwrite each other. */
@@ -653,6 +693,7 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
     }
   }
   writeSheetOpaque(t.meta, data.config.opaque);
+  writeSheetObjects(t.meta, data.config.objects ?? [], data.config.objectsRest);
   writeKeptHeirs(t.meta, data.config.keptHeirs ?? []);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
@@ -880,6 +921,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
 
   const colStyles = readLineFormats(t.meta, 'col');
   const rowStyles = readLineFormats(t.meta, 'row');
+  const objectsRead = readSheetObjects(t.meta);
 
   // Read merged regions back as an array, sorted by composite key so every
   // peer agrees on iteration order (drives selection / first-match lookups).
@@ -913,6 +955,8 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
       opaque: readSheetOpaque(t.meta),
+      objects: objectsRead.objects,
+      objectsRest: objectsRead.rest,
       keptHeirs: readKeptHeirsEntries(t.meta),
     },
     rowCount,

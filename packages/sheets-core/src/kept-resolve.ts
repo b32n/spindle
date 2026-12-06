@@ -4,6 +4,7 @@
 
 import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { heirKey, resolveLine } from './kept-heirs';
+import { objectLabel, objectRange, patchDrawing, patchesFor, type DrawingPatch, type SheetObject } from './objects';
 import { resolveSheetOpaqueNoted, stayPut, type KeptNote } from './opaque';
 import { resolveRefs, type RefResolveEnv } from './opaque-refs';
 import type { SheetImpl } from './sheet';
@@ -44,6 +45,12 @@ export function partText(bytes: Uint8Array): string | undefined {
   return text ?? undefined;
 }
 
+/** How many anchors of a sheet's drawing the editor does not move: the ones that are not objects, and the whole drawing of a document saved before objects were read (it says neither). */
+export function unmovedDrawing(sheet: SheetImpl): number {
+  if (sheet.config.opaque?.fragments.some((f) => f.element === 'drawing') !== true) return 0;
+  return sheet.config.objectsRest ?? (sheet.config.objects === undefined ? 1 : 0);
+}
+
 const short = (name: string): string => (name.length > 64 ? `${name.slice(0, 63)}…` : name);
 
 /** The environment the resolving of ranges looks things up in: sheets by id, with the name each has in the file. */
@@ -80,6 +87,31 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
     out.sheets.set(sheet.id, done.sheet);
     for (const n of done.notes) out.notes.push({ ...n, where: `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`, sheetId: sheet.id });
   }
+  // the objects of the drawings (S16): each where its cells are now; the text of a drawing is written again with the corners that moved
+  const patches = new Map<string, Array<{ patch: DrawingPatch; object: SheetObject; where: string; sheetId: string }>>();
+  for (const sheet of workbook.sheets.values()) {
+    const impl = sheet as SheetImpl;
+    const where = `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`;
+    if (edited.get(sheet.id) === true && unmovedDrawing(impl) > 0) out.notes.push({ what: 'drawing objects that are not modelled', range: '', reason: 'stays', where, sheetId: sheet.id });
+    for (const resolved of impl.getResolvedObjects()) {
+      if (resolved.stays !== undefined) out.notes.push({ what: objectLabel(resolved.object), range: objectRange(resolved.object), reason: resolved.stays, where, sheetId: sheet.id });
+      for (const patch of patchesFor(resolved)) {
+        const list = patches.get(resolved.object.drawing) ?? [];
+        list.push({ patch, object: resolved.object, where, sheetId: sheet.id });
+        patches.set(resolved.object.drawing, list);
+      }
+    }
+  }
+  for (const [name, list] of patches) {
+    const part = workbook.opaque?.parts.find((p) => p.name === name);
+    const bytes = part === undefined ? undefined : workbook.opaqueParts.get(part.hash)?.bytes;
+    const source = bytes === undefined ? undefined : partText(bytes);
+    const done = source === undefined ? undefined : patchDrawing(source, list.map((l) => l.patch));
+    const skipped = new Set(done === undefined ? list.map((l) => l.patch) : done.skipped);
+    // (a corner that cannot be written again, because the drawing is not there or its text is not the one the place was read from, stays where the file had it, and is told)
+    for (const l of list) if (skipped.has(l.patch)) out.notes.push({ what: objectLabel(l.object), range: objectRange(l.object), reason: 'stays', where: l.where, sheetId: l.sheetId });
+    if (done !== undefined && source !== undefined && done.text !== source) out.partTexts.set(name, done.text);
+  }
   for (const entry of workbook.opaque?.partAnchors ?? []) {
     const part = workbook.opaque?.parts.find((p) => p.name === entry.name);
     const bytes = part === undefined ? undefined : workbook.opaqueParts.get(part.hash)?.bytes;
@@ -106,7 +138,7 @@ const REASONS: Record<KeptNote['reason'], string> = {
   dropped: 'its row or column was deleted, so it is not written',
   absent: 'the rows or columns the range covered are no longer in the sheet (none of them was deleted: two peers changed the same place at once, and the order of the lines kept one change), so it stays where the file had it',
   absentDropped: 'its row or column is no longer in the sheet (it was not deleted: two peers changed the same place at once, and the order of the lines kept one change), so it is not written',
-  stays: 'its anchors are inside the drawing and stay where the file had them (moving them with the rows and columns is plan S16)',
+  stays: 'its anchors are inside a drawing or a legacy drawing the editor does not read or cannot write again, and stay where the file had them',
 };
 
 /** The line for a note: the stable id first, then where, what and which range, and why. */
@@ -125,7 +157,7 @@ export function unfollowedKept(workbook: WorkbookImpl): { count: number; where: 
   for (const sheet of workbook.sheets.values()) {
     const data = (sheet as SheetImpl).config.opaque;
     if (data === undefined) continue;
-    add(`sheet "${short(sheet.name)}"`, data.fragments.reduce((n, f) => n + (f.anchors?.filter((a) => a.fixed !== undefined).length ?? 0) + (stayPut(f.element) ? 1 : 0), 0));
+    add(`sheet "${short(sheet.name)}"`, data.fragments.reduce((n, f) => n + (f.anchors?.filter((a) => a.fixed !== undefined).length ?? 0) + (stayPut(f.element) ? 1 : 0), 0) + unmovedDrawing(sheet as SheetImpl));
   }
   for (const entry of workbook.opaque?.partAnchors ?? []) {
     const sheet = entry.sheet === undefined ? undefined : workbook.sheets.get(entry.sheet);

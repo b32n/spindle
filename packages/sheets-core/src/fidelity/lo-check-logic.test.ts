@@ -183,6 +183,6 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
       'sparklines-deleted': /<xm:f>Sparks!B3:D3<\/xm:f><xm:sqref>E3<\/xm:sqref>/,
     };
     expect(text).toMatch(expected[entry.name]);
-    expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'charts-shifted');
+    expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted');
   });
 });

@@ -14,6 +14,7 @@ import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { sanitizePlainRegion } from './filters';
 import { isLineId } from './line-format';
 import { anchorRefs, columnLetters, resolveRefs, sanitizeAnchors, type KeptAnchorNote, type OpaqueAnchorData, type RefAnchorEnv, type RefResolveEnv, type RefScope } from './opaque-refs';
+import { objectItems, type SheetObject } from './objects';
 import type { MergedRegion } from './types';
 
 /** One manual page break: `id` is the id of the row (or column) the break is above (left of). */
@@ -296,10 +297,10 @@ export interface KeptNote {
   reason: KeptAnchorNote['reason'] | 'stays';
 }
 
-/** The elements whose own anchors sit inside a part the editor does not read: they stay where the file put them (plan S16 moves drawing objects). */
-const STAYS_PUT: ReadonlySet<string> = new Set(['drawing', 'legacyDrawing', 'controls', 'oleObjects', 'picture']);
+/** The elements whose own anchors sit inside a part the editor does not read: they stay where the file put them (the objects of a drawing are moved: `objects.ts`). */
+const STAYS_PUT: ReadonlySet<string> = new Set(['legacyDrawing', 'controls', 'oleObjects', 'picture']);
 
-/** Whether a kept sheet element holds anchors the editor does not move (plan S16 moves drawing objects). */
+/** Whether a kept sheet element holds anchors the editor does not move (the objects of a drawing are moved: `objects.ts`). */
 export const stayPut = (element: string): boolean => STAYS_PUT.has(element);
 
 /** A sheet's kept elements with the anchors at the positions they are at now (what the export writes), and what did not follow. An anchor whose row or column has been deleted is left out and told. */
@@ -424,14 +425,19 @@ export function tally(names: Iterable<string>): PreservedItem[] {
   return [...counts].map(([label, n]) => ({ label, count: n }));
 }
 
-/** The labels of a sheet's kept content. */
-export function sheetItems(data: SheetOpaqueData): PreservedItem[] {
-  const names = data.fragments.map((f) => f.element);
+/** The labels of a sheet's kept content. With `objects` (the sheet's drawing objects, S16) the drawing is listed by what is in it, and the anchors that are not objects are told. */
+export function sheetItems(data: SheetOpaqueData, objects?: { list: readonly SheetObject[]; rest?: number }): PreservedItem[] {
+  const names = data.fragments.filter((f) => objects === undefined || f.element !== 'drawing').map((f) => f.element);
   for (const rel of data.rels ?? []) names.push(rel.type.slice(rel.type.lastIndexOf('/') + 1));
   if (data.rowBreaks) names.push('rowBreaks');
   if (data.colBreaks) names.push('colBreaks');
   if (data.ignoredErrors) names.push('ignoredErrors');
-  return tally(names);
+  const items = tally(names);
+  if (objects !== undefined) {
+    items.push(...objectItems(objects.list));
+    if (objects.rest !== undefined) items.push({ label: 'drawing objects that are kept as written, not drawn or moved', count: objects.rest });
+  }
+  return items;
 }
 
 /** The labels of the workbook's kept content. */

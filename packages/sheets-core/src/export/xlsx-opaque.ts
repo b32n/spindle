@@ -1,6 +1,7 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
+import { MAX_ROOM_OBJECTS, anchorObjects, objectSpansHold, type ObjectsLeftOut } from '../objects';
 import { MAX_KEPT_WARNINGS, ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
 import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
@@ -48,6 +49,7 @@ export function anchorSheets(workbook: WorkbookImpl, sheetIds: readonly string[]
     if (sheet.opaque === undefined) return;
     const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
     impl.setOpaque(anchorSheetOpaque(impl, sheet.opaque, { env, sheetId: sheetIds[i] }));
+    anchorDrawingObjects(workbook, impl, sheet.opaque, result);
     for (const rel of [...sheet.opaque.fragments.flatMap((f) => f.rels ?? []), ...(sheet.opaque.rels ?? [])]) {
       const kind = relKind(rel);
       if (rel.external !== true && (kind === 'table' || kind === 'pivotTable') && !owner.has(rel.target)) owner.set(rel.target, sheetIds[i]);
@@ -67,6 +69,32 @@ export function anchorSheets(workbook: WorkbookImpl, sheetIds: readonly string[]
     if (anchors.length > 0) list.push({ name: part.name, scope, ...(sheet === undefined ? {} : { sheet }), anchors });
   }
   workbook.setPartAnchors(list);
+}
+
+/**
+ * The objects of a sheet's drawing, anchored to the rows and columns by id (S16). An object whose anchor corners are not at the places of the drawing's text that the reader said (the
+ * text the editor reads is what the reader read, so only a reader that disagrees makes this happen) cannot be written again and is left as an anchor that stays where the file put it.
+ */
+function anchorDrawingObjects(workbook: WorkbookImpl, impl: SheetImpl, raw: NonNullable<SpreadsheetImportResult['sheets'][number]['opaque']>, result: SpreadsheetImportResult): void {
+  const list = raw.objects ?? [];
+  const rest = raw.objectsRest ?? 0;
+  if (list.length === 0) {
+    if (rest > 0) impl.setObjects(undefined, rest);
+    return;
+  }
+  const hashes = new Map((workbook.opaque?.parts ?? []).map((p) => [p.name, p.hash] as const));
+  const bytes = new Map((result.opaqueParts ?? []).map((p) => [p.hash, p.bytes] as const));
+  const texts = new Map<string, string | undefined>();
+  const held = list.filter((o) => {
+    if (!texts.has(o.drawing)) {
+      const data = bytes.get(hashes.get(o.drawing) ?? '');
+      texts.set(o.drawing, data === undefined ? undefined : partText(data));
+    }
+    const source = texts.get(o.drawing);
+    return source !== undefined && objectSpansHold(source, o);
+  });
+  const total = rest + (list.length - held.length);
+  impl.setObjects(anchorObjects(impl, held, hashes), total > 0 ? total : undefined);
 }
 
 /** What the workbook keeps, put together as it is now (ranges where the rows and columns are), for the export. */
@@ -108,7 +136,19 @@ export function keptAnchorItem(count: number, where: string[]): ImportLossItem {
     count,
     where,
     effect:
-      'kept: ranges inside kept content that are not one plain range (a name, a formula, a 3-D or structured reference) and the anchors inside drawings, form controls and embedded objects (plan S16 moves those) stay where the file put them when rows or columns are inserted or deleted; every other range of kept content (sparklines, extensions, protected ranges, custom views, tables, pivot tables and caches, chart series) follows the rows and columns; a save after such an edit tells each one that stayed or went, with this id',
+      'kept: ranges inside kept content that are not one plain range (a name, a formula, a 3-D or structured reference), the anchors of form controls and embedded objects (in a legacy drawing the editor does not read) and the anchors of a drawing that are not objects the editor models (over a limit, not valid, or wrapped in markup compatibility) stay where the file put them when rows or columns are inserted or deleted; every other range of kept content (sparklines, extensions, protected ranges, custom views, tables, pivot tables and caches, chart series) and the pictures, charts, shapes and text boxes of a drawing follow the rows and columns; a save after such an edit tells each one that stayed or went, with this id',
+    state: 'kept',
+  };
+}
+
+/** The import item for the drawing objects a file opened into a shared workbook could not bring to the room: over the room's cap (`xlsx.package.sizeLimit`, counted; the anchors stay in the drawing, kept as written). */
+export function roomObjectsItem(left: ObjectsLeftOut, max: number = MAX_ROOM_OBJECTS): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'drawing object(s) not modelled in the shared workbook because they are over what a room carries',
+    count: left.count,
+    where: left.where,
+    effect: `kept: a shared workbook carries at most ${max} drawing objects, whatever the import limits are, so the others are neither drawn nor moved with their cells in the shared workbook: the drawing is kept whole and saved back, and they stay where the file put them`,
     state: 'kept',
   };
 }

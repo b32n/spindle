@@ -246,6 +246,9 @@ export interface SheetConfig {
   rowStyles?: Map<string, LineFormat>; // rowId -> default format of the row
   /** The elements of the sheet kept as the file had them (drawings, page setup, extensions...), and page breaks and ignored errors anchored by ids (S15). Shared, never edited in place. */
   opaque?: import('./opaque').SheetOpaqueData;
+  /** The objects of the sheet's kept drawing (pictures, charts, shapes...) anchored by stable ids, and how many anchors of the drawing are not among them (S16). Shared as one flat key each, never edited in place. */
+  objects?: import('./objects').SheetObject[];
+  objectsRest?: number;
   /** The lines next to each row and column that a delete took away from a corner of a kept range (S15): where such a corner goes. By `r:<id>` / `c:<id>`. Shared as one key each. */
   keptHeirs?: import('./kept-heirs').KeptHeirs;
 }
@@ -473,6 +476,9 @@ export interface SheetData {
     mergedRegions?: MergedRegion[];
     /** The sheet's kept elements, anchored by stable ids (S15). */
     opaque?: import('./opaque').SheetOpaqueData;
+    /** The objects of the sheet's kept drawing, anchored by stable ids, and the count of anchors that are not among them (S16). */
+    objects?: import('./objects').SheetObject[];
+    objectsRest?: number;
     /** The heirs of the deleted corners of kept ranges, as entries (S15). */
     keptHeirs?: Array<[string, import('./kept-heirs').LineHeirs]>;
   };

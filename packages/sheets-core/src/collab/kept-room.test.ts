@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b32nio/spindle-shared';
 import { ROOM_REPLACED_ID, exportToXlsx, importFromXlsx, inspectXlsx, withRoomNote } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
-import { getWorkbookYTypes, readSchemaVersion, replaceYDocFromData, serializeYDocToData } from './y-schema';
+import { COLLAB_SCHEMA_VERSION, getWorkbookYTypes, readSchemaVersion, replaceYDocFromData, serializeYDocToData } from './y-schema';
 
 // A file opened into a workbook that is in a room (S15, the ruling that kept content reaches peers). Opening the file REPLACES the room's document with the file's: the
 // sheets (with their ids), cells, names, notes and kept content are written in one transaction through the room's own channel (schema 7, flat keys), so the room holds
@@ -69,7 +69,7 @@ describe('a file with kept content opened into a shared workbook', () => {
     await settle();
     const ha = a.getCollabHandle()?.ydoc as Y.Doc;
     const t = getWorkbookYTypes(ha);
-    expect(readSchemaVersion(ha)).toBe(7);
+    expect(readSchemaVersion(ha)).toBe(COLLAB_SCHEMA_VERSION);
     expect(t.opaqueParts.size).toBe(a.opaqueParts.size);
     expect(t.sheetIds.length).toBe(a.getData().sheets.length);
     expect(t.meta.get('opaque')).toBeDefined();
@@ -191,13 +191,13 @@ describe('a file with kept content opened into a shared workbook', () => {
     detach();
   });
 
-  it('is stamped schema 7 with the write, also when the room was a version 6 room, and the replacement is a plain function of the document (idempotent)', async () => {
+  it('is stamped with the current schema version with the write, also when the room was a version 6 room, and the replacement is a plain function of the document (idempotent)', async () => {
     const doc = new Y.Doc();
     doc.getMap('meta').set('schemaVersion', 6);
     const wb = new WorkbookImpl('w', 'W');
     await importFromXlsx(load('charts.xlsx'), wb);
     replaceYDocFromData(doc, wb.getData(), null);
-    expect(readSchemaVersion(doc)).toBe(7);
+    expect(readSchemaVersion(doc)).toBe(COLLAB_SCHEMA_VERSION);
     const once = serializeYDocToData(doc);
     replaceYDocFromData(doc, wb.getData(), null);
     expect(serializeYDocToData(doc)).toEqual(once);

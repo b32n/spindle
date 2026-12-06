@@ -39,8 +39,8 @@ const listed = (wb: WorkbookImpl) => wb.getDefinedNames().map((n) => `${n.scope 
 describe('schema 5: defined names in the Y layout', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('is version 7; a hydrated room holds the names as flat keys, a version 4 client refuses it, and nothing is a nested map', () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(7);
+  it('is version 8; a hydrated room holds the names as flat keys, a version 4 client refuses it, and nothing is a nested map', () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(8);
     const wb = new WorkbookImpl('r', 'R');
     const s1 = wb.activeSheetId;
     wb.addDefinedName({ name: 'Total', refersTo: 'Sheet1!$A$1', comment: 'sum' });
@@ -48,7 +48,7 @@ describe('schema 5: defined names in the Y layout', () => {
     wb.setPrintArea(s1, 'Sheet1!$A$1:$B$2');
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, wb.getData());
-    expect(readSchemaVersion(ydoc)).toBe(7);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     const names = getWorkbookYTypes(ydoc).names;
     expect([...names.keys()].sort()).toEqual([`s:${s1}:LOCAL`, `s:${s1}:_XLNM.PRINT_AREA`, 'w:TOTAL']);
     for (const v of names.values()) expect(v instanceof Y.AbstractType).toBe(false);
@@ -89,16 +89,16 @@ describe('schema 5: defined names in the Y layout', () => {
     const a = new WorkbookImpl('room', 'WB');
     a.setCellValue(undefined, 0, 0, 'hello');
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'v4' });
-    expect(readSchemaVersion(ha.ydoc)).toBe(7);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.ydoc.getMap('meta').set('schemaVersion', 4);
     a.addDefinedName({ name: 'Total', refersTo: 'Sheet1!$A$1' });
-    expect(readSchemaVersion(ha.ydoc)).toBe(7);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     // a joiner of a version 4 room (which holds no names) stamps it on attach and loads the old state
     ha.ydoc.getMap('meta').set('schemaVersion', 4);
     getWorkbookYTypes(ha.ydoc).names.clear();
     const c = new WorkbookImpl('c', 'C');
     const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'v4' });
-    expect(readSchemaVersion(hc.ydoc)).toBe(7);
+    expect(readSchemaVersion(hc.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(c.getCell(undefined, 0, 0)?.value).toBe('hello');
     // a newer room is refused
     const d = new WorkbookImpl('d', 'D');
@@ -113,7 +113,7 @@ describe('schema 5: defined names in the Y layout', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'gate' });
     ha.ydoc.getMap('meta').set('schemaVersion', 4);
     a.addDefinedName({ name: 'N', refersTo: '1' });
-    expect(readSchemaVersion(ha.ydoc)).toBe(7);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     const old = new Y.Doc();
     old.getMap('meta').set('schemaVersion', readSchemaVersion(ha.ydoc));
     // what a version 4 client does on connecting: it asserts its own version against the room's
@@ -242,7 +242,7 @@ describe('peers see each other\'s names', () => {
 describe.each([['B then C'], ['C then B']])('concurrent first writes of names into a version 4 room (released %s)', (order) => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('keeps every name, a same-name write is last-writer-wins and converges, and the room is at version 7', async () => {
+  it('keeps every name, a same-name write is last-writer-wins and converges, and the room is at the current version', async () => {
     const a = new WorkbookImpl('room', 'WB');
     const s1 = a.getSheet().id;
     const s2 = a.addSheet('Two').id;
@@ -281,9 +281,9 @@ describe.each([['B then C'], ['C then B']])('concurrent first writes of names in
     expect(shape).toEqual(expect.arrayContaining(['FromB|Sheet1!$A$1', 'FromC|7', 'Local|10', 'Local|20', '_xlnm.Print_Area|Two!$A$1:$B$2']));
     expect(a.getDefinedName('Local', s1)?.refersTo).toBe('20');
     expect(a.getDefinedName('Local', s2)?.refersTo).toBe('10');
-    expect(readSchemaVersion(ha.ydoc)).toBe(7);
-    expect(readSchemaVersion(hb.ydoc)).toBe(7);
-    expect(readSchemaVersion(hc.ydoc)).toBe(7);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    expect(readSchemaVersion(hc.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     ha.detach();
     hb.detach();
     hc.detach();
