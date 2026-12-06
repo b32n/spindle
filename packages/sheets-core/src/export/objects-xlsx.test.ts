@@ -322,6 +322,16 @@ describe('anchoring the objects of a reader’s result', () => {
     });
     // (no objects and no anchors: what the sheet had is left as it was)
     expect(nothing.getObjects()).toHaveLength(8);
+    // objects and a reader that gave no count (not 0): none is recorded, as before; with the count given, 0 is
+    const unsaid = await again((o) => {
+      delete o.objectsRest;
+    });
+    expect(unsaid.getObjects()).toHaveLength(8);
+    expect(unsaid.config.objectsRest).toBeUndefined();
+    const said = await again((o) => {
+      o.objectsRest = 0;
+    });
+    expect(said.config.objectsRest).toBe(0);
   });
 
   it('does not model an object whose anchor corners are not where the reader said in the text the editor reads (it stays, counted), nor any when the drawing is not in the result', async () => {
