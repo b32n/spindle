@@ -2,7 +2,7 @@ import { XML_LIMITS } from '../../common/safe-xml';
 import { XlsxPackage } from '../read/package';
 import { MAX_ATTRIBUTES } from '../read/sax';
 import { relsXml, zipOf } from '../read/test-support';
-import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, unsafeMarkup, type ClosureBudget } from './closure';
+import { closeOver, isWellFormed, isWellFormedText, MAX_DEPTH, MAX_ROOT_PARTS, markupText, unsafeBytes, unsafeMarkup, type ClosureBudget } from './closure';
 
 const CT = (extra = ''): string =>
   `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="bin" ContentType="application/octet-stream"/>${extra}</Types>`;
@@ -126,6 +126,19 @@ describe('closeOver', () => {
       expect(await drop({ 'a.xml': '<!DOCTYPE d PUBLIC "-//X//EN" "http://x/d.dtd"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
       expect(await drop({ 'a.xml': '<!ENTITY % p "x"><d/>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('entity declaration') });
       expect(await drop({ 'a.xml': '<d/><?php x?>' }, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('processing instruction') });
+      // (by its content, not its type: VML is not XML, and a part of any extension may be markup)
+      const vml = `<xml xmlns:v="urn:schemas-microsoft-com:vml"></xml>`;
+      expect(await drop({ 'xl/drawings/legacy.vml': `<!DOCTYPE xml [<!ENTITY a "x"><!ENTITY b "&a;&a;">]>${vml}` }, ['xl/drawings/legacy.vml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
+      expect(await drop({ 'xl/drawings/legacy.vml': `${vml}<!ENTITY a "x">` }, ['xl/drawings/legacy.vml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('entity declaration') });
+      expect(await drop({ 'xl/drawings/legacy.vml': `<?xml version="1.0"?><?pi x?>${vml}` }, ['xl/drawings/legacy.vml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('processing instruction') });
+      expect(await drop({ 'xl/a.dat': `<!doctype xml [<!entity a "x">]>${vml}` }, ['xl/a.dat'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
+      const utf16 = (t: string, bom: number[]): Uint8Array => new Uint8Array([...bom, ...[...t].flatMap((c) => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])]);
+      expect(await drop({ 'xl/b.bin': utf16(`<!DOCTYPE x>${vml}`, [0xff, 0xfe]) }, ['xl/b.bin'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
+      expect(await drop({ 'xl/b.bin': utf16(`<!DOCTYPE x>${vml}`, []) }, ['xl/b.bin'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('document type declaration') });
+      // (a binary part that has the words inside is not markup)
+      const image = new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new TextEncoder().encode('<!DOCTYPE <!ENTITY <?')]);
+      const kept = await closeOver(await open({ 'xl/media/i.png': image }), ['xl/media/i.png'], budget(), new Set());
+      expect(kept.ok).toBe(true);
       // (one reached through a relationship of a part that is fine itself is refused the same way)
       const via = { 'a.xml': '<a/>', '_rels/a.xml.rels': relsXml([['r', 'x', 'b.xml']]), 'b.xml': bomb };
       expect(await drop(via, ['a.xml'])).toMatchObject({ reason: 'invalid', detail: expect.stringContaining('b.xml') });
@@ -187,6 +200,42 @@ describe('isWellFormed', () => {
     expect(isWellFormedText('')).toBe(false);
     expect(isWellFormed(new TextEncoder().encode('<a/>'))).toBe(true);
     expect(isWellFormed(new Uint8Array([0xef, 0xbb, 0xbf, 60, 97, 47, 62]))).toBe(true);
+  });
+});
+
+describe('markupText and unsafeBytes: the content decides, not the name or the type', () => {
+  const enc = (t: string): Uint8Array => new TextEncoder().encode(t);
+  const utf16 = (t: string, bom: number[], be = false): Uint8Array => new Uint8Array([...bom, ...[...t].flatMap((c) => (be ? [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255] : [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]))]);
+  const bomb = '<!DOCTYPE xml [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><xml/>';
+
+  it('reads UTF-8 (with a byte order mark, after white space) and UTF-16 (either order, with or without a mark) as markup, and binary as not', () => {
+    expect(markupText(enc(' \n<a/>'))).toBe(' \n<a/>');
+    expect(markupText(new Uint8Array([0xef, 0xbb, 0xbf, ...enc('<a/>')]))).toBe('<a/>');
+    expect(markupText(utf16('<a/>', [0xff, 0xfe]))).toBe('<a/>');
+    expect(markupText(utf16('<a/>', [0xfe, 0xff], true))).toBe('<a/>');
+    expect(markupText(utf16('<a/>', []))).toBe('<a/>');
+    expect(markupText(utf16('<a/>', [], true))).toBe('<a/>');
+    expect(markupText(new Uint8Array([0x89, 0x50, 0x4e, 0x47]))).toBeUndefined();
+    expect(markupText(new Uint8Array([]))).toBeUndefined();
+    expect(markupText(new Uint8Array([0x3c]))).toBe('<');
+  });
+
+  it('names what is unsafe wherever it is in a markup part, in any case, and nothing in a binary part', () => {
+    for (const [what, text, why] of [
+      ['at the start', bomb, /DOCTYPE/],
+      ['after white space', `\n\t ${bomb}`, /DOCTYPE/],
+      ['after a comment', `<!-- c -->${bomb}`, /DOCTYPE/],
+      ['after the XML declaration', `<?xml version="1.0"?>${bomb}`, /DOCTYPE/],
+      ['in mixed case', '<!DocType xml><xml/>', /DOCTYPE/],
+      ['lower case', '<!doctype xml [<!entity a "x">]><xml/>', /DOCTYPE/],
+      ['an entity alone', '<xml/><!Entity a "x">', /ENTITY/],
+    ] as const) {
+      expect([what, unsafeBytes(enc(text))]).toEqual([what, expect.stringMatching(why)]);
+      expect([what, unsafeBytes(utf16(text, [0xff, 0xfe]))]).toEqual([what, expect.stringMatching(why)]);
+      expect([what, unsafeBytes(utf16(text, [0xfe, 0xff], true))]).toEqual([what, expect.stringMatching(why)]);
+    }
+    expect(unsafeBytes(enc('<xml/>'))).toBeUndefined();
+    expect(unsafeBytes(new Uint8Array([0, 1, 2, ...enc('<!DOCTYPE')]))).toBeUndefined();
   });
 });
 

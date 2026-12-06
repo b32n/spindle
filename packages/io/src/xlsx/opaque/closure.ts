@@ -65,13 +65,28 @@ export const isWellFormed = (bytes: Uint8Array): boolean => isWellFormedText(dec
  * are bounded by the scanner `isWellFormedText` runs, with the limits the other readers use).
  */
 export function unsafeMarkup(text: string): string | undefined {
-  if (text.includes('<!DOCTYPE')) return 'a document type declaration (<!DOCTYPE)';
-  if (text.includes('<!ENTITY')) return 'an entity declaration (<!ENTITY)';
+  if (/<!DOCTYPE/i.test(text)) return 'a document type declaration (<!DOCTYPE)';
+  if (/<!ENTITY/i.test(text)) return 'an entity declaration (<!ENTITY)';
   const declared = /^\uFEFF?\s*<\?xml[\s?]/.test(text.slice(0, 64));
   const first = text.indexOf('<?');
   if (first < 0) return undefined;
   const second = declared ? text.indexOf('<?', first + 2) : first;
   return second < 0 ? undefined : 'a processing instruction (<?)';
+}
+
+/** The text of a part that is markup, by what it holds and not by its name or type: UTF-16 (a byte order mark, or `<` as the first character with a zero byte beside it), or UTF-8 text whose first character, after a byte order mark and white space, is `<`. Anything else (an image, printer settings, an OLE object) is binary and is `undefined`. */
+export function markupText(bytes: Uint8Array): string | undefined {
+  const head = bytes.length >= 2 ? [bytes[0], bytes[1]] : [];
+  if (head[0] === 0x3c && head[1] === 0) return new TextDecoder('utf-16le').decode(bytes);
+  if (head[0] === 0 && head[1] === 0x3c) return new TextDecoder('utf-16be').decode(bytes);
+  const text = decodePart(bytes);
+  return text.replace(/^[\uFEFF\s]+/, '').startsWith('<') ? text : undefined;
+}
+
+/** What in a kept part makes it unsafe to write back as it came, whatever its name or type (VML, an XML part under any extension, UTF-16 or UTF-8 with a byte order mark), or `undefined`: see `unsafeMarkup`; a binary part has none. */
+export function unsafeBytes(bytes: Uint8Array): string | undefined {
+  const text = markupText(bytes);
+  return text === undefined ? undefined : unsafeMarkup(text);
 }
 
 /**
@@ -125,9 +140,10 @@ async function gather(pkg: XlsxPackage, name: string, found: Map<string, Closure
   if (isXmlContent(contentType, exact)) {
     const text = decodePart(data);
     if (!isWellFormedText(text)) return failDrop('invalid', `${label} is not well-formed XML`);
-    const unsafe = unsafeMarkup(text);
-    if (unsafe !== undefined) return failDrop('invalid', `${label} holds ${unsafe}, which is never kept`);
   }
+  // (every part, by its content: VML is not well-formed XML but a reader of it expands entities all the same)
+  const unsafe = unsafeBytes(data);
+  if (unsafe !== undefined) return failDrop('invalid', `${label} holds ${unsafe}, which is never kept`);
   const rels: XlsxOpaqueRel[] = [];
   for (const rel of await pkg.relsAll(exact)) {
     if (rel.external) {

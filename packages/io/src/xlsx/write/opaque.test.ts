@@ -268,8 +268,44 @@ describe('the parts a model holds (they are written as they are, so they are loo
     expect(written).not.toContain('customXml/bad.xml');
   });
 
+  const u16 = (t: string, bom: number[], be = false): Uint8Array => new Uint8Array([...bom, ...[...t].flatMap((c) => (be ? [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255] : [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]))]);
+  const vmlBomb = '<!DOCTYPE xml [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><xml xmlns:v="urn:schemas-microsoft-com:vml"></xml>';
+  const content_ = new TextEncoder();
+  const byContent: Array<[string, string, Uint8Array, string, RegExp]> = [
+    ['legacy VML with a nested-entity DOCTYPE', 'xl/drawings/vmlDrawing1.vml', content_.encode(vmlBomb), 'application/vnd.openxmlformats-officedocument.vmlDrawing', /document type declaration/],
+    ['legacy VML with an entity declaration after its root', 'xl/drawings/vmlDrawing2.vml', content_.encode('<xml/><!ENTITY a "x">'), 'application/vnd.openxmlformats-officedocument.vmlDrawing', /entity declaration/],
+    ['legacy VML with a processing instruction', 'xl/drawings/vmlDrawing3.vml', content_.encode('<?xml version="1.0"?><?pi x?><xml/>'), 'application/vnd.openxmlformats-officedocument.vmlDrawing', /processing instruction/],
+    ['a mixed-case DOCTYPE', 'xl/drawings/vmlDrawing4.vml', content_.encode('<!DocType xml [<!entity a "x">]><xml/>'), 'application/vnd.openxmlformats-officedocument.vmlDrawing', /document type declaration/],
+    ['a DOCTYPE after a comment and white space', 'xl/a.dat', content_.encode(`<!-- c -->\n ${vmlBomb}`), 'application/x-unknown+xml', /document type declaration/],
+    ['a byte order mark and a DOCTYPE', 'xl/b.dat', new Uint8Array([0xef, 0xbb, 0xbf, ...content_.encode(vmlBomb)]), 'application/octet-stream', /document type declaration/],
+    ['UTF-16 (little endian, with a mark)', 'xl/c.bin', u16(vmlBomb, [0xff, 0xfe]), 'application/octet-stream', /document type declaration/],
+    ['UTF-16 (big endian, with a mark)', 'xl/d.bin', u16(vmlBomb, [0xfe, 0xff], true), 'application/octet-stream', /document type declaration/],
+    ['UTF-16 (no mark)', 'xl/e.bin', u16(vmlBomb, []), 'application/octet-stream', /document type declaration/],
+  ];
+
+  it.each(byContent)('does not write a part that is %s (by what it holds, not its name or type), and tells it', async (_what, name, data, type, why) => {
+    const made = parts(['customXml/ok.xml', '<ok/>'], [name, data, undefined, type]);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'customXml/ok.xml'), rel('rId2', 'customXml', name)]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(warnings[0]).toMatch(why);
+    expect(warnings[0]).toContain(INVALID_PARTS_ID);
+    expect(warnings[0]).toContain(name);
+    expect(await names(pkg)).not.toContain(name);
+  });
+
+  it('writes a legacy VML part with no DOCTYPE as it is (it is not well-formed XML to a parser, and is not refused for that)', async () => {
+    const vml = '<xml xmlns:v="urn:schemas-microsoft-com:vml"><br></xml>';
+    const made = parts(['xl/drawings/vmlDrawing1.vml', vml, undefined, 'application/vnd.openxmlformats-officedocument.vmlDrawing']);
+    const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'xl/drawings/vmlDrawing1.vml')]));
+    w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
+    w.finish();
+    expect(warnings).toEqual([]);
+    expect(await names(pkg)).toContain('xl/drawings/vmlDrawing1.vml');
+  });
+
   it('writes a part with only the XML declaration at its start (and a byte order mark), and one that is not XML (binary)', async () => {
-    const made = parts(['customXml/a.xml', '\uFEFF<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<d><!-- a comment --></d>'], ['xl/media/a.png', new Uint8Array([0x3c, 0x3f, 0x3c, 0x21]), undefined, 'image/png']);
+    const made = parts(['customXml/a.xml', '\uFEFF<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<d><!-- a comment --></d>'], ['xl/media/a.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x3c, 0x3f, 0x3c, 0x21]), undefined, 'image/png']);
     const { w, pkg, warnings } = writer(made, content(made.graph, [], [rel('rId1', 'customXml', 'customXml/a.xml')]));
     w.workbook(pkg.rels('xl/workbook.xml'), 'xl/workbook.xml');
     w.finish();

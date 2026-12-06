@@ -11,12 +11,11 @@ import type {
   XlsxOpaqueRel,
 } from '@b32nio/spindle-shared/export/xlsx';
 import { DEFAULT_IMPORT_LIMITS, isUnsafePartName } from '../../common/safe-zip';
-import { isWellFormed, unsafeMarkup, isWellFormedText } from '../opaque/closure';
+import { isWellFormed, unsafeBytes, isWellFormedText } from '../opaque/closure';
 import { relationshipIds, wrappedElement } from '../opaque/fragments';
 import { KEPT_SHEET_ELEMENTS, KEPT_WORKBOOK_ELEMENTS, isXmlContent, LEGACY_DRAWING_GROUP, MAX_EXTERNAL_TARGET, safeExternalTarget } from '../opaque/policy';
 import { isIgnoredErrorFlag, MAX_BREAKS, MAX_IGNORED_ERRORS, MAX_IGNORED_RANGES } from '../opaque/structured';
 import { CappedWarnings } from '../read/capped';
-import { decodePart } from '../read/package';
 import { MAX_COL, MAX_ROW } from '../read/cell-ref';
 import { NOT_XML } from '../xml';
 import { readTable, tableProblem, type TableFacts } from './tables';
@@ -183,13 +182,11 @@ export class OpaqueWriter {
       }
       // the bytes are written as they are, so what the reader refuses in a part it keeps is refused here too (a model can hold what no file was read as): markup
       // that is not well-formed (nesting and attributes within the scanner's bounds), a DOCTYPE, an entity declaration or a processing instruction
-      if (isXmlContent(part.contentType, name)) {
-        const bytes = this.bytes.get(part.hash) as Uint8Array;
-        const unsafe = isWellFormed(bytes) ? unsafeMarkup(decodePart(bytes)) : 'markup that is not well-formed XML';
-        if (unsafe !== undefined) {
-          this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', `it holds ${unsafe}`);
-          continue;
-        }
+      const bytes = this.bytes.get(part.hash) as Uint8Array;
+      const unsafe = isXmlContent(part.contentType, name) && !isWellFormed(bytes) ? 'markup that is not well-formed XML' : unsafeBytes(bytes);
+      if (unsafe !== undefined) {
+        this.warn(`the part ${name.slice(0, 64)}`, 'the workbook', `it holds ${unsafe}`);
+        continue;
       }
       byName.set(name.toLowerCase(), part);
     }
@@ -267,7 +264,7 @@ export class OpaqueWriter {
   private validXml(f: XlsxOpaqueFragment, allowed: ReadonlySet<string>): boolean {
     const { element, xml } = f;
     if (typeof element !== 'string' || !allowed.has(element) || typeof xml !== 'string' || xml.length === 0 || xml.length > MAX_FRAGMENT || NOT_XML.test(xml)) return false;
-    if (/<!DOCTYPE|<!ENTITY|<\?/.test(xml) || !isWellFormedText(xml)) return false;
+    if (/<!DOCTYPE|<!ENTITY|<\?/i.test(xml) || !isWellFormedText(xml)) return false;
     const root = /^<([^\s/>]+)/.exec(xml);
     const name = root === null ? '' : root[1].slice(root[1].indexOf(':') + 1);
     return name === element || (name === 'AlternateContent' && wrappedElement(xml, new Set([element])) === element);

@@ -5,7 +5,7 @@ import { parseXml, NOT_XML, type XmlElement } from './xml';
 import { checkFiltersAndLinks } from './validate-filter-links';
 import { checkSchema } from './schema/check-schema';
 import { declaredEntrySize, DEFAULT_IMPORT_LIMITS, isUnsafePartName } from '../common/safe-zip';
-import { unsafeMarkup } from './opaque/closure';
+import { unsafeBytes } from './opaque/closure';
 import { safeExternalTarget } from './opaque/policy';
 
 // ---------------------------------------------------------------------------
@@ -233,7 +233,7 @@ function checkZipAndTypes(names: string[], zip: JSZip, c: Context): Promise<void
       c.texts.set(part, text);
       if (NOT_XML.test(text)) c.problems.push(`${part} holds a character XML cannot hold`);
       // a DOCTYPE or an entity declaration has no place in a part (the reader refuses them too)
-      if (text.includes('<!DOCTYPE') || text.includes('<!ENTITY')) c.problems.push(`${part} holds a DOCTYPE or an entity declaration`);
+      if (/<!DOCTYPE|<!ENTITY/i.test(text)) c.problems.push(`${part} holds a DOCTYPE or an entity declaration`);
       const repeated = new Set<string>();
       const wellFormed = scanXml(text, {
         // the scanner keeps one value of an attribute that is written twice, which is not well-formed XML: look at the tag as written
@@ -675,7 +675,7 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
   for (const [index] of filters) {
     if (!names.some((n) => n.attrs.name === '_xlnm._FilterDatabase' && n.attrs.localSheetId === String(index))) problems.push(`the sheet ${index} has an autoFilter and no _xlnm._FilterDatabase name`);
   }
-  problems.push(...(await checkKeptParts(parts, zip, rels, texts)));
+  problems.push(...(await checkKeptParts(parts, zip, rels)));
   for (const part of parts) {
     if (/^xl\/comments[^/]*\.xml$/.test(part) && commentsNamed.get(part) !== 1) problems.push(`${part} is named by ${commentsNamed.get(part) ?? 0} sheets (one is right)`);
     if (/^xl\/drawings\/[^/]*\.vml$/.test(part) && vmlNamed.get(part) !== 1) problems.push(`${part} is named by ${vmlNamed.get(part) ?? 0} sheets (one is right)`);
@@ -700,9 +700,9 @@ const WRITER_PARTS: readonly RegExp[] = [
 /**
  * What a part kept as written has to be, and nothing more (the part is the file's, not checked against the schema): its name is a safe part name, the part
  * is within the size caps of the import (one part, all of them, how many), every relationship of it names a part of the package or an address that is kept,
- * and an XML part is well-formed and has no processing instruction (`checkZipAndTypes` has looked at every XML part already).
+ * and no part holds a DOCTYPE, an entity declaration or a processing instruction (by its content).
  */
-async function checkKeptParts(parts: string[], zip: JSZip, rels: ReadonlyMap<string, Array<{ type: string; target: string; external: boolean }>>, texts: ReadonlyMap<string, string>): Promise<string[]> {
+async function checkKeptParts(parts: string[], zip: JSZip, rels: ReadonlyMap<string, Array<{ type: string; target: string; external: boolean }>>): Promise<string[]> {
   const problems: string[] = [];
   const kept = parts.filter((p) => !WRITER_PARTS.some((re) => re.test(p)));
   if (kept.length > DEFAULT_IMPORT_LIMITS.maxOpaqueParts) problems.push(`${kept.length} parts are kept as written (at most ${DEFAULT_IMPORT_LIMITS.maxOpaqueParts})`);
@@ -712,10 +712,11 @@ async function checkKeptParts(parts: string[], zip: JSZip, rels: ReadonlyMap<str
     if (isUnsafePartName(part) || part.length > 260 || /[^A-Za-z0-9._/-]/.test(part)) problems.push(`${part} is a kept part with a name that is not a plain part name`);
     if (lower.has(part.toLowerCase())) problems.push(`${part} is a kept part whose name another part has in another case`);
     lower.add(part.toLowerCase());
-    // (a DOCTYPE or an entity declaration is refused for every XML part above; a processing instruction is refused in a kept one, which is written as it came)
-    const markup = /\.xml$/i.test(part) ? unsafeMarkup(texts.get(part) as string) : undefined;
-    if (markup !== undefined) problems.push(`${part} is a kept part that holds ${markup}`);
     const size = declaredEntrySize(zip.files[part] as JSZip.JSZipObject);
+    // a kept part is written as it came, so by its content (not its name or type: VML, UTF-16, a byte order mark, an XML part under any extension) it has no
+    // DOCTYPE, entity declaration or processing instruction (a part over the size cap is told below and is not read)
+    const markup = size > DEFAULT_IMPORT_LIMITS.maxOpaquePartBytes ? undefined : unsafeBytes(await (zip.files[part] as JSZip.JSZipObject).async('uint8array'));
+    if (markup !== undefined) problems.push(`${part} is a kept part that holds ${markup}`);
     total += size;
     if (size > DEFAULT_IMPORT_LIMITS.maxOpaquePartBytes) problems.push(`${part} is a kept part of ${size} bytes (at most ${DEFAULT_IMPORT_LIMITS.maxOpaquePartBytes})`);
   }

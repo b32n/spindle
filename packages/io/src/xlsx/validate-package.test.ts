@@ -519,6 +519,31 @@ describe('validateXlsxPackage: parts kept as written', () => {
     expect(await validateXlsxPackage(await withEntry(good, 'xl/drawings/drawing1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><d/>'))).toEqual([]);
   });
 
+  it('reports a kept part that holds a DOCTYPE, an entity declaration or a processing instruction by its content: VML, UTF-16, a byte order mark, any extension, any case', async () => {
+    const good = await base();
+    const u16 = (t: string, bom: number[], be = false): Uint8Array => new Uint8Array([...bom, ...[...t].flatMap((c) => (be ? [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255] : [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]))]);
+    const bomb = '<!DOCTYPE xml [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><xml/>';
+    const enc = new TextEncoder();
+    const forms: Array<[string, string, string | Uint8Array, RegExp]> = [
+      ['xl/drawings/legacy1.vml', 'VML', bomb, /DOCTYPE/],
+      ['xl/drawings/legacy2.vml', 'VML, an entity after its root', '<xml/><!ENTITY a "x">', /ENTITY/],
+      ['xl/drawings/legacy3.vml', 'VML, a processing instruction', '<xml><?pi x?></xml>', /processing instruction/],
+      ['xl/media/a.dat', 'a comment, then the DOCTYPE in lower case', '<!-- c --><!doctype xml [<!entity a "x">]><xml/>', /DOCTYPE/],
+      ['xl/media/b.dat', 'a byte order mark', new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode(bomb)]), /DOCTYPE/],
+      ['xl/media/c.bin', 'UTF-16 little endian', u16(bomb, [0xff, 0xfe]), /DOCTYPE/],
+      ['xl/media/d.bin', 'UTF-16 big endian', u16(bomb, [0xfe, 0xff], true), /DOCTYPE/],
+    ];
+    for (const [name, what, data, why] of forms) {
+      const problems = (await validateXlsxPackage(await withEntry(good, name, data))).filter((p) => p.includes(`${name} is a kept part that holds`));
+      expect([what, problems.length]).toEqual([what, 1]);
+      expect(problems[0]).toMatch(why);
+    }
+    // (a binary part with the words inside is not markup)
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/e.png', new Uint8Array([0x89, 0x50, ...enc.encode('<!DOCTYPE <!ENTITY <?')])))).filter((p) => p.includes('xl/media/e.png is a kept part that holds'))).toEqual([]);
+    // (the writer's own legacy drawing is looked at as an XML part, in any case)
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/vmlDrawing1.vml', '<!doctype xml><xml/>'))).some((p) => /vmlDrawing1\.vml holds a DOCTYPE or an entity declaration/.test(p))).toBe(true);
+  });
+
   it('reports parts over the total and over the number of parts, and a relationship of a kept part to an address that is not kept', async () => {
     const good = await base();
     let many = good;
