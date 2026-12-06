@@ -1,4 +1,4 @@
-import { ImageCache, MAX_DRAW_BYTES, imageSourceOf } from './objectImages';
+import { ImageCache, MAX_CACHE_CHARS, MAX_DRAW_BYTES, MAX_DRAW_TOTAL, imageSourceOf } from './objectImages';
 
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const png = (w: number, h: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
@@ -49,8 +49,11 @@ describe('imageSourceOf: a picture as the page draws it', () => {
 });
 
 describe('ImageCache', () => {
-  it('turns each picture into a data URL once, and drops the oldest past its limit (a use makes one the newest)', () => {
-    const cache = new ImageCache(2);
+  // (the weight of an entry is its key and its data URL: a 1 by 1 PNG of 29 bytes is 'data:image/png;base64,' and 40 characters)
+  const weight = (hash: string, n: number): number => hash.length + (imageSourceOf(png(n, n)) as { src: string }).src.length;
+
+  it('turns each picture into a data URL once, and drops the oldest past its limit in characters (a use makes one the newest)', () => {
+    const cache = new ImageCache(weight('a', 1) + weight('b', 2) + 5);
     let reads = 0;
     const read = (n: number) => () => (reads++, png(n, n));
     const a = cache.get('a', read(1));
@@ -58,6 +61,7 @@ describe('ImageCache', () => {
     cache.get('b', read(2));
     cache.get('a', read(1));
     cache.get('c', read(3));
+    // b was the oldest: a and c stay
     expect(cache.size).toBe(2);
     const before = reads;
     cache.get('a', read(1));
@@ -66,12 +70,31 @@ describe('ImageCache', () => {
     expect(reads).toBe(before + 1);
   });
 
-  it('remembers a picture whose bytes are not drawn, and has a default limit', () => {
+  it('is bounded by bytes, not by how many pictures: hundreds of small ones stay, and large ones past the bound push the oldest out, never the one just made', () => {
+    const cache = new ImageCache();
+    for (let i = 0; i < 300; i++) cache.get(`h${i}`, () => png(1, 1));
+    expect(cache.size).toBe(300);
+    let reads = 0;
+    cache.get('h0', () => (reads++, png(1, 1)));
+    expect(reads).toBe(0);
+    expect(MAX_CACHE_CHARS).toBe(2 * MAX_DRAW_TOTAL);
+    // a limit smaller than one picture still holds that picture
+    const tiny = new ImageCache(10);
+    expect(tiny.get('x', () => png(1, 1))).toMatchObject({ src: expect.stringMatching(/^data:/) });
+    expect(tiny.size).toBe(1);
+    expect(tiny.get('y', () => png(1, 1))).toMatchObject({ src: expect.stringMatching(/^data:/) });
+    expect(tiny.size).toBe(1);
+    // placeholders weigh their key only, so a thousand of them do not push a picture out of a roomy cache
+    const mixed = new ImageCache(weight('p', 1) + 2000);
+    mixed.get('p', () => png(1, 1));
+    for (let i = 0; i < 20; i++) mixed.get(`n${String(i).padStart(2, '0')}`, () => new Uint8Array(10));
+    expect(mixed.size).toBe(21);
+  });
+
+  it('remembers a picture whose bytes are not drawn', () => {
     const cache = new ImageCache();
     expect(cache.get('x', () => new Uint8Array(10))).toEqual({ why: 'format' });
     expect(cache.get('x', () => png(1, 1))).toEqual({ why: 'format' });
-    for (let i = 0; i < 100; i++) cache.get(`h${i}`, () => new Uint8Array(10));
-    expect(cache.size).toBe(64);
   });
 
   it('does not remember a part that is not here: a joining peer has the objects before the parts, and the bytes drawn at the next call', () => {

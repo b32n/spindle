@@ -35,10 +35,18 @@ export function imageSourceOf(bytes: Uint8Array | undefined): ImageSource {
   return { src: `data:${mime};base64,${base64(bytes)}` };
 }
 
-/** Data URLs by the hash of the bytes (a part that is not here is not remembered), the oldest dropped past `limit` pictures (a sheet with hundreds of pictures does not hold them all). */
+/** What the cache holds in all, in characters (data URLs and the keys of every entry): twice what one render may draw, so the pictures of two views together stay, and the number of pictures does not matter. */
+export const MAX_CACHE_CHARS = 2 * MAX_DRAW_TOTAL;
+
+/** Data URLs by the hash of the bytes (a part that is not here is not remembered), the oldest dropped past `limit` characters in all (a sheet with hundreds of small pictures keeps them all; a few large ones do not hold more than the bound). */
 export class ImageCache {
   private readonly entries = new Map<string, ImageSource>();
-  constructor(private readonly limit = 64) {}
+  private chars = 0;
+  constructor(private readonly limit = MAX_CACHE_CHARS) {}
+
+  private weight(hash: string, source: ImageSource): number {
+    return hash.length + ('src' in source ? source.src.length : 0);
+  }
 
   get(hash: string, bytes: () => Uint8Array | undefined): ImageSource {
     const known = this.entries.get(hash);
@@ -51,8 +59,14 @@ export class ImageCache {
     const made = imageSourceOf(bytes());
     // a part that is not here yet may be: a joining peer gets the objects first and the parts after, so a miss is asked again at the next render (what the bytes say is kept)
     if ('why' in made && made.why === 'missing') return made;
-    if (this.entries.size >= this.limit) this.entries.delete(this.entries.keys().next().value as string);
     this.entries.set(hash, made);
+    this.chars += this.weight(hash, made);
+    // (the oldest go first; the picture just made stays whatever its size, as one picture is at most MAX_DRAW_BYTES)
+    for (const [key, value] of this.entries) {
+      if (this.chars <= this.limit || key === hash) break;
+      this.entries.delete(key);
+      this.chars -= this.weight(key, value);
+    }
     return made;
   }
 
