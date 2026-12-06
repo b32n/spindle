@@ -352,6 +352,7 @@ export function patchDrawing(source: string, patches: readonly DrawingPatch[]): 
 // ---- the report ------------------------------------------------------------------------------------------------------------------------------
 
 const KIND_LABEL: Readonly<Record<SheetObjectKind, string>> = { image: 'picture', chart: 'chart', shape: 'shape', textbox: 'text box', control: 'control', other: 'object' };
+const KIND_PLURAL: Readonly<Record<SheetObjectKind, string>> = { image: 'pictures', chart: 'charts', shape: 'shapes', textbox: 'text boxes', control: 'controls', other: 'objects' };
 
 /** What an object is called in a line of the report (`picture "Logo"`). */
 export function objectLabel(object: SheetObject): string {
@@ -371,7 +372,7 @@ export function objectRange(object: SheetObject): string {
 export function objectItems(objects: readonly SheetObject[]): Array<{ label: string; count: number }> {
   const counts = new Map<string, number>();
   for (const o of objects) {
-    const label = o.kind === 'image' ? (o.image?.shown === true ? 'pictures (shown, not editable)' : 'pictures (kept, not drawn)') : o.kind === 'chart' ? 'charts (kept, not editable)' : `${KIND_LABEL[o.kind]}s (kept, not editable)`;
+    const label = o.kind === 'image' ? (o.image?.shown === true ? 'pictures (shown, not editable)' : 'pictures (kept, not drawn)') : `${KIND_PLURAL[o.kind]} (kept, not editable)`;
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts].map(([label, count]) => ({ label, count }));

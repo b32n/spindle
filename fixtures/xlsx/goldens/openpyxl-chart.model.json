@@ -144,6 +144,38 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "objects": [
+            {
+              "anchor": "oneCell",
+              "from": {
+                "at": "H2"
+              },
+              "kind": "chart",
+              "name": "Chart 1",
+              "parts": [
+                "xl/charts/chart1.xml"
+              ],
+              "size": {
+                "cx": 5400000,
+                "cy": 2700000
+              }
+            },
+            {
+              "anchor": "oneCell",
+              "from": {
+                "at": "H20"
+              },
+              "kind": "chart",
+              "name": "Chart 2",
+              "parts": [
+                "xl/charts/chart2.xml"
+              ],
+              "size": {
+                "cx": 5400000,
+                "cy": 2700000
+              }
+            }
+          ],
           "opaque": {
             "fragments": [
               {

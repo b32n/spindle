@@ -102,6 +102,129 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "objects": [
+            {
+              "alt": "png",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B3"
+              },
+              "image": {
+                "format": "png",
+                "height": 24,
+                "shown": true,
+                "width": 24
+              },
+              "kind": "image",
+              "name": "png",
+              "parts": [
+                "xl/media/image1.png"
+              ],
+              "size": {
+                "cx": 609600,
+                "cy": 609600
+              }
+            },
+            {
+              "alt": "jpeg cropped",
+              "anchor": "twoCell",
+              "crop": {
+                "b": 0.05,
+                "l": 0.1,
+                "r": 0.1,
+                "t": 0.2
+              },
+              "editAs": "oneCell",
+              "from": {
+                "at": "E3"
+              },
+              "image": {
+                "format": "jpeg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "jpeg cropped",
+              "parts": [
+                "xl/media/image2.jpg"
+              ],
+              "size": {
+                "cx": 609600,
+                "cy": 609600
+              },
+              "to": {
+                "at": "G6"
+              }
+            },
+            {
+              "alt": "gif",
+              "anchor": "absolute",
+              "image": {
+                "format": "gif",
+                "height": 1,
+                "shown": true,
+                "width": 1
+              },
+              "kind": "image",
+              "name": "gif",
+              "parts": [
+                "xl/media/image3.gif"
+              ],
+              "pos": {
+                "x": 381000,
+                "y": 1905000
+              },
+              "size": {
+                "cx": 609600,
+                "cy": 609600
+              }
+            },
+            {
+              "alt": "svg",
+              "anchor": "oneCell",
+              "from": {
+                "at": "I3"
+              },
+              "image": {
+                "format": "png",
+                "height": 16,
+                "shown": true,
+                "width": 16
+              },
+              "kind": "image",
+              "name": "svg",
+              "parts": [
+                "xl/media/image4.png"
+              ],
+              "size": {
+                "cx": 609600,
+                "cy": 609600
+              }
+            },
+            {
+              "alt": "emf",
+              "anchor": "twoCell",
+              "from": {
+                "at": "B13"
+              },
+              "image": {
+                "format": "emf",
+                "shown": false,
+                "why": "format"
+              },
+              "kind": "image",
+              "name": "emf",
+              "parts": [
+                "xl/media/image6.emf"
+              ],
+              "size": {
+                "cx": 609600,
+                "cy": 609600
+              },
+              "to": {
+                "at": "D16"
+              }
+            }
+          ],
           "opaque": {
             "fragments": [
               {

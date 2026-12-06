@@ -169,6 +169,29 @@
           "merges": [
             "H1:J2"
           ],
+          "objects": [
+            {
+              "anchor": "twoCell",
+              "editAs": "oneCell",
+              "from": {
+                "at": "H5"
+              },
+              "kind": "chart",
+              "name": "Chart 1",
+              "parts": [
+                "xl/charts/chart1.xml"
+              ],
+              "size": {
+                "cx": 5399640,
+                "cy": 2699640
+              },
+              "to": {
+                "at": "P19",
+                "colOff": 507600,
+                "rowOff": 32760
+              }
+            }
+          ],
           "opaque": {
             "fragments": [
               {

@@ -1,0 +1,269 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
+import { KEPT_ANCHOR_ID } from '../kept-resolve';
+import type { SheetObject } from '../objects';
+import type { SheetImpl } from '../sheet';
+import { WorkbookImpl } from '../workbook';
+import { exportToXlsx, importFromXlsx } from './xlsx';
+
+// The objects of a kept drawing through the XLSX adapter (S16): read from the file, moved with their cells by inserts, deletes, hidden rows, resizes, sorts and undo, written back with
+// the anchors where the cells are now, and told when they cannot follow. The reading of a drawing is in io; what is tested here is the model and the export.
+
+const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
+const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
+
+async function opened(name: string, options?: Parameters<typeof importFromXlsx>[2]): Promise<{ wb: WorkbookImpl; loss: Awaited<ReturnType<typeof importFromXlsx>>['loss']; sheet: SheetImpl }> {
+  const wb = new WorkbookImpl('wb', 'WB');
+  const { loss } = await importFromXlsx(load(name), wb, options);
+  return { wb, loss, sheet: wb.getSheet() as SheetImpl };
+}
+
+interface Saved {
+  zip: JSZip;
+  warnings: string[];
+  drawing: string;
+}
+async function save(wb: WorkbookImpl): Promise<Saved> {
+  const warnings: string[] = [];
+  const bytes = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+  expect(await validateXlsxPackage(bytes)).toEqual([]);
+  const zip = await JSZip.loadAsync(bytes);
+  return { zip, warnings, drawing: await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string') };
+}
+const kept = (warnings: string[]): string[] => warnings.filter((m) => m.startsWith(KEPT_ANCHOR_ID));
+
+/** The `[col, row]` of each anchor corner of a drawing's text (`from`, then `to`), by the name of the object in the anchor; an absolute anchor has none. */
+function corners(drawing: string): Record<string, Array<[number, number]>> {
+  const out: Record<string, Array<[number, number]>> = {};
+  for (const anchor of drawing.matchAll(/<xdr:(?:one|two|absolute)(?:Cell)?Anchor\b.*?<\/xdr:(?:one|two|absolute)(?:Cell)?Anchor>/g)) {
+    const name = /<xdr:cNvPr [^>]*name="([^"]*)"/.exec(anchor[0])![1];
+    out[name] = [...anchor[0].matchAll(/<xdr:(?:from|to)><xdr:col>(\d+)<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>(\d+)<\/xdr:row>/g)].map((m): [number, number] => [Number(m[1]), Number(m[2])]);
+  }
+  return out;
+}
+const original = async (name: string): Promise<string> => (await JSZip.loadAsync(load(name))).file('xl/drawings/drawing1.xml')!.async('string');
+const at = (sheet: SheetImpl, name: string) => sheet.getResolvedObjects().find((r) => r.object.name === name)!;
+
+describe('reading the objects of grid-objects.xlsx', () => {
+  it('models each object of the drawing with its kind, its place, its alternative text and the verdict on its picture', async () => {
+    const { sheet } = await opened('grid-objects.xlsx');
+    expect(sheet.getObjects().map((o) => [o.kind, o.name, o.alt, o.anchor.type, o.image?.shown ?? null])).toEqual([
+      ['image', 'Red square', 'Red square', 'oneCell', true],
+      ['image', 'Cropped photo', 'Cropped photo', 'twoCell', true],
+      ['image', 'Hostile SVG', 'Hostile SVG', 'oneCell', true],
+      ['image', 'Metafile', 'Metafile', 'twoCell', false],
+      ['image', 'Corner GIF', 'Corner GIF', 'absolute', true],
+      ['chart', 'Sales chart', 'Sales by region', 'twoCell', null],
+      ['shape', 'Callout', 'Callout (shape)', 'twoCell', null],
+      ['textbox', 'Note box', 'Note box (shape)', 'twoCell', null],
+    ]);
+    const emf = sheet.getObjects()[3];
+    expect(emf.image).toEqual({ format: 'emf', shown: false, why: 'format' });
+    expect(sheet.getObjects()[1].crop).toEqual({ l: 0.1, t: 0.2, r: 0.1, b: 0.05 });
+    expect(sheet.getObjects()[5].partRefs.map((p) => p.name)).toEqual(['xl/charts/chart1.xml']);
+    expect(sheet.config.objectsRest).toBeUndefined();
+    // anchored by stable ids, and resolved to the cells they are at
+    expect(sheet.getResolvedObjects().map((r) => [r.object.name, r.from && [r.from.row, r.from.col], r.to && [r.to.row, r.to.col]])).toEqual([
+      ['Red square', [8, 1], undefined],
+      ['Cropped photo', [8, 3], [11, 5]],
+      ['Hostile SVG', [8, 6], undefined],
+      ['Metafile', [8, 8], [11, 10]],
+      ['Corner GIF', undefined, undefined],
+      ['Sales chart', [13, 1], [25, 6]],
+      ['Callout', [13, 7], [16, 9]],
+      ['Note box', [18, 7], [21, 10]],
+    ]);
+  });
+
+  it('reports what is kept and not drawn under the ids it has had, and what is drawn is not a loss', async () => {
+    const { loss } = await opened('grid-objects.xlsx');
+    const items = Object.fromEntries(loss.items.map((i) => [i.id, i]));
+    expect(items['xlsx.images']).toMatchObject({ count: 1, state: 'kept' });
+    expect(items['xlsx.images'].effect).toMatch(/not drawn/);
+    expect(items['xlsx.charts']).toMatchObject({ count: 1, state: 'kept' });
+    expect(items['xlsx.charts'].effect).toMatch(/Chart \(kept, not editable\)/);
+    expect(items[KEPT_ANCHOR_ID]).toBeUndefined();
+    expect(loss.items.some((i) => i.state === 'lost' && /image|chart|shape/i.test(i.label))).toBe(false);
+  });
+
+  it('writes the drawing back byte for byte when nothing moved, with nothing told', async () => {
+    const { wb } = await opened('grid-objects.xlsx');
+    const out = await save(wb);
+    expect(out.drawing).toBe(await original('grid-objects.xlsx'));
+    expect(kept(out.warnings)).toEqual([]);
+  });
+
+  it('lists what it keeps for the editor’s indicator by what is in the drawing, with the pictures shown read only', async () => {
+    const { wb } = await opened('grid-objects.xlsx');
+    const sheet = wb.getPreservedContent().sheets[0];
+    expect(sheet.items).toEqual([
+      { label: 'pictures (shown, not editable)', count: 4 },
+      { label: 'pictures (kept, not drawn)', count: 1 },
+      { label: 'charts (kept, not editable)', count: 1 },
+      { label: 'shapes (kept, not editable)', count: 1 },
+      { label: 'text boxes (kept, not editable)', count: 1 },
+    ]);
+  });
+});
+
+describe('objects move with their cells', () => {
+  it('follows an insert of rows and columns before it, inside it (it grows) and after it (it stays)', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    const before = corners(await original('grid-objects.xlsx'));
+    sheet.insertRows(5, 2);
+    sheet.insertCols(0, 1);
+    const moved = corners((await save(wb)).drawing);
+    // every anchor of the drawing that has cells: two rows and one column further (all of them are below row 5 and right of column 0); the absolute one does not move
+    expect(Object.keys(moved)).toEqual(Object.keys(before));
+    for (const [name, list] of Object.entries(before)) expect(moved[name]).toEqual(list.map(([c, r]) => [c + 1, r + 2]));
+    expect(moved['Corner GIF']).toEqual([]);
+  });
+
+  it('makes an object taller when rows are inserted inside it, and leaves it when they are inserted below it', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    const base = corners(await original('grid-objects.xlsx'));
+    // row 20 is inside the chart (rows 13 to 25) and inside the text box (rows 18 to 21)
+    sheet.insertRows(20, 3);
+    sheet.insertRows(40, 1);
+    const grown = corners((await save(wb)).drawing);
+    expect(grown['Sales chart']).toEqual([base['Sales chart'][0], [base['Sales chart'][1][0], 28]]);
+    expect(grown['Note box']).toEqual([base['Note box'][0], [base['Note box'][1][0], 24]]);
+    const unchanged = Object.keys(base).filter((n) => n !== 'Sales chart' && n !== 'Note box');
+    expect(Object.fromEntries(unchanged.map((n) => [n, grown[n]]))).toEqual(Object.fromEntries(unchanged.map((n) => [n, base[n]])));
+  });
+
+  it('follows a delete before it, and a delete of a corner moves the corner onto the line that stays (the object shrinks)', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    sheet.deleteRows(0, 2);
+    expect(corners((await save(wb)).drawing)['Cropped photo']).toEqual([[3, 6], [5, 9]]);
+    // the first row of "Cropped photo" (now row 6) is deleted: its top corner is the next row, which is now at 6; the picture is two rows tall instead of three
+    sheet.deleteRows(6, 1);
+    const photo = at(sheet, 'Cropped photo');
+    expect(photo.stays).toBeUndefined();
+    expect([photo.from?.row, photo.to?.row]).toEqual([6, 8]);
+    const out = await save(wb);
+    expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 6], [5, 8]]);
+    // (the series of the chart name the two rows that were deleted: those are told, the objects are not)
+    expect(kept(out.warnings).filter((l) => !/part xl\/charts\/chart1\.xml/.test(l))).toEqual([]);
+    // a deleted column: the right corner of the shape moves to the column before it
+    sheet.deleteCols(9, 1);
+    expect([at(sheet, 'Callout').to?.col]).toEqual([8]);
+  });
+
+  it('stays where the file had it, and the export says so, when every row it covered is deleted', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    sheet.deleteRows(8, 4);
+    const photo = at(sheet, 'Cropped photo');
+    expect(photo.stays).toBe('deleted');
+    expect([photo.from?.row, photo.to?.row]).toEqual([8, 11]);
+    const out = await save(wb);
+    // the others moved up four rows; the ones that lost every row stay as the file had them
+    const lines = kept(out.warnings);
+    expect(lines).toEqual(expect.arrayContaining([`${KEPT_ANCHOR_ID}: sheet "Grid", picture "Cropped photo" D9:F12: the rows or columns the range covered were all deleted, so it stays where the file had it.`]));
+    expect(lines.some((l) => /picture "Red square"/.test(l))).toBe(false);
+    expect(corners(out.drawing)['Cropped photo']).toEqual([[3, 8], [5, 11]]);
+    // the chart is below: it moved up four rows
+    expect(corners(out.drawing)['Sales chart']).toEqual([[1, 9], [6, 21]]);
+  });
+
+  it('is kept attached by hidden rows and resized lines: the anchor is the cells, so nothing is written for either', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    for (let r = 13; r <= 20; r++) sheet.hideRow(r);
+    sheet.setRowHeight(9, 60);
+    sheet.setColWidth(2, 10);
+    expect(sheet.getResolvedObjects().map((r) => r.stays)).toEqual(new Array(8).fill(undefined));
+    const out = await save(wb);
+    expect(out.drawing).toBe(await original('grid-objects.xlsx'));
+    expect(kept(out.warnings)).toEqual([]);
+  });
+
+  it('follows an undo and a redo of an insert: where an object is comes from the order of the rows, nothing is written', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    const base = corners(await original('grid-objects.xlsx'));
+    wb.recordHistory();
+    sheet.insertRows(0, 3);
+    expect(corners((await save(wb)).drawing)['Red square']).toEqual([[1, 11]]);
+    expect(wb.undo()).toBe(true);
+    const back = await save(wb);
+    expect(corners(back.drawing)).toEqual(base);
+    expect(back.drawing).toBe(await original('grid-objects.xlsx'));
+    expect(at(wb.getSheet() as SheetImpl, 'Red square').from?.row).toBe(8);
+    expect(wb.redo()).toBe(true);
+    expect(corners((await save(wb)).drawing)['Red square']).toEqual([[1, 11]]);
+  });
+
+  it('keeps the objects where their places are when the rows under them are sorted', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    // a picture over the data rows that the sort moves (rows 1 to 5 hold Region, Q1, Q2, Q3)
+    const first = sheet.getObjects()[0];
+    const row1 = sheet.ensureRowId(1);
+    const row3 = sheet.ensureRowId(3);
+    const col = sheet.ensureColId(1);
+    const placed: SheetObject = { ...first, anchor: { type: 'twoCell', from: { rowId: row1, colId: col, rowOff: 0, colOff: 0, row: 1, col: 1 }, to: { rowId: row3, colId: col, rowOff: 0, colOff: 0, row: 3, col: 2 } }, spans: first.spans };
+    sheet.setObjects([placed, ...sheet.getObjects().slice(1)]);
+    wb.setSortOrder([{ column: 1, direction: 'desc' }]);
+    const idsBefore = [sheet.getRowId(1), sheet.getRowId(2), sheet.getRowId(3)];
+    wb.sortSheet();
+    // the sort moved the ids of the rows, so the rows that were there are elsewhere ...
+    expect([sheet.getRowId(1), sheet.getRowId(2), sheet.getRowId(3)]).not.toEqual(idsBefore);
+    // ... and the picture is at rows 1 to 3 still
+    const r = sheet.getResolvedObjects()[0];
+    expect([r.from?.row, r.to?.row]).toEqual([1, 3]);
+    expect(r.stays).toBeUndefined();
+    // a sort that moves no corner leaves the objects as they were
+    const list = sheet.getObjects();
+    wb.sortSheet();
+    expect(sheet.getObjects().length).toBe(list.length);
+  });
+});
+
+describe('what is written is read back as the same objects', () => {
+  it('imports the exported file to the same objects at the same cells, after edits', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    sheet.insertRows(2, 3);
+    sheet.deleteCols(0, 1);
+    const bytes = await exportToXlsx(wb);
+    const again = new WorkbookImpl('b', 'B');
+    await importFromXlsx(bytes, again);
+    const dump = (s: SheetImpl): unknown => s.getResolvedObjects().map((r) => [r.object.kind, r.object.name, r.object.image?.shown, r.from && [r.from.row, r.from.col], r.to && [r.to.row, r.to.col]]);
+    expect(dump(again.getSheet() as SheetImpl)).toEqual(dump(sheet));
+  });
+
+  it('writes every kept part the objects name, with their relationships, so the file keeps the pictures and the chart', async () => {
+    const { wb } = await opened('grid-objects.xlsx');
+    const out = await save(wb);
+    for (const part of ['xl/media/image1.png', 'xl/media/image2.jpg', 'xl/media/image3.svg', 'xl/media/image4.emf', 'xl/media/image5.gif', 'xl/charts/chart1.xml', 'xl/drawings/_rels/drawing1.xml.rels']) expect(out.zip.file(part)).not.toBeNull();
+    const media = await out.zip.file('xl/media/image1.png')!.async('uint8array');
+    const source = await (await JSZip.loadAsync(load('grid-objects.xlsx'))).file('xl/media/image1.png')!.async('uint8array');
+    expect([...media]).toEqual([...source]);
+  });
+});
+
+describe('what the import cuts is told', () => {
+  it('models no more objects than maxObjects, keeps the drawing whole, and reports the rest (xlsx.package.sizeLimit) and counts it as anchors that stay', async () => {
+    const { wb, sheet, loss } = await opened('grid-objects.xlsx', { limits: { maxObjects: 3 } });
+    expect(sheet.getObjects()).toHaveLength(3);
+    expect(sheet.config.objectsRest).toBe(5);
+    const cut = loss.items.find((i) => i.id === 'xlsx.package.sizeLimit' && /drawing object/.test(i.label));
+    expect(cut).toMatchObject({ count: 5, state: 'kept', where: ['sheet "Grid"'] });
+    expect(loss.items.find((i) => i.id === KEPT_ANCHOR_ID)).toMatchObject({ count: 5 });
+    sheet.insertRows(0, 1);
+    const out = await save(wb);
+    expect(kept(out.warnings)).toEqual([expect.stringMatching(/drawing objects that are not modelled/)]);
+    // the three are where their cells are, the five others where the file had them
+    const base = corners(await original('grid-objects.xlsx'));
+    const moved = corners(out.drawing);
+    const order = Object.keys(base);
+    expect(order.slice(0, 3).map((n) => moved[n][0][1])).toEqual(order.slice(0, 3).map((n) => base[n][0][1] + 1));
+    expect(Object.fromEntries(order.slice(3).map((n) => [n, moved[n]]))).toEqual(Object.fromEntries(order.slice(3).map((n) => [n, base[n]])));
+  });
+
+  it('draws no picture past maxImages and reports it (xlsx.package.sizeLimit); it is kept and shown as a placeholder', async () => {
+    const { sheet, loss } = await opened('grid-objects.xlsx', { limits: { maxImages: 2 } });
+    expect(sheet.getObjects().filter((o) => o.image?.shown).length).toBe(2);
+    expect(sheet.getObjects().filter((o) => o.image?.why === 'count').length).toBe(2);
+    expect(loss.items.find((i) => i.id === 'xlsx.package.sizeLimit' && /picture/.test(i.label))).toMatchObject({ count: 2, state: 'kept' });
+  });
+});

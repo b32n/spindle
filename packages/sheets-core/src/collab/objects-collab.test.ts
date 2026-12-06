@@ -1,0 +1,369 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import * as Y from 'yjs';
+import JSZip from 'jszip';
+import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b32nio/spindle-shared';
+import { exportToXlsx, importFromXlsx } from '../export/xlsx';
+import { roomObjectsItem } from '../export/xlsx-opaque';
+import { KEPT_ANCHOR_ID } from '../kept-resolve';
+import { MAX_ROOM_OBJECTS, type SheetObject } from '../objects';
+import { MAX_OPAQUE_PART_BYTES } from '../opaque';
+import type { SheetImpl } from '../sheet';
+import { WorkbookImpl } from '../workbook';
+import { CollabBlockedError, getCollabBlockers } from './blockers';
+import {
+  COLLAB_SCHEMA_VERSION,
+  CollabSchemaVersionError,
+  OBJECTS_REST_KEY,
+  OBJECT_KEY_PREFIX,
+  assertSchemaVersion,
+  getSheetYTypes,
+  getWorkbookYTypes,
+  hydrateYDocFromData,
+  readSchemaVersion,
+  readSheetObjects,
+  serializeYDocToData,
+  writeSheetObjects,
+} from './y-schema';
+
+// Schema 8 (S16): the objects of a kept drawing in the Y layout. One flat key of the sheet's meta for each object (`object:<id>`), written when a file is opened and again only to follow a
+// sort, never edited in place: where an object is now is read from the order maps and the heirs of deleted corners, which every peer has. Peers converge in either order of release, a
+// version 7 client is refused once a room holds an object, and every value read from a peer is rebuilt.
+
+const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
+const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
+const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
+const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
+
+class GatedProvider extends InMemoryProvider {
+  private held: Array<['doc' | 'awareness', Uint8Array]> = [];
+  private open = true;
+  send(channel: 'doc' | 'awareness', payload: Uint8Array): void {
+    if (this.open) super.send(channel, payload);
+    else this.held.push([channel, payload]);
+  }
+  gate(): void {
+    this.open = false;
+  }
+  release(): void {
+    this.open = true;
+    for (const [channel, payload] of this.held.splice(0)) super.send(channel, payload);
+  }
+}
+
+async function opened(file = 'grid-objects.xlsx'): Promise<WorkbookImpl> {
+  const wb = new WorkbookImpl('room', 'WB');
+  await importFromXlsx(load(file), wb);
+  return wb;
+}
+const sheetOf = (wb: WorkbookImpl): SheetImpl => wb.getSheet() as SheetImpl;
+const edit = (wb: WorkbookImpl, run: (sheet: SheetImpl) => void): void => {
+  wb.recordHistory();
+  run(sheetOf(wb));
+};
+/** Where each object of a peer's sheet is now, by name (the ids of rows are shared, so the places compare across peers). */
+const where = (wb: WorkbookImpl): unknown =>
+  sheetOf(wb)
+    .getResolvedObjects()
+    .map((r) => [r.object.name, r.from && [r.from.row, r.from.col, r.from.rowOff, r.from.colOff], r.to && [r.to.row, r.to.col], r.stays ?? null]);
+const drawingOf = async (wb: WorkbookImpl): Promise<{ text: string; told: string[] }> => {
+  const told: string[] = [];
+  const zip = await JSZip.loadAsync(await exportToXlsx(wb, { onWarning: (m) => told.push(m) }));
+  return { text: await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string'), told: told.filter((m) => m.startsWith(KEPT_ANCHOR_ID) && !/part xl\/charts/.test(m)) };
+};
+const objectKeys = (meta: Y.Map<unknown>): string[] => [...meta.keys()].filter((k) => k.startsWith(OBJECT_KEY_PREFIX)).sort();
+
+afterEach(() => __resetInMemoryRooms());
+
+describe('schema 8: the objects in the Y layout', () => {
+  it('is version 8; a hydrated room holds each object as a flat key of its sheet’s meta, a version 7 client refuses it, and nothing is a nested map', async () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(8);
+    const wb = await opened();
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, wb.getData());
+    expect(readSchemaVersion(ydoc)).toBe(8);
+    expect(() => assertSchemaVersion(ydoc, 7)).toThrow(CollabSchemaVersionError);
+    const meta = getSheetYTypes(getWorkbookYTypes(ydoc).sheets.get(wb.getData().sheets[0].id) as Y.Map<unknown>).meta;
+    expect(objectKeys(meta)).toEqual(Array.from({ length: 8 }, (_, i) => `object:o0000${i + 1}`));
+    for (const v of meta.values()) expect(v instanceof Y.AbstractType).toBe(false);
+    expect(meta.get(OBJECTS_REST_KEY)).toBeUndefined();
+    // the objects come back as they went in
+    const back = serializeYDocToData(ydoc);
+    expect(back.sheets[0].config.objects).toEqual(sheetOf(wb).getObjects());
+    // a workbook with nothing in a drawing writes none of it
+    const empty = new WorkbookImpl('b', 'B');
+    const bare = new Y.Doc();
+    hydrateYDocFromData(bare, empty.getData());
+    expect(objectKeys(getSheetYTypes(getWorkbookYTypes(bare).sheets.get(empty.getData().sheets[0].id) as Y.Map<unknown>).meta)).toEqual([]);
+  });
+
+  it('writes the count of anchors that are not objects as its own flat key', async () => {
+    const wb = new WorkbookImpl('room', 'WB');
+    await importFromXlsx(load('grid-objects.xlsx'), wb, { limits: { maxObjects: 2 } });
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, wb.getData());
+    const meta = getSheetYTypes(getWorkbookYTypes(ydoc).sheets.get(wb.getData().sheets[0].id) as Y.Map<unknown>).meta;
+    expect(objectKeys(meta)).toHaveLength(2);
+    expect(meta.get(OBJECTS_REST_KEY)).toBe(6);
+    expect(serializeYDocToData(ydoc).sheets[0].config.objectsRest).toBe(6);
+  });
+
+  it('reads only valid objects whose id is the key’s, in the order of the keys by code unit, up to the cap, and rebuilds every value', async () => {
+    const wb = await opened();
+    const ydoc = new Y.Doc();
+    hydrateYDocFromData(ydoc, wb.getData());
+    const meta = getSheetYTypes(getWorkbookYTypes(ydoc).sheets.get(wb.getData().sheets[0].id) as Y.Map<unknown>).meta;
+    const good = sheetOf(wb).getObjects()[0];
+    ydoc.transact(() => {
+      meta.set('object:__proto__', { ...good, id: '__proto__' });
+      meta.set('object:constructor', { ...good, id: 'constructor' });
+      meta.set('object:liar', { ...good, id: 'someoneelse' });
+      meta.set('object:o99', 'not an object');
+      meta.set('object:o98', { ...good, id: 'o98', anchor: { type: 'twoCell' } });
+      meta.set('object:o97', { ...good, id: 'o97', kind: '<script>' });
+      meta.set('object:o96', [1, 2, 3]);
+      meta.set('object:o95', null);
+      meta.set('object:o94', { ...good, id: 'o94', name: { toString: 'x' }, extra: { __proto__: { polluted: true } } });
+      meta.set(OBJECTS_REST_KEY, -4);
+    });
+    const read = readSheetObjects(meta);
+    expect(read.objects?.map((o) => o.id)).toEqual(['o00001', 'o00002', 'o00003', 'o00004', 'o00005', 'o00006', 'o00007', 'o00008', 'o94']);
+    expect(read.objects?.find((o) => o.id === 'o94')?.name).toBeUndefined();
+    expect(read.rest).toBeUndefined();
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined();
+    // over the cap, every peer reads the same first ones
+    expect(readSheetObjects(meta, 3).objects?.map((o) => o.id)).toEqual(['o00001', 'o00002', 'o00003']);
+    expect(readSheetObjects(meta, 0).objects).toBeUndefined();
+    ydoc.transact(() => objectKeys(meta).forEach((k) => meta.delete(k)));
+    expect(readSheetObjects(meta)).toEqual({ objects: undefined, rest: undefined });
+  });
+
+  it('writes an object and a count, and skips what is not valid', () => {
+    const doc = new Y.Doc();
+    const meta = doc.getMap<unknown>('m');
+    writeSheetObjects(meta, [{ id: 'bad' } as unknown as SheetObject], 3);
+    expect([...meta.keys()]).toEqual([OBJECTS_REST_KEY]);
+    writeSheetObjects(meta, [], 0);
+    writeSheetObjects(meta, [], undefined);
+    expect(meta.get(OBJECTS_REST_KEY)).toBe(3);
+  });
+});
+
+describe('a room that holds objects', () => {
+  it('a creator seeds them, a joiner and a late joiner have them in the same places, and an insert by one moves them for all (nothing is written for it)', async () => {
+    const a = await opened();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-move' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'o-move' });
+    await settle();
+    expect(where(b)).toEqual(where(a));
+    expect(sheetOf(b).getObjects()).toHaveLength(8);
+    const keys = (): string[] => objectKeys(getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetOf(a).id) as Y.Map<unknown>).meta);
+    const before = keys();
+    edit(a, (s) => s.insertRows(3, 2));
+    await settle();
+    expect(where(b)).toEqual(where(a));
+    expect(sheetOf(b).getResolvedObjects()[0].from?.row).toBe(10);
+    // (the structure of the sheet is written, an object is not)
+    expect(keys()).toEqual(before);
+    const late = new WorkbookImpl('late', 'L');
+    const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: 'o-move' });
+    await settle();
+    expect(where(late)).toEqual(where(a));
+    expect((await drawingOf(late)).text).toBe((await drawingOf(a)).text);
+    [ha, hb, hl].forEach((h) => h.detach());
+  });
+
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('an insert above an object and a delete of one of its corner rows at the same moment, released %s: every peer has the same objects in the same places and writes the same drawing', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const a = await opened();
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-race-${release.join('')}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-race-${release.join('')}` });
+    await settle();
+    gates.forEach((g) => g.gate());
+    edit(a, (s) => s.insertRows(0, 3));
+    // row 8 is the top row of three pictures and of the first corner row of "Cropped photo"
+    edit(b, (s) => s.deleteRows(8, 1));
+    release.forEach((i) => gates[i].release());
+    await settle();
+    expect(where(a)).toEqual(where(b));
+    const [fromA, fromB] = [await drawingOf(a), await drawingOf(b)];
+    expect(fromA.text).toBe(fromB.text);
+    expect(fromA.told).toEqual(fromB.told);
+    const late = new WorkbookImpl('late', 'L');
+    const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: `o-race-${release.join('')}` });
+    await settle();
+    expect(where(late)).toEqual(where(a));
+    // no object is left without a place: each is where its cells are, or says why it stays
+    for (const r of sheetOf(a).getResolvedObjects()) expect(r.stays === undefined || r.stays === 'deleted' || r.stays === 'absent').toBe(true);
+    [ha, hb, hl].forEach((h) => h.detach());
+  });
+
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('two peers delete the rows an object covers, one the top ones and one the bottom ones, released %s: the same object on both, not wholly deleted', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const a = await opened();
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-two-${release.join('')}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-two-${release.join('')}` });
+    await settle();
+    gates.forEach((g) => g.gate());
+    // "Cropped photo" covers rows 8 to 11
+    edit(a, (s) => s.deleteRows(8, 1));
+    edit(b, (s) => s.deleteRows(11, 1));
+    release.forEach((i) => gates[i].release());
+    await settle();
+    expect(where(a)).toEqual(where(b));
+    expect((await drawingOf(a)).text).toBe((await drawingOf(b)).text);
+    [ha, hb].forEach((h) => h.detach());
+  });
+
+  it('a sort by one peer keeps the objects at their places on every peer, and is written under the current version even when the room was version 7', async () => {
+    const a = await opened();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-sort' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'o-sort' });
+    await settle();
+    const sheet = sheetOf(a);
+    const first = sheet.getObjects()[0];
+    const rows = [sheet.ensureRowId(1), sheet.ensureRowId(3)];
+    const col = sheet.ensureColId(1);
+    // a picture over the data rows the sort moves, written the way an import writes an object
+    const placed: SheetObject = { ...first, anchor: { type: 'twoCell', from: { rowId: rows[0], colId: col, rowOff: 0, colOff: 0, row: 1, col: 1 }, to: { rowId: rows[1], colId: col, rowOff: 0, colOff: 0, row: 3, col: 2 } }, spans: { from: first.spans.from, to: { start: 100000, end: 100010, tag: 'xdr:to' } } };
+    sheet.setObjects([placed, ...sheet.getObjects().slice(1)]);
+    a._mirrorLoadToRoom();
+    await settle();
+    // (the room as a version 7 room, and the object written before: the sort below is what writes it again)
+    a.setCellValue(undefined, 1, 1, 5);
+    a.setCellValue(undefined, 2, 1, 9);
+    a.setCellValue(undefined, 3, 1, 7);
+    await settle();
+    ha.ydoc.getMap('meta').set('schemaVersion', 7);
+    a.setSortOrder([{ column: 1, direction: 'desc' }]);
+    a.sortSheet();
+    await settle();
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    expect(where(b)).toEqual(where(a));
+    expect(sheetOf(b).getResolvedObjects()[0].from?.row).toBe(1);
+    expect(sheetOf(b).getResolvedObjects()[0].to?.row).toBe(3);
+    [ha, hb].forEach((h) => h.detach());
+  });
+
+  it('is refused to a version 7 client once the room holds objects, a version 7 room that holds a drawing loads (its anchors stay where the file had them), and a newer room is refused', async () => {
+    const a = await opened();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-gate' });
+    expect(() => assertSchemaVersion(ha.ydoc, 7)).toThrow(CollabSchemaVersionError);
+    // a room as a version 7 client wrote it: the drawing is a kept element, there are no objects
+    const meta = getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetOf(a).id) as Y.Map<unknown>).meta;
+    ha.ydoc.transact(() => {
+      objectKeys(meta).forEach((k) => meta.delete(k));
+      ha.ydoc.getMap('meta').set('schemaVersion', 7);
+    });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'o-gate' });
+    await settle();
+    expect(sheetOf(b).getObjects()).toEqual([]);
+    expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    expect(b.getPreservedContent().sheets[0].items.map((i) => i.label)).toEqual(['drawing (charts, shapes, images)']);
+    edit(b, (s) => s.insertRows(0, 1));
+    const out = await drawingOf(b);
+    expect(out.told).toEqual([expect.stringMatching(/drawing objects that are not modelled/)]);
+    ha.ydoc.getMap('meta').set('schemaVersion', COLLAB_SCHEMA_VERSION + 1);
+    await expect(new WorkbookImpl('c', 'C').attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'o-gate' })).rejects.toThrow(CollabSchemaVersionError);
+    [ha, hb].forEach((h) => h.detach());
+  });
+
+  it.each([['B then C', [0, 1]], ['C then B', [1, 0]]] as Array<[string, number[]]>)('two peers join a version 7 room that holds a drawing, released %s: both stamp 8, both read the room the same, and an object written by the creator is read by both', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const a = await opened();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: `o-join-${release.join('')}` });
+    ha.ydoc.getMap('meta').set('schemaVersion', 7);
+    const peers = [new WorkbookImpl('b', 'B'), new WorkbookImpl('c', 'C')];
+    const handles = [await peers[0].attachCollab(gates[0], identity('B'), { roomId: `o-join-${release.join('')}` }), await peers[1].attachCollab(gates[1], identity('C'), { roomId: `o-join-${release.join('')}` })];
+    gates.forEach((g) => g.gate());
+    release.forEach((i) => gates[i].release());
+    await settle();
+    for (const h of [ha, ...handles]) expect(readSchemaVersion(h.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    expect(where(peers[0])).toEqual(where(a));
+    expect(where(peers[1])).toEqual(where(a));
+    [ha, ...handles].forEach((h) => h.detach());
+  });
+
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('two peers open different files with objects at the same moment, released %s: every peer has one file’s objects, whole, none of the other’s', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const a = new WorkbookImpl('room', 'WB');
+    a.setCellValue(undefined, 0, 0, 'room');
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-open-${release.join('')}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-open-${release.join('')}` });
+    await settle();
+    gates.forEach((g) => g.gate());
+    await importFromXlsx(load('grid-objects.xlsx'), a);
+    await importFromXlsx(load('images.xlsx'), b);
+    release.forEach((i) => gates[i].release());
+    await settle();
+    expect(where(b)).toEqual(where(a));
+    const names = sheetOf(a).getObjects().map((o) => o.name);
+    expect(names.includes('Red square') !== names.includes('png')).toBe(true);
+    expect(names.length === 8 || names.length === 5).toBe(true);
+    // the room holds the objects of the file that won and no others: one flat key for each, in the roots of the current generation
+    for (const h of [ha, hb]) {
+      const sheets = getWorkbookYTypes(h.ydoc).sheets;
+      expect(sheets.size).toBe(1);
+      expect(objectKeys(getSheetYTypes([...sheets.values()][0]).meta)).toHaveLength(names.length);
+    }
+    [ha, hb].forEach((h) => h.detach());
+  });
+});
+
+describe('what a file opened into a room carries is bounded by the room’s caps', () => {
+  it('leaves the objects over the cap out of the shared sheet (counted as anchors that stay, in both copies) and says so under xlsx.package.sizeLimit', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-caps' });
+    await importFromXlsx(load('grid-objects.xlsx'), a);
+    expect(a._capObjectsForRoom(5)).toEqual({ count: 3, where: ['Grid'] });
+    expect(sheetOf(a).getObjects()).toHaveLength(5);
+    expect(sheetOf(a).config.objectsRest).toBe(3);
+    a._mirrorLoadToRoom();
+    const meta = getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetOf(a).id) as Y.Map<unknown>).meta;
+    expect(objectKeys(meta)).toHaveLength(5);
+    expect(meta.get(OBJECTS_REST_KEY)).toBe(3);
+    expect(a._capObjectsForRoom(5)).toBeUndefined();
+    const item = roomObjectsItem({ count: 3, where: ['Grid'] }, 5);
+    expect(item).toMatchObject({ id: 'xlsx.package.sizeLimit', state: 'kept', count: 3, where: ['Grid'] });
+    expect(item.effect).toMatch(/at most 5 drawing objects/);
+    expect(roomObjectsItem({ count: 1, where: [] }).effect).toContain(`${MAX_ROOM_OBJECTS}`);
+    ha.detach();
+    // a workbook that is not shared is not cut
+    const alone = await opened();
+    expect(alone._capObjectsForRoom(1)).toBeUndefined();
+    expect(sheetOf(alone).getObjects()).toHaveLength(8);
+  });
+});
+
+describe('getCollabBlockers: objects and kept parts above what a room carries', () => {
+  const sheetWith = (n: number): { config: { objects: SheetObject[] } } => ({ config: { objects: Array.from({ length: n }, (_, i) => ({ id: `o${i}` }) as SheetObject) } });
+  const caps = { partBytes: 100, totalBytes: 250, parts: 3, objects: 4 };
+
+  it('lists nothing for a workbook within the caps, and each cap as its own blocker with how many', () => {
+    expect(getCollabBlockers({ sheets: [] })).toEqual([]);
+    expect(getCollabBlockers({ sheets: [sheetWith(2), sheetWith(2)] as never, opaqueParts: [{ hash: 'h', contentType: 'x', bytes: new Uint8Array(100) }] }, caps)).toEqual([]);
+    expect(getCollabBlockers({ sheets: [sheetWith(3), sheetWith(2), { config: {} }] as never }, caps)).toEqual([expect.objectContaining({ id: 'collab.objectsOverCap', count: 5 })]);
+    const part = (n: number) => ({ hash: `h${n}`, contentType: 'x', bytes: new Uint8Array(n) });
+    expect(getCollabBlockers({ sheets: [], opaqueParts: [part(101)] }, caps)).toEqual([expect.objectContaining({ id: 'collab.keptPartsOverCap', count: 1 })]);
+    expect(getCollabBlockers({ sheets: [], opaqueParts: [part(100), part(100), part(100)] }, caps)).toEqual([expect.objectContaining({ id: 'collab.keptPartsOverCap', count: 1 })]);
+    expect(getCollabBlockers({ sheets: [], opaqueParts: [part(1), part(1), part(1), part(1)] }, caps)).toEqual([expect.objectContaining({ id: 'collab.keptPartsOverCap', count: 1 })]);
+    expect(getCollabBlockers({ sheets: [], opaqueParts: [part(101), part(101)] }, caps)).toEqual([expect.objectContaining({ count: 2 })]);
+  });
+
+  it('refuses to attach a workbook whose kept parts are over a part’s cap, with the blocker, and attaches one that is within', async () => {
+    const wb = await opened();
+    const big = new Uint8Array(MAX_OPAQUE_PART_BYTES + 1);
+    wb.setData({ ...wb.getData(), opaqueParts: [...wb.opaqueParts.values(), { hash: 'c'.repeat(64), contentType: 'application/octet-stream', bytes: big }] });
+    await expect(wb.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-blocked' })).rejects.toThrow(CollabBlockedError);
+    const ok = await opened();
+    const h = await ok.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-fine' });
+    expect(h).toBeDefined();
+    h.detach();
+  });
+});

@@ -557,6 +557,16 @@ export const CONSTRUCTS: XlsxConstruct[] = [
       ).length,
   },
   {
+    id: 'objects.shapes',
+    label: 'Drawing shapes (not text boxes)',
+    count: (p) => inParts(p, drawings, /<xdr:sp\b/g) - inParts(p, drawings, /<xdr:cNvSpPr\b[^>]*\btxBox="1"/g),
+  },
+  {
+    id: 'objects.textBoxes',
+    label: 'Text boxes',
+    count: (p) => inParts(p, drawings, /<xdr:cNvSpPr\b[^>]*\btxBox="1"/g),
+  },
+  {
     id: 'tables.listObjects',
     label: 'Tables (list objects)',
     count: (p) => countNames(p, /^xl\/tables\/table\d+\.xml$/),

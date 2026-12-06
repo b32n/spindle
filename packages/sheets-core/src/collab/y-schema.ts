@@ -392,13 +392,13 @@ export function writeSheetObjects(meta: Y.Map<unknown>, objects: Iterable<SheetO
  * A sheet's objects from its meta, rebuilt from whatever a peer wrote: the keys that name an object, in the order of the keys by code unit (so every peer reads the same ones when there are
  * more than `MAX_SHEET_OBJECTS`, and the objects of a drawing, whose ids are zero-padded numbers, are in the order they are drawn), each value valid and its id the key's.
  */
-export function readSheetObjects(meta: Y.Map<unknown>): { objects: SheetObject[] | undefined; rest: number | undefined } {
+export function readSheetObjects(meta: Y.Map<unknown>, max: number = MAX_SHEET_OBJECTS): { objects: SheetObject[] | undefined; rest: number | undefined } {
   const keys: string[] = [];
   for (const k of meta.keys()) if (k.startsWith(OBJECT_KEY_PREFIX)) keys.push(k);
   keys.sort(byCodeUnit);
   const objects: SheetObject[] = [];
   for (const k of keys) {
-    if (objects.length >= MAX_SHEET_OBJECTS) break;
+    if (objects.length >= max) break;
     const object = sanitizeSheetObject(meta.get(k));
     if (object !== undefined && OBJECT_KEY_PREFIX + object.id === k) objects.push(object);
   }

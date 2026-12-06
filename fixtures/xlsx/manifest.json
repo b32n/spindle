@@ -509,6 +509,32 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "grid-objects",
+      "filename": "grid-objects.xlsx",
+      "title": "Objects on the grid",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "images.png",
+        "images.jpeg",
+        "images.svg",
+        "images.emf",
+        "images.gif",
+        "images.oneCell",
+        "images.twoCell",
+        "images.absolute",
+        "images.crop",
+        "charts.bar",
+        "objects.shapes",
+        "objects.textBoxes"
+      ],
+      "notes": "One sheet with every kind of object the editor draws or marks (S16): a PNG (one-cell), a cropped JPEG (two-cell), an SVG that holds a script (drawn as an image, so the script cannot run), an EMF (kept, a placeholder), a GIF (absolute), a clustered column chart, a shape and a text box (two-cell, placeholders). Alternative text on every one.",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "tables",
       "filename": "tables.xlsx",
       "title": "Tables",
@@ -747,7 +773,7 @@
       "title": "LibreOffice: many features",
       "source": {
         "tool": "openpyxl workbook converted by LibreOffice headless (soffice --convert-to xlsx)",
-        "version": "LibreOffice 25.2.3.2, openpyxl 3.1.5",
+        "version": "LibreOffice 26.8.3.1, openpyxl 3.1.5",
         "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
       },
       "license": "Original content authored for this repository (MIT, same as the repo)",

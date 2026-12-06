@@ -1,0 +1,45 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, \"Chart (kept, not editable)\", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted",
+      "id": "xlsx.charts",
+      "label": "chart(s)",
+      "state": "kept",
+      "where": [
+        "Grid"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: stored unchanged and saved back; the picture is not drawn (a format a browser cannot draw such as EMF and WMF, a sheet background, or a picture in a cell), so a labelled placeholder shows at its place where it is anchored on the sheet; pictures that are drawn are shown read only and cannot be edited",
+      "id": "xlsx.images",
+      "label": "image(s)",
+      "state": "kept",
+      "where": [
+        "Grid"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder (\"Shape (kept, not editable)\") that moves with its cells, not drawn and not editable",
+      "id": "xlsx.objects.shapes",
+      "label": "shape(s) and connector(s)",
+      "state": "kept",
+      "where": [
+        "Grid"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder (\"Text box (kept, not editable)\") that moves with its cells, its text not drawn and not editable",
+      "id": "xlsx.objects.textBoxes",
+      "label": "text box(es)",
+      "state": "kept",
+      "where": [
+        "Grid"
+      ]
+    }
+  ]
+}
