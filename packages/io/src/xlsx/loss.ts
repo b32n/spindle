@@ -15,7 +15,7 @@ import {
 } from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
-import { cleanLocation, isDrawnFormat, isEvaluableCriteria, sniffImage } from '@b32nio/spindle-shared';
+import { cleanLocation, isDrawnFormat, isEvaluableCriteria, pixelsKnown, sniffImage } from '@b32nio/spindle-shared';
 import { checkLinkAddress } from './links';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
@@ -866,7 +866,8 @@ async function scanDrawing(pkg: Package, part: string, name: string, owned: Read
     }
     if (target !== undefined && !drawn.has(target)) {
       const bytes = await pkg.bytes(target);
-      drawn.set(target, bytes !== undefined && isDrawnFormat(sniffImage(bytes).format));
+      const info = bytes === undefined ? undefined : sniffImage(bytes);
+      drawn.set(target, info !== undefined && isDrawnFormat(info.format) && pixelsKnown(info));
     }
     if (target !== undefined && drawn.get(target) === true) t.imagesDrawn.add(name);
     else t.images.add(name);

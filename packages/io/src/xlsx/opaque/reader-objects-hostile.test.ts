@@ -6,7 +6,7 @@ import { MAIN_NS, REL_NS, relsXml } from '../read/test-support';
 // differ by Node version and by when the collector ran). What is asserted is what the import gave: counts, the loss items, what was left out.
 
 const XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
-const CT = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>';
+const CT = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Default Extension="gif" ContentType="image/gif"/><Default Extension="webp" ContentType="image/webp"/><Default Extension="bmp" ContentType="image/bmp"/><Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/><Override PartName="/xl/charts/chart1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>';
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const png = (w: number, h: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
 const pic = (rid: string): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="p" descr="d"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="${rid}"/></xdr:blipFill></xdr:pic>`;
@@ -101,5 +101,29 @@ describeHeavy('hostile drawings, in child processes', () => {
     const run = importInChild(await book(Array.from({ length: 30_000 }, (_, i) => bad[i % 4]).join('')), { heapMb: 1024, timeoutMs: 240_000 });
     expect(survived(run)).toEqual(SURVIVED);
     expect(run.probe.objects).toMatchObject({ count: 0, rest: 30_000 });
+  });
+
+  it('pictures whose header cannot be read, a JPEG padded between its segments with a frame of 16000 x 16000 and a cut header of each raster format: none is drawn, each cut is told, and the child survives', async () => {
+    const le16 = (n: number): number[] => [n & 255, (n >>> 8) & 255];
+    const le32 = (n: number): number[] => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+    const be16 = (n: number): number[] => [(n >>> 8) & 255, n & 255];
+    const ascii = (t: string): number[] => [...t].map((c) => c.charCodeAt(0));
+    const sof = (w: number, h: number): number[] => [0xff, 0xc0, ...be16(11), 8, ...be16(h), ...be16(w), 3, 0, 0, 0];
+    const media: Record<string, Uint8Array> = {
+      // (the DQT, then 4F bytes where a marker should be, as in fixtures/xlsx/grid-objects.xlsx, then a frame a decoder reads: 256 million pixels in 30 bytes)
+      'xl/media/padded.jpg': Uint8Array.from([0xff, 0xd8, 0xff, 0xdb, ...be16(4), 1, 2, 0x4f, 0x4f, 0x4f, ...sof(16000, 16000)]),
+      'xl/media/chunks.png': Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), ...ascii('IDAT'), ...be32(60000), ...be32(60000), 8, 6, 0, 0, 0]),
+      'xl/media/cut.jpg': Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...be16(2), 0x4f]),
+      'xl/media/cut.gif': Uint8Array.from([...ascii('GIF89a'), ...le16(60000)]),
+      'xl/media/cut.webp': Uint8Array.from([...ascii('RIFF'), ...le32(4), ...ascii('WEBPVP8X'), ...le32(10), 0, 0]),
+      'xl/media/cut.bmp': Uint8Array.from([...ascii('BM'), ...le32(100), 0, 0, 0, 0, ...le32(26), ...le32(13), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    };
+    const names = Object.keys(media);
+    const anchors = names.map((_, i) => `<xdr:oneCellAnchor>${corner('from', 0, i)}<xdr:ext cx="10" cy="10"/>${pic(`rId${i + 1}`)}</xdr:oneCellAnchor>`).join('');
+    const rels = names.map((n, i): [string, string, string] => [`rId${i + 1}`, 'image', `../${n.slice(3)}`]);
+    const run = importInChild(await book(anchors, media, rels), { heapMb: 512, timeoutMs: 120_000 });
+    expect(survived(run)).toEqual(SURVIVED);
+    expect(run.probe.objects).toMatchObject({ count: names.length, shown: 0 });
+    expect(run.probe.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: names.length, state: 'kept' })]);
   });
 });

@@ -28,6 +28,24 @@ describe('imageSourceOf: a picture as the page draws it', () => {
     expect(imageSourceOf(png(0, 10))).toEqual({ why: 'size' });
     expect(imageSourceOf(png(10, 0))).toEqual({ why: 'size' });
   });
+
+  it('is not drawn when the header gives no pixels to bound: the padded JPEG whose frame header a decoder finds past the padding, and a cut header of each raster format', () => {
+    const be16 = (n: number): number[] => [(n >>> 8) & 255, n & 255];
+    const le32 = (n: number): number[] => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+    const ascii = (t: string): number[] => [...t].map((c) => c.charCodeAt(0));
+    const sof = (w: number, h: number): number[] => [0xff, 0xc0, ...be16(11), 8, ...be16(h), ...be16(w), 3, 0, 0, 0];
+    // (16000 x 16000 is 256 million pixels in a few bytes: the scan reads it past the padding, so it is over the bound)
+    expect(imageSourceOf(Uint8Array.from([0xff, 0xd8, 0xff, 0xdb, ...be16(4), 1, 2, 0x4f, 0x4f, ...sof(16000, 16000)]))).toEqual({ why: 'size' });
+    expect(imageSourceOf(Uint8Array.from([0xff, 0xd8, 0xff, 0xdb, ...be16(4), 1, 2, 0x4f, 0x4f, ...sof(8, 8)]))).toMatchObject({ src: expect.stringMatching(/^data:image\/jpeg;base64,/) });
+    const cut = [
+      Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), ...ascii('IDAT'), ...be32(1), ...be32(1), 0, 0, 0, 0, 0]),
+      Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, ...be16(2), 0x4f]),
+      Uint8Array.from([...ascii('GIF89a'), 3, 0]),
+      Uint8Array.from([...ascii('RIFF'), ...le32(4), ...ascii('WEBPVP8X'), ...le32(10), 0, 0]),
+      Uint8Array.from([...ascii('BM'), ...le32(100), 0, 0, 0, 0, ...le32(26), ...le32(13), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]),
+    ];
+    for (const bytes of cut) expect(imageSourceOf(bytes)).toEqual({ why: 'size' });
+  });
 });
 
 describe('ImageCache', () => {

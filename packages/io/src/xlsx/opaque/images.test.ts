@@ -1,3 +1,7 @@
+import { readFileSync } from 'fs';
+import { join } from 'path';
+import JSZip from 'jszip';
+import { sniffImage } from '@b32nio/spindle-shared';
 import { judgeImage } from './images';
 import { DEFAULT_IMPORT_LIMITS } from '../../common/safe-zip';
 
@@ -28,9 +32,13 @@ describe('which pictures are drawn', () => {
     expect(judgeImage({ format: 'jpeg', width: 4_000_000_000, height: 4_000_000_000 }, 10, used, L)).toMatchObject({ shown: false, why: 'size' });
   });
 
-  it('draws a picture whose header gives only one of the sizes by the other limits', () => {
-    expect(judgeImage({ format: 'jpeg', width: 7 }, 10, { count: 0, bytes: 0 }, L)).toMatchObject({ shown: true });
-    expect(judgeImage({ format: 'jpeg', height: 7 }, 10, { count: 0, bytes: 0 }, L)).toMatchObject({ shown: true });
+  it('is a placeholder for a raster picture whose header gives no pixels (a decoder reads past what the sniffer could not, so there is no bound), and still draws an SVG, which has none', () => {
+    const used = { count: 0, bytes: 0 };
+    for (const format of ['png', 'jpeg', 'gif', 'webp', 'bmp'] as const) expect(judgeImage({ format }, 10, used, L)).toEqual({ format, shown: false, why: 'size' });
+    expect(judgeImage({ format: 'jpeg', width: 7 }, 10, used, L)).toMatchObject({ shown: false, why: 'size' });
+    expect(judgeImage({ format: 'jpeg', height: 7 }, 10, used, L)).toMatchObject({ shown: false, why: 'size' });
+    expect(judgeImage({ format: 'svg' }, 10, used, L)).toMatchObject({ shown: true });
+    expect(used).toEqual({ count: 1, bytes: 10 });
   });
 
   it('is a placeholder for a picture over the byte limit, one that takes the total past it, and the one past the count', () => {
@@ -41,5 +49,19 @@ describe('which pictures are drawn', () => {
     expect(judgeImage({ format: 'gif', width: 1, height: 1 }, 400, used, L)).toMatchObject({ shown: true });
     expect(judgeImage({ format: 'gif', width: 1, height: 1 }, 1, used, L)).toMatchObject({ shown: false, why: 'count' });
     expect(used).toEqual({ count: 2, bytes: 1400 });
+  });
+
+  it('reads the size of the padded JPEG of fixtures/xlsx/grid-objects.xlsx (4F bytes between its tables and its frame), and bounds the same file with a frame patched to 16000 x 16000', async () => {
+    const zip = await JSZip.loadAsync(readFileSync(join(__dirname, '../../../../../fixtures/xlsx/grid-objects.xlsx')));
+    const jpeg = await (zip.file('xl/media/image2.jpg') as JSZip.JSZipObject).async('uint8array');
+    const info = sniffImage(jpeg);
+    expect(info).toMatchObject({ format: 'jpeg', width: expect.any(Number), height: expect.any(Number) });
+    expect(judgeImage(info, jpeg.length, { count: 0, bytes: 0 }, L)).toMatchObject({ shown: true });
+    // (the frame header: marker 0xFFC0, length, precision, height, width)
+    const at = jpeg.findIndex((v, i) => v === 0xff && jpeg[i + 1] === 0xc0);
+    const patched = Uint8Array.from(jpeg);
+    patched.set([16000 >> 8, 16000 & 255, 16000 >> 8, 16000 & 255], at + 5);
+    expect(sniffImage(patched)).toMatchObject({ width: 16000, height: 16000 });
+    expect(judgeImage(sniffImage(patched), patched.length, { count: 0, bytes: 0 }, L)).toMatchObject({ shown: false, why: 'size', width: 16000, height: 16000 });
   });
 });

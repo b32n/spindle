@@ -1,4 +1,4 @@
-import { imageMime, sniffImage } from '@b32nio/spindle-shared';
+import { imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
 
 // The pictures of a sheet's drawing, as the page draws them (S16): an `<img>` whose source is a data URL, never markup in the page, so an SVG that holds a script is an image and the script
 // cannot run. What a peer wrote is not trusted: the format is read again from the bytes (never from a name, a content type or what the model says), and the pixels the header gives and the
@@ -31,7 +31,7 @@ export function imageSourceOf(bytes: Uint8Array | undefined): ImageSource {
   const info = sniffImage(bytes);
   const mime = imageMime(info.format);
   if (mime === undefined) return { why: 'format' };
-  if (info.width !== undefined && info.height !== undefined && (info.width === 0 || info.height === 0 || info.width * info.height > MAX_DRAW_PIXELS)) return { why: 'size' };
+  if (!withinPixels(info, MAX_DRAW_PIXELS)) return { why: 'size' };
   return { src: `data:${mime};base64,${base64(bytes)}` };
 }
 

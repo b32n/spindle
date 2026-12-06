@@ -1,5 +1,5 @@
 // What an image is, from its first bytes (S16): never from a name or a content type, which a file chooses. Bounded and linear: a few header fields are read, and
-// the JPEG segments are walked once (each step moves forward by the segment's own length), so a hostile image costs no more than its size.
+// the JPEG segments and the GIF blocks are walked once (each step moves forward by the segment's own length), so a hostile image costs no more than its size.
 
 /** The formats told apart. The first six are drawn (a browser decodes them); the others are kept and shown as a placeholder. */
 export type ImageFormat = 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'svg' | 'emf' | 'wmf' | 'tiff' | 'unknown';
@@ -17,6 +17,12 @@ const DRAWN: ReadonlySet<ImageFormat> = new Set(['png', 'jpeg', 'gif', 'webp', '
 export const isDrawnFormat = (format: ImageFormat): boolean => DRAWN.has(format);
 
 const MIME: Readonly<Record<string, string>> = { png: 'image/png', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp', svg: 'image/svg+xml' };
+
+/** Whether the header gave the pixels, which a raster image must: a decoder reads what a sniffer may not (padding, an odd chunk order), so no pixels means no bound and the image is not drawn. An SVG has none. */
+export const pixelsKnown = (info: ImageInfo): boolean => info.format === 'svg' || (info.width !== undefined && info.height !== undefined);
+
+/** Whether a drawn image is within `max` pixels by its own header: it must have pixels (see `pixelsKnown`), not zero of them, and not more than `max`. */
+export const withinPixels = (info: ImageInfo, max: number): boolean => info.format === 'svg' || (pixelsKnown(info) && (info.width as number) > 0 && (info.height as number) > 0 && (info.width as number) * (info.height as number) <= max);
 
 /** The media type a drawn format is given in a data URL, or `undefined` for a format that is not drawn. */
 export const imageMime = (format: ImageFormat): string | undefined => (isDrawnFormat(format) ? MIME[format] : undefined);
@@ -42,26 +48,48 @@ const SOF = new Set([0xc0, 0xc1, 0xc2, 0xc3, 0xc5, 0xc6, 0xc7, 0xc9, 0xca, 0xcb,
 
 function jpeg(b: Uint8Array): ImageInfo {
   let at = 2;
-  while (at + 4 <= b.length) {
-    if (b[at] !== 0xff) break;
-    const marker = b[at + 1];
-    // (fill bytes, and the markers that stand alone)
-    if (marker === 0xff) {
-      at++;
-      continue;
-    }
-    if (marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      at += 2;
-      continue;
-    }
-    const length = u16be(b, at + 2);
+  for (;;) {
+    // libjpeg's next_marker, which Chrome decodes with: bytes that are not 0xFF are skipped up to the next 0xFF (a file may pad between segments, and the decoder reads past it), then
+    // the 0xFF fill bytes; a zero after them is no marker. Each step moves forward, so the scan is linear in the size of the image.
+    while (at < b.length && b[at] !== 0xff) at++;
+    while (at < b.length && b[at] === 0xff) at++;
+    if (at >= b.length) break;
+    const marker = b[at++];
+    // (the markers that stand alone)
+    if (marker === 0 || marker === 0xd8 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) continue;
+    if (at + 2 > b.length) break;
+    const length = u16be(b, at);
     if (length < 2) break;
-    if (SOF.has(marker)) return at + 9 <= b.length ? { format: 'jpeg', height: u16be(b, at + 5), width: u16be(b, at + 7) } : { format: 'jpeg' };
+    if (SOF.has(marker)) return at + 7 <= b.length ? { format: 'jpeg', height: u16be(b, at + 3), width: u16be(b, at + 5) } : { format: 'jpeg' };
     // the entropy-coded data starts at the scan: no frame header after it
     if (marker === 0xda || marker === 0xd9) break;
-    at += 2 + length;
+    at += length;
   }
   return { format: 'jpeg' };
+}
+
+/** The end of the data sub-blocks that start at `at` (each is a length byte and that many bytes; a zero length ends them). */
+function gifBlocks(b: Uint8Array, at: number): number {
+  while (at < b.length && b[at] !== 0) at += b[at] + 1;
+  return at + 1;
+}
+
+function gif(b: Uint8Array): ImageInfo {
+  // the logical screen descriptor is 7 bytes after the signature; a decoder that meets a frame larger than the screen draws the larger size, so the frames are walked (block by block, forward)
+  if (b.length < 13) return { format: 'gif' };
+  let width = u16le(b, 6);
+  let height = u16le(b, 8);
+  let at = 13 + (b[10] & 0x80 ? 3 << ((b[10] & 7) + 1) : 0);
+  while (at < b.length) {
+    if (b[at] === 0x21) at = gifBlocks(b, at + 2);
+    else if (b[at] === 0x2c && at + 10 <= b.length) {
+      width = Math.max(width, u16le(b, at + 1) + u16le(b, at + 5));
+      height = Math.max(height, u16le(b, at + 3) + u16le(b, at + 7));
+      // (the descriptor, a local colour table, the code size, then the data)
+      at = gifBlocks(b, at + 11 + (b[at + 9] & 0x80 ? 3 << ((b[at + 9] & 7) + 1) : 0));
+    } else break;
+  }
+  return { format: 'gif', width, height };
 }
 
 function webp(b: Uint8Array): ImageInfo {
@@ -77,7 +105,8 @@ function webp(b: Uint8Array): ImageInfo {
 function bmp(b: Uint8Array): ImageInfo {
   const header = u32le(b, 14);
   if (header === 12 && b.length >= 22) return { format: 'bmp', width: u16le(b, 18), height: u16le(b, 20) };
-  if (header >= 40 && b.length >= 26) return { format: 'bmp', width: Math.abs(i32le(b, 18)), height: Math.abs(i32le(b, 22)) };
+  // (every longer header, from the 16 bytes of the second OS/2 form to the 124 of version 5, has 32-bit sizes at the same place; a length in between is none a decoder reads)
+  if (header >= 16 && b.length >= 26) return { format: 'bmp', width: Math.abs(i32le(b, 18)), height: Math.abs(i32le(b, 22)) };
   return { format: 'bmp' };
 }
 
@@ -113,7 +142,7 @@ export function sniffImage(bytes: Uint8Array): ImageInfo {
   const b = bytes;
   if (b.length >= 8 && b[0] === 0x89 && ascii(b, 1, 'PNG\r\n\x1a\n')) return png(b);
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpeg(b);
-  if (ascii(b, 0, 'GIF87a') || ascii(b, 0, 'GIF89a')) return b.length >= 10 ? { format: 'gif', width: u16le(b, 6), height: u16le(b, 8) } : { format: 'gif' };
+  if (ascii(b, 0, 'GIF87a') || ascii(b, 0, 'GIF89a')) return gif(b);
   if (ascii(b, 0, 'RIFF') && ascii(b, 8, 'WEBP')) return webp(b);
   // a BMP file header is 14 bytes then a DIB header of at least 12; the reserved fields (offsets 6 to 9) are zero
   if (ascii(b, 0, 'BM') && b.length >= 26 && b[6] === 0 && b[7] === 0 && b[8] === 0 && b[9] === 0 && b[14] >= 12) return bmp(b);

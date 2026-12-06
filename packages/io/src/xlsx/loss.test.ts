@@ -964,6 +964,12 @@ describe('drawing objects', () => {
       expect(ids(await detectXlsxLoss(await pics(pic('rId1', 6), rels, files)))).not.toContain('xlsx.images');
     });
 
+    it('reports a raster picture whose header gives no pixels as not drawn (the editor does not draw what it cannot bound), and a drawn one beside it as drawn', async () => {
+      const cut = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
+      const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/cut.png')], { 'xl/media/a.png': PNG, 'xl/media/cut.png': cut });
+      expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 1, state: 'kept', where: ['D'] });
+    });
+
     it('reports nothing for a workbook whose pictures are all drawn (and does not call their parts orphans)', async () => {
       const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/c.svg')], { 'xl/media/a.png': PNG, 'xl/media/c.svg': SVG });
       expect(ids(await detectXlsxLoss(bytes))).not.toContain('xlsx.images');

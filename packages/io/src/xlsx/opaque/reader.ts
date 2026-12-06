@@ -333,7 +333,7 @@ export class OpaqueReader {
       object.image = verdict;
       if (verdict.why === 'size' || verdict.why === 'count' || verdict.why === 'bytes') {
         this.loss.add('images', where);
-        this.warnings.add(`${abbreviate(where)}: the picture ${abbreviate(object.name ?? (object.parts[0] as string))} is not drawn: over a picture limit (${verdict.why}).`);
+        this.warnings.add(`${abbreviate(where)}: the picture ${abbreviate(object.name ?? (object.parts[0] as string))} is not drawn: over a picture limit, or its pixels cannot be read (${verdict.why}).`);
       }
     }
     if (read.objects.length > 0) out.objects = read.objects;

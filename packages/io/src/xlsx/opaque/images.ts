@@ -1,4 +1,4 @@
-import { isDrawnFormat, type ImageInfo } from '@b32nio/spindle-shared';
+import { isDrawnFormat, withinPixels, type ImageInfo } from '@b32nio/spindle-shared';
 import type { XlsxOpaqueObject } from '@b32nio/spindle-shared/export/xlsx';
 import type { ImportLimits } from '../../common/safe-zip';
 
@@ -20,8 +20,8 @@ export function judgeImage(info: ImageInfo | undefined, size: number, used: Imag
   if (info === undefined) return { format: 'unknown', shown: false, why: 'missing' };
   const base = { format: info.format, ...(info.width === undefined || info.height === undefined ? {} : { width: info.width, height: info.height }) };
   if (!isDrawnFormat(info.format)) return { ...base, shown: false, why: 'format' };
-  // (a header that says zero pixels, or more than the limit, is not drawn: a small file can decode to far more memory than its size)
-  if (info.width !== undefined && info.height !== undefined && (info.width === 0 || info.height === 0 || info.width * info.height > limits.maxImagePixels)) return { ...base, shown: false, why: 'size' };
+  // (a header that says zero pixels, more than the limit, or none at all that can be read, is not drawn: a small file can decode to far more memory than its size, and a decoder reads past what a sniffer cannot)
+  if (!withinPixels(info, limits.maxImagePixels)) return { ...base, shown: false, why: 'size' };
   if (size > limits.maxImageBytes || used.bytes + size > limits.maxImageTotalBytes) return { ...base, shown: false, why: 'bytes' };
   if (used.count >= limits.maxImages) return { ...base, shown: false, why: 'count' };
   used.count++;
