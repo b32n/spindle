@@ -966,8 +966,8 @@ describe('drawing objects', () => {
       expect(ids(await detectXlsxLoss(await pics(pic('rId1', 6), rels, files)))).not.toContain('xlsx.images');
     });
 
-    it('does not throw on a drawing that is not well-formed XML: no anchor can be read from it, so its picture is told as an image no drawing holds (its part is not named by anything the detector can read)', async () => {
-      const bytes = await pics('<xdr:oneCellAnchor><xdr:pic', [rel('rId1', 'image', '../media/a.png')], { 'xl/media/a.png': PNG });
+    it('does not throw on a drawing that is not XML (no tree, no anchors): no anchor can be read from it, so its picture is told as an image no drawing holds (its part is not named by anything the detector can read)', async () => {
+      const bytes = await pics('', [rel('rId1', 'image', '../media/a.png')], { 'xl/media/a.png': PNG, 'xl/drawings/drawing1.xml': 'this part is not XML at all' });
       const report = await detectXlsxLoss(bytes);
       expect(item(report, 'xlsx.images')).toMatchObject({ count: 1, effect: expect.stringMatching(/^lost: no drawing or sheet holds the image/) });
     });

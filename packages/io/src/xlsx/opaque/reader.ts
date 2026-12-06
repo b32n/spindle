@@ -324,8 +324,8 @@ export class OpaqueReader {
       const known = object.parts[0] === undefined ? undefined : this.images.get(object.parts[0].toLowerCase());
       const verdict = judgeImage(known?.info, known?.size ?? 0, this.imageUse, this.limits, object.parts[0]?.toLowerCase());
       object.image = verdict;
-      // (a header that gives no pixels, or zero of them, is not over a limit: the detector tells it as a picture that is kept and not drawn, `xlsx.images`)
-      if (verdict.why === 'count' || verdict.why === 'bytes' || (verdict.why === 'size' && (verdict.width ?? 0) > 0 && (verdict.height ?? 0) > 0)) {
+      // (the width and the height are both there or both not: `judgeImage` gives both; a header that gives no pixels, or zero of them, is not over a limit: the detector tells it as a picture that is kept and not drawn, `xlsx.images`)
+      if (verdict.why === 'count' || verdict.why === 'bytes' || (verdict.why === 'size' && (verdict.width ?? 0) > 0 && (verdict.height as number) > 0)) {
         this.loss.add('images', where);
         this.warnings.add(`${abbreviate(where)}: the picture ${abbreviate(object.name ?? (object.parts[0] as string))} is not drawn: over a picture limit (${verdict.why}).`);
       }
