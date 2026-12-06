@@ -227,6 +227,44 @@ describe('a room that holds objects', () => {
     [ha, hb].forEach((h) => h.detach());
   });
 
+  it.each([['A then B', [0, 1]], ['B then A', [1, 0]]] as Array<[string, number[]]>)('a peer points the span of an object at a picture element and at a whole anchor, released %s: the drawing every peer writes is well-formed with those elements intact', async (_order, release) => {
+    const gates = [new GatedProvider(), new GatedProvider()];
+    const a = await opened();
+    const original = (await drawingOf(a)).text;
+    const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-span-${release.join('')}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-span-${release.join('')}` });
+    await settle();
+    gates.forEach((g) => g.gate());
+    // the hostile peer writes through the real binding's document: two objects whose corner spans are the whole <xdr:pic> and the whole <xdr:oneCellAnchor> of the drawing (elements a patch would replace if the tag were not checked)
+    const frame = /<xdr:pic>[\s\S]*?<\/xdr:pic>/.exec(original) as RegExpExecArray;
+    const anchor = /<xdr:oneCellAnchor>[\s\S]*?<\/xdr:oneCellAnchor>/.exec(original) as RegExpExecArray;
+    const metaB = getSheetYTypes(getWorkbookYTypes(hb.ydoc).sheets.get(sheetOf(b).id) as Y.Map<unknown>).meta;
+    const [first, second] = sheetOf(b).getObjects();
+    hb.ydoc.transact(() => {
+      metaB.set(`${OBJECT_KEY_PREFIX}${first.id}`, { ...first, spans: { ...first.spans, from: { start: frame.index, end: frame.index + frame[0].length, tag: 'xdr:pic' } } });
+      metaB.set(`${OBJECT_KEY_PREFIX}${second.id}`, { ...second, spans: { ...second.spans, from: { start: anchor.index, end: anchor.index + anchor[0].length, tag: 'xdr:oneCellAnchor' } } });
+    });
+    edit(a, (s) => s.insertRows(0, 2));
+    release.forEach((i) => gates[i].release());
+    await settle();
+    for (const wb of [a, b]) {
+      const { text } = await drawingOf(wb);
+      expect(text).toContain(frame[0]);
+      expect(text.split('<xdr:pic>').length).toBe(original.split('<xdr:pic>').length);
+      expect(text.split('<xdr:oneCellAnchor>').length).toBe(original.split('<xdr:oneCellAnchor>').length);
+      // well-formed: every start tag is closed by its own end tag, in order
+      const stack: string[] = [];
+      for (const m of text.matchAll(/<(\/?)([A-Za-z][\w:.-]*)[^>]*?(\/?)>/g)) {
+        if (m[3] === '/') continue;
+        if (m[1] === '') stack.push(m[2]);
+        else expect(stack.pop()).toBe(m[2]);
+      }
+      expect(stack).toEqual([]);
+    }
+    [ha, hb].forEach((h) => h.detach());
+  });
+
   it('a sort by one peer keeps the objects at their places on every peer, and is written under the current version even when the room was version 7', async () => {
     const a = await opened();
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-sort' });

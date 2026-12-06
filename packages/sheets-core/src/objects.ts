@@ -85,7 +85,9 @@ const ANCHORS: ReadonlySet<string> = new Set(['oneCell', 'twoCell', 'absolute'])
 const WHY: ReadonlySet<string> = new Set(['format', 'size', 'count', 'bytes', 'missing']);
 const FORMATS: ReadonlySet<string> = new Set(['png', 'jpeg', 'gif', 'webp', 'bmp', 'svg', 'emf', 'wmf', 'tiff', 'unknown']);
 const OBJECT_ID = /^[A-Za-z0-9_-]{1,32}$/;
-const TAG = /^[A-Za-z_][A-Za-z0-9._-]{0,63}(?::[A-Za-z_][A-Za-z0-9._-]{0,63})?$/;
+// (the element of a corner of an anchor is `from` or `to`, with the prefix the file gives it: nothing else is ever written over, whatever a peer says its span is)
+const TAG = /^(?:[A-Za-z_][A-Za-z0-9._-]{0,63}:)?(from|to)$/;
+const localName = (tag: string): string | undefined => TAG.exec(tag)?.[1];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const whole = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
@@ -102,10 +104,10 @@ function sanitizeCorner(value: unknown): ObjectCorner | undefined {
   return { rowId: own(rowId), colId: own(colId), rowOff, colOff, row, col };
 }
 
-function sanitizeSpan(value: unknown): XlsxObjectSpan | undefined {
+function sanitizeSpan(value: unknown, corner: 'from' | 'to'): XlsxObjectSpan | undefined {
   if (!isObject(value)) return undefined;
   const { start, end, tag } = value;
-  if (!whole(start, MAX_EMU) || !whole(end, MAX_EMU) || end <= start || typeof tag !== 'string' || !TAG.test(tag)) return undefined;
+  if (!whole(start, MAX_EMU) || !whole(end, MAX_EMU) || end <= start || typeof tag !== 'string' || localName(tag) !== corner) return undefined;
   return { start, end, tag: own(tag) };
 }
 
@@ -130,13 +132,13 @@ export function sanitizeSheetObject(value: unknown): SheetObject | undefined {
   const out: SheetObject = { id: own(id), kind: kind as SheetObjectKind, anchor: { type }, partRefs: refs, drawing: own(drawing), spans: {} };
   if (from) {
     out.anchor.from = from;
-    const span = sanitizeSpan(spans.from);
+    const span = sanitizeSpan(spans.from, 'from');
     if (span === undefined) return undefined;
     out.spans.from = span;
   }
   if (to) {
     out.anchor.to = to;
-    const span = sanitizeSpan(spans.to);
+    const span = sanitizeSpan(spans.to, 'to');
     if (span === undefined) return undefined;
     out.spans.to = span;
   }
@@ -324,8 +326,8 @@ export function patchesFor(resolved: ResolvedObject): DrawingPatch[] {
   return out;
 }
 
-/** Whether `text` at `span` is the whole element the span names (its start tag, and its end tag at the end): a text a patch is not written into when it is not. */
-const spanHolds = (source: string, span: XlsxObjectSpan): boolean => span.end <= source.length && source.startsWith(`<${span.tag}>`, span.start) && source.endsWith(`</${span.tag}>`, span.end);
+/** Whether `text` at `span` is the whole element the span names (its start tag, and its end tag at the end): a text a patch is not written into when it is not, and never one that is not a corner (`from` or `to`: a span a peer pointed at a shape or an anchor is not written over). */
+const spanHolds = (source: string, span: XlsxObjectSpan): boolean => localName(span.tag) !== undefined && span.end <= source.length && source.startsWith(`<${span.tag}>`, span.start) && source.endsWith(`</${span.tag}>`, span.end);
 
 /** Whether the spans of an object's anchor corners are the elements they name in `source` (the drawing's text as the editor reads it): an object whose are not cannot be written again, and is not modelled. */
 export function objectSpansHold(source: string, object: Pick<XlsxOpaqueObject, 'from' | 'to' | 'spans'>): boolean {

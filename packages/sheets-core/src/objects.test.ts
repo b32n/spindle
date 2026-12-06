@@ -73,10 +73,23 @@ describe('sanitizeSheetObject: what a peer or a saved document may hold', () => 
     const bad = (c: Record<string, unknown>) => sanitizeSheetObject({ ...base, anchor: { type: 'twoCell', from: { ...base.anchor.from, ...c }, to: base.anchor.to } });
     for (const c of [{ rowId: '__proto__' }, { colId: '' }, { rowOff: -1 }, { colOff: 2147483648 }, { row: 1048576 }, { col: 16384 }, { row: 1.5 }, { col: '2' }]) expect(bad(c)).toBeUndefined();
     expect(sanitizeSheetObject({ ...base, anchor: { type: 'twoCell', from: 'x', to: base.anchor.to } })).toBeUndefined();
-    for (const s of [undefined, null, { start: 1, end: 1, tag: 'a' }, { start: 5, end: 3, tag: 'a' }, { start: -1, end: 3, tag: 'a' }, { start: 1, end: 3, tag: '1a' }, { start: 1, end: 3, tag: 'a b' }, { start: 1, end: 3, tag: 5 }, { start: 1, end: 3, tag: 'a:b:c' }, { start: 1, end: 3, tag: 'x'.repeat(70) }]) {
+    for (const s of [undefined, null, { start: 1, end: 1, tag: 'a' }, { start: 5, end: 3, tag: 'a' }, { start: -1, end: 3, tag: 'a' }, { start: 1, end: 3, tag: '1a' }, { start: 1, end: 3, tag: 'a b' }, { start: 1, end: 3, tag: 5 }, { start: 1, end: 3, tag: 'a:b:c' }, { start: 1, end: 3, tag: 'x'.repeat(70) }, { start: 1, end: 3, tag: 'xdr:graphicFrame' }, { start: 1, end: 3, tag: 'xdr:twoCellAnchor' }, { start: 1, end: 3, tag: 'xdr:fromx' }, { start: 1, end: 3, tag: ':from' }]) {
       expect(sanitizeSheetObject({ ...base, spans: { from: s, to: base.spans.to } })).toBeUndefined();
       expect(sanitizeSheetObject({ ...base, spans: { from: base.spans.from, to: s } })).toBeUndefined();
     }
+  });
+
+  it('takes only a corner element for a span, and the right one for each corner: from for the top left, to for the bottom right, with any prefix or none', () => {
+    const base = object();
+    const tagged = (from: string, to: string): unknown => sanitizeSheetObject({ ...base, spans: { from: { ...(base.spans.from as object), tag: from }, to: { ...(base.spans.to as object), tag: to } } });
+    expect(tagged('xdr:from', 'xdr:to')).toBeDefined();
+    expect(tagged('from', 'to')).toBeDefined();
+    expect(tagged('a.b-c:from', '_p:to')).toBeDefined();
+    // (a span for one corner that names the other, or an element that is not a corner)
+    expect(tagged('xdr:to', 'xdr:to')).toBeUndefined();
+    expect(tagged('xdr:from', 'xdr:from')).toBeUndefined();
+    expect(tagged('xdr:from', 'xdr:graphicFrame')).toBeUndefined();
+    expect(tagged('xdr:sp', 'xdr:to')).toBeUndefined();
   });
 
   it('drops a field that is not valid and keeps the object: the size, the text, the parts, the picture verdict and the crop', () => {
@@ -320,6 +333,18 @@ describe('patchesFor and patchDrawing: the anchor corners written where the cell
     const result = patchDrawing(text, [wrong, beyond, otherTag, good, overlap]);
     expect(result.skipped).toEqual([wrong, beyond, otherTag, overlap]);
     expect(result.text).toBe(text.slice(0, fromAt) + '<xdr:from/>' + text.slice(fromEnd));
+  });
+
+  it('never writes over an element that is not a corner, whatever tag a span carries and whether or not the text at it is that whole element (defence in depth after sanitising)', () => {
+    const frame = '<xdr:graphicFrame><xdr:x/></xdr:graphicFrame>';
+    const doc = `<xdr:wsDr>${frame}<xdr:from><xdr:col>1</xdr:col></xdr:from></xdr:wsDr>`;
+    const start = doc.indexOf(frame);
+    const hostile = { span: { start, end: start + frame.length, tag: 'xdr:graphicFrame' }, xml: '<xdr:graphicFrame><xdr:col>1</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:graphicFrame>' };
+    expect(patchDrawing(doc, [hostile])).toEqual({ text: doc, skipped: [hostile] });
+    // (and an object whose span names one is not one whose spans hold)
+    expect(objectSpansHold(doc, { from: { col: 1, row: 2, colOff: 0, rowOff: 0 }, spans: { from: hostile.span } })).toBe(false);
+    // the same span with a corner tag over the same text is no corner either: the text is not that element
+    expect(patchDrawing(doc, [{ ...hostile, span: { ...hostile.span, tag: 'xdr:from' } }]).skipped).toHaveLength(1);
   });
 
   it('knows whether the spans of an object are the elements they name', () => {
