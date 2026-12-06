@@ -44,7 +44,7 @@ describe('the elements of a sheet that are kept', () => {
       files: { 'xl/drawings/drawing1.xml': '<d/>', 'xl/drawings/_rels/drawing1.xml.rels': relsXml([['rId1', 'image', '../media/a.png']]), 'xl/media/a.png': new Uint8Array([1, 2, 3]) },
     });
     expect(names(r)).toEqual(['xl/drawings/drawing1.xml', 'xl/media/a.png']);
-    expect(r.sheets[0].opaque).toEqual({ fragments: [{ element: 'drawing', xml: '<drawing r:id="rId7"/>', rels: [{ id: 'rId7', type: expect.stringMatching(/\/drawing$/), target: 'xl/drawings/drawing1.xml' }] }] });
+    expect(r.sheets[0].opaque).toEqual({ fragments: [{ element: 'drawing', xml: '<drawing r:id="rId7"/>', rels: [{ id: 'rId7', type: expect.stringMatching(/\/drawing$/), target: 'xl/drawings/drawing1.xml' }] }], objectsRest: 0 });
     expect(r.opaqueParts?.map((p) => p.bytes.length).sort()).toEqual([3, 4]);
     expect(r.opaqueDropped).toEqual([]);
     expect(r.warnings).toEqual([]);

@@ -177,11 +177,45 @@ describe('anchors that are not read', () => {
     expect(read(anchors, 0).objects).toEqual([]);
   });
 
-  it('counts the anchors of a Choice inside markup compatibility at the top (a Fallback repeats them), and reads the others', () => {
-    const wrapped = `<mc:AlternateContent><mc:Choice Requires="sle15">${twoCell(corner('from', 0, 0), corner('to', 1, 1), CHART('rId2'))}${twoCell(corner('from', 0, 0), corner('to', 1, 1), CHART('rId2'))}</mc:Choice><mc:Fallback>${twoCell(corner('from', 0, 0), corner('to', 1, 1), CHART('rId2'))}</mc:Fallback></mc:AlternateContent>`;
+  it('reads the anchors of a Choice inside markup compatibility at the top, not the Fallback that repeats them, and the Fallback of a block that has no Choice anchor', () => {
+    const chart = (c: number): string => twoCell(corner('from', c, 0), corner('to', c + 1, 1), CHART('rId2'));
+    const wrapped = `<mc:AlternateContent><mc:Choice Requires="sle15">${chart(0)}${chart(2)}</mc:Choice><mc:Fallback>${chart(4)}</mc:Fallback></mc:AlternateContent>`;
     const r = read(wrapped + oneCell(corner('from', 0, 0), EXT, PIC('rId1')) + '<xdr:unknown/>');
-    expect(r.rest).toBe(2);
-    expect(r.objects).toHaveLength(1);
+    expect(r.rest).toBe(0);
+    expect(r.objects.map((o) => [o.kind, o.from?.col])).toEqual([['chart', 0], ['chart', 2], ['image', 0]]);
+    // a block with only a Fallback: the Fallback is the anchor, and a later block counts its own Choice
+    const only = `<mc:AlternateContent><mc:Fallback>${chart(7)}</mc:Fallback></mc:AlternateContent><mc:AlternateContent><mc:Choice Requires="x">${chart(8)}</mc:Choice><mc:Fallback>${chart(9)}</mc:Fallback></mc:AlternateContent>`;
+    expect(read(only).objects.map((o) => o.from?.col)).toEqual([7, 8]);
+    // an invalid anchor of a Choice is counted (it stays), and its Fallback is not read in its place
+    const invalid = `<mc:AlternateContent><mc:Choice Requires="x">${twoCell(corner('from', 'x', 0), corner('to', 1, 1), CHART('rId2'))}</mc:Choice><mc:Fallback>${chart(1)}</mc:Fallback></mc:AlternateContent>`;
+    expect(read(invalid)).toMatchObject({ objects: [], rest: 1 });
+  });
+
+  it('reads the offsets of a corner and a position that are negative (ST_Coordinate is signed), and refuses ones past the largest coordinate', () => {
+    const text = wrap(oneCell(corner('from', 1, 2, -100, -200), EXT, PIC('rId1')) + `<xdr:absoluteAnchor><xdr:pos x="-381000" y="-1905000"/>${EXT}${PIC('rId1')}</xdr:absoluteAnchor>` + twoCell(corner('from', 1, 1, -5, 0), corner('to', 2, 2, 0, -7), PIC('rId1')));
+    const { objects, rest } = readDrawing(text, 'd', rels, 10);
+    expect(rest).toBe(0);
+    expect(objects[0].from).toEqual({ col: 1, row: 2, colOff: -100, rowOff: -200 });
+    expect(objects[1].pos).toEqual({ x: -381000, y: -1905000 });
+    expect(objects[2]).toMatchObject({ from: { colOff: -5 }, to: { rowOff: -7 } });
+    const span = objects[0].spans.from as { start: number; end: number };
+    expect(text.slice(span.start, span.end)).toBe(corner('from', 1, 2, -100, -200));
+    const far = read(oneCell(corner('from', 1, 2, -2147483648, 0), EXT, PIC('rId1')) + `<xdr:absoluteAnchor><xdr:pos x="-2147483648" y="0"/>${EXT}${PIC('rId1')}</xdr:absoluteAnchor>` + oneCell(corner('from', 1, 2, '--1', 0), EXT, PIC('rId1')));
+    expect(far).toMatchObject({ objects: [], rest: 3 });
+  });
+
+  it('knows an anchor by its namespace, not by its prefix: any prefix of the drawing namespace (and the strict one) is an anchor, one of another namespace is not', () => {
+    const body = (p: string): string => `<${p}:from><${p}:col>1</${p}:col><${p}:colOff>0</${p}:colOff><${p}:row>1</${p}:row><${p}:rowOff>0</${p}:rowOff></${p}:from><${p}:ext cx="5" cy="5"/><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="1" name="S"/></xdr:nvSpPr></xdr:sp>`;
+    const other = `<foo:oneCellAnchor xmlns:foo="urn:x">${body('foo')}</foo:oneCellAnchor>`;
+    const same = `<foo:oneCellAnchor xmlns:foo="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing">${body('foo')}</foo:oneCellAnchor>`;
+    const strict = `<s:oneCellAnchor xmlns:s="http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing">${body('s')}</s:oneCellAnchor>`;
+    const r = read(other + same + strict);
+    expect(r.objects).toHaveLength(2);
+    expect(r.objects[0].spans.from?.tag).toBe('foo:from');
+    expect(r.rest).toBe(0);
+    // a block of another namespace is not markup compatibility, and an anchor in its Choice is not read
+    const fakeBlock = `<foo:AlternateContent xmlns:foo="urn:x"><foo:Choice>${twoCell(corner('from', 0, 0), corner('to', 1, 1), CHART('rId2'))}</foo:Choice></foo:AlternateContent>`;
+    expect(read(fakeBlock)).toMatchObject({ objects: [], rest: 0 });
   });
 
   it('ignores an anchor inside another anchor’s content and an element that is not an anchor at the top', () => {

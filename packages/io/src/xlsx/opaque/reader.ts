@@ -14,11 +14,11 @@ import type {
 import type { ImportLimits } from '../../common/safe-zip';
 import { abbreviate, CappedWarnings, flat } from '../read/capped';
 import { LimitLoss } from '../read/limit-loss';
-import { decodePart, type XlsxPackage } from '../read/package';
+import { type XlsxPackage } from '../read/package';
 import { scanXml } from '../read/sax';
 import { NS_R } from '../write/xml';
 import { closeOver, type ClosureBudget } from './closure';
-import { readDrawing } from './drawings';
+import { readDrawingBytes } from './drawings';
 import { declaredIn, keptElement, relationshipIds, standalone, wrappedElement } from './fragments';
 import { judgeImage, type ImageUse } from './images';
 import { BARE_SHEET_KINDS, BARE_WORKBOOK_KINDS, isKeptArea, KEPT_WORKBOOK_ELEMENTS, LEGACY_DRAWING_GROUP, WRAPPED_SHEET_ELEMENTS, safeExternalTarget, vmlHoldsControls } from './policy';
@@ -138,10 +138,12 @@ export class OpaqueReader {
       } else this.drop(what, where, closure.reason, closure.detail);
       return undefined;
     }
+    // (the drawing a sheet names is read for its objects whatever content type the package gives it: the loss detector reads it the same way, so the two agree on which pictures are drawn)
+    const drawingRoots = new Set(rels.filter((r) => !r.external && r.kind.toLowerCase() === 'drawing').map((r) => this.pkg.resolve(r.target)?.toLowerCase()));
     for (const part of closure.parts) {
       const lower = part.name.toLowerCase();
       if (/^image\//i.test(part.contentType) || lower.startsWith('xl/media/')) this.images.set(lower, { info: sniffImage(part.bytes), size: part.bytes.length });
-      if (part.contentType === DRAWING_TYPE) this.drawings.set(lower, part.bytes);
+      if (part.contentType === DRAWING_TYPE || drawingRoots.has(lower)) this.drawings.set(lower, part.bytes);
       // (the budget was checked against the sizes the zip declares, so the store cannot refuse a part it is given)
       const put = (await this.store.put({ bytes: part.bytes, contentType: part.contentType, role: 'part', partName: part.name })) as { ok: true; ref: { hash: string } };
       this.parts.push({ name: part.name, hash: put.ref.hash, contentType: part.contentType, ...(part.rels.length > 0 ? { rels: part.rels } : {}) });
@@ -311,16 +313,7 @@ export class OpaqueReader {
     this.drawings.delete(lower);
     if (bytes === undefined) return;
     const rels = new Map((this.parts.find((p) => p.name === rel.target)?.rels ?? []).filter((r) => r.external !== true).map((r) => [r.id, r.target] as const));
-    let text: string | undefined;
-    try {
-      text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
-    } catch {
-      // (not UTF-8: the offsets of an anchor's corners cannot be used, so none is read and each stays as the file has it)
-      const counted = readDrawing(decodePart(bytes), rel.target, rels, 0);
-      out.objectsRest = counted.rest;
-      return;
-    }
-    const read = readDrawing(text, rel.target, rels, Math.max(0, this.limits.maxObjects - this.objectsUsed));
+    const read = readDrawingBytes(bytes, rel.target, rels, Math.max(0, this.limits.maxObjects - this.objectsUsed));
     this.objectsUsed += read.objects.length;
     if (read.overRoom > 0) {
       this.loss.add('objects', where, read.overRoom);
@@ -331,9 +324,10 @@ export class OpaqueReader {
       const known = object.parts[0] === undefined ? undefined : this.images.get(object.parts[0].toLowerCase());
       const verdict = judgeImage(known?.info, known?.size ?? 0, this.imageUse, this.limits);
       object.image = verdict;
-      if (verdict.why === 'size' || verdict.why === 'count' || verdict.why === 'bytes') {
+      // (a header that gives no pixels, or zero of them, is not over a limit: the detector tells it as a picture that is kept and not drawn, `xlsx.images`)
+      if (verdict.why === 'count' || verdict.why === 'bytes' || (verdict.why === 'size' && (verdict.width ?? 0) > 0 && (verdict.height ?? 0) > 0)) {
         this.loss.add('images', where);
-        this.warnings.add(`${abbreviate(where)}: the picture ${abbreviate(object.name ?? (object.parts[0] as string))} is not drawn: over a picture limit, or its pixels cannot be read (${verdict.why}).`);
+        this.warnings.add(`${abbreviate(where)}: the picture ${abbreviate(object.name ?? (object.parts[0] as string))} is not drawn: over a picture limit (${verdict.why}).`);
       }
     }
     if (read.objects.length > 0) out.objects = read.objects;

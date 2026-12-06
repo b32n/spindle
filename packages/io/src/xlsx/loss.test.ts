@@ -940,7 +940,9 @@ describe('drawing objects', () => {
     const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
     const EMF = Uint8Array.from([1, 0, 0, 0, ...new Array<number>(36).fill(0), 0x20, 0x45, 0x4d, 0x46, 0, 0, 0, 0]);
     const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
-    const pic = (embed: string | undefined, id = 2) => anchor(`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="P"/></xdr:nvPicPr><xdr:blipFill>${embed === undefined ? '<a:blip/>' : `<a:blip r:embed="${embed}"/>`}</xdr:blipFill></xdr:pic>`);
+    // (an anchor the reader reads: a picture is drawn only where the reader models its anchor)
+    const placed = (inner: string) => `<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="9525" cy="9525"/>${inner}</xdr:oneCellAnchor>`;
+    const pic = (embed: string | undefined, id = 2) => placed(`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="P"/></xdr:nvPicPr><xdr:blipFill>${embed === undefined ? '<a:blip/>' : `<a:blip r:embed="${embed}"/>`}</xdr:blipFill></xdr:pic>`);
     const pics = (inner: string, rels: string[], files: Record<string, Uint8Array | string>) =>
       build({ sheets: [{ name: 'D', tail: '', rels: [rel('rId1', 'drawing', '../drawings/drawing1.xml')] }], files: { 'xl/drawings/drawing1.xml': drawing(inner), 'xl/drawings/_rels/drawing1.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`, ...files } });
 
@@ -958,7 +960,7 @@ describe('drawing objects', () => {
       const group = (id: number, body: string): string => `<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="${id}" name="G"/></xdr:nvGrpSpPr>${body}</xdr:grpSp>`;
       const rels = [rel('rId1', 'image', '../media/a.png')];
       const files = { 'xl/media/a.png': PNG };
-      const bytes = await pics(anchor(group(2, inner(3) + group(4, inner(5)))) + pic('rId1', 6), rels, files);
+      const bytes = await pics(placed(group(2, inner(3) + group(4, inner(5)))) + pic('rId1', 6), rels, files);
       expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 2, state: 'kept', where: ['D'] });
       // the picture beside the group alone is drawn: nothing to report
       expect(ids(await detectXlsxLoss(await pics(pic('rId1', 6), rels, files)))).not.toContain('xlsx.images');

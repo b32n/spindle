@@ -58,7 +58,17 @@ describe('which pictures are drawn', () => {
     expect(info).toMatchObject({ format: 'jpeg', width: expect.any(Number), height: expect.any(Number) });
     expect(judgeImage(info, jpeg.length, { count: 0, bytes: 0 }, L)).toMatchObject({ shown: true });
     // (the frame header: marker 0xFFC0, length, precision, height, width)
-    const at = jpeg.findIndex((v, i) => v === 0xff && jpeg[i + 1] === 0xc0);
+    // (found by walking the segments from the start, past the padding, as a decoder does: the bytes FF C0 may also be inside a table)
+    const frame = (): number => {
+      let i = 2;
+      while (i + 3 < jpeg.length) {
+        if (jpeg[i] !== 0xff) i++;
+        else if (jpeg[i + 1] === 0xc0) return i;
+        else i += 2 + ((jpeg[i + 2] << 8) | jpeg[i + 3]);
+      }
+      throw new Error('no frame header');
+    };
+    const at = frame();
     const patched = Uint8Array.from(jpeg);
     patched.set([16000 >> 8, 16000 & 255, 16000 >> 8, 16000 & 255], at + 5);
     expect(sniffImage(patched)).toMatchObject({ width: 16000, height: 16000 });

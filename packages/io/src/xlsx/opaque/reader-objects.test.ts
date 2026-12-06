@@ -1,3 +1,4 @@
+import { detectXlsxLoss } from '../loss';
 import { importXlsx } from '../reader';
 import { MAIN_NS, REL_NS, relsXml, zipOf } from '../read/test-support';
 import type { XlsxOpaqueObject } from '@b32nio/spindle-shared/export/xlsx';
@@ -72,8 +73,9 @@ describe('the objects of a sheet’s drawing, through the reader', () => {
     const anchors = anchor(0, pic('rId1', 'ok')) + anchor(1, pic('rId2', 'bomb')) + anchor(2, pic('rId3', 'flat')) + anchor(3, pic('rId1', 'second'));
     const r = await importXlsx(await book([{ anchors, rels }], small), { limits: { maxImages: 1 } });
     expect(objects(r).map((o) => [o.name, o.image?.shown, o.image?.why])).toEqual([['ok', true, undefined], ['bomb', false, 'size'], ['flat', false, 'size'], ['second', false, 'count']]);
-    expect(r.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: 3, state: 'kept' })]);
-    expect(r.warnings.filter((w) => /not drawn/.test(w))).toHaveLength(3);
+    expect(r.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: 2, state: 'kept' })]);
+    // (the picture of zero pixels is not over a limit: the detector tells it, as a picture that is kept and not drawn)
+    expect(r.warnings.filter((w) => /not drawn/.test(w))).toHaveLength(2);
     const bytes = await importXlsx(await book([{ anchors, rels }], small), { limits: { maxImageBytes: 30, maxImageTotalBytes: 10_000 } });
     expect(objects(bytes).map((o) => o.image?.why)).toEqual(['bytes', 'size', 'size', 'bytes']);
   });
@@ -118,5 +120,43 @@ describe('the objects of a sheet’s drawing, through the reader', () => {
     const r = await importXlsx(await book([{ anchors: '<xdr:unknown/>', rels: [] }]));
     expect(r.sheets[0].opaque?.objects).toBeUndefined();
     expect(r.sheets[0].opaque?.objectsRest).toBe(0);
+  });
+});
+
+// A picture is drawn when the reader models it, and the loss detector must say the same: every picture is drawn or told (xlsx.images), never neither. Each case is one picture anchor written
+// in a way the reader had to learn to read, or cannot: the reader's objects and the detector's count must add up to the one picture.
+describe('every picture is drawn or told, by the reader and the detector alike', () => {
+  const offsets = (from: string): string => `<xdr:oneCellAnchor><xdr:from><xdr:col>1</xdr:col><xdr:colOff>${from}</xdr:colOff><xdr:row>1</xdr:row><xdr:rowOff>${from}</xdr:rowOff></xdr:from><xdr:ext cx="100" cy="100"/>${pic('rId1', 'p')}</xdr:oneCellAnchor>`;
+  const choice = (inner: string, fallback = ''): string => `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Choice Requires="a14">${inner}</mc:Choice>${fallback === '' ? '' : `<mc:Fallback>${fallback}</mc:Fallback>`}</mc:AlternateContent>`;
+  const NS = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+  const ctWithout = CT.replace('<Override PartName="/xl/drawings/drawing1.xml" ContentType="application/vnd.openxmlformats-officedocument.drawing+xml"/>', '');
+  const cases: Array<[string, string, { drawn: number; told: number; rest: number }, Record<string, string> | undefined]> = [
+    ['a negative offset into the cell', offsets('-500'), { drawn: 1, told: 0, rest: 0 }, undefined],
+    ['a picture in the Choice of markup compatibility', choice(anchor(0, pic('rId1', 'p')), anchor(0, pic('rId1', 'p'))), { drawn: 1, told: 0, rest: 0 }, undefined],
+    ['a picture only in the Fallback', `<mc:AlternateContent xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><mc:Fallback>${anchor(0, pic('rId1', 'p'))}</mc:Fallback></mc:AlternateContent>`, { drawn: 1, told: 0, rest: 0 }, undefined],
+    ['an absolute anchor at a negative position', `<xdr:absoluteAnchor><xdr:pos x="-9525" y="-9525"/><xdr:ext cx="100" cy="100"/>${pic('rId1', 'p')}</xdr:absoluteAnchor>`, { drawn: 1, told: 0, rest: 0 }, undefined],
+    ['a one-cell anchor with no extent', `<xdr:oneCellAnchor>${corner('from', 0, 0)}${pic('rId1', 'p')}</xdr:oneCellAnchor>`, { drawn: 0, told: 1, rest: 1 }, undefined],
+    ['a corner that is not a number', `<xdr:oneCellAnchor><xdr:from><xdr:col>x</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="1" cy="1"/>${pic('rId1', 'p')}</xdr:oneCellAnchor>`, { drawn: 0, told: 1, rest: 1 }, undefined],
+    ['a drawing whose content type is not the drawing type', anchor(0, pic('rId1', 'p')), { drawn: 1, told: 0, rest: 0 }, { '[Content_Types].xml': ctWithout }],
+    ['an anchor of another namespace that has the same local name', `<foo:oneCellAnchor xmlns:foo="urn:x"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="1" cy="1"/>${pic('rId1', 'p')}</foo:oneCellAnchor>`, { drawn: 0, told: 1, rest: 0 }, undefined],
+    ['an anchor in the drawing namespace under another prefix', `<foo:oneCellAnchor xmlns:foo="${NS}"><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="1" cy="1"/>${pic('rId1', 'p')}</foo:oneCellAnchor>`, { drawn: 1, told: 0, rest: 0 }, undefined],
+    ['a picture in a group', `<xdr:oneCellAnchor>${corner('from', 0, 0)}<xdr:ext cx="1" cy="1"/><xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="9" name="G"/></xdr:nvGrpSpPr>${pic('rId1', 'p')}</xdr:grpSp></xdr:oneCellAnchor>`, { drawn: 0, told: 1, rest: 0 }, undefined],
+  ];
+  it.each(cases)('%s', async (_name, anchors, want, extra) => {
+    const zip = await book([{ anchors, rels: [['rId1', 'image', '../media/a.png']] }], { 'xl/media/a.png': png(10, 10), ...extra });
+    const r = await importXlsx(zip);
+    const drawn = objects(r).filter((o) => o.kind === 'image' && o.image?.shown === true).length;
+    const detected = (await detectXlsxLoss(zip)).items.find((i) => i.id === 'xlsx.images');
+    expect({ drawn, told: detected?.count ?? 0, rest: r.sheets[0].opaque?.objectsRest }).toEqual(want);
+  });
+
+  it('tells the pictures of a drawing that is not UTF-8 (none is read, so none is drawn)', async () => {
+    const text = `<xdr:wsDr ${XDR}>${anchor(0, pic('rId1', 'a'))}${anchor(1, pic('rId1', 'b'))}</xdr:wsDr>`;
+    const wide = new Uint8Array(2 + text.length * 2);
+    wide.set([0xff, 0xfe]);
+    for (let i = 0; i < text.length; i++) wide[2 + i * 2] = text.charCodeAt(i);
+    const zip = await book([{ anchors: '', rels: [['rId1', 'image', '../media/a.png']] }], { 'xl/media/a.png': png(1, 1), 'xl/drawings/drawing1.xml': wide });
+    expect(objects(await importXlsx(zip))).toEqual([]);
+    expect((await detectXlsxLoss(zip)).items.find((i) => i.id === 'xlsx.images')).toMatchObject({ count: 2, state: 'kept' });
   });
 });

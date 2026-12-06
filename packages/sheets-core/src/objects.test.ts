@@ -63,7 +63,10 @@ describe('sanitizeSheetObject: what a peer or a saved document may hold', () => 
     expect(sanitizeSheetObject(JSON.parse(JSON.stringify(two)))?.anchor.box).toEqual(box);
     // the most a sheet can be long (a million rows of 409 points) is allowed, a little more is not
     expect(sanitizeSheetObject({ ...two, anchor: { ...two.anchor, box: { ...box, y: 6_000_000_000_000 } } })?.anchor.box?.y).toBe(6_000_000_000_000);
-    for (const bad of [{ ...box, x: -1 }, { ...box, y: 6_000_000_000_001 }, { ...box, cx: 1.5 }, { ...box, cy: '5' }, { x: 1, y: 1, cx: 1 }, 'box', [], null]) {
+    // a position before the edge of the sheet is a signed distance (a picture can start before its cell)
+    expect(sanitizeSheetObject({ ...two, anchor: { ...two.anchor, box: { ...box, x: -1, y: -5 } } })?.anchor.box).toMatchObject({ x: -1, y: -5 });
+    expect(sanitizeSheetObject({ ...object(), anchor: { type: 'absolute', pos: { x: -1, y: -2 } }, size: { cx: 1, cy: 1 } })?.anchor.pos).toEqual({ x: -1, y: -2 });
+    for (const bad of [{ ...box, x: -6_000_000_000_001 }, { ...box, y: 6_000_000_000_001 }, { ...box, cx: 1.5 }, { ...box, cy: '5' }, { x: 1, y: 1, cx: 1 }, 'box', [], null]) {
       expect(sanitizeSheetObject({ ...two, anchor: { ...two.anchor, box: bad } })?.anchor.box).toBeUndefined();
     }
     const copy = sanitizeSheetObject({ ...two, anchor: { ...two.anchor, box: { ...box, extra: 1 } } })?.anchor.box;
@@ -93,9 +96,9 @@ describe('sanitizeSheetObject: what a peer or a saved document may hold', () => 
     expect(sanitizeSheetObject({ ...base, anchor: { type: 'twoCell', to: base.anchor.to } })).toBeUndefined();
     expect(sanitizeSheetObject({ ...base, anchor: { type: 'absolute', pos: { x: 1, y: 2 } } })).toBeUndefined();
     expect(sanitizeSheetObject({ ...base, anchor: { type: 'absolute' }, size: { cx: 1, cy: 1 } })).toBeUndefined();
-    expect(sanitizeSheetObject({ ...base, anchor: { type: 'absolute', pos: { x: -1, y: 2 } }, size: { cx: 1, cy: 1 } })).toBeUndefined();
+    expect(sanitizeSheetObject({ ...base, anchor: { type: 'absolute', pos: { x: -2147483649, y: 2 } }, size: { cx: 1, cy: 1 } })).toBeUndefined();
     const bad = (c: Record<string, unknown>) => sanitizeSheetObject({ ...base, anchor: { type: 'twoCell', from: { ...base.anchor.from, ...c }, to: base.anchor.to } });
-    for (const c of [{ rowId: '__proto__' }, { colId: '' }, { rowOff: -1 }, { colOff: 2147483648 }, { row: 1048576 }, { col: 16384 }, { row: 1.5 }, { col: '2' }]) expect(bad(c)).toBeUndefined();
+    for (const c of [{ rowId: '__proto__' }, { colId: '' }, { rowOff: -2147483649 }, { colOff: 2147483648 }, { row: 1048576 }, { col: 16384 }, { row: 1.5 }, { col: '2' }]) expect(bad(c)).toBeUndefined();
     expect(sanitizeSheetObject({ ...base, anchor: { type: 'twoCell', from: 'x', to: base.anchor.to } })).toBeUndefined();
     for (const s of [undefined, null, { start: 1, end: 1, tag: 'a' }, { start: 5, end: 3, tag: 'a' }, { start: -1, end: 3, tag: 'a' }, { start: 1, end: 3, tag: '1a' }, { start: 1, end: 3, tag: 'a b' }, { start: 1, end: 3, tag: 5 }, { start: 1, end: 3, tag: 'a:b:c' }, { start: 1, end: 3, tag: 'x'.repeat(70) }, { start: 1, end: 3, tag: 'xdr:graphicFrame' }, { start: 1, end: 3, tag: 'xdr:twoCellAnchor' }, { start: 1, end: 3, tag: 'xdr:fromx' }, { start: 1, end: 3, tag: ':from' }]) {
       expect(sanitizeSheetObject({ ...base, spans: { from: s, to: base.spans.to } })).toBeUndefined();

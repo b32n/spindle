@@ -1,5 +1,5 @@
 import JSZip from 'jszip';
-import { describeHeavy, importInChild, SURVIVED, survived } from '../read/hostile/child';
+import { DETECT_PROBE, describeHeavy, importInChild, SURVIVED, survived } from '../read/hostile/child';
 import { MAIN_NS, REL_NS, relsXml } from '../read/test-support';
 
 // Hostile drawings (S16), imported in child processes with a limited heap and a time limit: memory and time are facts a process proves by surviving, not numbers read in this process (they
@@ -82,13 +82,15 @@ describeHeavy('hostile drawings, in child processes', () => {
     expect(run.probe.opaque.dropped).toBeGreaterThan(0);
   });
 
-  it('relationships that point at the drawing itself, at each other and at the sheet: nothing is followed twice, and the drawing is kept or left out whole', async () => {
+  it('relationships that point at the drawing itself, at each other and at the sheet: nothing is followed twice, and the drawing is left out whole and told', async () => {
     const run = importInChild(
       await book(`<xdr:twoCellAnchor>${corner('from', 0, 0)}${corner('to', 1, 1)}${pic('rId1')}</xdr:twoCellAnchor>`, { 'xl/drawings/_rels/drawing1.xml.rels': relsXml([['rId1', 'image', '../media/a.png'], ['rId2', 'package', 'drawing1.xml'], ['rId3', 'worksheet', '../worksheets/sheet1.xml']]) }),
       { heapMb: 512, timeoutMs: 120_000 }
     );
     expect(survived(run)).toEqual(SURVIVED);
-    expect(run.probe.opaque.dropped + run.probe.objects!.count).toBeGreaterThan(0);
+    // (the drawing names the sheet and itself: a part belongs to one element, so the whole drawing is left out and told; no part is kept and no object is modelled)
+    expect(run.probe.opaque).toEqual({ parts: 0, bytes: 0, dropped: 1, fragments: 0 });
+    expect(run.probe.objects).toMatchObject({ count: 0, shown: 0 });
   });
 
   it('30,000 anchors with corners, offsets and extents that are not valid (negative, NaN, huge, past the sheet): none is an object, all are counted as anchors that stay, and the child survives', async () => {
@@ -124,6 +126,10 @@ describeHeavy('hostile drawings, in child processes', () => {
     const run = importInChild(await book(anchors, media, rels), { heapMb: 512, timeoutMs: 120_000 });
     expect(survived(run)).toEqual(SURVIVED);
     expect(run.probe.objects).toMatchObject({ count: names.length, shown: 0 });
-    expect(run.probe.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: names.length, state: 'kept' })]);
+    // (only the padded JPEG, whose frame the sniffer finds, is over the pixel limit: the five cut headers give no pixels and are no limit; the detector tells the five cut headers (xlsx.images) and the reader tells the padded JPEG (sizeLimit))
+    expect(run.probe.limitLoss).toEqual([expect.objectContaining({ id: 'xlsx.package.sizeLimit', label: expect.stringMatching(/picture/), count: 1, state: 'kept' })]);
+    const told = importInChild(await book(anchors, media, rels), { heapMb: 512, timeoutMs: 120_000, script: DETECT_PROBE });
+    expect(survived(told)).toEqual(SURVIVED);
+    expect((told.probe as unknown as { items: Array<[string, number]> }).items).toEqual(expect.arrayContaining([['xlsx.images', names.length - 1]]));
   });
 });

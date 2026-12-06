@@ -15,7 +15,9 @@ import {
 } from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
-import { cleanLocation, isDrawnFormat, isEvaluableCriteria, pixelsKnown, sniffImage } from '@b32nio/spindle-shared';
+import { cleanLocation, isDrawnFormat, isEvaluableCriteria, sniffImage, withinPixels } from '@b32nio/spindle-shared';
+import { readDrawingBytes } from './opaque/drawings';
+import { decodePart } from './read/package';
 import { checkLinkAddress } from './links';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
@@ -179,6 +181,18 @@ class Package {
   }
 
   private readonly parsed = new Map<string, XmlElement | undefined>();
+  private readonly drawings = new Map<string, { bytes: Uint8Array | undefined; root: XmlElement | undefined }>();
+
+  /** A drawing part: its bytes (read once, counted once) and its tree; nothing when it is absent or over the limits. */
+  async drawing(name: string): Promise<{ bytes: Uint8Array | undefined; root: XmlElement | undefined }> {
+    let held = this.drawings.get(name);
+    if (held === undefined) {
+      const bytes = await this.bytes(name);
+      held = { bytes, root: bytes === undefined ? undefined : (parseXml(decodePart(bytes)) ?? undefined) };
+      this.drawings.set(name, held);
+    }
+    return held;
+  }
 
   /** A parsed part; each part is read, counted against the budget and parsed once however many sheets refer to it. */
   async xml(name: string): Promise<XmlElement | undefined> {
@@ -434,7 +448,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, 'kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, "Chart (kept, not editable)", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted', t.charts.where, false, 'kept');
   else add('xlsx.charts', 'chart(s)', count(/^xl\/charts\/chart\d*\.xml$/), 'lost: no drawing holds the chart, so nothing names its part and it is not kept');
   // (S16: the pictures the editor draws, read only and moving with their cells, are not reported; what is reported is the ones it keeps and cannot draw)
-  if (pictures > 0) add('xlsx.images', 'image(s)', pictures, 'kept: stored unchanged and saved back; the picture is not drawn (a format a browser cannot draw such as EMF and WMF, a sheet background, or a picture in a cell), so a labelled placeholder shows at its place where it is anchored on the sheet; pictures that are drawn are shown read only and cannot be edited', t.images.where, false, 'kept');
+  if (pictures > 0) add('xlsx.images', 'image(s)', pictures, 'kept: stored unchanged and saved back; the picture is not drawn (a format a browser cannot draw such as EMF and WMF, a header with no pixels or zero of them, a sheet background, a picture in a cell, or in a group), so a labelled placeholder shows at its place where it is anchored on the sheet; a picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it; pictures that are drawn are shown read only and cannot be edited', t.images.where, false, 'kept');
   else if (t.imagesDrawn.total === 0) add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
@@ -678,10 +692,12 @@ interface SheetsScan {
   backgroundPictures: number;
   /** The notes and threaded comment parts a sheet's relationships name (the only ones the importer reads). */
   commentParts: Set<string>;
+  /** Whether the image a picture names is one the editor draws, by part (each image is read once, however many drawings name it). */
+  drawable: Map<string, boolean>;
 }
 
 async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptions, t: Tallies): Promise<SheetsScan> {
-  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set() };
+  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map() };
   for (const sheet of sheets) {
     if (!sheet.path || (sheet.kind !== 'worksheet' && sheet.kind !== 'chartsheet')) continue;
     const name = sheet.name;
@@ -713,7 +729,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
     }
 
     for (const rel of rels) {
-      if (rel.type === 'drawing') await scanDrawing(pkg, rel.target, name, owned, t);
+      if (rel.type === 'drawing') await scanDrawing(pkg, rel.target, name, owned, t, scan.drawable);
       else if (rel.type === 'comments') {
         scan.commentParts.add(rel.target);
         await scanComments(pkg, rel.target, name, t);
@@ -842,36 +858,32 @@ function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): voi
   }
 }
 
-async function scanDrawing(pkg: Package, part: string, name: string, owned: ReadonlySet<string>, t: Tallies): Promise<void> {
-  const drawing = await pkg.xml(part);
-  // (S16: a picture of a format a browser draws is drawn by the editor, so it is not a loss; the others are kept and shown as a placeholder. The verdict is by the signature of the bytes the
-  // picture's relationship names, read once for each image part; the import's own limits (count, bytes, pixels) are told by the reader, not guessed here)
-  const rels = await pkg.rels(part);
-  const drawn = new Map<string, boolean>();
-  // (a picture inside a group is not drawn: the reader keeps the group as one placeholder with no parts, and the pictures in it are kept and not shown)
-  const grouped = new Set<XmlElement>();
-  const pictures: Array<{ target: string | undefined; inGroup: boolean }> = [];
+async function scanDrawing(pkg: Package, part: string, name: string, owned: ReadonlySet<string>, t: Tallies, drawable: Map<string, boolean>): Promise<void> {
+  const { bytes, root: drawing } = await pkg.drawing(part);
+  // (S16: a picture is drawn by the editor when the reader models it as an object (`readDrawingBytes`, the same function the import uses: an anchor it cannot use is not one) and the image it names is a format a browser
+  // draws, by the signature of its bytes, with pixels to bound; so it is not a loss. Every other picture is kept as written and reported, drawn as a placeholder where the reader models its anchor and not at all where it does
+  // not. The import's own limits (count, bytes, pixels) are told by the reader, not guessed here)
+  const targets = new Map((await pkg.rels(part)).filter((r) => !r.external).map((r) => [r.id, r.target] as const));
+  const read = bytes === undefined ? undefined : readDrawingBytes(bytes, part, targets, DEFAULT_IMPORT_LIMITS.maxObjects);
+  let drawn = 0;
+  for (const object of read?.objects ?? []) {
+    const target = object.kind === 'image' ? object.parts[0] : undefined;
+    if (target === undefined) continue;
+    if (!drawable.has(target)) {
+      const data = await pkg.bytes(target);
+      const info = data === undefined ? undefined : sniffImage(data);
+      drawable.set(target, info !== undefined && isDrawnFormat(info.format) && withinPixels(info, Number.MAX_SAFE_INTEGER));
+    }
+    if (drawable.get(target) === true) drawn++;
+  }
+  let pictures = 0;
   walk(drawing, (e) => {
-    if (e.ns === 'xdr' && e.name === 'grpSp' && !grouped.has(e)) walk(e, (inner) => void grouped.add(inner));
     if (e.ns !== 'xdr' || e.name !== 'pic') return;
     const id = descendants(e, 'cNvPr')[0]?.attrs.id;
-    if (id !== undefined && owned.has(id)) return;
-    const embed = descendants(e, 'blip')[0]?.rattrs?.embed;
-    pictures.push({ target: embed === undefined ? undefined : rels.find((r) => r.id === embed && !r.external)?.target, inGroup: grouped.has(e) });
+    if (id === undefined || !owned.has(id)) pictures++;
   });
-  for (const { target, inGroup } of pictures) {
-    if (inGroup) {
-      t.images.add(name);
-      continue;
-    }
-    if (target !== undefined && !drawn.has(target)) {
-      const bytes = await pkg.bytes(target);
-      const info = bytes === undefined ? undefined : sniffImage(bytes);
-      drawn.set(target, info !== undefined && isDrawnFormat(info.format) && pixelsKnown(info));
-    }
-    if (target !== undefined && drawn.get(target) === true) t.imagesDrawn.add(name);
-    else t.images.add(name);
-  }
+  t.imagesDrawn.add(name, drawn);
+  t.images.add(name, Math.max(0, pictures - drawn));
   walk(drawing, (e) => {
     if (e.ns !== 'xdr') return;
     const id = descendants(e, 'cNvPr')[0]?.attrs.id;

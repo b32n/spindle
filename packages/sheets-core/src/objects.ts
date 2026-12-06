@@ -108,6 +108,8 @@ const localName = (tag: string): string | undefined => TAG.exec(tag)?.[1];
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const whole = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= max;
+/** A whole number between `-max` and `max` (a coordinate in a drawing is signed: an offset into a cell, a position or a distance can be before the edge). */
+const signed = (v: unknown, max: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= -max && v <= max;
 const text = (v: unknown, max: number): v is string => typeof v === 'string' && v.length > 0 && v.length <= max;
 const own = (s: string): string => `\0${s}`.slice(1);
 
@@ -117,7 +119,7 @@ export const isObjectId = (id: unknown): id is string => typeof id === 'string' 
 function sanitizeCorner(value: unknown): ObjectCorner | undefined {
   if (!isObject(value)) return undefined;
   const { rowId, colId, rowOff, colOff, row, col } = value;
-  if (!isLineId(rowId) || !isLineId(colId) || !whole(rowOff, MAX_EMU) || !whole(colOff, MAX_EMU) || !whole(row, MAX_ROW) || !whole(col, MAX_COL)) return undefined;
+  if (!isLineId(rowId) || !isLineId(colId) || !signed(rowOff, MAX_EMU) || !signed(colOff, MAX_EMU) || !whole(row, MAX_ROW) || !whole(col, MAX_COL)) return undefined;
   return { rowId: own(rowId), colId: own(colId), rowOff, colOff, row, col };
 }
 
@@ -136,7 +138,7 @@ export function sanitizeSheetObject(value: unknown): SheetObject | undefined {
   const type = anchor.type as ObjectAnchor['type'];
   const from = anchor.from === undefined ? undefined : sanitizeCorner(anchor.from);
   const to = anchor.to === undefined ? undefined : sanitizeCorner(anchor.to);
-  const pos = isObject(anchor.pos) && whole(anchor.pos.x, MAX_EMU) && whole(anchor.pos.y, MAX_EMU) ? { x: anchor.pos.x, y: anchor.pos.y } : undefined;
+  const pos = isObject(anchor.pos) && signed(anchor.pos.x, MAX_EMU) && signed(anchor.pos.y, MAX_EMU) ? { x: anchor.pos.x, y: anchor.pos.y } : undefined;
   const sizeOk = isObject(size) && whole(size.cx, MAX_EMU) && whole(size.cy, MAX_EMU);
   // each kind of anchor has what it needs: a corner and an extent, two corners, a position and an extent
   if (type === 'oneCell' && (from === undefined || !sizeOk)) return undefined;
@@ -162,7 +164,7 @@ export function sanitizeSheetObject(value: unknown): SheetObject | undefined {
   if (pos && type === 'absolute') out.anchor.pos = pos;
   if (anchor.editAs === 'twoCell' || anchor.editAs === 'oneCell' || anchor.editAs === 'absolute') out.anchor.editAs = anchor.editAs;
   const box = anchor.box;
-  if (type === 'twoCell' && isObject(box) && whole(box.x, MAX_DIST) && whole(box.y, MAX_DIST) && whole(box.cx, MAX_DIST) && whole(box.cy, MAX_DIST)) out.anchor.box = { x: box.x, y: box.y, cx: box.cx, cy: box.cy };
+  if (type === 'twoCell' && isObject(box) && signed(box.x, MAX_DIST) && signed(box.y, MAX_DIST) && whole(box.cx, MAX_DIST) && whole(box.cy, MAX_DIST)) out.anchor.box = { x: box.x, y: box.y, cx: box.cx, cy: box.cy };
   if (sizeOk) out.size = { cx: (size as { cx: number }).cx, cy: (size as { cy: number }).cy };
   if (text(name, MAX_NAME)) out.name = own(name);
   if (text(alt, MAX_ALT)) out.alt = own(alt);
