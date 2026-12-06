@@ -212,7 +212,9 @@
               },
               "image": {
                 "format": "jpeg",
-                "shown": true
+                "height": 8,
+                "shown": true,
+                "width": 8
               },
               "kind": "image",
               "name": "Cropped photo",
