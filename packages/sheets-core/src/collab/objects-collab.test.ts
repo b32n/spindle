@@ -86,7 +86,8 @@ describe('schema 8: the objects in the Y layout', () => {
     const meta = getSheetYTypes(getWorkbookYTypes(ydoc).sheets.get(wb.getData().sheets[0].id) as Y.Map<unknown>).meta;
     expect(objectKeys(meta)).toEqual(Array.from({ length: 8 }, (_, i) => `object:o0000${i + 1}`));
     for (const v of meta.values()) expect(v instanceof Y.AbstractType).toBe(false);
-    expect(meta.get(OBJECTS_REST_KEY)).toBeUndefined();
+    // (the drawing was read and nothing is left over: written as 0, a flat key like the count)
+    expect(meta.get(OBJECTS_REST_KEY)).toBe(0);
     // the objects come back as they went in
     const back = serializeYDocToData(ydoc);
     expect(back.sheets[0].config.objects).toEqual(sheetOf(wb).getObjects());
@@ -136,6 +137,11 @@ describe('schema 8: the objects in the Y layout', () => {
     expect(readSheetObjects(meta, 0).objects).toBeUndefined();
     ydoc.transact(() => objectKeys(meta).forEach((k) => meta.delete(k)));
     expect(readSheetObjects(meta)).toEqual({ objects: undefined, rest: undefined });
+    // the count a peer wrote is read only when it is a whole number from 0 up to a bound: 0 is read as 0, anything else as never read
+    for (const [value, rest] of [[0, 0], [7, 7], [-1, undefined], [1.5, undefined], [NaN, undefined], ['0', undefined], [{ valueOf: 0 }, undefined], [[0], undefined], [null, undefined], [1e9, undefined]] as const) {
+      ydoc.transact(() => meta.set(OBJECTS_REST_KEY, value));
+      expect(readSheetObjects(meta).rest).toBe(rest);
+    }
   });
 
   it('writes an object and a count, and skips what is not valid', () => {
@@ -143,9 +149,12 @@ describe('schema 8: the objects in the Y layout', () => {
     const meta = doc.getMap<unknown>('m');
     writeSheetObjects(meta, [{ id: 'bad' } as unknown as SheetObject], 3);
     expect([...meta.keys()]).toEqual([OBJECTS_REST_KEY]);
-    writeSheetObjects(meta, [], 0);
-    writeSheetObjects(meta, [], undefined);
+    for (const v of [undefined, -1, 1.5, NaN, Infinity]) writeSheetObjects(meta, [], v);
     expect(meta.get(OBJECTS_REST_KEY)).toBe(3);
+    // zero is a count: the drawing was read and nothing is left over
+    writeSheetObjects(meta, [], 0);
+    expect(meta.get(OBJECTS_REST_KEY)).toBe(0);
+    expect(readSheetObjects(meta).rest).toBe(0);
   });
 });
 
@@ -253,10 +262,11 @@ describe('a room that holds objects', () => {
     const a = await opened();
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-gate' });
     expect(() => assertSchemaVersion(ha.ydoc, 7)).toThrow(CollabSchemaVersionError);
-    // a room as a version 7 client wrote it: the drawing is a kept element, there are no objects
+    // a room as a version 7 client wrote it: the drawing is a kept element, there are no objects and no count of what is left over (the drawing was never read)
     const meta = getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetOf(a).id) as Y.Map<unknown>).meta;
     ha.ydoc.transact(() => {
       objectKeys(meta).forEach((k) => meta.delete(k));
+      meta.delete(OBJECTS_REST_KEY);
       ha.ydoc.getMap('meta').set('schemaVersion', 7);
     });
     const b = new WorkbookImpl('b', 'B');

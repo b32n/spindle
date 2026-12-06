@@ -138,9 +138,10 @@ describe('sanitizeSheetObjects and restCount', () => {
     expect(sanitizeSheetObjects(many)).toHaveLength(MAX_SHEET_OBJECTS);
   });
 
-  it('takes a whole number above zero and below a bound as a count of anchors', () => {
+  it('takes a whole number from zero (read, nothing left over) and below a bound as a count of anchors', () => {
     expect(restCount(3)).toBe(3);
-    for (const v of [0, -1, 1.5, '3', null, undefined, NaN, Infinity, 1e9]) expect(restCount(v)).toBeUndefined();
+    expect(restCount(0)).toBe(0);
+    for (const v of [-1, -0.5, 1.5, '3', null, undefined, NaN, Infinity, 1e9]) expect(restCount(v)).toBeUndefined();
   });
 });
 

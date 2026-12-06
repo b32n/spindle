@@ -65,7 +65,8 @@ describe('reading the objects of grid-objects.xlsx', () => {
     expect(emf.image).toEqual({ format: 'emf', shown: false, why: 'format' });
     expect(sheet.getObjects()[1].crop).toEqual({ l: 0.1, t: 0.2, r: 0.1, b: 0.05 });
     expect(sheet.getObjects()[5].partRefs.map((p) => p.name)).toEqual(['xl/charts/chart1.xml']);
-    expect(sheet.config.objectsRest).toBeUndefined();
+    // (the drawing was read and nothing is left over: told as 0, not as a drawing nobody read)
+    expect(sheet.config.objectsRest).toBe(0);
     // anchored by stable ids, and resolved to the cells they are at
     expect(sheet.getResolvedObjects().map((r) => [r.object.name, r.from && [r.from.row, r.from.col], r.to && [r.to.row, r.to.col]])).toEqual([
       ['Red square', [8, 1], undefined],
@@ -351,6 +352,41 @@ describe('anchoring the objects of a reader’s result', () => {
     wb.opaque = undefined;
     anchorSheets(wb, [sheet.id], result);
     expect((wb.getSheet() as SheetImpl).config.objectsRest).toBe(8);
+  });
+});
+
+describe('a drawing with no anchors in it (read, and nothing left over)', () => {
+  const emptied = async (): Promise<Uint8Array> => {
+    const zip = await JSZip.loadAsync(load('grid-objects.xlsx'));
+    const text = await zip.file('xl/drawings/drawing1.xml')!.async('string');
+    zip.file('xl/drawings/drawing1.xml', text.slice(0, text.indexOf('>', text.indexOf('<xdr:wsDr')) + 1) + '</xdr:wsDr>');
+    return new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
+  };
+
+  it('is not told as an anchor that stays: no keptAnchor on import, and none, nor a "not modelled" line, after an insert and an export', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    const { loss } = await importFromXlsx(await emptied(), wb);
+    const sheet = wb.getSheet() as SheetImpl;
+    expect(loss.items.map((i) => i.id)).not.toContain(KEPT_ANCHOR_ID);
+    expect(sheet.getObjects()).toEqual([]);
+    expect(sheet.config.objectsRest).toBe(0);
+    wb.recordHistory();
+    sheet.insertRows(0, 2);
+    const out = await save(wb);
+    expect(kept(out.warnings).filter((l) => /drawing/.test(l))).toEqual([]);
+    expect(out.warnings.some((m) => /not modelled/.test(m))).toBe(false);
+    expect(wb.getPreservedContent().sheets.every((s) => !s.keptInPlace)).toBe(true);
+  });
+
+  it('is still told when it was never read (a document saved before objects were read says neither): the whole drawing stays', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(await emptied(), wb);
+    const sheet = wb.getSheet() as SheetImpl;
+    sheet.config.objectsRest = undefined;
+    wb.recordHistory();
+    sheet.insertRows(0, 2);
+    const out = await save(wb);
+    expect(out.warnings.some((m) => /drawing objects that are not modelled/.test(m))).toBe(true);
   });
 });
 

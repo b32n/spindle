@@ -248,6 +248,7 @@ export interface SheetConfig {
   opaque?: import('./opaque').SheetOpaqueData;
   /** The objects of the sheet's kept drawing (pictures, charts, shapes...) anchored by stable ids, and how many anchors of the drawing are not among them (S16). Shared as one flat key each, never edited in place. */
   objects?: import('./objects').SheetObject[];
+  /** 0: the drawing was read and nothing is left over; missing: it was never read (a document saved before objects were), so all of it stays where the file had it. */
   objectsRest?: number;
   /** The lines next to each row and column that a delete took away from a corner of a kept range (S15): where such a corner goes. By `r:<id>` / `c:<id>`. Shared as one key each. */
   keptHeirs?: import('./kept-heirs').KeptHeirs;

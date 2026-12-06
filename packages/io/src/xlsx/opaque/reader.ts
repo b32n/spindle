@@ -337,7 +337,8 @@ export class OpaqueReader {
       }
     }
     if (read.objects.length > 0) out.objects = read.objects;
-    if (read.rest > 0) out.objectsRest = read.rest;
+    // (0 is told too: a drawing that was read and has nothing left over is not one nobody read)
+    out.objectsRest = read.rest;
   }
 
   /** The kept content of the package, and the bytes of its parts. */

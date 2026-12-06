@@ -79,7 +79,7 @@ function anchorDrawingObjects(workbook: WorkbookImpl, impl: SheetImpl, raw: NonN
   const list = raw.objects ?? [];
   const rest = raw.objectsRest ?? 0;
   if (list.length === 0) {
-    if (rest > 0) impl.setObjects(undefined, rest);
+    if (raw.objectsRest !== undefined) impl.setObjects(undefined, rest);
     return;
   }
   const hashes = new Map((workbook.opaque?.parts ?? []).map((p) => [p.name, p.hash] as const));
@@ -94,7 +94,7 @@ function anchorDrawingObjects(workbook: WorkbookImpl, impl: SheetImpl, raw: NonN
     return source !== undefined && objectSpansHold(source, o);
   });
   const total = rest + (list.length - held.length);
-  impl.setObjects(anchorObjects(impl, held, hashes), total > 0 ? total : undefined);
+  impl.setObjects(anchorObjects(impl, held, hashes), raw.objectsRest === undefined && total === 0 ? undefined : total);
 }
 
 /** What the workbook keeps, put together as it is now (ranges where the rows and columns are), for the export. */

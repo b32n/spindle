@@ -61,7 +61,7 @@ describe('the objects of a sheet’s drawing, through the reader', () => {
     ]);
     expect(list[0].parts).toEqual(['xl/media/a.png']);
     expect(list[4].parts).toEqual(['xl/charts/chart1.xml']);
-    expect(r.sheets[0].opaque?.objectsRest).toBeUndefined();
+    expect(r.sheets[0].opaque?.objectsRest).toBe(0);
     expect(r.limitLoss ?? []).toEqual([]);
     expect(r.opaqueDropped).toEqual([]);
   });
@@ -117,6 +117,6 @@ describe('the objects of a sheet’s drawing, through the reader', () => {
   it('keeps no objects for a sheet whose drawing has no anchors, and for a drawing the sheet’s relationship does not reach', async () => {
     const r = await importXlsx(await book([{ anchors: '<xdr:unknown/>', rels: [] }]));
     expect(r.sheets[0].opaque?.objects).toBeUndefined();
-    expect(r.sheets[0].opaque?.objectsRest).toBeUndefined();
+    expect(r.sheets[0].opaque?.objectsRest).toBe(0);
   });
 });

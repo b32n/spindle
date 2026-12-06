@@ -6,8 +6,8 @@
 // What names rows and columns is anchored to them by stable ids, like a merged region, so an insert or a delete moves it with the rows: the manual page breaks
 // and the ranges whose errors are ignored, and every plain range inside the kept text of a sheet (sparklines, x14 conditional formats and validations, protected
 // ranges, custom views...) or of a kept part (a table's range, a pivot table's location and source, a chart's series): see `opaque-refs.ts`. What cannot follow (a
-// range whose corner row or column was deleted, a name or a 3-D reference in place of a range) and what the editor does not move (the anchors inside a drawing:
-// plan S16 owns them) is kept where the file put it, and told when the file is written and in the editor (`PreservedContent`, `keptAnchorLines`).
+// range whose corner row or column was deleted, a name or a 3-D reference in place of a range) and what the editor does not move (the anchors inside a drawing that are
+// not objects of the sheet; the objects move with their cells, see `objects.ts`) is kept where the file put it, and told when the file is written and in the editor (`PreservedContent`, `keptAnchorLines`).
 
 import type { XlsxOpaqueBreak, XlsxOpaqueFragment, XlsxOpaqueIgnoredError, XlsxOpaquePart, XlsxOpaqueRel, XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
@@ -435,7 +435,7 @@ export function sheetItems(data: SheetOpaqueData, objects?: { list: readonly She
   const items = tally(names);
   if (objects !== undefined) {
     items.push(...objectItems(objects.list));
-    if (objects.rest !== undefined) items.push({ label: 'drawing objects that are kept as written, not drawn or moved', count: objects.rest });
+    if (objects.rest !== undefined && objects.rest > 0) items.push({ label: 'drawing objects that are kept as written, not drawn or moved', count: objects.rest });
   }
   return items;
 }

@@ -178,8 +178,8 @@ export function sanitizeSheetObjects(value: unknown): SheetObject[] | undefined 
   return out.length > 0 ? out : undefined;
 }
 
-/** A count of anchors left in a drawing that is a whole number above zero and bounded, or `undefined`. */
-export const restCount = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v > 0 && v < 1_000_000_000 ? v : undefined);
+/** A count of anchors left in a drawing that is a whole number, zero or more, and bounded, or `undefined`. Zero is told: a drawing that was read and has nothing left over is not one nobody read. */
+export const restCount = (v: unknown): number | undefined => (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 1_000_000_000 ? v : undefined);
 
 // ---- anchoring (a file) ----------------------------------------------------------------------------------------------------------------------
 
