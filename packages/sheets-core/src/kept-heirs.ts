@@ -11,6 +11,8 @@ import type { OpaqueAnchorData } from './opaque-refs';
 export const MAX_HEIR_LINES = 8;
 /** The most corners with heirs on one sheet (a delete that would add more leaves them without: those ranges are told as wholly deleted). */
 export const MAX_HEIR_ENTRIES = 4096;
+/** A list of heirs that has fewer lines that stay than this after a delete is filled up again. */
+export const MIN_LIVE_HEIRS = 4;
 const MAX_STEPS = 64;
 const MAX_ID = 64;
 
@@ -132,26 +134,35 @@ export function heirsForDelete(existing: KeptHeirs | undefined, corners: Readonl
     if (!known) entries++;
   }
   const prefix = axis === 'row' ? 'r:' : 'c:';
+  const dead = (id: string): boolean => gone.has(id) || lines.indexOf(id) === undefined;
   for (const [key, heirs] of existing ?? []) {
     if (!key.startsWith(prefix) || out.has(key)) continue;
-    const a = heirs.a !== undefined && heirs.a.some((id) => gone.has(id)) ? refill(heirs.a, gone, 1, end, lines, after) : undefined;
-    const b = heirs.b !== undefined && heirs.b.some((id) => gone.has(id)) ? refill(heirs.b, gone, -1, start - 1, lines, before) : undefined;
+    const a = heirs.a === undefined ? undefined : refill(heirs.a, dead, 1, end, lines, after);
+    const b = heirs.b === undefined ? undefined : refill(heirs.b, dead, -1, start - 1, lines, before);
     if (a === undefined && b === undefined) continue;
     out.set(key, { ...heirs, ...(a === undefined ? {} : { a }), ...(b === undefined ? {} : { b }) });
   }
   return out;
 }
 
-/** A list of heirs without the lines that went, and with the lines that follow its last one that stays (or the lines next to the deleted block when none stays) to make it full again. */
-function refill(list: string[], gone: ReadonlySet<string>, step: 1 | -1, blockEdge: number, lines: LineAccess, fill: (from: number, have: string[]) => string[]): string[] | undefined {
-  const kept = list.filter((id) => !gone.has(id));
+/**
+ * A list of heirs after a delete took some of its lines. The lines that are gone stay in it, where they were (an undo of the delete that took them brings them back, and the corner is
+ * then the nearest one again); when fewer than MIN_LIVE_HEIRS lines that stay are left, the lines that follow the farthest one that stays (or the lines next to the deleted block when
+ * none stays) are added, and past MAX_HEIR_LINES the gone lines nearest the corner go first (the most recent deletes are the ones an undo brings back first). `undefined`: nothing to change.
+ */
+function refill(list: string[], dead: (id: string) => boolean, step: 1 | -1, blockEdge: number, lines: LineAccess, fill: (from: number, have: string[]) => string[]): string[] | undefined {
+  const alive = list.filter((id) => !dead(id));
+  if (alive.length >= MIN_LIVE_HEIRS) return undefined;
   // (the farthest of the lines that stay, where it is now: the new lines are those beyond it)
   let edge: number | undefined;
-  for (const id of kept) {
-    const index = lines.indexOf(id);
-    if (index !== undefined && (edge === undefined || (step === 1 ? index > edge : index < edge))) edge = index;
+  for (const id of alive) {
+    const index = lines.indexOf(id) as number;
+    if (edge === undefined || (step === 1 ? index > edge : index < edge)) edge = index;
   }
-  const from = edge === undefined ? blockEdge : edge + step;
-  const next = fill(from, kept);
-  return next.length > 0 ? next : undefined;
+  const more = fill(edge === undefined ? blockEdge : edge + step, alive).slice(alive.length);
+  if (more.length === 0) return undefined;
+  const next = [...list, ...more];
+  // (a list has gone lines to drop whenever it is over the bound: it was within it, and the lines added are the room that gone ones leave)
+  while (next.length > MAX_HEIR_LINES) next.splice(next.findIndex(dead), 1);
+  return next;
 }

@@ -1,4 +1,4 @@
-import { MAX_HEIR_ENTRIES, MAX_HEIR_LINES, cornerIds, heirKey, heirsForDelete, resolveLine, sanitizeHeirs, sanitizeLineHeirs, type KeptHeirs, type LineAccess } from './kept-heirs';
+import { MAX_HEIR_ENTRIES, MAX_HEIR_LINES, MIN_LIVE_HEIRS, cornerIds, heirKey, heirsForDelete, resolveLine, sanitizeHeirs, sanitizeLineHeirs, type KeptHeirs, type LineAccess } from './kept-heirs';
 import type { OpaqueAnchorData, OpaqueRefData } from './opaque-refs';
 
 // Lines of a sheet as an array of ids (`L0`, `L1`...): what a delete is given, and what the order maps hold after it.
@@ -129,15 +129,15 @@ describe('heirsForDelete', () => {
 
   it('writes no more entries than MAX_HEIR_ENTRIES on a sheet; an entry that is rewritten does not count again', () => {
     const existing: KeptHeirs = new Map();
-    for (let i = 0; i < MAX_HEIR_ENTRIES; i++) existing.set(`r:old${i}`, { a: ['q'] });
-    expect(heirsForDelete(existing, corners('L1'), 'row', 1, 1, sheet(lines(4))).size).toBe(0);
+    for (let i = 0; i < MAX_HEIR_ENTRIES; i++) existing.set(`r:old${i}`, { a: ['L4', 'L5', 'L6', 'L7'] });
+    expect(heirsForDelete(existing, corners('L1'), 'row', 1, 1, sheet(lines(8))).size).toBe(0);
     // (a corner that already has an entry is rewritten when the table is full; a new one is not, until there is room)
     const full: KeptHeirs = new Map(existing);
     full.set('r:L1', { a: ['L9'] });
     full.delete('r:old0');
-    expect([...heirsForDelete(full, corners('L1', 'L2'), 'row', 1, 2, sheet(lines(6))).keys()]).toEqual(['r:L1']);
+    expect([...heirsForDelete(full, corners('L1', 'L2'), 'row', 1, 2, sheet(lines(8))).keys()]).toEqual(['r:L1']);
     full.delete('r:old1');
-    expect([...heirsForDelete(full, corners('L1', 'L2'), 'row', 1, 2, sheet(lines(6))).keys()].sort()).toEqual(['r:L1', 'r:L2']);
+    expect([...heirsForDelete(full, corners('L1', 'L2'), 'row', 1, 2, sheet(lines(8))).keys()].sort()).toEqual(['r:L1', 'r:L2']);
   });
 
   it('a corner deleted earlier whose heirs a later delete took some of gets its list again without them and with the lines that follow, so deleting one line after another still finds a line that stays', () => {
@@ -157,39 +157,42 @@ describe('heirsForDelete', () => {
     expect(ids[1]).toBe('L13');
   });
 
-  it('refills a list that lost every line from the edge of the block, extends a list from its farthest line that stays, and refills the before side the same way', () => {
-    const ids = lines(20);
-    const existing: KeptHeirs = new Map([
-      ['c:X', { a: ['L5', 'L6'], b: ['L4', 'L3'] }],
-      ['c:Y', { a: ['L2', 'L3'], b: ['L9', 'L8'] }],
-      ['c:Z', { a: ['L14'] }],
-      ['r:W', { a: ['L5'] }],
-    ]);
-    const out = heirsForDelete(existing, corners(), 'col', 5, 2, sheet(ids));
-    // (X lost both of its after-lines: it starts again after the block; its before-lines stay)
-    expect(out.get('c:X')).toEqual({ a: ['L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13', 'L14'], b: ['L4', 'L3'] });
-    expect(out.has('c:Y')).toBe(false);
-    expect(out.has('c:Z')).toBe(false);
-    expect(out.has('r:W')).toBe(false);
-    const behind: KeptHeirs = new Map([['c:V', { b: ['L6', 'L5', 'L2'] }], ['c:U', { a: ['L5'], b: ['L7'] }]]);
-    const back = heirsForDelete(behind, corners(), 'col', 5, 2, sheet(lines(20)));
-    expect(back.get('c:V')).toEqual({ b: ['L2', 'L1', 'L0'] });
-    // (the farthest line that stays is found whatever the order of the list)
-    const order = heirsForDelete(new Map([['c:S', { a: ['L8', 'L7', 'L9', 'L6'], b: ['L4', 'L3', 'L5'] }], ['c:R', { a: ['L7', 'L8', 'L6'], b: ['L3', 'L4', 'L5'] }]]), corners(), 'col', 5, 2, sheet(lines(20)));
-    expect(order.get('c:S')?.a?.slice(0, 5)).toEqual(['L8', 'L7', 'L9', 'L10', 'L11']);
-    expect(order.get('c:S')?.b).toEqual(['L4', 'L3', 'L2', 'L1', 'L0']);
-    expect(order.get('c:R')?.a?.slice(0, 4)).toEqual(['L7', 'L8', 'L9', 'L10']);
-    expect(order.get('c:R')?.b).toEqual(['L3', 'L4', 'L2', 'L1', 'L0']);
-    // (an heir that is not in the order maps at all is kept in the list, and does not set where the new lines start)
-    const unknown = heirsForDelete(new Map([['c:T', { a: ['Q', 'L5'] }]]), corners(), 'col', 5, 2, sheet(lines(20)));
-    expect(unknown.get('c:T')?.a).toEqual(['Q', 'L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13']);
-    expect(back.get('c:U')).toEqual({ a: ['L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13', 'L14'], b: ['L7'] });
+  it('leaves a list with enough lines that stay as it is, gone lines in it included (an undo of the delete that took them brings them back, and the corner is the nearest one again)', () => {
+    const existing: KeptHeirs = new Map([['c:X', { a: ['L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9'], b: ['L1', 'L0'] }]]);
+    // (L3 goes: seven lines stay; the before side has two lines and no more to give: unchanged too)
+    expect(heirsForDelete(existing, corners(), 'col', 3, 1, sheet(lines(20))).size).toBe(0);
+    expect(MIN_LIVE_HEIRS).toBe(4);
   });
 
-  it('keeps a list as it is when the sheet has no line left to refill it with', () => {
-    const existing: KeptHeirs = new Map([['c:X', { a: ['L2'] }]]);
-    expect(heirsForDelete(existing, corners(), 'col', 2, 1, sheet(lines(3))).size).toBe(0);
-    const half: KeptHeirs = new Map([['c:X', { a: ['L1', 'L2'] }]]);
-    expect(heirsForDelete(half, corners(), 'col', 2, 1, sheet(lines(3))).get('c:X')).toEqual({ a: ['L1'] });
+  it('fills a list that has fewer lines that stay than MIN_LIVE_HEIRS with the lines that follow the farthest one that stays, and drops the gone lines nearest the corner when it is over the bound', () => {
+    const ids = lines(20);
+    const existing: KeptHeirs = new Map([
+      // the after side: L2 to L6 go, L7 to L9 stay: five lines are added after L9, and the five gone ones make room
+      ['c:X', { a: ['L2', 'L3', 'L4', 'L5', 'L6', 'L7', 'L8', 'L9'], b: ['L1', 'L0'] }],
+      // a line the order maps never had counts as gone, and goes first
+      ['c:Y', { a: ['Gone', 'L7', 'L8', 'L9'] }],
+    ]);
+    const out = heirsForDelete(existing, corners(), 'col', 2, 5, sheet(ids));
+    expect(out.get('c:X')).toEqual({ a: ['L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13', 'L14'], b: ['L1', 'L0'] });
+    expect(out.get('c:Y')).toEqual({ a: ['L7', 'L8', 'L9', 'L10', 'L11', 'L12', 'L13', 'L14'] });
+  });
+
+  it('refills the before side the same way, from the lines before the block when none stays, and finds the farthest line that stays whatever the order of the list', () => {
+    const existing: KeptHeirs = new Map([
+      ['c:V', { b: ['L9', 'L8', 'L7', 'L6', 'L5'] }],
+      ['c:W', { b: ['L4', 'L3', 'L2', 'L1', 'L0'] }],
+      ['c:S', { a: ['L9', 'L7', 'L8'], b: ['L2', 'L4', 'L3'] }],
+    ]);
+    // L5 to L9 go: c:V has nothing left on the before side, so the lines before the block are added (the gone ones nearest the corner make room), c:W is untouched (five stay)
+    const out = heirsForDelete(existing, corners(), 'col', 5, 5, sheet(lines(20)));
+    expect(out.get('c:V')?.b).toEqual(['L7', 'L6', 'L5', 'L4', 'L3', 'L2', 'L1', 'L0']);
+    expect(out.has('c:W')).toBe(false);
+    // c:S: the after side lost all three, so it starts again after the block; the before side lost none (three stay: one short of enough, so lines are added before the farthest, L2)
+    expect(out.get('c:S')).toEqual({ a: ['L10', 'L11', 'L12', 'L13', 'L14', 'L15', 'L16', 'L17'], b: ['L2', 'L4', 'L3', 'L1', 'L0'] });
+  });
+
+  it('keeps a list as it is, gone lines in it, when the sheet has no line left to fill it with (a line the order maps never had is a gone line and does not set where the new lines start)', () => {
+    expect(heirsForDelete(new Map([['c:X', { a: ['L2'] }]]), corners(), 'col', 2, 1, sheet(lines(3))).size).toBe(0);
+    expect(heirsForDelete(new Map([['c:T', { a: ['Q', 'L9', 'L10', 'L11'] }], ['c:U', { a: ['L5', 'L9', 'L10', 'L11'] }]]), corners(), 'col', 5, 1, sheet(lines(12))).size).toBe(0);
   });
 });
