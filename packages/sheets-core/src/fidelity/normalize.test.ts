@@ -7,6 +7,7 @@ import {
   digestBinaries,
   stableNumber,
   normalizeWorkbook,
+  opaquePartNames,
   resolvePools,
   scrubMessage,
 } from '../../../../scripts/xlsx-fidelity/normalize';
@@ -435,5 +436,82 @@ describe('scrubMessage', () => {
       scrubMessage('failed in /work/repo/scripts/x.ts and /work/repo', ['/work', '/work/repo', ''])
     ).toBe('failed in <repo>/scripts/x.ts and <repo>');
     expect(scrubMessage('nothing here', [])).toBe('nothing here');
+  });
+});
+
+describe('what the workbook keeps as written', () => {
+  const R = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const hash = 'a'.repeat(64);
+  const sheet = (config: Record<string, unknown>) => ({
+    id: 's1',
+    name: 'S',
+    cells: [],
+    rowOrder: [[0, 'r0'], [3, 'r3']],
+    colOrder: [[0, 'c0'], [2, 'c2']],
+    config,
+    rowCount: 10,
+    colCount: 10,
+  });
+  const data = (extra: Record<string, unknown>, config: Record<string, unknown> = {}) => ({ id: 'w', name: 'W', activeSheetId: 's1', defaultRowHeight: 20, defaultColWidth: 100, stylePool: {}, sheets: [sheet(config)], ...extra });
+
+  it('shows the graph with the size of each part (missing when the bytes are not there), the elements with their size and hash, and the text of short ones only', () => {
+    const long = `<x>${'y'.repeat(700)}</x>`;
+    const out = normalizeWorkbook(
+      data({
+        opaque: {
+          parts: [
+            { name: 'xl/b.xml', hash: 'b'.repeat(64), contentType: 'application/xml' },
+            { name: 'xl/a.xml', hash, contentType: 'application/xml', rels: [{ id: 'rId1', type: `${R}/image`, target: 'xl/media/x.png' }, { id: 'rId2', type: `${R}/hyperlink`, target: 'https://x', external: true }] },
+          ],
+          fragments: [{ element: 'extLst', xml: long }, { element: 'oleSize', xml: '<oleSize/>', rels: [{ id: 'rId9', type: 'plain', target: 't' }] }, { element: 'x' }],
+          rels: [{ id: 'rId3', type: `${R}/customXml`, target: 'customXml/item1.xml' }],
+        },
+        opaqueParts: [{ hash, contentType: 'application/xml', bytes: new Uint8Array(7) }, {}],
+      })
+    ) as { opaque: { parts: Array<Record<string, unknown>>; fragments: Array<Record<string, unknown>>; rels: unknown[] } };
+    expect(out.opaque.parts.map((p) => [p.name, p.bytes])).toEqual([['xl/a.xml', 7], ['xl/b.xml', 'missing']]);
+    expect(out.opaque.parts[0].rels).toEqual([{ id: 'rId1', kind: 'image', target: 'xl/media/x.png' }, { id: 'rId2', kind: 'hyperlink', target: 'https://x', external: true }]);
+    expect(out.opaque.fragments[0]).toEqual({ element: 'extLst', chars: long.length, sha256: sha(long) });
+    expect(out.opaque.fragments[1]).toMatchObject({ element: 'oleSize', xml: '<oleSize/>', rels: [{ id: 'rId9', kind: 'plain', target: 't' }] });
+    expect(out.opaque.fragments[2]).toEqual({ element: 'x', chars: 0, sha256: sha(''), xml: '' });
+    expect(out.opaque.rels).toEqual([{ id: 'rId3', kind: 'customXml', target: 'customXml/item1.xml' }]);
+    expect(normalizeWorkbook(data({ opaque: { parts: [{ name: 'x', hash }] } }))).toMatchObject({ opaque: { parts: [{ bytes: 'missing' }] } });
+    expect(Object.keys(normalizeWorkbook(data({})))).not.toContain('opaque');
+  });
+
+  it('shows what a sheet keeps with its anchors as positions, leaving out an anchor whose row or column is gone', () => {
+    const out = normalizeWorkbook(
+      data(
+        {},
+        {
+          opaque: {
+            fragments: [{ element: 'pageSetup', xml: '<pageSetup/>' }],
+            rels: [{ id: 'rId1', type: 'x/pivotTable', target: 'xl/p.xml' }],
+            rowBreaks: [{ id: 'r3', max: 16383, man: true, pt: true, min: 0 }, { id: 'gone' }],
+            colBreaks: [{ id: 'c2' }, { id: 'gone' }],
+            ignoredErrors: [{ regions: [{ startRowId: 'r0', startColId: 'c0', endRowId: 'r3', endColId: 'c2' }, { startRowId: 'gone', startColId: 'c0', endRowId: 'r3', endColId: 'c2' }], flags: ['formula'] }],
+          },
+        }
+      )
+    ) as { sheets: Array<{ config: { opaque: Record<string, unknown> } }> };
+    expect(out.sheets[0].config.opaque).toMatchObject({
+      rowBreaks: [{ at: 3, max: 16383, min: 0, man: true, pt: true }],
+      colBreaks: [{ at: 2 }],
+      ignoredErrors: [{ ranges: ['A1:C4'], flags: ['formula'] }],
+      rels: [{ id: 'rId1', kind: 'pivotTable', target: 'xl/p.xml' }],
+    });
+    // the id the file gave a sheet that kept content names by it
+    const withId = normalizeWorkbook(data({}, { opaque: { sheetId: 5, fragments: [] } })) as { sheets: Array<{ config: { opaque: Record<string, unknown> } }> };
+    expect(withId.sheets[0].config.opaque).toEqual({ fragments: [], sheetId: 5 });
+    // a sheet with only elements has no break lists
+    const plain = normalizeWorkbook(data({}, { opaque: { fragments: [] } })) as { sheets: Array<{ config: { opaque: Record<string, unknown> } }> };
+    expect(plain.sheets[0].config.opaque).toEqual({ fragments: [] });
+  });
+
+  it('names the parts a workbook keeps, and none for data that keeps nothing or is not a workbook', () => {
+    expect([...opaquePartNames({ opaque: { parts: [{ name: 'xl/a.xml' }, { name: 'xl/b.xml' }] } })].sort()).toEqual(['xl/a.xml', 'xl/b.xml']);
+    expect(opaquePartNames({}).size).toBe(0);
+    expect(opaquePartNames(undefined).size).toBe(0);
+    expect(opaquePartNames('x').size).toBe(0);
   });
 });

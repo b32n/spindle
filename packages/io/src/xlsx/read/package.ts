@@ -1,6 +1,6 @@
 import type JSZip from 'jszip';
 import type { XlsxRelationship } from '@b32nio/spindle-shared/export/xlsx';
-import { openSafeZip, resolveLimits, type ImportLimits } from '../../common/safe-zip';
+import { declaredEntrySize, openSafeZip, resolveLimits, type ImportLimits } from '../../common/safe-zip';
 import type { XmlElement } from '../xml';
 import { abbreviate } from './capped';
 import { contentTypeOf, EMPTY_CONTENT_TYPES, parseContentTypes, type ContentTypes } from './content-types';
@@ -46,11 +46,18 @@ export class XlsxPackage {
   readonly warnings: string[] = [];
   contentTypes: ContentTypes = EMPTY_CONTENT_TYPES;
   private readonly byLowerName = new Map<string, string>();
+  /** Entries whose name is one an earlier entry has in another case (or the same): the first is the part, these are not read. */
+  readonly duplicateNames: string[] = [];
   private readonly relCache = new Map<string, readonly XlsxRelationship[]>();
   /** What the limits cut from the package, as loss items (`limitLoss` of the result). */
   readonly loss: LimitLoss;
   /** Relationship entries that may still be read over the package (`ImportLimits.maxRelationships`). */
   private readonly relBudget: { left: number };
+  /** The same for the kept content (`relsAll`), which reads every relationship of the parts it follows: its own count, so the reader's budget is not spent twice on one part. */
+  private readonly allRelBudget: { left: number };
+  private readonly allRelCache = new Map<string, readonly XlsxRelationship[]>();
+  /** Relationship parts the reader's own pass found over a limit (and counted): the kept content's pass over the same part does not count them again. */
+  private readonly relsOverLimit = new Set<string>();
 
   private constructor(
     private readonly zip: JSZip,
@@ -59,10 +66,12 @@ export class XlsxPackage {
   ) {
     this.loss = new LimitLoss(limits);
     this.relBudget = { left: limits.maxRelationships };
+    this.allRelBudget = { left: limits.maxRelationships };
     for (const name of Object.keys(zip.files)) {
       if (zip.files[name].dir) continue;
       // a duplicated name differing only by case keeps the first, as the exact spelling is looked up first anyway
       if (!this.byLowerName.has(name.toLowerCase())) this.byLowerName.set(name.toLowerCase(), name);
+      else this.duplicateNames.push(name);
     }
   }
 
@@ -88,6 +97,12 @@ export class XlsxPackage {
 
   has(name: string): boolean {
     return this.resolve(name) !== undefined;
+  }
+
+  /** The uncompressed size the zip declares for a part (0 when it is absent): what `openSafeZip` enforced its limits with, known before anything is inflated. */
+  declaredSize(name: string): number {
+    const exact = this.resolve(name);
+    return exact === undefined ? 0 : declaredEntrySize(this.zip.file(exact) as JSZip.JSZipObject);
   }
 
   contentType(name: string): string | undefined {
@@ -135,6 +150,7 @@ export class XlsxPackage {
     return {
       max: this.limits.maxPartElements,
       problem: (what) => {
+        if (what !== 'damaged') this.relsOverLimit.add(name);
         if (what === 'over') {
           this.warnings.push(`The part ${abbreviate(name)} has more than ${this.limits.maxPartElements} entries (the import limit maxPartElements); the rest were not read.`);
           this.loss.add('parts', name);
@@ -157,6 +173,25 @@ export class XlsxPackage {
     const relsName = owner === '' ? '_rels/.rels' : relsPart(owner);
     const rels = Object.freeze(parseRelationships(await this.text(relsName), owner, { ...this.listOptions(relsName), budget: this.relBudget, keep: (kind, id) => KEPT_KINDS.has(kind.toLowerCase()) || (also?.has(id) ?? false) }).map((r) => Object.freeze(r)));
     this.relCache.set(owner, rels);
+    return rels;
+  }
+
+  /**
+   * Every relationship of a part (`''` for the package), of any kind: what the kept content follows (`rels` keeps only the kinds the reader
+   * itself uses). Cached, frozen, read under its own budget (`ImportLimits.maxRelationships`) and the part's own `maxPartElements`.
+   */
+  async relsAll(part: string): Promise<readonly XlsxRelationship[]> {
+    const owner = part.replace(/^\/+/, '');
+    const cached = this.allRelCache.get(owner);
+    if (cached) return cached;
+    const relsName = owner === '' ? '_rels/.rels' : relsPart(owner);
+    const problem = (what: ListProblem): void => {
+      // (a limit the reader's own pass over the same part has already counted is not counted again: the kept content says what it could not find)
+      if (what === 'damaged') this.warnings.push(`The part ${abbreviate(relsName)} is not well-formed XML; it was read as far as the damage.`);
+      else if (!this.relsOverLimit.has(relsName) && this.loss.add('opaque', relsName)) this.warnings.push(`The relationships of ${abbreviate(owner)} are over a limit (maxPartElements ${this.limits.maxPartElements}, or maxRelationships ${this.limits.maxRelationships} for the workbook); the content it keeps may be missing parts.`);
+    };
+    const rels = Object.freeze(parseRelationships(await this.text(relsName), owner, { max: this.limits.maxPartElements, problem, budget: this.allRelBudget }).map((r) => Object.freeze(r)));
+    this.allRelCache.set(owner, rels);
     return rels;
   }
 }

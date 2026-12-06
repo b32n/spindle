@@ -4,6 +4,7 @@ import { exportXlsx as exportRaw } from './writer';
 import { validateXlsxPackage, zipEntryDates, zipEntryNames } from './validate-package';
 import { MAX_COMMENT_CHARS } from './read/comments';
 import type { SpreadsheetCommentThread, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import { ENCODINGS, PAYLOADS } from './opaque/test-support';
 
 // The structural check of the notes the writer produces (validate-package.ts): it accepts what the writer writes and reports each way a
 // package can be wrong about notes. The writer's own tests send every package they make through it.
@@ -392,7 +393,7 @@ describe('validateXlsxPackage: each check of the package', () => {
     ['no sheetFormatPr', SHEET1, '<sheetFormatPr defaultRowHeight="15"/>', '', '<sheetFormatPr> has no defaultRowHeight'],
     ['no sheetData', SHEET1, /<sheetData>.*<\/sheetData>/, '', 'no <sheetData>'],
     ['sheetData that is not well-formed', SHEET1, '</row></sheetData>', '</sheetData>', 'sheetData is not well-formed'],
-    ['an external relationship that is not a hyperlink', 'xl/worksheets/_rels/sheet1.xml.rels', '</Relationships>', '<Relationship Id="rId9" Type="http://x/image" Target="https://a.example/" TargetMode="External"/></Relationships>', 'an external relationship that is not a hyperlink (http://x/image)'],
+    ['an external relationship that is not a hyperlink', 'xl/worksheets/_rels/sheet1.xml.rels', '</Relationships>', '<Relationship Id="rId9" Type="http://x/image" Target="javascript:alert(1)" TargetMode="External"/></Relationships>', 'an external relationship to an address that is not kept (http://x/image)'],
   ])('worksheet: %s', async (_name, part, from, to, expected) => {
     const out = await problems(part, from, to);
     expect(out).toContain(expected);
@@ -480,4 +481,117 @@ describe('validateXlsxPackage: each check of the package', () => {
     expect(zipEntryNames(new Uint8Array(30))).toEqual([]);
     expect(zipEntryDates(rich).size).toBe(1);
   });
+});
+
+describe('validateXlsxPackage: parts kept as written', () => {
+  const sheetWithDrawing = (): SpreadsheetSheet => sheetOf('A', undefined, { opaque: { fragments: [{ element: 'drawing', xml: '<drawing r:id="rId1"/>', rels: [{ id: 'rId1', type: 'http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing', target: 'xl/drawings/drawing1.xml' }] }] } });
+  const drawing = new TextEncoder().encode('<d/>');
+  const base = async (): Promise<Uint8Array> => {
+    const hash = 'a'.repeat(64);
+    return exportXlsx({
+      sheets: [sheetWithDrawing()],
+      opaque: { workbook: { parts: [{ name: 'xl/drawings/drawing1.xml', hash, contentType: 'application/vnd.openxmlformats-officedocument.drawing+xml' }], fragments: [], rels: [] } },
+      opaqueParts: [{ hash, contentType: 'x', bytes: drawing }],
+    });
+  };
+  const withEntry = async (bytes: Uint8Array, name: string, data: string | Uint8Array): Promise<Uint8Array> => {
+    const zip = await JSZip.loadAsync(bytes);
+    zip.file(name, data, { createFolders: false });
+    return zip.generateAsync({ type: 'uint8array' });
+  };
+
+  it('accepts what the writer writes for them, and reports a name that is not a plain part name, one that repeats another in another case, and a part over the size of one', async () => {
+    const good = await base();
+    expect(await validateXlsxPackage(good)).toEqual([]);
+    for (const name of ['xl/a b.bin', 'xl/a:b.bin', 'xl/é.bin']) {
+      const problems = await validateXlsxPackage(await withEntry(good, name, 'x'));
+      expect(problems.filter((p) => p.includes(`${name} is a kept part with a name that is not a plain part name`))).toHaveLength(1);
+    }
+    const dup = await withEntry(await withEntry(good, 'xl/media/a.bin', 'x'), 'xl/media/A.bin', 'y');
+    expect((await validateXlsxPackage(dup)).some((p) => /whose name another part has in another case/.test(p))).toBe(true);
+    const big = await withEntry(good, 'xl/media/big.bin', new Uint8Array(16 * 1024 * 1024 + 1));
+    expect((await validateXlsxPackage(big)).some((p) => /is a kept part of 16777217 bytes/.test(p))).toBe(true);
+  });
+
+  it('reports a kept XML part with a processing instruction (it is written as it came), and lets the XML declaration at its start be', async () => {
+    const good = await base();
+    const pi = await validateXlsxPackage(await withEntry(good, 'xl/drawings/drawing1.xml', '<?xml version="1.0"?><?xml-stylesheet href="x"?><d/>'));
+    expect(pi.filter((p) => /xl\/drawings\/drawing1\.xml is a kept part that holds a processing instruction/.test(p))).toHaveLength(1);
+    expect(await validateXlsxPackage(await withEntry(good, 'xl/drawings/drawing1.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><d/>'))).toEqual([]);
+  });
+
+  it('reports a kept part that holds a DOCTYPE, an entity declaration or a processing instruction by its content: VML, UTF-16, a byte order mark, any extension, any case', async () => {
+    const good = await base();
+    const u16 = (t: string, bom: number[], be = false): Uint8Array => new Uint8Array([...bom, ...[...t].flatMap((c) => (be ? [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255] : [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8]))]);
+    const bomb = '<!DOCTYPE xml [<!ENTITY a "x"><!ENTITY b "&a;&a;">]><xml/>';
+    const enc = new TextEncoder();
+    const forms: Array<[string, string, string | Uint8Array, RegExp]> = [
+      ['xl/drawings/legacy1.vml', 'VML', bomb, /DOCTYPE/],
+      ['xl/drawings/legacy2.vml', 'VML, an entity after its root', '<xml/><!ENTITY a "x">', /ENTITY/],
+      ['xl/drawings/legacy3.vml', 'VML, a processing instruction', '<xml><?pi x?></xml>', /processing instruction/],
+      ['xl/media/a.dat', 'a comment, then the DOCTYPE in lower case', '<!-- c --><!doctype xml [<!entity a "x">]><xml/>', /DOCTYPE/],
+      ['xl/media/b.dat', 'a byte order mark', new Uint8Array([0xef, 0xbb, 0xbf, ...enc.encode(bomb)]), /DOCTYPE/],
+      ['xl/media/c.bin', 'UTF-16 little endian', u16(bomb, [0xff, 0xfe]), /DOCTYPE/],
+      ['xl/media/d.bin', 'UTF-16 big endian', u16(bomb, [0xfe, 0xff], true), /DOCTYPE/],
+    ];
+    for (const [name, what, data, why] of forms) {
+      const problems = (await validateXlsxPackage(await withEntry(good, name, data))).filter((p) => p.includes(`${name} is a kept part that holds`));
+      expect([what, problems.length]).toEqual([what, 1]);
+      expect(problems[0]).toMatch(why);
+    }
+    for (const [encoding, encode] of ENCODINGS) {
+      for (const [what, text, why] of PAYLOADS) {
+        const name = 'xl/drawings/legacy9.vml';
+        const problems = (await validateXlsxPackage(await withEntry(good, name, encode(text)))).filter((p) => p.includes(`${name} is a kept part that holds`));
+        expect([encoding, what, problems.length]).toEqual([encoding, what, 1]);
+        expect(problems[0]).toMatch(why);
+      }
+    }
+    // (a signature exempts a part only when its type is not markup: a legacy drawing that begins with one is searched)
+    for (const [i, head] of [[0x50, 0x4b], [0x42, 0x4d], [0x89, 0x50, 0x4e, 0x47], [0x49, 0x49, 0x2a, 0], [0x1f, 0x8b, 8]].entries()) {
+      const name = `xl/drawings/signed${i}.vml`;
+      const zip = await JSZip.loadAsync(await withEntry(good, name, new Uint8Array([...head, ...enc.encode('<!DOCTYPE a [<!ENTITY x "y">]><xml/>')])));
+      const types = await (zip.file('[Content_Types].xml') as JSZip.JSZipObject).async('string');
+      zip.file('[Content_Types].xml', types.replace('</Types>', `<Override PartName="/${name}" ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/></Types>`));
+      const problems = (await validateXlsxPackage(await zip.generateAsync({ type: 'uint8array' }))).filter((p) => p.includes(`${name} is a kept part that holds`));
+      expect([head, problems.length]).toEqual([head, 1]);
+      expect(problems[0]).toMatch(/DOCTYPE/);
+    }
+    // (binary by a signature: gzip and an embedded package are kept as they are; a markup part that cannot be checked is reported)
+    const words = enc.encode('<!DOCTYPE <!ENTITY <?');
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/g.bin', new Uint8Array([0x1f, 0x8b, 8, ...words])))).filter((p) => p.includes('xl/media/g.bin is a kept part that holds'))).toEqual([]);
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/h.bin', new Uint8Array([0x50, 0x4b, 3, 4, ...words])))).filter((p) => p.includes('xl/media/h.bin is a kept part that holds'))).toEqual([]);
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/legacy8.xml', new Uint8Array([0x41, 0, 0, 0, 0x99, 0xfe])))).some((p) => /legacy8\.xml is a kept part that holds bytes that cannot be checked/.test(p))).toBe(true);
+    // (a binary part with the words inside is not markup)
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/media/e.png', new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...enc.encode('<!DOCTYPE <!ENTITY <?')])))).filter((p) => p.includes('xl/media/e.png is a kept part that holds'))).toEqual([]);
+    // (the XML declaration of a kept markup part is the one the XML grammar has, or the part cannot be checked; one that has it is kept)
+    for (const [what, d] of [['unquoted UTF-7', '<?xml version="1.0" encoding=UTF-7?><xml/>'], ['unterminated quote', '<?xml version="1.0 encoding="UTF-7"?><xml/>'], ['unquoted UTF-8', '<?xml version="1.0" encoding=UTF-8?><xml/>']]) {
+      const name = 'xl/drawings/legacy7.vml';
+      const problems = (await validateXlsxPackage(await withEntry(good, name, d))).filter((p) => p.includes(`${name} is a kept part that holds`));
+      expect([what, problems.length]).toEqual([what, 1]);
+      expect(problems[0]).toMatch(/not the one the XML grammar has \(it cannot be checked\)/);
+    }
+    const ebcdic = ENCODINGS.find(([n]) => n === 'EBCDIC cp037')![1];
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/legacy7.vml', new Uint8Array([...enc.encode('<?xml version="1.0" encoding=cp037?>'), ...ebcdic('<!DOCTYPE x><x/>')])))).some((p) => /legacy7\.vml is a kept part that holds an XML declaration that is not the one/.test(p))).toBe(true);
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/legacy7.vml', `<?xml version='1.0' encoding='windows-1252' standalone='yes'?><xml/>`))).filter((p) => p.includes('legacy7.vml is a kept part'))).toEqual([]);
+    // (the writer's own legacy drawing is looked at as an XML part, in any case)
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/vmlDrawing1.vml', '<!doctype xml><xml/>'))).some((p) => /vmlDrawing1\.vml holds a DOCTYPE or an entity declaration/.test(p))).toBe(true);
+  });
+
+  it('reports parts over the total and over the number of parts, and a relationship of a kept part to an address that is not kept', async () => {
+    const good = await base();
+    let many = good;
+    const zip = await JSZip.loadAsync(good);
+    for (let i = 0; i < 10_001; i++) zip.file(`xl/media/p${i}.bin`, 'x', { createFolders: false });
+    many = await zip.generateAsync({ type: 'uint8array' });
+    expect((await validateXlsxPackage(many)).some((p) => /parts are kept as written \(at most 10000\)/.test(p))).toBe(true);
+    const total = await JSZip.loadAsync(good);
+    for (let i = 0; i < 5; i++) total.file(`xl/media/t${i}.bin`, new Uint8Array(15 * 1024 * 1024), { createFolders: false });
+    expect((await validateXlsxPackage(await total.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }))).some((p) => /kept parts are \d+ bytes together \(at most 67108864\)/.test(p))).toBe(true);
+    const rels = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://x/hyperlink" Target="javascript:alert(1)" TargetMode="External"/></Relationships>';
+    expect((await validateXlsxPackage(await withEntry(good, 'xl/drawings/_rels/drawing1.xml.rels', rels))).some((p) => /xl\/drawings\/drawing1\.xml: a relationship to an address that is not kept/.test(p))).toBe(true);
+    // a relationship part of the writer's own part is not a kept part's
+    const own = await withEntry(good, 'xl/worksheets/_rels/sheet1.xml.rels', rels.replace('rId1', 'rId9').replace('http://x/hyperlink', 'http://x/image'));
+    expect((await validateXlsxPackage(own)).some((p) => /sheet1\.xml: an external relationship to an address that is not kept/.test(p))).toBe(true);
+  }, 120_000);
 });

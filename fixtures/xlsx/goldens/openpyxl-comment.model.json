@@ -9,6 +9,18 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 21,
+          "element": "workbookProtection",
+          "sha256": "fdee8ce6d3605d9c4eb21c63e33b7ba148f2c8a99e17b71c43135f7b4a4edd9d",
+          "xml": "<workbookProtection/>"
+        }
+      ],
+      "parts": [],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -101,6 +113,16 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 84,
+                "element": "pageMargins",
+                "sha256": "b405155222927331c993a71192fe8e754fe22ebeeb78a38af164083286592f97",
+                "xml": "<pageMargins left=\"0.75\" right=\"0.75\" top=\"1\" bottom=\"1\" header=\"0.5\" footer=\"0.5\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

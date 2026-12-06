@@ -31,8 +31,12 @@ import { decodeStringEscapes } from './shared-strings';
 import { LimitLoss } from './limit-loss';
 import { shiftFormula } from './shared-formula';
 import { MAX_ZOOM, MIN_ZOOM, sheetViewProps, tabColorOf } from './sheet-props';
-import { boolAttr, intAttr, numAttr, parseDecimal, parseIndex, put } from './values';
+import { boolAttr, intAttr, numAttr, parseDecimal, parseIndex, put, xsdBoolAttr } from './values';
 import { DEFAULT_IMPORT_LIMITS, type ImportLimits } from '../../common/safe-zip';
+import { declaredIn, keptElement, standalone } from '../opaque/fragments';
+import { isDefaultMargins, KEPT_SHEET_ELEMENTS } from '../opaque/policy';
+import { StructuredKept } from '../opaque/structured';
+import type { XlsxOpaqueDropped, XlsxOpaqueFragment, XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 
 // ---------------------------------------------------------------------------
 // One worksheet part. The part's text is held as one string (the package hands it over whole); a single forward pass (`scanXml`,
@@ -86,6 +90,8 @@ export interface SheetContext {
   warn: (message: string) => void;
   /** Receives the per-sheet warnings about `sheetFormatPr` (one for each sheet with a bad size, or hidden rows): the package caps them over all its sheets. Default: `warn`. */
   warnSheet?: (message: string) => void;
+  /** Receives what the sheet reader leaves out of the content it keeps as written (a repeated element: S15). */
+  dropped?: (what: XlsxOpaqueDropped) => void;
 }
 
 /**
@@ -152,6 +158,9 @@ export const MAX_TREE_CHARS = 64 * 1024;
 
 /** Longest `extLst` (characters) kept raw in `details.extLst`: extensions of a large sheet (conditional formats, sparklines) run to hundreds of KB; a longer one is left out with a warning. */
 export const MAX_EXT_CHARS = 8 * 1024 * 1024;
+
+/** Longest element kept as written (characters); `extLst` has its own, larger bound (`MAX_EXT_CHARS`). */
+export const MAX_FRAGMENT_CHARS = 1024 * 1024;
 
 /** Most warnings one sheet adds for single cells; the rest are counted in one closing message. */
 const MAX_CELL_WARNINGS = 20;
@@ -466,6 +475,13 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   let inInline = false;
   let phonetic = 0;
   let smallStart = -1;
+  // the elements kept as written (S15): where the open one starts and what it is called, and the root's namespace declarations they are made to stand alone with
+  let keptStart = -1;
+  let keptName = '';
+  let rootDeclared: ReadonlyMap<string, string> = new Map();
+  const keptFragments: XlsxOpaqueFragment[] = [];
+  const keptSeen = new Set<string>();
+  const structured = new StructuredKept();
 
   /** Read a small element as a tree, unless it is over `MAX_TREE_CHARS` (then it is left out, with a warning); the first of its name counts. */
   const keepTree = (tag: string, from: number, to: number): void => {
@@ -588,17 +604,54 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     if (col > maxCol) maxCol = col;
   };
 
+  /** The element that has just closed, kept as written (cut from the text, with the root's declarations made its own) unless it is a repeat, is over a bound or the budget is spent. */
+  const keepFragment = (end: number): void => {
+    const element = keptName;
+    const at = keptStart;
+    keptStart = -1;
+    // (an `mc:AlternateContent` may be repeated: one wraps the controls, another the OLE objects; the packages' reader sorts them out)
+    if (element !== 'AlternateContent') {
+      if (keptSeen.has(element)) {
+        ctx.dropped?.({ what: element, where: label, reason: 'invalid', detail: `the element ${element} is repeated (the first one is kept)` });
+        return;
+      }
+      keptSeen.add(element);
+    }
+    // (`extLst` was judged above, by its own bounds and the extension budget: it is kept when `extLst` is set)
+    if (element === 'extLst') {
+      if (extLst !== undefined) keptFragments.push({ element, xml: standalone(extLst, rootDeclared) });
+      return;
+    }
+    if (end - at > MAX_FRAGMENT_CHARS || end - at > budget.extensionChars) {
+      if (budget.loss.add('opaque', name)) ctx.warn(`${label}: an element (${element}) kept as written is over ${MAX_FRAGMENT_CHARS} characters or the import limit maxExtensionChars (${budget.limits.maxExtensionChars} characters) for the workbook; it was not kept.`);
+      return;
+    }
+    budget.extensionChars -= end - at;
+    keptFragments.push({ element, xml: standalone(flat((text as string).slice(at, end)), rootDeclared) });
+  };
+
   const wellFormed =
     text === undefined
       ? true
       : scanXml(text, {
           open(tag, attrs, selfClosing, start, end, scope, qname) {
             depth++;
-            if (depth === 2) {
+            if (depth === 1) rootDeclared = declaredIn(scope);
+            else if (depth === 2) {
               top = tag;
               if (tag === 'mergeCells' || tag === 'hyperlinks') {
                 if (listsSeen.has(tag)) top = '';
                 listsSeen.add(tag);
+              }
+              const kept = keptElement(KEPT_SHEET_ELEMENTS, tag, scope, qname);
+              // (the margins every sheet has are the writer's: only margins of its own are kept)
+              if (kept !== undefined && !(kept === 'pageMargins' && isDefaultMargins(attrs))) {
+                keptStart = start;
+                keptName = kept;
+              }
+              if (structured.section(tag) === 'repeated') {
+                top = '';
+                ctx.dropped?.({ what: tag, where: label, reason: 'invalid', detail: `the element ${tag} is repeated (the first one is kept)` });
               }
               if (SMALL.has(tag) || tag === 'extLst') smallStart = start;
               if (tag === 'autoFilter' || tag === 'sortState') filters.open(depth, top, tag, attrs, scope, qname);
@@ -630,6 +683,10 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
                   budget.ranges--;
                 }
               } else if (attrs.ref !== undefined) linksLeftOut++;
+            } else if (depth === 3 && tag === 'brk' && (top === 'rowBreaks' || top === 'colBreaks')) {
+              if (structured.brk(top === 'rowBreaks' ? 'row' : 'col', attrs, budget.ranges > 0)) budget.ranges--;
+            } else if (depth === 3 && tag === 'ignoredError' && top === 'ignoredErrors') {
+              budget.ranges -= structured.ignoredError(attrs, budget.ranges);
             } else if (depth === 3 && tag === 'col' && top === 'cols') {
               if (budget.scanned-- <= 0) scanCut = true;
               const col = readColumn(attrs);
@@ -716,6 +773,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
               else if (tag === 'is') inInline = false;
               else if (tag === 'rPh') phonetic--;
             }
+            if (depth === 2 && keptStart >= 0) keepFragment(end);
             depth--;
           },
           text(chunk) {
@@ -837,6 +895,21 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   };
   put(details, 'dimension', trees.get('dimension')?.attrs.ref);
   put(details, 'extLst', extLst);
+  // `sheetPr` keeps its `pageSetUpPr` (fit to page, automatic breaks) beside the page setup; the rest of `sheetPr` is the editor's
+  const setUp = kid(trees.get('sheetPr'), 'pageSetUpPr');
+  const fitToPage = xsdBoolAttr(setUp?.attrs.fitToPage);
+  const autoBreaks = xsdBoolAttr(setUp?.attrs.autoPageBreaks);
+  if (fitToPage === true || autoBreaks === false) {
+    keptFragments.unshift({ element: 'pageSetUpPr', xml: `<pageSetUpPr${fitToPage === true ? ' fitToPage="1"' : ''}${autoBreaks === false ? ' autoPageBreaks="0"' : ''}/>` });
+  }
+  if (structured.overLimit > 0) budget.loss.add('keptItems', name, structured.overLimit);
+  if (structured.invalid > 0) ctx.dropped?.({ what: 'page breaks and ignored errors', where: label, reason: 'invalid', detail: `${structured.invalid} entry(ies) are not valid in the file format` });
+  const opaque: XlsxOpaqueSheet = {
+    fragments: keptFragments,
+    ...(structured.rowBreaks?.length ? { rowBreaks: structured.rowBreaks } : {}),
+    ...(structured.colBreaks?.length ? { colBreaks: structured.colBreaks } : {}),
+    ...(structured.ignoredErrors?.length ? { ignoredErrors: structured.ignoredErrors } : {}),
+  };
   const view = sheetViewProps(views);
   if (view.badZoom !== undefined) (ctx.warnSheet ?? ctx.warn)(`${label}: the zoom ${view.badZoom} is outside Excel's range (${MIN_ZOOM} to ${MAX_ZOOM} percent); the sheet is shown at 100%.`);
   const tabColor = tabColorOf(details.properties);
@@ -862,6 +935,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     mergedRanges: merges.length > 0 ? merges : undefined,
     ...(autoFilter === undefined ? {} : { autoFilter }),
     ...(sortState === undefined ? {} : { sortState }),
+    ...(keptFragments.length > 0 || opaque.rowBreaks || opaque.colBreaks || opaque.ignoredErrors ? { opaque } : {}),
     details,
   };
 }

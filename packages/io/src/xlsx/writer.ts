@@ -7,6 +7,7 @@ import { appPropertiesXml, corePropertiesXml } from './write/doc-props';
 import { PackageBuilder, REL_TYPE, TYPE } from './write/package';
 import { fileSheetNames } from '@b32nio/spindle-shared';
 import { emptySheetReport, writeSheet, type SheetReport, type WorksheetChild } from './write/sheet';
+import { OpaqueWriter } from './write/opaque';
 import { SharedStrings } from './write/strings';
 import { MAX_CELL_FORMATS, MAX_NUMBER_FORMATS, StyleTable } from './write/styles';
 import { definedNamesXml, DYNAMIC_ARRAY_METADATA, filterDatabaseName, workbookXml, type WorkbookSheet } from './write/workbook';
@@ -90,6 +91,9 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
   const filterReport: FilterLinkReport = { links: 0, filters: 0 };
   const noteReport: NoteReport = { written: 0, flattened: 0, invalid: 0, overLimit: 0 };
   const workbookRels = pkg.rels('xl/workbook.xml');
+  // what is kept as written goes in first: its relationships have the ids the file gave them, so the writer's own ids go round them
+  const opaque = new OpaqueWriter(pkg, input.opaque, input.opaqueParts, warn, { sheets: sheets.length, notes: sheets.flatMap((s, i) => (Array.isArray(s.threads) && s.threads.length > 0 ? [i + 1] : [])) });
+  const kept = opaque.workbook(workbookRels, 'xl/workbook.xml');
   const listed: WorkbookSheet[] = [];
   const filters: string[] = [];
   let dynamicArrays = false;
@@ -100,23 +104,26 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
     const part = `xl/worksheets/sheet${number}.xml`;
     const rels = pkg.rels(part);
     const children: Partial<Record<WorksheetChild, string>> = {};
+    const found = commentsOf(sheet.threads, number, (author, authorId) => persons.idOf(author, authorId));
+    const keptSheet = opaque.sheet(sheet, rels, part, found.notes.length > 0);
+    Object.assign(children, keptSheet.children);
     const linked = filtersAndLinks(sheet, rels, filterReport);
     Object.assign(children, linked);
     if (linked.autoFilter !== undefined) {
       const range = (sheet.autoFilter as { range: SpreadsheetMergedRange }).range;
       filters.push(filterDatabaseName(index, named.names[index], absoluteRef(range)));
     }
-    const found = commentsOf(sheet.threads, number, (author, authorId) => persons.idOf(author, authorId));
     const comments = addComments(pkg, rels, number, found, blocks, noteReport.written, noteReport);
     if (comments !== undefined) children.legacyDrawing = `<legacyDrawing r:id="${comments.legacyDrawing}"/>`;
-    const written = writeSheet(sheet, { sheetName: named.names[index], styles, strings, report: sheetReport, selected: index === active, children, usesRelationships: rels.list.length > 0 });
+    const written = writeSheet(sheet, { sheetName: named.names[index], styles, strings, report: sheetReport, selected: index === active, children, usesRelationships: rels.list.length > 0, pageSetUpPr: keptSheet.pageSetUpPr });
     dynamicArrays ||= written.dynamicArrays;
     cachedOnly ||= written.cachedOnly;
     pkg.add(part, written.bytes, TYPE.worksheet);
     const relId = workbookRels.add(`${REL_TYPE}/worksheet`, `worksheets/sheet${number}.xml`);
-    listed.push({ name: named.names[index], relId, state: visible[index] ? undefined : (sheet.visibility as 'hidden' | 'veryHidden') });
+    listed.push({ name: named.names[index], relId, sheetId: index + 1, state: visible[index] ? undefined : (sheet.visibility as 'hidden' | 'veryHidden') });
   });
 
+  opaque.finish();
   workbookRels.add(`${REL_TYPE}/styles`, 'styles.xml');
   workbookRels.add(`${REL_TYPE}/sharedStrings`, 'sharedStrings.xml');
   if (dynamicArrays) {
@@ -133,7 +140,11 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
   // a formula the engine could not compute keeps the value the file had: the program that opens the export is asked to calculate (see `calcPrAttributes`)
   const calc = calcPrAttributes(input.calc, cachedOnly) ?? 'calcId="171027"';
   const names = definedNamesXml(input.definedNames, sheets.length, warn, filters);
-  pkg.add('xl/workbook.xml', workbookXml({ sheets: listed, active, date1904: input.date1904 === true, names, calc }), TYPE.workbook);
+  // the sheets keep the `sheetId` the file gave them where that is what kept content names them by (all of them or none: ids that repeat, or are not a number of the file format, are the places)
+  const asked = sheets.map((s) => s.opaque?.sheetId);
+  const wanted = asked.map((id, i) => (Number.isInteger(id) && (id as number) >= 1 && (id as number) <= MAX_SHEETS ? (id as number) : i + 1));
+  if (new Set(wanted).size === wanted.length) listed.forEach((entry, i) => (entry.sheetId = wanted[i]));
+  pkg.add('xl/workbook.xml', workbookXml({ sheets: listed, active, date1904: input.date1904 === true, names, calc, kept }), TYPE.workbook);
 
   pkg.add('docProps/core.xml', corePropertiesXml(input.metadata), TYPE.core);
   pkg.add('docProps/app.xml', appPropertiesXml(input.metadata, named.names), TYPE.app);

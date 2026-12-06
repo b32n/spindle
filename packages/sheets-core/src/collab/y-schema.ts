@@ -5,6 +5,8 @@
 //                        (boolean) and `calcSettings` (CalcSettings JSON)
 //   stylePool:  Y.Map  — styleId  → CellStyle JSON
 //   formatPool: Y.Map  — formatId → CellFormat JSON
+//   opaqueParts: Y.Map  — hash → `encodeOpaqueEntry` of a part kept byte for byte (schema 7); content-addressed, only ever added,
+//                        outside the undo scope; meta also carries the flat key `opaque` (the graph of kept parts and the workbook's own kept elements)
 //   sheetIds:   Y.Array<string>  — sheet display order
 //   sheets:     Y.Map  — sheetId → per-sheet Y.Map (see SheetYTypes below)
 //
@@ -59,6 +61,9 @@ import type {
   WorkbookData,
 } from '../types';
 import type { SheetCommentThread } from '../comments';
+import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
+import { MAX_HEIR_ENTRIES, sanitizeLineHeirs, type KeptHeirs, type LineHeirs } from '../kept-heirs';
+import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -102,8 +107,17 @@ import type { SheetCommentThread } from '../comments';
  * drop the object, so it must not join a room holding them: a v6 client stamps the version when it attaches and in the same transaction as its
  * first write of one of these. All are flat keys or values in maps every room already has, so two peers writing the first of them at the same time
  * both keep theirs. Each value read from a peer is rebuilt by `sanitizeHyperlink`, `sanitizeRegion` and `sanitizeColumnFilter` (nothing is spread).
+ *
+ * 7: S15 opaque content. The workbook has a top-level `opaqueParts` Y.Map (every peer has the type, none creates it lazily) from hash to the encoded part
+ * (`encodeOpaqueEntry`: content type and bytes), only ever added to and outside the undo scope; the workbook's `meta` may carry the flat key `opaque` (the graph
+ * of kept parts, their relationships and the workbook's own kept elements as JSON, `WorkbookOpaqueData`), and a sheet's `meta` the flat key `opaque` (the sheet's kept
+ * elements and its page breaks and ignored errors, anchored by stable ids: `SheetOpaqueData`). A v6 client would not read any of it, would write the sheet back
+ * without it on its next export, and would show a room whose drawings, pivot tables and page setup are gone: so it must not join a room that holds them, and a
+ * v7 client stamps the version when it attaches and in the transaction that seeds a room. The content is written once, when a file is opened, and never edited
+ * in place (the anchors are ids, so an insert or a delete needs no write), so two peers cannot lose each other's edits of it. Each part a peer wrote is verified
+ * against its hash before it is used, and each value read from `meta` is rebuilt by `sanitizeWorkbookOpaque` / `sanitizeSheetOpaque` (nothing is spread).
  */
-export const COLLAB_SCHEMA_VERSION = 6;
+export const COLLAB_SCHEMA_VERSION = 7;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -184,20 +198,97 @@ export interface WorkbookYTypes {
   threads: Y.Map<SheetCommentThread>;
   /** Defined names (schema 5), keyed `w:<NAME>` / `s:<sheetId>:<NAME>`; a top-level map for the same reason as `threads`. */
   names: Y.Map<unknown>;
+  /** The bytes of the kept parts (schema 7), hash → `encodeOpaqueEntry`. Only ever added to; not in the undo scope. */
+  opaqueParts: Y.Map<Uint8Array>;
 }
 
-/** Return the named top-level Y types. Idempotent. */
+/**
+ * The generation of a room's content (S15): a file opened into a shared workbook replaces the content by writing it under a NEW generation, the `generation` key of the
+ * base `meta` map (`{ n, id }`: n is one more than the one the opener had seen, id is the opener's own random tiebreak). Two opens at the same moment write the same key:
+ * the document keeps one value, the same on every peer, so exactly one open wins and the content the other wrote (and any edit made against the old content) sits in roots
+ * nobody reads. Generation 0 (no key) is the roots under their plain names. Whatever a peer wrote is validated: anything else reads as generation 0.
+ */
+export interface RoomGeneration {
+  n: number;
+  id: string;
+}
+
+const GENERATION_KEY = 'generation';
+const GENERATION_ID = /^[A-Za-z0-9]{1,24}$/;
+const MAX_GENERATION = 1_000_000_000;
+const GENERATION_ROOTS = ['meta', 'stylePool', 'formatPool', 'sheetIds', 'sheets', 'threads', 'names', 'opaqueParts'] as const;
+
+/** The generation the room's content is in (a validated peer value), or undefined for generation 0. */
+export function readGeneration(ydoc: Y.Doc): RoomGeneration | undefined {
+  const value = ydoc.getMap<unknown>('meta').get(GENERATION_KEY);
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { n, id } = value as { n?: unknown; id?: unknown };
+  return typeof n === 'number' && Number.isInteger(n) && n >= 1 && n <= MAX_GENERATION && typeof id === 'string' && GENERATION_ID.test(id) ? { n, id } : undefined;
+}
+
+/**
+ * The most times a room's content can be replaced by a file open (S15). Yjs cannot remove a root type: every replacement leaves the eight root names of its generation in the
+ * shared document (`ydoc.share`, on every peer) and a little state (the deletions of the emptied roots), measured at 0.27 KB and eight names a replacement for a one-cell workbook (256
+ * replacements: 0.9 KB of state at the first, 70.8 KB at the 256th, 2,049 names; 60 replacements of a larger workbook: 27 KB to 70 KB, 489 names). The 256th is the last: every peer and a late
+ * joiner carries about 71 KB and 2,000 names for them, and a replacement past it is refused with a clear message (start a new shared workbook).
+ */
+export const MAX_ROOM_GENERATIONS = 256;
+
+/** The error of a replacement refused because the room has been replaced `MAX_ROOM_GENERATIONS` times. `code` is `room-generation-limit`. */
+export class RoomGenerationLimitError extends Error {
+  readonly code = 'room-generation-limit';
+  constructor() {
+    super(`This shared workbook has been replaced ${MAX_ROOM_GENERATIONS} times, the most a shared workbook carries (each replacement leaves names in the shared document that cannot be removed). Start a new shared workbook to open another file.`);
+    this.name = 'ImportError';
+  }
+}
+
+/** Throw a `RoomGenerationLimitError` when the room cannot be replaced once more. Call it before anything of a file open is changed. */
+export function assertRoomReplaceable(ydoc: Y.Doc): void {
+  if ((readGeneration(ydoc)?.n ?? 0) >= MAX_ROOM_GENERATIONS) throw new RoomGenerationLimitError();
+}
+
+const rootName = (base: string, generation: RoomGeneration | undefined): string => (generation === undefined ? base : `${base}@${generation.n}.${generation.id}`);
+
+/** Return the named top-level Y types of the room's current generation. Idempotent. */
 export function getWorkbookYTypes(ydoc: Y.Doc): WorkbookYTypes {
+  const generation = readGeneration(ydoc);
+  const name = (base: (typeof GENERATION_ROOTS)[number]): string => rootName(base, generation);
   return {
-    meta: ydoc.getMap<unknown>('meta'),
-    stylePool: ydoc.getMap<CellStyle>('stylePool'),
-    formatPool: ydoc.getMap<CellFormat>('formatPool'),
-    sheetIds: ydoc.getArray<string>('sheetIds'),
-    sheets: ydoc.getMap<Y.Map<unknown>>('sheets'),
-    threads: ydoc.getMap<SheetCommentThread>('threads'),
-    names: ydoc.getMap<unknown>('names'),
+    meta: ydoc.getMap<unknown>(name('meta')),
+    stylePool: ydoc.getMap<CellStyle>(name('stylePool')),
+    formatPool: ydoc.getMap<CellFormat>(name('formatPool')),
+    sheetIds: ydoc.getArray<string>(name('sheetIds')),
+    sheets: ydoc.getMap<Y.Map<unknown>>(name('sheets')),
+    threads: ydoc.getMap<SheetCommentThread>(name('threads')),
+    names: ydoc.getMap<unknown>(name('names')),
+    opaqueParts: ydoc.getMap<Uint8Array>(name('opaqueParts')),
   };
 }
+
+/** Empty every root that is not the current generation's (the old content, what a lost open wrote, what a stale peer wrote meanwhile): nothing reads them, and they must not fill the room. Idempotent. */
+export function clearStaleGenerations(ydoc: Y.Doc): void {
+  const generation = readGeneration(ydoc);
+  ydoc.transact(() => {
+    for (const base of GENERATION_ROOTS) {
+      const current = rootName(base, generation);
+      for (const name of [...ydoc.share.keys()]) {
+        if (name === current || !(name.startsWith(`${base}@`) || name === base)) continue;
+        if (base === 'sheetIds') {
+          const array = ydoc.getArray<unknown>(name);
+          array.delete(0, array.length);
+        } else {
+          const map = ydoc.getMap<unknown>(name);
+          // (the base `meta` keeps the schema version and the generation themselves)
+          for (const key of [...map.keys()]) if (name !== 'meta' || (key !== 'schemaVersion' && key !== GENERATION_KEY)) map.delete(key);
+        }
+      }
+    }
+  }, STALE_ORIGIN);
+}
+
+/** The origin of the clearing of stale roots (not an undo step; every peer may run it, the deletes are the same). */
+export const STALE_ORIGIN = Symbol('spindle-sheets-stale-generation');
 
 /** Compose the flat thread key used in the top-level `threads` Y.Map. */
 export function threadKey(sheetId: string, threadId: string): string {
@@ -253,6 +344,60 @@ export function ensureSheetYMap(
   sheetMap.set('filters', new Y.Map<ColumnFilter>());
   sheetMap.set('mergedRegions', new Y.Map<MergedRegion>());
   return sheetMap;
+}
+
+/** The flat key of a sheet's meta that holds how many times rows or columns were inserted or deleted while the sheet keeps content (S15). */
+export const OPAQUE_EDITS_KEY = 'opaqueEdits';
+
+/** Write a sheet's kept content to its meta: the content under `opaque`, and the count of structural edits under its own flat key (an insert or a delete writes that one, not the content). */
+export function writeSheetOpaque(meta: Y.Map<unknown>, value: SheetOpaqueData | undefined): void {
+  const opaque = sanitizeSheetOpaque(value);
+  if (!opaque) return;
+  const { edits, ...content } = opaque;
+  meta.set('opaque', content);
+  if (edits !== undefined) meta.set(OPAQUE_EDITS_KEY, edits);
+}
+
+/** A sheet's kept content from its meta: the content (rebuilt from whatever a peer wrote) and its count of structural edits (a bounded whole number, or none). */
+export function readSheetOpaque(meta: Y.Map<unknown>): SheetOpaqueData | undefined {
+  const content = sanitizeSheetOpaque(meta.get('opaque'));
+  const edits = editCount(meta.get(OPAQUE_EDITS_KEY));
+  return content === undefined || edits === undefined ? content : { ...content, edits };
+}
+
+/** The flat keys of a sheet's meta that hold the heirs of the corners of kept ranges that a delete took away (S15): `keptHeir:r:<id>` / `keptHeir:c:<id>`, one key each so that two peers deleting at once never overwrite each other. */
+const KEPT_HEIR_PREFIX = 'keptHeir:';
+
+/**
+ * The origin the heirs of a delete are written under: the room's undo manager tracks only the writes of a local edit, and an undo of a delete must not take the heirs back (the
+ * delete of another peer at the same moment may have kept the corner's line out of the order maps, and the heirs are what finds the line that stays). They go out before the delete does.
+ */
+export const KEPT_HEIRS_ORIGIN = Symbol('spindle-sheets-kept-heirs');
+
+/** Write heirs of deleted corners to a sheet's meta (a key each; the others stay). */
+export function writeKeptHeirs(meta: Y.Map<unknown>, entries: Iterable<[string, LineHeirs]>): void {
+  for (const [key, heirs] of entries) {
+    const clean = sanitizeLineHeirs(heirs);
+    if (clean && (key.startsWith('r:') || key.startsWith('c:'))) meta.set(KEPT_HEIR_PREFIX + key, clean);
+  }
+}
+
+/** The heirs of a sheet's deleted corners from its meta, rebuilt from whatever a peer wrote (`undefined` when none). */
+export function readKeptHeirs(meta: Y.Map<unknown>): KeptHeirs | undefined {
+  const out: KeptHeirs = new Map();
+  for (const [k, v] of meta.entries()) {
+    if (out.size >= MAX_HEIR_ENTRIES) break;
+    if (!k.startsWith(KEPT_HEIR_PREFIX)) continue;
+    const heirs = sanitizeLineHeirs(v);
+    const key = k.slice(KEPT_HEIR_PREFIX.length);
+    if (heirs && (key.startsWith('r:') || key.startsWith('c:')) && key.length > 2) out.set(key, heirs);
+  }
+  return out.size > 0 ? out : undefined;
+}
+
+function readKeptHeirsEntries(meta: Y.Map<unknown>): Array<[string, LineHeirs]> | undefined {
+  const heirs = readKeptHeirs(meta);
+  return heirs === undefined ? undefined : [...heirs];
 }
 
 const COL_FORMAT_PREFIX = 'colFormat:';
@@ -390,6 +535,11 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
       const clean = sanitizeNameData(name);
       if (clean) types.names.set(nameKey(clean.name, clean.scope), clean);
     }
+    // what the workbook keeps as written (schema 7): the graph in `meta`, the bytes of the parts by hash
+    const opaque = sanitizeWorkbookOpaque(data.opaque);
+    if (opaque) types.meta.set('opaque', opaque);
+    // (a part the room already holds, by its hash, is not written again: a replacement keeps the bytes it shares with the old content off the wire)
+    for (const part of data.opaqueParts ?? []) if (!types.opaqueParts.has(part.hash)) types.opaqueParts.set(part.hash, encodeOpaqueEntry(part));
 
     for (const sheetData of data.sheets) {
       types.sheetIds.push([sheetData.id]);
@@ -402,6 +552,26 @@ export function hydrateYDocFromData(ydoc: Y.Doc, data: WorkbookData): void {
       }
     }
   });
+}
+
+/**
+ * Replace the whole content of a room with `data` in ONE transaction (a file opened into a shared workbook, S15): the sheets with their ids, cells, names, notes
+ * and kept content together, so the kept content is anchored to sheets the room has. The content is written under a NEW generation (see `RoomGeneration`) and the roots
+ * of the old ones are emptied, so the room's parts never add up past the caps the readers hold them to; two replaces at the same moment leave exactly one of the two, whole,
+ * the same on every peer. Flat keys only, no nested map is created lazily, and the schema 7 stamp is part of the write (idempotent). Run it under an origin the undo
+ * manager does not track, and clear the undo stack after.
+ */
+export function replaceYDocFromData(ydoc: Y.Doc, data: WorkbookData, origin: unknown): void {
+  assertRoomReplaceable(ydoc);
+  ydoc.transact(() => {
+    const seen = readGeneration(ydoc);
+    const id = Array.from({ length: 12 }, () => Math.floor(Math.random() * 36).toString(36)).join('');
+    // the content goes under a new generation: the key is written first, so the types below are the new roots
+    ydoc.getMap<unknown>('meta').set(GENERATION_KEY, { n: (seen?.n ?? 0) + 1, id });
+    stampSchemaVersion(ydoc);
+    hydrateYDocFromData(ydoc, data);
+    clearStaleGenerations(ydoc);
+  }, origin);
 }
 
 function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
@@ -482,6 +652,8 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
       if (typeof key === 'string') (t.filters as Y.Map<unknown>).set(key, filterToJson(filter));
     }
   }
+  writeSheetOpaque(t.meta, data.config.opaque);
+  writeKeptHeirs(t.meta, data.config.keptHeirs ?? []);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {
@@ -498,16 +670,22 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   }
 }
 
+/** Code-unit order: the same on every peer and every runtime (`localeCompare` follows the ICU collation of the runtime). Only called for two different keys of a map. */
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : 1);
+
 /**
  * Read a Y.Map<id, idx> back into the SheetData sparse Array<[idx, id]>
- * form. Sorting by (idx, id) ensures deterministic tie-breaks across peers
- * when two rowIds end up at the same display index (rare; happens only on
- * truly-concurrent insertions).
+ * form. Sorting by (idx, id in code-unit order) ensures deterministic tie-breaks
+ * across peers when two ids end up at the same display index (two peers inserting or
+ * deleting at once, an undo of an edit that another peer edited after it): the model holds one
+ * id for an index, the last of the tie. The order of ids is the code units, not `localeCompare`
+ * (the collation of the ICU a runtime has), so the same state is the same grid on every
+ * peer whatever runtime it runs on.
  */
 function serializeOrderMap(map: Y.Map<number>): Array<[number, string]> {
   const entries: Array<[number, string]> = [];
   for (const [id, idx] of map.entries()) entries.push([idx, id]);
-  entries.sort(([a, ia], [b, ib]) => a - b || ia.localeCompare(ib));
+  entries.sort(([a, ia], [b, ib]) => a - b || byCodeUnit(ia, ib));
   return entries;
 }
 
@@ -585,6 +763,7 @@ export function serializeYDocToData(
     date1904: t.meta.get('date1904') === true ? true : undefined,
     calcSettings: sanitizeCalcSettings(t.meta.get('calcSettings')),
     names: readNames(t.names),
+    opaque: sanitizeWorkbookOpaque(t.meta.get('opaque')),
   };
 }
 
@@ -706,7 +885,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
   // peer agrees on iteration order (drives selection / first-match lookups).
   const mergedRegionEntries: Array<[string, MergedRegion]> = [];
   for (const [k, v] of t.mergedRegions.entries()) mergedRegionEntries.push([k, v]);
-  mergedRegionEntries.sort(([a], [b]) => a.localeCompare(b));
+  mergedRegionEntries.sort(([a], [b]) => byCodeUnit(a, b));
   const mergedRegions = mergedRegionEntries.map(([, v]) => v);
 
   return {
@@ -733,6 +912,8 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       colStyles: colStyles.length ? colStyles : undefined,
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,
+      opaque: readSheetOpaque(t.meta),
+      keptHeirs: readKeptHeirsEntries(t.meta),
     },
     rowCount,
     colCount,

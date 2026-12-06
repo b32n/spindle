@@ -1,0 +1,35 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "kept: stored unchanged and saved back, never opened or run; not drawn and not editable",
+      "id": "xlsx.objects.embeddedObjects",
+      "label": "embedded object(s) (OLE)",
+      "state": "kept",
+      "where": [
+        "Embedded"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: stored unchanged and saved back, with the legacy drawing that holds their shapes; they are not drawn or usable, and a sheet that also has notes cannot keep them (the notes are written in the same drawing: the import says so)",
+      "id": "xlsx.objects.formControls",
+      "label": "form control(s) (buttons, check boxes, list boxes...)",
+      "state": "kept",
+      "where": [
+        "Controls"
+      ]
+    },
+    {
+      "count": 2,
+      "effect": "kept: the sheets' custom views are stored unchanged and saved back, but they cannot be switched to in the editor",
+      "id": "xlsx.sheet.customViews",
+      "label": "custom view(s)",
+      "state": "kept",
+      "where": [
+        "Misc"
+      ]
+    }
+  ]
+}

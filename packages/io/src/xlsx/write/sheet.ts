@@ -106,6 +106,8 @@ export interface SheetContext {
   children: Partial<Record<WorksheetChild, string>>;
   /** Whether the `r` namespace has to be declared (a child names a relationship). */
   usesRelationships: boolean;
+  /** The kept `pageSetUpPr` (fit to page, automatic breaks), which goes inside `sheetPr` (S15). */
+  pageSetUpPr?: string;
 }
 
 /** What a written sheet needs from the rest of the package. */
@@ -454,8 +456,10 @@ export function writeSheet(sheet: SpreadsheetSheet, ctx: SheetContext): WrittenS
   const rows = rowFormats(sheet, ctx);
   const format = sheetFormat(sheet, report);
   const children: Partial<Record<WorksheetChild, string>> = { ...ctx.children };
-  if (typeof sheet.tabColor === 'string' && TAB_RGB.test(sheet.tabColor)) children.sheetPr = `<sheetPr><tabColor rgb="FF${sheet.tabColor.slice(1).toUpperCase()}"/></sheetPr>`;
+  let tab = '';
+  if (typeof sheet.tabColor === 'string' && TAB_RGB.test(sheet.tabColor)) tab = `<tabColor rgb="FF${sheet.tabColor.slice(1).toUpperCase()}"/>`;
   else if (sheet.tabColor !== undefined) report.settingsDropped++;
+  if (tab !== '' || ctx.pageSetUpPr !== undefined) children.sheetPr = `<sheetPr>${tab}${ctx.pageSetUpPr ?? ''}</sheetPr>`;
   children.dimension = dimensionXml(positions);
   children.sheetViews = sheetViewsXml(sheet, ctx);
   children.sheetFormatPr = format.xml;
@@ -463,7 +467,8 @@ export function writeSheet(sheet: SpreadsheetSheet, ctx: SheetContext): WrittenS
   if (cols !== undefined) children.cols = cols;
   const merges = mergeCellsXml(sheet.mergedRanges, report);
   if (merges !== undefined) children.mergeCells = merges;
-  children.pageMargins = '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>';
+  // (the sheet's own margins when it keeps them)
+  children.pageMargins ??= '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>';
 
   const sink = new XmlSink();
   const used = { dynamic: false, cachedOnly: false };

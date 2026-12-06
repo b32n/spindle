@@ -365,3 +365,110 @@ export interface XlsxFormulaInfo {
   /** The cell carries dynamic-array metadata (`cm`): an array formula that spills rather than a legacy (CSE) one. */
   dynamic?: true;
 }
+
+// ---------------------------------------------------------------------------
+// Opaque content (S15): the parts and elements of a workbook the editor neither edits nor draws (drawings with charts, shapes and text
+// boxes, pivot caches, tables, slicers, sparklines, external links, custom XML, printer settings, form controls, page setup...). A part is
+// kept byte for byte in the opaque part store (`@b32nio/spindle-shared/opaque`, content-addressed); what the model holds is the
+// graph of part names, content types and relationships, and the sheet and workbook elements as written, so the export puts all of it back.
+// Relationship ids are kept as the file had them (nothing inside a kept part or element is rewritten); only part names can change, when
+// they would meet a part the writer makes.
+// ---------------------------------------------------------------------------
+
+/** A relationship of a kept part or element, with the id the file used (the export keeps it). */
+export interface XlsxOpaqueRel {
+  id: string;
+  /** The type URI as written. */
+  type: string;
+  /** Internal: the name of a part in `XlsxOpaqueWorkbook.parts`. External: the target as written (kept, never fetched). */
+  target: string;
+  external?: true;
+}
+
+/** A kept part: its name in the source package (no leading slash), the hash of its bytes in the store, its content type, and its own relationships. */
+export interface XlsxOpaquePart {
+  name: string;
+  hash: string;
+  contentType: string;
+  rels?: XlsxOpaqueRel[];
+}
+
+/** An element of `worksheet` or `workbook` kept as written (a standalone XML text: the namespaces it needs are declared on it), with the relationships it names. */
+export interface XlsxOpaqueFragment {
+  /** The local name of the element (`pageSetup`, `drawing`, `extLst`...); for `mc:AlternateContent`, the name of the element it wraps (`controls`, `oleObjects`). */
+  element: string;
+  xml: string;
+  rels?: XlsxOpaqueRel[];
+}
+
+/** One manual page break (`brk`): `id` is the 0-based row (or column) the break is above (left of), as the file has it. */
+export interface XlsxOpaqueBreak {
+  id: number;
+  min?: number;
+  max?: number;
+  man?: true;
+  pt?: true;
+}
+
+/** One `ignoredError`: the ranges (0-based, inclusive) and the checks switched off for them (the names of the file's attributes). */
+export interface XlsxOpaqueIgnoredError {
+  ranges: XlsxOpaqueRange[];
+  flags: string[];
+}
+
+/** A 0-based inclusive range (the shape of `SpreadsheetMergedRange`). */
+export interface XlsxOpaqueRange {
+  startRow: number;
+  startCol: number;
+  endRow: number;
+  endCol: number;
+}
+
+/** What one sheet keeps: its elements as written, and the two kinds whose anchors the editor moves when rows and columns are inserted or deleted. */
+export interface XlsxOpaqueSheet {
+  /**
+   * The `sheetId` the file gave the sheet, when it is not the sheet's place (1 to n) and the workbook keeps content that names sheets by it (a slicer cache's
+   * `tabId`, a custom workbook view's `activeSheetId`); the writer gives the sheet the same one. Absent: the place.
+   */
+  sheetId?: number;
+  fragments: XlsxOpaqueFragment[];
+  /** Relationships of the sheet part that no element names but that are kept (a pivot table is only a relationship). */
+  rels?: XlsxOpaqueRel[];
+  rowBreaks?: XlsxOpaqueBreak[];
+  colBreaks?: XlsxOpaqueBreak[];
+  ignoredErrors?: XlsxOpaqueIgnoredError[];
+}
+
+/** What the workbook keeps: the graph of kept parts, elements of `workbook.xml` as written, and relationships of the workbook part that no element names (custom XML). */
+export interface XlsxOpaqueWorkbook {
+  parts: XlsxOpaquePart[];
+  fragments: XlsxOpaqueFragment[];
+  rels: XlsxOpaqueRel[];
+}
+
+/**
+ * Why a part or element was not kept, other than a size or count limit (those are counted as `xlsx.package.sizeLimit` import losses):
+ * `never-kept`: executable content (macros, ActiveX controls) or something that depends on a part that is never kept (data connections);
+ * `invalid`: a target outside the package or missing, an address with an unsafe scheme, a part that is not well-formed XML, a part two elements claim;
+ * `conflict`: it cannot be kept next to something the editor writes itself (the form controls and the notes of one sheet share a drawing);
+ * `orphan`: a part of the kinds that are kept that no relationship of the workbook, a kept sheet or a kept part names.
+ */
+export type XlsxOpaqueDropReason = 'never-kept' | 'invalid' | 'conflict' | 'orphan';
+
+/** Kept content the import left out (reported as `xlsx.package.invalidParts`): what it was, where, why. */
+export interface XlsxOpaqueDropped {
+  /** `drawing`, `pivot cache`, `table`, `form controls`... */
+  what: string;
+  /** The sheet (quoted shortened) or part it was found in. */
+  where: string;
+  reason: XlsxOpaqueDropReason;
+  /** One sentence for the warning: what exactly was wrong. */
+  detail: string;
+  /** How many this stands for (absent: one); more than one only in the entry that counts what past 200 reports was left out. */
+  count?: number;
+}
+
+/** The opaque content of a workbook as the reader finds it (`SpreadsheetImportResult.opaque`) and the writer takes it (`SpreadsheetExportInput.opaque`). */
+export interface XlsxOpaqueContent {
+  workbook: XlsxOpaqueWorkbook;
+}

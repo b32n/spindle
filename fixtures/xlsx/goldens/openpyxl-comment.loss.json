@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back (and the printer settings with it); the editor has no page setup of its own and does not print with it",
       "id": "xlsx.print.setup",
       "label": "sheet(s) with page setup (orientation, paper size, scale, margins, fit to page)",
+      "state": "kept",
       "where": [
         "Data"
       ]

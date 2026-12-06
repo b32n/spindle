@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 5,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and its place on the sheet does not follow rows or columns that are inserted or deleted (plan S16); a save tells it, with xlsx.package.keptAnchor",
       "id": "xlsx.images",
       "label": "image(s)",
+      "state": "kept",
       "where": [
         "Images"
       ]

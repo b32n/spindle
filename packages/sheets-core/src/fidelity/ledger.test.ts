@@ -1,4 +1,4 @@
-import { LEDGER_RULES, buildLedger, classifyPart, unreferencedComments } from '../../../../scripts/xlsx-fidelity/ledger';
+import { LEDGER_RULES, buildLedger, classifyPart, notesDrawings, unreferencedComments } from '../../../../scripts/xlsx-fidelity/ledger';
 
 const base = { lossIds: [] as string[], importFailed: false };
 
@@ -19,8 +19,6 @@ describe('classifyPart', () => {
     ['xl/threadedComments/threadedComment1.xml', 'comments'],
     ['xl/persons/person.xml', 'comments'],
     ['xl/comments/comment1.xml', 'comments'],
-    ['xl/drawings/vmlDrawing1.vml', 'vmlDrawing'],
-    ['xl/drawings/commentsDrawing1.vml', 'vmlDrawing'],
   ])('%s is mapped by rule %s', (name, rule) => {
     expect(classifyPart(name, base)).toEqual({ name, status: 'mapped', rule });
   });
@@ -41,7 +39,7 @@ describe('classifyPart', () => {
     ['xl/printerSettings/printerSettings1.bin', 'printerSettings', 'xlsx.print.setup'],
     ['xl/metadata.xml', 'metadata', 'xlsx.formulas.dynamicArray'],
     ['xl/ctrlProps/ctrlProp1.xml', 'controls', 'xlsx.objects.formControls'],
-    ['xl/activeX/activeX1.xml', 'controls', 'xlsx.objects.formControls'],
+    ['xl/activeX/activeX1.xml', 'activeX', 'xlsx.objects.activeX'],
     ['xl/embeddings/oleObject1.bin', 'embedding', 'xlsx.objects.embeddedObjects'],
     ['xl/richData/rdrichvalue.xml', 'richData', 'xlsx.workbook.richData'],
     ['xl/richData/rdrichvalue.xml', 'richData', 'xlsx.objects.cellImages'],
@@ -49,7 +47,7 @@ describe('classifyPart', () => {
     ['xl/connections.xml', 'externalData', 'xlsx.workbook.externalData'],
     ['xl/queryTables/queryTable1.xml', 'externalData', 'xlsx.workbook.externalData'],
     ['xl/model/item.data', 'externalData', 'xlsx.workbook.externalData'],
-    ['customXml/item1.xml', 'unknownPart', 'xlsx.package.unaccountedParts'],
+    ['customXml/item1.xml', 'customXml', 'xlsx.package.invalidParts'],
     ['something/else.bin', 'unknownPart', 'xlsx.package.unaccountedParts'],
     ['xl/tables/table1.xml', 'table', 'xlsx.tables'],
     ['xl/pivotTables/pivotTable1.xml', 'pivot', 'xlsx.pivotTables'],
@@ -68,10 +66,29 @@ describe('classifyPart', () => {
     });
   });
 
-  it('maps the VML drawing of notes, and drops one that is reported to hold form controls or pictures (or is unaccounted when the import failed)', () => {
-    expect(classifyPart('xl/drawings/vmlDrawing1.vml', { ...base, lossIds: ['xlsx.comments.threaded'] })).toEqual({ name: 'xl/drawings/vmlDrawing1.vml', status: 'mapped', rule: 'vmlDrawing' });
-    expect(classifyPart('xl/drawings/vmlDrawing1.vml', { ...base, lossIds: ['xlsx.images', 'xlsx.objects.formControls'] })).toEqual({ name: 'xl/drawings/vmlDrawing1.vml', status: 'dropped', rule: 'vmlDrawing', loss: ['xlsx.objects.formControls'] });
-    expect(classifyPart('xl/drawings/vmlDrawing1.vml', { lossIds: [], importFailed: true }).status).toBe('unaccounted');
+  it('maps the VML drawing of a sheet that has notes, and drops any other legacy drawing under the controls or pictures it is reported with (or is unaccounted when the import failed)', () => {
+    const notes = new Set(['xl/drawings/vmlDrawing1.vml', 'xl/drawings/commentsDrawing1.vml']);
+    for (const name of notes) expect(classifyPart(name, { ...base, notesDrawings: notes })).toEqual({ name, status: 'mapped', rule: 'vmlDrawing' });
+    expect(classifyPart('xl/drawings/vmlDrawing1.vml', { lossIds: [], importFailed: true, notesDrawings: notes }).status).toBe('unaccounted');
+    // a legacy drawing the notes do not use: its controls or pictures are what it is dropped under
+    expect(classifyPart('xl/drawings/vmlDrawing2.vml', { ...base, notesDrawings: notes, lossIds: ['xlsx.images', 'xlsx.objects.formControls'] })).toEqual({ name: 'xl/drawings/vmlDrawing2.vml', status: 'dropped', rule: 'vmlDrawing', loss: ['xlsx.objects.formControls'] });
+    expect(classifyPart('xl/drawings/vmlDrawing2.vml', { ...base, lossIds: [] }).status).toBe('unaccounted');
+    // one that is kept as written is opaque whoever names it
+    expect(classifyPart('xl/drawings/vmlDrawing2.vml', { ...base, isOpaque: () => true })).toEqual({ name: 'xl/drawings/vmlDrawing2.vml', status: 'opaque', rule: 'opaque' });
+  });
+
+  it('finds the legacy drawings of the sheets that have notes or threaded comments', () => {
+    const rel = (type: string, target: string, i: number) => `<Relationship Id="r${i}" Type="http://x/relationships/${type}" Target="${target}"/>`;
+    const names = ['xl/worksheets/_rels/sheet1.xml.rels', 'xl/worksheets/_rels/sheet2.xml.rels', 'xl/worksheets/_rels/sheet3.xml.rels', 'xl/worksheets/_rels/sheet4.xml.rels', 'xl/worksheets/sheet1.xml'];
+    const xml = {
+      // notes and their drawing
+      'xl/worksheets/_rels/sheet1.xml.rels': `<Relationships>${rel('comments', '../comments1.xml', 1)}${rel('vmlDrawing', '../drawings/vmlDrawing1.vml', 2)}</Relationships>`,
+      // threaded comments only, and an external relationship (no target)
+      'xl/worksheets/_rels/sheet2.xml.rels': `<Relationships>${rel('threadedComment', '../threadedComments/t1.xml', 1)}${rel('vmlDrawing', '../drawings/vmlDrawing2.vml', 2)}<Relationship Id="x" Type="http://x/relationships/hyperlink" Target="http://x" TargetMode="External"/></Relationships>`,
+      // controls with no notes: not the notes' drawing
+      'xl/worksheets/_rels/sheet3.xml.rels': `<Relationships>${rel('vmlDrawing', '../drawings/vmlDrawing3.vml', 1)}</Relationships>`,
+    };
+    expect([...notesDrawings({ names, xml })].sort()).toEqual(['xl/drawings/vmlDrawing1.vml', 'xl/drawings/vmlDrawing2.vml']);
   });
 
   it('a notes or threaded comments part that no sheet names is never read: dropped under the catch-all when it is reported, unaccounted when not', () => {
@@ -207,5 +224,13 @@ describe('buildLedger', () => {
       totals: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, total: 0 },
       parts: [],
     });
+  });
+});
+
+describe('notesDrawings with a relationship that has no type', () => {
+  it('reads a relationship whose type is missing as no kind at all', () => {
+    const names = ['xl/worksheets/_rels/sheet1.xml.rels'];
+    const xml = { 'xl/worksheets/_rels/sheet1.xml.rels': '<Relationships><Relationship Id="a" Target="../comments1.xml"/><Relationship Id="b" Type="http://x/relationships/vmlDrawing" Target="../drawings/vmlDrawing1.vml"/></Relationships>' };
+    expect([...notesDrawings({ names, xml })]).toEqual([]);
   });
 });

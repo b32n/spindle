@@ -1,0 +1,113 @@
+{
+  "importError": false,
+  "package": "zip",
+  "parts": [
+    {
+      "name": "[Content_Types].xml",
+      "rule": "package.contentTypes",
+      "status": "mapped"
+    },
+    {
+      "name": "_rels/.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "customXml/_rels/item1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "customXml/item1.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "customXml/itemProps1.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "docProps/app.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "docProps/core.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/_rels/workbook.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/ctrlProps/ctrlProp1.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/drawings/vmlDrawing1.vml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/drawings/vmlDrawing2.vml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/embeddings/oleObject1.bin",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/sharedStrings.xml",
+      "rule": "sharedStrings",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/styles.xml",
+      "rule": "styles",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/workbook.xml",
+      "rule": "workbook",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet2.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet1.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet2.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet3.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    }
+  ],
+  "totals": {
+    "dropped": 0,
+    "mapped": 14,
+    "opaque": 6,
+    "total": 20,
+    "unaccounted": 0
+  }
+}

@@ -1,0 +1,459 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 22,
+          "element": "oleSize",
+          "sha256": "44b27dc8271f969b8f3cca2be4e736ce759516eec34c054ddcc027798285a7cc",
+          "xml": "<oleSize ref=\"A1:D6\"/>"
+        },
+        {
+          "chars": 181,
+          "element": "customWorkbookViews",
+          "sha256": "eeef95f718f1e395343ae1b76bd3a1dad2eec5cac279a5eecb90f9776adb242a",
+          "xml": "<customWorkbookViews><customWorkbookView name=\"Wide\" guid=\"{11111111-2222-3333-4444-555555555555}\" windowWidth=\"20000\" windowHeight=\"10000\" activeSheetId=\"3\"/></customWorkbookViews>"
+        }
+      ],
+      "parts": [
+        {
+          "bytes": 142,
+          "contentType": "application/xml",
+          "name": "customXml/item1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "customXmlProps",
+              "target": "customXml/itemProps1.xml"
+            }
+          ],
+          "sha256": "809e1978b87f9817d6976c30d3e8a11223cc77cae95607805c9d61dc14bce2a6"
+        },
+        {
+          "bytes": 235,
+          "contentType": "application/vnd.openxmlformats-officedocument.customXmlProperties+xml",
+          "name": "customXml/itemProps1.xml",
+          "sha256": "10bbcd09ee92d50b0827a75a3b2d90b64e36c84743e3e1c180b3b3452bbf7dba"
+        },
+        {
+          "bytes": 171,
+          "contentType": "application/vnd.ms-excel.controlproperties+xml",
+          "name": "xl/ctrlProps/ctrlProp1.xml",
+          "sha256": "c8b3c97545e79a75a8df03fa31f6c9a075993b18ac757a66421ebf0cebe72182"
+        },
+        {
+          "bytes": 749,
+          "contentType": "application/vnd.openxmlformats-officedocument.vmlDrawing",
+          "name": "xl/drawings/vmlDrawing1.vml",
+          "sha256": "770302859c461d944abebf4163dfbfa815f4976e5fa882f60accbadc5b0135cf"
+        },
+        {
+          "bytes": 747,
+          "contentType": "application/vnd.openxmlformats-officedocument.vmlDrawing",
+          "name": "xl/drawings/vmlDrawing2.vml",
+          "sha256": "ef39c31e68e29ba68ec3d91e23c8f9aa080dd6326bbc8a090171fb8f4ab1067c"
+        },
+        {
+          "bytes": 8,
+          "contentType": "application/vnd.openxmlformats-officedocument.oleObject",
+          "name": "xl/embeddings/oleObject1.bin",
+          "sha256": "97b9c05530c91d6566242dfbc9d194c2ec513916e8004a33d062d7e6084780bc"
+        }
+      ],
+      "rels": [
+        {
+          "id": "rId1",
+          "kind": "customXml",
+          "target": "customXml/item1.xml"
+        }
+      ]
+    },
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Region"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "South"
+          },
+          "A4": {
+            "value": "East"
+          },
+          "A5": {
+            "value": "West"
+          },
+          "A6": {
+            "value": "Centre"
+          },
+          "B1": {
+            "value": "Q1"
+          },
+          "B2": {
+            "value": 10
+          },
+          "B3": {
+            "value": 5
+          },
+          "B4": {
+            "value": 7
+          },
+          "B5": {
+            "value": 1
+          },
+          "B6": {
+            "value": 4
+          },
+          "C1": {
+            "value": "Q2"
+          },
+          "C2": {
+            "value": 20
+          },
+          "C3": {
+            "value": 15
+          },
+          "C4": {
+            "value": 8
+          },
+          "C5": {
+            "value": 2
+          },
+          "C6": {
+            "value": 6
+          },
+          "D1": {
+            "value": "Q3"
+          },
+          "D2": {
+            "value": 30
+          },
+          "D3": {
+            "value": 25
+          },
+          "D4": {
+            "value": 9
+          },
+          "D5": {
+            "value": 3
+          },
+          "D6": {
+            "value": 8
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 28,
+                "element": "legacyDrawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "vmlDrawing",
+                    "target": "xl/drawings/vmlDrawing1.vml"
+                  }
+                ],
+                "sha256": "025c869b3fa1fdfca47cc418d6a1013c405a5897dec5d7b8b6d2efb173a9d501",
+                "xml": "<legacyDrawing r:id=\"rId1\"/>"
+              },
+              {
+                "chars": 74,
+                "element": "controls",
+                "rels": [
+                  {
+                    "id": "rId2",
+                    "kind": "ctrlProp",
+                    "target": "xl/ctrlProps/ctrlProp1.xml"
+                  }
+                ],
+                "sha256": "2a38249f6e996ea80ad9253f60c52e27e4db60de6ad5e0266a15a85433561be3",
+                "xml": "<controls><control shapeId=\"1025\" r:id=\"rId2\" name=\"Button 1\"/></controls>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Controls",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Region"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "South"
+          },
+          "A4": {
+            "value": "East"
+          },
+          "A5": {
+            "value": "West"
+          },
+          "A6": {
+            "value": "Centre"
+          },
+          "B1": {
+            "value": "Q1"
+          },
+          "B2": {
+            "value": 10
+          },
+          "B3": {
+            "value": 5
+          },
+          "B4": {
+            "value": 7
+          },
+          "B5": {
+            "value": 1
+          },
+          "B6": {
+            "value": 4
+          },
+          "C1": {
+            "value": "Q2"
+          },
+          "C2": {
+            "value": 20
+          },
+          "C3": {
+            "value": 15
+          },
+          "C4": {
+            "value": 8
+          },
+          "C5": {
+            "value": 2
+          },
+          "C6": {
+            "value": 6
+          },
+          "D1": {
+            "value": "Q3"
+          },
+          "D2": {
+            "value": 30
+          },
+          "D3": {
+            "value": 25
+          },
+          "D4": {
+            "value": 9
+          },
+          "D5": {
+            "value": 3
+          },
+          "D6": {
+            "value": 8
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 28,
+                "element": "legacyDrawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "vmlDrawing",
+                    "target": "xl/drawings/vmlDrawing2.vml"
+                  }
+                ],
+                "sha256": "025c869b3fa1fdfca47cc418d6a1013c405a5897dec5d7b8b6d2efb173a9d501",
+                "xml": "<legacyDrawing r:id=\"rId1\"/>"
+              },
+              {
+                "chars": 81,
+                "element": "oleObjects",
+                "rels": [
+                  {
+                    "id": "rId2",
+                    "kind": "oleObject",
+                    "target": "xl/embeddings/oleObject1.bin"
+                  }
+                ],
+                "sha256": "f7294432c864f5b0153faf794c266fc43e951e7aa37481695f92f1261b3eb9b4",
+                "xml": "<oleObjects><oleObject progId=\"Package\" shapeId=\"2049\" r:id=\"rId2\"/></oleObjects>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Embedded",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Region"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "South"
+          },
+          "A4": {
+            "value": "East"
+          },
+          "A5": {
+            "value": "West"
+          },
+          "A6": {
+            "value": "Centre"
+          },
+          "B1": {
+            "value": "Q1"
+          },
+          "B2": {
+            "value": 10
+          },
+          "B3": {
+            "value": 5
+          },
+          "B4": {
+            "value": 7
+          },
+          "B5": {
+            "value": 1
+          },
+          "B6": {
+            "value": 4
+          },
+          "C1": {
+            "value": "Q2"
+          },
+          "C2": {
+            "value": 20
+          },
+          "C3": {
+            "value": 15
+          },
+          "C4": {
+            "value": 8
+          },
+          "C5": {
+            "value": 2
+          },
+          "C6": {
+            "value": 6
+          },
+          "D1": {
+            "value": "Q3"
+          },
+          "D2": {
+            "value": 30
+          },
+          "D3": {
+            "value": 25
+          },
+          "D4": {
+            "value": 9
+          },
+          "D5": {
+            "value": 3
+          },
+          "D6": {
+            "value": 8
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 80,
+                "element": "protectedRanges",
+                "sha256": "f4552b97a63998af0515b2d10364d9f593d9f66bc4f41f93bd05befbae9606c8",
+                "xml": "<protectedRanges><protectedRange sqref=\"A2:B3\" name=\"Inputs\"/></protectedRanges>"
+              },
+              {
+                "chars": 168,
+                "element": "customSheetViews",
+                "sha256": "2ff6d73db3a724028ec4a6881237b06589863b2db70222d76808871b47a094ec",
+                "xml": "<customSheetViews><customSheetView guid=\"{11111111-2222-3333-4444-555555555555}\" scale=\"85\"><selection activeCell=\"B2\" sqref=\"B2\"/></customSheetView></customSheetViews>"
+              },
+              {
+                "chars": 44,
+                "element": "phoneticPr",
+                "sha256": "af817a02dcafa43aa4ab4141698c4c8cd76953f2571b487295ac171347dfcde9",
+                "xml": "<phoneticPr fontId=\"0\" type=\"noConversion\"/>"
+              }
+            ],
+            "ignoredErrors": [
+              {
+                "flags": [
+                  "numberStoredAsText"
+                ],
+                "ranges": [
+                  "A2:B3"
+                ]
+              },
+              {
+                "flags": [
+                  "formula",
+                  "unlockedFormula"
+                ],
+                "ranges": [
+                  "D5:D5",
+                  "F6:G7"
+                ]
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Misc",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

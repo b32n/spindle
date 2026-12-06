@@ -15,8 +15,8 @@ import {
 } from '../comments';
 import { getWorkbookYTypes } from './y-schema';
 
-// What a file open adds to a shared workbook is bounded in threads, comments and characters, and a file opened into a shared workbook
-// writes nothing to the shared state for a sheet the room does not hold (which is every sheet of a file).
+// What a file open adds to a shared workbook is bounded in threads, comments and characters; a file opened into a shared workbook replaces the room's document,
+// so the room's threads are the file's (counted from nothing).
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const by = { id: 'u', name: 'U' };
@@ -98,7 +98,7 @@ describe('the limits of a shared workbook on a file open', () => {
     h.detach();
   });
 
-  it('opening a file in a shared workbook leaves the shared state as it was, however often: no key under a sheet the room does not hold, and the room keeps its whole room for threads', async () => {
+  it('opening a file in a shared workbook replaces the room\'s threads with the file\'s, however often: the old threads are gone for everyone, nothing accumulates, and the room\'s old threads do not count against the file\'s', async () => {
     const a = new WorkbookImpl('room', 'WB');
     const s1 = a.getSheet().id;
     a.importThreads(s1, [note(0, 'old')]);
@@ -106,31 +106,29 @@ describe('the limits of a shared workbook on a file open', () => {
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'limits-open' });
     const keys = () => [...getWorkbookYTypes(ha.ydoc).threads.keys()].sort();
-    const before = keys();
-    expect(before).toHaveLength(1);
+    expect(keys()).toHaveLength(1);
     const bytes = fixture('comments.xlsx');
     for (let i = 0; i < 5; i++) {
       const { loss } = await importFromXlsx(bytes, a);
       expect(loss.items.filter((item) => item.id === 'xlsx.package.sizeLimit')).toEqual([]);
-      // this copy shows the file's three threads (on the sheet the file brought), the room is as it was
       expect(a.getSheet().comments.getThreads()).toHaveLength(3);
-      expect(keys()).toEqual(before);
+      // (the three threads of the file, under the sheet the room holds now: nothing of the earlier opens, nothing of the old room)
+      expect(keys()).toHaveLength(3);
+      expect(keys().every((k) => k.startsWith(`${a.getSheet().id}/`))).toBe(true);
     }
-    // a reply to an imported thread stays in this copy as well
+    // a reply to an imported thread is the room's too
     a.getSheet().comments.addReply(a.getSheet().comments.getThreads()[0].id, 'reply', by);
-    expect(keys()).toEqual(before);
-    // the peer and a late joiner see the room, with its one thread
+    expect(getWorkbookYTypes(ha.ydoc).threads.size).toBe(3);
+    // the peer and a late joiner see the file's threads
     const hd = await new WorkbookImpl('d', 'D').attachCollab(new InMemoryProvider(), identity('D'), { roomId: 'limits-open' });
-    expect(b.getSheet(s1).comments.getThreads().map((t) => t.comments[0].body)).toEqual(['old']);
-    expect([...getWorkbookYTypes(hd.ydoc).threads.keys()]).toEqual(before);
-    // and the room still has all its room: the peer adds as many threads as it holds fewer than the limit, and one more is left out
-    expect(b.importThreads(s1, Array.from({ length: MAX_SHARED_THREADS - 1 }, (_, i) => note(i + 1)))).toEqual({ threadsLeftOut: 0, commentsCut: 0 });
-    expect(b.importThreads(s1, [note(0, 'one too many')]).threadsLeftOut).toBe(1);
+    expect(b.getSheet().comments.getThreads()).toHaveLength(3);
+    expect([...getWorkbookYTypes(hd.ydoc).threads.keys()].sort()).toEqual(keys());
+    // a full room is replaced, and the file's threads are not left out because the old room was full
+    expect(b.importThreads(b.getSheet().id, Array.from({ length: MAX_SHARED_THREADS - 3 }, (_, i) => note(i + 1)))).toEqual({ threadsLeftOut: 0, commentsCut: 0 });
     expect(getWorkbookYTypes(hb.ydoc).threads.size).toBe(MAX_SHARED_THREADS);
-    // the next opening in the full room: the file's threads are left out of this copy and reported, the room is untouched
     const full = await importFromXlsx(bytes, a);
-    expect(full.loss.items.filter((item) => item.id === 'xlsx.package.sizeLimit')).toMatchObject([{ label: 'comment thread(s) over the limit of a shared workbook, left out of this copy', count: 3, state: 'lost' }]);
-    expect(getWorkbookYTypes(ha.ydoc).threads.size).toBe(MAX_SHARED_THREADS);
+    expect(full.loss.items.filter((item) => item.id === 'xlsx.package.sizeLimit')).toEqual([]);
+    expect(getWorkbookYTypes(ha.ydoc).threads.size).toBe(3);
     ha.detach();
     hb.detach();
     hd.detach();

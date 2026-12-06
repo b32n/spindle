@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { artifactName, chooseFiles, D8, D8_AFTER, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
+import { artifactName, chooseFiles, D8, D8_AFTER, D8_EDITED, editedArtifactName, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
 import JSZip from 'jszip';
 import { exportToXlsx } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
@@ -94,9 +94,10 @@ describe('judge', () => {
     for (const id of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) expect(judge(id, same, csv([...same]))).toEqual({ verdict: 'ok  ', notes: [] });
   });
   it('has known differences that say why (the table of the real run)', () => {
-    expect(Object.keys(EXPECTED).sort()).toEqual(['cell-types', 'formula-too-long', 'pivots-slicers', 'tables', 'xlsxwriter-rich']);
+    expect(Object.keys(EXPECTED).sort()).toEqual(['cell-types', 'formula-too-long', 'xlsxwriter-rich']);
     for (const why of Object.values(EXPECTED)) expect(why.length).toBeGreaterThan(40);
-    expect(judge('tables', same, csv([['S1', 'Err:507'], ['S2', 'x']])).verdict).toBe('ok* ');
+    // (the tables and the pivot table are kept as written since S15, so LibreOffice shows the re-export as it shows the fixture: they are no longer here)
+    expect(judge('cell-types', same, csv([['S1', 'Err:507'], ['S2', 'x']])).verdict).toBe('ok* ');
   });
 });
 
@@ -109,7 +110,7 @@ describe('the lines of the run', () => {
     expect(artifactName('styles-theme')).toBe('1-styles-theme.xlsx');
     expect(artifactName('names-scopes')).toBe('9-names-scopes.xlsx');
     expect(D8.map(artifactName)).toEqual(D8.map((id, i) => `${i + 1}-${id}.xlsx`));
-    expect(D8_AFTER.map(artifactName)).toEqual(['11-filters-icons-x14.xlsx']);
+    expect(D8_AFTER.map(artifactName)).toEqual(['11-filters-icons-x14.xlsx', '12-charts.xlsx', '13-images.xlsx', '14-pivots-slicers.xlsx', '15-sparklines.xlsx', '16-tables.xlsx', '17-print-setup.xlsx', '18-protection.xlsx', '19-references.xlsx', '20-cf-x14.xlsx', '21-opaque-extras.xlsx']);
     expect(artifactName('cell-types')).toBeUndefined();
     expect(artifactName('toString')).toBeUndefined();
   });
@@ -154,5 +155,34 @@ describe('fillBigWorkbook', () => {
     expect(cols).toHaveLength(2);
     expect(cols.every((c) => / style="\d+"/.test(c) && !c.includes('customFormat'))).toBe(true);
     expect(await xml).toMatch(/<row r="2" s="\d+" customFormat="1">/);
+  });
+});
+
+describe('the D8 files that are a fixture edited and written again (S15)', () => {
+  it('are numbered from 22 and named for what is done to them', () => {
+    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx']);
+  });
+
+  it.each(D8_EDITED.map((e) => [e.name, e] as const))('%s: the edit runs on the fixture and what is written is the kept content moved (or told)', async (_name, entry) => {
+    const { WorkbookImpl } = await import('../workbook');
+    const { importFromXlsx, exportToXlsx } = await import('../export/xlsx');
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const JSZip = (await import('jszip')).default;
+    const wb = new WorkbookImpl('w', 'W');
+    await importFromXlsx(new Uint8Array(fs.readFileSync(path.resolve(__dirname, `../../../../fixtures/xlsx/${entry.fixture}.xlsx`))), wb);
+    entry.edit(wb as never);
+    const warnings: string[] = [];
+    const zip = await JSZip.loadAsync(await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) }));
+    const text = (await Promise.all(Object.keys(zip.files).filter((n) => /\.xml$/.test(n)).map((n) => (zip.file(n) as { async(t: 'string'): Promise<string> }).async('string')))).join('\n');
+    const expected: Record<string, RegExp> = {
+      'sparklines-shifted': /<xm:f>Sparks!C4:F4<\/xm:f><xm:sqref>G4<\/xm:sqref>/,
+      'tables-shifted': /ref="C4:G9"/,
+      'pivots-shifted': /<location ref="A5:B9"/,
+      'charts-shifted': /<c:f>Charts!\$B\$4:\$B\$8<\/c:f>/,
+      'sparklines-deleted': /<xm:f>Sparks!B3:D3<\/xm:f><xm:sqref>E3<\/xm:sqref>/,
+    };
+    expect(text).toMatch(expected[entry.name]);
+    expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'charts-shifted');
   });
 });

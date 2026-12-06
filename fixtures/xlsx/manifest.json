@@ -785,6 +785,42 @@
       "expectImportError": true
     },
     {
+      "id": "opaque-extras",
+      "filename": "opaque-extras.xlsx",
+      "title": "Kept content: custom XML, form controls, an embedded object, ignored errors, custom views",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "objects.customXml",
+        "objects.formControls",
+        "objects.embedded",
+        "sheet.ignoredErrors",
+        "sheet.customViews",
+        "sheets.multiple"
+      ],
+      "notes": "A form control (a legacy drawing and the control's properties), an embedded object (an inert blob), a sheet with ignored errors, a protected range, a phonetic setting and a custom view (with the workbook's custom view), the workbook's OLE size and a custom XML item with its properties: all kept as written. Hand-authored from the specification; not yet checked in Excel (D8).",
+      "generator": "generators/build_opaque.py"
+    },
+    {
+      "id": "edge-opaque-hostile",
+      "filename": "edge-opaque-hostile.xlsx",
+      "title": "Edge: kept content that must not be kept",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "edge.keptContent",
+        "sheets.multiple"
+      ],
+      "notes": "Seven sheets whose kept elements fail in their own way: a drawing with a script address, a table that needs a query table, one drawing named by two sheets, an ActiveX control, a pivot table whose cache is not XML, and (in the workbook) a chart nothing names. The workbook opens; each is told and none is kept.",
+      "generator": "generators/build_opaque.py"
+    },
+    {
       "id": "edge-no-workbook",
       "filename": "edge-no-workbook.xlsx",
       "title": "Edge: no workbook part",

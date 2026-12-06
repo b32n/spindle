@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: the link parts are stored unchanged and saved back (the files they name are never opened); formulas that use them show the value the file saved",
       "id": "xlsx.externalLinks",
-      "label": "external workbook link(s)"
+      "label": "external workbook link(s)",
+      "state": "kept"
     },
     {
       "count": 1,

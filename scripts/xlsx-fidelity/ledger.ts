@@ -4,8 +4,8 @@
  *   mapped       the part's content flows into the sheets-core model (or it is package plumbing that an export
  *                rebuilds). A mapped part can still carry features the model lacks; those are reported through
  *                loss ids, not through the ledger.
- *   opaque       the part is kept byte-for-byte and written back on export. Nothing is opaque until the opaque
- *                part store (plan X5) exists: `opaque` is the hook that will decide it.
+ *   opaque       the part is kept byte-for-byte and written back on export (S15): the workbook's graph of kept parts names it
+ *                (`isOpaque`), and it wins over every rule below.
  *   dropped      the part is not imported and the loss report says so: a loss id covers it (`loss` lists the ids).
  *   unaccounted  nothing accounts for the part: it is not read and no reported loss covers it. The count is
  *                recorded as is (plan row L8 wants 0). A part no rule knows is covered by the detector's
@@ -26,10 +26,9 @@ export interface LedgerRule {
   id: string;
   match: RegExp;
   /**
-   * `mapped`; or the loss ids that would cover the part if reported (the first one present wins); or `mappedUnless`: mapped, but dropped when
-   * the file reports one of these ids (a part that can hold more than one thing: the VML drawing of notes also holds form controls).
+   * `mapped`; or the loss ids that would cover the part if reported (the first one present wins).
    */
-  outcome: 'mapped' | { dropped: string[] } | { mappedUnless: string[] };
+  outcome: 'mapped' | { dropped: string[] };
 }
 
 const CATCH_ALL = 'xlsx.package.unaccountedParts';
@@ -60,8 +59,9 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
   {
     id: 'vmlDrawing',
     match: /^xl\/drawings\/[^/]*\.vml$/,
-    // the VML of notes is read as notes (S9: the cell is the note's `ref`); one that also holds form controls or pictures is dropped with them
-    outcome: { mappedUnless: ['xlsx.objects.formControls', 'xlsx.images'] },
+    // the VML of a sheet's notes is read as notes (S9: the cell is the note's `ref`) and written again; any other legacy drawing holds form controls or
+    // OLE objects and is kept as written (S15) or dropped with them
+    outcome: { dropped: ['xlsx.objects.formControls', 'xlsx.images'] },
   },
   {
     id: 'drawing',
@@ -101,9 +101,11 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
     match: /^xl\/externalLinks\//,
     outcome: { dropped: ['xlsx.externalLinks'] },
   },
+  // ActiveX controls are components that run code: never kept, and reported as lost under their own id
+  { id: 'activeX', match: /^xl\/activeX\//, outcome: { dropped: ['xlsx.objects.activeX'] } },
   {
     id: 'controls',
-    match: /^xl\/(ctrlProps|activeX)\//,
+    match: /^xl\/ctrlProps\//,
     outcome: { dropped: ['xlsx.objects.formControls'] },
   },
   {
@@ -127,6 +129,11 @@ export const LEDGER_RULES: readonly LedgerRule[] = [
     id: 'macro',
     match: /^xl\/vbaProject\.bin$|^xl\/vbaProjectSignature\.bin$/,
     outcome: { dropped: ['xlsx.macros'] },
+  },
+  {
+    id: 'customXml',
+    match: /^customXml\//,
+    outcome: { dropped: ['xlsx.package.invalidParts'] },
   },
   // Any other part: covered only by the detector's catch-all report (`full` detail), which names it.
   {
@@ -162,11 +169,13 @@ export interface LedgerInput {
   isOpaque?: (name: string) => boolean;
   /** Notes and threaded comment parts that no sheet's relationships name: the importer never reads them (see `unreferencedComments`). */
   unreferenced?: ReadonlySet<string>;
+  /** The VML drawings of sheets that have notes (see `notesDrawings`): the notes' own, which the importer reads as notes and the export writes again. */
+  notesDrawings?: ReadonlySet<string>;
 }
 
 export function classifyPart(
   name: string,
-  input: Pick<LedgerInput, 'lossIds' | 'importFailed' | 'isOpaque' | 'unreferenced'>
+  input: Pick<LedgerInput, 'lossIds' | 'importFailed' | 'isOpaque' | 'unreferenced' | 'notesDrawings'>
 ): LedgerPart {
   if (input.isOpaque?.(name)) return { name, status: 'opaque', rule: 'opaque' };
   const rule = LEDGER_RULES.find((r) => r.match.test(name));
@@ -177,13 +186,9 @@ export function classifyPart(
       ? { name, status: 'dropped', rule: rule.id, loss: [CATCH_ALL] }
       : { name, status: 'unaccounted', rule: rule.id };
   }
+  if (rule.id === 'vmlDrawing' && input.notesDrawings?.has(name)) return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
   if (rule.outcome === 'mapped')
     return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
-  if ('mappedUnless' in rule.outcome) {
-    const covering = rule.outcome.mappedUnless.filter((id) => input.lossIds.includes(id));
-    if (covering.length === 0) return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
-    return { name, status: 'dropped', rule: rule.id, loss: [covering[0]] };
-  }
   const covering = rule.outcome.dropped.filter((id) => input.lossIds.includes(id));
   if (covering.length === 0) return { name, status: 'unaccounted', rule: rule.id };
   return { name, status: 'dropped', rule: rule.id, loss: [covering[0]] };
@@ -197,6 +202,23 @@ export function unreferencedComments(parts: Pick<OoxmlParts, 'names' | 'xml'>): 
     for (const { target } of relationshipTargets(name, parts.xml[name] ?? '')) if (target !== null) named.add(target);
   }
   return new Set(parts.names.filter((n) => /^xl\/(?:comments[^/]*\.xml|comments\/|threadedComments\/)/.test(n) && !named.has(n)));
+}
+
+/** The legacy VML drawings that the relationships of a worksheet that also has notes or threaded comments name: the notes' own. */
+export function notesDrawings(parts: Pick<OoxmlParts, 'names' | 'xml'>): Set<string> {
+  const found = new Set<string>();
+  for (const name of parts.names) {
+    if (!/^xl\/worksheets\/_rels\/[^/]+\.rels$/.test(name)) continue;
+    const xml = parts.xml[name] ?? '';
+    // (the targets and the type attributes of the `<Relationship>` elements, in the same order)
+    const targets = relationshipTargets(name, xml);
+    const types = [...xml.matchAll(/<Relationship\b[^>]*>/g)].map((m) => /\bType="[^"]*\/([^"/]*)"/.exec(m[0])?.[1] ?? '');
+    if (!types.some((t) => t === 'comments' || t === 'threadedComment')) continue;
+    targets.forEach(({ target }, i) => {
+      if (types[i] === 'vmlDrawing' && target !== null) found.add(target);
+    });
+  }
+  return found;
 }
 
 export function buildLedger(input: LedgerInput): LedgerSnapshot {

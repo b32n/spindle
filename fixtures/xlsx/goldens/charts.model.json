@@ -6,6 +6,75 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 1339,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart1.xml",
+          "sha256": "78b4d539bcc02407b3c3db0b38a91e77d00924b9c1a88da8c5024fa674f0ee1b"
+        },
+        {
+          "bytes": 1338,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart2.xml",
+          "sha256": "0b3424fbd9717464fcea64871033b624a3bfed8bda3d137b39eb2f9ab405cafa"
+        },
+        {
+          "bytes": 748,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart3.xml",
+          "sha256": "375ced2c2e0313ffcead15dac35a7d8a0c3c825c0a4baf66ce49518715f031d5"
+        },
+        {
+          "bytes": 1104,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart4.xml",
+          "sha256": "6ae4ad0e3104ea1c61994cbab7eaa0ea346dd88c15bb208f54447fcff3f303a9"
+        },
+        {
+          "bytes": 1474,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart5.xml",
+          "sha256": "7a5ddf7f1bc702d5c5ad66234f91a0105aa77b9a8f1757fd5319e9c82dfb182c"
+        },
+        {
+          "bytes": 3514,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "chart",
+              "target": "xl/charts/chart1.xml"
+            },
+            {
+              "id": "rId2",
+              "kind": "chart",
+              "target": "xl/charts/chart2.xml"
+            },
+            {
+              "id": "rId3",
+              "kind": "chart",
+              "target": "xl/charts/chart3.xml"
+            },
+            {
+              "id": "rId4",
+              "kind": "chart",
+              "target": "xl/charts/chart4.xml"
+            },
+            {
+              "id": "rId5",
+              "kind": "chart",
+              "target": "xl/charts/chart5.xml"
+            }
+          ],
+          "sha256": "887b12e4b9b1424f9bd945142e31bd2b3ee4e0d05b563a4ed14ad26ee1c490ea"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -91,6 +160,23 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

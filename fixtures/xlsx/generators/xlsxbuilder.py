@@ -239,7 +239,7 @@ class Book:
                 ct["xl/sharedStrings.xml"] = CT["sst"]
         names = f"<definedNames>{''.join(self.names)}</definedNames>" if self.names else ""
         wb = self.wb
-        body = wb.get("pr", "") + wb.get("protection", "") + (wb["bookViews"] if not self.minimal else "") + f"<sheets>{sheets}</sheets>" + wb.get("externalReferences", "") + names + (wb["calcPr"] if not self.minimal else "") + wb.get("pivotCaches", "") + wb.get("extLst", "")
+        body = wb.get("pr", "") + wb.get("protection", "") + (wb["bookViews"] if not self.minimal else "") + f"<sheets>{sheets}</sheets>" + wb.get("externalReferences", "") + names + (wb["calcPr"] if not self.minimal else "") + wb.get("oleSize", "") + wb.get("customWorkbookViews", "") + wb.get("pivotCaches", "") + wb.get("extLst", "")
         P["xl/workbook.xml"] = f'{HEAD}<workbook xmlns="{M}" xmlns:r="{R}"{self.ns}>{body}</workbook>'.encode()
         ct["xl/workbook.xml"] = self.ext_ct.get("workbook", CT["workbook"])
         P["xl/_rels/workbook.xml.rels"] = self.wbrels.xml().encode()

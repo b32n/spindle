@@ -3,18 +3,20 @@
   "items": [
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: the Excel 2010 extension is stored unchanged and saved back; the data bar itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn",
       "id": "xlsx.cf.dataBarExt",
       "label": "data bar(s) with Excel 2010 extensions",
+      "state": "kept",
       "where": [
         "CFx14"
       ]
     },
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: the Excel 2010 extension is stored unchanged and saved back; the icon set itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn",
       "id": "xlsx.cf.iconSetExt",
       "label": "icon set(s) with Excel 2010 extensions",
+      "state": "kept",
       "where": [
         "CFx14"
       ]

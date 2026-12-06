@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 5,
-      "effect": "lost: not imported",
+      "effect": "kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (the sheet shows its cells only); the ranges of its series follow rows or columns that are inserted or deleted, its place on the sheet does not (plan S16), and a save tells it, with xlsx.package.keptAnchor",
       "id": "xlsx.charts",
       "label": "chart(s)",
+      "state": "kept",
       "where": [
         "Charts"
       ]

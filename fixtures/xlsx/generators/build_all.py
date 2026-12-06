@@ -21,6 +21,7 @@ sys.path.insert(0, HERE)
 import build_core as C  # noqa: E402
 import build_edge as E  # noqa: E402
 import build_objects as O  # noqa: E402
+import build_opaque as OP  # noqa: E402
 import build_probes as P  # noqa: E402
 import build_producers as PR  # noqa: E402
 import build_styles_formulas as SF  # noqa: E402
@@ -38,7 +39,7 @@ BUILDERS = {
     "styles-theme": SF.styles_theme, "number-formats": SF.number_formats, "formulas-modern": SF.formulas_modern, "references": SF.references,
     "images": O.images, "charts": O.charts, "comments": O.comments, "links": O.links, "tables": O.tables, "filters-sort": O.filters_sort, "filters-icons-x14": O.filters_icons_x14,
     "pivots-slicers": O.pivots_slicers, "sparklines": O.sparklines, "cf-x14": O.x14_cf, "protection": O.protection, "print-setup": O.print_setup,
-    "rich-text": O.rich_text, "macro-enabled": O.macro_enabled,
+    "rich-text": O.rich_text, "macro-enabled": O.macro_enabled, "opaque-extras": OP.opaque_extras, "edge-opaque-hostile": OP.hostile,
 }
 
 

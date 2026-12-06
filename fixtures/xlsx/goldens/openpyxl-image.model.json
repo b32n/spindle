@@ -9,6 +9,38 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "opaque": {
+      "fragments": [
+        {
+          "chars": 21,
+          "element": "workbookProtection",
+          "sha256": "fdee8ce6d3605d9c4eb21c63e33b7ba148f2c8a99e17b71c43135f7b4a4edd9d",
+          "xml": "<workbookProtection/>"
+        }
+      ],
+      "parts": [
+        {
+          "bytes": 727,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.png"
+            }
+          ],
+          "sha256": "e214a1583a336e3afbfcd9329759f92153c83944810636340f0b907c1c49c237"
+        },
+        {
+          "bytes": 185,
+          "contentType": "image/png",
+          "name": "xl/media/image1.png",
+          "sha256": "55ed1ea3146020643ae56bf8ba65480e906c4ceb97da1e9ca19818a4ee6056f2"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -101,6 +133,29 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 84,
+                "element": "pageMargins",
+                "sha256": "b405155222927331c993a71192fe8e754fe22ebeeb78a38af164083286592f97",
+                "xml": "<pageMargins left=\"0.75\" right=\"0.75\" top=\"1\" bottom=\"1\" header=\"0.5\" footer=\"0.5\"/>"
+              },
+              {
+                "chars": 100,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "c6a4dbf06302754ecc40444ca10407235dd04102d723322db9aa95cf85dd3907",
+                "xml": "<drawing xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:id=\"rId1\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

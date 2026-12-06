@@ -33,7 +33,7 @@ test.describe('docs: content controls from a .docx', () => {
     // The file has repeating sections, a data-bound control and legacy form fields, so the import is confirmed first.
     await page
       .getByRole('dialog', { name: /Import/ })
-      .getByRole('button', { name: 'Import anyway' })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
       .click();
   }
 

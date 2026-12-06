@@ -83,6 +83,45 @@ type Loose = Record<string, unknown>;
 const asArray = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const asObj = (v: unknown): Loose => (v && typeof v === 'object' ? (v as Loose) : {});
 
+const lastSegment = (type: unknown): string => String(type).slice(String(type).lastIndexOf('/') + 1);
+
+/** An opaque relationship as the golden shows it: its id, the kind of relationship and what it points at. */
+const relJson = (rel: unknown): Json => {
+  const r = asObj(rel);
+  return { id: String(r.id), kind: lastSegment(r.type), target: String(r.target), ...(r.external === true ? { external: true } : {}) };
+};
+
+/** A kept element as the golden shows it: its name, its size and SHA-256, the text itself when it is short, and its relationships. */
+const fragmentJson = (fragment: unknown): Json => {
+  const f = asObj(fragment);
+  const xml = String(f.xml ?? '');
+  const out: JsonObject = { element: String(f.element), chars: xml.length, sha256: sha256(xml) };
+  if (xml.length <= 600) out.xml = xml;
+  const rels = asArray(f.rels);
+  if (rels.length > 0) out.rels = rels.map(relJson);
+  return out;
+};
+
+/** What the workbook keeps as written: the graph of parts (name, content type, hash, size, relationships) and its own elements. */
+function opaqueWorkbookJson(wb: Loose): Json | undefined {
+  const opaque = asObj(wb.opaque);
+  if (!wb.opaque) return undefined;
+  const sizes = new Map(asArray(wb.opaqueParts).map(asObj).map((p) => [String(p.hash), (p.bytes as Uint8Array | undefined)?.length ?? 0] as const));
+  return {
+    parts: asArray(opaque.parts)
+      .map(asObj)
+      .map((p) => ({ name: String(p.name), contentType: String(p.contentType), sha256: String(p.hash), bytes: sizes.get(String(p.hash)) ?? 'missing', ...(asArray(p.rels).length > 0 ? { rels: asArray(p.rels).map(relJson) } : {}) }) as Json)
+      .sort((a, b) => ((a as JsonObject).name as string).localeCompare((b as JsonObject).name as string)),
+    fragments: asArray(opaque.fragments).map(fragmentJson),
+    rels: asArray(opaque.rels).map(relJson),
+  };
+}
+
+/** Names of the package parts the workbook keeps as written (the ledger's `opaque`). */
+export function opaquePartNames(data: unknown): Set<string> {
+  return new Set(asArray(asObj(asObj(data).opaque).parts).map((p) => String(asObj(p).name)));
+}
+
 /** Stable form of one workbook as returned by `getData()`. Never throws on a malformed shape. */
 export function normalizeWorkbook(data: unknown): JsonObject {
   const wb = asObj(data);
@@ -216,6 +255,30 @@ export function normalizeWorkbook(data: unknown): JsonObject {
     if (config.defaultColWidth !== undefined)
       outConfig.defaultColWidth = config.defaultColWidth as number;
 
+    // what the sheet keeps as written (S15): its elements, and its page breaks and ignored errors at the places they are at (the ids are random)
+    const keptSheet = asObj(config.opaque);
+    if (config.opaque !== undefined) {
+      const breaks = (list: unknown, at: (id: unknown) => number | undefined): Json =>
+        asArray(list).map(asObj).flatMap((b) => {
+          const index = at(b.id);
+          return index === undefined ? [] : [{ at: index, ...(b.min !== undefined ? { min: b.min } : {}), ...(b.max !== undefined ? { max: b.max } : {}), ...(b.man === true ? { man: true } : {}), ...(b.pt === true ? { pt: true } : {}) } as Json];
+        });
+      const opaqueOut: JsonObject = { fragments: asArray(keptSheet.fragments).map(fragmentJson) };
+      if (typeof keptSheet.sheetId === 'number') opaqueOut.sheetId = keptSheet.sheetId;
+      if (asArray(keptSheet.rels).length > 0) opaqueOut.rels = asArray(keptSheet.rels).map(relJson);
+      if (asArray(keptSheet.rowBreaks).length > 0) opaqueOut.rowBreaks = breaks(keptSheet.rowBreaks, rowOf);
+      if (asArray(keptSheet.colBreaks).length > 0) opaqueOut.colBreaks = breaks(keptSheet.colBreaks, colOf);
+      if (asArray(keptSheet.ignoredErrors).length > 0)
+        opaqueOut.ignoredErrors = asArray(keptSheet.ignoredErrors).map(asObj).map((e) => ({
+          ranges: asArray(e.regions).map(asObj).flatMap((r) => {
+            const [r1, c1, r2, c2] = [rowOf(r.startRowId), colOf(r.startColId), rowOf(r.endRowId), colOf(r.endColId)];
+            return [r1, c1, r2, c2].some((n) => n === undefined) ? [] : [`${cellAddress(r1 as number, c1 as number)}:${cellAddress(r2 as number, c2 as number)}`];
+          }),
+          flags: digestBinaries(e.flags),
+        })) as Json;
+      outConfig.opaque = opaqueOut;
+    }
+
     const threads = asArray(sheet.threads)
       .map(asObj)
       .map((t) => {
@@ -251,6 +314,9 @@ export function normalizeWorkbook(data: unknown): JsonObject {
   // workbook properties (S7): the 1904 date system and the calculation settings, only when the workbook has them
   if (wb.date1904 === true) out.date1904 = true;
   if (wb.calcSettings !== undefined) out.calcSettings = digestBinaries(wb.calcSettings);
+  // what the workbook keeps as written (S15), only when it keeps something
+  const kept = opaqueWorkbookJson(wb);
+  if (kept !== undefined) out.opaque = kept;
   // defined names (S8): the scope is the place of the sheet (ids are random), absent for the workbook's
   const names = asArray(wb.names).map(asObj);
   if (names.length > 0) {

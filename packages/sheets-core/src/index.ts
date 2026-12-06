@@ -5,6 +5,8 @@ export * from './types';
 export { CommentStore } from './comments';
 export type { Comment, CommentThread, CommentStatus, CellCommentAnchor, SheetCommentThread, CommentAuthor, CommentMutationEvent, SheetCommentEvent } from './comments';
 export { WorkbookImpl } from './workbook';
+export type { PreservedContent, PreservedItem, PreservedSheet } from './opaque';
+export { MAX_KEPT_WARNINGS } from './opaque';
 export type { NewDefinedName, DefinedNamePatch } from './workbook';
 export { DefinedNameError, sanitizeNameData } from './defined-names';
 export type { DefinedName, DefinedNameData, DefinedNameErrorCode } from './defined-names';

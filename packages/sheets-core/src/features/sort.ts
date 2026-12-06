@@ -87,6 +87,7 @@ export class SortManager {
     const regions = impl.regionRanges();
     impl.replaceOrderMaps(newRowOrder, snapshot.colOrder);
     impl.anchorRegions(regions);
+    impl.notifyRowsPermuted(snapshot.rowOrder, newRowOrder);
     this.recordSortRegion(impl, startRow, endRow, filter?.range);
   }
 

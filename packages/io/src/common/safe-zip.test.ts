@@ -76,6 +76,9 @@ describe('limits', () => {
       maxComments: 100_000,
       maxCommentChars: 16 * 1024 * 1024,
       maxFilterItems: 100_000,
+      maxOpaquePartBytes: 16 * MB,
+      maxOpaqueTotalBytes: 64 * MB,
+      maxOpaqueParts: 10_000,
     });
     expect(resolveLimits()).toEqual(DEFAULT_IMPORT_LIMITS);
     expect(resolveLimits({ maxEntries: 3 })).toEqual({ ...DEFAULT_IMPORT_LIMITS, maxEntries: 3 });

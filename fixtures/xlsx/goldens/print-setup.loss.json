@@ -3,27 +3,30 @@
   "items": [
     {
       "count": 2,
-      "effect": "lost: not imported",
+      "effect": "kept: saved back at the rows and columns they are at (they move when rows or columns are inserted or deleted); the editor does not show or print them",
       "id": "xlsx.print.breaks",
       "label": "manual page break(s)",
+      "state": "kept",
       "where": [
         "Print"
       ]
     },
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back; the editor does not show or print it",
       "id": "xlsx.print.headersFooters",
       "label": "sheet(s) with header or footer text",
+      "state": "kept",
       "where": [
         "Print"
       ]
     },
     {
       "count": 1,
-      "effect": "lost: not imported",
+      "effect": "kept: stored unchanged and saved back (and the printer settings with it); the editor has no page setup of its own and does not print with it",
       "id": "xlsx.print.setup",
       "label": "sheet(s) with page setup (orientation, paper size, scale, margins, fit to page)",
+      "state": "kept",
       "where": [
         "Print"
       ]

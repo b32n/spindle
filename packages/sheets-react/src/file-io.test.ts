@@ -1,5 +1,8 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import { InMemoryProvider } from '@b32nio/spindle-shared';
 import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { exportWorkbookFile, importWorkbookFile, inspectWorkbookFile, SHEETS_EXPORT_FORMATS } from './file-io';
 
 function makeWorkbook(): WorkbookImpl {
@@ -71,6 +74,45 @@ describe('sheets import loss report', () => {
     );
     return asFile(await zip.generateAsync({ type: 'uint8array' }), 'cf.xlsx');
   }
+
+  it('inspectWorkbookFile adds that the file replaces the shared workbook for everyone only for a workbook in a room (inRoom), an .xlsx or a .csv', async () => {
+    const bytes = new Uint8Array(readFileSync(resolve(__dirname, '../../../fixtures/xlsx/charts.xlsx')));
+    const file = asFile(bytes, 'charts.xlsx');
+    expect((await inspectWorkbookFile(file)).items.map((i) => i.id)).not.toContain('xlsx.package.roomReplaced');
+    expect((await inspectWorkbookFile(file, { inRoom: false })).items.map((i) => i.id)).not.toContain('xlsx.package.roomReplaced');
+    expect((await inspectWorkbookFile(file, { inRoom: true })).items.map((i) => i.id)).toContain('xlsx.package.roomReplaced');
+    expect((await inspectWorkbookFile(asFile('a,b\n1,2', 'ok.csv'))).items).toEqual([]);
+    expect((await inspectWorkbookFile(asFile('a,b\n1,2', 'ok.csv'), { inRoom: true })).items.map((i) => i.id)).toEqual(['xlsx.package.roomReplaced']);
+  });
+
+  it('a .csv opened into a shared workbook becomes the content of the room for the peers too, and says so', async () => {
+    const identity = (n: string) => ({ userId: n, displayName: n, color: '#123456' });
+    const a = makeWorkbook();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'csv-room' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'csv-room' });
+    await new Promise((r) => setTimeout(r, 40));
+    await expect(importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'))).rejects.toMatchObject({ name: 'ImportError', code: 'room-replace-unconfirmed' });
+    await expect(importWorkbookFile(a, asFile(new Uint8Array([1]), 'x.xlsx'), { replaceSharedWorkbook: false })).rejects.toMatchObject({ code: 'room-replace-unconfirmed' });
+    expect(a.getSheet().getCell(0, 0)?.value).not.toBe('x');
+    const { loss } = await importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'), { replaceSharedWorkbook: true });
+    expect(loss.items.map((i) => i.id)).toEqual(['xlsx.package.roomReplaced']);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(b.getSheet().getCell(0, 0)?.value).toBe('x');
+    expect(b.getSheet().getCell(1, 1)?.value).toBe(2);
+    ha.detach();
+    hb.detach();
+  });
+
+  it('a .csv opened into a room that has been replaced as often as a room can be is refused with a clear message, the workbook as it was', async () => {
+    const identity = (n: string) => ({ userId: n, displayName: n, color: '#123456' });
+    const a = makeWorkbook();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'csv-room-limit' });
+    ha.ydoc.getMap('meta').set('generation', { n: 256, id: 'limit1' });
+    await expect(importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'), { replaceSharedWorkbook: true })).rejects.toMatchObject({ name: 'ImportError', code: 'room-generation-limit' });
+    expect(a.getSheet().getCell(0, 0)?.value).toBe('Item');
+    ha.detach();
+  });
 
   it('inspectWorkbookFile reports losses without touching the workbook', async () => {
     const wb = makeWorkbook();

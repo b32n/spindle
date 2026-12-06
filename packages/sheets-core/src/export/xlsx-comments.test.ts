@@ -9,6 +9,7 @@ import { WorkbookImpl } from '../workbook';
 // round trips here are where the sheets-core export meets the real writer. A copy would drift from the writer's own tests; the package does not export it.
 import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import { MAX_SHARED_THREADS } from '../comments';
+import { getWorkbookYTypes } from '../collab/y-schema';
 import { columnIndexToLabel } from '../formula-parser/cell-reference';
 
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(resolve(__dirname, '../../../../fixtures/xlsx', name)));
@@ -37,10 +38,13 @@ describe('comments through XLSX', () => {
     const { loss } = await importFromXlsx(bytes, shared);
     expect(shared.getSheet().comments.getThreads()).toHaveLength(MAX_SHARED_THREADS);
     expect(loss.items.filter((i) => i.id === 'xlsx.package.sizeLimit' && i.label.startsWith('comment thread(s) over the limit'))).toMatchObject([{ count: 7, state: 'lost' }]);
-    // the report says exactly what happens: the limit, that the notes are in this copy only, and that a peer's change replaces it
+    // the report says exactly what happens: the limit, and that the file replaces the shared workbook so only its own threads are counted
     const effect = loss.items.find((i) => i.count === 7)?.effect ?? '';
     expect(effect).toContain('at most 10,000 comment threads, 20,000 comments and 4,000,000 characters');
-    expect(effect).toContain('in your copy only (they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state)');
+    expect(effect).toContain('the file replaces the shared workbook, so what the room held before is not counted');
+    expect(effect).toContain('are not in the shared workbook');
+    // and they are the room's: a peer has the threads the file brought, up to the limit
+    expect(getWorkbookYTypes(handle.ydoc).threads.size).toBe(MAX_SHARED_THREADS);
     handle.detach();
   }, 60_000);
 

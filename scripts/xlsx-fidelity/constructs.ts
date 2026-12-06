@@ -629,6 +629,28 @@ export const CONSTRUCTS: XlsxConstruct[] = [
     count: (p) => inSheets(p, /<(?:row|col)Breaks\b/g),
   },
   {
+    id: 'objects.customXml',
+    label: 'Custom XML items',
+    count: (p) => countNames(p, /^customXml\/item\d+\.xml$/),
+  },
+  {
+    id: 'objects.formControls',
+    label: 'Form controls (control properties)',
+    count: (p) => countNames(p, /^xl\/ctrlProps\/ctrlProp\d+\.xml$/),
+  },
+  {
+    id: 'objects.embedded',
+    label: 'Embedded objects (OLE)',
+    count: (p) => countNames(p, /^xl\/embeddings\//),
+  },
+  { id: 'sheet.ignoredErrors', label: 'Ignored errors', count: (p) => inSheets(p, /<ignoredError\b/g) },
+  { id: 'sheet.customViews', label: 'Custom sheet views', count: (p) => inSheets(p, /<customSheetView\b/g) },
+  {
+    id: 'edge.keptContent',
+    label: 'Kept content that must not be kept (a script address in a relationship, a part two sheets name)',
+    count: (p) => inParts(p, /\.rels$/, /Target="javascript:/g),
+  },
+  {
     id: 'macros.vba',
     label: 'Macro project (vbaProject.bin)',
     count: (p) => countNames(p, /^xl\/vbaProject\.bin$/),

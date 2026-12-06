@@ -28,20 +28,14 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.charts"
-      ],
       "name": "xl/charts/chart1.xml",
-      "rule": "chart",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.charts"
-      ],
       "name": "xl/charts/chart2.xml",
-      "rule": "chart",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/drawings/_rels/drawing1.xml.rels",
@@ -49,12 +43,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.charts"
-      ],
       "name": "xl/drawings/drawing1.xml",
-      "rule": "drawing",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/styles.xml",
@@ -83,9 +74,9 @@
     }
   ],
   "totals": {
-    "dropped": 3,
+    "dropped": 0,
     "mapped": 11,
-    "opaque": 0,
+    "opaque": 3,
     "total": 14,
     "unaccounted": 0
   }

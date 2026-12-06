@@ -244,6 +244,10 @@ export interface SheetConfig {
   mergedRegions?: MergedRegion[];    // merged cell regions, keyed by stable IDs
   colStyles?: Map<string, LineFormat>; // colId -> default format of the column
   rowStyles?: Map<string, LineFormat>; // rowId -> default format of the row
+  /** The elements of the sheet kept as the file had them (drawings, page setup, extensions...), and page breaks and ignored errors anchored by ids (S15). Shared, never edited in place. */
+  opaque?: import('./opaque').SheetOpaqueData;
+  /** The lines next to each row and column that a delete took away from a corner of a kept range (S15): where such a corner goes. By `r:<id>` / `c:<id>`. Shared as one key each. */
+  keptHeirs?: import('./kept-heirs').KeptHeirs;
 }
 
 export interface Sheet {
@@ -415,6 +419,13 @@ export interface WorkbookData {
    * of the workbook and a second name alike in a scope are left out), and at most `MAX_DEFINED_NAMES` are kept.
    */
   names?: import('./defined-names').DefinedNameData[];
+  /** The graph of the kept parts and the workbook's own kept elements (S15); the bytes are `opaqueParts`. Absent: none. */
+  opaque?: import('./opaque').WorkbookOpaqueData;
+  /**
+   * The bytes of the kept parts, by their hashes (content-addressed). Absent in a document read back from a shared room (the parts are verified and
+   * added as they arrive: the workbook keeps the ones it has); present and empty in a document that keeps none.
+   */
+  opaqueParts?: import('@b32nio/spindle-shared/opaque').OpaquePart[];
 }
 
 export interface SheetData {
@@ -460,6 +471,10 @@ export interface SheetData {
     rowStyles?: Array<[number | string, LineFormat]>;
     /** Merged regions, always keyed by stable IDs (no numeric legacy form). */
     mergedRegions?: MergedRegion[];
+    /** The sheet's kept elements, anchored by stable ids (S15). */
+    opaque?: import('./opaque').SheetOpaqueData;
+    /** The heirs of the deleted corners of kept ranges, as entries (S15). */
+    keptHeirs?: Array<[string, import('./kept-heirs').LineHeirs]>;
   };
   rowCount: number;
   colCount: number;

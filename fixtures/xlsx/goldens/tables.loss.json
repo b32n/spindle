@@ -23,9 +23,10 @@
     },
     {
       "count": 1,
-      "effect": "approximated: imported as plain cells (no table styling or structured references)",
+      "effect": "kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)",
       "id": "xlsx.tables",
-      "label": "table(s)"
+      "label": "table(s)",
+      "state": "kept"
     }
   ]
 }

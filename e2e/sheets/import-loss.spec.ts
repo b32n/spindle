@@ -12,7 +12,7 @@ type Opened = {
 const lastOpened = (page: Page) =>
   page.evaluate(() => (window as unknown as { __lastOpened?: Opened }).__lastOpened);
 
-/** A copy of the frozen-header fixture with a conditional format and a chart bolted on. */
+/** A copy of the frozen-header fixture with a conditional format and a macro project bolted on (what neither the editor nor the file it saves keeps). */
 async function lossyXlsx(): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
   const zip = await JSZip.loadAsync(
     (await import('node:fs')).readFileSync(fixture('generated-frozen.xlsx'))
@@ -26,7 +26,7 @@ async function lossyXlsx(): Promise<{ name: string; mimeType: string; buffer: Bu
       '</sheetData><conditionalFormatting sqref="A1"><cfRule type="cellIs" priority="1" operator="equal"><formula>1</formula></cfRule></conditionalFormatting>'
     )
   );
-  zip.file('xl/charts/chart1.xml', '<c:chartSpace/>');
+  zip.file('xl/vbaProject.bin', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]));
   return {
     name: 'features.xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -52,7 +52,7 @@ test.describe('sheets: import loss report and confirmation', () => {
     const items = dialog(page).getByTestId('import-loss-list').locator('li');
     await expect(items).toHaveCount(2);
     await expect(items.filter({ hasText: 'conditional formatting' })).toHaveCount(1);
-    await expect(items.filter({ hasText: 'chart' })).toHaveCount(1);
+    await expect(items.filter({ hasText: 'macro' })).toHaveCount(1);
     // Nothing has been replaced yet.
     await sheet.expectValue(0, 0, 'Product');
   });
@@ -78,12 +78,14 @@ test.describe('sheets: import loss report and confirmation', () => {
   }) => {
     await sheet.goto();
     await openViaChooser(page, OPEN, await lossyXlsx());
-    await dialog(page).getByRole('button', { name: 'Import anyway' }).click();
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
     await expect(dialog(page)).toBeHidden();
     await sheet.expectValue(0, 0, 'Frozen header');
     await expect
       .poll(async () => (await lastOpened(page))?.loss.items.map((i) => i.id).sort())
-      .toEqual(['xlsx.charts', 'xlsx.conditionalFormatting']);
+      .toEqual(['xlsx.conditionalFormatting', 'xlsx.macros']);
   });
 
   test('S-FIO-19 a file that loses nothing opens without a dialog', async ({ page }) => {
@@ -106,7 +108,9 @@ test.describe('sheets: import loss report and confirmation', () => {
     await expect(dialog(page).getByTestId('import-loss-list').locator('li')).toHaveText([
       /semicolon-separated/,
     ]);
-    await dialog(page).getByRole('button', { name: 'Import anyway' }).click();
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
     await expect
       .poll(async () => (await lastOpened(page))?.loss.items.map((i) => i.id))
       .toEqual(['csv.delimiter']);
@@ -153,7 +157,7 @@ test.describe('sheets: import loss report and confirmation', () => {
     const lost = dialog(page).getByTestId('import-loss-list').locator('li');
     await expect(lost).toHaveCount(2);
     await expect(lost.filter({ hasText: 'conditional formatting' })).toHaveCount(1);
-    await expect(lost.filter({ hasText: 'chart' })).toHaveCount(1);
+    await expect(lost.filter({ hasText: 'macro' })).toHaveCount(1);
     const kept = dialog(page).getByTestId('import-loss-kept-list').locator('li');
     await expect(kept).toHaveText([/3 × chart\(s\) — kept: stored unchanged/]);
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();

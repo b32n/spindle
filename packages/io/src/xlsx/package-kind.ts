@@ -41,6 +41,8 @@ const KNOWN_PARTS: readonly RegExp[] = [
   /^xl\/comments[^/]*\.xml$/,
   /^xl\/(?:chartsheets|drawings|charts|media|comments|threadedComments|persons|tables|pivotTables|pivotCache|slicers|slicerCaches|externalLinks|ctrlProps|activeX|embeddings|queryTables|richData|model)\//,
   /^xl\/(?:connections|cellimages)\.xml$/,
+  // custom XML is kept as written (S15)
+  /^customXml\//,
   /^xl\/vbaProject(?:Signature)?\.bin$/,
 ];
 

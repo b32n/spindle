@@ -36,15 +36,27 @@ export interface Relationship {
   external: boolean;
 }
 
-/** The relationships of one part: ids are `rId1`, `rId2`, ... in the order they were added, so they are unique and stable. */
+/** The relationships of one part: ids are `rId1`, `rId2`, ... in the order they were added, so they are unique and stable (a kept part or element's own ids are `reserve`d first and skipped). */
 export class Relationships {
   readonly list: Relationship[] = [];
+  private readonly taken = new Set<string>();
+  private next = 1;
 
-  /** Add a relationship and give its id. */
+  /** Add a relationship and give its id (the next `rIdN` that is not one of a kept element's). */
   add(type: string, target: string, external = false): string {
-    const id = `rId${this.list.length + 1}`;
+    while (this.taken.has(`rId${this.next}`)) this.next++;
+    const id = `rId${this.next++}`;
+    this.taken.add(id);
     this.list.push({ id, type, target, external });
     return id;
+  }
+
+  /** Add a relationship under the id the file gave it (the kept elements name it in their own text). False when the id is already taken: the first stays. */
+  reserve(rel: Relationship): boolean {
+    if (this.taken.has(rel.id)) return false;
+    this.taken.add(rel.id);
+    this.list.push(rel);
+    return true;
   }
 
   xml(): string {

@@ -30,6 +30,8 @@ import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } fr
 import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
+import { unfollowedKept } from '../kept-resolve';
+import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult, roomPartsItem } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -93,6 +95,15 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
   if (state.cuts > MAX_EXPORT_WARNINGS) state.onWarning?.(`${state.cuts - MAX_EXPORT_WARNINGS} more array formula results were cut in the same way.`);
   if (state.orphanThreads > 0) state.onWarning?.(`${state.orphanThreads} comment thread(s) are not in the file: the row or column they were on has been deleted, so they have no cell to be written at (the workbook in the editor still holds them).`);
   const sheetRenames = nameSheetsForFile(sheets, options.onWarning);
+  // what the workbook keeps as written, with its ranges where the rows and columns are now (the sheets' names are the ones the file gets), and what did not follow told
+  const fileNames = new Map<string, string>();
+  sheetIds.forEach((id, i) => fileNames.set(id, sheets[i].name));
+  const kept = await keptForExport(workbook, fileNames);
+  for (const message of kept.warnings) options.onWarning?.(message);
+  sheetIds.forEach((id, i) => {
+    const opaque = kept.resolved.sheets.get(id);
+    if (opaque !== undefined) sheets[i].opaque = opaque;
+  });
   const activeSheetIndex = sheetIds.indexOf(workbook.activeSheetId);
   // the defined names (and print areas and titles): the formulas of the file use the sheet names the file has
   const definedNames = workbook.getDefinedNames().map((name) => ({
@@ -112,6 +123,8 @@ export async function exportToXlsx(workbook: WorkbookImpl, options: ExportToXlsx
     ...(definedNames.length > 0 ? { definedNames } : {}),
     ...(options.onWarning ? { onWarning: options.onWarning } : {}),
     ...(options.metadata ? { metadata: options.metadata } : {}),
+    // what the workbook keeps as written: the graph and the bytes of the kept parts (each sheet's own elements are on its sheet)
+    ...kept.workbook,
   });
 }
 
@@ -386,6 +399,8 @@ export async function importFromXlsx(
   workbook: WorkbookImpl,
   options: ImportFromXlsxOptions = {}
 ): Promise<{ warnings: string[]; loss: ImportLossReport }> {
+  // (a room that has been replaced as often as it can be refuses before anything is read or changed)
+  workbook._assertRoomReplaceable();
   const io = await loadIo();
   const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, ...readerOptions } = options;
   const maxStyles = resolveMaxStyles(maxStylesOption);
@@ -393,7 +408,10 @@ export async function importFromXlsx(
   const result = await io.importXlsx(bytes, readerOptions);
   const detected = await io.detectXlsxLoss(bytes, lossOptions(io));
   // what the import limits cut is only known to the reader, so its items join the detector's: the host gets one report
-  const loss: ImportLossReport = result.limitLoss?.length ? { ...detected, items: [...detected.items, ...result.limitLoss] } : detected;
+  const withLimits: ImportLossReport = result.limitLoss?.length ? { ...detected, items: [...detected.items, ...result.limitLoss] } : detected;
+  const loss = workbook.getCollabHandle() === null ? withLimits : withRoomNote(withLimits);
+  // what the reader would have kept as written and could not (not valid, executable, in the way of the notes) is told too
+  loss.items.push(...opaqueDroppedItems(result.opaqueDropped));
   // setData() replaces the whole workbook; a file with no worksheets (e.g. a zip that isn't
   // really a workbook) would leave it with no sheets at all, so refuse it up front.
   if (result.sheets.length === 0) throw new Error('The file contains no worksheets.');
@@ -436,6 +454,10 @@ export async function importFromXlsx(
   }
   if (unfaithfulCount > 0) addCachedOnly(loss, unfaithfulCount, [...unfaithful]);
   if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
+  // what the file keeps as written (drawings, pivot tables, page setup...): each sheet's elements, anchored to its rows and columns now that they have ids
+  anchorSheets(workbook, sheetIds, result);
+  const unfollowed = unfollowedKept(workbook);
+  if (unfollowed.count > 0) loss.items.push(keptAnchorItem(unfollowed.count, unfollowed.where));
   // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
   // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
   result.sheets.forEach((sheet, i) => {
@@ -453,10 +475,36 @@ export async function importFromXlsx(
   // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
   const shared = workbook.importThreadsOfSheets(
     result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
+    { replacesRoom: true },
   );
   if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
   if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
+  // a shared workbook: the file's sheets, cells and kept content become the room's (one transaction, the room's channel), for every peer
+  const leftOut = workbook._mirrorLoadToRoom();
+  if (leftOut !== undefined) loss.items.push(roomPartsItem(leftOut));
   return { warnings, loss };
+}
+
+/** The id of the item that says a file opened into a shared workbook replaces the shared workbook for everyone in the room. */
+export const ROOM_REPLACED_ID = 'xlsx.package.roomReplaced';
+
+/**
+ * A file opened into a workbook that is in a room replaces the room's whole document for everyone (S15; the room is the source of truth, so a copy only this peer had was
+ * discarded at the next change a collaborator made): the sheets of the file, their cells and their kept content (drawings, pivot tables, page setup...) are written to the
+ * shared state in one transaction, through the room's own channel, so every peer's export keeps them. The report says it before the file is opened (`inspectXlsx` with
+ * `inRoom`: the import dialog asks) and after (`importFromXlsx`). Nothing is left out for the room: the kept content is within the import caps
+ * (`maxOpaquePartBytes`, `maxOpaqueTotalBytes`, `maxOpaqueParts`), and those are the room's caps.
+ */
+export function withRoomNote(report: ImportLossReport): ImportLossReport {
+  const item: ImportLossItem = {
+    id: ROOM_REPLACED_ID,
+    label: 'the shared workbook (its sheets, cells and kept content), replaced for everyone in the room',
+    count: 1,
+    where: ['every collaborator\'s copy'],
+    effect: 'lost: the workbook is shared, so opening this file replaces the shared workbook for everyone in the room, not only your copy; what is in it now is not kept and cannot be brought back with undo (the file\'s own content, kept content included, is shared with them); if another collaborator opens a file at the same moment only one of the two files stays, and the other and any edit made meanwhile are replaced',
+    state: 'lost',
+  };
+  return { ...report, items: [...report.items, item] };
 }
 
 /**
@@ -485,8 +533,10 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
  * charts, comments, formulas the engine cannot calculate…). Read-only: nothing is imported or modified.
  * `detail: 'full'` (default `'summary'`, what the import dialog shows) adds the finer ids the fidelity harness records.
  */
-export function inspectXlsx(bytes: Uint8Array, options: Pick<DetectXlsxLossOptions, 'detail'> = {}): Promise<ImportLossReport> {
-  return loadIo().then((io) => io.detectXlsxLoss(bytes, lossOptions(io, options.detail)));
+export function inspectXlsx(bytes: Uint8Array, options: { detail?: 'summary' | 'full'; inRoom?: boolean } = {}): Promise<ImportLossReport> {
+  return loadIo()
+    .then((io) => io.detectXlsxLoss(bytes, lossOptions(io, options.detail)))
+    .then((report) => (options.inRoom === true ? withRoomNote(report) : report));
 }
 
 function toWorkbookData(
@@ -536,6 +586,7 @@ function toWorkbookData(
     ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
     ...calcSettingsOf(result, sheets),
     ...(names.length > 0 ? { names } : {}),
+    ...opaqueOfResult(result),
   };
   return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, limited, allHidden: noTab, filtered };
 }
@@ -863,9 +914,9 @@ const MAX_NAMED_CHECKS = 2000;
 function threadsNotSharedItem(count: number): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',
-    label: 'comment thread(s) over the limit of a shared workbook, left out of this copy',
+    label: 'comment thread(s) over the limit of a shared workbook, left out of the shared workbook',
     count,
-    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (counted with the threads the shared state already holds), so the ${count} threads of the file that did not fit are not in this copy; the notes of a file opened into a shared workbook are in your copy only (they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_THREADS.toLocaleString('en-US')} comment threads, ${MAX_SHARED_COMMENTS.toLocaleString('en-US')} comments and ${MAX_SHARED_COMMENT_CHARS.toLocaleString('en-US')} characters of comment text in all (the file replaces the shared workbook, so what the room held before is not counted), so the ${count} threads of the file that did not fit are not in the shared workbook; open the file in a workbook that is not shared to have all of them`,
     state: 'lost',
   };
 }
@@ -876,7 +927,7 @@ function commentsCutSharedItem(count: number): ImportLossItem {
     id: 'xlsx.package.sizeLimit',
     label: 'comment(s) cut from long threads, over the limit of a shared workbook',
     count,
-    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments of a thread, so the last ${count} comments of the threads that are longer are not in this copy (the notes of a file opened into a shared workbook are in your copy only: they are not shared with the others, and the next change by another collaborator replaces your copy with the shared state); open the file in a workbook that is not shared to have all of them`,
+    effect: `lost: the workbook is shared, and a file open takes at most ${MAX_SHARED_COMMENTS_PER_THREAD} comments of a thread, so the last ${count} comments of the threads that are longer are not in the shared workbook; open the file in a workbook that is not shared to have all of them`,
     state: 'lost',
   };
 }

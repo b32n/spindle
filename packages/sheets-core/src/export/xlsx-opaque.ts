@@ -1,0 +1,161 @@
+import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
+import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
+import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
+import { MAX_KEPT_WARNINGS, ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
+import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
+import type { SheetImpl } from '../sheet';
+import type { WorkbookData } from '../types';
+import type { WorkbookImpl } from '../workbook';
+
+// ---------------------------------------------------------------------------
+// Opaque content in the XLSX adapter (S15): what the reader kept goes into the workbook (the graph of parts, the bytes by hash, each sheet's elements
+// anchored by id), and what the workbook keeps goes back to the writer, with the anchors at the places they are now. What the reader left out is turned
+// into loss items here (`xlsx.package.invalidParts`).
+// ---------------------------------------------------------------------------
+
+/** The part of `WorkbookData` the kept content fills, from a read file; nothing when the file keeps none. */
+export function opaqueOfResult(result: SpreadsheetImportResult): Pick<WorkbookData, 'opaque' | 'opaqueParts'> {
+  const kept = result.opaque?.workbook;
+  if (kept === undefined || (kept.parts.length === 0 && kept.fragments.length === 0 && kept.rels.length === 0)) return {};
+  // (the reader always gives the bytes with the graph)
+  return { opaque: kept, opaqueParts: result.opaqueParts as OpaquePart[] };
+}
+
+/** The kept parts whose text holds ranges, by content type. */
+const PART_SCOPES: Record<string, RefScope> = {
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.table+xml': 'table',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotTable+xml': 'pivotTable',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.pivotCacheDefinition+xml': 'pivotCache',
+  'application/vnd.openxmlformats-officedocument.drawingml.chart+xml': 'chart',
+  'application/vnd.ms-office.chartex+xml': 'chart',
+};
+
+const relKind = (rel: XlsxOpaqueRel): string => rel.type.slice(rel.type.lastIndexOf('/') + 1);
+
+/**
+ * Give each sheet of a workbook just loaded from `result` the elements the file kept for it, anchored to its rows and columns, and the ranges inside their text
+ * (and inside the kept tables, pivot tables, pivot caches and charts). `sheetIds[i]` is the id of `result.sheets[i]`. The names a range uses for a sheet are the names the file had.
+ */
+export function anchorSheets(workbook: WorkbookImpl, sheetIds: readonly string[], result: SpreadsheetImportResult): void {
+  const byName = new Map<string, string>();
+  result.sheets.forEach((sheet, i) => {
+    const key = sheet.name.toLowerCase();
+    if (!byName.has(key)) byName.set(key, sheetIds[i]);
+  });
+  const env: RefAnchorEnv = { sheetByName: (name) => byName.get(name.toLowerCase()), lines: (id) => workbook.sheets.get(id) as SheetImpl | undefined };
+  const owner = new Map<string, string>();
+  result.sheets.forEach((sheet, i) => {
+    if (sheet.opaque === undefined) return;
+    const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
+    impl.setOpaque(anchorSheetOpaque(impl, sheet.opaque, { env, sheetId: sheetIds[i] }));
+    for (const rel of [...sheet.opaque.fragments.flatMap((f) => f.rels ?? []), ...(sheet.opaque.rels ?? [])]) {
+      const kind = relKind(rel);
+      if (rel.external !== true && (kind === 'table' || kind === 'pivotTable') && !owner.has(rel.target)) owner.set(rel.target, sheetIds[i]);
+    }
+  });
+  const graph = workbook.opaque;
+  if (graph === undefined) return;
+  const bytes = new Map((result.opaqueParts ?? []).map((p) => [p.hash, p.bytes] as const));
+  const list: OpaquePartAnchors[] = [];
+  for (const part of graph.parts) {
+    const scope = PART_SCOPES[part.contentType];
+    const data = scope === undefined ? undefined : bytes.get(part.hash);
+    const text = data === undefined ? undefined : partText(data);
+    if (scope === undefined || text === undefined) continue;
+    const sheet = owner.get(part.name);
+    const anchors = anchorRefs(text, scope, sheet ?? '', env);
+    if (anchors.length > 0) list.push({ name: part.name, scope, ...(sheet === undefined ? {} : { sheet }), anchors });
+  }
+  workbook.setPartAnchors(list);
+}
+
+/** What the workbook keeps, put together as it is now (ranges where the rows and columns are), for the export. */
+export interface KeptForExport {
+  resolved: KeptResolved;
+  workbook: Pick<SpreadsheetExportInput, 'opaque' | 'opaqueParts'>;
+  /** The lines for `onWarning`: one for each thing that did not follow, the first 20 one by one and the rest counted. */
+  warnings: string[];
+}
+
+/** `fileNames` are the names the sheets have in the file (by sheet id), when they differ from the editor's. */
+export async function keptForExport(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): Promise<KeptForExport> {
+  const resolved = resolveKept(workbook, fileNames);
+  const warnings = resolved.notes.slice(0, MAX_KEPT_WARNINGS).map(keptAnchorLine);
+  if (resolved.notes.length > MAX_KEPT_WARNINGS) warnings.push(`xlsx.package.keptAnchor: ${resolved.notes.length - MAX_KEPT_WARNINGS} more ranges and anchors of kept content did not follow the rows and columns, in the same way.`);
+  if (workbook.opaque === undefined && workbook.opaqueParts.size === 0) return { resolved, workbook: {}, warnings };
+  const graph = workbook.opaque ?? { parts: [], fragments: [], rels: [] };
+  const changed = new Map<string, OpaquePart>();
+  for (const [name, text] of resolved.partTexts) {
+    // (a text is only resolved for a part the graph names)
+    const old = graph.parts.find((p) => p.name === name) as XlsxOpaquePart;
+    const bytes = new TextEncoder().encode(text);
+    changed.set(name, { hash: await hashBytes(bytes), contentType: old.contentType, bytes });
+  }
+  const parts = graph.parts.map((p) => (changed.has(p.name) ? { ...p, hash: (changed.get(p.name) as OpaquePart).hash } : p));
+  // (the bytes the changed parts had are not written unless another part is the same bytes)
+  const used = new Set(parts.map((p) => p.hash));
+  const kept = [...workbook.opaqueParts.values()].filter((p) => used.has(p.hash));
+  for (const part of changed.values()) if (!kept.some((p) => p.hash === part.hash)) kept.push(part);
+  const { partAnchors: _anchors, ...rest } = graph;
+  return { resolved, workbook: { opaque: { workbook: { ...rest, parts } }, opaqueParts: kept }, warnings };
+}
+
+/** The import item for kept content that does not follow the rows and columns of its sheet (what does follow them is not reported: nothing is lost). */
+export function keptAnchorItem(count: number, where: string[]): ImportLossItem {
+  return {
+    id: KEPT_ANCHOR_ID,
+    label: 'kept range(s) and anchor(s) that do not follow inserted or deleted rows and columns',
+    count,
+    where,
+    effect:
+      'kept: ranges inside kept content that are not one plain range (a name, a formula, a 3-D or structured reference) and the anchors inside drawings, form controls and embedded objects (plan S16 moves those) stay where the file put them when rows or columns are inserted or deleted; every other range of kept content (sparklines, extensions, protected ranges, custom views, tables, pivot tables and caches, chart series) follows the rows and columns; a save after such an edit tells each one that stayed or went, with this id',
+    state: 'kept',
+  };
+}
+
+/** The import item for kept parts a file opened into a shared workbook could not bring to the room: over the room's caps (`xlsx.package.sizeLimit`, counted; they are not in the shared copy). */
+export function roomPartsItem(left: PartsLeftOut, caps: RoomCaps = ROOM_CAPS): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'kept part(s) left out of the shared workbook because they are over what a room carries',
+    count: left.count,
+    where: left.where,
+    effect: `lost: not in the shared workbook (a room carries at most ${caps.partBytes} bytes for a part and ${caps.totalBytes} bytes in all, whatever the import limits are; ${left.bytes} bytes were left out), so no collaborator's export has them and what points at them is left out of a save with a line saying so (xlsx.package.invalidParts)`,
+    state: 'lost',
+  };
+}
+
+const REASONS: Record<XlsxOpaqueDropped['reason'], { label: string; effect: string }> = {
+  invalid: {
+    label: 'kept content left out because it is not valid',
+    effect: 'lost: left out of the workbook (a part or element the file has that names something that is not in the package, an unsafe address, markup that is not well-formed, or a part two elements claim); it is not saved back',
+  },
+  'never-kept': {
+    label: 'kept content left out because it needs a macro, ActiveX control or data connection',
+    effect: 'lost: left out of the workbook (executable content and data connections are never kept, and what depends on them is not kept without them); it is not saved back',
+  },
+  orphan: {
+    label: 'part(s) that no relationship names',
+    effect: 'lost: not kept (a drawing, chart, image, table, pivot table, link, control or custom XML part that nothing in the workbook points at); it is not saved back',
+  },
+  conflict: {
+    label: 'form controls and embedded objects left out because the sheet has notes',
+    effect: 'lost: left out of the workbook (the sheet’s notes are written in the same legacy drawing as the controls, and the editor writes that drawing itself); they are not saved back',
+  },
+};
+
+/** The first few places an item names. */
+const MAX_WHERE = 5;
+
+/** One loss item for each reason something kept was left out (`xlsx.package.invalidParts`): how many, and the first few places. */
+export function opaqueDroppedItems(dropped: readonly XlsxOpaqueDropped[] | undefined): ImportLossItem[] {
+  const items: ImportLossItem[] = [];
+  for (const reason of Object.keys(REASONS) as Array<XlsxOpaqueDropped['reason']>) {
+    const mine = (dropped ?? []).filter((d) => d.reason === reason);
+    if (mine.length === 0) continue;
+    const where: string[] = [];
+    for (const d of mine) if (where.length < MAX_WHERE) where.push(`${d.what} of ${d.where}`);
+    items.push({ id: 'xlsx.package.invalidParts', label: REASONS[reason].label, count: mine.reduce((n, d) => n + (d.count ?? 1), 0), where, effect: REASONS[reason].effect, state: 'lost' });
+  }
+  return items;
+}

@@ -1,3 +1,4 @@
+import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { test, expect, type Page } from '@playwright/test';
@@ -53,7 +54,8 @@ test.describe('sheets: file open / download round-trips', () => {
   const LOSSY_FIXTURES = new Set(['styled-multisheet.xlsx', 'semicolon.csv', 'tabs.tsv.csv']);
   async function openFixture(page: Page, name: string) {
     await openViaChooser(page, OPEN, fixture(name));
-    if (LOSSY_FIXTURES.has(name)) await page.getByRole('button', { name: 'Import anyway' }).click();
+    if (LOSSY_FIXTURES.has(name))
+      await page.getByRole('button', { name: /^Import( anyway)?$/ }).click();
   }
 
   test('S-FIO-01 opening a LibreOffice .xlsx shows sheets, values, formulas, formats, merges and styles', async ({
@@ -281,7 +283,7 @@ test.describe('sheets: file open / download round-trips', () => {
     const dialog = page.getByRole('dialog', { name: /Import/ });
     await expect(dialog.getByTestId('import-loss-kept-list')).toContainText('cannot calculate');
     await expect(dialog.getByTestId('import-loss-list')).toHaveCount(0);
-    await dialog.getByRole('button', { name: 'Import anyway' }).click();
+    await dialog.getByRole('button', { name: /^Import( anyway)?$/ }).click();
 
     // never #NAME?: the saved value is the cell's value, the file's formula text is in the formula bar
     await sheet.expectValue(0, 1, 99);
@@ -544,6 +546,172 @@ test.describe('sheets: file open / download round-trips', () => {
       value: 'Data!$A$1:$B$2',
     });
     expect(out.sheet('Data').cell('B1')).toMatchObject({ formula: 'Base*3', result: 15 });
+  });
+
+  test('S-FIO-30 a workbook with a chart and a pivot table keeps them: the preserved content button lists them (and works from the keyboard), the download holds their parts byte for byte, and the re-opened file still has them', async ({
+    page,
+  }) => {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const original = await JSZip.loadAsync(await readFile(path.join(root, 'pivots-slicers.xlsx')));
+    const chartFile = await readFile(path.join(root, 'charts.xlsx'));
+    const confirm = async () => {
+      // (what the editor keeps but does not show is told before the file replaces the open one: nothing is lost, so the one button)
+      await page
+        .getByRole('dialog', { name: /Import/ })
+        .getByRole('button', { name: /^Import( anyway)?$/ })
+        .click();
+    };
+    const button = page.getByTestId('preserved-content-button');
+    const panel = page.getByTestId('preserved-content-panel');
+
+    // a chart: the button is there, and the keyboard opens and closes the list
+    await openViaChooser(page, OPEN, {
+      name: 'charts.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: chartFile,
+    });
+    await confirm();
+    await slowExpect(button).toHaveText('Preserved content (1)');
+    await button.focus();
+    await page.keyboard.press('Enter');
+    await expect(panel).toBeVisible();
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'drawing (charts, shapes, images)'
+    );
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(button).toBeFocused();
+
+    // a pivot table and a slicer: what the workbook keeps and what the sheet keeps are listed apart
+    await openViaChooser(page, OPEN, {
+      name: 'pivots-slicers.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: Buffer.from(await original.generateAsync({ type: 'uint8array' })),
+    });
+    await confirm();
+    await slowExpect(button).toHaveText(/Preserved content \(\d+\)/);
+    await button.focus();
+    await page.keyboard.press('Space');
+    await expect(page.getByTestId('preserved-workbook')).toContainText('pivot caches');
+    await page.getByTestId('preserved-content-close').click();
+    await expect(panel).toBeHidden();
+
+    // the download: the parts of the pivot table, the cache, the records and the slicer are in it, as they were
+    const file = await downloadXlsx(page);
+    const saved = await JSZip.loadAsync(file.bytes);
+    const kept = Object.keys(original.files).filter((n) =>
+      /^xl\/(pivotTables|pivotCache|slicers|slicerCaches)\/[^/]+\.xml$/.test(n)
+    );
+    expect(kept.length).toBeGreaterThanOrEqual(5);
+    for (const name of kept) {
+      expect(saved.file(name), name).not.toBeNull();
+      expect(
+        Buffer.from(await (saved.file(name) as JSZip.JSZipObject).async('uint8array')).equals(
+          Buffer.from(await (original.file(name) as JSZip.JSZipObject).async('uint8array'))
+        ),
+        name
+      ).toBe(true);
+    }
+
+    // and the file opens again with the same content kept
+    await openViaChooser(page, OPEN, asUpload(file, XLSX_MIME));
+    await confirm();
+    await slowExpect(button).toHaveText(/Preserved content \(\d+\)/);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-31 a row inserted above kept sparklines moves them in the download, a column deleted from their data shrinks them onto the columns that stay', async ({
+    page,
+  }) => {
+    const sparkRanges = async (file: Downloaded) =>
+      [
+        ...(
+          await (
+            (
+              await JSZip.loadAsync(file.bytes)
+            ).file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject
+          ).async('string')
+        ).matchAll(/<xm:(?:sqref|f)>([^<]*)<\/xm:(?:sqref|f)>/g),
+      ].map((m) => m[1]);
+    await openViaChooser(page, OPEN, {
+      name: 'sparklines.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: await readFile(path.resolve(__dirname, '../../fixtures/xlsx/sparklines.xlsx')),
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+    const button = page.getByTestId('preserved-content-button');
+    await slowExpect(button).toHaveText('Preserved content (1)');
+
+    // a row inserted above row 1 (the cell menu): the sparklines and their data are one row down in the file
+    const p = await sheet.cellCenter(0, 0);
+    await page.mouse.click(p.x, p.y, { button: 'right' });
+    await page.getByText('Insert Row Above').click();
+    const moved = await sparkRanges(await downloadXlsx(page));
+    expect(moved.slice(0, 4)).toEqual(['Sparks!B3:E3', 'F3', 'Sparks!B4:E4', 'F4']);
+    await button.click();
+    await expect(page.getByTestId('preserved-in-place')).toBeHidden();
+    await page.keyboard.press('Escape');
+
+    // a column deleted that holds the first column of the data: the ranges shrink onto the columns that stay
+    const q = await sheet.cellCenter(0, 1);
+    await page.mouse.click(q.x, q.y, { button: 'right' });
+    await page.getByText('Delete Column', { exact: true }).click();
+    await button.click();
+    // (the list is rendered first: the sparklines are in it, and nothing told, in place or kept-anchor is)
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'extensions (sparklines, slicers, conditional formats)'
+    );
+    await expect(page.getByText('xlsx.package.keptAnchor')).toHaveCount(0);
+    await page.keyboard.press('Escape');
+    const shrunk = await sparkRanges(await downloadXlsx(page));
+    expect(shrunk.slice(0, 4)).toEqual(['Sparks!B3:D3', 'E3', 'Sparks!B4:D4', 'E4']);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-32 every column of a kept sparkline range deleted: the fragment stays where the file had it and the list tells it with xlsx.package.keptAnchor', async ({
+    page,
+  }) => {
+    const sparkRanges = async (file: Downloaded) =>
+      [
+        ...(
+          await (
+            (
+              await JSZip.loadAsync(file.bytes)
+            ).file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject
+          ).async('string')
+        ).matchAll(/<xm:(?:sqref|f)>([^<]*)<\/xm:(?:sqref|f)>/g),
+      ].map((m) => m[1]);
+    await openViaChooser(page, OPEN, {
+      name: 'sparklines.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: await readFile(path.resolve(__dirname, '../../fixtures/xlsx/sparklines.xlsx')),
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+    const button = page.getByTestId('preserved-content-button');
+    await slowExpect(button).toHaveText('Preserved content (1)');
+
+    // the four data columns (B..E) deleted one after the other: the range shrinks each time, then nothing of it stays
+    const q = await sheet.cellCenter(0, 1);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.click(q.x, q.y, { button: 'right' });
+      await page.getByText('Delete Column', { exact: true }).click();
+    }
+    await button.click();
+    const told = page.getByTestId('preserved-told');
+    // (the whole line: its id, where, which range, and that it stays where the file had it)
+    await expect(told).toContainText(
+      'xlsx.package.keptAnchor: sheet "Sparks", extensions (sparklines, slicers, conditional formats) Sparks!B2:E2: the rows or columns the range covered were all deleted, so it stays where the file had it.'
+    );
+    await page.keyboard.press('Escape');
+    const kept = await sparkRanges(await downloadXlsx(page));
+    expect(kept[0]).toBe('Sparks!B2:E2');
+    expect(pageErrors).toEqual([]);
   });
 
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({

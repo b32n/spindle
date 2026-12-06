@@ -3,9 +3,10 @@
   "items": [
     {
       "count": 3,
-      "effect": "lost: protection is dropped",
+      "effect": "kept: the protection is stored unchanged and saved back as the file had it; it is NOT enforced: the editor does not lock the sheet, so cells the file protects can be edited",
       "id": "xlsx.sheetProtection",
       "label": "protected sheet(s)",
+      "state": "kept",
       "where": [
         "Legacy hash",
         "SHA-512 hash",
@@ -14,9 +15,10 @@
     },
     {
       "count": 1,
-      "effect": "lost: protection is dropped",
+      "effect": "kept: stored unchanged and saved back as the file had it; it is NOT enforced: the editor does not lock the structure or windows of the workbook",
       "id": "xlsx.workbookProtection",
-      "label": "workbook protection"
+      "label": "workbook protection",
+      "state": "kept"
     }
   ]
 }

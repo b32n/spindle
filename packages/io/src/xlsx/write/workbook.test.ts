@@ -199,7 +199,7 @@ describe('filterDatabaseName', () => {
 });
 
 const part = (over: Partial<WorkbookParts> = {}): WorkbookParts => ({
-  sheets: [{ name: 'Sheet1', relId: 'rId1', state: undefined }],
+  sheets: [{ name: 'Sheet1', relId: 'rId1', sheetId: 1, state: undefined }],
   active: 0,
   date1904: false,
   names: undefined,
@@ -209,7 +209,7 @@ const part = (over: Partial<WorkbookParts> = {}): WorkbookParts => ({
 
 describe('workbookXml', () => {
   it('writes the sheets in order with counted sheet ids, the relationship ids they were given and no state for a visible sheet', () => {
-    const xml = workbookXml(part({ sheets: [{ name: 'A', relId: 'rId1', state: undefined }, { name: 'B', relId: 'rId2', state: 'hidden' }, { name: 'C', relId: 'rId3', state: 'veryHidden' }], active: 0 }));
+    const xml = workbookXml(part({ sheets: [{ name: 'A', relId: 'rId1', sheetId: 1, state: undefined }, { name: 'B', relId: 'rId2', sheetId: 2, state: 'hidden' }, { name: 'C', relId: 'rId3', sheetId: 3, state: 'veryHidden' }], active: 0 }));
     expect(xml).toContain('<sheets><sheet name="A" sheetId="1" r:id="rId1"/><sheet name="B" sheetId="2" state="hidden" r:id="rId2"/><sheet name="C" sheetId="3" state="veryHidden" r:id="rId3"/></sheets>');
   });
   it('writes the children in the order of CT_Workbook: workbookPr, bookViews, sheets, definedNames, calcPr', () => {
@@ -230,7 +230,7 @@ describe('workbookXml', () => {
   });
   it('escapes a sheet name (quotes, ampersands, angle brackets, tab) and the parser gives it back', () => {
     const name = 'a"b&c<d>\'e\tf';
-    const root = parseXml(workbookXml(part({ sheets: [{ name, relId: 'rId1', state: undefined }] })));
+    const root = parseXml(workbookXml(part({ sheets: [{ name, relId: 'rId1', sheetId: 1, state: undefined }] })));
     expect(child(child(root, 'sheets')[0], 'sheet')[0].attrs.name).toBe(name);
   });
 });

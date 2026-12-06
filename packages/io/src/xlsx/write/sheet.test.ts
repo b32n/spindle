@@ -113,10 +113,11 @@ describe('the worksheet element', () => {
     const r = run({ cells: new Map() }, { children: { notAChild: '<notAChild/>' } as never });
     expect(r.xml).not.toContain('notAChild');
   });
-  it('replaces a dimension, view, format, columns or margins a caller supplies with its own (those are the writer\'s)', () => {
-    const r = run(cells([['2:2', { value: 1 }]]), { children: { dimension: '<dimension ref="Z9"/>', sheetViews: '<sheetViews/>', pageMargins: '<pageMargins/>', sheetFormatPr: '<sheetFormatPr/>' } });
+  it('replaces a dimension, view, format or columns a caller supplies with its own (those are the writer\'s), but keeps the margins it supplies (a sheet that keeps its page setup)', () => {
+    const r = run(cells([['2:2', { value: 1 }]]), { children: { dimension: '<dimension ref="Z9"/>', sheetViews: '<sheetViews/>', pageMargins: '<pageMargins left="0.5" right="0.5" top="1" bottom="1" header="0.3" footer="0.3"/>', sheetFormatPr: '<sheetFormatPr/>' } });
     expect(child(r.root, 'dimension')[0].attrs.ref).toBe('C3');
-    expect(child(r.root, 'pageMargins')[0].attrs.left).toBe('0.7');
+    expect(child(r.root, 'pageMargins')[0].attrs.left).toBe('0.5');
+    expect(child(run(cells([['2:2', { value: 1 }]])).root, 'pageMargins')[0].attrs.left).toBe('0.7');
     expect(child(child(r.root, 'sheetViews')[0], 'sheetView')).toHaveLength(1);
   });
   it('declares the relationship namespace only when a child names a relationship', () => {

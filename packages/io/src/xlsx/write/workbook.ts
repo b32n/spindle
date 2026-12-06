@@ -9,6 +9,7 @@ import {
 import type { SpreadsheetDefinedName } from '@b32nio/spindle-shared/export/xlsx';
 import { toFileFormula } from '../future-functions';
 import { NOT_XML } from '../xml';
+import type { WorkbookChild } from './opaque';
 import { NS_MAIN, NS_R, XML_DECLARATION, xmlAttr, xmlText } from './xml';
 
 // ---------------------------------------------------------------------------
@@ -89,6 +90,8 @@ export interface WorkbookSheet {
   name: string;
   /** Position in `sheets` of `workbook.xml.rels` (the id of the relationship that names the sheet's part). */
   relId: string;
+  /** The `sheetId` of the entry: the sheet's place (1 to n), or the id the file gave it (kept content names sheets by it). */
+  sheetId: number;
   state: 'hidden' | 'veryHidden' | undefined;
 }
 
@@ -100,16 +103,25 @@ export interface WorkbookParts {
   names: string | undefined;
   /** The attributes of `calcPr` (always at least `calcId`). */
   calc: string;
+  /** The elements kept as written (S15), each put where CT_Workbook has it. */
+  kept?: Partial<Record<WorkbookChild, string>>;
 }
 
 export function workbookXml(w: WorkbookParts): string {
   return (
     `${XML_DECLARATION}<workbook xmlns="${NS_MAIN}" xmlns:r="${NS_R}">` +
     (w.date1904 ? '<workbookPr date1904="1"/>' : '') +
+    (w.kept?.workbookProtection ?? '') +
     `<bookViews><workbookView xWindow="0" yWindow="0" windowWidth="28800" windowHeight="17000" firstSheet="0" activeTab="${w.active}"/></bookViews>` +
-    `<sheets>${w.sheets.map((s, i) => `<sheet name="${xmlAttr(s.name)}" sheetId="${i + 1}"${s.state === undefined ? '' : ` state="${s.state}"`} r:id="${s.relId}"/>`).join('')}</sheets>` +
+    `<sheets>${w.sheets.map((s) => `<sheet name="${xmlAttr(s.name)}" sheetId="${s.sheetId}"${s.state === undefined ? '' : ` state="${s.state}"`} r:id="${s.relId}"/>`).join('')}</sheets>` +
+    (w.kept?.externalReferences ?? '') +
     (w.names ?? '') +
-    `<calcPr ${w.calc}/></workbook>`
+    `<calcPr ${w.calc}/>` +
+    (w.kept?.oleSize ?? '') +
+    (w.kept?.customWorkbookViews ?? '') +
+    (w.kept?.pivotCaches ?? '') +
+    (w.kept?.extLst ?? '') +
+    '</workbook>'
   );
 }
 

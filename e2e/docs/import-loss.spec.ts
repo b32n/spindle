@@ -65,7 +65,9 @@ test.describe('docs: import loss report and confirmation', () => {
     expect(await lastOpened(page)).toBeUndefined();
 
     await openViaChooser(page, OPEN, await lossyDocx());
-    await dialog(page).getByRole('button', { name: 'Import anyway' }).click();
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
     await expect(doc.editor.locator('h1')).toHaveText('Fixture Title');
     await expect
       .poll(async () => (await lastOpened(page))?.loss.items.map((i) => i.id).sort())

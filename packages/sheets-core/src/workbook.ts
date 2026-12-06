@@ -34,7 +34,7 @@ import {
 } from './defined-names';
 import { DEFINED_NAME_MAX_REFERS_TO, MAX_DEFINED_NAMES, PRINT_AREA_NAME, PRINT_TITLES_NAME, foldDefinedName, isKeptBuiltinName as isKeptBuiltin } from '@b32nio/spindle-shared';
 import * as Y from 'yjs';
-import { attachCollabToWorkbook } from './collab/binding';
+import { SEED_ORIGIN, attachCollabToWorkbook } from './collab/binding';
 import { CollabBlockedError, getCollabBlockers } from './collab/blockers';
 import type { CollabHandle, AttachCollabOptions } from './collab/binding';
 import {
@@ -51,8 +51,19 @@ import {
   writeWorkbookProperties,
   threadKey,
   mergedRegionKey,
+  OPAQUE_EDITS_KEY,
+  writeSheetOpaque,
+  writeKeptHeirs,
+  KEPT_HEIRS_ORIGIN,
+  replaceYDocFromData,
+  assertRoomReplaceable,
 } from './collab/y-schema';
 import { isLineId, sanitizeLineFormat } from './line-format';
+import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
+import { keptAnchorLine, resolveKept } from './kept-resolve';
+import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
+import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
+import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
   sameCalcSettings,
@@ -142,6 +153,16 @@ interface SheetSnapshot {
   colCount: number;
 }
 
+/** A number for the heirs map a sheet holds now (a new map, which every change of them makes, is a new number): `0` for none. */
+const heirsStamps = new WeakMap<object, number>();
+let heirsCount = 0;
+function heirsStamp(heirs: object | undefined): number {
+  if (heirs === undefined) return 0;
+  let n = heirsStamps.get(heirs);
+  if (n === undefined) heirsStamps.set(heirs, (n = ++heirsCount));
+  return n;
+}
+
 export class WorkbookImpl implements Workbook {
   id: string;
   name: string;
@@ -153,6 +174,10 @@ export class WorkbookImpl implements Workbook {
   date1904 = false;
   /** The workbook's calculation settings, stored and written back (not applied: see `CalcSettings`). */
   calcSettings?: CalcSettings;
+  /** What the workbook keeps as written: the graph of kept parts and its own elements (S15). The bytes are `opaqueParts`. Replaced whole, never edited. */
+  opaque?: WorkbookOpaqueData;
+  /** The bytes of the kept parts by hash (content-addressed). */
+  opaqueParts: Map<string, OpaquePart> = new Map();
 
   private events: EventEmitter = new EventEmitter();
   private formulaGraph: FormulaGraphImpl = new FormulaGraphImpl();
@@ -355,6 +380,85 @@ export class WorkbookImpl implements Workbook {
     this.mirrorWorkbookProperties();
     this.recalculateAllFormulas();
     this.events.emit('workbookChange', { action: 'date1904' });
+  }
+
+  /** Hold the bytes of a kept part, by its hash (a part that is not a valid entry, or that the workbook already has, is ignored). */
+  private addOpaquePart(part: OpaquePart): void {
+    if (typeof part === 'object' && part !== null && isOpaqueHash(part.hash) && part.bytes instanceof Uint8Array && !this.opaqueParts.has(part.hash)) this.opaqueParts.set(part.hash, part);
+  }
+
+  /** @internal Parts a peer added to the shared document, verified against their hashes by the collaboration layer (parts are only ever added). */
+  _applyRemoteOpaqueParts(parts: readonly OpaquePart[]): void {
+    for (const part of parts) this.addOpaquePart(part);
+    this.events.emit('workbookChange', { action: 'opaqueParts' });
+  }
+
+  /** @internal The parts a peer's replacement of the room's content left the workbook: only the ones in `hashes` stay (what was added to the shared document is verified and held again as it arrives). */
+  _retainOpaqueParts(hashes: ReadonlySet<string>): void {
+    for (const hash of [...this.opaqueParts.keys()]) if (!hashes.has(hash)) this.opaqueParts.delete(hash);
+  }
+
+  /** @internal Throw (a `RoomGenerationLimitError`) when the workbook is in a room that cannot be replaced once more: a file open calls it before it changes anything. */
+  _assertRoomReplaceable(): void {
+    if (this.collabHandle) assertRoomReplaceable(this.collabHandle.ydoc);
+  }
+
+  /**
+   * @internal A file was loaded into this workbook (`setData`, an import): when the workbook is in a room the room's whole content becomes the loaded workbook, for every
+   * peer (S15, the ruling that kept content reaches peers when a file is opened in a room): the sheets with their ids, cells, names, notes and kept content together, in
+   * one transaction, through the same channel as the rest of the document. Not an undo step (the undo stack of this peer is cleared, as `setData` cleared it). Nothing when not shared.
+   * The room's caps on kept parts are authoritative here (`capPartsForRoom`): a part over them is not written, whatever the import limits were, and what was left out is returned
+   * for the open's report (the graph still names it, and a peer's export says it was left out of the shared workbook).
+   */
+  _mirrorLoadToRoom(): PartsLeftOut | undefined {
+    const handle = this.collabHandle;
+    if (!handle) return undefined;
+    const data = this.getData();
+    const { carried, left } = capPartsForRoom(data.opaqueParts ?? [], new Map((this.opaque?.parts ?? []).map((p) => [p.hash, p.name])));
+    replaceYDocFromData(handle.ydoc, left.count > 0 ? { ...data, opaqueParts: carried } : data, SEED_ORIGIN);
+    handle.undoManager.clear();
+    return left.count > 0 ? left : undefined;
+  }
+
+  /**
+   * What the workbook keeps as written, for the editor's indicator (S15): the workbook's own (external links, pivot caches, custom XML, protection
+   * flags) and each sheet's (drawings, tables, page setup, extensions, page breaks...), and the lines the export tells about content that did not follow the
+   * rows and columns of its sheet (`xlsx.package.keptAnchor`). Nothing here is editable: it is written back as it was, with its ranges where the rows and columns are now.
+   */
+  getPreservedContent(): PreservedContent {
+    // (the canvas asks on every render: the answer is kept while nothing that it is made of has changed: the sheets, their rows and columns (the structure, and the heirs of the
+    // corners a delete took away), the kept graph, the parts. An edit of a cell changes none of them: the kept ranges are resolved from the order of the lines, not the cells)
+    const key = `${this.keptGeneration}|${this.opaqueParts.size}|${[...this.sheets.values()].map((s) => `${s.id}:${s.name}:${(s as SheetImpl).getStructureVersion()}:${heirsStamp(s.config.keptHeirs)}`).join(',')}`;
+    if (this.keptCache?.key !== key) this.keptCache = { key, content: this.preservedContent() };
+    return this.keptCache.content;
+  }
+
+  private keptGeneration = 0;
+  private keptCache: { key: string; content: PreservedContent } | undefined;
+
+  private preservedContent(): PreservedContent {
+    const sheets: PreservedContent['sheets'] = [];
+    const kept = resolveKept(this);
+    const lines = (id: string | undefined): string[] => kept.notes.filter((n) => n.sheetId === id).map(keptAnchorLine);
+    for (const sheet of this.sheets.values()) {
+      const items = sheet.config.opaque === undefined ? [] : sheetItems(sheet.config.opaque);
+      // (a sheet that only remembers its `sheetId` keeps nothing to list)
+      if (items.length > 0) {
+        const told = lines(sheet.id);
+        sheets.push({ sheetId: sheet.id, name: sheet.name, items, keptInPlace: told.length > 0, told });
+      }
+    }
+    let bytes = 0;
+    for (const part of this.opaqueParts.values()) bytes += part.bytes.byteLength;
+    return { workbook: this.opaque ? workbookItems(this.opaque) : [], sheets, parts: this.opaque?.parts.length ?? 0, bytes, told: lines(undefined) };
+  }
+
+  /** @internal Set the places that hold ranges in the kept parts, found when the file was read (`anchorSheets`). */
+  setPartAnchors(list: readonly OpaquePartAnchors[]): void {
+    if (this.opaque === undefined) return;
+    const { partAnchors: _old, ...rest } = this.opaque;
+    this.opaque = list.length > 0 ? { ...rest, partAnchors: [...list] } : rest;
+    this.keptGeneration++;
   }
 
   /** Store the calculation settings (validated; `undefined` clears them). The editor does not apply them. */
@@ -2161,6 +2265,8 @@ export class WorkbookImpl implements Workbook {
           : undefined,
         autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
         sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
+        opaque: sheet.config.opaque,
+        keptHeirs: sheet.config.keptHeirs ? Array.from(sheet.config.keptHeirs.entries()).map(([k, v]) => [k, { ...v }] as [string, LineHeirs]) : undefined,
       };
 
       const threads = sheet.comments.toJSON();
@@ -2191,13 +2297,15 @@ export class WorkbookImpl implements Workbook {
       date1904: this.date1904 ? true : undefined,
       calcSettings: this.calcSettings ? { ...this.calcSettings } : undefined,
       names: this.names.size > 0 ? this.sortedNames().map((entry) => this.dataOf(entry)) : undefined,
+      opaque: this.opaque,
+      opaqueParts: this.opaqueParts.size > 0 ? [...this.opaqueParts.values()] : undefined,
     };
   }
 
   /**
    * Set complete workbook data from serialized data
    */
-  setData(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean } = {}): void {
+  setData(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean } = {}): void {
     // Clear existing state
     this.sheets.clear();
     this.formulaSheetIds.clear();
@@ -2216,6 +2324,14 @@ export class WorkbookImpl implements Workbook {
     this.defaultColWidth = sanitizeSize(data.defaultColWidth) ?? 100;
     this.date1904 = data.date1904 === true;
     this.calcSettings = sanitizeCalcSettings(data.calcSettings);
+    // What is kept as written: the graph is rebuilt from whatever the data holds, and the parts' bytes are the data's (a document read back
+    // from a shared room brings none: the parts arrive verified and are added as they do, so the ones already held are kept for it)
+    this.opaque = sanitizeWorkbookOpaque(data.opaque);
+    this.keptGeneration++;
+    if (options.keepOpaqueParts !== true || data.opaqueParts !== undefined) {
+      this.opaqueParts = new Map();
+      for (const part of data.opaqueParts ?? []) this.addOpaquePart(part);
+    }
 
     // Restore selection if provided
     if (data.selection) {
@@ -2356,6 +2472,9 @@ export class WorkbookImpl implements Workbook {
           if (clean !== undefined) sheet.config.filters.set(colId, clean);
         }
       }
+      // what the sheet keeps as written (anchored by stable ids in any case)
+      sheet.config.opaque = sanitizeSheetOpaque(sheetData.config.opaque);
+      sheet.config.keptHeirs = sanitizeHeirs(sheetData.config.keptHeirs);
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
       sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
@@ -2590,7 +2709,10 @@ export class WorkbookImpl implements Workbook {
           this.recordHistory();
         }
 
-        SortManager.sortRows(sheet, sortOrder);
+        // (in a room the order maps and the places of the kept ranges that a sort writes are one transaction)
+        const sort = (): void => SortManager.sortRows(sheet, sortOrder);
+        if (this.collabHandle && !this.isApplyingRemoteChange) this.collabHandle.ydoc.transact(sort);
+        else sort();
         // Sorting reorders the data rows, so any formula that references into the
         // sorted range must recompute (SortManager fires notifyStructureChange
         // with affectsFormulas=false — cosmetic-vs-reindex is ambiguous for a
@@ -2707,11 +2829,12 @@ export class WorkbookImpl implements Workbook {
    * there). A load: no history step, no `commentEvent` (these are not the user's own comments); the threads are mirrored to collab and the
    * UI told once a sheet. In a shared workbook the file adds, over all its sheets, only what the limits of `comments.ts` leave room for after
    * the threads the shared state holds (every peer reloads the whole of it on each change): what was left out is returned, so the importer
-   * can report it. A thread of a sheet the room does not hold (every sheet of a file opened into a shared workbook, as its cells) stays in
-   * this copy only: writing it would leave a key nobody reads that counts against the limits.
+   * can report it. `replacesRoom` (a file open: the room's document is replaced by this workbook's, `_mirrorLoadToRoom`): what the room held
+   * is not counted, only the file's own threads are, from nothing. A thread of a sheet the room does not hold is not written here
+   * (the replacement writes it with its sheet).
    */
-  importThreadsOfSheets(sheets: ReadonlyArray<{ sheetId: string; entries: ThreadEntries }>): ThreadsLeftOut {
-    const held = this.collabHandle ? sharedHolding(threadsOfRoomSheets(this.collabHandle.ydoc)) : undefined;
+  importThreadsOfSheets(sheets: ReadonlyArray<{ sheetId: string; entries: ThreadEntries }>, options: { replacesRoom?: boolean } = {}): ThreadsLeftOut {
+    const held = this.collabHandle ? (options.replacesRoom === true ? sharedHolding([]) : sharedHolding(threadsOfRoomSheets(this.collabHandle.ydoc))) : undefined;
     const left = { threadsLeftOut: 0, commentsCut: 0 };
     for (const { sheetId, entries } of sheets) {
       const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
@@ -2829,7 +2952,109 @@ export class WorkbookImpl implements Workbook {
     sheet.__setStructureChangeListener((affectsFormulas, edit) =>
       this.onStructureChange(sheet, affectsFormulas, edit),
     );
-    sheet.__setBeforeDeleteListener((edit) => this.retargetRangeCorners(sheet, edit));
+    sheet.__setBeforeDeleteListener((edit) => {
+      this.retargetRangeCorners(sheet, edit);
+      this.recordKeptHeirs(sheet, edit);
+    });
+    sheet.__setRowsPermutedListener((rows) => this.keepKeptRangesInPlace(sheet.id, rows));
+  }
+
+  /**
+   * A sort exchanged the ids of rows: a range of kept content is the place it names, not the rows that were there, so the ids at its corners are the ids now at those places.
+   * The one edit of kept anchors (everything else only reads the order maps); in a room it is written in the transaction that carries the sort (a sort already writes the order
+   * maps of its sheet whole, so two sorts at once are last writer's, as they are for the rows).
+   */
+  private keepKeptRangesInPlace(sheetId: string, rows: ReadonlyMap<string, string>): void {
+    const changes = this.editKeptAnchors((anchors, own) => moveRowIds(anchors, own, sheetId, rows));
+    if (!this.collabHandle || this.isApplyingRemoteChange) return;
+    this.collabHandle.ydoc.transact(() => this.writeKeptAnchors(changes));
+  }
+
+  /**
+   * Before a delete drops rows or columns: every corner of a range of kept content that is among them gets its heirs (`kept-heirs.ts`): the lines next to the deleted block, so the
+   * corner is the first of them that stays, wherever the rows and columns are by then (an insert before it, a delete by another peer at the same moment). The range is not edited:
+   * what it is now is worked out when it is read, from the order maps and these heirs, which is why two peers deleting next to each other end with the same ranges whatever the order they
+   * arrive in. A range of which nothing stays is told and kept where the file had it. The heirs are written to the room with the delete (`onStructureChange` carries them in its
+   * transaction, a key for each corner, so two peers' heirs never overwrite each other), and an undo takes the delete back, which makes the heirs unused.
+   */
+  private recordKeptHeirs(edited: SheetImpl, edit: StructuralEdit): void {
+    if (edit.count <= 0) return;
+    const axis: Axis = edit.axis;
+    const rows = axis === 'row';
+    const corners = new Set<string>();
+    for (const sheet of this.sheets.values()) {
+      const data = (sheet as SheetImpl).config.opaque;
+      for (const f of data?.fragments ?? []) if (f.anchors !== undefined) cornerIds(f.anchors, sheet.id, edited.id, axis, corners);
+      if (sheet === edited) {
+        for (const e of data?.ignoredErrors ?? []) {
+          for (const r of e.regions) for (const id of rows ? [r.startRowId, r.endRowId] : [r.startColId, r.endColId]) corners.add(id);
+        }
+      }
+    }
+    for (const entry of this.opaque?.partAnchors ?? []) cornerIds(entry.anchors, entry.sheet ?? '', edited.id, axis, corners);
+    const existing = edited.config.keptHeirs;
+    if (corners.size === 0 && (existing?.size ?? 0) === 0) return;
+    const entries = heirsForDelete(existing, corners, axis, edit.start, edit.count, {
+      idAt: (i) => (rows ? edited.getRowId(i) : edited.getColId(i)),
+      ensure: (i) => (rows ? edited.ensureRowId(i) : edited.ensureColId(i)),
+      indexOf: (id) => (rows ? edited.getRowIndex(id) : edited.getColIndex(id)),
+      size: rows ? edited.rowCount : edited.colCount,
+    });
+    if (entries.size === 0) return;
+    edited.config.keptHeirs = new Map([...(existing ?? []), ...entries]);
+    this.pendingHeirsWrite = { sheet: edited, entries };
+  }
+
+  private pendingHeirsWrite: { sheet: SheetImpl; entries: Map<string, LineHeirs> } | undefined;
+
+  /** Apply `edit` to the anchors of every kept fragment and of the kept parts; returns what changed (the sheets whose kept content, and whether the kept graph). */
+  private editKeptAnchors(edit: (anchors: readonly OpaqueAnchorData[], own: string) => readonly OpaqueAnchorData[]): { touched: SheetImpl[]; graphChanged: boolean } {
+    const touched: SheetImpl[] = [];
+    for (const sheet of this.sheets.values()) {
+      const data = (sheet as SheetImpl).config.opaque;
+      if (data === undefined) continue;
+      let changed = false;
+      const fragments = data.fragments.map((f) => {
+        const anchors = f.anchors === undefined ? undefined : edit(f.anchors, sheet.id);
+        if (anchors === f.anchors) return f;
+        changed = true;
+        return { ...f, anchors: anchors as OpaqueAnchorData[] };
+      });
+      if (!changed) continue;
+      (sheet as SheetImpl).config.opaque = { ...data, fragments };
+      touched.push(sheet as SheetImpl);
+    }
+    let graphChanged = false;
+    if (this.opaque?.partAnchors !== undefined) {
+      const partAnchors = this.opaque.partAnchors.map((entry) => {
+        const anchors = edit(entry.anchors, entry.sheet ?? '');
+        if (anchors === entry.anchors) return entry;
+        graphChanged = true;
+        return { ...entry, anchors: anchors as OpaqueAnchorData[] };
+      });
+      if (graphChanged) {
+        this.opaque = { ...this.opaque, partAnchors };
+        this.keptGeneration++;
+      }
+    }
+    return { touched, graphChanged };
+  }
+
+  /** Write the heirs of deleted corners to the room (inside the caller's transaction): one key each. */
+  private writeKeptHeirs(sheet: SheetImpl, entries: ReadonlyMap<string, LineHeirs>): void {
+    const ySheet = getWorkbookYTypes(this.collabHandle!.ydoc).sheets.get(sheet.id);
+    if (ySheet) writeKeptHeirs(getSheetYTypes(ySheet).meta, entries);
+  }
+
+  /** Write kept content that changed to the room (inside the caller's transaction). */
+  private writeKeptAnchors(changes: { touched: SheetImpl[]; graphChanged: boolean }): void {
+    if (changes.touched.length === 0 && !changes.graphChanged) return;
+    const types = getWorkbookYTypes(this.collabHandle!.ydoc);
+    if (changes.graphChanged) types.meta.set('opaque', sanitizeWorkbookOpaque(this.opaque));
+    for (const sheet of changes.touched) {
+      const ySheet = types.sheets.get(sheet.id);
+      if (ySheet) writeSheetOpaque(getSheetYTypes(ySheet).meta, sheet.config.opaque);
+    }
   }
 
   /**
@@ -2851,12 +3076,15 @@ export class WorkbookImpl implements Workbook {
     if (affectsFormulas) this.recalculateAllFormulas();
     if (this.collabHandle) {
       const ydoc = this.collabHandle.ydoc;
+      // (the heirs of the corners a delete took away were worked out before it: they go out first, outside the undo, so a peer that has the delete has them, and an undo keeps them)
+      if (this.pendingHeirsWrite) ydoc.transact(() => this.writeKeptHeirs(this.pendingHeirsWrite!.sheet, this.pendingHeirsWrite!.entries), KEPT_HEIRS_ORIGIN);
       ydoc.transact(() => {
         this.mirrorSheetStructure(sheetId);
         for (const { sheetId: id, row, col } of shifted) this.mirrorCellWrite(id, row, col);
         this.mirrorNames(namesChanged);
       });
     }
+    this.pendingHeirsWrite = undefined;
   }
 
   /**
@@ -2930,7 +3158,7 @@ export class WorkbookImpl implements Workbook {
     this.isUndoing = true;
     this.isApplyingRemoteChange = true;
     try {
-      this.setData(data);
+      this.setData(data, { keepOpaqueParts: true });
     } finally {
       this.isUndoing = wasUndoing;
       this.isApplyingRemoteChange = false;
@@ -3197,6 +3425,10 @@ export class WorkbookImpl implements Workbook {
       if (hasSheetProperties(sheet.config)) stampSchemaVersion(ydoc);
       writeSheetProperties(t.meta, sheet.config);
       setOrDelete(t.meta, 'sortOrder', sheet.config.sortOrder);
+      // how many times rows or columns were inserted or deleted on a sheet that keeps content (S15): what the export and the indicator tell about content that
+      // stayed where the file had it comes from it. Written only when there is one (the schema version is stamped before the first write)
+      if (sheet.config.opaque?.edits !== undefined) stampSchemaVersion(ydoc);
+      setOrDelete(t.meta, OPAQUE_EDITS_KEY, sheet.config.opaque?.edits);
       // Merged regions: keyed by composite stable-ID key so concurrent
       // merges of different ranges by different peers both survive.
       const mergedByKey = new Map<string, MergedRegion>();

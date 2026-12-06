@@ -363,7 +363,7 @@ async function kitchenSink(): Promise<Uint8Array> {
       'xl/embeddings/oleObject1.bin': 'x',
       'xl/ctrlProps/ctrlProp1.xml': '<formControlPr/>',
       'xl/connections.xml': '<connections><connection id="1"/></connections>',
-      'customXml/item1.xml': '<x/>',
+      'xl/diagrams/data1.xml': '<x/>',
     },
   });
 }
@@ -970,6 +970,24 @@ describe('drawing objects', () => {
     expect(item(report, 'xlsx.images')).toMatchObject({ count: 1 });
   });
 
+  it('counts a control that names an ActiveX relationship apart from the form controls, as lost (ActiveX is never kept), and the form controls as kept', async () => {
+    const bytes = await build({
+      sheets: [{ name: 'D', tail: '<controls><control shapeId="1" r:id="rId1"/><control shapeId="2" r:id="rId2"/><control shapeId="3"/></controls>', rels: [rel('rId1', 'control', '../activeX/activeX1.xml'), rel('rId2', 'ctrlProp', '../ctrlProps/ctrlProp1.xml')] }],
+    });
+    const report = await full(bytes);
+    expect(item(report, 'xlsx.objects.activeX')).toMatchObject({ count: 1, where: ['D'], effect: expect.stringMatching(/^lost: /) });
+    expect(item(report, 'xlsx.objects.formControls')).toMatchObject({ count: 2, state: 'kept' });
+  });
+
+  it('counts what no sheet or drawing holds by its part, as lost: nothing names the part, so it is not kept', async () => {
+    const bytes = await build({ files: { 'xl/charts/chart1.xml': '<c/>', 'xl/media/image1.png': 'x', 'xl/ctrlProps/ctrlProp1.xml': '<c/>', 'xl/embeddings/oleObject1.bin': 'x' } });
+    const report = await full(bytes);
+    for (const id of ['xlsx.charts', 'xlsx.images', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects']) {
+      expect(item(report, id)).toMatchObject({ count: 1, effect: expect.stringMatching(/^lost: /) });
+      expect(item(report, id)?.state).toBeUndefined();
+    }
+  });
+
   it('falls back to the control and embedding parts when the sheet does not list them', async () => {
     const bytes = await build({ files: { 'xl/ctrlProps/ctrlProp1.xml': '<formControlPr/>', 'xl/ctrlProps/ctrlProp2.xml': '<formControlPr/>', 'xl/embeddings/oleObject1.bin': 'x' } });
     const report = await full(bytes);
@@ -1015,9 +1033,10 @@ describe('package level', () => {
       },
     });
     const report = await full(bytes);
+    // (custom XML is kept as written, so it is not among the parts nothing reads)
     expect(item(report, 'xlsx.package.unaccountedParts')).toMatchObject({
-      count: 3,
-      where: ['customXml/item1.xml', 'xl/dialogsheets/sheet1.xml', 'xl/diagrams/data1.xml'],
+      count: 2,
+      where: ['xl/dialogsheets/sheet1.xml', 'xl/diagrams/data1.xml'],
     });
     expect(ids(await detectXlsxLoss(bytes))).toEqual([]);
   });

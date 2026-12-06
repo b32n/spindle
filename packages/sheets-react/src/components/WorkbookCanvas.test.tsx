@@ -4,6 +4,10 @@ import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { WorkbookProvider } from '../context/WorkbookContext';
 import { WorkbookCanvas } from './WorkbookCanvas';
 import * as fileIo from '../file-io';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
+import type { ImportLossReport } from '@b32nio/spindle-shared';
 
 // The toolbar is replaced by a stub that keeps the `onOpenFile` the canvas gives it, so the test can open a file as the Open button would.
 let onOpenFile: ((file: File) => Promise<void>) | undefined;
@@ -54,7 +58,7 @@ describe('WorkbookCanvas importLimits', () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     const opened: unknown[] = [];
     await render({ importLimits: { maxTotalCells: 7 }, onFileOpened: (info) => opened.push(info) })(csv());
-    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: { maxTotalCells: 7 } });
+    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: { maxTotalCells: 7 }, replaceSharedWorkbook: false });
     expect(opened).toMatchObject([{ fileName: 'data.csv', warnings: [], loss: { items: [] } }]);
     spy.mockRestore();
   });
@@ -62,14 +66,14 @@ describe('WorkbookCanvas importLimits', () => {
   it('passes no limits when the prop is not given (the reader defaults)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({})(csv());
-    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined });
+    expect(spy).toHaveBeenCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, replaceSharedWorkbook: false });
     spy.mockRestore();
   });
 
   it('hands recalculateOnLoad to the import (off unless the host asks)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({ recalculateOnLoad: true })(csv());
-    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, recalculateOnLoad: true });
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, recalculateOnLoad: true, replaceSharedWorkbook: false });
     await render({})(csv());
     expect(spy.mock.lastCall?.[2]?.recalculateOnLoad).toBeUndefined();
     spy.mockRestore();
@@ -78,7 +82,7 @@ describe('WorkbookCanvas importLimits', () => {
   it('hands maxArrayCells to the import (the reader default unless the host sets it)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({ maxArrayCells: 50 })(csv());
-    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxArrayCells: 50 });
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxArrayCells: 50, replaceSharedWorkbook: false });
     await render({})(csv());
     expect(spy.mock.lastCall?.[2]?.maxArrayCells).toBeUndefined();
     spy.mockRestore();
@@ -87,7 +91,7 @@ describe('WorkbookCanvas importLimits', () => {
   it('hands maxStyles to the import (the default unless the host sets it)', async () => {
     const spy = jest.spyOn(fileIo, 'importWorkbookFile');
     await render({ maxStyles: 7 })(csv());
-    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxStyles: 7 });
+    expect(spy).toHaveBeenLastCalledWith(expect.any(WorkbookImpl), expect.any(File), { limits: undefined, maxStyles: 7, replaceSharedWorkbook: false });
     await render({})(csv());
     expect(spy.mock.lastCall?.[2]?.maxStyles).toBeUndefined();
     spy.mockRestore();
@@ -166,5 +170,64 @@ describe('WorkbookCanvas toolbar: underline, strike and fill', () => {
     toolbar.onBackgroundColor?.(undefined);
     expect(styleOf(again)?.fillPattern).toBeUndefined();
     expect(styleOf(again)?.patternColor).toBeUndefined();
+  });
+});
+
+describe('WorkbookCanvas opening a file with kept content in a shared workbook (S15)', () => {
+  beforeAll(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+  });
+  afterAll(() => jest.restoreAllMocks());
+  afterEach(() => __resetInMemoryRooms());
+
+  const file = (): File => new File([readFileSync(resolve(__dirname, '../../../../fixtures/xlsx/charts.xlsx'))], 'charts.xlsx');
+  async function ask(wb: WorkbookImpl, accept = false): Promise<ImportLossReport> {
+    const reports: ImportLossReport[] = [];
+    onOpenFile = undefined;
+    renderToStaticMarkup(
+      <WorkbookProvider workbook={wb}>
+        <WorkbookCanvas
+          fileActions
+          importConfirmation={async (report) => {
+            reports.push(report);
+            return accept;
+          }}
+        />
+      </WorkbookProvider>
+    );
+    await (onOpenFile as unknown as (f: File) => Promise<void>)(file());
+    return reports[0];
+  }
+
+  it('tells before the file is opened that it replaces the shared workbook for everyone, and says nothing of the kind in a workbook that is not shared', async () => {
+    const plain = await ask(new WorkbookImpl('wb', 'WB'));
+    expect(plain.items.map((i) => i.id)).not.toContain('xlsx.package.roomReplaced');
+    expect(plain.items.length).toBeGreaterThan(0);
+    const shared = new WorkbookImpl('wb', 'WB');
+    const handle = await shared.attachCollab(new InMemoryProvider(), { userId: 'a', displayName: 'A', color: '#123456' }, { roomId: 'canvas-room' });
+    const report = await ask(shared);
+    expect(report.items.find((i) => i.id === 'xlsx.package.roomReplaced')).toMatchObject({ state: 'lost', count: 1 });
+    handle.detach();
+  });
+
+  it('declined, the shared workbook is as it was; confirmed, it is replaced for the peers too and a peer keeps the kept content', async () => {
+    const identity = (n: string) => ({ userId: n, displayName: n, color: '#123456' });
+    const shared = new WorkbookImpl('wb', 'WB');
+    shared.setCellValue(undefined, 0, 0, 'room');
+    const ha = await shared.attachCollab(new InMemoryProvider(), identity('a'), { roomId: 'canvas-replace' });
+    const peer = new WorkbookImpl('p', 'P');
+    const hb = await peer.attachCollab(new InMemoryProvider(), identity('b'), { roomId: 'canvas-replace' });
+    await new Promise((r) => setTimeout(r, 40));
+    await ask(shared, false);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(peer.getSheet().getCell(0, 0)?.value).toBe('room');
+    expect(peer.opaque).toBeUndefined();
+    await ask(shared, true);
+    await new Promise((r) => setTimeout(r, 40));
+    expect(peer.opaque).toBeDefined();
+    expect(peer.opaqueParts.size).toBe(shared.opaqueParts.size);
+    expect(peer.getSheet().getCell(0, 0)?.value).not.toBe('room');
+    ha.detach();
+    hb.detach();
   });
 });

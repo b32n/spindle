@@ -13,6 +13,7 @@ import { sanitizeLineFormat } from './line-format';
 import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
 import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
+import type { SheetOpaqueData } from './opaque';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
 import { getRangeCells } from './utils/range';
@@ -102,6 +103,26 @@ export class SheetImpl implements Sheet {
     this.beforeDeleteListener = listener;
   }
 
+  // Called after a sort with the ids that moved: for each id that sat at a place of the sorted rows, the id that sits there now (the workbook keeps the places of
+  // the ranges of kept content: a range is where it was, not the rows that were there).
+  protected rowsPermutedListener: ((rows: ReadonlyMap<string, string>) => void) | undefined;
+
+  /** @internal Used by the workbook (the ranges of kept content stay at their places when rows are sorted). */
+  __setRowsPermutedListener(listener: ((rows: ReadonlyMap<string, string>) => void) | undefined): void {
+    this.rowsPermutedListener = listener;
+  }
+
+  /** @internal Used by the sort: the ids of the rows at these places were exchanged (`before` and `after` give the id at each place of the rows that were sorted). */
+  notifyRowsPermuted(before: ReadonlyMap<number, string>, after: ReadonlyMap<number, string>): void {
+    if (this.rowsPermutedListener === undefined) return;
+    const moved = new Map<string, string>();
+    for (const [place, id] of before) {
+      const now = after.get(place);
+      if (now !== undefined && now !== id) moved.set(id, now);
+    }
+    if (moved.size > 0) this.rowsPermutedListener(moved);
+  }
+
   /** @internal Used by the workbook (recalc + collab mirror). */
   __setStructureChangeListener(listener: ((affectsFormulas: boolean, edit?: StructuralEdit) => void) | undefined): void {
     this.structureChangeListener = listener;
@@ -123,6 +144,11 @@ export class SheetImpl implements Sheet {
    */
   getContentVersion(): number {
     return this.cells.version + this.structureVersion;
+  }
+
+  /** A number that is different after any change to the order of rows and columns or the settings of the sheet, and not after an edit of a cell (what the kept ranges are resolved from). */
+  getStructureVersion(): number {
+    return this.structureVersion;
   }
 
   protected notifyStructureChange(affectsFormulas = false, edit?: StructuralEdit): void {
@@ -374,6 +400,7 @@ export class SheetImpl implements Sheet {
   insertRows(startRow: number, count: number): void {
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow, count);
     this.rowCount += count;
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'row', kind: 'insert', start: startRow, count });
   }
 
@@ -382,12 +409,14 @@ export class SheetImpl implements Sheet {
     this.removeOrderRange(this.rowOrder, this.rowIdToIndex, startRow, count, /*isRow*/ true);
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow + count, -count, startRow);
     this.rowCount = Math.max(0, this.rowCount - count);
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'row', kind: 'delete', start: startRow, count });
   }
 
   insertCols(startCol: number, count: number): void {
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol, count);
     this.colCount += count;
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'col', kind: 'insert', start: startCol, count });
   }
 
@@ -396,6 +425,7 @@ export class SheetImpl implements Sheet {
     this.removeOrderRange(this.colOrder, this.colIdToIndex, startCol, count, /*isRow*/ false);
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol + count, -count, startCol);
     this.colCount = Math.max(0, this.colCount - count);
+    this.noteStructuralEdit();
     this.notifyStructureChange(true, { axis: 'col', kind: 'delete', start: startCol, count });
   }
 
@@ -750,6 +780,22 @@ export class SheetImpl implements Sheet {
   setSortRegion(range: Range | undefined): void {
     this.config.sortRegion = range === undefined ? undefined : this.regionOf(range);
     this.notifyStructureChange();
+  }
+
+  /** Set what the sheet keeps as written (S15; `undefined` clears it). Not an edit: the content is only ever replaced whole, when a file is opened. */
+  setOpaque(data: SheetOpaqueData | undefined): void {
+    this.config.opaque = data;
+    this.notifyStructureChange();
+  }
+
+  /**
+   * Rows or columns were inserted or deleted while the sheet keeps content: counted in the kept content itself (the snapshot an undo restores holds the count it had,
+   * and the shared document holds it as a flat key of the sheet's meta), so what the export and the indicator say about kept content that stayed where the file had
+   * it comes from state every peer has. A new object each time: the old one may be in a snapshot.
+   */
+  private noteStructuralEdit(): void {
+    const kept = this.config.opaque;
+    if (kept !== undefined) this.config.opaque = { ...kept, edits: (kept.edits ?? 0) + 1 };
   }
 
   private regionOf(range: Range): MergedRegion {

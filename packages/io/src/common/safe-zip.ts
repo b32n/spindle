@@ -119,6 +119,16 @@ export interface ImportLimits {
    * one is not applied (the rows the file hid stay hidden).
    */
   maxFilterItems: number;
+  /**
+   * XLSX only. Uncompressed bytes of one part kept as written (a drawing, a chart, an image, a pivot cache, an embedded workbook...). A kept
+   * element whose parts include a larger one is left out whole (never cut), with a loss item. Every kept byte is also in the editor's model
+   * and, in a shared workbook, in the shared document.
+   */
+  maxOpaquePartBytes: number;
+  /** XLSX only. Uncompressed bytes of all the parts kept as written, together (equal parts count once). Past it the elements that do not fit are left out whole, with a loss item. */
+  maxOpaqueTotalBytes: number;
+  /** XLSX only. Parts kept as written over the whole package (one element may also keep at most 256 parts, through relationships at most 8 deep). Past it the elements that do not fit are left out whole. */
+  maxOpaqueParts: number;
 }
 
 /**
@@ -162,6 +172,9 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxComments: 100_000,
   maxCommentChars: 16 * 1024 * 1024,
   maxFilterItems: 100_000,
+  maxOpaquePartBytes: 16 * MB,
+  maxOpaqueTotalBytes: 64 * MB,
+  maxOpaqueParts: 10_000,
 };
 
 export interface SafeZipOptions {

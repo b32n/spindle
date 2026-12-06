@@ -53,7 +53,8 @@ import { validateXlsxPackage } from './validate-package';
 //                           them (it stopped at the last cell), the own reader keeps them as it keeps the default formats of the same columns and rows
 //   comments                a sheet's notes and threaded comments (S9, `threads`): the old reader imported no comments at all
 //   newWarning              a warning the old reader did not have, of one of the kinds listed in NEW_WARNINGS (a missing
-//                           relationship, a duplicate sheet name, a damaged sheet, a cell that is not a number or a date); any
+//                           relationship, a duplicate sheet name, a damaged sheet, a cell that is not a number or a date, content kept as
+//                           written (S15) that was left out: a part nothing names, an element that is not valid); any
 //                           other new warning is a difference that fails the test
 //
 // What the old reader could not read at all (it threw) is listed separately: the own reader must read it or refuse it with an
@@ -73,7 +74,7 @@ const manifest = JSON.parse(readFileSync(resolve(__dirname, '../../../../fixture
  * Fixtures added to the corpus after the oracle was frozen: the old reader was never run on them and cannot be (it is gone), so they have no entry and are not
  * compared. Each is held to its own goldens (`fixtures/xlsx/goldens`), and the test below keeps this list honest: the oracle has no entry for exactly these.
  */
-const AFTER_THE_ORACLE: ReadonlySet<string> = new Set(['formula-too-long', 'filters-icons-x14']);
+const AFTER_THE_ORACLE: ReadonlySet<string> = new Set(['formula-too-long', 'filters-icons-x14', 'opaque-extras', 'edge-opaque-hostile']);
 const committed = manifest.fixtures.filter((f) => !f.generatedAtRuntime && !AFTER_THE_ORACLE.has(f.id));
 
 type Category =
@@ -141,6 +142,8 @@ const NEW_WARNINGS: RegExp[] = [
   /^The hyperlink at .* names the relationship .*, which the sheet does not have\.$/,
   /^The sheet ".*" is not well-formed XML; it was read as far as the damage/,
   /^[^!]+![A-Z]+\d+: ".*" is not a (number|date); imported as text$/,
+  // kept content (S15): the old reader kept none, so what the own reader cannot keep (a part no relationship names) is told
+  /^.+: part was not kept: no relationship of the workbook or of a kept sheet or part names it\.$/,
 ];
 
 /** The old reader's name for a built-in number format, and the code the own reader gives it. */
@@ -155,8 +158,8 @@ const BUILTIN_RENAMES: Record<string, string> = {
   'mmss.0': 'mm:ss.0',
 };
 
-/** What the e2e files show of the named improvements: the files with column or row default formats or a default column width (S6), the rest are identical. */
-const E2E_IMPROVEMENTS: Record<string, number> = { lineFormats: 5 };
+/** What the e2e files show of the named improvements: the files with column or row default formats or a default column width (S6), and the chart part of the frozen features workbook that no drawing names (told, S15); the rest are identical. */
+const E2E_IMPROVEMENTS: Record<string, number> = { lineFormats: 5, newWarning: 1 };
 
 const addressOf = (key: string): string => {
   const [r, c] = key.split(':').map(Number);
@@ -720,6 +723,7 @@ describe('differential: the named improvements are no wider than their names', (
       'The sheet "S" is not well-formed XML; it was read as far as the damage (3 cells).',
       'S!B2: "12abc" is not a number; imported as text',
       'S!B2: "2020-02-30" is not a date; imported as text',
+      'xl/charts/chart1.xml: part was not kept: no relationship of the workbook or of a kept sheet or part names it.',
     ];
     for (const w of kinds) expect(diff({ value: 1 }, { value: 1 }, {}, [], [w])).toEqual({ unexplained: [], seen: ['newWarning'] });
     expect(diff({ value: 1 }, { value: 1 }, {}, [], ['something new']).unexplained).toEqual(['new warning of no listed kind: something new']);

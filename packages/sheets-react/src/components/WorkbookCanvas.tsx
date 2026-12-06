@@ -16,6 +16,7 @@ import { CommentsPanel } from './CommentsPanel';
 import { COMMENTS_PANEL_SELECTOR, openCommentsFromKey } from './commentsPanelText';
 import { LinkBar } from './LinkBar';
 import { FilterLimitNotice } from './FilterLimitNotice';
+import { PreservedContentNotice } from './PreservedContentNotice';
 import { nextLink } from './linkActions';
 import { useLinkFollow } from './useLinkFollow';
 import { ContextMenu } from './ContextMenu';
@@ -547,8 +548,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   const handleOpenFile = useCallback(async (file: File) => {
     try {
       // Ask before replacing the workbook if the file has things we can't import.
-      if (!(await confirmImport(file, await inspectWorkbookFile(file)))) return;
-      const { warnings, loss } = await importWorkbookFile(workbook, file, { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad });
+      const inRoom = workbook.getCollabHandle() !== null;
+      if (!(await confirmImport(file, await inspectWorkbookFile(file, { inRoom })))) return;
+      const { warnings, loss } = await importWorkbookFile(workbook, file, { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, replaceSharedWorkbook: inRoom });
       // setData swapped every sheet; drop any state pointing into the old one.
       setActiveCell(null);
       setEditingCell(null);
@@ -1387,6 +1389,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
 
       {/* The filter has more rows than the editor checks (always in the page, so a screen reader hears it when it appears) */}
       <FilterLimitNotice text={filterLimitNotice(workbook.getSheet())} />
+
+      {/* What the workbook keeps as written and the editor does not show (drawings, pivot tables, page setup...): a button that lists it */}
+      <PreservedContentNotice content={workbook.getPreservedContent()} activeSheetId={workbook.activeSheetId} />
 
       {/* The link of the selected cell, where it goes and a button that follows it */}
       {links.link !== undefined && !editingCell && <LinkBar link={links.link} message={links.message} idBase={`link-bar-${linkBarId}`} onFollow={links.follow} />}

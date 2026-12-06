@@ -84,8 +84,8 @@ const EXTRA: ColumnFilter = { column: 1, type: 'text', criteria: { type: 'extra'
 describe('schema 6: filters and links in the Y layout', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('is version 6; a workbook with every construct hydrates as flat keys, with arrays, and no nested map', () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(6);
+  it('is version 7; a workbook with every construct hydrates as flat keys, with arrays, and no nested map', () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(7);
     const { wb, s1 } = seeded();
     const sheet = wb.getSheet(s1);
     sheet.setAutoFilter(R(0, 0, 5, 1), true);
@@ -96,7 +96,7 @@ describe('schema 6: filters and links in the Y layout', () => {
     wb.setCell(s1, 2, 0, { hyperlink: 'https://a.example' });
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, wb.getData());
-    expect(readSchemaVersion(ydoc)).toBe(6);
+    expect(readSchemaVersion(ydoc)).toBe(7);
     const t = sheetTypes(ydoc, s1);
     expect(t.meta.get('autoFilter')).toEqual({ ...sheet.config.autoFilter });
     expect(t.meta.get('sortRegion')).toEqual({ ...sheet.config.sortRegion });
@@ -133,17 +133,17 @@ describe('schema 6: filters and links in the Y layout', () => {
     expect(back.sheets[0].config.sortRegion).toBeUndefined();
   });
 
-  it('a client attaching stamps the room at 6; an older room (no key, or 5) loads; a newer one is refused', async () => {
+  it('a client attaching stamps the room at 7; an older room (no key, or 5) loads; a newer one is refused', async () => {
     for (const version of [undefined, 1, 5]) {
       const a = new WorkbookImpl('room', 'WB');
       a.setCellValue(undefined, 0, 0, 'hello');
       const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: `old-${version}` });
-      expect(readSchemaVersion(ha.ydoc)).toBe(6);
+      expect(readSchemaVersion(ha.ydoc)).toBe(7);
       if (version === undefined) ha.ydoc.getMap('meta').delete('schemaVersion');
       else ha.ydoc.getMap('meta').set('schemaVersion', version);
       const c = new WorkbookImpl('c', 'C');
       const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: `old-${version}` });
-      expect(readSchemaVersion(hc.ydoc)).toBe(6);
+      expect(readSchemaVersion(hc.ydoc)).toBe(7);
       expect(c.getCell(undefined, 0, 0)?.value).toBe('hello');
       ha.detach();
       hc.detach();
@@ -173,7 +173,7 @@ describe('a version 5 client is refused after the first write of each construct'
     expect(readSchemaVersion(handle.ydoc)).toBe(5);
     expect(() => assertSchemaVersion(handle.ydoc, 5)).not.toThrow();
     write(wb, s1);
-    expect(readSchemaVersion(handle.ydoc)).toBe(6);
+    expect(readSchemaVersion(handle.ydoc)).toBe(7);
     expect(() => assertSchemaVersion(handle.ydoc, 5)).toThrow(CollabSchemaVersionError);
     expect(() => assertSchemaVersion(handle.ydoc)).not.toThrow();
     handle.detach();
@@ -199,14 +199,14 @@ describe('a version 5 client is refused after the first write of each construct'
     const { wb, handle } = await oldRoom('gate-later');
     wb.setFilter(0, CUSTOM);
     wb.setFilter(1, { column: 1, type: 'number', criteria: { type: 'greaterThan', value: 2 } });
-    expect(readSchemaVersion(handle.ydoc)).toBe(6);
+    expect(readSchemaVersion(handle.ydoc)).toBe(7);
     handle.detach();
   });
 
   it('a version 4 room is stamped 6 as well', async () => {
     const { wb, s1, handle } = await oldRoom('gate-v4', 4);
     wb.getSheet(s1).setAutoFilter(R(0, 0, 5, 1));
-    expect(readSchemaVersion(handle.ydoc)).toBe(6);
+    expect(readSchemaVersion(handle.ydoc)).toBe(7);
     handle.detach();
   });
 
@@ -251,7 +251,7 @@ async function racePeers(room: string) {
 describe.each([['B then C'], ['C then B']])('concurrent first writes into a version 5 room (released %s)', (order) => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('two peers write the first object hyperlink: both keep theirs, the room is at 6, every peer has the same state', async () => {
+  it('two peers write the first object hyperlink: both keep theirs, the room is at 7, every peer has the same state', async () => {
     const { a, b, c, s1, ha, hb, hc, release, detach } = await racePeers('race-links');
     expect(readSchemaVersion(hb.ydoc)).toBe(5);
     b.setCell(s1, 1, 0, { hyperlink: { location: 'Two!A1', tooltip: 'from B' } });
@@ -264,7 +264,7 @@ describe.each([['B then C'], ['C then B']])('concurrent first writes into a vers
     }
     expect(stateOf(b)).toEqual(stateOf(a));
     expect(stateOf(c)).toEqual(stateOf(a));
-    for (const h of [ha, hb, hc]) expect(readSchemaVersion(h.ydoc)).toBe(6);
+    for (const h of [ha, hb, hc]) expect(readSchemaVersion(h.ydoc)).toBe(7);
     detach();
   });
 
@@ -283,7 +283,7 @@ describe.each([['B then C'], ['C then B']])('concurrent first writes into a vers
     }
     expect(stateOf(b)).toEqual(stateOf(a));
     expect(stateOf(c)).toEqual(stateOf(a));
-    for (const h of [ha, hb, hc]) expect(readSchemaVersion(h.ydoc)).toBe(6);
+    for (const h of [ha, hb, hc]) expect(readSchemaVersion(h.ydoc)).toBe(7);
     detach();
   });
 
@@ -296,7 +296,7 @@ describe.each([['B then C'], ['C then B']])('concurrent first writes into a vers
     expect([R(0, 0, 5, 1), R(0, 0, 3, 0)]).toContainEqual(winner);
     expect(stateOf(b)).toEqual(stateOf(a));
     expect(stateOf(c)).toEqual(stateOf(a));
-    expect(readSchemaVersion(ha.ydoc)).toBe(6);
+    expect(readSchemaVersion(ha.ydoc)).toBe(7);
     detach();
   });
 

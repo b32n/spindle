@@ -6,6 +6,86 @@
     "defaultColWidth": 100,
     "defaultRowHeight": 20,
     "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 3604,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.png"
+            },
+            {
+              "id": "rId2",
+              "kind": "image",
+              "target": "xl/media/image2.jpg"
+            },
+            {
+              "id": "rId3",
+              "kind": "image",
+              "target": "xl/media/image3.gif"
+            },
+            {
+              "id": "rId4",
+              "kind": "image",
+              "target": "xl/media/image4.png"
+            },
+            {
+              "id": "rId5",
+              "kind": "image",
+              "target": "xl/media/image5.svg"
+            },
+            {
+              "id": "rId6",
+              "kind": "image",
+              "target": "xl/media/image6.emf"
+            }
+          ],
+          "sha256": "cbe6e007385882456ab0707c2c5cb155b45021e7db741317fb32011d93c0d54a"
+        },
+        {
+          "bytes": 185,
+          "contentType": "image/png",
+          "name": "xl/media/image1.png",
+          "sha256": "55ed1ea3146020643ae56bf8ba65480e906c4ceb97da1e9ca19818a4ee6056f2"
+        },
+        {
+          "bytes": 663,
+          "contentType": "image/jpeg",
+          "name": "xl/media/image2.jpg",
+          "sha256": "266be23bd984ec18dd04e609877aee61ace2251ce2860eaebf9aa6678babd07b"
+        },
+        {
+          "bytes": 42,
+          "contentType": "image/gif",
+          "name": "xl/media/image3.gif",
+          "sha256": "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629"
+        },
+        {
+          "bytes": 147,
+          "contentType": "image/png",
+          "name": "xl/media/image4.png",
+          "sha256": "19ba3941d8bdce95766a0d2d6ad6e6f1ef117bd889691ef695892f830799975b"
+        },
+        {
+          "bytes": 158,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image5.svg",
+          "sha256": "5fd03ae7a83ce7e3327a29d5f4c433932a3fd1132568b6de02e4a1fb968554b2"
+        },
+        {
+          "bytes": 108,
+          "contentType": "image/x-emf",
+          "name": "xl/media/image6.emf",
+          "sha256": "a85f3c810cfb4477bac92855979e6a9c09b3a851132dad564a6fb8293e38eab2"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -22,6 +102,23 @@
           "hiddenCols": [],
           "hiddenRows": [],
           "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

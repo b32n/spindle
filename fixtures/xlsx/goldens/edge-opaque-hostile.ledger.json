@@ -1,0 +1,189 @@
+{
+  "importError": false,
+  "package": "zip",
+  "parts": [
+    {
+      "name": "[Content_Types].xml",
+      "rule": "package.contentTypes",
+      "status": "mapped"
+    },
+    {
+      "name": "_rels/.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "docProps/app.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "docProps/core.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/_rels/workbook.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "loss": [
+        "xlsx.objects.activeX"
+      ],
+      "name": "xl/activeX/activeX1.xml",
+      "rule": "activeX",
+      "status": "dropped"
+    },
+    {
+      "loss": [
+        "xlsx.charts"
+      ],
+      "name": "xl/charts/chart9.xml",
+      "rule": "chart",
+      "status": "dropped"
+    },
+    {
+      "name": "xl/drawings/_rels/drawing1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "loss": [
+        "xlsx.charts"
+      ],
+      "name": "xl/drawings/drawing1.xml",
+      "rule": "drawing",
+      "status": "dropped"
+    },
+    {
+      "name": "xl/drawings/shared.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "loss": [
+        "xlsx.pivotTables"
+      ],
+      "name": "xl/pivotCache/pivotCacheDefinition1.xml",
+      "rule": "pivot",
+      "status": "dropped"
+    },
+    {
+      "name": "xl/pivotTables/_rels/pivotTable1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "loss": [
+        "xlsx.pivotTables"
+      ],
+      "name": "xl/pivotTables/pivotTable1.xml",
+      "rule": "pivot",
+      "status": "dropped"
+    },
+    {
+      "loss": [
+        "xlsx.workbook.externalData"
+      ],
+      "name": "xl/queryTables/queryTable1.xml",
+      "rule": "externalData",
+      "status": "dropped"
+    },
+    {
+      "name": "xl/sharedStrings.xml",
+      "rule": "sharedStrings",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/styles.xml",
+      "rule": "styles",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/tables/_rels/table1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "loss": [
+        "xlsx.tables"
+      ],
+      "name": "xl/tables/table1.xml",
+      "rule": "table",
+      "status": "dropped"
+    },
+    {
+      "name": "xl/workbook.xml",
+      "rule": "workbook",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet2.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet3.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet4.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet5.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet6.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet1.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet2.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet3.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet4.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet5.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet6.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    }
+  ],
+  "totals": {
+    "dropped": 7,
+    "mapped": 23,
+    "opaque": 1,
+    "total": 31,
+    "unaccounted": 0
+  }
+}

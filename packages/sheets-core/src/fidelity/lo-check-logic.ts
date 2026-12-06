@@ -10,8 +10,35 @@ import path from 'node:path';
 /** The nine files of the D8 ledger that are fixtures re-exported (the tenth is generated: `bigWorkbook`): the fixture each one is made from. */
 export const D8 = ['styles-theme', 'number-formats', 'formulas-modern', 'comments', 'filters-sort', 'links', 'layout', 'sheet-properties', 'names-scopes'];
 
-/** Fixtures re-exported for the ledger that came after its ten files (numbered from 11): a filter by the Excel 2010 icon sets in the x14 form of [MS-XLSX], hand-authored, not saved by Excel. */
-export const D8_AFTER = ['filters-icons-x14'];
+/**
+ * Fixtures re-exported for the ledger that came after its ten files (numbered from 11): a filter by the Excel 2010 icon sets in the x14 form of [MS-XLSX]
+ * (hand-authored, not saved by Excel), and the kept content of S15 (12 to 21: charts, pictures, a pivot table and slicer, sparklines, a table, page setup,
+ * protection, an external link, Excel 2010 conditional formats, and the extras: form controls, an embedded object, custom XML...), all hand-authored.
+ */
+export const D8_AFTER = ['filters-icons-x14', 'charts', 'images', 'pivots-slicers', 'sparklines', 'tables', 'print-setup', 'protection', 'references', 'cf-x14', 'opaque-extras'];
+
+/** The workbook surface an edit of the D8 files needs (a `WorkbookImpl` of sheets-core has it). */
+export interface EditableWorkbook {
+  getSheetIdByName(name: string): string | undefined;
+  getSheet(sheetId?: string): { insertRows(at: number, count: number): void; insertCols(at: number, count: number): void; deleteRows(at: number, count: number): void; deleteCols(at: number, count: number): void };
+}
+
+/**
+ * Files of the D8 ledger after the ones above that are a fixture opened, edited and written again (numbered from 22): rows and columns inserted or deleted before
+ * the export, so the owner can check in Excel that what the editor keeps and moves (sparklines, a table, a pivot table and its source, chart series) opens without
+ * a repair prompt and where it should be, and what stays where the file had it (a deleted corner) and what is left out (a sparkline whose cell was deleted) shows as told.
+ * Nothing here is what Excel does: they are what the editor writes.
+ */
+export const D8_EDITED: ReadonlyArray<{ name: string; fixture: string; what: string; edit(wb: EditableWorkbook): void }> = [
+  { name: 'sparklines-shifted', fixture: 'sparklines', what: 'two rows inserted above the sparklines and one column before them', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 2); s.insertCols(0, 1); } },
+  { name: 'tables-shifted', fixture: 'tables', what: 'three rows inserted above the table and two columns before it', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 3); s.insertCols(0, 2); } },
+  { name: 'pivots-shifted', fixture: 'pivots-slicers', what: 'two rows inserted above the pivot table, three rows and a column above and before its source data', edit: (wb) => { wb.getSheet(wb.getSheetIdByName('Pivot')).insertRows(0, 2); const d = wb.getSheet(wb.getSheetIdByName('Data')); d.insertRows(0, 3); d.insertCols(0, 1); } },
+  { name: 'charts-shifted', fixture: 'charts', what: 'two rows inserted above the data of the charts and a column before it (the charts themselves stay where they are: plan S16)', edit: (wb) => { const s = wb.getSheet(); s.insertRows(0, 2); s.insertCols(0, 1); } },
+  { name: 'sparklines-deleted', fixture: 'sparklines', what: 'row 3 deleted (its sparklines go with their cells) and column B deleted (the first column of the data of the others: their data shrinks to the columns that stay, as a range does, not Excel-verified; the sparklines that went with row 3 are told)', edit: (wb) => { const s = wb.getSheet(); s.deleteRows(2, 1); s.deleteCols(1, 1); } },
+];
+
+/** The name of the file a `D8_EDITED` entry is written as (`22-sparklines-shifted.xlsx`). */
+export const editedArtifactName = (index: number): string => `${index + 22}-${D8_EDITED[index].name}.xlsx`;
 
 /**
  * Differences that are known and not the writer's: the fixture, and why LibreOffice shows something else for the re-export. A difference of a
@@ -20,8 +47,6 @@ export const D8_AFTER = ['filters-icons-x14'];
 export const EXPECTED: Readonly<Record<string, string>> = {
   'cell-types': 'an error value in a plain cell is held by the editor as text and written as text (a t="e" #REF! is shown by LibreOffice as #NAME?, the text as #REF!)',
   'formula-too-long': 'LibreOffice does not compile a formula over 8,192 characters either (the 8,193-character one shows as Err:513 in the file); the writer holds it as its value, which LibreOffice shows',
-  tables: 'the table definitions (ListObjects) are not written yet, so the structured references of the formulas have no table to name (opaque parts, S15)',
-  'pivots-slicers': 'the pivot table is not written yet: LibreOffice draws its cells from the pivot definition, which the re-export lacks (opaque parts, S15)',
   'xlsxwriter-rich': 'the file spells SORT `_xlfn.SORT`, which LibreOffice does not know (#NAME?); the writer spells it `_xlfn._xlws.SORT`, so the re-export shows the sorted results',
 };
 

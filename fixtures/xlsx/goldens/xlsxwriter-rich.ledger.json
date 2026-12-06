@@ -28,12 +28,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.charts"
-      ],
       "name": "xl/charts/chart1.xml",
-      "rule": "chart",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/comments1.xml",
@@ -46,28 +43,19 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/drawings/drawing1.xml",
-      "rule": "drawing",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/drawings/vmlDrawing1.vml",
       "rule": "vmlDrawing",
-      "status": "dropped"
+      "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.images"
-      ],
       "name": "xl/media/image1.png",
-      "rule": "media",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "loss": [
@@ -109,9 +97,9 @@
     }
   ],
   "totals": {
-    "dropped": 5,
-    "mapped": 13,
-    "opaque": 0,
+    "dropped": 1,
+    "mapped": 14,
+    "opaque": 3,
     "total": 18,
     "unaccounted": 0
   }

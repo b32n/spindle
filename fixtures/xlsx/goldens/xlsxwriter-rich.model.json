@@ -12,6 +12,42 @@
         "refersTo": "Data!$B$2:$B$3"
       }
     ],
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 1520,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart1.xml",
+          "sha256": "79258bb9fcb15c2447e6138ecffc2f0016680dd7e76abde44388aa7e401a6160"
+        },
+        {
+          "bytes": 1783,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.png"
+            },
+            {
+              "id": "rId2",
+              "kind": "chart",
+              "target": "xl/charts/chart1.xml"
+            }
+          ],
+          "sha256": "62578d8f6748cca49c6ccfad61dcc03337e2bb6f6b7f894d3fbc4fa62d08d63e"
+        },
+        {
+          "bytes": 185,
+          "contentType": "image/png",
+          "name": "xl/media/image1.png",
+          "sha256": "55ed1ea3146020643ae56bf8ba65480e906c4ceb97da1e9ca19818a4ee6056f2"
+        }
+      ],
+      "rels": []
+    },
     "sheets": [
       {
         "cells": {
@@ -87,6 +123,23 @@
           "merges": [
             "A6:B6"
           ],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
           "rowHeights": {},
           "showGridLines": true,
           "sortOrder": []

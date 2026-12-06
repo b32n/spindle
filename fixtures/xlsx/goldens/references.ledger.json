@@ -33,12 +33,9 @@
       "status": "mapped"
     },
     {
-      "loss": [
-        "xlsx.externalLinks"
-      ],
       "name": "xl/externalLinks/externalLink1.xml",
-      "rule": "externalLink",
-      "status": "dropped"
+      "rule": "opaque",
+      "status": "opaque"
     },
     {
       "name": "xl/sharedStrings.xml",
@@ -72,9 +69,9 @@
     }
   ],
   "totals": {
-    "dropped": 1,
+    "dropped": 0,
     "mapped": 12,
-    "opaque": 0,
+    "opaque": 1,
     "total": 13,
     "unaccounted": 0
   }

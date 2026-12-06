@@ -16,6 +16,14 @@ import {
 export type ImportConfirmation =
   'dialog' | 'never' | ((report: ImportLossReport, file: File) => boolean | Promise<boolean>);
 
+/** The id of the report item that says the file replaces the shared workbook for everyone in a room (see `withRoomNote` in the sheets core). */
+export const ROOM_REPLACED_REPORT_ID = 'xlsx.package.roomReplaced';
+
+/** Whether an Open goes ahead without asking: nothing would be lost, or the mode is `'never'` (which skips the question about what a file loses; it does not skip replacing a shared workbook for everyone). */
+export function skipsConfirmation(report: ImportLossReport, mode: ImportConfirmation): boolean {
+  return report.items.length === 0 || (mode === 'never' && !report.items.some((i) => i.id === ROOM_REPLACED_REPORT_ID));
+}
+
 export interface ImportConfirmDialogProps {
   fileName: string;
   report: ImportLossReport;
@@ -25,7 +33,7 @@ export interface ImportConfirmDialogProps {
 
 /**
  * "This file contains things Spindle can't import" — lists the lost features and offers
- * Import anyway / Cancel. Cancel is focused first and Escape cancels, so a stray Enter keeps the open document.
+ * Import anyway / Cancel (Import / Cancel when the report lists only kept items: nothing is lost). Cancel is focused first and Escape cancels, so a stray Enter keeps the open document.
  */
 export function ImportConfirmDialog({
   fileName,
@@ -37,7 +45,10 @@ export function ImportConfirmDialog({
   const lines = describeImportLoss(report);
   // Grouping only appears once an importer sets a state; a report without states renders exactly as before.
   const grouped = report.items.some((i) => i.state !== undefined);
-  const groups = groupImportLoss(report);
+  // A file opened into a shared workbook replaces it for everyone: the dialog says what happens in the room's own words, then what the file itself loses
+  const inRoom = report.items.some((i) => i.id === ROOM_REPLACED_REPORT_ID);
+  const ownReport: ImportLossReport = inRoom ? { ...report, items: report.items.filter((i) => i.id !== ROOM_REPLACED_REPORT_ID) } : report;
+  const groups = groupImportLoss(ownReport);
   const lineOf = (item: ImportLossItem) => lines[report.items.indexOf(item)];
   const list = (items: ImportLossItem[], testId: string) => (
     <ul
@@ -51,6 +62,13 @@ export function ImportConfirmDialog({
       ))}
     </ul>
   );
+  // Nothing is lost or approximated (only kept items: stored unchanged and saved back): the dialog says so and the button does not say "anyway"
+  const nothingLost = grouped && groups.lost.length === 0 && groups.approximated.length === 0;
+  const roomEffects = [
+    'The sheets, cells, comments and everything else in the shared workbook now are replaced, for every collaborator, with this file.',
+    'Undo cannot bring them back: everyone’s undo history is cleared.',
+    'If someone else opens a file at the same moment, only one of the two files stays; the other, and anything edited meanwhile, is replaced.',
+  ];
   const intro = { margin: '12px 0 8px', fontSize: 14, color: '#3c4043' };
 
   useEffect(() => {
@@ -105,14 +123,30 @@ export function ImportConfirmDialog({
         }}
       >
         <h2 id="spindle-import-confirm-title" style={{ margin: 0, fontSize: 18, fontWeight: 500 }}>
-          Import “{fileName}”?
+          {inRoom ? `Replace the shared workbook with “${fileName}”?` : `Import “${fileName}”?`}
         </h2>
         {grouped ? (
           <div id="spindle-import-confirm-desc">
-            <p style={intro}>
-              This file contains things that can’t be fully imported. The current content will be
-              replaced.
-            </p>
+            {inRoom ? (
+              <>
+                <p style={intro}>Everyone in this room will see this file instead of the shared workbook:</p>
+                <ul data-testid="import-room-list" style={{ margin: '0 0 16px', paddingLeft: 20, fontSize: 14, color: '#3c4043' }}>
+                  {roomEffects.map((line) => (
+                    <li key={line} style={{ margin: '4px 0' }}>
+                      {line}
+                    </li>
+                  ))}
+                </ul>
+                {!nothingLost && <p style={intro}>This file contains things that can’t be fully imported:</p>}
+                {nothingLost && <p style={intro}>Nothing in this file is lost.</p>}
+              </>
+            ) : (
+              <p style={intro}>
+                {nothingLost
+                  ? 'Nothing in this file is lost. The current content will be replaced.'
+                  : 'This file contains things that can’t be fully imported. The current content will be replaced.'}
+              </p>
+            )}
             {groups.lost.length > 0 && (
               <>
                 <p style={intro}>Will be lost:</p>
@@ -169,7 +203,7 @@ export function ImportConfirmDialog({
             onClick={onConfirm}
             style={{ ...button, color: '#fff', background: '#1a73e8', border: 'none' }}
           >
-            Import anyway
+            {inRoom ? 'Replace the shared workbook' : nothingLost ? 'Import' : 'Import anyway'}
           </button>
         </div>
       </div>
@@ -202,7 +236,7 @@ export function useImportConfirm(mode: ImportConfirmation = 'dialog'): {
 
   const confirm = useCallback(
     async (file: File, report: ImportLossReport): Promise<boolean> => {
-      if (report.items.length === 0 || mode === 'never') return true;
+      if (skipsConfirmation(report, mode)) return true;
       if (typeof mode === 'function') return Boolean(await mode(report, file));
       return new Promise<boolean>((resolve) => setPending({ file, report, resolve }));
     },
