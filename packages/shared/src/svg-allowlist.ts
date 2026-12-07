@@ -23,9 +23,21 @@ export const MAX_SVG_TEXT = 2000;
 /** The longest `transform` or `gradientTransform` of an SVG that is drawn: a list of a few transforms, not a thousand (an injectable limit of `svgIsDrawable`). */
 export const MAX_SVG_TRANSFORM = 256;
 
+/** The largest `font-size` of an SVG that is drawn, as a multiple of the smaller side of its picture (the viewBox, else the width and height), after the scale of the transforms above the text: past it the SVG is over budget (a glyph that large is painted at its own cost, which grows with its size squared and has no bound). */
+export const MAX_SVG_FONT_RATIO = 4;
+
+/** The most distinct glyphs (a code point at a size) the text of an SVG that is drawn holds: the renderer makes each glyph once, and what that costs is the cost of the text. */
+export const MAX_SVG_GLYPHS = 256;
+
+/** The weight of an SVG whose text has no bound the model can state (a `font-size` that is not a plain number, a size past `MAX_SVG_FONT_RATIO`, more glyphs than `MAX_SVG_GLYPHS`, text in a nested `svg`): over every budget, so it is kept and not drawn (`xlsx.images.svgOverBudget`). */
+export const SVG_UNBOUNDED_WEIGHT = 1e9;
+
+/** The least a glyph is charged for its size, as a fraction of the picture squared: making one costs something at any size. */
+export const SVG_GLYPH_FLOOR = 0.06;
+
 /**
  * What the renderer spends on an SVG, in model milliseconds for each megapixel it is painted at, counted from the geometry while the document is tokenized (`stats.weight`). Measured on system Chrome 156 in software
- * rendering, at 1200 x 800, on payloads that cover all of the canvas (the worst a shape can do, which is what an element is taken to do here, whatever its box); each weight is at least twice the worst rate measured
+ * rendering, at 1200 x 800 (the text at 1500 x 1000, 600 x 400, 500 x 500, 300 x 200 and 150 x 100 too), on payloads that cover all of the canvas (the worst a shape can do, which is what an element is taken to do here, whatever its box); each weight is at least twice the worst rate measured
  * over the range the budget admits (a rate is for the model's own count, a path segment being a command and a coordinate pair, so an explicit `L x y` is two). The table is in the pull request.
  * The flags (`stroke`, `evenodd`) are the document's: one stroke, or one `evenodd` rule, anywhere weighs every segment, so no inheritance is followed.
  */
@@ -41,19 +53,29 @@ export const SVG_WEIGHTS = {
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
   elementStroke: 0.5,
   /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. */
-  gradient: 1.6,
+  gradient: 4.2,
+  /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000, against 0.65 for a plain one. */
+  gradientSpread: 5.5,
+  /** Once, when any gradient is in scope of an element: a gradient makes the bitmap costlier to encode (a rect of two stops, 28 ms at 1500 x 1000, 105 ms for 26 rects of random stops). */
+  gradientFixed: 40,
   /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). */
-  stop: 0.03,
+  stop: 0.04,
   /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). */
   layer: 8,
   /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). */
   alpha: 1,
   /** Each run of text (a `text` or a `tspan`: 0.06 to 0.34 ms for each, full-cover at size 1000). */
   run: 0.8,
-  /** Each character of text that flows along its line (it is at most a line of the canvas, the rest is clipped: 1,900 of them at size 300 took 5 ms). */
-  glyph: 0.05,
+  /** Each character of text that flows along its line (it is at most a line of the canvas, the rest is clipped: 1,900 of them at size 300 took 5 ms), times its size as a fraction of the picture, squared, and at least 1. */
+  glyph: 0.1,
   /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). */
   glyphPlaced: 0.8,
+  /** Each distinct glyph at or above U+0080 (a colour emoji, a symbol, a combining mark: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). */
+  glyphDistinct: 20,
+  /** Each distinct glyph below U+0080, the same. */
+  glyphAscii: 1,
+  /** More for each distinct glyph at or above U+0080 when any element strokes. */
+  glyphStroke: 20,
   /** Each shape of a clip path, for each use of the clip path (0.05). */
   clipElement: 0.15,
   /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). */
@@ -64,6 +86,15 @@ export const SVG_WEIGHTS = {
 /** The elements that paint (what the weights count as an element); a `tspan` is a run of its text, and a clip path's shapes are counted for each use of it. */
 /** The attributes of a run of text that place its characters one by one when they hold a list. */
 const PLACEMENT: readonly string[] = ['x', 'y', 'dx', 'dy', 'rotate'];
+
+/** The `font-size` of text that sets none, in user units (`medium`). */
+const DEFAULT_FONT_SIZE = 16;
+
+/** The picture's smaller side, in user units, of a document that gives no size (a browser draws it 300 x 150). */
+const DEFAULT_EXTENT = 150;
+
+/** A plain number of user units: digits, a point, an exponent, and `px`; no other unit, no `em`, `%`, `calc` or `var`. */
+const PLAIN_LENGTH = /^\+?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?:px)?$/;
 
 const PAINTED: ReadonlySet<string> = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text']);
 
@@ -219,6 +250,9 @@ interface Frame {
   clip: string | undefined;
   /** The stops of this element, when it is a gradient. */
   stops: number;
+  /** The `font-size` in effect here, in user units (`NaN`: one that is not a plain number); and the scale of the transforms of this element and the ones above it. */
+  size: number;
+  scale: number;
 }
 
 /** The properties an element sets, from its attributes and from its `style` (already allowed): a later one over an earlier. */
@@ -258,7 +292,10 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
   const ids = new Map<string, string>();
   let definitions = 0;
   // (what the paint weights count: `clips` by the id of the clip path, the flags are the document's)
-  const tally: Tally = { segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false };
+  const tally: Tally = {
+    segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false, spread: false,
+    extent: DEFAULT_EXTENT, flow: 0, distinct: 0, distinctAscii: 0, glyphs: new Set(), unbounded: false,
+  };
   const clips = new Map<string, { elements: number; segments: number }>();
   const n = text.length;
   let i = 0;
@@ -275,11 +312,12 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
     const lt = text.indexOf('<', i);
     const chunk = text.slice(i, lt < 0 ? n : lt);
     if (chunk.trim() !== '' && (stack.length === 0 || !TEXT_ELEMENTS.has(stack[stack.length - 1].local) || TEXT_REFUSED.test(chunk) || (textLeft -= chunk.length) < 0)) return false;
+    if (chunk.trim() !== '') countText(chunk, stack[stack.length - 1], tally);
     if (lt < 0) {
       const ok = rooted && stack.length === 0 && refs.length <= limits.references && refs.every(([kind, id]) => (kind === 'clipPath' ? ids.get(id) === 'clipPath' : GRADIENTS.has(ids.get(id) ?? '')));
       if (ok && stats !== undefined) {
         stats.elements = count;
-        stats.weight = paintWeight(tally, limits.text - textLeft, refs, clips);
+        stats.weight = paintWeight(tally, refs, clips);
       }
       return ok;
     }
@@ -302,7 +340,7 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
     if (open === null || (rooted && stack.length === 0) || ++count > limits.elements || stack.length >= limits.depth) return false;
     i = OPEN.lastIndex;
     const parent = stack[stack.length - 1] as Frame | undefined;
-    const frame: Frame = { name: open[1], local: open[1], declared: new Map(), gradient: parent?.gradient ?? false, clip: parent?.clip, stops: 0 };
+    const frame: Frame = { name: open[1], local: open[1], declared: new Map(), gradient: parent?.gradient ?? false, clip: parent?.clip, stops: 0, size: parent?.size ?? DEFAULT_FONT_SIZE, scale: parent?.scale ?? 1 };
     const attrs: Array<[string, string]> = [];
     const seen = new Set<string>();
     for (;;) {
@@ -368,14 +406,91 @@ interface Tally {
   evenodd: boolean;
   clipEvenodd: boolean;
   placed: boolean;
+  /** Any gradient spreads or has a focal point. */
+  spread: boolean;
+  /** The smaller side of the picture in user units (what a font size is a fraction of). */
+  extent: number;
+  /** The characters of text, each as many as its size (as a fraction of the picture, squared, at least 1) says. */
+  flow: number;
+  /** The distinct glyphs at or above U+0080, and below it, each as its size (as a fraction of the picture, squared) says. */
+  distinct: number;
+  distinctAscii: number;
+  /** The distinct glyphs seen, by code point and size. */
+  glyphs: Set<string>;
+  /** The text has no bound the model can state (`SVG_UNBOUNDED_WEIGHT`). */
+  unbounded: boolean;
+}
+
+/** The smaller side of the picture: of the `viewBox`, else of the `width` and `height` when plain numbers; `0` when they are given and are not (so that no size of text is within it). */
+function extentOf(props: ReadonlyMap<string, string>): number {
+  const box = (props.get('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (box.length === 4 && box[2] > 0 && box[3] > 0) return Math.min(box[2], box[3]);
+  const sides = [props.get('width'), props.get('height')].filter((v): v is string => v !== undefined).map((v) => (PLAIN_LENGTH.test(v.trim()) ? Number.parseFloat(v) : 0));
+  return sides.length === 0 ? DEFAULT_EXTENT : Math.min(...sides);
+}
+
+/** The most a `transform` list scales by (rotate and translate by 1; a matrix by the size of its columns, a skew by 1 over the cosine; `Infinity` for what is not a number). */
+function scaleOf(transform: string): number {
+  let scale = 1;
+  for (const [, name, args] of transform.matchAll(/([A-Za-z]+)\(([^)]*)\)/g)) {
+    const n = args.split(/[\s,]+/).filter((a) => a !== '').map(Number);
+    let by = 1;
+    const kind = name.toLowerCase();
+    if (kind === 'scale') by = Math.max(Math.abs(n[0]), Math.abs(n[1] ?? n[0]));
+    else if (kind === 'matrix') by = Math.hypot(n[0], n[1], n[2], n[3]);
+    else if (kind === 'skewx' || kind === 'skewy') by = 1 / Math.abs(Math.cos((n[0] * Math.PI) / 180));
+    scale *= Number.isNaN(by) ? Infinity : by;
+  }
+  return scale;
+}
+
+/** What a nested `svg` scales its content by: its `viewBox` into its `width` and `height`, which must then be plain numbers (`Infinity` when they are not, or are not there). */
+function nestedScale(props: ReadonlyMap<string, string>): number {
+  const box = (props.get('viewBox') ?? '').trim().split(/[\s,]+/).map(Number);
+  if (box.length !== 4 || !(box[2] > 0 && box[3] > 0)) return 1;
+  const [w, h] = [props.get('width'), props.get('height')].map((v) => (v !== undefined && PLAIN_LENGTH.test(v.trim()) ? Number.parseFloat(v) : Infinity));
+  return Math.max(w / box[2], h / box[3]);
+}
+
+/** Adds the text of `chunk`, which is in `frame`, to `tally`: a character costs by the size of its glyph, a distinct glyph once for each size. */
+function countText(chunk: string, frame: Frame, tally: Tally): void {
+  if (frame.local !== 'text' && frame.local !== 'tspan') {
+    // (a title or a description is not painted)
+    tally.flow += chunk.length;
+    return;
+  }
+  const ratio = (frame.size * frame.scale) / tally.extent;
+  if (!(ratio <= MAX_SVG_FONT_RATIO)) {
+    tally.unbounded = true;
+    return;
+  }
+  const squared = ratio * ratio;
+  for (const ch of chunk) {
+    tally.flow += Math.max(1, squared);
+    const code = ch.codePointAt(0) as number;
+    if (/\s/.test(ch)) continue;
+    const key = `${code}@${ratio}`;
+    if (tally.glyphs.has(key)) continue;
+    tally.glyphs.add(key);
+    if (code >= 0x80) tally.distinct += Math.max(squared, SVG_GLYPH_FLOOR);
+    else tally.distinctAscii += Math.max(squared, SVG_GLYPH_FLOOR);
+  }
+  if (tally.glyphs.size > MAX_SVG_GLYPHS) tally.unbounded = true;
 }
 
 /** Adds what the element `frame` (whose properties are `props`, its parent `parent`) costs to `tally`, and to the clip path it is in. */
 function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Frame | undefined, tally: Tally, clips: Map<string, { elements: number; segments: number }>): void {
+  if (parent === undefined) tally.extent = extentOf(props);
+  else if (frame.local === 'svg') frame.scale *= nestedScale(props);
+  const fontSize = props.get('font-size');
+  if (fontSize !== undefined) frame.size = PLAIN_LENGTH.test(fontSize) ? Number.parseFloat(fontSize) : Number.NaN;
+  const transform = props.get('transform');
+  if (transform !== undefined) frame.scale *= scaleOf(transform);
   const stroke = props.get('stroke');
   if (stroke !== undefined && stroke !== 'none') tally.stroke = true;
   if (props.get('fill-rule') === 'evenodd') tally.evenodd = true;
   if (props.get('clip-rule') === 'evenodd') tally.clipEvenodd = true;
+  if (GRADIENTS.has(frame.local) && (['reflect', 'repeat'].includes(props.get('spreadMethod') ?? '') || props.has('fx') || props.has('fy'))) tally.spread = true;
   const opacity = props.get('opacity');
   if (opacity !== undefined && opacity !== '1') tally.layers++;
   if (props.has('fill-opacity') || props.has('stroke-opacity')) tally.alphas++;
@@ -405,10 +520,11 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
 }
 
 /** The paint weight of a document (`SVG_WEIGHTS`): its geometry as tallied, and each use of a clip path (`refs`) for what the clip holds. */
-function paintWeight(t: Tally, glyphs: number, refs: readonly Reference[], clips: ReadonlyMap<string, { elements: number; segments: number }>): number {
+function paintWeight(t: Tally, refs: readonly Reference[], clips: ReadonlyMap<string, { elements: number; segments: number }>): number {
   const w = SVG_WEIGHTS;
-  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + w.stop * t.stops);
-  weight += t.layers * w.layer + t.alphas * w.alpha + t.runs * w.run + glyphs * (t.placed ? w.glyphPlaced : w.glyph);
+  if (t.unbounded) return SVG_UNBOUNDED_WEIGHT;
+  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + (t.spread ? w.gradientSpread : 0) + w.stop * t.stops) + (t.gradients > 0 ? w.gradientFixed : 0);
+  weight += t.layers * w.layer + t.alphas * w.alpha + t.runs * w.run + t.flow * (t.placed ? w.glyphPlaced : w.glyph) + (t.distinct * (w.glyphDistinct + (t.stroke ? w.glyphStroke : 0))) + t.distinctAscii * w.glyphAscii;
   for (const [kind, id] of refs) {
     if (kind !== 'clipPath') continue;
     const clip = clips.get(id) as { elements: number; segments: number };

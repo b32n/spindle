@@ -1024,10 +1024,9 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at the largest bitmap (1500 x 1000 px, decode and PNG encode included, the best of three), and the path of review 8 is refused', async ({
+  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at its box (1500 x 1000 px unless it names a smaller; decode and PNG encode included, the best of three), and the path of review 8 and the text of review 9 are refused', async ({
     page,
   }) => {
-    const PX = 1500 * 1000;
     const rects = (n: number, a: string): string =>
       Array.from({ length: n }, () => `<rect ${a} x="0" y="0" width="1000" height="1000"/>`).join(
         ''
@@ -1048,7 +1047,86 @@ test.describe('sheets: file open / download round-trips', () => {
         ).join(''),
         `<clipPath id="c">${clip}</clipPath>`
       );
-    const families: Record<string, (n: number) => string> = {
+    const glyphs = (n: number, from: number): string =>
+      Array.from({ length: n }, (_, i) => String.fromCodePoint(from + i)).join('');
+    const alnum = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    const text = (n: number, size: number, chars: string, attrs = ''): string =>
+      doc(`<text x="0" y="900" font-size="${size}" fill="#369"${attrs}>${chars}</text>`);
+    const GRAD_SPREAD = (open: string, close: string): string => `${open}${stops(40)}${close}`;
+    const grads = (n: number, def: string): string =>
+      doc(`<g fill="url(#g)">${rects(n, '')}</g>`, def);
+    // a family is a shape of n units, painted into a canvas of its own box (at the 1500 x 1000 px of the largest bitmap unless it names one: a box under 250,000 px is charged as that)
+    type Family = ((n: number) => string) | { make: (n: number) => string; box: [number, number] };
+    const families: Record<string, Family> = {
+      'text, distinct emoji, size 1000 (the picture)': (n) => text(n, 1000, glyphs(n, 0x1f300)),
+      'text, distinct emoji, size 300': (n) => text(n, 300, glyphs(n, 0x1f300)),
+      'text, distinct emoji, size 12': (n) => text(n, 12, glyphs(n, 0x1f300)),
+      'text, distinct symbols (U+2190), size 800': (n) => text(n, 800, glyphs(n, 0x2190)),
+      'text, distinct letters, size 4000': (n) => text(n, 4000, alnum.slice(0, Math.min(n, 62))),
+      'text, distinct emoji, stroke 30 and opacity .5': (n) =>
+        text(n, 600, glyphs(n, 0x1f300), ' stroke="#000" stroke-width="30" opacity=".5"'),
+      'text, distinct emoji, inside a clip path': (n) =>
+        doc(
+          `<g clip-path="url(#c)"><text x="0" y="900" font-size="1000" fill="#369">${glyphs(n, 0x1f300)}</text></g>`,
+          '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
+        ),
+      'text, one glyph repeated, size 1000': (n) => text(n, 1000, '\u{1F600}'.repeat(n)),
+      'text, emoji at a scale of 3 (a transform)': (n) =>
+        doc(
+          `<g transform="scale(3)"><text x="0" y="300" font-size="333" fill="#369">${glyphs(n, 0x1f300)}</text></g>`
+        ),
+      ...Object.fromEntries(
+        [100, 500, 2000].map((size) => [
+          `text, size sweep ${size}, distinct emoji`,
+          (n: number) => text(n, size, glyphs(n, 0x1f300)),
+        ])
+      ),
+      'rects, radial gradient with a focal point at the edge, reflect, 40 stops': (n) =>
+        grads(
+          n,
+          GRAD_SPREAD(
+            '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
+            '</radialGradient>'
+          )
+        ),
+      'rects, radial gradient of a tiny radius, repeat, 40 stops': (n) =>
+        grads(
+          n,
+          GRAD_SPREAD('<radialGradient id="g" r=".002" spreadMethod="repeat">', '</radialGradient>')
+        ),
+      'rects, linear gradient of a tiny vector, repeat, 40 stops': (n) =>
+        grads(
+          n,
+          GRAD_SPREAD(
+            '<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">',
+            '</linearGradient>'
+          )
+        ),
+      'rects, plain radial gradient, 40 stops': (n) =>
+        grads(n, GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')),
+      'small box 500 x 500 (the 250,000 px floor): emoji, size 4000': {
+        make: (n) => text(n, 4000, glyphs(n, 0x1f300)),
+        box: [500, 500],
+      },
+      'small box 600 x 400: emoji, stroke 30': {
+        make: (n) => text(n, 1000, glyphs(n, 0x1f300), ' stroke="#000" stroke-width="30"'),
+        box: [600, 400],
+      },
+      'small box 500 x 500: distinct emoji at size 100': {
+        make: (n) => text(n, 100, glyphs(n, 0x1f300)),
+        box: [500, 500],
+      },
+      'small box 500 x 500: rects, radial gradient, focal, reflect, 40 stops': {
+        make: (n) =>
+          grads(
+            n,
+            GRAD_SPREAD(
+              '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
+              '</radialGradient>'
+            )
+          ),
+        box: [500, 500],
+      },
       'path, plain fill': (n) => doc(`<path fill="#369" d="${lpath(n)}"/>`),
       'path, stroke 40, round joins': (n) =>
         doc(
@@ -1111,19 +1189,21 @@ test.describe('sheets: file open / download round-trips', () => {
     };
     const measured: string[] = [];
     let worstMs = 0;
-    for (const [name, make] of Object.entries(families)) {
-      const n = largest(make, PX);
+    for (const [name, family] of Object.entries(families)) {
+      const { make, box } =
+        typeof family === 'function' ? { make: family, box: [1500, 1000] } : family;
+      const n = largest(make, box[0] * box[1]);
       expect(n, name).toBeGreaterThan(0);
       seed = 1;
       const svg = make(n);
-      expect(admittedAt(svg, PX), name).toBe(true);
+      expect(admittedAt(svg, box[0] * box[1]), name).toBe(true);
       const times = await page.evaluate(
         async ({ svg, w, h }) => {
           const out: number[] = [];
           for (let k = 0; k < 3; k++) {
             const t0 = performance.now();
             const img = new Image();
-            img.src = `data:image/svg+xml;base64,${btoa(svg)}`;
+            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace('<svg', `<!--${k}--><svg`))}`;
             await img.decode();
             const canvas = document.createElement('canvas');
             canvas.width = w;
@@ -1134,19 +1214,17 @@ test.describe('sheets: file open / download round-trips', () => {
           }
           return out;
         },
-        { svg, w: 1500, h: 1000 }
+        { svg, w: box[0], h: box[1] }
       );
       const best = Math.round(Math.min(...times));
       worstMs = Math.max(worstMs, best);
-      measured.push(`${name}: n=${n}, ${svg.length} bytes, ${best} ms`);
+      measured.push(`${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, ${best} ms`);
       expect(best, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
     }
-    test
-      .info()
-      .annotations.push({
-        type: 'measured',
-        description: `${measured.join('; ')}; worst ${worstMs} ms`,
-      });
+    test.info().annotations.push({
+      type: 'measured',
+      description: `${measured.join('; ')}; worst ${worstMs} ms`,
+    });
     console.log(`S-FIO-36 ${measured.join('\n')}\nworst ${worstMs} ms`);
 
     // the path of review 8 (7.1 s in a canvas of 1200 x 800) is refused at that box and at any other
@@ -1155,6 +1233,29 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(r8).toMatchObject({ format: 'svg', elements: 2 });
     for (const px of [1200 * 800, 1500 * 1000, 100 * 100, 1])
       expect(svgOverBudget(r8.weight as number, px)).toBe(true);
+
+    // the text of review 9 (distinct emoji at a large size: 4.4 s for 816 of them at 1500 x 1000, and a crash at 5000) is refused at every box, and so is a size that is not a plain number
+    for (const [count, size] of [
+      [80, 1000],
+      [816, 1000],
+      [80, 5000],
+      [20, 1000000],
+    ] as const)
+      for (const px of [1500 * 1000, 600 * 400, 150 * 100, 1]) {
+        const info = sniffImage(Buffer.from(text(count, size, glyphs(count, 0x1f300))));
+        expect(
+          info.weight !== undefined && svgOverBudget(info.weight, px),
+          `${count} emoji at ${size}, ${px} px`
+        ).toBe(true);
+      }
+    for (const size of ['2em', '50%', 'large', '1e999'])
+      expect(
+        svgOverBudget(
+          sniffImage(Buffer.from(doc(`<text font-size="${size}">a</text>`))).weight as number,
+          1
+        ),
+        size
+      ).toBe(true);
   });
 
   test('S-FIO-37 40 distinct SVGs in view that together are more than the bitmap cache holds are painted once each and the page goes idle: the paint count stays flat, a scroll paints none, and the page answers', async ({

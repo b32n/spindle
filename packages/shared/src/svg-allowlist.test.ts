@@ -2,11 +2,15 @@ import {
   MAX_SVG_DEFINITIONS,
   MAX_SVG_DEPTH,
   MAX_SVG_ELEMENTS,
+  MAX_SVG_FONT_RATIO,
+  MAX_SVG_GLYPHS,
   MAX_SVG_PATH_DATA,
   MAX_SVG_REFERENCES,
   MAX_SVG_TEXT,
   MAX_SVG_TRANSFORM,
   pathSegments,
+  SVG_GLYPH_FLOOR,
+  SVG_UNBOUNDED_WEIGHT,
   SVG_WEIGHTS as W,
   svgIsDrawable,
 } from './svg-allowlist';
@@ -342,13 +346,18 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       evenodd: 0.25,
       element: 0.3,
       elementStroke: 0.5,
-      gradient: 1.6,
-      stop: 0.03,
+      gradient: 4.2,
+      gradientSpread: 5.5,
+      gradientFixed: 40,
+      stop: 0.04,
       layer: 8,
       alpha: 1,
       run: 0.8,
-      glyph: 0.05,
+      glyph: 0.1,
       glyphPlaced: 0.8,
+      glyphDistinct: 20,
+      glyphAscii: 1,
+      glyphStroke: 20,
       clipElement: 0.15,
       clipSegment: 0.03,
       clipEvenodd: 0.3,
@@ -395,22 +404,138 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     near(weightOf('<g stroke-opacity=".5"/><g fill-opacity="1" stroke-opacity="1"/>'), 2 * W.alpha);
   });
 
-  it('weighs a gradient in scope for each shape under it: set on the shape or on a group above, with the stops of the richest gradient', () => {
-    near(weightOf(`${GRAD(2)}<rect fill="url(#g)"/>`), W.element + W.gradient + 2 * W.stop);
-    near(weightOf(`${GRAD(2)}<rect stroke="url(#g)"/>`), W.element + W.elementStroke + W.gradient + 2 * W.stop);
-    near(weightOf(`${GRAD(3)}<g fill="url(#g)"><rect/><circle/></g><rect/>`), 3 * W.element + 2 * (W.gradient + 3 * W.stop));
-    near(weightOf(`${GRAD(2)}${GRAD(2).replace('id="g"', 'id="h"').replace('<stop offset="0"/><stop offset="0"/>', '<stop offset="0"/>'.repeat(5))}<rect fill="url(#h)"/>`), W.element + W.gradient + 5 * W.stop);
+  it('weighs a gradient in scope for each shape under it: set on the shape or on a group above, with the stops of the richest gradient, and once for the gradient', () => {
+    const F = W.gradientFixed;
+    near(weightOf(`${GRAD(2)}<rect fill="url(#g)"/>`), W.element + W.gradient + 2 * W.stop + F);
+    near(weightOf(`${GRAD(2)}<rect stroke="url(#g)"/>`), W.element + W.elementStroke + W.gradient + 2 * W.stop + F);
+    near(weightOf(`${GRAD(3)}<g fill="url(#g)"><rect/><circle/></g><rect/>`), 3 * W.element + 2 * (W.gradient + 3 * W.stop) + F);
+    near(weightOf(`${GRAD(2)}${GRAD(2).replace('id="g"', 'id="h"').replace('<stop offset="0"/><stop offset="0"/>', '<stop offset="0"/>'.repeat(5))}<rect fill="url(#h)"/>`), W.element + W.gradient + 5 * W.stop + F);
     near(weightOf('<rect fill="red" stroke="blue"/>'), W.element + W.elementStroke);
   });
 
+  it('weighs a gradient that spreads (reflect, repeat) or has a focal point (fx, fy) more for each shape, wherever in the document it is', () => {
+    const plain = (stops: string): string => `<linearGradient id="g"${stops}><stop offset="0"/></linearGradient>`;
+    const use = '<rect fill="url(#g)"/>';
+    const base = W.element + W.gradient + W.stop + W.gradientFixed;
+    near(weightOf(plain('') + use), base);
+    near(weightOf(plain(' spreadMethod="pad"') + use), base);
+    near(weightOf(plain(' spreadMethod="reflect"') + use), base + W.gradientSpread);
+    near(weightOf(plain(' spreadMethod="repeat"') + use), base + W.gradientSpread);
+    near(weightOf(`<radialGradient id="g" fx="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread);
+    near(weightOf(`<radialGradient id="g" fy="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread);
+    // (a rect that is not a gradient has no such thing: the attribute is on a shape, which is not a gradient)
+    near(weightOf('<rect fx="1" spreadMethod="reflect"/>'), W.element);
+    near(weightOf(plain(' spreadMethod="reflect"') + use + '<rect/>'), base + W.element + W.gradientSpread);
+  });
+
   it('weighs the runs and the characters of text, and counts no text that is not a run (a title is read, not painted, and its characters are counted)', () => {
-    near(weightOf('<text>ab<tspan>c</tspan></text>'), W.element + 2 * W.run + 3 * W.glyph);
+    // (each distinct glyph is also charged, at the floor for the default size 16 in a picture of 150)
+    const ascii = (n: number): number => n * SVG_GLYPH_FLOOR * W.glyphAscii;
+    near(weightOf('<text>ab<tspan>c</tspan></text>'), W.element + 2 * W.run + 3 * W.glyph + ascii(3));
     near(weightOf('<title>abcd</title>'), 4 * W.glyph);
     // (a list in x, y, dx, dy or rotate places the characters one by one, and each can cover the canvas: they weigh what a stacked run does, in all the text of the document)
-    near(weightOf('<text x="1 2">ab</text>'), W.element + W.run + 2 * W.glyphPlaced);
-    near(weightOf('<text><tspan rotate="1,2">c</tspan></text>'), W.element + 2 * W.run + W.glyphPlaced);
-    near(weightOf('<text dy=" 1 ">ab</text>'), W.element + W.run + 2 * W.glyph);
-    near(weightOf('<text y="1" dx="2">ab</text><g x="1 2"/>'), W.element + W.run + 2 * W.glyph);
+    near(weightOf('<text x="1 2">ab</text>'), W.element + W.run + 2 * W.glyphPlaced + ascii(2));
+    near(weightOf('<text><tspan rotate="1,2">c</tspan></text>'), W.element + 2 * W.run + W.glyphPlaced + ascii(1));
+    near(weightOf('<text dy=" 1 ">ab</text>'), W.element + W.run + 2 * W.glyph + ascii(2));
+    near(weightOf('<text y="1" dx="2">ab</text><g x="1 2"/>'), W.element + W.run + 2 * W.glyph + ascii(2));
+  });
+
+  it('charges each distinct glyph at or above U+0080 once for each size, by its size as a fraction of the picture squared, and at least the floor (an emoji is one code point or two units)', () => {
+    const view = ' viewBox="0 0 1000 1000"';
+    const run = (text: string, size: number, extra = ''): number => weightOf(`<text font-size="${size}"${extra}>${text}</text>`, view);
+    const flow = (n: number, ratio: number): number => n * Math.max(1, ratio * ratio) * W.glyph;
+    const base = W.element + W.run;
+    // 3 distinct emoji at the size of the picture: each weighs glyphDistinct (and flows)
+    near(run('\u{1F300}\u{1F301}\u{1F302}', 1000), base + flow(3, 1) + 3 * W.glyphDistinct);
+    // the same glyph again flows, and is not charged again
+    near(run('\u{1F300}\u{1F300}', 1000), base + flow(2, 1) + W.glyphDistinct);
+    // by size squared, twice the size four times as much
+    near(run('\u{1F300}', 2000), base + flow(1, 2) + 4 * W.glyphDistinct);
+    // a small size is charged the floor
+    near(run('\u{1F300}', 10), base + flow(1, 0.01) + SVG_GLYPH_FLOOR * W.glyphDistinct);
+    // a glyph below U+0080 is charged glyphAscii, and a space nothing
+    near(run('a b a', 1000), base + flow(5, 1) + 2 * W.glyphAscii);
+    // the same code point at another size is another glyph
+    near(weightOf('<text font-size="1000">\u00e9<tspan font-size="2000">\u00e9</tspan></text>', view), W.element + 2 * W.run + flow(1, 1) + flow(1, 2) + W.glyphDistinct + 4 * W.glyphDistinct);
+    // a stroke anywhere makes a distinct glyph at or above U+0080 cost glyphStroke more, and one below it nothing more
+    near(run('\u{1F300}a', 1000, ' stroke="#000"'), W.element + W.elementStroke + W.run + flow(2, 1) + W.glyphDistinct + W.glyphStroke + W.glyphAscii);
+    // placed characters flow at the placed weight, the distinct glyphs the same
+    near(weightOf('<text font-size="1000" x="1 2">\u{1F300}a</text>', view), base + 2 * W.glyphPlaced + W.glyphDistinct + W.glyphAscii);
+  });
+
+  it('reads the font size by inheritance (g, text, tspan; an attribute or a style, a later over an earlier), and charges a text with none as the default, 16', () => {
+    const view = ' viewBox="0 0 100 100"';
+    const e = '\u{1F300}';
+    const at = (size: number): number => W.element + W.run + Math.max(1, (size / 100) ** 2) * W.glyph + Math.max((size / 100) ** 2, SVG_GLYPH_FLOOR) * W.glyphDistinct;
+    near(weightOf(`<text>${e}</text>`, view), at(16));
+    near(weightOf(`<g font-size="50"><text>${e}</text></g>`, view), at(50));
+    near(weightOf(`<g font-size="50"><text font-size="20">${e}</text></g>`, view), at(20));
+    near(weightOf(`<g font-size="50"><text style="font-size: 30px">${e}</text></g>`, view), at(30));
+    near(weightOf(`<text font-size="25.5px">${e}</text>`, view), at(25.5));
+    near(weightOf(`<text font-size="2e1">${e}</text>`, view), at(20));
+    near(weightOf(`<text font-size="50"><tspan font-size="10">${e}</tspan></text>`, view), W.element + 2 * W.run + Math.max(1, 0.01) * W.glyph + Math.max(0.01, SVG_GLYPH_FLOOR) * W.glyphDistinct);
+  });
+
+  it('weighs the text of a size that is not a plain number, or past the ratio, or with more glyphs than the cap, as unbounded (over every budget)', () => {
+    const view = ' viewBox="0 0 100 100"';
+    for (const size of ['2em', '50%', 'calc(1+1)', 'large', '12pt', 'var(--s)', '-5', '1e999', '']) {
+      const style = size.startsWith('calc') || size.startsWith('var') ? `style="font-size: ${size}"` : `font-size="${size}"`;
+      const stats = { elements: 0, weight: 0 };
+      // (a value that is not allowed at all, `var(--s)`, is refused as a whole; the others are allowed and unbounded)
+      const ok = svgIsDrawable(doc(`<text ${style}>a</text>`, view), {}, stats);
+      if (ok) expect(stats.weight).toBe(SVG_UNBOUNDED_WEIGHT);
+    }
+    expect(weightOf('<text font-size="2em">a</text>', view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="50%">a</text>', view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="12pt">a</text>', view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="large">a</text>', view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="1e999">a</text>', view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    // (a size on an element with no text is of no matter)
+    expect(weightOf('<g font-size="2em"><rect/></g>', view)).toBeLessThan(10);
+    // the ratio: the size over the smaller side of the picture
+    expect(weightOf(`<text font-size="${100 * MAX_SVG_FONT_RATIO}">a</text>`, view)).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf(`<text font-size="${100 * MAX_SVG_FONT_RATIO + 1}">a</text>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    // (the smaller side of the viewBox, then the plain width and height, then 150 when none; a width that is not plain is no side at all, so that nothing is within it)
+    expect(weightOf(`<text font-size="${150 * MAX_SVG_FONT_RATIO + 1}">a</text>`)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf(`<text font-size="${150 * MAX_SVG_FONT_RATIO}">a</text>`)).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="201">a</text>', ' viewBox="0 0 1000 50"')).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="100">a</text>', ' viewBox="0 0 0 50" width="100" height="400"')).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="130">a</text>', ' width="30px" height="400"')).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="100">a</text>', ' width="30px" height="400"')).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="121">a</text>', ' width="30"')).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="1">a</text>', ' width="30mm"')).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="100">a</text>', ' width="100%" height="100%"')).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf('<text font-size="100">a</text>', ' width="1e3" height="+500"')).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    // the cap on distinct glyphs
+    const glyphs = (n: number): string => Array.from({ length: n }, (_, i) => String.fromCodePoint(0x4e00 + i)).join('');
+    expect(weightOf(`<text font-size="1">${glyphs(MAX_SVG_GLYPHS)}</text>`, view)).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf(`<text font-size="1">${glyphs(MAX_SVG_GLYPHS + 1)}</text>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+  });
+
+  it('scales the size by the transforms above the text (scale, matrix, skew; rotate and translate by 1) and by a nested svg that has a viewBox', () => {
+    const view = ' viewBox="0 0 100 100"';
+    const e = '\u{1F300}';
+    const ratio = (r: number): number => W.element + W.run + Math.max(1, r * r) * W.glyph + Math.max(r * r, SVG_GLYPH_FLOOR) * W.glyphDistinct;
+    // font-size 10 in a picture of 100 is 0.1
+    near(weightOf(`<g transform="translate(5 5) rotate(30)"><text font-size="10">${e}</text></g>`, view), ratio(0.1));
+    near(weightOf(`<g transform="scale(3)"><text font-size="10">${e}</text></g>`, view), ratio(0.3));
+    near(weightOf(`<g transform="scale(2 5)"><text font-size="10">${e}</text></g>`, view), ratio(0.5));
+    near(weightOf(`<g transform="scale(-2 1)"><g transform="scale(2)"><text font-size="10">${e}</text></g></g>`, view), ratio(0.4));
+    near(weightOf(`<text font-size="10" style="transform: scale(3)">${e}</text>`, view), ratio(0.3));
+    near(weightOf(`<g transform="matrix(3 4 0 0 1 1)"><text font-size="10">${e}</text></g>`, view), ratio(0.5));
+    near(weightOf(`<g transform="skewX(60)"><text font-size="10">${e}</text></g>`, view), ratio(0.2));
+    near(weightOf(`<g transform="skewY(60)"><text font-size="10">${e}</text></g>`, view), ratio(0.2));
+    expect(weightOf(`<g transform="skewX(90)"><text font-size="10">${e}</text></g>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    // (a list that is not what the transform takes is no scale the model can state)
+    expect(weightOf(`<g transform="scale()"><text font-size="10">${e}</text></g>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf(`<g transform="matrix(1 2)"><text font-size="10">${e}</text></g>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf(`<g transform="scale(1e99)"><text font-size="10">${e}</text></g>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    // a nested svg whose viewBox is a tenth of its size scales by 10; with no viewBox it does not scale; with a size that is not plain it is unbounded
+    near(weightOf(`<svg viewBox="0 0 10 10" width="100" height="100"><text font-size="1">${e}</text></svg>`, view), ratio(0.1));
+    near(weightOf(`<svg width="20" height="20"><text font-size="10">${e}</text></svg>`, view), ratio(0.1));
+    expect(weightOf(`<svg viewBox="0 0 10 10" width="100%"><text font-size="1">${e}</text></svg>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    expect(weightOf(`<svg viewBox="0 0 10 10"><text font-size="1">${e}</text></svg>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+    near(weightOf(`<svg viewBox="0 0 0 10"><text font-size="10">${e}</text></svg>`, view), ratio(0.1));
   });
 
   it('weighs a clip path for each use of it, by what it holds (a shape in it is not painted, and a clip path with no use costs nothing)', () => {

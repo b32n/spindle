@@ -25,8 +25,9 @@ export const MAX_SVG_BYTES = 256 * 1024;
 /**
  * What the renderer spends on an SVG is the weight of its geometry (`SVG_WEIGHTS`: path segments, polyline points, text runs, gradient, clip and opacity uses, counted in the one bounded tokenize) times the pixels it
  * paints them at (a browser paints an `<img>` of an SVG at the size it is shown at, and any element can cover all of it). One unit is a model millisecond for a megapixel, calibrated on system Chrome 156 (software
- * rendering) so that an SVG within the budget paints in at most 250 ms at the size it is drawn at, whatever it holds (the worst admitted shape of each family took 130 ms or less at 1500 x 1000, 600 x 400 and 200 x 150
- * px, decode and PNG encode included); the table of shapes and their measured times is in the pull request. The editor paints an SVG once, into a bitmap of at most `MAX_SVG_RASTER_PX` pixels that it then draws again,
+ * rendering) so that the model is at least twice the measured time for every shape of the measured families (paths, polylines, rects, gradients that pad, reflect, repeat or have a focal point, strokes, opacity, clips,
+ * and text: ASCII and distinct glyphs of colour emoji and symbols at font sizes up to `MAX_SVG_FONT_RATIO` times the picture) at 1500 x 1000, 600 x 400, 500 x 500, 300 x 200 and 150 x 100 px, decode and PNG encode
+ * included; the worst admitted payload of each family measured 250 ms or less (the table of shapes and their times is in the pull request, and the families are in `S-FIO-36`). The editor paints an SVG once, into a bitmap of at most `MAX_SVG_RASTER_PX` pixels that it then draws again,
  * so a picture's cost is its weight times the pixels of that bitmap.
  */
 export const MAX_SVG_RASTER_PX = 1_500_000;
