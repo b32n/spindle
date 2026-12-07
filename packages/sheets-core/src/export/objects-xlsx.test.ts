@@ -8,7 +8,7 @@ import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
 import { importXlsx } from '../../../io/src/xlsx/reader';
 import { exportToXlsx, importFromXlsx } from './xlsx';
-import { anchorSheets } from './xlsx-opaque';
+import { anchorSheets, objectNoteLines } from './xlsx-opaque';
 
 // The objects of a kept drawing through the XLSX adapter (S16): read from the file, moved with their cells by inserts, deletes, hidden rows, resizes, sorts and undo, written back with
 // the anchors where the cells are now, and told when they cannot follow. The reading of a drawing is in io; what is tested here is the model and the export.
@@ -606,11 +606,15 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
     expect(out.drawing.match(/hidden="1"/g)).toHaveLength(3);
   });
 
-  it('tells a part again for each file name it has no sheet for: the sheet is named as the file has it', async () => {
-    const { wb } = await opened('grid-svg-budget.xlsx');
-    const warnings: string[] = [];
-    await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
-    expect(line(warnings, BUDGET_ID)[0]).toContain('sheet "Budget"');
+  it('names the sheet as the file has it when the export gives file names, and tells nothing for a part this peer does not hold yet', async () => {
+    const { wb, sheet } = await opened('grid-svg-budget.xlsx');
+    const renamed = objectNoteLines(wb, new Map([[sheet.id, 'As the file has it']]));
+    expect(renamed.filter((m) => m.startsWith(BUDGET_ID))[0]).toContain('sheet "As the file has it"');
+    expect(renamed.filter((m) => m.startsWith(HIDDEN_ID))).toHaveLength(3);
+    // (a part that is not here: a peer sent the objects and not yet the part)
+    wb.opaqueParts.clear();
+    expect(objectNoteLines(wb).filter((m) => m.startsWith(BUDGET_ID))).toEqual([]);
+    expect(objectNoteLines(wb).filter((m) => m.startsWith(HIDDEN_ID))).toHaveLength(3);
   });
 
   it('gives the first 20 lines of each kind and counts the rest: 25 hidden objects and 22 distinct heavy SVG parts', async () => {
