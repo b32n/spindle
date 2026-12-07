@@ -12,6 +12,7 @@ import {
   SVG_ADMIT_FONT_RATIO,
   SVG_ADMIT_GLYPHS,
   SVG_GLYPH_FLOOR,
+  SVG_RICH_STOPS,
   SVG_UNBOUNDED_WEIGHT,
   SVG_WEIGHTS as W,
   svgIsDrawable,
@@ -372,6 +373,12 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       clipSegment: 0.68,
       clipEvenodd: 0.3,
     });
+  });
+
+  it('has the admission caps that the worst cold paint of each family over every CI run set (review 14: a change of one is a new calibration)', () => {
+    expect(SVG_ADMIT_FONT_RATIO).toBe(0.1);
+    expect(SVG_ADMIT_GLYPHS).toBe(24);
+    expect(SVG_RICH_STOPS).toBe(16);
   });
 
   it('counts the segments of path data and of a point list: a command and each pair of numbers, exponents and signs and decimals as one number', () => {
