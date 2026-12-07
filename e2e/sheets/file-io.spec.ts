@@ -1024,8 +1024,10 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at its box (1500 x 1000 px unless it names a smaller; decode and PNG encode included, the best of three), and the path of review 8 and the text of review 9 are refused', async ({
+  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at its box (1500 x 1000 px unless it names a smaller; decode and PNG encode included, the first paint on a fresh page, cold), and the path of review 8 and the text of review 9 are refused', async ({
     page,
+    browser,
+    browserName,
   }) => {
     const rects = (n: number, a: string): string =>
       Array.from({ length: n }, () => `<rect ${a} x="0" y="0" width="1000" height="1000"/>`).join(
@@ -1225,36 +1227,47 @@ test.describe('sheets: file open / download round-trips', () => {
       seed = 1;
       const svg = make(n);
       expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(true);
-      const times = await page.evaluate(
-        async ({ svg, w, h }) => {
-          const out: number[] = [];
-          for (let k = 0; k < 3; k++) {
-            const t0 = performance.now();
-            const img = new Image();
-            img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace('<svg', `<!--${k}--><svg`))}`;
-            await img.decode();
-            const canvas = document.createElement('canvas');
-            canvas.width = w;
-            canvas.height = h;
-            (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
-            canvas.toDataURL('image/png');
-            out.push(performance.now() - t0);
-          }
-          return out;
-        },
-        { svg, w: box[0], h: box[1] }
-      );
-      const best = Math.round(Math.min(...times));
-      worstMs = Math.max(worstMs, best);
-      measured.push(`${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, ${best} ms`);
+      // each family on a fresh context and page (an engine's glyph and gradient caches are cold: the first paint is the one a user sees); the first time is the one asserted, the later ones are logged
+      const fresh = await browser.newContext();
+      let times: number[];
+      try {
+        times = await (
+          await fresh.newPage()
+        ).evaluate(
+          async ({ svg, w, h }) => {
+            const out: number[] = [];
+            for (let k = 0; k < 3; k++) {
+              const t0 = performance.now();
+              const img = new Image();
+              img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace('<svg', `<!--${k}--><svg`))}`;
+              await img.decode();
+              const canvas = document.createElement('canvas');
+              canvas.width = w;
+              canvas.height = h;
+              (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+              canvas.toDataURL('image/png');
+              out.push(performance.now() - t0);
+            }
+            return out;
+          },
+          { svg, w: box[0], h: box[1] }
+        );
+      } finally {
+        await fresh.close();
+      }
+      const cold = Math.round(times[0]);
+      worstMs = Math.max(worstMs, cold);
+      const line = `${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, cold ${cold} ms (warm ${times.slice(1).map(Math.round)})`;
+      measured.push(line);
+      console.log(`S-FIO-36 ${browserName} ${line}`);
       // (soft: every family is measured and printed in one run, the failures are all of them)
-      expect.soft(best, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
+      expect.soft(cold, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
     }
     test.info().annotations.push({
       type: 'measured',
       description: `${measured.join('; ')}; worst ${worstMs} ms`,
     });
-    console.log(`S-FIO-36 ${measured.join('\n')}\nworst ${worstMs} ms`);
+    console.log(`S-FIO-36 ${browserName} worst cold ${worstMs} ms`);
 
     // the path of review 8 (7.1 s in a canvas of 1200 x 800) is refused at that box and at any other
     seed = 1;
@@ -1277,6 +1290,20 @@ test.describe('sheets: file open / download round-trips', () => {
           `${count} emoji at ${size}, ${px} px`
         ).toBe(true);
       }
+    // text in a root that slices (review 11: the glyph is scaled by the larger of the two ratios of the box, 30000 x 50 or 1500 x 1000) has no bound: refused at every box
+    for (const view of ['0 0 30000 50', '0 0 1000 1000', '0 0 50 30000'])
+      for (const px of [30000 * 50, 1500 * 1000, 50 * 30000, 1])
+        expect(
+          svgOverBudget(
+            sniffImage(
+              Buffer.from(
+                `<svg ${NS} viewBox="${view}" preserveAspectRatio="xMidYMid slice"><text x="0" y="40" font-size="40" fill="#369">W</text></svg>`
+              )
+            ).weight as number,
+            px
+          ),
+          `${view} at ${px} px`
+        ).toBe(true);
     for (const size of ['2em', '50%', 'large', '1e999'])
       expect(
         svgOverBudget(
