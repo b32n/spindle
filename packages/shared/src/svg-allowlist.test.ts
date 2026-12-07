@@ -341,7 +341,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
 
   it('has the weights that were calibrated on Chrome 156 (a change of one is a new calibration, with its measurements in the pull request)', () => {
     expect(W).toEqual({
-      segment: 0.045,
+      segment: 0.06,
       stroke: 0.15,
       evenodd: 0.4,
       element: 0.3,

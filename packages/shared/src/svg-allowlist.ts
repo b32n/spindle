@@ -42,8 +42,8 @@ export const SVG_GLYPH_FLOOR = 0.06;
  * The flags (`stroke`, `evenodd`) are the document's: one stroke, or one `evenodd` rule, anywhere weighs every segment, so no inheritance is followed.
  */
 export const SVG_WEIGHTS = {
-  /** A segment of a path, or a point of a polyline or polygon, filled by the non-zero rule (measured 0.011 to 0.015 for each true segment, 30,000 of them 372 ms). */
-  segment: 0.045,
+  /** A segment of a path, or a point of a polyline or polygon, filled by the non-zero rule (measured 0.011 to 0.015 for each true segment in Chrome, 30,000 of them 372 ms; a plain path of 879 of them measured 174 ms in WebKit on CI, 75 of it the fixed cost: 0.06 puts it near 150). */
+  segment: 0.06,
   /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). */
   stroke: 0.15,
   /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). */
