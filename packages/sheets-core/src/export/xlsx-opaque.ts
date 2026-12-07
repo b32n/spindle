@@ -98,11 +98,13 @@ function anchorDrawingObjects(workbook: WorkbookImpl, impl: SheetImpl, raw: NonN
   impl.setObjects(anchorObjects(impl.objectLines(filterHiddenRowsOf(impl, workbook)), held, hashes), raw.objectsRest === undefined && total === 0 ? undefined : total);
   // (what the reader found is recorded, by the hash of each drawing: the export writes a drawing's corners only over spans that are these, never over ones a peer's value names)
   const modelled = new Map<string, SheetObject[]>();
-  for (const o of impl.getObjects()) modelled.set(o.drawing, [...(modelled.get(o.drawing) ?? []), o]);
-  const records = [...modelled].flatMap(([name, objects]) => {
-    const hash = hashes.get(name);
-    return hash === undefined ? [] : [recordDrawing(impl.id, name, hash, objects)];
-  });
+  for (const o of impl.getObjects()) {
+    const list = modelled.get(o.drawing) ?? [];
+    list.push(o);
+    modelled.set(o.drawing, list);
+  }
+  // (every object that was read came from a drawing that is kept, so each drawing has its hash)
+  const records = [...modelled].map(([name, objects]) => recordDrawing(impl.id, name, hashes.get(name) as string, objects));
   workbook.setDrawingSpans([...(workbook.opaque?.drawingSpans ?? []).filter((r) => r.sheet !== impl.id), ...records]);
 }
 
