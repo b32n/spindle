@@ -186,7 +186,7 @@ def grid_hostile_svg(path):
 
 
 def grid_svg_budget(path):
-    """The paint budget of an SVG (S16 review 8) and the objects a file hides: a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient, anchored at 1200 x 800 px (over the budget of one picture: a placeholder, told as xlsx.images.svgOverBudget once for the part), the same part again at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least, 735 units of 125), and a picture, a chart and a shape that the file hides (hidden on their properties: kept, hidden, told on import and on export)."""
+    """The paint budget of an SVG (S16 review 8) and the objects a file hides: a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient, anchored at 1200 x 800 px (over the budget of one picture: a placeholder, told as xlsx.images.svgOverBudget once for the part), the same part again at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least, 1,728 units of 60), and a picture, a chart and a shape that the file hides (hidden on their properties: kept, hidden, told on import and on export)."""
     b = X.Book(title="SVG paint budget")
     sh = sample(b.sheet("Budget"))
     sh.set(1, 6, "A heavy SVG is a placeholder at a large box and at a small one (a paint is charged as a quarter of a megapixel at least); a plain logo is drawn; a hidden picture, chart and shape are kept")

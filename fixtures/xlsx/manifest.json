@@ -566,7 +566,7 @@
         "charts.bar",
         "objects.shapes"
       ],
-      "notes": "One sheet for the paint budget of an SVG and for the objects a file hides (S16 review 8): a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient anchored at 1200 x 800 px (over the budget of one picture, 125 units: a labelled placeholder, told as xlsx.images.svgOverBudget once for its part on import and on export), the same part at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least), and a picture, a chart and a shape that the file hides with hidden on their properties (kept, hidden: not drawn, told on import and on export as xlsx.objects.hidden). The drawing is saved unchanged. Not checked in Excel (D8).",
+      "notes": "One sheet for the paint budget of an SVG and for the objects a file hides (S16 review 8): a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient anchored at 1200 x 800 px (over the budget of one picture, 60 units: a labelled placeholder, told as xlsx.images.svgOverBudget once for its part on import and on export), the same part at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least), and a picture, a chart and a shape that the file hides with hidden on their properties (kept, hidden: not drawn, told on import and on export as xlsx.objects.hidden). The drawing is saved unchanged. Not checked in Excel (D8).",
       "generator": "generators/build_objects.py"
     },
     {
