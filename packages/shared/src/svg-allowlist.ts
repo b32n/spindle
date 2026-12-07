@@ -62,8 +62,8 @@ export const SVG_WEIGHTS = {
   element: 0.3,
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
   elementStroke: 0.5,
-  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. Review 12: from 4.2, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  gradient: 10,
+  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. Review 12: from 4.2, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. Review 14: 70 (then 10): the first paint of rects with a gradient of 16 stops is 222 ms cold in WebKit at 13 of them and at 6 (E2E runs 47918328980 and 47923155684), 194 ms for 11 polylines of 2 stops against 55 ms in the run before, so a first gradient paint has a floor that no count bounds below two shapes: a gradient admits two painted shapes at 600 x 400 and one at 1000 x 600. */
+  gradient: 70,
   /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000 in Chrome, against 0.65 for a plain one, and 90 to 140 ms in WebKit (CI). */
   gradientSpread: 80,
   /** Once, when any gradient is in scope of an element: a gradient makes the bitmap costlier to encode (a rect of two stops, 28 ms at 1500 x 1000, 105 ms for 26 rects of random stops). */
