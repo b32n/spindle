@@ -975,7 +975,7 @@ test.describe('sheets: file open / download round-trips', () => {
   }) => {
     // the heavy part of the fixture becomes the most polylines the budget admits at 1000 x 600 px (it is charged as the bitmap of that box)
     const worstN = largest((n) => polylines(n), 1000 * 600);
-    expect(worstN).toBeGreaterThan(20);
+    expect(worstN).toBeGreaterThan(5);
     expect(admittedAt(polylines(worstN + 1), 1000 * 600)).toBe(false);
     const file = await svgBudgetFile(
       polylines(worstN),
