@@ -272,9 +272,9 @@ class Axis {
     return to * this.unit + this.extra[lo];
   }
 
-  /** The line `d` is in (the first one that ends past it: a hidden line, which ends where it begins, is passed) and how far into it, or the last line at 0 when `d` is past the end of all of them. */
-  find(d: number): { index: number; off: number } {
-    if (this.start(this.count) <= d) return { index: this.count - 1, off: 0 };
+  /** The line `d` is in (the first one that ends past it: a hidden line, which ends where it begins, is passed) and how far into it, or the last line at 0 when `d` is past the end of all of them (`past`). */
+  find(d: number): { index: number; off: number; past?: true } {
+    if (this.start(this.count) <= d) return { index: this.count - 1, off: 0, past: true };
     let lo = 0;
     let hi = this.count;
     while (lo < hi) {
@@ -286,7 +286,7 @@ class Axis {
   }
 
   /** `d` as line and offset: the line `index` at `off` when `d` is where that is (a corner of the file that has not been moved is written as it was, whatever its offset), otherwise the line `d` is in. */
-  settle(index: number, off: number, d: number): { index: number; off: number } {
+  settle(index: number, off: number, d: number): { index: number; off: number; past?: true } {
     return this.start(index) + off === d ? { index, off } : this.find(d);
   }
 }
@@ -363,10 +363,15 @@ export interface ResolvedCorner {
   col: number;
   rowOff: number;
   colOff: number;
+  /** The distance the corner is at is past the last row or column of the sheet, so it is not a place (the last row or column is given): the object stays where the file had it. */
+  past?: true;
 }
 
-/** Why an object is not where its cells moved it: all its rows or columns were deleted (`deleted`), or its lines are no longer in the sheet though none was deleted (`absent`, two peers changed the same place at once). It stays where the file had it. */
-export type ObjectStay = 'deleted' | 'absent';
+/**
+ * Why an object is not where its cells moved it: all its rows or columns were deleted (`deleted`), or its lines are no longer in the sheet though none was deleted (`absent`, two peers changed the
+ * same place at once), or a corner would be past the last row (1,048,576) or column (XFD) of a sheet, which a file cannot hold (`limit`). It stays where the file had it.
+ */
+export type ObjectStay = 'deleted' | 'absent' | 'limit';
 
 export interface ResolvedObject {
   object: SheetObject;
@@ -400,14 +405,14 @@ const fileCorner = (c: ObjectCorner): ResolvedCorner => ({ row: c.row, col: c.co
 function keepExtent(geo: Geometry, a: ResolvedCorner, to: ObjectCorner, box: ObjectBox): ResolvedCorner {
   const row = geo.rows.settle(to.row, to.rowOff, geo.rows.start(a.row) + a.rowOff + box.cy);
   const col = geo.cols.settle(to.col, to.colOff, geo.cols.start(a.col) + a.colOff + box.cx);
-  return { row: row.index, col: col.index, rowOff: row.off, colOff: col.off };
+  return { row: row.index, col: col.index, rowOff: row.off, colOff: col.off, ...(row.past || col.past ? { past: true as const } : {}) };
 }
 
 /** A corner of an anchor that does not move (`editAs="absolute"`) now: the cell at its distance from the top left of the sheet, which is the cell the file gave when nothing above or before it changed. */
 function holdPlace(geo: Geometry, c: ObjectCorner, x: number, y: number): ResolvedCorner {
   const row = geo.rows.settle(c.row, c.rowOff, y);
   const col = geo.cols.settle(c.col, c.colOff, x);
-  return { row: row.index, col: col.index, rowOff: row.off, colOff: col.off };
+  return { row: row.index, col: col.index, rowOff: row.off, colOff: col.off, ...(row.past || col.past ? { past: true as const } : {}) };
 }
 
 /**
@@ -421,6 +426,16 @@ function holdPlace(geo: Geometry, c: ObjectCorner, x: number, y: number): Resolv
  * the first row and column after them (`moved`), at its size, and follows what is inserted there; one that follows its cells stays where the file had it. Not Excel-verified (D8).
  */
 export function resolveObject(sheet: ObjectPlaces, object: SheetObject, geo: Geometry = new Geometry(sheet)): ResolvedObject {
+  const placed = placeObject(sheet, object, geo);
+  // (a corner past the last row or column is not a place in a file: the object stays where the file had it, and is told)
+  const { from, to } = object.anchor;
+  if (from !== undefined && placed.stays === undefined && [placed.from, placed.to].some((c) => c !== undefined && (c.past === true || c.row > MAX_ROW || c.col > MAX_COL))) {
+    return { object, from: fileCorner(from), ...(to ? { to: fileCorner(to) } : {}), stays: 'limit' };
+  }
+  return placed;
+}
+
+function placeObject(sheet: ObjectPlaces, object: SheetObject, geo: Geometry): ResolvedObject {
   const { from, to, box, editAs } = object.anchor;
   if (from === undefined) return { object };
   const fixed = to !== undefined && box !== undefined ? { to, box } : undefined;
@@ -691,11 +706,11 @@ export function objectRange(object: SheetObject): string {
   return to === undefined ? cell(from) : `${cell(from)}:${cell(to)}`;
 }
 
-/** The label of what a sheet's objects are, counted by the kind a person would name, for the editor's list of what is kept. */
+/** The label of what a sheet's objects are, counted by the kind a person would name, for the editor's list of what is kept (an object the file hides is `kept, hidden`, of whatever kind: it is not drawn and has no placeholder). */
 export function objectItems(objects: readonly SheetObject[]): Array<{ label: string; count: number }> {
   const counts = new Map<string, number>();
   for (const o of objects) {
-    const label = o.kind === 'image' ? (o.image?.shown === true ? 'pictures (shown, not editable)' : 'pictures (kept, not drawn)') : `${KIND_PLURAL[o.kind]} (kept, not editable)`;
+    const label = o.hidden === true ? `${KIND_PLURAL[o.kind]} (kept, hidden)` : o.kind === 'image' ? (o.image?.shown === true ? 'pictures (shown, not editable)' : 'pictures (kept, not drawn)') : `${KIND_PLURAL[o.kind]} (kept, not editable)`;
     counts.set(label, (counts.get(label) ?? 0) + 1);
   }
   return [...counts].map(([label, count]) => ({ label, count }));

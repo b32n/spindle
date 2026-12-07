@@ -157,6 +157,7 @@ const REASONS: Record<KeptNote['reason'], string> = {
   absent: 'the rows or columns the range covered are no longer in the sheet (none of them was deleted: two peers changed the same place at once, and the order of the lines kept one change), so it stays where the file had it',
   absentDropped: 'its row or column is no longer in the sheet (it was not deleted: two peers changed the same place at once, and the order of the lines kept one change), so it is not written',
   moved: 'the rows or columns it covered were all deleted, so it moved to the first row and column after them and kept its size (it is at the cells where it would have gone, and follows what is inserted there)',
+  limit: 'its place would be past the last row (1,048,576) or the last column (XFD) of a sheet, which a file cannot hold, so it stays where the file had it',
   stays: 'its anchors are inside a drawing or a legacy drawing the editor does not read or cannot write again, and stay where the file had them',
 };
 

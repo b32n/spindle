@@ -297,7 +297,7 @@ export interface KeptNote {
   what: string;
   /** The range as the file had it (empty for what has no range of its own, an anchor inside a drawing). */
   range: string;
-  reason: KeptAnchorNote['reason'] | 'stays' | 'moved';
+  reason: KeptAnchorNote['reason'] | 'stays' | 'moved' | 'limit';
 }
 
 /** The elements whose own anchors sit inside a part the editor does not read: they stay where the file put them (the objects of a drawing are moved: `objects.ts`). */

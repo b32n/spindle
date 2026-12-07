@@ -419,9 +419,10 @@ describe('resolveObject: where an object is now, from the order maps and the hei
         expect(resolveObject(sized({ row: (i) => (i === 3 ? 0 : 20) }), one)).toMatchObject({ from: { row: 2, rowOff: 0 }, to: { row: 4, rowOff: 0 } });
       });
 
-      it('past the last row or column of a sheet it is at the last one, at 0', () => {
-        const edge = resolveObject(places({ r2: 1_048_574, r5: 1_048_575 }, { c1: 16_383, c4: 16_383 }), anchored('oneCell'));
-        expect(edge).toMatchObject({ from: { row: 1_048_574, col: 16_383 }, to: { row: 1_048_575, col: 16_383, rowOff: 0, colOff: 0 } });
+      it('past the last row or column of a sheet it stays where the file had it, told as limit (a corner is never written past the last row or column)', () => {
+        const object = anchored('oneCell');
+        const edge = resolveObject(places({ r2: 1_048_574, r5: 1_048_575 }, { c1: 16_383, c4: 16_383 }), object);
+        expect(edge).toMatchObject({ stays: 'limit', from: { row: object.anchor.from?.row, col: object.anchor.from?.col }, to: { row: object.anchor.to?.row, col: object.anchor.to?.col } });
       });
 
       it('a deleted top corner moves onto its heir (offset 0) and the extent follows it; a deleted bottom corner changes nothing', () => {
@@ -518,10 +519,10 @@ describe('resolveObject: where an object is now, from the order maps and the hei
         expect(resolveObject(sized({ row: (i) => (i === 0 ? 60 : 20) }), o)).toMatchObject({ from: { row: 2, rowOff: 7 }, to: { row: 5, rowOff: 9 } });
       });
 
-      it('is at the last row and column when its distance is past the sheet', () => {
+      it('stays where the file had it, told as limit, when its distance is past the sheet', () => {
         const o = anchored('absolute', { box: false });
         const far = { ...o, anchor: { ...o.anchor, box: { x: 6_000_000_000_000, y: 6_000_000_000_000, cx: 1, cy: 1 } } };
-        expect(resolveObject(same, far)).toMatchObject({ from: { row: 1_048_575, col: 16_383, rowOff: 0, colOff: 0 }, to: { row: 1_048_575, col: 16_383 } });
+        expect(resolveObject(same, far)).toMatchObject({ stays: 'limit', from: { row: o.anchor.from?.row, col: o.anchor.from?.col } });
       });
 
       it('writes nothing for an object that did not move, and the corners that did when it did', () => {
@@ -850,6 +851,21 @@ describe('what the editor says about an object', () => {
   });
 });
 
+describe('objectItems: an object the file hides', () => {
+  it('is counted as kept, hidden, of whatever kind (a hidden picture whose image is drawn is not "shown"), apart from the ones that are not hidden', () => {
+    const hidden = (kind: SheetObject['kind'], image?: SheetObject['image']) => object({ kind, hidden: true, ...(image ? { image } : {}) });
+    const items = objectItems([hidden('image', { format: 'png', shown: true }), hidden('image', { format: 'emf', shown: false }), hidden('chart'), hidden('shape'), hidden('textbox'), object({ kind: 'chart' }), object({ kind: 'image', image: { format: 'png', shown: true } })]);
+    expect(items).toEqual([
+      { label: 'pictures (kept, hidden)', count: 2 },
+      { label: 'charts (kept, hidden)', count: 1 },
+      { label: 'shapes (kept, hidden)', count: 1 },
+      { label: 'text boxes (kept, hidden)', count: 1 },
+      { label: 'charts (kept, not editable)', count: 1 },
+      { label: 'pictures (shown, not editable)', count: 1 },
+    ]);
+  });
+});
+
 describe('capObjectsForRoom: what a room carries', () => {
   const sheets = (...sizes: number[]) => sizes.map((n, i) => ({ name: `S${i}`, objects: n === 0 ? undefined : Array.from({ length: n }, (_, k) => object({ id: `o${k}` })), rest: i === 1 ? 2 : undefined }));
 
@@ -902,8 +918,10 @@ describe('Geometry: distances worked out from the lines that differ from the bas
     for (let i = 0; i < 5000; i += 7) for (const delta of [-1, 0, 1]) probes.add(walk[i] + delta);
     for (const d of probes) expect([d, geo.rows.find(d)]).toEqual([d, naive(d)]);
     expect(geo.rows.find(-5)).toEqual({ index: 0, off: -5 });
-    expect(geo.rows.find(geo.rows.start(1_048_576))).toEqual({ index: 1_048_575, off: 0 });
-    expect(geo.rows.find(geo.rows.start(1_048_576) + 99)).toEqual({ index: 1_048_575, off: 0 });
+    // (past the end: the last line at 0, and said to be past it)
+    expect(geo.rows.find(geo.rows.start(1_048_576))).toEqual({ index: 1_048_575, off: 0, past: true });
+    expect(geo.rows.find(geo.rows.start(1_048_576) + 99)).toEqual({ index: 1_048_575, off: 0, past: true });
+    expect(geo.rows.find(geo.rows.start(1_048_576) - 1).past).toBeUndefined();
     // the line that is settled on where the distance is the corner of the file is that corner, whatever its offset
     expect(geo.rows.settle(40, 12, geo.rows.start(40) + 12)).toEqual({ index: 40, off: 12 });
     expect(geo.rows.settle(40, 12, geo.rows.start(41))).toEqual(geo.rows.find(geo.rows.start(41)));
