@@ -1193,10 +1193,10 @@ test.describe('sheets: file open / download round-trips', () => {
       const { make, box } =
         typeof family === 'function' ? { make: family, box: [1500, 1000] } : family;
       const n = largest(make, box[0] * box[1]);
-      expect(n, name).toBeGreaterThan(0);
+      expect.soft(n, name).toBeGreaterThan(0);
       seed = 1;
       const svg = make(n);
-      expect(admittedAt(svg, box[0] * box[1]), name).toBe(true);
+      expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(true);
       const times = await page.evaluate(
         async ({ svg, w, h }) => {
           const out: number[] = [];
@@ -1219,7 +1219,8 @@ test.describe('sheets: file open / download round-trips', () => {
       const best = Math.round(Math.min(...times));
       worstMs = Math.max(worstMs, best);
       measured.push(`${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, ${best} ms`);
-      expect(best, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
+      // (soft: every family is measured and printed in one run, the failures are all of them)
+      expect.soft(best, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
     }
     test.info().annotations.push({
       type: 'measured',

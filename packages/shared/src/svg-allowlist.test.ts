@@ -347,7 +347,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       element: 0.3,
       elementStroke: 0.5,
       gradient: 4.2,
-      gradientSpread: 5.5,
+      gradientSpread: 20,
       gradientFixed: 40,
       stop: 0.04,
       layer: 8,
