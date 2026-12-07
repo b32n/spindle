@@ -617,6 +617,14 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
     expect(objectNoteLines(wb).filter((m) => m.startsWith(HIDDEN_ID))).toHaveLength(3);
   });
 
+  it('tells a hidden text box on export as it does a picture, a chart and a shape (the line is for any kind of object): the id, the sheet and the object, and nothing else for it', async () => {
+    const { wb, sheet } = await opened('grid-objects.xlsx');
+    expect(objectNoteLines(wb).filter((m) => m.startsWith(HIDDEN_ID))).toEqual([]);
+    sheet.setObjects(sheet.getObjects().map((o) => (o.name === 'Note box' ? { ...o, hidden: true } : o)));
+    const lines = objectNoteLines(wb);
+    expect(lines).toEqual([expect.stringMatching(/^xlsx\.objects\.hidden: sheet "Grid", text box "Note box" at [A-Z]+\d+:[A-Z]+\d+ is hidden in the file \(`hidden` on its properties\): it is kept, hidden, and saved back as the file had it/)]);
+  });
+
   it('gives the first 20 lines of each kind and counts the rest: 25 hidden objects and 22 distinct heavy SVG parts', async () => {
     const zip = await JSZip.loadAsync(load('grid-svg-budget.xlsx'));
     let drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
