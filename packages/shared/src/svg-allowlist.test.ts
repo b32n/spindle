@@ -335,6 +335,26 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
   const near = (a: number, b: number): void => expect(a).toBeCloseTo(b, 9);
   const GRAD = (stops: number): string => `<linearGradient id="g">${'<stop offset="0"/>'.repeat(stops)}</linearGradient>`;
 
+  it('has the weights that were calibrated on Chrome 156 (a change of one is a new calibration, with its measurements in the pull request)', () => {
+    expect(W).toEqual({
+      segment: 0.03,
+      stroke: 0.15,
+      evenodd: 0.25,
+      element: 0.3,
+      elementStroke: 0.5,
+      gradient: 1.6,
+      stop: 0.03,
+      layer: 8,
+      alpha: 1,
+      run: 0.8,
+      glyph: 0.05,
+      glyphPlaced: 0.8,
+      clipElement: 0.15,
+      clipSegment: 0.03,
+      clipEvenodd: 0.3,
+    });
+  });
+
   it('counts the segments of path data and of a point list: a command and each pair of numbers, exponents and signs and decimals as one number', () => {
     expect(pathSegments('')).toBe(0);
     expect(pathSegments('M0 0 L10 10')).toBe(2 + 2);
