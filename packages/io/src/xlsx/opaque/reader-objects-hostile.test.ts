@@ -50,9 +50,9 @@ describeHeavy('hostile drawings, in child processes', () => {
     expect(run.out.comments).toMatchObject({ format: 'unknown' });
     for (const name of ['svgComments', 'svgOpenComments', 'svgRects', 'svgDeep', 'svgLetters', 'svgParens', 'svgSpaces', 'svgUrls']) expect([name, run.out[name].format]).toEqual([name, 'svg']);
     // (drawn: comments are skipped, a long value of letters, white space and a few thousand elements are plain)
-    for (const name of ['svgComments', 'svgLetters', 'svgSpaces', 'svgUrls']) expect([name, run.out[name].refused]).toEqual([name, undefined]);
-    // (not drawn: comments that never end, more elements than the limit, nesting past it, a run of parentheses that is no function)
-    for (const name of ['svgOpenComments', 'svgRects', 'svgDeep', 'svgParens']) expect([name, run.out[name].refused]).toEqual([name, 'active']);
+    for (const name of ['svgComments', 'svgLetters', 'svgSpaces']) expect([name, run.out[name].refused]).toEqual([name, undefined]);
+    // (not drawn: comments that never end, more elements than the limit, nesting past it, a run of parentheses that is no function, 4,000 references to a gradient that is not there: over the limit of references)
+    for (const name of ['svgOpenComments', 'svgRects', 'svgDeep', 'svgParens', 'svgUrls']) expect([name, run.out[name].refused]).toEqual([name, 'active']);
     expect(run.out.svgOver).toEqual({ format: 'svg', refused: 'bytes', ms: expect.any(Number) });
     // (what the child took is generous: a second each; a quadratic scan of 256 KiB takes minutes)
     for (const r of Object.values(run.out)) expect(r.ms).toBeLessThan(1_000);

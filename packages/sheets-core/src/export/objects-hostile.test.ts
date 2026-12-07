@@ -49,7 +49,7 @@ function run(bytes: Uint8Array, ...args: string[]): ReturnType<typeof runChild<R
 
 describeHeavy('hostile drawings through the model, in child processes', () => {
   it('20,000 objects anchored at the far corners of the sheet, edited and written again: all are modelled, resolved and written, in a small heap', async () => {
-    const anchors = Array.from({ length: 20_000 }, (_, i) => `<xdr:twoCellAnchor>${corner('from', 16_383 - (i % 100), 1_048_000 - i)}${corner('to', 16_383, 1_048_575)}${pic('rId1')}</xdr:twoCellAnchor>`).join('');
+    const anchors = Array.from({ length: 20_000 }, (_, i) => `<xdr:twoCellAnchor>${corner('from', 16_382 - (i % 100), 1_048_000 - i)}${corner('to', 16_382, 1_048_574)}${pic('rId1')}</xdr:twoCellAnchor>`).join('');
     const bytes = await pack(anchors, { 'xl/media/a.png': png(4, 4) });
     expect(bytes.length).toBeLessThan(20 * 1024 * 1024);
     const r = run(bytes);
@@ -57,8 +57,19 @@ describeHeavy('hostile drawings through the model, in child processes', () => {
     expect(r.out).toMatchObject({ objects: 20_000, rest: 0, resolved: 20_000, stays: 0 });
   });
 
+  it('20,000 objects whose bottom right corner is the last cell of the sheet, a row inserted above them: every one would pass the last row, so every one stays where the file had it, and the stays are told in a counted few lines, in a small heap and in time', async () => {
+    const anchors = Array.from({ length: 20_000 }, (_, i) => `<xdr:twoCellAnchor editAs="${['twoCell', 'oneCell', 'absolute'][i % 3]}">${corner('from', 16_383 - (i % 100), 1_048_000 - i)}${corner('to', 16_383, 1_048_575)}${pic('rId1')}</xdr:twoCellAnchor>`).join('');
+    const r = run(await pack(anchors, { 'xl/media/a.png': png(4, 4) }));
+    expect({ status: r.status, signal: r.signal }).toEqual({ status: 0, signal: null });
+    // (an absolute one keeps its distance, so the row inserted above it does not move it: a third of them are not told; the others stay)
+    expect(r.out).toMatchObject({ objects: 20_000, rest: 0, resolved: 20_000 });
+    expect(r.out.stays as number).toBeGreaterThanOrEqual(13_000);
+    expect(r.out.warnings as number).toBeLessThan(40);
+    expect(r.out.ms as number).toBeLessThan(120_000);
+  });
+
   it('20,000 two-cell objects at the far corners that keep their size (oneCell) or their distance (absolute), the rows above them resized and hidden: every one is placed again from the sizes, in a small heap and in time', async () => {
-    const anchors = Array.from({ length: 20_000 }, (_, i) => `<xdr:twoCellAnchor editAs="${i % 2 === 0 ? 'oneCell' : 'absolute'}">${corner('from', 16_383 - (i % 100), 1_048_000 - i)}${corner('to', 16_383, 1_048_575)}${pic('rId1')}</xdr:twoCellAnchor>`).join('');
+    const anchors = Array.from({ length: 20_000 }, (_, i) => `<xdr:twoCellAnchor editAs="${i % 2 === 0 ? 'oneCell' : 'absolute'}">${corner('from', 16_382 - (i % 100), 1_048_000 - i)}${corner('to', 16_382, 1_048_574)}${pic('rId1')}</xdr:twoCellAnchor>`).join('');
     const bytes = await pack(anchors, { 'xl/media/a.png': png(4, 4) });
     expect(bytes.length).toBeLessThan(20 * 1024 * 1024);
     const r = run(bytes);
