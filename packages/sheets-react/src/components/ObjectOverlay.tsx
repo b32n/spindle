@@ -2,7 +2,7 @@ import React from 'react';
 import type { SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { ImageCache, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget } from './objectImages';
 import { boxText, cropStyle, drawnAs, MAX_PLACED, placeObjects, rasterSizeOf, shownAs, type Drawn, type Pane, type Placed } from './objectLayout';
-import { SvgRasters } from './svgRaster';
+import { scaledSize, SvgRasters } from './svgRaster';
 import { filterHiddenRows } from './sheetView';
 
 // The objects of a sheet's drawing over the canvas (S16): pictures drawn read only, everything else a labelled placeholder with the same box. A DOM overlay like the remote selections:
@@ -86,11 +86,12 @@ export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, pix
   const { panes, placed, omitted } = placeObjects(sheet, resolved, view, MAX_PLACED, filtered);
   const budget = drawBudget(drawLimit, pixelLimit);
   // (each object is drawn as one thing in every pane it is in, and paid for once; an SVG as the bitmap it is painted into, at the size of its box in this view)
+  const first = new Map<string, Drawn>();
+  for (const p of placed) if (!first.has(p.object.id)) first.set(p.object.id, drawnAs(p.object, (hash) => partOf(workbook, hash), images, budget, rasterSizeOf(p, p.object.crop, view.width, view.height)));
+  // (the bitmaps the view needs are taken down together to what the cache holds, and kept while this render shows them: a view larger than the cache is painted once, at a smaller size)
+  const extra = rasters.plan([...first.values()].flatMap((d) => (d.type === 'svg' ? [{ hash: d.hash, size: d.size }] : [])));
   const drawn = new Map<string, Exclude<Drawn, { type: 'svg' }>>();
-  for (const p of placed) {
-    if (drawn.has(p.object.id)) continue;
-    drawn.set(p.object.id, shownAs(drawnAs(p.object, (hash) => partOf(workbook, hash), images, budget, rasterSizeOf(p, p.object.crop, view.width, view.height)), rasters));
-  }
+  for (const [id, d] of first) drawn.set(id, shownAs(d.type === 'svg' ? { ...d, size: scaledSize(d.size, extra) } : d, rasters));
   return (
     <div
       data-testid="grid-objects"

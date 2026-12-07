@@ -95,7 +95,7 @@ describe('ObjectOverlay', () => {
     expect(imgs[1].props.src).toBe('data:image/png;base64,1');
     expect(asked).toHaveLength(1);
     expect(asked[0][0]).toMatch(/^data:image\/svg\+xml;base64,/);
-    expect(asked[0].slice(1)).toEqual([200, 40]);
+    expect(asked[0].slice(1)).toEqual([197, 39]);
     expect((imgs[0].props.style as Record<string, string>).position).toBe('absolute');
     expect(imgs[0].props.draggable).toBe(false);
     // nothing in the page holds the markup of the SVG
@@ -134,6 +134,31 @@ describe('ObjectOverlay', () => {
     const tree = render(crowd);
     expect(asked.length).toBeLessThanOrEqual(3);
     expect(findAll(tree, (el) => el.type === 'img').length).toBeGreaterThan(0);
+  });
+
+  it('paints each of 64 distinct SVGs in view once however often the view is drawn, at one size that fits what the cache holds, and the CPU goes idle (the view budget of pixels counts an SVG as a megapixel, so 64 are the most a view draws)', async () => {
+    const hashes = Array.from({ length: 64 }, (_, i) => i.toString(16).padStart(64, '0'));
+    const { workbook } = fakeWorkbook(hashes.map((h): [string, Uint8Array] => [h, SVG]));
+    const svgs = hashes.map((h, i) => at(1 + (i % 12), 1 + Math.floor(i / 12), { id: `s${i}`, kind: 'image', alt: `S${i}`, partRefs: [{ name: `${i}.svg`, hash: h }], image: { format: 'svg', shown: true } }));
+    const asked: Array<[string, number, number]> = [];
+    // a cache that holds 64 bitmaps of 12 x 3 px and no more of the 197 x 39 the boxes are
+    const rasters = new SvgRasters((src, w, h) => (asked.push([src, w, h]), Promise.resolve(`data:image/png;base64,${asked.length}`)), 64 * 12 * 3 * 4);
+    const p = props(svgs, { rasters, workbook });
+    let tree = render(p);
+    for (let i = 0; i < 100; i++) {
+      await tick();
+      tree = render(p);
+    }
+    expect(rasters.painted).toBe(64);
+    expect(asked).toHaveLength(64);
+    // (one size for all, taken down together: far under the box)
+    expect(new Set(asked.map((a) => a.slice(1).join('x'))).size).toBe(1);
+    expect(asked[0][1]).toBeLessThan(197);
+    expect(findAll(tree, (el) => el.type === 'img')).toHaveLength(64);
+    // idle: the redraws after it settled paint nothing more
+    for (let i = 0; i < 100; i++) render(p);
+    await tick();
+    expect(rasters.painted).toBe(64);
   });
 
   it('tells an SVG over the paint budget as a placeholder with the loss id, and paints nothing for it', async () => {

@@ -2,8 +2,9 @@ import { MAX_SVG_RASTER_PX } from '@b32nio/spindle-shared';
 
 // An SVG as the page draws it (S16): painted once into a bitmap, and the bitmap drawn. A browser paints an `<img>` of an SVG at the size it is shown at and again at each change of its container, so an SVG with
 // thousands of elements costs seconds at each scroll; here the SVG is an image source only (the safe `<img>` data URL, never markup in the page), drawn into a canvas once for each (picture, size), and the canvas's
-// PNG, a bitmap, is what the overlay shows, so a move, a scroll or another object that names the same part paints no SVG. The size is bounded by the view and by `MAX_SVG_RASTER_PX`, in powers of two
-// (`rasterSize`), the cache by bytes, and the paint by a queue that rasterizes a few at a time (the rest wait, as placeholders), so the page answers between two.
+// PNG, a bitmap, is what the overlay shows, so a move, a scroll or another object that names the same part paints no SVG. The size is bounded by the view and by `MAX_SVG_RASTER_PX`, by halves, and its longer side is
+// taken to a bucket (`rasterSize`); the cache is least-recently-used by the bytes it retains and never evicts what the render in hand shows, so a view larger than the cache is taken down to a smaller size together
+// (`fitSteps`) and painted once; the paint is a queue that rasterizes a few at a time (the rest wait, as placeholders, and a wait for a size that is no longer asked for is dropped), so the page answers between two.
 
 /** The size an SVG is painted at, whole (`w` x `h`, the size of the box it fills before a crop) and the power of two it is scaled down by (`step`: 0 is the box as it is). */
 export interface RasterSize {
@@ -12,17 +13,33 @@ export interface RasterSize {
   step: number;
 }
 
+/** The longest side of a bitmap is one of a few sizes (a sixteenth of an octave apart, 4.4% from one to the next, below 16 px as it is), so that a drag of a column or a zoom asks for a handful of sizes and not one for each pixel. */
+const bucketOf = (n: number): number => (n < 16 ? Math.max(1, Math.round(n)) : Math.floor(2 ** (Math.floor(Math.log2(n) * 16 + 1e-9) / 16)));
+
+/** `w` x `h` with the longer side at its bucket (never more than the size given, so the bounds the size was taken within still hold) and the aspect kept. */
+function bucketed(w: number, h: number, step: number): RasterSize {
+  const longest = Math.max(w, h);
+  const side = bucketOf(longest);
+  return { w: Math.max(1, Math.round((w * side) / longest)), h: Math.max(1, Math.round((h * side) / longest)), step };
+}
+
 /**
  * The size of the bitmap of an SVG whose box is `boxW` x `boxH` px, shown in a view of `viewW` x `viewH`: the box itself when its pixels are within the view and `MAX_SVG_RASTER_PX`, else the box
- * halved (each side) until they are, so a box much larger than the view is a bitmap of the view's size, scaled up by the page. The box is never taken as more than a bitmap needs: at least 1 x 1.
+ * halved (each side) until they are, so a box much larger than the view is a bitmap of the view's size, scaled up by the page. The longer side is then taken down to its bucket (`bucketOf`), the aspect kept.
  */
 export function rasterSize(boxW: number, boxH: number, viewW: number, viewH: number, max: number = MAX_SVG_RASTER_PX): RasterSize {
   const limit = Math.max(1, Math.min(max, viewW * viewH));
   let step = 0;
   while (boxW * boxH > limit * 4 ** step && step < 64) step++;
   const scale = 2 ** -step;
-  return { w: Math.max(1, Math.round(boxW * scale)), h: Math.max(1, Math.round(boxH * scale)), step };
+  return bucketed(Math.max(1, boxW * scale), Math.max(1, boxH * scale), step);
 }
+
+/** `size` taken down by `extra` halvings of each side (a bucket again, the aspect kept); `extra` 0 is `size`. */
+export const scaledSize = (size: RasterSize, extra: number): RasterSize => (extra === 0 ? size : bucketed(size.w / 2 ** extra, size.h / 2 ** extra, size.step + extra));
+
+/** The bytes a bitmap of `size` may take decoded, which is what a plan counts before the bitmap is painted (once painted, the entry is charged what it holds). */
+const decoded = (size: RasterSize): number => size.w * size.h * 4;
 
 /** Paints an SVG (its safe data URL) at `w` x `h` and gives the bitmap as a data URL, or `undefined` when it cannot be painted. */
 export type Rasterize = (src: string, w: number, h: number) => Promise<string | undefined>;
@@ -45,14 +62,14 @@ export const browserRasterize: Rasterize = async (src, w, h) => {
   }
 };
 
-/** What the cache holds in bytes (the pixels of each bitmap at four bytes, and its data URL): about two views of the largest size. */
+/** What the cache holds in bytes: the data URL of each bitmap (what is retained) and a fixed charge for the entry itself, so an entry that failed is not free. A plan counts a bitmap not painted yet as its decoded size, at four bytes a pixel. */
 export const MAX_RASTER_CACHE_BYTES = 64 * 1024 * 1024;
+
+/** What an entry costs besides its data URL (its key, its record and its place in the maps). */
+export const ENTRY_OVERHEAD = 256;
 
 /** The most SVGs painted at once (the others wait in the queue). */
 export const MAX_CONCURRENT_RASTERS = 2;
-
-/** The most SVGs waiting to be painted: past it the oldest wait is dropped, and asked again by the next render if it is still in view. */
-export const MAX_QUEUED_RASTERS = 32;
 
 /** What a lookup finds: the bitmap (`stale`: of another size, shown until the one asked for is painted), or that it is being painted, or that it cannot be. */
 export type RasterState = { state: 'ready'; url: string; stale: boolean } | { state: 'pending' } | { state: 'failed' };
@@ -63,29 +80,78 @@ interface Entry {
   hash: string;
 }
 
-const keyOf = (hash: string, size: RasterSize): string => `${hash}:${size.w}x${size.h}`;
+interface Job {
+  src: string;
+  size: RasterSize;
+  hash: string;
+}
 
-/** The bitmaps of the SVGs, by (content hash, size), painted by `rasterize` through a queue, the least recently used dropped past `limit` bytes. */
+/** What an SVG in view asks of the cache: the part's hash and the size of the bitmap of its box. */
+export interface Want {
+  hash: string;
+  size: RasterSize;
+}
+
+export const keyOf = (hash: string, size: RasterSize): string => `${hash}:${size.w}x${size.h}`;
+
+/** The most halvings of every bitmap that a plan takes: past it a bitmap is 1 x 1 whatever it was. */
+const MAX_EXTRA_STEPS = 16;
+
+/**
+ * The halvings (of each side, the same for all) that bring what `wants` need, each distinct (hash, size) once at its decoded size, within `limit` bytes: 0 when they fit as they are. Deterministic: the same
+ * view gives the same sizes at every render, so a view that does not fit is painted once at the smaller size and then left alone, never painted again to make room for itself.
+ */
+export function fitSteps(wants: readonly Want[], limit: number): number {
+  for (let extra = 0; extra < MAX_EXTRA_STEPS; extra++) {
+    const keys = new Map<string, number>();
+    for (const w of wants) {
+      const size = scaledSize(w.size, extra);
+      keys.set(keyOf(w.hash, size), decoded(size));
+    }
+    let total = 0;
+    for (const bytes of keys.values()) total += bytes;
+    if (total <= limit) return extra;
+  }
+  return MAX_EXTRA_STEPS;
+}
+
+/**
+ * The bitmaps of the SVGs, by (content hash, size), painted by `rasterize` through a queue. It is a least-recently-used cache that holds `limit` bytes of what it retains, with two rules that keep it from painting
+ * the same bitmap again and again: an entry that the render in hand shows (`plan`) is never evicted for another, so a view larger than the cache stays put (the plan has already taken its bitmaps down to a size that
+ * fits), and what is not shown goes first. A job for a size that is no longer asked for is dropped from the queue, and the bitmap of another size of the same part is found by hash, not by a scan.
+ */
 export class SvgRasters {
   private readonly entries = new Map<string, Entry>();
-  private readonly waiting = new Map<string, { src: string; size: RasterSize; hash: string }>();
+  private readonly latest = new Map<string, string>();
+  private readonly waiting = new Map<string, Job>();
   private readonly listeners = new Set<() => void>();
   private readonly inflight = new Set<string>();
+  private shown: ReadonlySet<string> = new Set();
   private bytes = 0;
-  /** How many SVGs have been painted (a bitmap made, whatever happened to it after): what a test counts to see that a move paints none. */
+  /** How many SVGs have been painted (a bitmap made, whatever happened to it after): what a test counts to see that a move, or a view that settled, paints none. */
   painted = 0;
 
   constructor(
     private readonly rasterize: Rasterize = browserRasterize,
     private readonly limit: number = MAX_RASTER_CACHE_BYTES,
-    private readonly concurrent: number = MAX_CONCURRENT_RASTERS,
-    private readonly queued: number = MAX_QUEUED_RASTERS
+    private readonly concurrent: number = MAX_CONCURRENT_RASTERS
   ) {}
 
   /** Calls `fn` when a bitmap is ready or has failed (the overlay draws again); returns what stops it. */
   on(fn: () => void): () => void {
     this.listeners.add(fn);
     return () => this.listeners.delete(fn);
+  }
+
+  /**
+   * What a render shows: the halvings its bitmaps are taken down by to fit the cache (`fitSteps`; apply them with `scaledSize` before `lookup`). The entries it will show are kept from eviction, and a job
+   * waiting for any other size (an obsolete one after a resize, an object that left the view) is dropped.
+   */
+  plan(wants: readonly Want[]): number {
+    const extra = fitSteps(wants, this.limit);
+    this.shown = new Set(wants.map((w) => keyOf(w.hash, scaledSize(w.size, extra))));
+    for (const key of this.waiting.keys()) if (!this.shown.has(key)) this.waiting.delete(key);
+    return extra;
   }
 
   /** The bitmap of the SVG `hash` (its data URL `src`) at `size`; one not painted yet is queued, and the bitmap of another size is shown meanwhile when there is one. */
@@ -100,12 +166,9 @@ export class SvgRasters {
     }
     if (!this.waiting.has(key) && !this.inflight.has(key)) {
       this.waiting.set(key, { src, size, hash });
-      // (past the bound the oldest wait goes: the render that still shows it asks again)
-      if (this.waiting.size > this.queued) this.waiting.delete(this.waiting.keys().next().value as string);
       this.pump();
     }
-    let other: string | undefined;
-    for (const e of this.entries.values()) if (e.hash === hash && e.url !== undefined) other = e.url;
+    const other = this.entries.get(this.latest.get(hash) ?? '')?.url;
     return other === undefined ? { state: 'pending' } : { state: 'ready', url: other, stale: true };
   }
 
@@ -119,7 +182,7 @@ export class SvgRasters {
 
   private pump(): void {
     while (this.inflight.size < this.concurrent && this.waiting.size > 0) {
-      const [key, job] = this.waiting.entries().next().value as [string, { src: string; size: RasterSize; hash: string }];
+      const [key, job] = this.waiting.entries().next().value as [string, Job];
       this.waiting.delete(key);
       this.inflight.add(key);
       this.painted++;
@@ -127,22 +190,25 @@ export class SvgRasters {
         .catch(() => undefined)
         .then((url) => {
           this.inflight.delete(key);
-          this.store(key, job.hash, job.size, url);
+          this.store(key, job.hash, url);
           this.pump();
           for (const fn of this.listeners) fn();
         });
     }
   }
 
-  private store(key: string, hash: string, size: RasterSize, url: string | undefined): void {
-    const bytes = size.w * size.h * 4 + (url?.length ?? 0);
+  private store(key: string, hash: string, url: string | undefined): void {
+    const bytes = ENTRY_OVERHEAD + (url?.length ?? 0);
     this.entries.set(key, { url, bytes, hash });
     this.bytes += bytes;
-    // (the least recently used go first; the bitmap just made stays whatever its size)
+    if (url !== undefined) this.latest.set(hash, key);
+    // (the least recently used go first, but not what the render in hand shows, nor the bitmap just made: past that the cache holds more than its limit rather than paint a bitmap to lose it)
     for (const [k, e] of this.entries) {
-      if (this.bytes <= this.limit || k === key) break;
+      if (this.bytes <= this.limit) break;
+      if (k === key || this.shown.has(k)) continue;
       this.entries.delete(k);
       this.bytes -= e.bytes;
+      if (this.latest.get(e.hash) === k) this.latest.delete(e.hash);
     }
   }
 }
