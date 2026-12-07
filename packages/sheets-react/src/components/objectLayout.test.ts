@@ -1,6 +1,7 @@
 import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
-import { EMU_PER_PX, MAX_BOX_PX, MAX_PLACED, boxText, cropStyle, drawnAs, panesOf, placeObjects, type GeometrySheet, type ObjectView } from './objectLayout';
-import { ImageCache, drawBudget } from './objectImages';
+import { EMU_PER_PX, MAX_BOX_PX, MAX_PLACED, boxText, cropStyle, drawnAs, panesOf, placeObjects, rasterSizeOf, shownAs, type Drawn, type GeometrySheet, type ObjectView } from './objectLayout';
+import { ImageCache, MAX_DRAW_SVG_COST, drawBudget } from './objectImages';
+import { SvgRasters, rasterSize, type RasterSize } from './svgRaster';
 
 const HASH = 'a'.repeat(64);
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -402,7 +403,7 @@ describe('drawnAs: what an object is drawn as', () => {
     expect(budget.pixels).toBe(28_000_000);
     // a smaller picture still fits what is left, and an SVG is charged 1,000,000
     const svg = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
-    expect(drawnAs(pic({ partRefs: [{ name: 's.svg', hash: 'e'.repeat(64) }] }), () => svg, cache(), budget)).toMatchObject({ type: 'image' });
+    expect(drawnAs(pic({ partRefs: [{ name: 's.svg', hash: 'e'.repeat(64) }] }), () => svg, cache(), budget)).toMatchObject({ type: 'svg', hash: 'e'.repeat(64) });
     expect(budget.pixels).toBe(27_000_000);
   });
 
@@ -420,6 +421,120 @@ describe('drawnAs: what an object is drawn as', () => {
     expect(boxText({ label: 'Chart (kept, not editable)', alt: 'Sales by region' })).toBe('Chart (kept, not editable): Sales by region');
     expect(boxText({ label: 'X', alt: 'a'.repeat(120) })).toBe(`X: ${'a'.repeat(120)}`);
     expect(boxText({ label: 'X', alt: 'a'.repeat(121) })).toBe(`X: ${'a'.repeat(119)}…`);
+  });
+});
+
+describe('an SVG is charged by its elements and the bitmap it is painted into, at each object that draws it, and painted once (the payloads of review 7)', () => {
+  const NS = 'xmlns="http://www.w3.org/2000/svg"';
+  const text = (s: string): Uint8Array => new TextEncoder().encode(s);
+  // 81 KB: one gradient, 1,800 polylines that inherit stroke and fill as `url(#g)` from one group, a wide round stroke, an opacity
+  const polylines = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(1800)}</g></svg>`);
+  // 154 KB: 4,800 full-cover rects that inherit one radial gradient
+  const rectsOf = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><radialGradient id="g"><stop offset="0" stop-color="#f00"/></radialGradient></defs><g fill="url(#g)">${'<rect x="0" y="0" width="1000" height="1000"/>'.repeat(4800)}</g></svg>`);
+  const chart = text(`<svg ${NS}>${'<rect width="9" height="9"/>'.repeat(149)}</svg>`);
+  const svgPic = (hash: string, over: Partial<SheetObject> = {}): SheetObject => obj({ kind: 'image', partRefs: [{ name: 'xl/media/a.svg', hash }], image: { format: 'svg', shown: true }, alt: 'SVG', ...over });
+  const H1 = '1'.repeat(64);
+  const sized = (w: number, h: number, vw = 1200, vh = 800): RasterSize => rasterSize(w, h, vw, vh);
+  const over = (d: Drawn): boolean => d.type === 'box' && d.label.includes('xlsx.images.svgOverBudget');
+
+  it('is a placeholder with the loss id for each payload at the box sizes measured: 1,800 polylines at 1200x800 and at the 4,800 rects; 1,800 polylines at 400x300 (216 units) are drawn', () => {
+    const cache = new ImageCache();
+    expect(over(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(1200, 800)))).toBe(true);
+    expect(over(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(2400, 1600)))).toBe(true);
+    expect(over(drawnAs(svgPic('2'.repeat(64)), () => rectsOf, cache, drawBudget(), sized(1200, 800)))).toBe(true);
+    expect(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(400, 300))).toMatchObject({ type: 'svg', hash: H1, size: { w: 400, h: 300, step: 0 } });
+    expect(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(100, 100))).toMatchObject({ type: 'svg' });
+    // the text of the placeholder, and what is kept: nothing is dropped, the part is the object's still
+    expect(boxText(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(1200, 800)) as { label: string; alt: string })).toBe('Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget): SVG');
+  });
+
+  it('draws a chart of 150 elements at any box (the bitmap is the view at most) and is not charged for what the box holds past the bitmap', () => {
+    const cache = new ImageCache();
+    const budget = drawBudget();
+    const box = sized(30_000_000, 30_000_000);
+    expect(box).toEqual({ w: 916, h: 916, step: 15 });
+    expect(drawnAs(svgPic(H1), () => chart, cache, budget, box)).toMatchObject({ type: 'svg' });
+    // (150 elements and a bitmap of 839,056 pixels)
+    expect(budget.svg).toBeCloseTo(MAX_DRAW_SVG_COST - (150 * 839_056) / 1_000_000, 6);
+  });
+
+  it('charges each object that draws it, not each part: 200 objects that name one SVG of 150 elements at 300x300 fill the view budget after 44, and the rest are placeholders in the order of the drawing', () => {
+    const cache = new ImageCache();
+    const budget = drawBudget();
+    let drawn = 0;
+    const result: Drawn[] = [];
+    for (let i = 0; i < 200; i++) result.push(drawnAs(svgPic(H1, { id: `o${i}` }), () => chart, cache, budget, sized(300, 300)));
+    drawn = result.filter((d) => d.type === 'svg').length;
+    // 150 x 0.09 = 13.5 units each: 44 of them fit 600
+    expect(drawn).toBe(44);
+    expect(result.slice(0, 44).every((d) => d.type === 'svg')).toBe(true);
+    expect(result[44]).toEqual({ type: 'box', label: 'Picture (kept, not drawn: more SVG than one view paints)', alt: 'SVG' });
+    expect(budget.svg).toBeCloseTo(600 - 44 * 13.5, 6);
+    // the data URL and the pixels of the part are paid once, as before
+    expect(budget.charged).toEqual(new Set([H1]));
+    expect(budget.pixels).toBe(63_000_000);
+  });
+
+  it('is decided by the model alone: the same objects, the same view and the same budget give the same pictures, whatever the cache holds (it is not asked), and in any peer', () => {
+    const run = (): string[] => {
+      const budget = drawBudget();
+      return Array.from({ length: 60 }, (_, i) => {
+        const d = drawnAs(svgPic(i % 2 === 0 ? H1 : '3'.repeat(64), { id: `o${i}` }), (h) => (h === H1 ? chart : polylines), new ImageCache(), budget, sized(100 + i * 20, 200));
+        return d.type === 'box' ? d.label : d.type === 'svg' ? `svg ${d.size.w}x${d.size.h}` : 'image';
+      });
+    };
+    expect(run()).toEqual(run());
+    expect(run().some((l) => l.includes('svgOverBudget'))).toBe(true);
+    expect(run().some((l) => l.startsWith('svg'))).toBe(true);
+    expect(run().some((l) => l.includes('more SVG than one view paints'))).toBe(true);
+  });
+
+  it('is within the budgets for seeded large boxes: nothing drawn costs more than one picture may, and the sum is within the view budget', () => {
+    let seed = 7_201_226;
+    const next = (): number => ((seed = (Math.imul(seed, 1_103_515_245) + 12_345) >>> 0) / 2 ** 32);
+    const cache = new ImageCache();
+    for (let round = 0; round < 20; round++) {
+      const budget = drawBudget();
+      let spent = 0;
+      for (let i = 0; i < 40; i++) {
+        const box = sized(Math.floor(next() * 30_000_000) + 1, Math.floor(next() * 30_000_000) + 1, 800 + Math.floor(next() * 2000), 600 + Math.floor(next() * 1000));
+        const d = drawnAs(svgPic(H1, { id: `o${i}` }), () => chart, cache, budget, box);
+        if (d.type === 'svg') spent += (150 * Math.min(box.w * box.h, 1_500_000)) / 1_000_000;
+      }
+      expect(spent).toBeLessThanOrEqual(MAX_DRAW_SVG_COST + 1e-6);
+      expect(budget.svg).toBeCloseTo(MAX_DRAW_SVG_COST - spent, 6);
+    }
+  });
+
+  it('a placeholder that is not an SVG costs no SVG budget, and a raster picture is an image', () => {
+    const budget = drawBudget();
+    expect(drawnAs(obj({ kind: 'chart' }), () => undefined, new ImageCache(), budget)).toMatchObject({ type: 'box' });
+    expect(drawnAs(obj({ kind: 'image', partRefs: [{ name: 'a.png', hash: HASH }], image: { format: 'png', shown: true } }), () => PNG, new ImageCache(), budget)).toMatchObject({ type: 'image' });
+    expect(budget.svg).toBe(MAX_DRAW_SVG_COST);
+  });
+
+  it('has the SVG bitmap size of a box in a view, that of the box before a crop (a cropped picture is scaled up to fill)', () => {
+    expect(rasterSizeOf({ boxW: 300, boxH: 200 }, undefined, 1200, 800)).toEqual({ w: 300, h: 200, step: 0 });
+    expect(rasterSizeOf({ boxW: 300, boxH: 200 }, { l: 0.5, t: 0, r: 0, b: 0.5 }, 1200, 800)).toEqual({ w: 600, h: 400, step: 0 });
+    expect(rasterSizeOf({ boxW: 1200, boxH: 800 }, { l: 0.25, t: 0.25, r: 0.25, b: 0.25 }, 1200, 800)).toEqual({ w: 1200, h: 800, step: 1 });
+  });
+
+  it('shows an SVG as its bitmap when it is made (one of another size meanwhile), a placeholder while it is being painted or when it cannot be, and any other drawing as it is', async () => {
+    const pending: Array<(u: string | undefined) => void> = [];
+    const rasters = new SvgRasters(() => new Promise((resolve) => pending.push(resolve)));
+    const svg: Drawn = { type: 'svg', hash: H1, src: 'data:svg', size: { w: 10, h: 10, step: 0 }, alt: 'SVG', crop: { l: 0.1, t: 0, r: 0, b: 0 } };
+    expect(shownAs(svg, rasters)).toEqual({ type: 'box', label: 'Picture (SVG, being drawn)', alt: 'SVG' });
+    pending.shift()?.('data:image/png;base64,QQ==');
+    await new Promise((r) => setTimeout(r, 0));
+    expect(shownAs(svg, rasters)).toEqual({ type: 'image', src: 'data:image/png;base64,QQ==', alt: 'SVG', crop: { l: 0.1, t: 0, r: 0, b: 0 } });
+    const { crop: _crop, ...plain } = svg;
+    expect(shownAs({ ...plain, size: { w: 5, h: 5, step: 1 } } as Drawn, rasters)).toEqual({ type: 'image', src: 'data:image/png;base64,QQ==', alt: 'SVG' });
+    const failing = new SvgRasters(() => Promise.resolve(undefined));
+    shownAs(svg, failing);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(shownAs(svg, failing)).toEqual({ type: 'box', label: 'Picture (kept, not drawn: the SVG could not be painted)', alt: 'SVG' });
+    const box: Drawn = { type: 'box', label: 'x', alt: '' };
+    expect(shownAs(box, rasters)).toBe(box);
   });
 });
 

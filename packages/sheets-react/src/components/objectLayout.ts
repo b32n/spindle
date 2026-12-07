@@ -1,6 +1,8 @@
 import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
+import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import type { DrawBudget, ImageCache } from './objectImages';
 import { drawBudget } from './objectImages';
+import { rasterSize, type RasterSize, type SvgRasters } from './svgRaster';
 import { rowHiddenInGrid } from './sheetView';
 
 // Where the objects of a sheet's drawing are on the screen (S16), as plain data so it is tested without a DOM. An object is where its cells are now (`Sheet.getResolvedObjects`: read from the
@@ -231,21 +233,48 @@ const MAX_ALT_TEXT = 120;
  * How an object is drawn: a picture as an image (`src` is a data URL) with the alternative text the file gave (`alt` is empty when the file gave none: the picture is then decorative, as a name
  * like "Picture 12" says nothing), anything else, or a picture that is not drawn, as a labelled placeholder whose text is the label and the alternative text of the file.
  */
-export type Drawn = { type: 'image'; src: string; alt: string; crop?: SheetObject['crop'] } | { type: 'box'; label: string; alt: string };
+export type Drawn =
+  | { type: 'image'; src: string; alt: string; crop?: SheetObject['crop'] }
+  // (an SVG is not shown as it is: `src` is its safe data URL, painted once into a bitmap of `size` by `svgRaster.ts`, and the bitmap is shown)
+  | { type: 'svg'; hash: string; src: string; size: RasterSize; alt: string; crop?: SheetObject['crop'] }
+  | { type: 'box'; label: string; alt: string };
 
 /** The text of a placeholder: its label, and the alternative text of the file after it (cut when long). */
 export const boxText = (drawn: { label: string; alt: string }): string => (drawn.alt === '' ? drawn.label : `${drawn.label}: ${drawn.alt.length > MAX_ALT_TEXT ? `${drawn.alt.slice(0, MAX_ALT_TEXT - 1)}…` : drawn.alt}`);
 
+/** The size of the bitmap an SVG object is painted into: its box before the crop (a cropped picture is scaled up so that what stays fills the box), in a view of `viewW` x `viewH`. */
+export function rasterSizeOf(placed: Pick<Placed, 'boxW' | 'boxH'>, crop: SheetObject['crop'] | undefined, viewW: number, viewH: number): RasterSize {
+  const keepW = crop === undefined ? 1 : 1 - crop.l - crop.r;
+  const keepH = crop === undefined ? 1 : 1 - crop.t - crop.b;
+  return rasterSize(placed.boxW / keepW, placed.boxH / keepH, viewW, viewH);
+}
+
+/** What an SVG is shown as now: its bitmap when it is painted (or one of another size until it is), else a placeholder that says it is being painted, or that it could not be. Any other `Drawn` is as it is. */
+export function shownAs(drawn: Drawn, rasters: SvgRasters): Exclude<Drawn, { type: 'svg' }> {
+  if (drawn.type !== 'svg') return drawn;
+  const found = rasters.lookup(drawn.hash, drawn.src, drawn.size);
+  if (found.state === 'ready') return { type: 'image', src: found.url, alt: drawn.alt, ...(drawn.crop === undefined ? {} : { crop: drawn.crop }) };
+  if (found.state === 'pending') return { type: 'box', label: 'Picture (SVG, being drawn)', alt: drawn.alt };
+  return { type: 'box', label: 'Picture (kept, not drawn: the SVG could not be painted)', alt: drawn.alt };
+}
+
+/** The size of an SVG bitmap when none is given: the default box of an object that has no extent. */
+const DEFAULT_RASTER: RasterSize = { w: DEFAULT_PX.w, h: DEFAULT_PX.h, step: 0 };
+
 /**
- * What a placed object is drawn as. `budget` is what one render may still spend on data URLs and on pixels to decode (a picture over either is a placeholder; each picture drawn pays once however many
- * objects show it). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
+ * What a placed object is drawn as. `budget` is what one render may still spend on data URLs, on pixels to decode (a picture over either is a placeholder; each picture drawn pays once however many
+ * objects show it) and on SVG paint (each object that draws an SVG pays elements times the megapixels of its bitmap `size`, so a part that many objects name is paid for by each; an SVG over the cost of one
+ * picture, `MAX_SVG_PAINT_COST`, or over what the render has left, is a placeholder). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
  */
-export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget = drawBudget(Infinity, Infinity)): Drawn {
+export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget = drawBudget(Infinity, Infinity, Infinity), size: RasterSize = DEFAULT_RASTER): Drawn {
   const alt = object.alt ?? '';
   if (object.kind === 'image') {
     const ref = object.partRefs[0];
     const source = ref === undefined || object.image?.shown === false ? undefined : images.get(ref.hash, () => bytes(ref.hash));
     if (source !== undefined && 'src' in source && ref !== undefined) {
+      const cost = source.elements === undefined ? 0 : svgPaintCost(source.elements, size.w * size.h);
+      if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)', alt };
+      if (cost > budget.svg) return { type: 'box', label: 'Picture (kept, not drawn: more SVG than one view paints)', alt };
       if (!budget.charged.has(ref.hash)) {
         if (source.src.length > budget.left) return { type: 'box', label: 'Picture (kept, not drawn: more pictures than one view holds)', alt };
         if (source.pixels > budget.pixels) return { type: 'box', label: 'Picture (kept, not drawn: more pixels than one view decodes)', alt };
@@ -253,7 +282,10 @@ export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array
         budget.pixels -= source.pixels;
         budget.charged.add(ref.hash);
       }
-      return { type: 'image', src: source.src, alt, ...(object.crop === undefined ? {} : { crop: object.crop }) };
+      const crop = object.crop === undefined ? {} : { crop: object.crop };
+      if (source.elements === undefined) return { type: 'image', src: source.src, alt, ...crop };
+      budget.svg -= cost;
+      return { type: 'svg', hash: ref.hash, src: source.src, size, alt, ...crop };
     }
     if (source !== undefined && 'why' in source && source.why === 'unsafe') return { type: 'box', label: 'Picture (kept, not drawn: an SVG that loads other content or is too large)', alt };
     return { type: 'box', label: 'Picture (kept, not drawn)', alt };

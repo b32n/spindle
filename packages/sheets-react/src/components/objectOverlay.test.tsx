@@ -12,6 +12,7 @@ jest.mock('react', () => {
 import { ObjectOverlay, type ObjectOverlayProps } from './ObjectOverlay';
 import { MAX_DRAW_BYTES } from './objectImages';
 import { MAX_PLACED } from './objectLayout';
+import { SvgRasters } from './svgRaster';
 
 beforeAll(() => void mockHooks);
 afterEach(() => reset());
@@ -38,6 +39,13 @@ function props(resolved: ResolvedObject[], over: Partial<ObjectOverlayProps> = {
   return { sheet, workbook: fakeWorkbook([[HASH, PNG], ['c'.repeat(64), SVG]]).workbook, scrollTop: 0, scrollLeft: 0, headerWidth: 50, headerHeight: 24, width: 850, height: 424, ...over };
 }
 const render = (p: ObjectOverlayProps) => settle(<ObjectOverlay {...p} />);
+const tick = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+/** A rasterizer that gives a bitmap at once (a microtask later), and records what it was asked. */
+function bitmaps() {
+  const asked: Array<[string, number, number]> = [];
+  const rasters = new SvgRasters((src, w, h) => (asked.push([src, w, h]), Promise.resolve(`data:image/png;base64,${asked.length}`)));
+  return { rasters, asked };
+}
 const objects = (tree: unknown) => findAll(tree, (el) => el.props['data-testid'] === 'grid-object') as MiniElement[];
 
 describe('ObjectOverlay', () => {
@@ -69,20 +77,75 @@ describe('ObjectOverlay', () => {
     expect(asked[0]).toBeInstanceOf(Set);
   });
 
-  it('draws a picture as an image element with the alternative text of the file and a data URL (never markup), and a cropped one inside a box that clips it', () => {
+  it('draws a picture as an image element with the alternative text of the file and a data URL (never markup), and a cropped one inside a box that clips it; an SVG is the bitmap it is painted into', async () => {
     const picture = at(1, 1, { id: 'p', kind: 'image', alt: 'A red square', partRefs: [{ name: 'a.png', hash: HASH }], image: { format: 'png', shown: true }, crop: { l: 0.1, t: 0, r: 0.1, b: 0 } });
-    const svg = at(5, 1, { id: 's', kind: 'image', alt: 'Hostile', partRefs: [{ name: 'b.svg', hash: 'c'.repeat(64) }], image: { format: 'svg', shown: true } });
-    const tree = render(props([picture, svg]));
+    const svg = at(5, 1, { id: 's', kind: 'image', alt: 'Logo', partRefs: [{ name: 'b.svg', hash: 'c'.repeat(64) }], image: { format: 'svg', shown: true } });
+    const { rasters, asked } = bitmaps();
+    const p = props([picture, svg], { rasters });
+    // (the SVG is a placeholder until its bitmap is made)
+    const first = render(p);
+    expect(objects(first).map((el) => textOf(el))).toEqual(['', 'Picture (SVG, being drawn): Logo']);
+    await tick();
+    expect(isDirty()).toBe(true);
+    const tree = render(p);
     const imgs = findAll(tree, (el) => el.type === 'img') as MiniElement[];
-    expect(imgs.map((i) => i.props.alt)).toEqual(['A red square', 'Hostile']);
+    expect(imgs.map((i) => i.props.alt)).toEqual(['A red square', 'Logo']);
     expect(imgs[0].props.src).toMatch(/^data:image\/png;base64,/);
-    expect(imgs[1].props.src).toMatch(/^data:image\/svg\+xml;base64,/);
+    // (a PNG too: the bitmap of the SVG, never the SVG)
+    expect(imgs[1].props.src).toBe('data:image/png;base64,1');
+    expect(asked).toHaveLength(1);
+    expect(asked[0][0]).toMatch(/^data:image\/svg\+xml;base64,/);
+    expect(asked[0].slice(1)).toEqual([200, 40]);
     expect((imgs[0].props.style as Record<string, string>).position).toBe('absolute');
     expect(imgs[0].props.draggable).toBe(false);
     // nothing in the page holds the markup of the SVG
     expect(JSON.stringify(tree)).not.toContain('<rect');
+    expect(JSON.stringify(tree)).not.toContain('image/svg+xml');
     expect(findAll(tree, (el) => 'dangerouslySetInnerHTML' in el.props)).toEqual([]);
     expect(objects(tree).map((el) => (el.props.style as Record<string, unknown>).overflow)).toEqual(['hidden', 'hidden']);
+  });
+
+  it('paints an SVG once: a scroll, a move and a redraw show the bitmap again, a change of size paints once more, and 200 objects that name one part paint it once', async () => {
+    const { rasters, asked } = bitmaps();
+    const one = (id: string, row: number): ResolvedObject => at(row, 1, { id, kind: 'image', partRefs: [{ name: 'b.svg', hash: 'c'.repeat(64) }], image: { format: 'svg', shown: true } });
+    const p = props([one('a', 1)], { rasters });
+    render(p);
+    await tick();
+    render(p);
+    expect(asked).toHaveLength(1);
+    // scrolled: the object is where the scroll puts it, the same bitmap
+    for (const scrollTop of [10, 20, 30, 40]) expect(findAll(render({ ...p, scrollTop }), (el) => el.type === 'img')).toHaveLength(1);
+    // moved: another row
+    const moved = props([one('a', 3)], { rasters, workbook: p.workbook });
+    expect(findAll(render(moved), (el) => el.type === 'img')).toHaveLength(1);
+    expect(asked).toHaveLength(1);
+    // a bigger box (a bigger bitmap) paints it again, once, and the bitmap of the old size is shown meanwhile
+    const wide = { ...one('a', 1), to: { row: 5, col: 5, rowOff: 0, colOff: 0 } };
+    const resized = props([wide], { rasters, workbook: p.workbook });
+    expect(findAll(render(resized), (el) => el.type === 'img')).toHaveLength(1);
+    await tick();
+    render(resized);
+    expect(asked).toHaveLength(2);
+    // 200 objects that name the part, at the size of the first: painted once for all of them (the 44 the budget holds are drawn, the others are placeholders)
+    const many = Array.from({ length: 200 }, (_, i) => one(`m${i}`, 1 + (i % 15)));
+    const crowd = props(many, { rasters, workbook: p.workbook });
+    render(crowd);
+    await tick();
+    const tree = render(crowd);
+    expect(asked.length).toBeLessThanOrEqual(3);
+    expect(findAll(tree, (el) => el.type === 'img').length).toBeGreaterThan(0);
+  });
+
+  it('tells an SVG over the paint budget as a placeholder with the loss id, and paints nothing for it', async () => {
+    const heavy = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg">${'<rect width="9" height="9"/>'.repeat(2000)}</svg>`);
+    const H = 'f'.repeat(64);
+    const { workbook } = fakeWorkbook([[H, heavy]]);
+    const { rasters, asked } = bitmaps();
+    const big = { ...at(1, 1, { id: 'h', kind: 'image', alt: 'Heavy', partRefs: [{ name: 'h.svg', hash: H }], image: { format: 'svg', shown: true } }), to: { row: 20, col: 6, rowOff: 0, colOff: 0 } };
+    const tree = render(props([big], { workbook, rasters }));
+    await tick();
+    expect(objects(tree).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget): Heavy']);
+    expect(asked).toEqual([]);
   });
 
   it('gives a picture the alternative text of the file only: one the file did not describe has an empty alt (decorative), never its name', () => {
