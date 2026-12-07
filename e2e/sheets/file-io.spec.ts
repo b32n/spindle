@@ -935,9 +935,13 @@ test.describe('sheets: file open / download round-trips', () => {
     await expect(worst).toBeVisible();
     const src = await worst.getAttribute('src');
     expect(src?.startsWith('data:image/png;base64,')).toBe(true);
-    expect(
-      await worst.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight])
-    ).toEqual([1000, 600]);
+    // (the bitmap is the box halved until its pixels fit the view: 1000 x 600 in a view of 0.6 million pixels or more, 500 x 300 in a smaller one, so the size depends on the window: always a power of two of the box, with its aspect)
+    const [naturalW, naturalH] = await worst.evaluate((el: HTMLImageElement) => [
+      el.naturalWidth,
+      el.naturalHeight,
+    ]);
+    expect([1000, 500, 250]).toContain(naturalW);
+    expect(naturalH).toBe((naturalW * 600) / 1000);
     // the shape of review 7 is a placeholder that names the loss id; no image element is made for it
     await expect(objects.getByRole('img', { name: 'Review 7' })).toHaveCount(0);
     await expect(
