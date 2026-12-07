@@ -452,33 +452,34 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     const view = ' viewBox="0 0 1000 1000"';
     const run = (text: string, size: number, extra = ''): number => weightOf(`<text font-size="${size}"${extra}>${text}</text>`, view);
     const flow = (n: number, ratio: number): number => n * Math.max(1, ratio * ratio) * W.glyph;
+    const F = W.glyphFallbackFixed;
     const base = W.element + W.run;
-    // 3 distinct emoji at the size of the picture: each weighs glyphDistinct (and flows)
-    near(run('\u00C0\u00C1\u00C2', 1000), base + flow(3, 1) + 3 * W.glyphDistinct);
+    // 3 distinct emoji at the size of the picture: each weighs glyphDistinct (and flows), and the text glyphFallbackFixed once
+    near(run('\u00C0\u00C1\u00C2', 1000), base + flow(3, 1) + 3 * W.glyphDistinct + F);
     // the same glyph again flows, and is not charged again
-    near(run('\u00C0\u00C0', 1000), base + flow(2, 1) + W.glyphDistinct);
+    near(run('\u00C0\u00C0', 1000), base + flow(2, 1) + W.glyphDistinct + F);
     // by size squared, twice the size four times as much
-    near(run('\u00C0', 2000), base + flow(1, 2) + 4 * W.glyphDistinct);
+    near(run('\u00C0', 2000), base + flow(1, 2) + 4 * W.glyphDistinct + F);
     // a small size is charged the floor
-    near(run('\u00C0', 10), base + flow(1, 0.01) + SVG_GLYPH_FLOOR * W.glyphDistinct);
+    near(run('\u00C0', 10), base + flow(1, 0.01) + SVG_GLYPH_FLOOR * W.glyphDistinct + F);
     // a glyph below U+0080 is charged glyphAscii, and a space nothing
     near(run('a b a', 1000), base + flow(5, 1) + 2 * W.glyphAscii);
     // the same code point at another size is another glyph
-    near(weightOf('<text font-size="1000">\u00e9<tspan font-size="2000">\u00e9</tspan></text>', view), W.element + 2 * W.run + flow(1, 1) + flow(1, 2) + W.glyphDistinct + 4 * W.glyphDistinct);
+    near(weightOf('<text font-size="1000">\u00e9<tspan font-size="2000">\u00e9</tspan></text>', view), W.element + 2 * W.run + flow(1, 1) + flow(1, 2) + W.glyphDistinct + 4 * W.glyphDistinct + F);
     // a stroke anywhere makes a distinct glyph at or above U+0080 cost glyphStroke more, and one below it nothing more
-    near(run('\u00C0a', 1000, ' stroke="#000"'), W.element + W.elementStroke + W.run + flow(2, 1) + W.glyphDistinct + W.glyphStroke + W.glyphAscii);
+    near(run('\u00C0a', 1000, ' stroke="#000"'), W.element + W.elementStroke + W.run + flow(2, 1) + W.glyphDistinct + W.glyphStroke + W.glyphAscii + F);
     // placed characters flow at the placed weight, the distinct glyphs the same
-    near(weightOf('<text font-size="1000" x="1 2">\u00C0a</text>', view), base + 2 * W.glyphPlaced + W.glyphDistinct + W.glyphAscii);
+    near(weightOf('<text font-size="1000" x="1 2">\u00C0a</text>', view), base + 2 * W.glyphPlaced + W.glyphDistinct + W.glyphAscii + F);
   });
 
-  it('charges the text that holds a glyph the browser loads a font for (an emoji, a symbol, CJK, Greek, Cyrillic, a combining mark, a joiner) a fixed 240 once, and no text of ASCII and Latin', () => {
+  it('charges the text that holds a glyph at or above U+0080 (the first one a WebKit process paints costs 180 to 300 ms, even in accented Latin) a fixed 240 once, and no ASCII text', () => {
     const view = ' viewBox="0 0 100 100"';
-    for (const ch of ['\u{1F600}', '\u2190', '\u2605', '\u2764\uFE0F', 'a\u200Db', '1\u20E3', '\u{E0067}', '\u3030', '\u4E00', '\u3042', '\uAC00', '\u03B1', '\u0416', '\u0301', '\u0627', '\uD800'])
+    for (const ch of ['\u{1F600}', '\u2190', '\u2764\uFE0F', 'a\u200Db', '\u4E00', '\u0416', '\u0301', '\uD800', '\u00E9', '\u2014', '\u20AC', '\u0080'])
       expect(weightOf(`<text font-size="10">${ch}</text>`, view)).toBeGreaterThan(W.glyphFallbackFixed);
     // once for a text, not for each glyph
     near(weightOf('<text font-size="10">\u{1F600}\u{1F601}</text>', view) - weightOf('<text font-size="10">\u{1F600}</text>', view), W.glyph + SVG_GLYPH_FLOOR * W.glyphDistinct);
-    // ASCII, Latin-1, Latin Extended-A and B, general punctuation and currency are not charged it
-    for (const ch of ['a', '\u00E9', '\u0100', '\u024F', '\u2014', '\u2019', '\u20AC', '\u2030'])
+    // ASCII is not charged it
+    for (const ch of ['a', 'Z', '~', '0', '!', 'a b'])
       expect(weightOf(`<text font-size="10">${ch}</text>`, view)).toBeLessThan(W.glyphFallbackFixed);
   });
 
@@ -494,14 +495,14 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
   it('reads the font size by inheritance (g, text, tspan; an attribute or a style, a later over an earlier), and charges a text with none as the default, 16', () => {
     const view = ' viewBox="0 0 100 100"';
     const e = '\u00C0';
-    const at = (size: number): number => W.element + W.run + Math.max(1, (size / 100) ** 2) * W.glyph + Math.max((size / 100) ** 2, SVG_GLYPH_FLOOR) * W.glyphDistinct;
+    const at = (size: number): number => W.element + W.run + Math.max(1, (size / 100) ** 2) * W.glyph + Math.max((size / 100) ** 2, SVG_GLYPH_FLOOR) * W.glyphDistinct + W.glyphFallbackFixed;
     near(weightOf(`<text>${e}</text>`, view), at(16));
     near(weightOf(`<g font-size="50"><text>${e}</text></g>`, view), at(50));
     near(weightOf(`<g font-size="50"><text font-size="20">${e}</text></g>`, view), at(20));
     near(weightOf(`<g font-size="50"><text style="font-size: 30px">${e}</text></g>`, view), at(30));
     near(weightOf(`<text font-size="25.5px">${e}</text>`, view), at(25.5));
     near(weightOf(`<text font-size="2e1">${e}</text>`, view), at(20));
-    near(weightOf(`<text font-size="50"><tspan font-size="10">${e}</tspan></text>`, view), W.element + 2 * W.run + Math.max(1, 0.01) * W.glyph + Math.max(0.01, SVG_GLYPH_FLOOR) * W.glyphDistinct);
+    near(weightOf(`<text font-size="50"><tspan font-size="10">${e}</tspan></text>`, view), W.element + 2 * W.run + Math.max(1, 0.01) * W.glyph + Math.max(0.01, SVG_GLYPH_FLOOR) * W.glyphDistinct + W.glyphFallbackFixed);
   });
 
   it('weighs the text of a size that is not a plain number, or past the ratio, or with more glyphs than the cap, as unbounded (over every budget)', () => {
@@ -560,7 +561,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
   it('scales the size by the transforms above the text (scale, matrix, skew; rotate and translate by 1) and by a nested svg that has a viewBox', () => {
     const view = ' viewBox="0 0 100 100"';
     const e = '\u00C0';
-    const ratio = (r: number): number => W.element + W.run + Math.max(1, r * r) * W.glyph + Math.max(r * r, SVG_GLYPH_FLOOR) * W.glyphDistinct;
+    const ratio = (r: number): number => W.element + W.run + Math.max(1, r * r) * W.glyph + Math.max(r * r, SVG_GLYPH_FLOOR) * W.glyphDistinct + W.glyphFallbackFixed;
     // font-size 10 in a picture of 100 is 0.1
     near(weightOf(`<g transform="translate(5 5) rotate(30)"><text font-size="10">${e}</text></g>`, view), ratio(0.1));
     near(weightOf(`<g transform="scale(3)"><text font-size="10">${e}</text></g>`, view), ratio(0.3));

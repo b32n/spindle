@@ -1051,6 +1051,9 @@ test.describe('sheets: file open / download round-trips', () => {
       );
     const glyphs = (n: number, from: number): string =>
       Array.from({ length: n }, (_, i) => String.fromCodePoint(from + i)).join('');
+    // n printable ASCII glyphs (distinct up to 94, then repeated)
+    const ascii = (n: number): string =>
+      Array.from({ length: n }, (_, i) => String.fromCharCode(0x21 + (i % 94))).join('');
     const alnum = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
     const text = (n: number, size: number, chars: string, attrs = ''): string =>
       doc(`<text x="0" y="900" font-size="${size}" fill="#369"${attrs}>${chars}</text>`);
@@ -1063,26 +1066,26 @@ test.describe('sheets: file open / download round-trips', () => {
       | { make: (n: number) => string; box: [number, number]; logged?: boolean };
     const BIG: [number, number] = [800, 500];
     const families: Record<string, Family> = {
-      'text, distinct accented Latin, size 300': (n) => text(n, 300, glyphs(n, 0xc0)),
-      'text, distinct accented Latin, size 12': (n) => text(n, 12, glyphs(n, 0xc0)),
-      'text, distinct accented Latin, size 800': (n) => text(n, 800, glyphs(n, 0xc0)),
+      'text, distinct ASCII, size 300': (n) => text(n, 300, ascii(n)),
+      'text, distinct ASCII, size 12': (n) => text(n, 12, ascii(n)),
+      'text, distinct ASCII, size 800': (n) => text(n, 800, ascii(n)),
       'text, distinct letters, size 4000': (n) => text(n, 4000, alnum.slice(0, Math.min(n, 62))),
-      'text, distinct accented Latin, stroke 30 and opacity .5': (n) =>
-        text(n, 600, glyphs(n, 0xc0), ' stroke="#000" stroke-width="30" opacity=".5"'),
-      'text, distinct accented Latin, inside a clip path': (n) =>
+      'text, distinct ASCII, stroke 30 and opacity .5': (n) =>
+        text(n, 600, ascii(n), ' stroke="#000" stroke-width="30" opacity=".5"'),
+      'text, distinct ASCII, inside a clip path': (n) =>
         doc(
-          `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${glyphs(n, 0xc0)}</text></g>`,
+          `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${ascii(n)}</text></g>`,
           '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
         ),
-      'text, one glyph repeated, size 800': (n) => text(n, 800, '\u00e9'.repeat(n)),
-      'text, accented Latin at a scale of 3 (a transform)': (n) =>
+      'text, one glyph repeated, size 800': (n) => text(n, 800, 'W'.repeat(n)),
+      'text, ASCII at a scale of 3 (a transform)': (n) =>
         doc(
-          `<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">${glyphs(n, 0xc0)}</text></g>`
+          `<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">${ascii(n)}</text></g>`
         ),
       ...Object.fromEntries(
         [100, 500, 800].map((size) => [
-          `text, size sweep ${size}, distinct accented Latin`,
-          { make: (n: number) => text(n, size, glyphs(n, 0xc0)), box: BIG },
+          `text, size sweep ${size}, distinct ASCII`,
+          { make: (n: number) => text(n, size, ascii(n)), box: BIG },
         ])
       ),
       'rects, linear gradient of a tiny vector, repeat, 40 stops (600 x 400)': {
@@ -1105,16 +1108,16 @@ test.describe('sheets: file open / download round-trips', () => {
         box: [600, 400],
         logged: true,
       },
-      'small box 500 x 500 (the 250,000 px floor): accented Latin, size 800': {
-        make: (n) => text(n, 800, glyphs(n, 0xc0)),
+      'small box 500 x 500 (the 250,000 px floor): ASCII, size 800': {
+        make: (n) => text(n, 800, ascii(n)),
         box: [500, 500],
       },
-      'small box 600 x 400: accented Latin, stroke 30': {
-        make: (n) => text(n, 1000, glyphs(n, 0xc0), ' stroke="#000" stroke-width="30"'),
+      'small box 600 x 400: ASCII, stroke 30': {
+        make: (n) => text(n, 1000, ascii(n), ' stroke="#000" stroke-width="30"'),
         box: [600, 400],
       },
-      'small box 500 x 500: distinct accented Latin at size 100': {
-        make: (n) => text(n, 100, glyphs(n, 0xc0)),
+      'small box 500 x 500: distinct ASCII at size 100': {
+        make: (n) => text(n, 100, ascii(n)),
         box: [500, 500],
       },
       'path, plain fill': (n) => doc(`<path fill="#369" d="${lpath(n)}"/>`),
@@ -1269,7 +1272,7 @@ test.describe('sheets: file open / download round-trips', () => {
       for (const px of [800 * 500, 600 * 400, 500 * 500, 150 * 100, 1])
         expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
 
-    // text that holds an emoji, a symbol or a glyph of another script (CJK, Greek, Cyrillic) is a placeholder at every box and size: the first one a WebKit process paints costs 180 to 300 ms whatever it is (280 ms for one emoji at 800 px, 190 ms at 12 px, 214 ms for an arrow, 277 ms for one CJK glyph at 800 px and 204 ms for ten at 300 px; E2E runs 47868617666, 47884758538, 47887747477, 47893280501)
+    // text that holds a glyph at or above U+0080 (an emoji, a symbol, CJK, Cyrillic, accented Latin) is a placeholder at every box and size: the first one a WebKit process paints costs 180 to 300 ms whatever it is (280 ms for one emoji at 800 px, 190 ms at 12 px, 214 ms for an arrow, 277 ms for one CJK glyph at 800 px, 204 ms for ten at 300 px and 195 ms for ten accented Latin letters at 300 px; E2E runs 47868617666, 47884758538, 47887747477, 47893280501, 47897454778)
     for (const [name, svg] of Object.entries({
       'one emoji at 1000': text(1, 1000, glyphs(1, 0x1f300)),
       'one emoji at 12': text(1, 12, glyphs(1, 0x1f300)),
@@ -1277,6 +1280,8 @@ test.describe('sheets: file open / download round-trips', () => {
       'one arrow': text(1, 800, glyphs(1, 0x2190)),
       'one CJK glyph at 800': text(1, 800, glyphs(1, 0x4e00)),
       'one CJK glyph at 12': text(1, 12, glyphs(1, 0x4e00)),
+      'one accented Latin letter at 100': text(1, 100, '\u00e9'),
+      'ten accented Latin letters at 300': text(10, 300, glyphs(10, 0xc0)),
       'one Cyrillic letter': text(1, 100, 'Ж'),
       'one emoji in a clip path': doc(
         `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${glyphs(1, 0x1f300)}</text></g>`,
@@ -1308,7 +1313,18 @@ test.describe('sheets: file open / download round-trips', () => {
         const info = sniffImage(Buffer.from(text(count, size, glyphs(count, 0x4e00))));
         expect(
           info.weight !== undefined && svgOverBudget(info.weight, px),
-          `${count} accented Latin glyphs at ${size}, ${px} px`
+          `${count} CJK glyphs at ${size}, ${px} px`
+        ).toBe(true);
+      }
+    // ASCII text of a size past four times the picture, or that is not a plain number, is refused by its size alone
+    for (const size of ['5000', '1000000', '1e99', '5em'])
+      for (const px of [1500 * 1000, 600 * 400, 1]) {
+        const info = sniffImage(
+          Buffer.from(doc(`<text x="0" y="900" font-size="${size}" fill="#369">${alnum}</text>`))
+        );
+        expect(
+          info.weight !== undefined && svgOverBudget(info.weight, px),
+          `ASCII at ${size}, ${px} px`
         ).toBe(true);
       }
     // text in a root that slices (review 11: the glyph is scaled by the larger of the two ratios of the box, 30000 x 50 or 1500 x 1000) has no bound: refused at every box
