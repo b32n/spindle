@@ -1051,10 +1051,9 @@ test.describe('sheets: file open / download round-trips', () => {
       );
     const glyphs = (n: number, from: number): string =>
       Array.from({ length: n }, (_, i) => String.fromCodePoint(from + i)).join('');
-    // n printable ASCII glyphs (distinct up to 94, then repeated)
-    const ascii = (n: number): string =>
-      Array.from({ length: n }, (_, i) => String.fromCharCode(0x21 + (i % 94))).join('');
     const alnum = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    // n distinct letters (the model admits 24)
+    const letters = (n: number): string => alnum.slice(0, Math.min(n, alnum.length));
     const text = (n: number, size: number, chars: string, attrs = ''): string =>
       doc(`<text x="0" y="900" font-size="${size}" fill="#369"${attrs}>${chars}</text>`);
     const GRAD_SPREAD = (open: string, close: string): string => `${open}${stops(40)}${close}`;
@@ -1066,36 +1065,32 @@ test.describe('sheets: file open / download round-trips', () => {
       | { make: (n: number) => string; box: [number, number]; logged?: boolean };
     const BIG: [number, number] = [800, 500];
     const families: Record<string, Family> = {
-      'text, distinct ASCII, size 300': (n) => text(n, 300, ascii(n)),
-      'text, distinct ASCII, size 12': (n) => text(n, 12, ascii(n)),
-      'text, distinct ASCII, size 800': (n) => text(n, 800, ascii(n)),
-      'text, distinct letters, size 4000': (n) => text(n, 4000, alnum.slice(0, Math.min(n, 62))),
-      'text, distinct ASCII, stroke 30 and opacity .5': (n) =>
-        text(n, 600, ascii(n), ' stroke="#000" stroke-width="30" opacity=".5"'),
-      'text, distinct ASCII, inside a clip path': (n) =>
+      // review 14: text is admitted up to a tenth of its picture (the data says 109 ms at most on WebKit over every sweep, against 138 at 0.5 and 279 at 2.67) and 24 distinct glyphs
+      'text, distinct letters, size 100 (a tenth of the picture)': (n) => text(n, 100, letters(n)),
+      'text, distinct letters, size 12': (n) => text(n, 12, letters(n)),
+      'text, distinct letters, stroke 4 and opacity .5': (n) =>
+        text(n, 100, letters(n), ' stroke="#000" stroke-width="4" opacity=".5"'),
+      'text, distinct letters, inside a clip path': (n) =>
         doc(
-          `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${ascii(n)}</text></g>`,
+          `<g clip-path="url(#c)"><text x="0" y="900" font-size="100" fill="#369">${letters(n)}</text></g>`,
           '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
         ),
-      'text, one glyph repeated, size 800': (n) => text(n, 800, 'W'.repeat(n)),
-      'text, ASCII at a scale of 3 (a transform)': (n) =>
+      'text, one glyph repeated, size 100': (n) => text(n, 100, 'W'.repeat(n)),
+      'text, letters at a scale of 3 (a transform)': (n) =>
         doc(
-          `<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">${ascii(n)}</text></g>`
+          `<g transform="scale(3)"><text x="0" y="300" font-size="33" fill="#369">${letters(n)}</text></g>`
         ),
       ...Object.fromEntries(
-        [100, 500, 800].map((size) => [
-          `text, size sweep ${size}, distinct ASCII`,
-          { make: (n: number) => text(n, size, ascii(n)), box: BIG },
+        [12, 50, 100].map((size) => [
+          `text, size sweep ${size}, distinct letters`,
+          { make: (n: number) => text(n, size, letters(n)), box: BIG },
         ])
       ),
-      'rects, linear gradient of a tiny vector, repeat, 40 stops (600 x 400)': {
+      'rects, linear gradient of a tiny vector, repeat, 16 stops (600 x 400)': {
         make: (n) =>
           grads(
             n,
-            GRAD_SPREAD(
-              '<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">',
-              '</linearGradient>'
-            )
+            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
           ),
         box: [600, 400],
       },
@@ -1108,16 +1103,16 @@ test.describe('sheets: file open / download round-trips', () => {
         box: [600, 400],
         logged: true,
       },
-      'small box 500 x 500 (the 250,000 px floor): ASCII, size 800': {
-        make: (n) => text(n, 800, ascii(n)),
+      'small box 500 x 500 (the 250,000 px floor): letters, size 100': {
+        make: (n) => text(n, 100, letters(n)),
         box: [500, 500],
       },
-      'small box 600 x 400: ASCII, stroke 30': {
-        make: (n) => text(n, 1000, ascii(n), ' stroke="#000" stroke-width="30"'),
+      'small box 600 x 400: letters, size 100, stroke 4': {
+        make: (n) => text(n, 100, letters(n), ' stroke="#000" stroke-width="4"'),
         box: [600, 400],
       },
-      'small box 500 x 500: distinct ASCII at size 100': {
-        make: (n) => text(n, 100, ascii(n)),
+      'small box 500 x 500: distinct letters at size 12': {
+        make: (n) => text(n, 12, letters(n)),
         box: [500, 500],
       },
       'path, plain fill': (n) => doc(`<path fill="#369" d="${lpath(n)}"/>`),
@@ -1139,11 +1134,11 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
         ),
-      'rects, gradient of 40 stops (600 x 400)': {
+      'rects, gradient of 16 stops (600 x 400)': {
         make: (n) =>
           doc(
             `<g fill="url(#g)">${rects(n, '')}</g>`,
-            `<linearGradient id="g">${stops(40)}</linearGradient>`
+            `<linearGradient id="g">${stops(16)}</linearGradient>`
           ),
         box: [600, 400],
       },
@@ -1170,13 +1165,13 @@ test.describe('sheets: file open / download round-trips', () => {
               '<g opacity=".6"><rect width="1000" height="1000" fill="#369" stroke="#000" stroke-width="10" fill-opacity=".5" stroke-opacity=".5"/></g>'
           ).join('')
         ),
-      'text, stacked, size 1000, stroke 40': (n) =>
+      'text, stacked, size 100, stroke 4': (n) =>
         doc(
-          `<text x="0" y="900" font-size="1000" fill="#369" stroke="#000" stroke-width="40" stroke-linejoin="round">${Array.from({ length: n }, () => '<tspan x="0" y="900">W</tspan>').join('')}</text>`
+          `<text x="0" y="900" font-size="100" fill="#369" stroke="#000" stroke-width="4" stroke-linejoin="round">${Array.from({ length: n }, () => '<tspan x="0" y="900">W</tspan>').join('')}</text>`
         ),
       'text, one run, characters placed one by one': (n) =>
         doc(
-          `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="1000" fill="#369" stroke="#000" stroke-width="40">${'W'.repeat(Math.min(n, 1999))}</text>`
+          `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="100" fill="#369" stroke="#000" stroke-width="4">${'W'.repeat(Math.min(n, 1999))}</text>`
         ),
       'clip path, n uses of a clip of one circle': (n) =>
         clipped('<circle cx="500" cy="500" r="300"/>', n),
@@ -1267,6 +1262,24 @@ test.describe('sheets: file open / download round-trips', () => {
         '<radialGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></radialGradient>'
       ),
       'two distinct emoji at size 2000': text(2, 2000, glyphs(2, 0x1f300)),
+      // review 14: the worst cold paints over every sweep (ASCII at 0.3 232 ms, 0.8 279 ms, with a stroke of 30 261 ms, at a scale of 3 180 ms, four times the picture 141 ms) and a gradient of 40 stops (257 ms for two rects)
+      'ASCII at size 300': text(5, 300, 'abcde'),
+      'ASCII at size 800': text(5, 800, 'abcde'),
+      'ASCII at size 101 (past a tenth)': text(1, 101, 'a'),
+      'ASCII, stroke 30 and opacity .5, size 600': text(
+        5,
+        600,
+        'abcde',
+        ' stroke="#000" stroke-width="30" opacity=".5"'
+      ),
+      'ASCII at a scale of 3, size 266': doc(
+        '<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">abcde</text></g>'
+      ),
+      'more than 24 distinct letters at size 12': text(25, 12, letters(25)),
+      'rects, gradient of 40 stops': grads(
+        1,
+        `<linearGradient id="g">${stops(40)}</linearGradient>`
+      ),
     };
     for (const [name, svg] of Object.entries(refusedShapes))
       for (const px of [800 * 500, 600 * 400, 500 * 500, 150 * 100, 1])
