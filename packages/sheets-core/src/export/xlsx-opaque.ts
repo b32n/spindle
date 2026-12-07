@@ -1,8 +1,9 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
+import { sniffImage, svgOverBudgetAt } from '@b32nio/spindle-shared';
 import { filterHiddenRowsOf } from '../features/filter';
-import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
-import { MAX_ROOM_OBJECTS, anchorObjects, objectSpansHold, recordDrawing, type ObjectsLeftOut, type SheetObject } from '../objects';
+import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, short, type KeptResolved } from '../kept-resolve';
+import { MAX_ROOM_OBJECTS, anchorObjects, objectLabel, objectRange, objectSpansHold, recordDrawing, type ObjectsLeftOut, type SheetObject } from '../objects';
 import { MAX_KEPT_WARNINGS, ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
 import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
@@ -116,11 +117,56 @@ export interface KeptForExport {
   warnings: string[];
 }
 
+/** The ids of the lines the export gives for a drawing object the file hides, and for an SVG over the paint budget (the same ids as the import's items; `xlsx.objects.hidden` has no import item of its own: the hidden objects are counted in the items of their kind). */
+export const OBJECT_HIDDEN_ID = 'xlsx.objects.hidden';
+export const SVG_OVER_BUDGET_ID = 'xlsx.images.svgOverBudget';
+
+const NO_ELEMENTS = -1;
+
+/**
+ * The lines for `onWarning` about objects that are kept as the file had them and not drawn as they could be: each object the file hides (`hidden` on its properties: kept, hidden), one line for each, and each SVG part
+ * that is over the paint budget at the extent the file gives its object, one line for each part (a picture the file hides is told as hidden only). The first `MAX_KEPT_WARNINGS` of each are given one by one, the rest counted.
+ */
+export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): string[] {
+  const hidden: string[] = [];
+  const over: string[] = [];
+  let hiddenCount = 0;
+  let overCount = 0;
+  const elements = new Map<string, number>();
+  const told = new Set<string>();
+  for (const sheet of workbook.sheets.values()) {
+    const where = `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`;
+    for (const object of (sheet as SheetImpl).getObjects()) {
+      const label = `${objectLabel(object)}${objectRange(object) === '' ? '' : ` at ${objectRange(object)}`}`;
+      if (object.hidden === true) {
+        hiddenCount++;
+        if (hidden.length < MAX_KEPT_WARNINGS) hidden.push(`${OBJECT_HIDDEN_ID}: ${where}, ${label} is hidden in the file (\`hidden\` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).`);
+        continue;
+      }
+      const ref = object.kind === 'image' ? object.partRefs[0] : undefined;
+      if (ref === undefined || told.has(ref.hash)) continue;
+      if (!elements.has(ref.hash)) {
+        const bytes = workbook.opaqueParts.get(ref.hash)?.bytes;
+        elements.set(ref.hash, (bytes === undefined ? undefined : sniffImage(bytes).elements) ?? NO_ELEMENTS);
+      }
+      const n = elements.get(ref.hash) as number;
+      if (n === NO_ELEMENTS || !svgOverBudgetAt(n, object.size)) continue;
+      told.add(ref.hash);
+      overCount++;
+      if (over.length < MAX_KEPT_WARNINGS) over.push(`${SVG_OVER_BUDGET_ID}: ${where}, ${label} (part ${short(ref.name)}, ${n} elements) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`);
+    }
+  }
+  if (hiddenCount > hidden.length) hidden.push(`${OBJECT_HIDDEN_ID}: ${hiddenCount - hidden.length} more objects the file hides are kept, hidden, in the same way.`);
+  if (overCount > over.length) over.push(`${SVG_OVER_BUDGET_ID}: ${overCount - over.length} more SVG parts over the paint budget are kept and shown as placeholders, in the same way.`);
+  return [...hidden, ...over];
+}
+
 /** `fileNames` are the names the sheets have in the file (by sheet id), when they differ from the editor's. */
 export async function keptForExport(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): Promise<KeptForExport> {
   const resolved = resolveKept(workbook, fileNames);
   const warnings = resolved.notes.slice(0, MAX_KEPT_WARNINGS).map(keptAnchorLine);
   if (resolved.notes.length > MAX_KEPT_WARNINGS) warnings.push(`xlsx.package.keptAnchor: ${resolved.notes.length - MAX_KEPT_WARNINGS} more ranges and anchors of kept content did not follow the rows and columns, in the same way.`);
+  warnings.push(...objectNoteLines(workbook, fileNames));
   if (workbook.opaque === undefined && workbook.opaqueParts.size === 0) return { resolved, workbook: {}, warnings };
   const graph = workbook.opaque ?? { parts: [], fragments: [], rels: [] };
   const changed = new Map<string, OpaquePart>();

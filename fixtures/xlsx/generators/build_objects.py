@@ -185,6 +185,35 @@ def grid_hostile_svg(path):
     b.write(path)
 
 
+def grid_svg_budget(path):
+    """The paint budget of an SVG (S16 review 8) and the objects a file hides: a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient, anchored at 1200 x 800 px (over the budget of one picture: a placeholder, told as xlsx.images.svgOverBudget once for the part), the same part again at 100 x 100 px (a small box: drawn), and a picture, a chart and a shape that the file hides (hidden on their properties: kept, hidden, told on import and on export)."""
+    b = X.Book(title="SVG paint budget")
+    sh = sample(b.sheet("Budget"))
+    sh.set(1, 6, "A heavy SVG at a large box is a placeholder; the same part in a small box, and a plain logo, are drawn; a hidden picture, chart and shape are kept")
+    logo = b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1e5ac8"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>'
+    heavy = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#c83c1e"/><stop offset="1" stop-color="#1e5ac8"/></linearGradient></defs>'
+             '<g fill="url(#g)">' + '<rect x="0" y="0" width="1000" height="1000"/>' * 1500 + '</g></svg>').encode()
+    media = {"image1.svg": logo, "image2.svg": heavy, "image3.png": X.png(24, 24)}
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    b.add("xl/charts/chart1.xml", chart_xml([("bar", [0, 1])]).replace("Charts!", "Budget!"), "chart")
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    chart = rels.add("chart", "../charts/chart1.xml")
+    hide = lambda xml: xml.replace("<xdr:cNvPr ", '<xdr:cNvPr hidden="1" ', 1)
+    frame = (f'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr hidden="1" id="20" name="Hidden chart" descr="Hidden chart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+             f'<a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="{chart}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>')
+    px = 9525
+    anchors = (f'<xdr:oneCellAnchor>{_from(1, 8)}<xdr:ext cx="{24 * px}" cy="{24 * px}"/>{_pic(1, "Plain logo", ids["image1.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(3, 8)}<xdr:ext cx="{1200 * px}" cy="{800 * px}"/>{_pic(2, "Heavy chart", ids["image2.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(1, 60)}<xdr:ext cx="{100 * px}" cy="{100 * px}"/>{_pic(3, "Heavy chart, small", ids["image2.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(6, 60)}<xdr:ext cx="{24 * px}" cy="{24 * px}"/>{hide(_pic(4, "Hidden picture", ids["image3.png"]))}</xdr:oneCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(8, 60, (10, 63))}{frame}</xdr:twoCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(12, 60, (14, 63))}{hide(_shape(30, "Hidden callout", "Not shown"))}</xdr:twoCellAnchor>')
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
 VML = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
        '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>%s</xml>')
 VSHAPE = ('<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:%dpt;width:108pt;height:60pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">'

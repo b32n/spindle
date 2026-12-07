@@ -52,7 +52,7 @@ export function unmovedDrawing(sheet: SheetImpl): number {
   return sheet.config.objectsRest ?? (sheet.config.objects === undefined ? 1 : 0);
 }
 
-const short = (name: string): string => (name.length > 64 ? `${name.slice(0, 63)}…` : name);
+export const short = (name: string): string => (name.length > 64 ? `${name.slice(0, 63)}…` : name);
 
 /** The environment the resolving of ranges looks things up in: sheets by id, with the name each has in the file. */
 export function resolveEnv(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): RefResolveEnv {

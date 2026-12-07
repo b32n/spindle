@@ -569,3 +569,90 @@ describe('an anchor that cannot be written again stays, and the export says so',
     expect(corners(out.drawing)['Sales chart']).toEqual(base['Sales chart']);
   });
 });
+
+describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the file hides are told on import and on export, and the drawing is saved unchanged (S16 review 8)', () => {
+  const BUDGET_ID = 'xlsx.images.svgOverBudget';
+  const HIDDEN_ID = 'xlsx.objects.hidden';
+  const line = (warnings: string[], id: string): string[] => warnings.filter((m) => m.startsWith(`${id}:`));
+
+  it('tells on import: the heavy part once as xlsx.images.svgOverBudget, and each hidden picture, chart and shape in the item of its kind', async () => {
+    const { loss, sheet } = await opened('grid-svg-budget.xlsx');
+    const item = (id: string) => loss.items.find((i) => i.id === id);
+    expect(item(BUDGET_ID)).toMatchObject({ count: 1, state: 'kept', where: ['Budget'] });
+    expect(item('xlsx.images')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    expect(item('xlsx.charts')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    expect(sheet.getObjects().map((o) => [o.name, o.hidden === true])).toEqual([
+      ['Plain logo', false],
+      ['Heavy chart', false],
+      ['Heavy chart, small', false],
+      ['Hidden picture', true],
+      ['Hidden chart', true],
+      ['Hidden callout', true],
+    ]);
+  });
+
+  it('tells on export, with stable ids and the sheet and the object: the heavy part once (not the small box that names it again), and one line for each kind of hidden object; nothing else is told', async () => {
+    const { wb } = await opened('grid-svg-budget.xlsx');
+    const out = await save(wb);
+    expect(line(out.warnings, BUDGET_ID)).toEqual([`${BUDGET_ID}: sheet "Budget", picture "Heavy chart" at D9 (part xl/media/image2.svg, 1506 elements) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`]);
+    expect(line(out.warnings, HIDDEN_ID)).toEqual([
+      `${HIDDEN_ID}: sheet "Budget", picture "Hidden picture" at G61 is hidden in the file (\`hidden\` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).`,
+      expect.stringMatching(/^xlsx\.objects\.hidden: sheet "Budget", chart "Hidden chart" at I61:K64 is hidden in the file/),
+      expect.stringMatching(/^xlsx\.objects\.hidden: sheet "Budget", shape "Hidden callout" at M61:O64 is hidden in the file/),
+    ]);
+    expect(out.warnings.filter((m) => m.startsWith('xlsx.package.keptAnchor'))).toEqual([]);
+    // the file is saved as it was: the drawing is the one the file had, and the hidden attribute is still there
+    expect(out.drawing).toBe(await original('grid-svg-budget.xlsx'));
+    expect(out.drawing.match(/hidden="1"/g)).toHaveLength(3);
+  });
+
+  it('tells a part again for each file name it has no sheet for: the sheet is named as the file has it', async () => {
+    const { wb } = await opened('grid-svg-budget.xlsx');
+    const warnings: string[] = [];
+    await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    expect(line(warnings, BUDGET_ID)[0]).toContain('sheet "Budget"');
+  });
+
+  it('gives the first 20 lines of each kind and counts the rest: 25 hidden objects and 22 distinct heavy SVG parts', async () => {
+    const zip = await JSZip.loadAsync(load('grid-svg-budget.xlsx'));
+    let drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
+    let rels = await (zip.file('xl/drawings/_rels/drawing1.xml.rels') as JSZip.JSZipObject).async('string');
+    const anchors = drawing.match(/<xdr:oneCellAnchor>.*?<\/xdr:oneCellAnchor>/g) as string[];
+    const heavy = anchors[1];
+    const hiddenPic = anchors[3];
+    let extra = '';
+    for (let i = 0; i < 22; i++) {
+      const svg = await (zip.file('xl/media/image2.svg') as JSZip.JSZipObject).async('string');
+      zip.file(`xl/media/heavy${i}.svg`, svg.replace('#c83c1e', `#${(0x100000 + i * 7).toString(16)}`));
+      rels = rels.replace('</Relationships>', `<Relationship Id="rIdH${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/heavy${i}.svg"/></Relationships>`);
+      extra += heavy.replace(/r:embed="[^"]*"/, `r:embed="rIdH${i}"`).replace(/cNvPr id="\d+" name="[^"]*" descr="[^"]*"/, `cNvPr id="${200 + i}" name="Heavy ${i}" descr="Heavy ${i}"`);
+    }
+    for (let i = 0; i < 24; i++) extra += hiddenPic.replace(/cNvPr hidden="1" id="\d+" name="[^"]*" descr="[^"]*"/, `cNvPr hidden="1" id="${300 + i}" name="Hidden ${i}" descr="Hidden ${i}"`);
+    drawing = drawing.replace('</xdr:wsDr>', `${extra}</xdr:wsDr>`);
+    zip.file('xl/drawings/drawing1.xml', drawing);
+    zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(new Uint8Array(await zip.generateAsync({ type: 'uint8array' })), wb);
+    const warnings: string[] = [];
+    await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    // (the part of the first heavy picture and 22 more: 23 parts; the part used twice is told once)
+    expect(line(warnings, BUDGET_ID)).toHaveLength(21);
+    expect(line(warnings, BUDGET_ID)[20]).toBe(`${BUDGET_ID}: 3 more SVG parts over the paint budget are kept and shown as placeholders, in the same way.`);
+    expect(line(warnings, HIDDEN_ID)).toHaveLength(21);
+    expect(line(warnings, HIDDEN_ID)[20]).toBe(`${HIDDEN_ID}: 7 more objects the file hides are kept, hidden, in the same way.`);
+  });
+
+  it('says nothing for a workbook whose objects are shown, whose picture is not an SVG, or whose part this peer does not hold', async () => {
+    const { wb } = await opened('grid-objects.xlsx');
+    const warnings: string[] = [];
+    await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    expect(line(warnings, BUDGET_ID)).toEqual([]);
+    expect(line(warnings, HIDDEN_ID)).toEqual([]);
+    // a part that is not here (a peer sent the objects and not yet the part) is nothing to count
+    const { wb: joined } = await opened('grid-svg-budget.xlsx');
+    joined.opaqueParts.clear();
+    const lines: string[] = [];
+    await exportToXlsx(joined, { onWarning: (m) => lines.push(m) }).catch(() => undefined);
+    expect(line(lines, BUDGET_ID)).toEqual([]);
+  });
+});

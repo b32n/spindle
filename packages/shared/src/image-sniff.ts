@@ -37,6 +37,12 @@ export const svgPaintCost = (elements: number, px: number): number => (elements 
 /** Whether an SVG of `elements` is over the paint budget of one picture when painted into `px` pixels. */
 export const svgOverBudget = (elements: number, px: number): boolean => svgPaintCost(elements, px) > MAX_SVG_PAINT_COST;
 
+/**
+ * Whether an SVG of `elements` is over the paint budget at the extent the file gives its object (`size`, EMU at 9,525 to a pixel; the editor's box of an object that has none is 96 x 32 px): what an import and an
+ * export can tell of a part without a view. The editor decides again at the size of the box it is drawn at, which differs for a two-cell object whose rows or columns were resized.
+ */
+export const svgOverBudgetAt = (elements: number, size?: { cx: number; cy: number }): boolean => svgOverBudget(elements, size === undefined ? 96 * 32 : (size.cx / 9525) * (size.cy / 9525));
+
 /** What an SVG that is drawn counts for in a budget of pixels (its size on screen is the box it is drawn in, which is not known here, and a filter can cost more than its box): the whole picture is charged this much, once. */
 export const SVG_PIXELS = 1_000_000;
 

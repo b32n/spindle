@@ -1,0 +1,45 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, \"Chart (kept, not editable)\", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted. A chart the file hides (`hidden` on its properties) is kept, hidden: it is not drawn and has no placeholder, and it is saved back as the file had it (ECMA-376 Part 1, 20.1.2.2.8 cNvPr: \"Specifies whether this DrawingML object shall be displayed\"; \"An application may have settings which allow this object to be viewed\"; Excel's behaviour is not verified (D8)). Hidden in this file: 1 (kept, hidden).",
+      "id": "xlsx.charts",
+      "label": "chart(s)",
+      "state": "kept",
+      "where": [
+        "Budget"
+      ]
+    },
+    {
+      "count": 2,
+      "effect": "kept: stored unchanged and saved back. A picture is shown read only and cannot be edited. A picture that is not drawn shows as a labelled placeholder where it is anchored on the sheet. Not drawn: a format a browser cannot draw (EMF, WMF, TIFF), a header with no pixels or zero of them, a sheet background, a picture in a cell, a picture in a group. Not drawn: an SVG that is over 256 KiB, or that does not pass the allow-list parse (only plain shapes, paths, text and gradients: no script, style, link, use, mask, nested image or filter, no entity, character reference, CDATA or document type, no address or data URL, no chain of clip paths, no dash array in a style, no reference to what the document does not hold, at most 32 references and 16 clip paths and gradients, and limits on elements, depth, path data, text and transforms; filters are refused because a blur over a large box costs the renderer more than its file). An SVG that passes is drawn; any other is a placeholder, because a browser decodes what an SVG holds at any size. A picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it. A picture the file hides (`hidden` on its properties) is kept, hidden: it is not drawn and has no placeholder, and it is saved back as the file had it (ECMA-376 Part 1, 20.1.2.2.8 cNvPr: \"Specifies whether this DrawingML object shall be displayed\"; \"An application may have settings which allow this object to be viewed\"; Excel's behaviour is not verified (D8)). Hidden in this file: 1 (kept, hidden).",
+      "id": "xlsx.images",
+      "label": "image(s)",
+      "state": "kept",
+      "where": [
+        "Budget"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: the image part is stored unchanged and saved back, and the picture shows as a labelled placeholder (\"Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)\") where it is anchored. The editor paints an SVG once into a bitmap and draws the bitmap, so its cost is its elements times the pixels of that bitmap (at most 1500000, by the extent the file gives the object): a part over 250 units (an element and a megapixel is one, about 1.4 ms of the worst shape measured on Chrome 156) is not drawn, whatever its size in bytes. Told once for each part; the editor decides again at the size of the box it is drawn at, and a view that holds more SVG than it can paint shows the rest as a placeholder too. Excel's drawing of the picture is not affected (D8: not verified).",
+      "id": "xlsx.images.svgOverBudget",
+      "label": "SVG image(s) over the paint budget",
+      "state": "kept",
+      "where": [
+        "Budget"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder (\"Shape (kept, not editable)\") that moves with its cells, not drawn and not editable. A shape the file hides (`hidden` on its properties) is kept, hidden: it is not drawn and has no placeholder, and it is saved back as the file had it (ECMA-376 Part 1, 20.1.2.2.8 cNvPr: \"Specifies whether this DrawingML object shall be displayed\"; \"An application may have settings which allow this object to be viewed\"; Excel's behaviour is not verified (D8)). Hidden in this file: 1 (kept, hidden).",
+      "id": "xlsx.objects.shapes",
+      "label": "shape(s) and connector(s)",
+      "state": "kept",
+      "where": [
+        "Budget"
+      ]
+    }
+  ]
+}

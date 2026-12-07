@@ -15,7 +15,7 @@ import {
 } from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
-import { cleanLocation, isDrawnFormat, isEvaluableCriteria, sniffImage, withinPixels } from '@b32nio/spindle-shared';
+import { cleanLocation, isDrawnFormat, isEvaluableCriteria, MAX_SVG_PAINT_COST, MAX_SVG_RASTER_PX, sniffImage, svgOverBudgetAt, withinPixels } from '@b32nio/spindle-shared';
 import { readDrawingBytes } from './opaque/drawings';
 import { decodePart } from './read/package';
 import { checkLinkAddress } from './links';
@@ -72,7 +72,7 @@ class Tally {
 }
 
 const TALLY_KEYS = [
-  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
+  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'svgOverBudget', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
@@ -457,6 +457,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // (S16: the pictures the editor draws, read only and moving with their cells, are not reported; what is reported is the ones it keeps and cannot draw)
   if (pictures > 0) add('xlsx.images', 'image(s)', pictures, `kept: stored unchanged and saved back. A picture is shown read only and cannot be edited. A picture that is not drawn shows as a labelled placeholder where it is anchored on the sheet. Not drawn: a format a browser cannot draw (EMF, WMF, TIFF), a header with no pixels or zero of them, a sheet background, a picture in a cell, a picture in a group. Not drawn: an SVG that is over 256 KiB, or that does not pass the allow-list parse (only plain shapes, paths, text and gradients: no script, style, link, use, mask, nested image or filter, no entity, character reference, CDATA or document type, no address or data URL, no chain of clip paths, no dash array in a style, no reference to what the document does not hold, at most 32 references and 16 clip paths and gradients, and limits on elements, depth, path data, text and transforms; filters are refused because a blur over a large box costs the renderer more than its file). An SVG that passes is drawn; any other is a placeholder, because a browser decodes what an SVG holds at any size. A picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it.${hiddenEffect('A picture', t.hiddenImages.total)}`, t.images.where, false, 'kept');
   else if (t.imagesDrawn.total === 0) add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
+  add('xlsx.images.svgOverBudget', 'SVG image(s) over the paint budget', t.svgOverBudget.total, `kept: the image part is stored unchanged and saved back, and the picture shows as a labelled placeholder ("Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)") where it is anchored. The editor paints an SVG once into a bitmap and draws the bitmap, so its cost is its elements times the pixels of that bitmap (at most ${MAX_SVG_RASTER_PX}, by the extent the file gives the object): a part over ${MAX_SVG_PAINT_COST} units (an element and a megapixel is one, about 1.4 ms of the worst shape measured on Chrome 156) is not drawn, whatever its size in bytes. Told once for each part; the editor decides again at the size of the box it is drawn at, and a view that holds more SVG than it can paint shows the rest as a placeholder too. Excel's drawing of the picture is not affected (D8: not verified).`, t.svgOverBudget.where, false, 'kept');
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
   add('xlsx.macros', 'macro project', count(/^xl\/vbaProject\.bin$/), 'lost: macros are dropped');
@@ -701,10 +702,13 @@ interface SheetsScan {
   commentParts: Set<string>;
   /** Whether the image a picture names is one the editor draws, by part (each image is read once, however many drawings name it). */
   drawable: Map<string, boolean>;
+  /** The elements of each SVG image that is drawn, by part, and the parts already told as over the paint budget (each is told once, whatever number of objects name it). */
+  svgElements: Map<string, number>;
+  svgOver: Set<string>;
 }
 
 async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptions, t: Tallies): Promise<SheetsScan> {
-  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map() };
+  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map(), svgElements: new Map(), svgOver: new Set() };
   for (const sheet of sheets) {
     if (!sheet.path || (sheet.kind !== 'worksheet' && sheet.kind !== 'chartsheet')) continue;
     const name = sheet.name;
@@ -736,7 +740,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
     }
 
     for (const rel of rels) {
-      if (rel.type === 'drawing') await scanDrawing(pkg, rel.target, name, owned, t, scan.drawable);
+      if (rel.type === 'drawing') await scanDrawing(pkg, rel.target, name, owned, t, scan);
       else if (rel.type === 'comments') {
         scan.commentParts.add(rel.target);
         await scanComments(pkg, rel.target, name, t);
@@ -865,7 +869,8 @@ function scanLinks(root: XmlElement, rels: Rel[], name: string, t: Tallies): voi
   }
 }
 
-async function scanDrawing(pkg: Package, part: string, name: string, owned: ReadonlySet<string>, t: Tallies, drawable: Map<string, boolean>): Promise<void> {
+async function scanDrawing(pkg: Package, part: string, name: string, owned: ReadonlySet<string>, t: Tallies, scan: SheetsScan): Promise<void> {
+  const drawable = scan.drawable;
   const { bytes, root: drawing } = await pkg.drawing(part);
   // (S16: a picture is drawn by the editor when the reader models it as an object (`readDrawingBytes`, the same function the import uses: an anchor it cannot use is not one) and the image it names is a format a browser
   // draws, by the signature of its bytes, with pixels to bound; so it is not a loss. Every other picture is kept as written and reported, drawn as a placeholder where the reader models its anchor and not at all where it does
@@ -886,9 +891,16 @@ async function scanDrawing(pkg: Package, part: string, name: string, owned: Read
       const data = await pkg.bytes(target);
       const info = data === undefined ? undefined : sniffImage(data);
       drawable.set(target, info !== undefined && isDrawnFormat(info.format) && withinPixels(info, Number.MAX_SAFE_INTEGER));
+      if (info?.elements !== undefined) scan.svgElements.set(target, info.elements);
     }
-    // (a picture the file hides is not drawn, whatever its image: it is kept and told below)
-    if (drawable.get(target) === true && object.hidden !== true) drawn++;
+    // (a picture the file hides is not drawn, whatever its image: it is kept and told below; an SVG over the paint budget at the extent the file gives it is a placeholder, told once for its part)
+    const elements = scan.svgElements.get(target);
+    const over = elements !== undefined && svgOverBudgetAt(elements, object.size);
+    if (over && object.hidden !== true && !scan.svgOver.has(target)) {
+      scan.svgOver.add(target);
+      t.svgOverBudget.add(name);
+    }
+    if (drawable.get(target) === true && object.hidden !== true && !over) drawn++;
   }
   let pictures = 0;
   walk(drawing, (e) => {

@@ -551,6 +551,25 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "grid-svg-budget",
+      "filename": "grid-svg-budget.xlsx",
+      "title": "An SVG over the paint budget, and objects the file hides",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "images.svg",
+        "images.png",
+        "images.oneCell",
+        "charts.bar",
+        "objects.shapes"
+      ],
+      "notes": "One sheet for the paint budget of an SVG and for the objects a file hides (S16 review 8): a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient anchored at 1200 x 800 px (over the budget of one picture, 250 units: a labelled placeholder, told as xlsx.images.svgOverBudget once for its part on import and on export), the same part at 100 x 100 px (a small box: drawn), and a picture, a chart and a shape that the file hides with hidden on their properties (kept, hidden: not drawn, told on import and on export as xlsx.objects.hidden). The drawing is saved unchanged. Not checked in Excel (D8).",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "tables",
       "filename": "tables.xlsx",
       "title": "Tables",

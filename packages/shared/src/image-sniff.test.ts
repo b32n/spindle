@@ -1,4 +1,4 @@
-import { drawnPixels, imageMime, isDrawnFormat, MAX_SVG_BYTES, MAX_SVG_PAINT_COST, MAX_SVG_RASTER_PX, pixelsKnown, SVG_PIXELS, sniffImage, svgOverBudget, svgPaintCost, withinPixels } from './image-sniff';
+import { drawnPixels, imageMime, isDrawnFormat, MAX_SVG_BYTES, MAX_SVG_PAINT_COST, MAX_SVG_RASTER_PX, pixelsKnown, SVG_PIXELS, sniffImage, svgOverBudget, svgOverBudgetAt, svgPaintCost, withinPixels } from './image-sniff';
 
 const bytes = (...parts: Array<number[] | string>): Uint8Array => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)));
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -257,5 +257,15 @@ describe('the paint cost of an SVG: its elements times the pixels it is painted 
     expect(svgOverBudget(1800, 100 * 100)).toBe(false);
     // a chart of 150 elements fills a whole view of 1.5 MP within the budget, however large its anchor
     expect(svgOverBudget(150, 30_000_000)).toBe(false);
+  });
+
+  it('is told of a part at the extent the file gives its object, in EMU: 1,500 elements at 1200x800 px are over, at 100x100 px or with no extent (96x32) they are not', () => {
+    expect(svgOverBudgetAt(1500, { cx: 1200 * 9525, cy: 800 * 9525 })).toBe(true);
+    expect(svgOverBudgetAt(1500, { cx: 100 * 9525, cy: 100 * 9525 })).toBe(false);
+    expect(svgOverBudgetAt(1500)).toBe(false);
+    expect(svgOverBudgetAt(90_000)).toBe(true);
+    // the same decision as the editor's for a box of that size
+    expect(svgOverBudgetAt(260, { cx: 1_000_000 * 9525, cy: 9525 })).toBe(true);
+    expect(svgOverBudgetAt(250, { cx: 1_000_000 * 9525, cy: 9525 })).toBe(false);
   });
 });

@@ -1,0 +1,300 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 1339,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart1.xml",
+          "sha256": "43c9f27db5c04ed6b707e2be5670e3693d291e5181f4b39d8bf7f3eaacfded58"
+        },
+        {
+          "bytes": 4114,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.svg"
+            },
+            {
+              "id": "rId2",
+              "kind": "image",
+              "target": "xl/media/image2.svg"
+            },
+            {
+              "id": "rId3",
+              "kind": "image",
+              "target": "xl/media/image3.png"
+            },
+            {
+              "id": "rId4",
+              "kind": "chart",
+              "target": "xl/charts/chart1.xml"
+            }
+          ],
+          "sha256": "1bd0d35cf69fdfc4cffe4e855a3442b170970b962a8e6ed87d485faf1899820d"
+        },
+        {
+          "bytes": 160,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image1.svg",
+          "sha256": "9957ff5971e86136432e991c78008e8394c4b88226f348d5d4e10f3d6be452fd"
+        },
+        {
+          "bytes": 69223,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image2.svg",
+          "sha256": "36134f15a7beb23474af06fd9a548bc6556aa98be4b2a4f6c9450e3657771edc"
+        },
+        {
+          "bytes": 185,
+          "contentType": "image/png",
+          "name": "xl/media/image3.png",
+          "sha256": "55ed1ea3146020643ae56bf8ba65480e906c4ceb97da1e9ca19818a4ee6056f2"
+        }
+      ],
+      "rels": []
+    },
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Region"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "South"
+          },
+          "A4": {
+            "value": "East"
+          },
+          "A5": {
+            "value": "West"
+          },
+          "A6": {
+            "value": "Centre"
+          },
+          "B1": {
+            "value": "Q1"
+          },
+          "B2": {
+            "value": 10
+          },
+          "B3": {
+            "value": 5
+          },
+          "B4": {
+            "value": 7
+          },
+          "B5": {
+            "value": 1
+          },
+          "B6": {
+            "value": 4
+          },
+          "C1": {
+            "value": "Q2"
+          },
+          "C2": {
+            "value": 20
+          },
+          "C3": {
+            "value": 15
+          },
+          "C4": {
+            "value": 8
+          },
+          "C5": {
+            "value": 2
+          },
+          "C6": {
+            "value": 6
+          },
+          "D1": {
+            "value": "Q3"
+          },
+          "D2": {
+            "value": 30
+          },
+          "D3": {
+            "value": 25
+          },
+          "D4": {
+            "value": 9
+          },
+          "D5": {
+            "value": 3
+          },
+          "D6": {
+            "value": 8
+          },
+          "F1": {
+            "value": "A heavy SVG at a large box is a placeholder; the same part in a small box, and a plain logo, are drawn; a hidden picture, chart and shape are kept"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "objects": [
+            {
+              "alt": "Plain logo",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B9"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Plain logo",
+              "parts": [
+                "xl/media/image1.svg"
+              ],
+              "size": {
+                "cx": 228600,
+                "cy": 228600
+              }
+            },
+            {
+              "alt": "Heavy chart",
+              "anchor": "oneCell",
+              "from": {
+                "at": "D9"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Heavy chart",
+              "parts": [
+                "xl/media/image2.svg"
+              ],
+              "size": {
+                "cx": 11430000,
+                "cy": 7620000
+              }
+            },
+            {
+              "alt": "Heavy chart, small",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B61"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Heavy chart, small",
+              "parts": [
+                "xl/media/image2.svg"
+              ],
+              "size": {
+                "cx": 952500,
+                "cy": 952500
+              }
+            },
+            {
+              "alt": "Hidden picture",
+              "anchor": "oneCell",
+              "from": {
+                "at": "G61"
+              },
+              "image": {
+                "format": "png",
+                "height": 24,
+                "shown": true,
+                "width": 24
+              },
+              "kind": "image",
+              "name": "Hidden picture",
+              "parts": [
+                "xl/media/image3.png"
+              ],
+              "size": {
+                "cx": 228600,
+                "cy": 228600
+              }
+            },
+            {
+              "alt": "Hidden chart",
+              "anchor": "twoCell",
+              "from": {
+                "at": "I61"
+              },
+              "kind": "chart",
+              "name": "Hidden chart",
+              "parts": [
+                "xl/charts/chart1.xml"
+              ],
+              "to": {
+                "at": "K64"
+              }
+            },
+            {
+              "alt": "Hidden callout (shape)",
+              "anchor": "twoCell",
+              "from": {
+                "at": "M61"
+              },
+              "kind": "shape",
+              "name": "Hidden callout",
+              "parts": [],
+              "size": {
+                "cx": 1219200,
+                "cy": 609600
+              },
+              "to": {
+                "at": "O64"
+              }
+            }
+          ],
+          "objectsRest": 0,
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Budget",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

@@ -997,6 +997,30 @@ describe('drawing objects', () => {
       expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 1, state: 'kept', where: ['D'] });
     });
 
+    it('tells an SVG over the paint budget at the extent the file gives it once for its part, as xlsx.images.svgOverBudget, kept, and counts it as a picture that is not drawn (a small one, a hidden one and a part used twice are not told twice)', async () => {
+      const heavy = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg">${'<rect width="9" height="9"/>'.repeat(1500)}</svg>`);
+      const big = (embed: string, id: number, hidden = ''): string =>
+        pic(embed, id).replace('cx="9525" cy="9525"', `cx="${1200 * 9525}" cy="${800 * 9525}"`).replace(`<xdr:cNvPr id="${id}" name="P"/>`, `<xdr:cNvPr id="${id}" name="P"${hidden}/>`);
+      const rels = [rel('rId1', 'image', '../media/heavy.svg'), rel('rId2', 'image', '../media/a.png')];
+      const files = { 'xl/media/heavy.svg': heavy, 'xl/media/a.png': PNG };
+      // (the same part named by two objects at that size: told once; a 1x1 px object of the same part is a small box, a hidden one is told as hidden only)
+      const report = await detectXlsxLoss(await pics(big('rId1', 2) + big('rId1', 3) + pic('rId1', 4) + big('rId1', 5, ' hidden="1"') + pic('rId2', 6), rels, files));
+      expect(item(report, 'xlsx.images.svgOverBudget')).toMatchObject({ count: 1, state: 'kept', where: ['D'], label: 'SVG image(s) over the paint budget' });
+      expect(item(report, 'xlsx.images.svgOverBudget')?.effect).toContain('is not drawn, whatever its size in bytes');
+      expect(item(report, 'xlsx.images.svgOverBudget')?.effect).toContain('xlsx.images.svgOverBudget');
+      expect(item(report, 'xlsx.images.svgOverBudget')?.effect).toContain('D8: not verified');
+      // (the two big pictures and the hidden one are not drawn; the 1x1 px object of the part is, and so is the PNG)
+      expect(item(report, 'xlsx.images')).toMatchObject({ count: 3 });
+      // (the part is small at its extent: not told, and drawn)
+      const small = await detectXlsxLoss(await pics(pic('rId1', 4), rels, files));
+      expect(ids(small)).not.toContain('xlsx.images.svgOverBudget');
+      expect(ids(small)).not.toContain('xlsx.images');
+      // (hidden only: no SVG item, the picture is told as hidden)
+      const hiddenOnly = await detectXlsxLoss(await pics(big('rId1', 2, ' hidden="1"'), rels, files));
+      expect(ids(hiddenOnly)).not.toContain('xlsx.images.svgOverBudget');
+      expect(item(hiddenOnly, 'xlsx.images')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    });
+
     it('reports nothing for a workbook whose pictures are all drawn (and does not call their parts orphans)', async () => {
       const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/c.svg')], { 'xl/media/a.png': PNG, 'xl/media/c.svg': SVG });
       expect(ids(await detectXlsxLoss(bytes))).not.toContain('xlsx.images');
