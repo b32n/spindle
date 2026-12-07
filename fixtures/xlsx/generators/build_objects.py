@@ -154,10 +154,10 @@ def grid_objects(path):
 
 
 def grid_hostile_svg(path):
-    """Three pictures whose primary blip is an SVG (a hostile file can do what Excel never does): one with a script and a nested PNG as a data URL, one that writes `url(data:image/png...)` with character references in the text of a style, and a plain one (drawn)."""
+    """Six pictures whose primary blip is an SVG (a hostile file can do what Excel never does): one with a script and a nested PNG as a data URL, one that writes `url(data:image/png...)` with character references in the text of a style, two that hide a nested PNG between a comment and a text that hold `xmlns="` (what a pattern that removed namespace declarations once ate), one with a blur filter over a huge box (cost), and a plain one (drawn)."""
     b = X.Book(title="Hostile SVG")
     sh = b.sheet("Hostile")
-    sh.set(1, 1, "Three pictures whose image is an SVG: the two that run a script or load a nested image are placeholders, the plain one is drawn")
+    sh.set(1, 1, "Six pictures whose image is an SVG: the five that run a script, load a nested image or are not purely graphical are placeholders, the plain one is drawn")
     nested = base64.b64encode(X.png(8, 8, fg=(200, 20, 20))).decode()
     ns = 'xmlns="http://www.w3.org/2000/svg" width="24" height="24"'
     media = {
@@ -165,13 +165,16 @@ def grid_hostile_svg(path):
                        f'<image width="24" height="24" xlink:href="data:image/png;base64,{nested}"/></svg>').encode(),
         "image2.svg": (f'<svg {ns}><style>svg{{background:&#117;rl(&#100;ata:image/png;base64,{nested})}}</style><rect width="24" height="24" fill="#c83c1e"/></svg>').encode(),
         "image3.svg": f'<svg {ns}><rect width="24" height="24" fill="#1e5ac8"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>'.encode(),
+        "image4.svg": f'<svg {ns}><!-- xmlns=" --><image width="24" height="24" href=\'data:image/png;base64,{nested}\'/><!-- " --></svg>'.encode(),
+        "image5.svg": (f'<svg {ns}><desc>xmlns="</desc><style>a{{background:url(data:image/png;base64,{nested})}}</style><desc>"</desc><rect width="24" height="24" fill="#c83c1e"/></svg>').encode(),
+        "image6.svg": f'<svg {ns}><filter id="f"><feGaussianBlur stdDeviation="100000"/></filter><rect width="9999999" height="9999999" filter="url(#f)"/></svg>'.encode(),
     }
     for n, d in media.items():
         b.add(f"xl/media/{n}", d)
     rels = X.Rels()
     ids = {n: rels.add("image", f"../media/{n}") for n in media}
     anchors = "".join(f'<xdr:oneCellAnchor>{_from(1 + 3 * i, 3)}<xdr:ext cx="304800" cy="304800"/>{_pic(i + 1, name, ids[f"image{i + 1}.svg"])}</xdr:oneCellAnchor>'
-                      for i, name in enumerate(["Script SVG", "Entity SVG", "Plain SVG"]))
+                      for i, name in enumerate(["Script SVG", "Entity SVG", "Plain SVG", "Comment SVG", "Text SVG", "Filter SVG"]))
     _drawing(b, sh, anchors, rels)
     b.write(path)
 

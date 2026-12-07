@@ -786,7 +786,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-34 pictures whose primary image is an SVG: the one that holds a script and a nested PNG and the one that spells a nested PNG with character references are placeholders (no image element, no script, no decoding), and the plain one is drawn', async ({
+  test('S-FIO-34 pictures whose primary image is an SVG: the five that are not purely graphical (a script and a nested PNG, character references, a nested PNG hidden between a comment or a text that hold xmlns=", a blur filter) are placeholders (no image element, no script, no decoding), and the plain one is drawn', async ({
     page,
   }) => {
     const root = path.resolve(__dirname, '../../fixtures/xlsx');
@@ -811,8 +811,9 @@ test.describe('sheets: file open / download round-trips', () => {
       .toBeGreaterThan(0);
     // the two that load other content are placeholders: no image element is made for either, so the browser never reads the SVG, never runs its script and never decodes what it holds
     await expect(objects.getByRole('img', { name: 'Script SVG' })).toHaveCount(0);
-    await expect(objects.getByRole('img', { name: 'Entity SVG' })).toHaveCount(0);
-    await expect(objects.getByText('Picture (kept, not drawn)')).toHaveCount(2);
+    for (const name of ['Entity SVG', 'Comment SVG', 'Text SVG', 'Filter SVG'])
+      await expect(objects.getByRole('img', { name })).toHaveCount(0);
+    await expect(objects.getByText('Picture (kept, not drawn)')).toHaveCount(5);
     // the only image in the overlay is the plain one, and no element of it has a background
     await expect(objects.locator('img')).toHaveCount(1);
     expect(
@@ -831,7 +832,7 @@ test.describe('sheets: file open / download round-trips', () => {
       )
     ).toBeUndefined();
 
-    // the list says two pictures are kept and not drawn, and the download keeps all three images as they were
+    // the list says five pictures are kept and not drawn, and the download keeps all six images as they were
     await page.getByTestId('preserved-content-button').click();
     await expect(page.getByTestId('preserved-sheet')).toContainText(
       'pictures (shown, not editable)'
@@ -840,7 +841,7 @@ test.describe('sheets: file open / download round-trips', () => {
     const original = await JSZip.loadAsync(file);
     const saved = await JSZip.loadAsync((await downloadXlsx(page)).bytes);
     const kept = Object.keys(original.files).filter((n) => /^xl\/media\/[^/]+$/.test(n));
-    expect(kept).toHaveLength(3);
+    expect(kept).toHaveLength(6);
     for (const name of kept) {
       expect(saved.file(name), name).not.toBeNull();
       expect(

@@ -10,7 +10,7 @@
       "fragments": [],
       "parts": [
         {
-          "bytes": 2138,
+          "bytes": 3915,
           "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
           "name": "xl/drawings/drawing1.xml",
           "rels": [
@@ -28,9 +28,24 @@
               "id": "rId3",
               "kind": "image",
               "target": "xl/media/image3.svg"
+            },
+            {
+              "id": "rId4",
+              "kind": "image",
+              "target": "xl/media/image4.svg"
+            },
+            {
+              "id": "rId5",
+              "kind": "image",
+              "target": "xl/media/image5.svg"
+            },
+            {
+              "id": "rId6",
+              "kind": "image",
+              "target": "xl/media/image6.svg"
             }
           ],
-          "sha256": "c04a53bfd62e66078cede0d2c6b5befdbe0418778f12a106b13539b64221da32"
+          "sha256": "695091cf813ff6098534ef7f650b54d4dcfbf5b536f92d7760f336522d821fcb"
         },
         {
           "bytes": 376,
@@ -49,6 +64,24 @@
           "contentType": "image/svg+xml",
           "name": "xl/media/image3.svg",
           "sha256": "9957ff5971e86136432e991c78008e8394c4b88226f348d5d4e10f3d6be452fd"
+        },
+        {
+          "bytes": 300,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image4.svg",
+          "sha256": "01246256f3ccb49e113f7fe105ed4c33911217d16d12ce4d58063cbdd29f9602"
+        },
+        {
+          "bytes": 348,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image5.svg",
+          "sha256": "04db522dd9b82f0f5a86e3f371b667cfd78d90c4d51970f88ff5b87a161ed18a"
+        },
+        {
+          "bytes": 189,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image6.svg",
+          "sha256": "f1b33c4e9d7deab25acf54e72095c7d9913949aa61c0a89c2e0bf521d0b4da94"
         }
       ],
       "rels": []
@@ -57,7 +90,7 @@
       {
         "cells": {
           "A1": {
-            "value": "Three pictures whose image is an SVG: the two that run a script or load a nested image are placeholders, the plain one is drawn"
+            "value": "Six pictures whose image is an SVG: the five that run a script, load a nested image or are not purely graphical are placeholders, the plain one is drawn"
           }
         },
         "colCount": 100,
@@ -126,6 +159,69 @@
               "name": "Plain SVG",
               "parts": [
                 "xl/media/image3.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Comment SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "K4"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Comment SVG",
+              "parts": [
+                "xl/media/image4.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Text SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "N4"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Text SVG",
+              "parts": [
+                "xl/media/image5.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Filter SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "Q4"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Filter SVG",
+              "parts": [
+                "xl/media/image6.svg"
               ],
               "size": {
                 "cx": 304800,

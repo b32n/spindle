@@ -1,6 +1,8 @@
 // What an image is, from its first bytes (S16): never from a name or a content type, which a file chooses. Bounded and linear: a few header fields are read, and
 // the JPEG segments and the GIF blocks are walked once (each step moves forward by the segment's own length), so a hostile image costs no more than its size.
 
+import { svgIsDrawable, type SvgLimits } from './svg-allowlist';
+
 /** The formats told apart. The first six are drawn (a browser decodes them); the others are kept and shown as a placeholder. */
 export type ImageFormat = 'png' | 'jpeg' | 'gif' | 'webp' | 'bmp' | 'svg' | 'emf' | 'wmf' | 'tiff' | 'unknown';
 
@@ -9,7 +11,7 @@ export interface ImageInfo {
   /** Pixels, when the header gives them (not for an SVG, a metafile or an unreadable header). */
   width?: number;
   height?: number;
-  /** An SVG that is not drawn: over `MAX_SVG_BYTES` (`bytes`), or one that loads other content, runs a script, names something outside itself or writes a character that is not plain (`active`). */
+  /** An SVG that is not drawn: over `MAX_SVG_BYTES` (`bytes`), or one that is not purely graphical by the allow-list (`active`: an element, attribute, value or namespace that is not listed, markup that is not plain well-formed XML, or more elements or nesting than the limits). */
   refused?: 'bytes' | 'active';
 }
 
@@ -148,26 +150,8 @@ function isSvg(b: Uint8Array): boolean {
   return name !== null && (name[0] === 'svg' || name[0].endsWith(':svg')) && (i + 1 + name[0].length >= n || /[\s/>]/.test(text[i + 1 + name[0].length]));
 }
 
-// What an SVG may not hold to be drawn. Rules that hold by construction, on the text as written (never on a decoded copy only): no `&` that is not one of the five predefined entities (so no
-// character reference and no entity can spell anything, in text, an attribute, a comment or a CDATA section), no document type, no backslash (a CSS escape). On top of that, tokens of what loads
-// other content or runs code (a nested raster image, which a browser decodes inside an SVG used as an image whatever its size, a `data:` URL, an external address, `<use>`, `foreignObject`, a script).
-const ACTIVE: readonly string[] = ['<image', 'feimage', 'data:', 'foreignobject', '<use', '<script', '<iframe', '<embed', '<object', '<audio', '<video', '<!doctype', '<!entity', '@import', '@font-face', 'javascript:', 'image-set', 'image(', 'cross-fade', 'http', '//'];
-
-/** Whether the SVG whose text is `text` loads other content, runs code or names what is outside it (so is not drawn). A forward scan of the text, which is at most `MAX_SVG_BYTES`. */
-function svgIsActive(text: string): boolean {
-  if (text.includes('\\') || /&(?!(?:amp|lt|gt|quot|apos);)/.test(text)) return true;
-  // (the namespace declarations are the one place an address is written in every SVG)
-  const t = text.toLowerCase().replace(/xmlns(?::[a-z0-9._-]+)?\s*=\s*(?:"[^"]*"|'[^']*')/g, '');
-  if (ACTIVE.some((token) => t.includes(token)) || /\bsrc\s*:/.test(t)) return true;
-  // a link (`href`, `xlink:href`) is a fragment of the document, nothing else; one that is not written in quotes is not XML
-  if (/href\s*=\s*[^"'\s]/.test(t)) return true;
-  for (const m of t.matchAll(/href\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) if (!/^\s*#[a-z0-9_.:-]*\s*$/.test(m[1] ?? m[2])) return true;
-  // a reference in a style or a presentation attribute (`fill="url(...)"`) is a fragment of the document too
-  return /url\s*\(\s*['"]?\s*(?!#)/.test(t);
-}
-
-/** What `bytes` are, by their signature (the Windows metafiles by theirs, an SVG by its root element), with the pixels the header gives. An SVG over `maxSvgBytes` or one that holds what `svgIsActive` finds is `refused`. */
-export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTES): ImageInfo {
+/** What `bytes` are, by their signature (the Windows metafiles by theirs, an SVG by its root element), with the pixels the header gives. An SVG over `maxSvgBytes`, or one that is not purely graphical by the allow-list parse of `svgIsDrawable` (which `limits` bound), is `refused`. */
+export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTES, limits?: SvgLimits): ImageInfo {
   const b = bytes;
   if (b.length >= 8 && b[0] === 0x89 && ascii(b, 1, 'PNG\r\n\x1a\n')) return png(b);
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpeg(b);
@@ -181,5 +165,5 @@ export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTE
   if (b.length >= 4 && (u32be(b, 0) === 0x49492a00 || u32be(b, 0) === 0x4d4d002a)) return { format: 'tiff' };
   if (!isSvg(b)) return { format: 'unknown' };
   if (b.length > maxSvgBytes) return { format: 'svg', refused: 'bytes' };
-  return svgIsActive(new TextDecoder('utf-8').decode(b)) ? { format: 'svg', refused: 'active' } : { format: 'svg' };
+  return svgIsDrawable(new TextDecoder('utf-8').decode(b), limits) ? { format: 'svg' } : { format: 'svg', refused: 'active' };
 }
