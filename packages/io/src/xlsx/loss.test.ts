@@ -955,14 +955,23 @@ describe('drawing objects', () => {
       expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 4, state: 'kept', where: ['D'] });
     });
 
-    it('does not tell a picture the file hides (hidden on its properties): it is not drawn, Excel does not show it either, and it is the one stated exception to every picture not drawn being told', async () => {
+    it('tells a picture the file hides as kept, hidden, with the count, quoting the clause of ECMA-376 and saying that Excel is not verified (a hidden picture is not drawn, whatever its image)', async () => {
       const rels = [rel('rId1', 'image', '../media/a.png')];
       const files = { 'xl/media/a.png': PNG };
       const hidden = placed('<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="P" hidden="1"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic>');
-      expect(ids(await detectXlsxLoss(await pics(hidden, rels, files)))).not.toContain('xlsx.images');
-      // (beside a picture that is told, the text says so)
-      const report = await detectXlsxLoss(await pics(hidden + pic('rId2', 3), [...rels, rel('rId2', 'image', '../media/b.emf')], { ...files, 'xl/media/b.emf': EMF }));
-      expect(item(report, 'xlsx.images')).toMatchObject({ count: 1, effect: expect.stringContaining('hides (hidden on its properties) is neither drawn nor listed here') });
+      const alone = item(await detectXlsxLoss(await pics(hidden, rels, files)), 'xlsx.images');
+      expect(alone).toMatchObject({ count: 1, state: 'kept', where: ['D'] });
+      expect(alone?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+      expect(alone?.effect).toContain('is kept, hidden: it is not drawn and has no placeholder');
+      expect(alone?.effect).toContain('ECMA-376 Part 1, 20.1.2.2.8 cNvPr: "Specifies whether this DrawingML object shall be displayed"');
+      expect(alone?.effect).toContain("Excel's behaviour is not verified (D8)");
+      expect(alone?.effect).not.toContain('Excel does not show it either');
+      // (two hidden, and one that is told for its format: the count is of the hidden ones)
+      const two = await detectXlsxLoss(await pics(hidden + hidden.replace('id="2"', 'id="3"') + pic('rId2', 4), [...rels, rel('rId2', 'image', '../media/b.emf')], { ...files, 'xl/media/b.emf': EMF }));
+      expect(item(two, 'xlsx.images')).toMatchObject({ count: 3, effect: expect.stringContaining('Hidden in this file: 2 (kept, hidden).') });
+      // (none hidden: no count)
+      const none = item(await detectXlsxLoss(await pics(pic('rId2', 4), [rel('rId2', 'image', '../media/b.emf')], { 'xl/media/b.emf': EMF })), 'xlsx.images');
+      expect(none?.effect).not.toContain('Hidden in this file');
     });
 
     it('reports a picture inside a group (at any depth) as not drawn, though its format is one the editor draws: the group is kept as one placeholder, and a picture beside it is drawn', async () => {
@@ -992,6 +1001,27 @@ describe('drawing objects', () => {
       const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/c.svg')], { 'xl/media/a.png': PNG, 'xl/media/c.svg': SVG });
       expect(ids(await detectXlsxLoss(bytes))).not.toContain('xlsx.images');
     });
+  });
+
+  it('tells a chart, a shape and a text box the file hides as kept, hidden, with the count (none is drawn and none has a placeholder), and says nothing of it for those that are not hidden', async () => {
+    // (anchors the reader reads: an object is modelled, and so told as hidden, only where its anchor has its corners)
+    const corner = (tag: string): string => `<xdr:${tag}><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
+    const placed2 = (inner: string): string => `<xdr:twoCellAnchor>${corner('from')}${corner('to')}${inner}</xdr:twoCellAnchor>`;
+    const chart = (id: number, hidden: boolean) => placed2(`<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="C"${hidden ? ' hidden="1"' : ''}/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="c"><c:chart r:id="rId9"/></a:graphicData></a:graphic></xdr:graphicFrame>`);
+    const shape = (id: number, txBox: boolean, hidden: boolean) =>
+      placed2(`<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="${id}" name="S"${hidden ? ' hidden="true"' : ''}/><xdr:cNvSpPr${txBox ? ' txBox="1"' : ''}/></xdr:nvSpPr></xdr:sp>`);
+    const bytes = await sheetWith(chart(2, true) + chart(3, true) + chart(4, false) + shape(5, false, true) + shape(6, false, false) + shape(7, true, true) + shape(8, true, false));
+    const report = await full(bytes);
+    expect(item(report, 'xlsx.charts')?.effect).toContain('Hidden in this file: 2 (kept, hidden).');
+    expect(item(report, 'xlsx.objects.shapes')?.effect).toContain('A shape the file hides');
+    expect(item(report, 'xlsx.objects.shapes')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    expect(item(report, 'xlsx.objects.textBoxes')?.effect).toContain('A text box the file hides');
+    expect(item(report, 'xlsx.objects.textBoxes')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    const plain = await full(await sheetWith(chart(2, false) + shape(5, false, false) + shape(7, true, false)));
+    for (const id of ['xlsx.charts', 'xlsx.objects.shapes', 'xlsx.objects.textBoxes']) {
+      expect(item(plain, id)?.effect).toContain('is kept, hidden: it is not drawn and has no placeholder');
+      expect(item(plain, id)?.effect).not.toContain('Hidden in this file');
+    }
   });
 
   it('counts a chart once even when its markup is repeated in a compatibility fallback', async () => {

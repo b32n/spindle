@@ -72,7 +72,7 @@ class Tally {
 }
 
 const TALLY_KEYS = [
-  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn',
+  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
@@ -81,6 +81,13 @@ const TALLY_KEYS = [
   'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded', 'activeX', 'dvCrossSheetExt',
 ] as const;
 type Tallies = Record<(typeof TALLY_KEYS)[number], Tally>;
+/**
+ * What the file's `hidden` on an object's properties does here (ECMA-376 Part 1, 20.1.2.2.8 `cNvPr`, attribute `hidden`: "Specifies whether this DrawingML object shall be displayed", and "An application may
+ * have settings which allow this object to be viewed"): the editor keeps the object, does not draw it and shows no placeholder for it. What Excel shows for it is not verified (D8).
+ */
+const hiddenEffect = (noun: string, n: number): string =>
+  ` ${noun} the file hides (\`hidden\` on its properties) is kept, hidden: it is not drawn and has no placeholder, and it is saved back as the file had it (ECMA-376 Part 1, 20.1.2.2.8 cNvPr: "Specifies whether this DrawingML object shall be displayed"; "An application may have settings which allow this object to be viewed"; Excel's behaviour is not verified (D8)).${n > 0 ? ` Hidden in this file: ${n} (kept, hidden).` : ''}`;
+
 const newTallies = (): Tallies => Object.fromEntries(TALLY_KEYS.map((k) => [k, new Tally()])) as Tallies;
 
 function resolveTarget(base: string, target: string): string {
@@ -445,10 +452,10 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   const mediaParts = count(/^xl\/media\//);
   const pictures = t.images.total + scan.backgroundPictures + cellImages.images;
   // (what is counted by its part alone, with no drawing that holds it, is not kept: nothing names the part)
-  if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, 'kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, "Chart (kept, not editable)", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted', t.charts.where, false, 'kept');
+  if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, `kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, "Chart (kept, not editable)", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted.${hiddenEffect('A chart', t.hiddenCharts.total)}`, t.charts.where, false, 'kept');
   else add('xlsx.charts', 'chart(s)', count(/^xl\/charts\/chart\d*\.xml$/), 'lost: no drawing holds the chart, so nothing names its part and it is not kept');
   // (S16: the pictures the editor draws, read only and moving with their cells, are not reported; what is reported is the ones it keeps and cannot draw)
-  if (pictures > 0) add('xlsx.images', 'image(s)', pictures, 'kept: stored unchanged and saved back. A picture is shown read only and cannot be edited. A picture that is not drawn shows as a labelled placeholder where it is anchored on the sheet. Not drawn: a format a browser cannot draw (EMF, WMF, TIFF), a header with no pixels or zero of them, a sheet background, a picture in a cell, a picture in a group. Not drawn: an SVG that is over 256 KiB, or that does not pass the allow-list parse (only plain shapes, paths, text and gradients: no script, style, link, use, mask, nested image or filter, no entity, character reference, CDATA or document type, no address or data URL, and a limit on elements and depth; filters are refused because a blur over a large box costs the renderer more than its file). An SVG that passes is drawn; any other is a placeholder, because a browser decodes what an SVG holds at any size. A picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it. A picture the file hides (hidden on its properties) is neither drawn nor listed here, as Excel does not show it either: it is kept and saved back.', t.images.where, false, 'kept');
+  if (pictures > 0) add('xlsx.images', 'image(s)', pictures, `kept: stored unchanged and saved back. A picture is shown read only and cannot be edited. A picture that is not drawn shows as a labelled placeholder where it is anchored on the sheet. Not drawn: a format a browser cannot draw (EMF, WMF, TIFF), a header with no pixels or zero of them, a sheet background, a picture in a cell, a picture in a group. Not drawn: an SVG that is over 256 KiB, or that does not pass the allow-list parse (only plain shapes, paths, text and gradients: no script, style, link, use, mask, nested image or filter, no entity, character reference, CDATA or document type, no address or data URL, no chain of clip paths, no dash array in a style, no reference to what the document does not hold, at most 32 references and 16 clip paths and gradients, and limits on elements, depth, path data, text and transforms; filters are refused because a blur over a large box costs the renderer more than its file). An SVG that passes is drawn; any other is a placeholder, because a browser decodes what an SVG holds at any size. A picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it.${hiddenEffect('A picture', t.hiddenImages.total)}`, t.images.where, false, 'kept');
   else if (t.imagesDrawn.total === 0) add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
@@ -551,8 +558,8 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   );
 
   // ---- drawing objects ----------------------------------------------------
-  addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, 'kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder ("Shape (kept, not editable)") that moves with its cells, not drawn and not editable', t.shapes.where, 'kept');
-  addFull('xlsx.objects.textBoxes', 'text box(es)', t.textBoxes.total, 'kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder ("Text box (kept, not editable)") that moves with its cells, its text not drawn and not editable', t.textBoxes.where, 'kept');
+  addFull('xlsx.objects.shapes', 'shape(s) and connector(s)', t.shapes.total, `kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder ("Shape (kept, not editable)") that moves with its cells, not drawn and not editable.${hiddenEffect('A shape', t.hiddenShapes.total)}`, t.shapes.where, 'kept');
+  addFull('xlsx.objects.textBoxes', 'text box(es)', t.textBoxes.total, `kept: stored unchanged with the drawing and saved back; shown as a labelled placeholder ("Text box (kept, not editable)") that moves with its cells, its text not drawn and not editable.${hiddenEffect('A text box', t.hiddenTextBoxes.total)}`, t.textBoxes.where, 'kept');
   addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', t.formControls.total, 'kept: stored unchanged and saved back, with the legacy drawing that holds their shapes; they are not drawn or usable, and a sheet that also has notes cannot keep them (the notes are written in the same drawing: the import says so)', t.formControls.where, 'kept');
   if (t.formControls.total === 0) addFull('xlsx.objects.formControls', 'form control(s) (buttons, check boxes, list boxes...)', count(/^xl\/ctrlProps\//), 'lost: no sheet names the control properties, so they are not kept');
   addFull('xlsx.objects.activeX', 'ActiveX control(s)', t.activeX.total, 'lost: ActiveX controls are components that run code, like macros, and are never kept', t.activeX.where);
@@ -867,6 +874,12 @@ async function scanDrawing(pkg: Package, part: string, name: string, owned: Read
   const read = bytes === undefined ? undefined : readDrawingBytes(bytes, part, targets, DEFAULT_IMPORT_LIMITS.maxObjects);
   let drawn = 0;
   for (const object of read?.objects ?? []) {
+    if (object.hidden === true) {
+      if (object.kind === 'image') t.hiddenImages.add(name);
+      else if (object.kind === 'chart') t.hiddenCharts.add(name);
+      else if (object.kind === 'shape') t.hiddenShapes.add(name);
+      else if (object.kind === 'textbox') t.hiddenTextBoxes.add(name);
+    }
     const target = object.kind === 'image' ? object.parts[0] : undefined;
     if (target === undefined) continue;
     if (!drawable.has(target)) {
@@ -874,7 +887,8 @@ async function scanDrawing(pkg: Package, part: string, name: string, owned: Read
       const info = data === undefined ? undefined : sniffImage(data);
       drawable.set(target, info !== undefined && isDrawnFormat(info.format) && withinPixels(info, Number.MAX_SAFE_INTEGER));
     }
-    if (drawable.get(target) === true) drawn++;
+    // (a picture the file hides is not drawn, whatever its image: it is kept and told below)
+    if (drawable.get(target) === true && object.hidden !== true) drawn++;
   }
   let pictures = 0;
   walk(drawing, (e) => {
