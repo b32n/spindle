@@ -66,8 +66,8 @@ export const SVG_WEIGHTS = {
   gradient: 70,
   /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000 in Chrome, against 0.65 for a plain one, and 90 to 140 ms in WebKit (CI). */
   gradientSpread: 80,
-  /** Once, when any gradient is in scope of an element: a gradient makes the bitmap costlier to encode (a rect of two stops, 28 ms at 1500 x 1000, 105 ms for 26 rects of random stops). */
-  gradientFixed: 40,
+  /** Once, when any gradient is in scope of a painted shape. Review 14: 250 (from 40), over the budget of any box, so a gradient is a placeholder: the same two rects of 16 stops painted in 156 and 247 ms cold in WebKit on the CI runner (E2E runs 47926800178 and 47938020375), a gradient of 40 stops in 36 to 257 ms, 11 polylines of 2 stops in 55 and 194 ms: no count of shapes or stops bounds the first gradient paint of a WebKit process below 166 ms. */
+  gradientFixed: 250,
   /** More for each painted element with a gradient in scope when any gradient is radial: 57 ms for each full-cover rect at 1500 x 1000 in WebKit on CI (a plain radial of 40 stops, 7 rects 401 ms), 0.7 in Chrome. Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   gradientRadial: 70,
   /** Once, when any gradient is radial and in scope of a shape: the first radial gradient a WebKit process paints costs 317 to 335 ms at 0.24 MP for a single rect of 40 stops, and the same for 7 rects (E2E runs 47853129148 and 47863180064; 120 and 70 ms for the next), whatever the content: nothing the model counts bounds it, so it is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh, and the least this weighs with a shape) and a radial gradient is a placeholder, whatever its stops. Review 12: from 60. */
@@ -96,8 +96,8 @@ export const SVG_WEIGHTS = {
   textBeyondFixed: 240,
   /** More for each distinct glyph at or above U+0080 when any element strokes. Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms; 150 after the third: one emoji of the size of the picture 184 ms, which is a placeholder now). */
   glyphStroke: 28,
-  /** Each use of a clip path, whatever it holds: 15 ms for a rect clipped by a circle at 1500 x 1000 in WebKit on CI (30 uses 442 ms), 0.3 in Chrome. Review 12: from 10, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  clipUse: 30,
+  /** Each use of a clip path, whatever it holds. Review 14: 250 (from 30), over the budget of any box, so a clip path is a placeholder: a clip of one path of 21 segments painted in 119, 150, 156 and 178 ms cold in WebKit on the CI runner and a clip of six circles in 103, 137 and 184 ms (E2E runs 47926800178 and 47938020375, the same content; 226 ms for 71 segments earlier): the time does not follow the count. */
+  clipUse: 250,
   /** Each shape of a clip path, for each use of the clip path (0.05). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   clipElement: 3,
   /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.26, 0.34: a clip of one path 171 ms; 0.4 after the third sweep: 162 and 157 ms for a clip of one path and of circles, near the margin). */

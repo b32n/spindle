@@ -355,7 +355,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       gradientSpread: 80,
       gradientRadial: 70,
       gradientRadialFixed: 240,
-      gradientFixed: 40,
+      gradientFixed: 250,
       stop: 1.2,
       stopsBeyondFixed: 240,
       layer: 23,
@@ -368,7 +368,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       glyphAscii: 1,
       textBeyondFixed: 240,
       glyphStroke: 28,
-      clipUse: 30,
+      clipUse: 250,
       clipElement: 3,
       clipSegment: 0.68,
       clipEvenodd: 0.3,
@@ -502,7 +502,9 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     near(at(16) - at(10), 6 * W.stop);
     near(at(40) - at(17), 23 * W.stop);
     expect(at(40)).toBeGreaterThan(240);
-    expect(at(16)).toBeLessThan(W.stopsBeyondFixed);
+    // (review 14: a gradient in scope of a shape is over every budget whatever its stops, `gradientFixed`, and so is a use of a clip path, `clipUse`)
+    expect(at(2)).toBeGreaterThan(250);
+    expect(weightOf('<clipPath id="c"/><rect clip-path="url(#c)"/>')).toBeGreaterThan(250);
     // (a gradient no shape uses is not charged)
     near(weightOf(`${GRAD(40)}<rect/>`, ' viewBox="0 0 100 100"'), W.element);
   });

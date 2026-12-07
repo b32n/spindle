@@ -1070,11 +1070,6 @@ test.describe('sheets: file open / download round-trips', () => {
       'text, distinct letters, size 12': (n) => text(n, 12, letters(n)),
       'text, distinct letters, stroke 4 and opacity .5': (n) =>
         text(n, 100, letters(n), ' stroke="#000" stroke-width="4" opacity=".5"'),
-      'text, distinct letters, inside a clip path': (n) =>
-        doc(
-          `<g clip-path="url(#c)"><text x="0" y="900" font-size="100" fill="#369">${letters(n)}</text></g>`,
-          '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
-        ),
       'text, one glyph repeated, size 100': (n) => text(n, 100, 'W'.repeat(n)),
       'text, letters at a scale of 3 (a transform)': (n) =>
         doc(
@@ -1086,14 +1081,6 @@ test.describe('sheets: file open / download round-trips', () => {
           { make: (n: number) => text(n, size, letters(n)), box: BIG },
         ])
       ),
-      'rects, linear gradient of a tiny vector, repeat, 16 stops (600 x 400)': {
-        make: (n) =>
-          grads(
-            n,
-            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
-          ),
-        box: [600, 400],
-      },
       'logged, refused (not asserted): one rect, plain radial gradient, 2 stops (600 x 400)': {
         make: (n) =>
           grads(
@@ -1134,22 +1121,6 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
         ),
-      'rects, gradient of 16 stops (600 x 400)': {
-        make: (n) =>
-          doc(
-            `<g fill="url(#g)">${rects(n, '')}</g>`,
-            `<linearGradient id="g">${stops(16)}</linearGradient>`
-          ),
-        box: [600, 400],
-      },
-      'polylines of review 7 (inherited gradient, stroke 900, opacity .6) (600 x 400)': {
-        make: (n) =>
-          doc(
-            `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
-            GRADIENT
-          ),
-        box: [600, 400],
-      },
       'rects, opacity layers': (n) =>
         doc(
           rects(
@@ -1172,17 +1143,6 @@ test.describe('sheets: file open / download round-trips', () => {
       'text, one run, characters placed one by one': (n) =>
         doc(
           `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="100" fill="#369" stroke="#000" stroke-width="4">${'W'.repeat(Math.min(n, 1999))}</text>`
-        ),
-      'clip path, n uses of a clip of one circle': (n) =>
-        clipped('<circle cx="500" cy="500" r="300"/>', n),
-      'clip path of one path, 3 uses': (n) => clipped(`<path d="${lpath(n)}"/>`),
-      'clip path of one evenodd path, 3 uses (600 x 400)': {
-        make: (n) => clipped(`<path clip-rule="evenodd" d="${lpath(n)}"/>`),
-        box: [600, 400],
-      },
-      'clip path of circles, 3 uses': (n) =>
-        clipped(
-          Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
         ),
     };
     const measured: string[] = [];
@@ -1279,6 +1239,29 @@ test.describe('sheets: file open / download round-trips', () => {
       'rects, gradient of 40 stops': grads(
         1,
         `<linearGradient id="g">${stops(40)}</linearGradient>`
+      ),
+      // review 14 (the third cycle of cold sweeps): a gradient or a clip path is over the budget of any box, because the same content paints in 156 and 247 ms (two rects of 16 stops), 55 and 194 ms (polylines of a gradient), 119 and 178 ms (a clip of one path) and 103 and 184 ms (a clip of circles) on the CI runner's WebKit
+      'rects, gradient of 16 stops, two rects': grads(
+        2,
+        `<linearGradient id="g">${stops(16)}</linearGradient>`
+      ),
+      'one rect, linear gradient of 2 stops': grads(
+        1,
+        '<linearGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></linearGradient>'
+      ),
+      'one rect, linear gradient of a tiny vector, repeat, 16 stops': grads(
+        1,
+        `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
+      ),
+      'one polyline, inherited gradient, stroke 900, opacity .6': polylines(1),
+      'a clip of one circle, one use': clipped('<circle cx="500" cy="500" r="300"/>', 1),
+      'a clip of one path': clipped(`<path d="${lpath(21)}"/>`),
+      'a clip of six circles': clipped(
+        Array.from({ length: 6 }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
+      ),
+      'text inside a clip path': doc(
+        `<g clip-path="url(#c)"><text x="0" y="900" font-size="100" fill="#369">abc</text></g>`,
+        '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
       ),
     };
     for (const [name, svg] of Object.entries(refusedShapes))
