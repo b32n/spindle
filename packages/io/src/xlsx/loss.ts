@@ -457,7 +457,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // (S16: the pictures the editor draws, read only and moving with their cells, are not reported; what is reported is the ones it keeps and cannot draw)
   if (pictures > 0) add('xlsx.images', 'image(s)', pictures, `kept: stored unchanged and saved back. A picture is shown read only and cannot be edited. A picture that is not drawn shows as a labelled placeholder where it is anchored on the sheet. Not drawn: a format a browser cannot draw (EMF, WMF, TIFF), a header with no pixels or zero of them, a sheet background, a picture in a cell, a picture in a group. Not drawn: an SVG that is over 256 KiB, or that does not pass the allow-list parse (only plain shapes, paths, text and gradients: no script, style, link, use, mask, nested image or filter, no entity, character reference, CDATA or document type, no address or data URL, no chain of clip paths, no dash array in a style, no reference to what the document does not hold, at most 32 references and 16 clip paths and gradients, and limits on elements, depth, path data, text and transforms; filters are refused because a blur over a large box costs the renderer more than its file). An SVG that passes is drawn; any other is a placeholder, because a browser decodes what an SVG holds at any size. A picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it.${hiddenEffect('A picture', t.hiddenImages.total)}`, t.images.where, false, 'kept');
   else if (t.imagesDrawn.total === 0) add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
-  add('xlsx.images.svgOverBudget', 'SVG image(s) over the paint budget', t.svgOverBudget.total, `kept: the image part is stored unchanged and saved back, and the picture shows as a labelled placeholder ("Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)") where it is anchored. The editor paints an SVG once into a bitmap and draws the bitmap, so its cost is its elements times the pixels of that bitmap (at most ${MAX_SVG_RASTER_PX}, by the extent the file gives the object): a part over ${MAX_SVG_PAINT_COST} units (an element and a megapixel is one, about 1.4 ms of the worst shape measured on Chrome 156) is not drawn, whatever its size in bytes. Told once for each part; the editor decides again at the size of the box it is drawn at, and a view that holds more SVG than it can paint shows the rest as a placeholder too. Excel's drawing of the picture is not affected (D8: not verified).`, t.svgOverBudget.where, false, 'kept');
+  add('xlsx.images.svgOverBudget', 'SVG image(s) over the paint budget', t.svgOverBudget.total, `kept: the image part is stored unchanged and saved back, and the picture shows as a labelled placeholder ("Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)") where it is anchored. The editor paints an SVG once into a bitmap and draws the bitmap, so its cost is the weight of its geometry (the segments of its paths and the points of its polylines, each shape, text run, gradient, clip and opacity use, counted while the file is read; one stroke or one evenodd rule anywhere weighs every segment) times the megapixels of that bitmap (at most ${MAX_SVG_RASTER_PX} pixels, by the extent the file gives the object): a part over ${MAX_SVG_PAINT_COST} is not drawn, whatever its size in bytes, so that any SVG that is drawn paints in at most 250 ms at the size it is drawn at (calibrated on system Chrome 156; the weights and the measured shapes are in SVG_WEIGHTS and the pull request). A path of 30,000 random segments with a thick stroke and an evenodd fill (7.1 s in a 1200 x 800 canvas) is over the budget at any size the editor draws. A stroke dash array is refused as an attribute, and a pattern, mask, marker, filter and use are not on the list of elements, so their cost never arises. Told once for each part; the editor decides again at the size of the box it is drawn at, and a view that holds more SVG than it can paint shows the rest as a placeholder too. Excel's drawing of the picture is not affected (D8: not verified).`, t.svgOverBudget.where, false, 'kept');
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
   add('xlsx.macros', 'macro project', count(/^xl\/vbaProject\.bin$/), 'lost: macros are dropped');
@@ -702,13 +702,13 @@ interface SheetsScan {
   commentParts: Set<string>;
   /** Whether the image a picture names is one the editor draws, by part (each image is read once, however many drawings name it). */
   drawable: Map<string, boolean>;
-  /** The elements of each SVG image that is drawn, by part, and the parts already told as over the paint budget (each is told once, whatever number of objects name it). */
-  svgElements: Map<string, number>;
+  /** The paint weight of each SVG image that is drawn, by part, and the parts already told as over the paint budget (each is told once, whatever number of objects name it). */
+  svgWeights: Map<string, number>;
   svgOver: Set<string>;
 }
 
 async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptions, t: Tallies): Promise<SheetsScan> {
-  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map(), svgElements: new Map(), svgOver: new Set() };
+  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map(), svgWeights: new Map(), svgOver: new Set() };
   for (const sheet of sheets) {
     if (!sheet.path || (sheet.kind !== 'worksheet' && sheet.kind !== 'chartsheet')) continue;
     const name = sheet.name;
@@ -891,11 +891,11 @@ async function scanDrawing(pkg: Package, part: string, name: string, owned: Read
       const data = await pkg.bytes(target);
       const info = data === undefined ? undefined : sniffImage(data);
       drawable.set(target, info !== undefined && isDrawnFormat(info.format) && withinPixels(info, Number.MAX_SAFE_INTEGER));
-      if (info?.elements !== undefined) scan.svgElements.set(target, info.elements);
+      if (info?.weight !== undefined) scan.svgWeights.set(target, info.weight);
     }
     // (a picture the file hides is not drawn, whatever its image: it is kept and told below; an SVG over the paint budget at the extent the file gives it is a placeholder, told once for its part)
-    const elements = scan.svgElements.get(target);
-    const over = elements !== undefined && svgOverBudgetAt(elements, object.size);
+    const weight = scan.svgWeights.get(target);
+    const over = weight !== undefined && svgOverBudgetAt(weight, object.size);
     if (over && object.hidden !== true && !scan.svgOver.has(target)) {
       scan.svgOver.add(target);
       t.svgOverBudget.add(name);

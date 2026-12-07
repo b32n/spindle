@@ -9,7 +9,7 @@ describe('imageSourceOf: a picture as the page draws it', () => {
     const bytes = png(2, 3);
     expect(imageSourceOf(bytes)).toEqual({ src: `data:image/png;base64,${Buffer.from(bytes).toString('base64')}`, pixels: 6 });
     const svg = text('<svg xmlns="http://www.w3.org/2000/svg"><rect width="1" height="1"/></svg>');
-    expect(imageSourceOf(svg)).toEqual({ src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`, pixels: 1_000_000, elements: 2 });
+    expect(imageSourceOf(svg)).toEqual({ src: `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`, pixels: 1_000_000, weight: 0.3 });
   });
 
   it('does not draw an SVG that holds a script, another image (a data URL with a PNG of 60,000 x 60,000), a use, a foreignObject or an address outside it, or one over the byte cap (256 KiB; the limit is an argument): it is unsafe, not size', () => {

@@ -23,6 +23,57 @@ export const MAX_SVG_TEXT = 2000;
 /** The longest `transform` or `gradientTransform` of an SVG that is drawn: a list of a few transforms, not a thousand (an injectable limit of `svgIsDrawable`). */
 export const MAX_SVG_TRANSFORM = 256;
 
+/**
+ * What the renderer spends on an SVG, in model milliseconds for each megapixel it is painted at, counted from the geometry while the document is tokenized (`stats.weight`). Measured on system Chrome 156 in software
+ * rendering, at 1200 x 800, on payloads that cover all of the canvas (the worst a shape can do, which is what an element is taken to do here, whatever its box); each weight is at least twice the worst rate measured
+ * over the range the budget admits (a rate is for the model's own count, a path segment being a command and a coordinate pair, so an explicit `L x y` is two). The table is in the pull request.
+ * The flags (`stroke`, `evenodd`) are the document's: one stroke, or one `evenodd` rule, anywhere weighs every segment, so no inheritance is followed.
+ */
+export const SVG_WEIGHTS = {
+  /** A segment of a path, or a point of a polyline or polygon, filled by the non-zero rule (measured 0.011 to 0.015 for each true segment, 30,000 of them 372 ms). */
+  segment: 0.03,
+  /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). */
+  stroke: 0.15,
+  /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). */
+  evenodd: 0.25,
+  /** Each painted element (shape or text): a full-cover rect 0.13 ms. */
+  element: 0.3,
+  /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
+  elementStroke: 0.5,
+  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. */
+  gradient: 1.6,
+  /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). */
+  stop: 0.03,
+  /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). */
+  layer: 8,
+  /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). */
+  alpha: 1,
+  /** Each run of text (a `text` or a `tspan`: 0.06 to 0.34 ms for each, full-cover at size 1000). */
+  run: 0.8,
+  /** Each character of text that flows along its line (it is at most a line of the canvas, the rest is clipped: 1,900 of them at size 300 took 5 ms). */
+  glyph: 0.05,
+  /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). */
+  glyphPlaced: 0.8,
+  /** Each shape of a clip path, for each use of the clip path (0.05). */
+  clipElement: 0.15,
+  /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). */
+  clipSegment: 0.03,
+  clipEvenodd: 0.3,
+} as const;
+
+/** The elements that paint (what the weights count as an element); a `tspan` is a run of its text, and a clip path's shapes are counted for each use of it. */
+/** The attributes of a run of text that place its characters one by one when they hold a list. */
+const PLACEMENT: readonly string[] = ['x', 'y', 'dx', 'dy', 'rotate'];
+
+const PAINTED: ReadonlySet<string> = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text']);
+
+/** The commands and coordinate pairs of a path's data or a point list: the segments the renderer flattens (letters, and numbers by their own pattern). */
+export function pathSegments(data: string): number {
+  const commands = data.match(/[A-DF-Za-df-z]/g)?.length ?? 0;
+  const numbers = data.match(/[-+]?(?:\d*\.\d+|\d+\.?)(?:[eE][-+]?\d+)?/g)?.length ?? 0;
+  return commands + Math.ceil(numbers / 2);
+}
+
 export interface SvgLimits {
   elements: number;
   depth: number;
@@ -162,6 +213,28 @@ interface Frame {
   name: string;
   local: string;
   declared: Map<string, string>;
+  /** A gradient is in scope: a fill or stroke of this element or of one above it names one. */
+  gradient: boolean;
+  /** The id of the clip path this element is in or is (`''` when it has none), `undefined` outside any. */
+  clip: string | undefined;
+  /** The stops of this element, when it is a gradient. */
+  stops: number;
+}
+
+/** The properties an element sets, from its attributes and from its `style` (already allowed): a later one over an earlier. */
+function propertiesOf(attrs: ReadonlyArray<[string, string]>): Map<string, string> {
+  const props = new Map<string, string>();
+  for (const [name, value] of attrs) {
+    if (name !== 'style') {
+      props.set(name, value);
+      continue;
+    }
+    for (const declaration of value.split(';')) {
+      const at = declaration.indexOf(':');
+      if (at >= 0) props.set(declaration.slice(0, at).trim(), declaration.slice(at + 1).trim());
+    }
+  }
+  return props;
 }
 
 function resolve(stack: readonly Frame[], prefix: string): string | undefined {
@@ -177,13 +250,16 @@ function resolve(stack: readonly Frame[], prefix: string): string | undefined {
  * a CDATA section, a processing instruction (other than the plain XML declaration at the very start), a namespace other than the two exact ones, an element or attribute not listed, a value that
  * is not plain, a second root and anything after the root but white space and comments. Comments are skipped to their end and never read. A single forward pass over `text`.
  */
-export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stats?: { elements: number }): boolean {
+export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stats?: { elements: number; weight: number }): boolean {
   // (the data and the text are counted down in these copies)
   const limits: SvgLimits = { ...DEFAULT_LIMITS, ...given };
   let textLeft = limits.text;
   const refs: Reference[] = [];
   const ids = new Map<string, string>();
   let definitions = 0;
+  // (what the paint weights count: `clips` by the id of the clip path, the flags are the document's)
+  const tally: Tally = { segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false };
+  const clips = new Map<string, { elements: number; segments: number }>();
   const n = text.length;
   let i = 0;
   if (text.startsWith('<?')) {
@@ -201,7 +277,10 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
     if (chunk.trim() !== '' && (stack.length === 0 || !TEXT_ELEMENTS.has(stack[stack.length - 1].local) || TEXT_REFUSED.test(chunk) || (textLeft -= chunk.length) < 0)) return false;
     if (lt < 0) {
       const ok = rooted && stack.length === 0 && refs.length <= limits.references && refs.every(([kind, id]) => (kind === 'clipPath' ? ids.get(id) === 'clipPath' : GRADIENTS.has(ids.get(id) ?? '')));
-      if (ok && stats !== undefined) stats.elements = count;
+      if (ok && stats !== undefined) {
+        stats.elements = count;
+        stats.weight = paintWeight(tally, limits.text - textLeft, refs, clips);
+      }
       return ok;
     }
     if (text.startsWith('<!--', lt)) {
@@ -222,7 +301,8 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
     const open = OPEN.exec(text);
     if (open === null || (rooted && stack.length === 0) || ++count > limits.elements || stack.length >= limits.depth) return false;
     i = OPEN.lastIndex;
-    const frame: Frame = { name: open[1], local: open[1], declared: new Map() };
+    const parent = stack[stack.length - 1] as Frame | undefined;
+    const frame: Frame = { name: open[1], local: open[1], declared: new Map(), gradient: parent?.gradient ?? false, clip: parent?.clip, stops: 0 };
     const attrs: Array<[string, string]> = [];
     const seen = new Set<string>();
     for (;;) {
@@ -267,10 +347,72 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
         if (!ok) return false;
       }
     }
+    countPaint(frame, propertiesOf(attrs), parent, tally, clips);
     TAG_END.lastIndex = i;
     const end = TAG_END.exec(text);
     if (end === null) return false;
     i = TAG_END.lastIndex;
     if (end[1] === '/') stack.pop();
   }
+}
+
+interface Tally {
+  segments: number;
+  elements: number;
+  gradients: number;
+  layers: number;
+  alphas: number;
+  runs: number;
+  stops: number;
+  stroke: boolean;
+  evenodd: boolean;
+  clipEvenodd: boolean;
+  placed: boolean;
+}
+
+/** Adds what the element `frame` (whose properties are `props`, its parent `parent`) costs to `tally`, and to the clip path it is in. */
+function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Frame | undefined, tally: Tally, clips: Map<string, { elements: number; segments: number }>): void {
+  const stroke = props.get('stroke');
+  if (stroke !== undefined && stroke !== 'none') tally.stroke = true;
+  if (props.get('fill-rule') === 'evenodd') tally.evenodd = true;
+  if (props.get('clip-rule') === 'evenodd') tally.clipEvenodd = true;
+  const opacity = props.get('opacity');
+  if (opacity !== undefined && opacity !== '1') tally.layers++;
+  if (props.has('fill-opacity') || props.has('stroke-opacity')) tally.alphas++;
+  if (/url\(/i.test(props.get('fill') ?? '') || /url\(/i.test(props.get('stroke') ?? '')) frame.gradient = true;
+  if (frame.local === 'clipPath') {
+    frame.clip = props.get('id') ?? '';
+    clips.set(frame.clip, { elements: 0, segments: 0 });
+  }
+  // (a stop is never the root, so it has a parent)
+  if (frame.local === 'stop') tally.stops = Math.max(tally.stops, ++(parent as Frame).stops);
+  if (frame.local === 'text' || frame.local === 'tspan') {
+    tally.runs++;
+    if (PLACEMENT.some((name) => /[\s,]/.test((props.get(name) ?? '').trim()))) tally.placed = true;
+  }
+  if (!PAINTED.has(frame.local)) return;
+  const segments = pathSegments(`${props.get('d') ?? ''} ${props.get('points') ?? ''}`);
+  if (frame.clip !== undefined) {
+    // (a shape in a clip path is counted for each use of the clip path, below)
+    const clip = clips.get(frame.clip) as { elements: number; segments: number };
+    clip.elements++;
+    clip.segments += segments;
+    return;
+  }
+  tally.elements++;
+  tally.segments += segments;
+  if (frame.gradient) tally.gradients++;
+}
+
+/** The paint weight of a document (`SVG_WEIGHTS`): its geometry as tallied, and each use of a clip path (`refs`) for what the clip holds. */
+function paintWeight(t: Tally, glyphs: number, refs: readonly Reference[], clips: ReadonlyMap<string, { elements: number; segments: number }>): number {
+  const w = SVG_WEIGHTS;
+  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + w.stop * t.stops);
+  weight += t.layers * w.layer + t.alphas * w.alpha + t.runs * w.run + glyphs * (t.placed ? w.glyphPlaced : w.glyph);
+  for (const [kind, id] of refs) {
+    if (kind !== 'clipPath') continue;
+    const clip = clips.get(id) as { elements: number; segments: number };
+    weight += clip.elements * w.clipElement + clip.segments * (w.clipSegment + (t.clipEvenodd ? w.clipEvenodd : 0));
+  }
+  return weight;
 }

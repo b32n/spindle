@@ -6,6 +6,8 @@ import {
   MAX_SVG_REFERENCES,
   MAX_SVG_TEXT,
   MAX_SVG_TRANSFORM,
+  pathSegments,
+  SVG_WEIGHTS as W,
   svgIsDrawable,
 } from './svg-allowlist';
 
@@ -321,5 +323,106 @@ describe('svgIsDrawable: a real parse against an allow-list', () => {
       oracleOk(text, { references: 6, definitions: 4 });
     }
     expect(drawn).toBeGreaterThan(100);
+  });
+});
+
+describe('the paint weight of an SVG: its geometry, counted in the one tokenize (SVG_WEIGHTS)', () => {
+  const weightOf = (inner: string, attrs = ''): number => {
+    const stats = { elements: 0, weight: -1 };
+    expect(svgIsDrawable(doc(inner, attrs), {}, stats)).toBe(true);
+    return stats.weight;
+  };
+  const near = (a: number, b: number): void => expect(a).toBeCloseTo(b, 9);
+  const GRAD = (stops: number): string => `<linearGradient id="g">${'<stop offset="0"/>'.repeat(stops)}</linearGradient>`;
+
+  it('counts the segments of path data and of a point list: a command and each pair of numbers, exponents and signs and decimals as one number', () => {
+    expect(pathSegments('')).toBe(0);
+    expect(pathSegments('M0 0 L10 10')).toBe(2 + 2);
+    expect(pathSegments('M0,0 10,10 20,20')).toBe(1 + 3);
+    expect(pathSegments('M-1.5e2.5 +3 .5-.5Z')).toBe(2 + 3);
+    expect(pathSegments('1,1 999,500 1,999')).toBe(3);
+    expect(pathSegments('H1 2 3')).toBe(1 + 2);
+    expect(pathSegments('M5 5 e')).toBe(1 + 1);
+  });
+
+  it('weighs nothing for a document of no shapes, and each painted shape its own', () => {
+    near(weightOf(''), 0);
+    near(weightOf('<g/><defs/><title>x</title>'), W.glyph);
+    near(weightOf('<rect/>'), W.element);
+    near(weightOf('<rect/><circle/><ellipse/><line/>'), 4 * W.element);
+    near(weightOf('<path d="M0 0 L1 1"/>'), W.element + 4 * W.segment);
+    near(weightOf('<polyline points="1,1 2,2 3,3"/>'), W.element + 3 * W.segment);
+    near(weightOf('<polygon points="1,1 2,2"/><path/>'), 2 * W.element + 2 * W.segment);
+  });
+
+  it('weighs every segment more when any element strokes, or any fill rule is evenodd, wherever that is set (a style, a group above)', () => {
+    const d = '<path d="M0 0 L1 1"/>';
+    near(weightOf(d), W.element + 4 * W.segment);
+    near(weightOf(d, ' stroke="none"'), W.element + 4 * W.segment);
+    near(weightOf(d, ' stroke="#000"'), W.element + W.elementStroke + 4 * (W.segment + W.stroke));
+    near(weightOf(`<g style="stroke: red">${d}</g>`), W.element + W.elementStroke + 4 * (W.segment + W.stroke));
+    near(weightOf(d, ' fill-rule="nonzero"'), W.element + 4 * W.segment);
+    near(weightOf(d, ' fill-rule="evenodd"'), W.element + 4 * (W.segment + W.evenodd));
+    near(weightOf(d, ' style="fill-rule:evenodd;stroke:#000"'), W.element + W.elementStroke + 4 * (W.segment + W.stroke + W.evenodd));
+    near(weightOf(`${d}<rect fill-rule="evenodd"/>`), 2 * W.element + 4 * (W.segment + W.evenodd));
+  });
+
+  it('weighs each element whose opacity is not 1 as a layer, and a fill or stroke opacity as an alpha', () => {
+    near(weightOf('<g opacity="1"/>'), 0);
+    near(weightOf('<g opacity=".5"/>'), W.layer);
+    near(weightOf('<g style="opacity:.5"><g opacity="0.9"/></g>'), 2 * W.layer);
+    near(weightOf('<g fill-opacity=".5"/>'), W.alpha);
+    near(weightOf('<g stroke-opacity=".5"/><g fill-opacity="1" stroke-opacity="1"/>'), 2 * W.alpha);
+  });
+
+  it('weighs a gradient in scope for each shape under it: set on the shape or on a group above, with the stops of the richest gradient', () => {
+    near(weightOf(`${GRAD(2)}<rect fill="url(#g)"/>`), W.element + W.gradient + 2 * W.stop);
+    near(weightOf(`${GRAD(2)}<rect stroke="url(#g)"/>`), W.element + W.elementStroke + W.gradient + 2 * W.stop);
+    near(weightOf(`${GRAD(3)}<g fill="url(#g)"><rect/><circle/></g><rect/>`), 3 * W.element + 2 * (W.gradient + 3 * W.stop));
+    near(weightOf(`${GRAD(2)}${GRAD(2).replace('id="g"', 'id="h"').replace('<stop offset="0"/><stop offset="0"/>', '<stop offset="0"/>'.repeat(5))}<rect fill="url(#h)"/>`), W.element + W.gradient + 5 * W.stop);
+    near(weightOf('<rect fill="red" stroke="blue"/>'), W.element + W.elementStroke);
+  });
+
+  it('weighs the runs and the characters of text, and counts no text that is not a run (a title is read, not painted, and its characters are counted)', () => {
+    near(weightOf('<text>ab<tspan>c</tspan></text>'), W.element + 2 * W.run + 3 * W.glyph);
+    near(weightOf('<title>abcd</title>'), 4 * W.glyph);
+    // (a list in x, y, dx, dy or rotate places the characters one by one, and each can cover the canvas: they weigh what a stacked run does, in all the text of the document)
+    near(weightOf('<text x="1 2">ab</text>'), W.element + W.run + 2 * W.glyphPlaced);
+    near(weightOf('<text><tspan rotate="1,2">c</tspan></text>'), W.element + 2 * W.run + W.glyphPlaced);
+    near(weightOf('<text dy=" 1 ">ab</text>'), W.element + W.run + 2 * W.glyph);
+    near(weightOf('<text y="1" dx="2">ab</text><g x="1 2"/>'), W.element + W.run + 2 * W.glyph);
+  });
+
+  it('weighs a clip path for each use of it, by what it holds (a shape in it is not painted, and a clip path with no use costs nothing)', () => {
+    const clip = (attrs: string): string => `<clipPath id="c"${attrs}><path d="M0 0 L1 1"/><rect/></clipPath>`;
+    const use = '<rect clip-path="url(#c)"/>';
+    near(weightOf(clip('')), 0);
+    near(weightOf(clip('') + use), W.element + W.clipElement * 2 + 4 * W.clipSegment);
+    near(weightOf(clip('') + use + use), 2 * W.element + 2 * (W.clipElement * 2 + 4 * W.clipSegment));
+    near(weightOf(clip(' clip-rule="evenodd"') + use), W.element + W.clipElement * 2 + 4 * (W.clipSegment + W.clipEvenodd));
+    near(weightOf(clip('') + `<g clip-path="url(#c)"><rect/><rect/></g>`), 2 * W.element + W.clipElement * 2 + 4 * W.clipSegment);
+    // (a clip path with no id cannot be used, and what is in it is not painted)
+    near(weightOf('<clipPath><rect/></clipPath>'), 0);
+  });
+
+  it('weighs the payload of review 8 (one path of about 100 KB of random segments, evenodd, a stroke of 40, round joins, 50% opacity: 7.1 s in a canvas of 1200 x 800) far over the budget at that box, and a plain fill of it far under', () => {
+    let seed = 7;
+    const digit = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 10;
+    let d = 'M1 1 L';
+    while (d.length < 99_000) d += `${digit()} ${digit()} `;
+    const heavy = { elements: 0, weight: 0 };
+    expect(svgIsDrawable(doc(`<path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${d}"/>`), {}, heavy)).toBe(true);
+    // (24,750 segments, each a pair of numbers, and the command)
+    expect(heavy.weight).toBeGreaterThan(24_000 * (W.segment + W.stroke + W.evenodd));
+    expect(heavy.weight * 0.96).toBeGreaterThan(5000);
+    const plain = { elements: 0, weight: 0 };
+    expect(svgIsDrawable(doc(`<path fill="#369" d="${d}"/>`), {}, plain)).toBe(true);
+    expect(plain.weight).toBeLessThan(heavy.weight / 10);
+  });
+
+  it('gives no weight for an SVG that is refused', () => {
+    const stats = { elements: 0, weight: -1 };
+    expect(svgIsDrawable(doc('<script/>'), {}, stats)).toBe(false);
+    expect(stats.weight).toBe(-1);
   });
 });

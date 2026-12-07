@@ -121,7 +121,7 @@ export interface KeptForExport {
 export const OBJECT_HIDDEN_ID = 'xlsx.objects.hidden';
 export const SVG_OVER_BUDGET_ID = 'xlsx.images.svgOverBudget';
 
-const NO_ELEMENTS = -1;
+const NO_WEIGHT = -1;
 
 /**
  * The lines for `onWarning` about objects that are kept as the file had them and not drawn as they could be: each object the file hides (`hidden` on its properties: kept, hidden), one line for each, and each SVG part
@@ -132,7 +132,7 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
   const over: string[] = [];
   let hiddenCount = 0;
   let overCount = 0;
-  const elements = new Map<string, number>();
+  const weights = new Map<string, number>();
   const told = new Set<string>();
   for (const sheet of workbook.sheets.values()) {
     const where = `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`;
@@ -145,15 +145,15 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
       }
       const ref = object.kind === 'image' ? object.partRefs[0] : undefined;
       if (ref === undefined || told.has(ref.hash)) continue;
-      if (!elements.has(ref.hash)) {
+      if (!weights.has(ref.hash)) {
         const bytes = workbook.opaqueParts.get(ref.hash)?.bytes;
-        elements.set(ref.hash, (bytes === undefined ? undefined : sniffImage(bytes).elements) ?? NO_ELEMENTS);
+        weights.set(ref.hash, (bytes === undefined ? undefined : sniffImage(bytes).weight) ?? NO_WEIGHT);
       }
-      const n = elements.get(ref.hash) as number;
-      if (n === NO_ELEMENTS || !svgOverBudgetAt(n, object.size)) continue;
+      const n = weights.get(ref.hash) as number;
+      if (n === NO_WEIGHT || !svgOverBudgetAt(n, object.size)) continue;
       told.add(ref.hash);
       overCount++;
-      if (over.length < MAX_KEPT_WARNINGS) over.push(`${SVG_OVER_BUDGET_ID}: ${where}, ${label} (part ${short(ref.name)}, ${n} elements) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`);
+      if (over.length < MAX_KEPT_WARNINGS) over.push(`${SVG_OVER_BUDGET_ID}: ${where}, ${label} (part ${short(ref.name)}, paint weight ${Math.round(n)}) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`);
     }
   }
   if (hiddenCount > hidden.length) hidden.push(`${OBJECT_HIDDEN_ID}: ${hiddenCount - hidden.length} more objects the file hides are kept, hidden, in the same way.`);

@@ -263,7 +263,7 @@ const DEFAULT_RASTER: RasterSize = { w: DEFAULT_PX.w, h: DEFAULT_PX.h, step: 0 }
 
 /**
  * What a placed object is drawn as. `budget` is what one render may still spend on data URLs, on pixels to decode (a picture over either is a placeholder; each picture drawn pays once however many
- * objects show it) and on SVG paint (each object that draws an SVG pays elements times the megapixels of its bitmap `size`, so a part that many objects name is paid for by each; an SVG over the cost of one
+ * objects show it) and on SVG paint (each object that draws an SVG pays its paint weight times the megapixels of its bitmap `size`, so a part that many objects name is paid for by each; an SVG over the cost of one
  * picture, `MAX_SVG_PAINT_COST`, or over what the render has left, is a placeholder). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
  */
 export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget = drawBudget(Infinity, Infinity, Infinity), size: RasterSize = DEFAULT_RASTER): Drawn {
@@ -272,7 +272,7 @@ export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array
     const ref = object.partRefs[0];
     const source = ref === undefined || object.image?.shown === false ? undefined : images.get(ref.hash, () => bytes(ref.hash));
     if (source !== undefined && 'src' in source && ref !== undefined) {
-      const cost = source.elements === undefined ? 0 : svgPaintCost(source.elements, size.w * size.h);
+      const cost = source.weight === undefined ? 0 : svgPaintCost(source.weight, size.w * size.h);
       if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)', alt };
       if (cost > budget.svg) return { type: 'box', label: 'Picture (kept, not drawn: more SVG than one view paints)', alt };
       if (!budget.charged.has(ref.hash)) {
@@ -283,7 +283,7 @@ export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array
         budget.charged.add(ref.hash);
       }
       const crop = object.crop === undefined ? {} : { crop: object.crop };
-      if (source.elements === undefined) return { type: 'image', src: source.src, alt, ...crop };
+      if (source.weight === undefined) return { type: 'image', src: source.src, alt, ...crop };
       budget.svg -= cost;
       return { type: 'svg', hash: ref.hash, src: source.src, size, alt, ...crop };
     }

@@ -13,35 +13,41 @@ export interface ImageInfo {
   height?: number;
   /** An SVG that is not drawn: over `MAX_SVG_BYTES` (`bytes`), or one that is not purely graphical by the allow-list (`active`: an element, attribute, value or namespace that is not listed, markup that is not plain well-formed XML, or more elements or nesting than the limits). */
   refused?: 'bytes' | 'active';
-  /** The elements of an SVG that is drawn (what its paint cost is counted in, `svgPaintCost`). */
+  /** The elements of an SVG that is drawn. */
   elements?: number;
+  /** The paint weight of an SVG that is drawn: its geometry counted by `SVG_WEIGHTS` (what its paint cost is counted from, `svgPaintCost`). */
+  weight?: number;
 }
 
 /** The most bytes of an SVG that is drawn (an injectable argument of `sniffImage`): a vector picture of a logo or a chart is a few KB, and one past this is a program for the browser's renderer more than a picture. */
 export const MAX_SVG_BYTES = 256 * 1024;
 
 /**
- * What the renderer spends on an SVG is its elements times the pixels it paints them at (a browser paints an `<img>` of an SVG at the size it is shown at, and any element can cover all of it). Measured on system
- * Chrome 156 in software rendering, on a canvas at the size drawn: 1,800 polylines of one wide round-joined stroke by a gradient took 2.4 s at 1200x800 and 0.4 s at 400x300, 4,800 gradient-filled rects 3.8 s
- * at 1200x800: about 1.4 ms for each million pixels of each element at the worst, 0.8 ms for the rects, so one unit (an element and a megapixel) is taken as 1.4 ms.
- * The editor paints an SVG once, into a bitmap of at most `MAX_SVG_RASTER_PX` pixels that it then draws again, so a picture's cost is its elements times the pixels of that bitmap.
+ * What the renderer spends on an SVG is the weight of its geometry (`SVG_WEIGHTS`: path segments, polyline points, text runs, gradient, clip and opacity uses, counted in the one bounded tokenize) times the pixels it
+ * paints them at (a browser paints an `<img>` of an SVG at the size it is shown at, and any element can cover all of it). One unit is a model millisecond for a megapixel, calibrated on system Chrome 156 (software
+ * rendering) so that an SVG within the budget paints in at most 250 ms at the size it is drawn at, whatever it holds (the worst admitted shape of each family took 130 ms or less at 1500 x 1000, 600 x 400 and 200 x 150
+ * px, decode and PNG encode included); the table of shapes and their measured times is in the pull request. The editor paints an SVG once, into a bitmap of at most `MAX_SVG_RASTER_PX` pixels that it then draws again,
+ * so a picture's cost is its weight times the pixels of that bitmap.
  */
 export const MAX_SVG_RASTER_PX = 1_500_000;
 
-/** The most paint cost (`svgPaintCost`) one SVG may have: 250 units, about 350 ms of the worst measured shape (a full-cover shape of plain fill is about a fifth of that). Over it the SVG is kept and not drawn (`xlsx.images.svgOverBudget`). */
-export const MAX_SVG_PAINT_COST = 250;
+/** The fewest pixels a paint is charged for: what a path costs to flatten and a clip to apply does not shrink with the bitmap (a path of 8,000 segments took 150 to 320 ms in a bitmap of 200 x 150), so a small box is charged as a quarter of a megapixel. */
+export const MIN_SVG_COST_PX = 250_000;
 
-/** The paint cost of an SVG of `elements` painted into a bitmap of `px` pixels (never more than `MAX_SVG_RASTER_PX`), in elements times megapixels. */
-export const svgPaintCost = (elements: number, px: number): number => (elements * Math.min(px, MAX_SVG_RASTER_PX)) / 1_000_000;
+/** The most paint cost (`svgPaintCost`) one SVG may have. Over it the SVG is kept and not drawn (`xlsx.images.svgOverBudget`). */
+export const MAX_SVG_PAINT_COST = 125;
 
-/** Whether an SVG of `elements` is over the paint budget of one picture when painted into `px` pixels. */
-export const svgOverBudget = (elements: number, px: number): boolean => svgPaintCost(elements, px) > MAX_SVG_PAINT_COST;
+/** The paint cost of an SVG of paint `weight` painted into a bitmap of `px` pixels (taken as at least `MIN_SVG_COST_PX` and at most `MAX_SVG_RASTER_PX`), in weight times megapixels. */
+export const svgPaintCost = (weight: number, px: number): number => (weight * Math.min(Math.max(px, MIN_SVG_COST_PX), MAX_SVG_RASTER_PX)) / 1_000_000;
+
+/** Whether an SVG of paint `weight` is over the paint budget of one picture when painted into `px` pixels. */
+export const svgOverBudget = (weight: number, px: number): boolean => svgPaintCost(weight, px) > MAX_SVG_PAINT_COST;
 
 /**
- * Whether an SVG of `elements` is over the paint budget at the extent the file gives its object (`size`, EMU at 9,525 to a pixel; the editor's box of an object that has none is 96 x 32 px): what an import and an
+ * Whether an SVG of paint `weight` is over the paint budget at the extent the file gives its object (`size`, EMU at 9,525 to a pixel; the editor's box of an object that has none is 96 x 32 px): what an import and an
  * export can tell of a part without a view. The editor decides again at the size of the box it is drawn at, which differs for a two-cell object whose rows or columns were resized.
  */
-export const svgOverBudgetAt = (elements: number, size?: { cx: number; cy: number }): boolean => svgOverBudget(elements, size === undefined ? 96 * 32 : (size.cx / 9525) * (size.cy / 9525));
+export const svgOverBudgetAt = (weight: number, size?: { cx: number; cy: number }): boolean => svgOverBudget(weight, size === undefined ? 96 * 32 : (size.cx / 9525) * (size.cy / 9525));
 
 /** What an SVG that is drawn counts for in a budget of pixels (its size on screen is the box it is drawn in, which is not known here, and a filter can cost more than its box): the whole picture is charged this much, once. */
 export const SVG_PIXELS = 1_000_000;
@@ -190,6 +196,6 @@ export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTE
   if (b.length >= 4 && (u32be(b, 0) === 0x49492a00 || u32be(b, 0) === 0x4d4d002a)) return { format: 'tiff' };
   if (!isSvg(b)) return { format: 'unknown' };
   if (b.length > maxSvgBytes) return { format: 'svg', refused: 'bytes' };
-  const stats = { elements: 0 };
-  return svgIsDrawable(new TextDecoder('utf-8').decode(b), limits, stats) ? { format: 'svg', elements: stats.elements } : { format: 'svg', refused: 'active' };
+  const stats = { elements: 0, weight: 0 };
+  return svgIsDrawable(new TextDecoder('utf-8').decode(b), limits, stats) ? { format: 'svg', elements: stats.elements, weight: stats.weight } : { format: 'svg', refused: 'active' };
 }

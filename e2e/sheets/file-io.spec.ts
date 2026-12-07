@@ -14,6 +14,7 @@ import {
 } from '../support/file-io';
 import { dumpWorkbook } from '../support/sheets-dump';
 import { buildXlsx, readXlsx } from '../support/xlsx-package';
+import { sniffImage, svgOverBudget } from '../../packages/shared/src/image-sniff';
 
 const OPEN = 'Open file (.xlsx, .csv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -867,48 +868,64 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-35 an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (400 polylines of a gradient, a wide round stroke and an opacity) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shape of review 7 (1,800 of them at 1200 x 800 px) is a labelled placeholder that paints nothing', async ({
-    page,
-  }) => {
+  // The grid-svg-budget fixture with its heavy part (image2.svg) replaced and more SVG parts added, each a picture of its own at `size` px from row `row`.
+  async function svgBudgetFile(
+    heavy: string,
+    extra: Array<{ svg: string; name: string; w: number; h: number; row: number }>,
+    heavySize?: { w: number; h: number }
+  ): Promise<Buffer> {
     const root = path.resolve(__dirname, '../../fixtures/xlsx');
     const zip = await JSZip.loadAsync(await readFile(path.join(root, 'grid-svg-budget.xlsx')));
-    const polylines = (n: number): string =>
-      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(n)}</g></svg>`;
-    // the heavy part of the fixture becomes the worst admitted shape at 1000 x 600 px (400 x 0.6 = 240 of the 250 units of one picture)
-    zip.file('xl/media/image2.svg', polylines(400));
-    // and a second part, the shape of review 7, is added at 1200 x 800 px (1,806 elements: over the budget at any box this big)
-    zip.file('xl/media/image4.svg', polylines(1800));
+    zip.file('xl/media/image2.svg', heavy);
     let rels = await (zip.file('xl/drawings/_rels/drawing1.xml.rels') as JSZip.JSZipObject).async(
       'string'
     );
-    rels = rels.replace(
-      '</Relationships>',
-      '<Relationship Id="rIdR7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image4.svg"/></Relationships>'
-    );
-    zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
     let drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
     const anchors = drawing.match(/<xdr:oneCellAnchor>.*?<\/xdr:oneCellAnchor>/g) as string[];
     expect(anchors).toHaveLength(4);
-    drawing = drawing.replace(
-      anchors[1],
-      anchors[1].replace(
-        `cx="${1200 * 9525}" cy="${800 * 9525}"`,
-        `cx="${1000 * 9525}" cy="${600 * 9525}"`
-      )
-    );
-    const r7 = anchors[1]
-      .replace(/r:embed="[^"]*"/, 'r:embed="rIdR7"')
-      .replace(/<xdr:row>\d+<\/xdr:row>/, '<xdr:row>2</xdr:row>')
-      .replace(
-        /cNvPr id="\d+" name="[^"]*" descr="[^"]*"/,
-        'cNvPr id="90" name="Review 7" descr="Review 7"'
+    if (heavySize !== undefined)
+      drawing = drawing.replace(
+        anchors[1],
+        anchors[1].replace(
+          `cx="${1200 * 9525}" cy="${800 * 9525}"`,
+          `cx="${heavySize.w * 9525}" cy="${heavySize.h * 9525}"`
+        )
       );
-    drawing = drawing.replace('</xdr:wsDr>', `${r7}</xdr:wsDr>`);
+    let added = '';
+    extra.forEach((e, i) => {
+      zip.file(`xl/media/extra${i}.svg`, e.svg);
+      rels = rels.replace(
+        '</Relationships>',
+        `<Relationship Id="rIdX${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/extra${i}.svg"/></Relationships>`
+      );
+      added += anchors[1]
+        .replace(/r:embed="[^"]*"/, `r:embed="rIdX${i}"`)
+        .replace(`cx="${1200 * 9525}" cy="${800 * 9525}"`, `cx="${e.w * 9525}" cy="${e.h * 9525}"`)
+        .replace(/<xdr:row>\d+<\/xdr:row>/, `<xdr:row>${e.row}</xdr:row>`)
+        .replace(
+          /cNvPr id="\d+" name="[^"]*" descr="[^"]*"/,
+          `cNvPr id="${400 + i}" name="${e.name}" descr="${e.name}"`
+        );
+    });
+    drawing = drawing.replace('</xdr:wsDr>', `${added}</xdr:wsDr>`);
+    zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
     zip.file('xl/drawings/drawing1.xml', drawing);
-    const file = await zip.generateAsync({ type: 'nodebuffer' });
-
-    // a tick every 50 ms in the page: the longest gap between two is how long the page did not answer
-    await page.evaluate(() => {
+    return zip.generateAsync({ type: 'nodebuffer' });
+  }
+  async function openSvgBudgetFile(page: Page, buffer: Buffer): Promise<void> {
+    await openViaChooser(page, OPEN, {
+      name: 'grid-svg-paint.xlsx',
+      mimeType: XLSX_MIME,
+      buffer,
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+  }
+  // a tick every 50 ms in the page: the longest gap between two is how long the page did not answer (reset it with `__gap = 0`)
+  const startTicks = (page: Page) =>
+    page.evaluate(() => {
       const w = window as unknown as { __gap: number };
       w.__gap = 0;
       let last = performance.now();
@@ -918,15 +935,58 @@ test.describe('sheets: file open / download round-trips', () => {
         last = now;
       }, 50);
     });
-    await openViaChooser(page, OPEN, {
-      name: 'grid-svg-paint.xlsx',
-      mimeType: XLSX_MIME,
-      buffer: file,
-    });
-    await page
-      .getByRole('dialog', { name: /Import/ })
-      .getByRole('button', { name: /^Import( anyway)?$/ })
-      .click();
+
+  const NS = 'xmlns="http://www.w3.org/2000/svg"';
+  const GRADIENT =
+    '<linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>';
+  const polylines = (n: number): string =>
+    `<svg ${NS} viewBox="0 0 1000 1000"><defs>${GRADIENT}</defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(n)}</g></svg>`;
+  let seed = 1;
+  const rnd = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 1000;
+  const lpath = (n: number, digits = false): string => {
+    let d = 'M1 1 L';
+    for (let i = 0; i < n; i++) d += digits ? `${rnd() % 10} ${rnd() % 10} ` : `${rnd()} ${rnd()} `;
+    return d;
+  };
+  // whether sniffImage draws an SVG of the text at a bitmap of `px` pixels, and the most of a shape that it does
+  const admittedAt = (svg: string, px: number): boolean => {
+    const info = sniffImage(Buffer.from(svg));
+    return (
+      info.refused === undefined && info.weight !== undefined && !svgOverBudget(info.weight, px)
+    );
+  };
+  const largest = (make: (n: number) => string, px: number): number => {
+    let lo = 0;
+    let hi = 1;
+    while (hi < 8192 && admittedAt(make(hi), px)) [lo, hi] = [hi, hi * 2];
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (admittedAt(make(mid), px)) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+  // the review-8 path: one path of about 99 KB of random segments, evenodd, a stroke of 40, round joins, 50% opacity (7.1 s in a canvas of 1200 x 800)
+  const r8Path = (): string =>
+    `<svg ${NS} viewBox="0 0 1000 1000"><path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${lpath(24000, true)}"/></svg>`;
+
+  test('S-FIO-35 an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (polylines of a gradient, a wide round stroke and an opacity) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shapes of reviews 7 and 8 (1,800 polylines; one path of 99 KB, evenodd and a wide stroke) are labelled placeholders that paint nothing', async ({
+    page,
+  }) => {
+    // the heavy part of the fixture becomes the most polylines the budget admits at 1000 x 600 px (it is charged as the bitmap of that box)
+    const worstN = largest((n) => polylines(n), 1000 * 600);
+    expect(worstN).toBeGreaterThan(20);
+    expect(admittedAt(polylines(worstN + 1), 1000 * 600)).toBe(false);
+    const file = await svgBudgetFile(
+      polylines(worstN),
+      [
+        { svg: polylines(1800), name: 'Review 7', w: 1200, h: 800, row: 2 },
+        { svg: r8Path(), name: 'Review 8', w: 1200, h: 800, row: 3 },
+      ],
+      { w: 1000, h: 600 }
+    );
+    await startTicks(page);
+    await openSvgBudgetFile(page, file);
 
     const objects = page.getByTestId('grid-objects');
     await slowExpect(objects).toBeVisible();
@@ -935,19 +995,21 @@ test.describe('sheets: file open / download round-trips', () => {
     await expect(worst).toBeVisible();
     const src = await worst.getAttribute('src');
     expect(src?.startsWith('data:image/png;base64,')).toBe(true);
-    // (the bitmap is the box halved until its pixels fit the view: 1000 x 600 in a view of 0.6 million pixels or more, 500 x 300 in a smaller one, so the size depends on the window: always a power of two of the box, with its aspect)
+    // (the bitmap is the box taken down by halves until its pixels fit the view, its longer side at a bucket (4.4% apart): 1000 x 600 in a view of 0.6 million pixels or more, so the size depends on the window)
     const [naturalW, naturalH] = await worst.evaluate((el: HTMLImageElement) => [
       el.naturalWidth,
       el.naturalHeight,
     ]);
-    expect([1000, 500, 250]).toContain(naturalW);
-    expect(naturalH).toBe((naturalW * 600) / 1000);
-    // the shape of review 7 is a placeholder that names the loss id; no image element is made for it
+    expect(naturalW).toBeLessThanOrEqual(1000);
+    expect(naturalW).toBeGreaterThan(40);
+    expect(Math.abs(naturalH - (naturalW * 600) / 1000)).toBeLessThanOrEqual(1);
+    // the shapes of reviews 7 and 8 are placeholders that name the loss id; no image element is made for them
     await expect(objects.getByRole('img', { name: 'Review 7' })).toHaveCount(0);
+    await expect(objects.getByRole('img', { name: 'Review 8' })).toHaveCount(0);
     await expect(
       objects.getByText('an SVG over the paint budget of one picture, xlsx.images.svgOverBudget')
-    ).toHaveCount(1);
-    // the page answered while all this was painted (a paint of the shape of review 7 at this size takes 1.5 s and more, and 8 of them 13 s)
+    ).toHaveCount(2);
+    // the page answered while all this was painted (a paint of the shape of review 7 at this size takes 1.5 s and more, and of review 8 7 s)
     const gap = await page.evaluate(() => (window as unknown as { __gap: number }).__gap);
     expect(gap, `the longest gap between two ticks of the page: ${gap} ms`).toBeLessThan(2500);
 
@@ -959,6 +1021,193 @@ test.describe('sheets: file open / download round-trips', () => {
       await expect.poll(() => worst.getAttribute('src')).toBe(src);
     }
     expect(await worst.getAttribute('src')).toBe(src);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at the largest bitmap (1500 x 1000 px, decode and PNG encode included, the best of three), and the path of review 8 is refused', async ({
+    page,
+  }) => {
+    const PX = 1500 * 1000;
+    const rects = (n: number, a: string): string =>
+      Array.from({ length: n }, () => `<rect ${a} x="0" y="0" width="1000" height="1000"/>`).join(
+        ''
+      );
+    const doc = (body: string, defs = ''): string =>
+      `<svg ${NS} viewBox="0 0 1000 1000"><defs>${defs}</defs>${body}</svg>`;
+    const stops = (n: number): string =>
+      Array.from(
+        { length: n },
+        (_, i) =>
+          `<stop offset="${(i / n).toFixed(4)}" stop-color="#${((i * 977) % 4096).toString(16).padStart(3, '0')}"/>`
+      ).join('');
+    const clipped = (clip: string): string =>
+      doc(
+        Array.from(
+          { length: 30 },
+          () => '<rect clip-path="url(#c)" width="1000" height="1000" fill="#369"/>'
+        ).join(''),
+        `<clipPath id="c">${clip}</clipPath>`
+      );
+    const families: Record<string, (n: number) => string> = {
+      'path, plain fill': (n) => doc(`<path fill="#369" d="${lpath(n)}"/>`),
+      'path, stroke 40, round joins': (n) =>
+        doc(
+          `<path fill="none" stroke="#000" stroke-width="40" stroke-linejoin="round" stroke-linecap="round" d="${lpath(n)}"/>`
+        ),
+      'path, stroke 900': (n) =>
+        doc(
+          `<path fill="none" stroke="#000" stroke-width="900" stroke-linejoin="round" d="${lpath(n)}"/>`
+        ),
+      'path, evenodd fill': (n) => doc(`<path fill="#369" fill-rule="evenodd" d="${lpath(n)}"/>`),
+      'path of review 8 (evenodd, stroke 40, opacity .5)': (n) =>
+        doc(
+          `<path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${lpath(n)}"/>`
+        ),
+      'rects, full cover': (n) => doc(rects(n, 'fill="#369"')),
+      'rects, stroke 1e9': (n) =>
+        doc(
+          rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
+        ),
+      'rects, gradient of 100 stops': (n) =>
+        doc(
+          `<g fill="url(#g)">${rects(n, '')}</g>`,
+          `<linearGradient id="g">${stops(100)}</linearGradient>`
+        ),
+      'polylines of review 7 (inherited gradient, stroke 900, opacity .6)': (n) =>
+        doc(
+          `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
+          GRADIENT
+        ),
+      'rects, opacity layers': (n) =>
+        doc(
+          rects(
+            n,
+            'fill="#369" stroke="#000" stroke-width="10" stroke-linejoin="round" opacity=".6"'
+          )
+        ),
+      'groups of opacity, a rect with fill and stroke opacity in each': (n) =>
+        doc(
+          Array.from(
+            { length: n },
+            () =>
+              '<g opacity=".6"><rect width="1000" height="1000" fill="#369" stroke="#000" stroke-width="10" fill-opacity=".5" stroke-opacity=".5"/></g>'
+          ).join('')
+        ),
+      'text, stacked, size 1000, stroke 40': (n) =>
+        doc(
+          `<text x="0" y="900" font-size="1000" fill="#369" stroke="#000" stroke-width="40" stroke-linejoin="round">${Array.from({ length: n }, () => '<tspan x="0" y="900">W</tspan>').join('')}</text>`
+        ),
+      'text, one run, characters placed one by one': (n) =>
+        doc(
+          `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="1000" fill="#369" stroke="#000" stroke-width="40">${'W'.repeat(Math.min(n, 1999))}</text>`
+        ),
+      'clip path of one path, 30 uses': (n) => clipped(`<path d="${lpath(n)}"/>`),
+      'clip path of one evenodd path, 30 uses': (n) =>
+        clipped(`<path clip-rule="evenodd" d="${lpath(n)}"/>`),
+      'clip path of circles, 30 uses': (n) =>
+        clipped(
+          Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
+        ),
+    };
+    const measured: string[] = [];
+    let worstMs = 0;
+    for (const [name, make] of Object.entries(families)) {
+      const n = largest(make, PX);
+      expect(n, name).toBeGreaterThan(0);
+      seed = 1;
+      const svg = make(n);
+      expect(admittedAt(svg, PX), name).toBe(true);
+      const times = await page.evaluate(
+        async ({ svg, w, h }) => {
+          const out: number[] = [];
+          for (let k = 0; k < 3; k++) {
+            const t0 = performance.now();
+            const img = new Image();
+            img.src = `data:image/svg+xml;base64,${btoa(svg)}`;
+            await img.decode();
+            const canvas = document.createElement('canvas');
+            canvas.width = w;
+            canvas.height = h;
+            (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+            canvas.toDataURL('image/png');
+            out.push(performance.now() - t0);
+          }
+          return out;
+        },
+        { svg, w: 1500, h: 1000 }
+      );
+      const best = Math.round(Math.min(...times));
+      worstMs = Math.max(worstMs, best);
+      measured.push(`${name}: n=${n}, ${svg.length} bytes, ${best} ms`);
+      expect(best, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
+    }
+    test
+      .info()
+      .annotations.push({
+        type: 'measured',
+        description: `${measured.join('; ')}; worst ${worstMs} ms`,
+      });
+    console.log(`S-FIO-36 ${measured.join('\n')}\nworst ${worstMs} ms`);
+
+    // the path of review 8 (7.1 s in a canvas of 1200 x 800) is refused at that box and at any other
+    seed = 1;
+    const r8 = sniffImage(Buffer.from(r8Path()));
+    expect(r8).toMatchObject({ format: 'svg', elements: 2 });
+    for (const px of [1200 * 800, 1500 * 1000, 100 * 100, 1])
+      expect(svgOverBudget(r8.weight as number, px)).toBe(true);
+  });
+
+  test('S-FIO-37 40 distinct SVGs in view that together are more than the bitmap cache holds are painted once each and the page goes idle: the paint count stays flat, a scroll paints none, and the page answers', async ({
+    page,
+  }) => {
+    // each paint ends in a PNG encode of a canvas: the number of those is the number of SVG paints
+    await page.evaluate(() => {
+      const w = window as unknown as { __paints: number };
+      w.__paints = 0;
+      const real = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function (...args: Parameters<typeof real>) {
+        w.__paints++;
+        return real.apply(this, args);
+      };
+    });
+    // 40 parts of one rect each, of 40 colours (distinct bytes: distinct parts), each a picture of 1000 x 480 px: 77 MB decoded, more than the 64 MiB the cache holds
+    const parts = Array.from({ length: 40 }, (_, i) => ({
+      svg: `<svg ${NS} viewBox="0 0 10 10"><rect width="10" height="10" fill="#${(0x100000 + i * 997).toString(16)}"/></svg>`,
+      name: `Cell ${i}`,
+      w: 1000,
+      h: 480,
+      row: 1 + (i % 4),
+    }));
+    await startTicks(page);
+    await openSvgBudgetFile(page, await svgBudgetFile(polylines(20), parts));
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    for (const p of parts)
+      await expect(objects.getByRole('img', { name: p.name, exact: true })).toBeVisible();
+    const paints = (): Promise<number> =>
+      page.evaluate(() => (window as unknown as { __paints: number }).__paints);
+    // settled: the count does not move while the page stays as it is, nor while it scrolls
+    await expect
+      .poll(async () => {
+        const a = await paints();
+        await page.waitForTimeout(500);
+        return (await paints()) === a;
+      })
+      .toBe(true);
+    const settled = await paints();
+    // (each of the 40 once, the fixture's own parts, and a size the first renders may have asked for before the window had its size)
+    expect(settled).toBeGreaterThanOrEqual(40);
+    expect(settled).toBeLessThanOrEqual(80);
+    await page.evaluate(() => ((window as unknown as { __gap: number }).__gap = 0));
+    const box = (await sheet.canvas.boundingBox()) as { x: number; y: number };
+    await page.mouse.move(box.x + 300, box.y + 200);
+    for (const dy of [60, 60, -60]) await page.mouse.wheel(0, dy);
+    await page.waitForTimeout(2500);
+    expect(await paints()).toBe(settled);
+    const gap = await page.evaluate(() => (window as unknown as { __gap: number }).__gap);
+    expect(gap, `the longest gap between two ticks of the page while idle: ${gap} ms`).toBeLessThan(
+      1000
+    );
     expect(pageErrors).toEqual([]);
   });
 

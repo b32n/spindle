@@ -20,7 +20,7 @@ export const MAX_DRAW_TOTAL = 32 * 1024 * 1024;
 export const MAX_DRAW_TOTAL_PIXELS = 64_000_000;
 
 /**
- * The most SVG paint cost (`svgPaintCost`: elements times the megapixels of the bitmap) one render of the overlay may spend in all, summed over the SVGs it draws, each object that shows one counted (an SVG part that
+ * The most SVG paint cost (`svgPaintCost`: the paint weight times the megapixels of the bitmap) one render of the overlay may spend in all, summed over the SVGs it draws, each object that shows one counted (an SVG part that
  * 200 objects name is charged 200 times, though it is painted once): 600 units, a little over two pictures at the most one may cost (`MAX_SVG_PAINT_COST`). An SVG past it is a placeholder, whichever order the
  * objects are in (the order of the drawing), the same on every peer and at every render of the same view.
  */
@@ -46,8 +46,8 @@ export interface DrawBudget {
 /** A budget for one render. */
 export const drawBudget = (chars: number = MAX_DRAW_TOTAL, pixels: number = MAX_DRAW_TOTAL_PIXELS, svg: number = MAX_DRAW_SVG_COST): DrawBudget => ({ left: chars, pixels, svg, charged: new Set() });
 
-/** A picture ready to draw: its data URL and what it costs the browser to decode (pixels; `elements`: those of an SVG, which is painted once into a bitmap, `svgRaster.ts`), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). */
-export type ImageSource = { src: string; pixels: number; elements?: number } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' };
+/** A picture ready to draw: its data URL and what it costs the browser to decode (pixels; `weight`: the paint weight of an SVG, which is painted once into a bitmap, `svgRaster.ts`), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). */
+export type ImageSource = { src: string; pixels: number; weight?: number } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' };
 
 function base64(bytes: Uint8Array): string {
   let out = '';
@@ -65,7 +65,7 @@ export function imageSourceOf(bytes: Uint8Array | undefined, limits: DrawLimits 
   // (an SVG that loads other content, or is over its cap, is not drawn: a nested raster image is decoded by the browser at any size)
   if (info.refused !== undefined) return { why: 'unsafe' };
   if (!withinPixels(info, limits.pixels)) return { why: 'size' };
-  return { src: `data:${mime};base64,${base64(bytes)}`, pixels: drawnPixels(info) as number, ...(info.elements === undefined ? {} : { elements: info.elements }) };
+  return { src: `data:${mime};base64,${base64(bytes)}`, pixels: drawnPixels(info) as number, ...(info.weight === undefined ? {} : { weight: info.weight }) };
 }
 
 /** What the cache holds in all, in characters (data URLs and the keys of every entry): twice what one render may draw, so the pictures of two views together stay, and the number of pictures does not matter. */

@@ -1,4 +1,5 @@
-import { drawnPixels, imageMime, isDrawnFormat, MAX_SVG_BYTES, MAX_SVG_PAINT_COST, MAX_SVG_RASTER_PX, pixelsKnown, SVG_PIXELS, sniffImage, svgOverBudget, svgOverBudgetAt, svgPaintCost, withinPixels } from './image-sniff';
+import { SVG_WEIGHTS } from './svg-allowlist';
+import { drawnPixels, imageMime, isDrawnFormat, MAX_SVG_BYTES, MAX_SVG_PAINT_COST, MAX_SVG_RASTER_PX, MIN_SVG_COST_PX, pixelsKnown, SVG_PIXELS, sniffImage, svgOverBudget, svgOverBudgetAt, svgPaintCost, withinPixels } from './image-sniff';
 
 const bytes = (...parts: Array<number[] | string>): Uint8Array => Uint8Array.from(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : p)));
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
@@ -134,13 +135,13 @@ describe('sniffImage: vector, metafile and unknown content', () => {
   });
 
   it('knows an SVG: plain, after a byte order mark, a declaration, comments, a document type, and with a prefix', () => {
-    expect(sniffImage(bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toEqual({ format: 'svg', elements: 1 });
+    expect(sniffImage(bytes('<svg xmlns="http://www.w3.org/2000/svg"/>'))).toEqual({ format: 'svg', elements: 1, weight: 0 });
     // (an SVG with no namespace, or cut short, is an SVG by its root but is not drawn: a browser does not draw it either)
     expect(sniffImage(bytes('<svg>'))).toEqual({ format: 'svg', refused: 'active' });
-    expect(sniffImage(bytes([0xef, 0xbb, 0xbf], '<?xml version="1.0"?>\n<!-- c --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'))).toEqual({ format: 'svg', elements: 1 });
+    expect(sniffImage(bytes([0xef, 0xbb, 0xbf], '<?xml version="1.0"?>\n<!-- c --><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"/>'))).toEqual({ format: 'svg', elements: 1, weight: 0 });
     // (a document type before the root is still an SVG, which is then not drawn)
     expect(sniffImage(bytes('<?xml version="1.0"?><!DOCTYPE svg><svg viewBox="0 0 1 1"/>'))).toEqual({ format: 'svg', refused: 'active' });
-    expect(sniffImage(bytes('<s:svg xmlns:s="http://www.w3.org/2000/svg"/>'))).toEqual({ format: 'svg', elements: 1 });
+    expect(sniffImage(bytes('<s:svg xmlns:s="http://www.w3.org/2000/svg"/>'))).toEqual({ format: 'svg', elements: 1, weight: 0 });
     expect(sniffImage(bytes('<svg'))).toEqual({ format: 'svg', refused: 'active' });
   });
 
@@ -212,13 +213,13 @@ describe('an SVG is drawn only when it passes the allow-list parse, and is small
     const big = svg(`<rect width="1" height="1"/>${' '.repeat(MAX_SVG_BYTES)}`);
     expect(MAX_SVG_BYTES).toBe(262_144);
     expect(sniffImage(big)).toEqual({ format: 'svg', refused: 'bytes' });
-    expect(sniffImage(big, big.length)).toEqual({ format: 'svg', elements: 2 });
+    expect(sniffImage(big, big.length)).toEqual({ format: 'svg', elements: 2, weight: SVG_WEIGHTS.element });
     expect(sniffImage(svg('<rect/>'), 10)).toEqual({ format: 'svg', refused: 'bytes' });
     expect(withinPixels({ format: 'svg', refused: 'bytes' }, 100)).toBe(false);
   });
 
   it('takes the element and depth limits as an argument', () => {
-    expect(sniffImage(svg('<g><rect/></g>'), MAX_SVG_BYTES, { elements: 3, depth: 3 })).toEqual({ format: 'svg', elements: 3 });
+    expect(sniffImage(svg('<g><rect/></g>'), MAX_SVG_BYTES, { elements: 3, depth: 3 })).toEqual({ format: 'svg', elements: 3, weight: SVG_WEIGHTS.element });
     expect(sniffImage(svg('<g><rect/></g>'), MAX_SVG_BYTES, { elements: 2, depth: 3 })).toEqual({ format: 'svg', refused: 'active' });
     expect(withinPixels(sniffImage(svg('<g><rect/></g>'), MAX_SVG_BYTES, { elements: 3, depth: 1 }), 1)).toBe(false);
   });
@@ -231,41 +232,62 @@ describe('an SVG is drawn only when it passes the allow-list parse, and is small
   });
 });
 
-describe('the paint cost of an SVG: its elements times the pixels it is painted at', () => {
-  it('counts the elements of an SVG that is drawn, and gives none for one that is refused', () => {
+describe('the paint cost of an SVG: the weight of its geometry times the pixels it is painted at', () => {
+  it('gives the elements and the paint weight of an SVG that is drawn, and none for one that is refused', () => {
     const svg = (inner: string): Uint8Array => bytes(`<svg xmlns="http://www.w3.org/2000/svg">${inner}</svg>`);
-    expect(sniffImage(svg('<rect/>'.repeat(40)))).toEqual({ format: 'svg', elements: 41 });
+    const info = sniffImage(svg('<rect/>'.repeat(40)));
+    expect(info).toMatchObject({ format: 'svg', elements: 41 });
+    expect(info.weight).toBeCloseTo(40 * SVG_WEIGHTS.element, 9);
     expect(sniffImage(svg('<script/>'))).toEqual({ format: 'svg', refused: 'active' });
   });
 
-  it('is in elements and megapixels, the pixels never more than those of the bitmap an SVG is painted into', () => {
+  it('is in weight and megapixels, the pixels taken as at least a quarter of a megapixel and never more than those of the bitmap an SVG is painted into', () => {
     expect(svgPaintCost(100, 1_000_000)).toBe(100);
     expect(svgPaintCost(1800, 960_000)).toBeCloseTo(1728, 6);
     expect(svgPaintCost(10, 50_000_000)).toBe((10 * MAX_SVG_RASTER_PX) / 1_000_000);
-    expect(MAX_SVG_RASTER_PX).toBe(1_500_000);
+    expect(svgPaintCost(100, 3072)).toBe(25);
+    expect(svgPaintCost(100, MIN_SVG_COST_PX)).toBe(25);
+    expect([MAX_SVG_RASTER_PX, MIN_SVG_COST_PX]).toEqual([1_500_000, 250_000]);
   });
 
-  it('is over the budget of a picture past 250 units, exactly: the payloads of review 7 are at 1200x800, and the polylines are not at 400x300 (216 units, about 0.4 s measured)', () => {
-    expect(MAX_SVG_PAINT_COST).toBe(250);
-    expect(svgOverBudget(250, 1_000_000)).toBe(false);
-    expect(svgOverBudget(251, 1_000_000)).toBe(true);
-    // 1,800 polylines at 1200x800 and at 400x300; 4,800 rects at 1200x800; and one at the size of a small logo
-    expect(svgOverBudget(1800, 960_000)).toBe(true);
-    expect(svgOverBudget(1800, 120_000)).toBe(false);
-    expect(svgOverBudget(1800, 150_000)).toBe(true);
-    expect(svgOverBudget(4800, 960_000)).toBe(true);
-    expect(svgOverBudget(1800, 100 * 100)).toBe(false);
-    // a chart of 150 elements fills a whole view of 1.5 MP within the budget, however large its anchor
-    expect(svgOverBudget(150, 30_000_000)).toBe(false);
+  it('is over the budget of a picture past 125 units, exactly, at any box: a small box is charged a quarter of a megapixel, a large one the bound of the bitmap', () => {
+    expect(MAX_SVG_PAINT_COST).toBe(125);
+    expect(svgOverBudget(125, 1_000_000)).toBe(false);
+    expect(svgOverBudget(125.1, 1_000_000)).toBe(true);
+    // at a quarter of a megapixel and under (a small logo, a thumbnail) 500 is the most, and at 1.5 MP and over 83.3
+    expect(svgOverBudget(500, 1)).toBe(false);
+    expect(svgOverBudget(500.1, 1)).toBe(true);
+    expect(svgOverBudget(83.3, 30_000_000)).toBe(false);
+    expect(svgOverBudget(83.4, 30_000_000)).toBe(true);
+    // the payloads of review 7 (1,800 polylines of an inherited gradient, 4,800 rects) at 1200x800 are over, as one of 150 plain elements is not at any box
+    expect(svgOverBudget(1800 * 2, 960_000)).toBe(true);
+    expect(svgOverBudget(150 * SVG_WEIGHTS.element, 30_000_000)).toBe(false);
   });
 
-  it('is told of a part at the extent the file gives its object, in EMU: 1,500 elements at 1200x800 px are over, at 100x100 px or with no extent (96x32) they are not', () => {
-    expect(svgOverBudgetAt(1500, { cx: 1200 * 9525, cy: 800 * 9525 })).toBe(true);
-    expect(svgOverBudgetAt(1500, { cx: 100 * 9525, cy: 100 * 9525 })).toBe(false);
-    expect(svgOverBudgetAt(1500)).toBe(false);
+  it('is told of a part at the extent the file gives its object, in EMU: a weight of 200 at 1200x800 px is over, at 100x100 px or with no extent (96x32) it is not', () => {
+    expect(svgOverBudgetAt(200, { cx: 1200 * 9525, cy: 800 * 9525 })).toBe(true);
+    expect(svgOverBudgetAt(200, { cx: 100 * 9525, cy: 100 * 9525 })).toBe(false);
+    expect(svgOverBudgetAt(200)).toBe(false);
     expect(svgOverBudgetAt(90_000)).toBe(true);
     // the same decision as the editor's for a box of that size
-    expect(svgOverBudgetAt(260, { cx: 1_000_000 * 9525, cy: 9525 })).toBe(true);
-    expect(svgOverBudgetAt(250, { cx: 1_000_000 * 9525, cy: 9525 })).toBe(false);
+    expect(svgOverBudgetAt(84, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(true);
+    expect(svgOverBudgetAt(83, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(false);
+  });
+
+  it('refuses the payload of review 8 at the size it froze the page at and at every other, and a plain fill of the same path at that size too', () => {
+    // one path of 99 KB of random segments, evenodd, a stroke of 40, round joins, 50% opacity (7.1 s in a canvas of 1200 x 800), and the same with a plain fill (1.1 s in the review)
+    let seed = 7;
+    const digit = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 10;
+    let d = 'M1 1 L';
+    while (d.length < 99_000) d += `${digit()} ${digit()} `;
+    const heavy = sniffImage(bytes(`<svg xmlns="http://www.w3.org/2000/svg"><path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${d}"/></svg>`));
+    expect(heavy).toMatchObject({ format: 'svg', elements: 2 });
+    const big = { cx: 1200 * 9525, cy: 800 * 9525 };
+    expect(svgOverBudgetAt(heavy.weight as number, big)).toBe(true);
+    // (it is over at every box: a quarter of a megapixel is the least a paint is charged for)
+    expect(svgOverBudgetAt(heavy.weight as number, { cx: 10 * 9525, cy: 10 * 9525 })).toBe(true);
+    expect(svgOverBudgetAt(heavy.weight as number)).toBe(true);
+    const plain = sniffImage(bytes(`<svg xmlns="http://www.w3.org/2000/svg"><path fill="#369" d="${d}"/></svg>`));
+    expect(svgOverBudgetAt(plain.weight as number, big)).toBe(true);
   });
 });
