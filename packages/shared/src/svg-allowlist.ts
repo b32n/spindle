@@ -43,11 +43,11 @@ export const SVG_GLYPH_FLOOR = 0.06;
  */
 export const SVG_WEIGHTS = {
   /** A segment of a path, or a point of a polyline or polygon, filled by the non-zero rule (measured 0.011 to 0.015 for each true segment, 30,000 of them 372 ms). */
-  segment: 0.03,
+  segment: 0.045,
   /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). */
   stroke: 0.15,
   /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). */
-  evenodd: 0.25,
+  evenodd: 0.4,
   /** Each painted element (shape or text): a full-cover rect 0.13 ms. */
   element: 0.3,
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
@@ -55,17 +55,19 @@ export const SVG_WEIGHTS = {
   /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. */
   gradient: 4.2,
   /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000 in Chrome, against 0.65 for a plain one, and 90 to 140 ms in WebKit (CI). */
-  gradientSpread: 20,
+  gradientSpread: 80,
   /** Once, when any gradient is in scope of an element: a gradient makes the bitmap costlier to encode (a rect of two stops, 28 ms at 1500 x 1000, 105 ms for 26 rects of random stops). */
   gradientFixed: 40,
+  /** More for each painted element with a gradient in scope when any gradient is radial: 57 ms for each full-cover rect at 1500 x 1000 in WebKit on CI (a plain radial of 40 stops, 7 rects 401 ms), 0.7 in Chrome. */
+  gradientRadial: 12,
   /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). */
   stop: 0.04,
   /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). */
-  layer: 8,
+  layer: 12,
   /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). */
   alpha: 1,
   /** Each run of text (a `text` or a `tspan`: 0.06 to 0.34 ms for each, full-cover at size 1000). */
-  run: 0.8,
+  run: 3,
   /** Each character of text that flows along its line (it is at most a line of the canvas, the rest is clipped: 1,900 of them at size 300 took 5 ms), times its size as a fraction of the picture, squared, and at least 1. */
   glyph: 0.1,
   /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). */
@@ -77,9 +79,9 @@ export const SVG_WEIGHTS = {
   /** More for each distinct glyph at or above U+0080 when any element strokes. */
   glyphStroke: 20,
   /** Each shape of a clip path, for each use of the clip path (0.05). */
-  clipElement: 0.15,
+  clipElement: 1,
   /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). */
-  clipSegment: 0.03,
+  clipSegment: 0.15,
   clipEvenodd: 0.3,
 } as const;
 
@@ -293,7 +295,7 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
   let definitions = 0;
   // (what the paint weights count: `clips` by the id of the clip path, the flags are the document's)
   const tally: Tally = {
-    segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false, spread: false,
+    segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false, spread: false, radial: false,
     extent: DEFAULT_EXTENT, flow: 0, distinct: 0, distinctAscii: 0, glyphs: new Set(), unbounded: false,
   };
   const clips = new Map<string, { elements: number; segments: number }>();
@@ -408,6 +410,8 @@ interface Tally {
   placed: boolean;
   /** Any gradient spreads or has a focal point. */
   spread: boolean;
+  /** Any gradient is radial. */
+  radial: boolean;
   /** The smaller side of the picture in user units (what a font size is a fraction of). */
   extent: number;
   /** The characters of text, each as many as its size (as a fraction of the picture, squared, at least 1) says. */
@@ -490,6 +494,7 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
   if (stroke !== undefined && stroke !== 'none') tally.stroke = true;
   if (props.get('fill-rule') === 'evenodd') tally.evenodd = true;
   if (props.get('clip-rule') === 'evenodd') tally.clipEvenodd = true;
+  if (frame.local === 'radialGradient') tally.radial = true;
   if (GRADIENTS.has(frame.local) && (['reflect', 'repeat'].includes(props.get('spreadMethod') ?? '') || props.has('fx') || props.has('fy'))) tally.spread = true;
   const opacity = props.get('opacity');
   if (opacity !== undefined && opacity !== '1') tally.layers++;
@@ -523,7 +528,7 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
 function paintWeight(t: Tally, refs: readonly Reference[], clips: ReadonlyMap<string, { elements: number; segments: number }>): number {
   const w = SVG_WEIGHTS;
   if (t.unbounded) return SVG_UNBOUNDED_WEIGHT;
-  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + (t.spread ? w.gradientSpread : 0) + w.stop * t.stops) + (t.gradients > 0 ? w.gradientFixed : 0);
+  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + (t.spread ? w.gradientSpread : 0) + (t.radial ? w.gradientRadial : 0) + w.stop * t.stops) + (t.gradients > 0 ? w.gradientFixed : 0);
   weight += t.layers * w.layer + t.alphas * w.alpha + t.runs * w.run + t.flow * (t.placed ? w.glyphPlaced : w.glyph) + (t.distinct * (w.glyphDistinct + (t.stroke ? w.glyphStroke : 0))) + t.distinctAscii * w.glyphAscii;
   for (const [kind, id] of refs) {
     if (kind !== 'clipPath') continue;

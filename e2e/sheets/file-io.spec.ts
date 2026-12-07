@@ -1081,27 +1081,40 @@ test.describe('sheets: file open / download round-trips', () => {
           (n: number) => text(n, size, glyphs(n, 0x1f300)),
         ])
       ),
-      'rects, radial gradient with a focal point at the edge, reflect, 40 stops': (n) =>
-        grads(
-          n,
-          GRAD_SPREAD(
-            '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
-            '</radialGradient>'
-          )
-        ),
-      'rects, radial gradient of a tiny radius, repeat, 40 stops': (n) =>
-        grads(
-          n,
-          GRAD_SPREAD('<radialGradient id="g" r=".002" spreadMethod="repeat">', '</radialGradient>')
-        ),
-      'rects, linear gradient of a tiny vector, repeat, 40 stops': (n) =>
-        grads(
-          n,
-          GRAD_SPREAD(
-            '<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">',
-            '</linearGradient>'
-          )
-        ),
+      'rects, radial gradient with a focal point at the edge, reflect, 40 stops (1000 x 600: at 1500 x 1000 one is over the budget)':
+        {
+          make: (n) =>
+            grads(
+              n,
+              GRAD_SPREAD(
+                '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
+                '</radialGradient>'
+              )
+            ),
+          box: [1000, 600],
+        },
+      'rects, radial gradient of a tiny radius, repeat, 40 stops (1000 x 600)': {
+        make: (n) =>
+          grads(
+            n,
+            GRAD_SPREAD(
+              '<radialGradient id="g" r=".002" spreadMethod="repeat">',
+              '</radialGradient>'
+            )
+          ),
+        box: [1000, 600],
+      },
+      'rects, linear gradient of a tiny vector, repeat, 40 stops (1000 x 600)': {
+        make: (n) =>
+          grads(
+            n,
+            GRAD_SPREAD(
+              '<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">',
+              '</linearGradient>'
+            )
+          ),
+        box: [1000, 600],
+      },
       'rects, plain radial gradient, 40 stops': (n) =>
         grads(n, GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')),
       'small box 500 x 500 (the 250,000 px floor): emoji, size 4000': {

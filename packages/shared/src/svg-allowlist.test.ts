@@ -341,25 +341,26 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
 
   it('has the weights that were calibrated on Chrome 156 (a change of one is a new calibration, with its measurements in the pull request)', () => {
     expect(W).toEqual({
-      segment: 0.03,
+      segment: 0.045,
       stroke: 0.15,
-      evenodd: 0.25,
+      evenodd: 0.4,
       element: 0.3,
       elementStroke: 0.5,
       gradient: 4.2,
-      gradientSpread: 20,
+      gradientSpread: 80,
+      gradientRadial: 12,
       gradientFixed: 40,
       stop: 0.04,
-      layer: 8,
+      layer: 12,
       alpha: 1,
-      run: 0.8,
+      run: 3,
       glyph: 0.1,
       glyphPlaced: 0.8,
       glyphDistinct: 20,
       glyphAscii: 1,
       glyphStroke: 20,
-      clipElement: 0.15,
-      clipSegment: 0.03,
+      clipElement: 1,
+      clipSegment: 0.15,
       clipEvenodd: 0.3,
     });
   });
@@ -421,8 +422,11 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     near(weightOf(plain(' spreadMethod="pad"') + use), base);
     near(weightOf(plain(' spreadMethod="reflect"') + use), base + W.gradientSpread);
     near(weightOf(plain(' spreadMethod="repeat"') + use), base + W.gradientSpread);
-    near(weightOf(`<radialGradient id="g" fx="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread);
-    near(weightOf(`<radialGradient id="g" fy="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread);
+    near(weightOf(`<radialGradient id="g" fx="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread + W.gradientRadial);
+    near(weightOf(`<radialGradient id="g" fy="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread + W.gradientRadial);
+    // a radial gradient weighs more for each shape, wherever it is in the document, and a linear one does not
+    near(weightOf(`<radialGradient id="g"><stop offset="0"/></radialGradient>${use}`), base + W.gradientRadial);
+    near(weightOf(`<radialGradient id="h"/>${plain('') + use}`), base + W.gradientRadial);
     // (a rect that is not a gradient has no such thing: the attribute is on a shape, which is not a gradient)
     near(weightOf('<rect fx="1" spreadMethod="reflect"/>'), W.element);
     near(weightOf(plain(' spreadMethod="reflect"') + use + '<rect/>'), base + W.element + W.gradientSpread);
