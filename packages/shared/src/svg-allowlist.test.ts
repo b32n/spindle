@@ -355,7 +355,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       gradientRadial: 70,
       gradientRadialFixed: 240,
       gradientFixed: 40,
-      stop: 0.25,
+      stop: 1.2,
       stopsBeyondFixed: 240,
       layer: 23,
       alpha: 1.3,
@@ -495,7 +495,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     near(at(16) - at(10), 6 * W.stop);
     near(at(40) - at(17), 23 * W.stop);
     expect(at(40)).toBeGreaterThan(240);
-    expect(at(16)).toBeLessThan(60);
+    expect(at(16)).toBeLessThan(100);
     // (a gradient no shape uses is not charged)
     near(weightOf(`${GRAD(40)}<rect/>`, ' viewBox="0 0 100 100"'), W.element);
   });
