@@ -941,6 +941,9 @@ test.describe('sheets: file open / download round-trips', () => {
     '<linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>';
   const polylines = (n: number): string =>
     `<svg ${NS} viewBox="0 0 1000 1000"><defs>${GRADIENT}</defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(n)}</g></svg>`;
+  // review 14: the worst shape the budget admits has no gradient (a gradient is a placeholder): polylines of a wide round stroke and an opacity
+  const plainPolylines = (n: number): string =>
+    `<svg ${NS} viewBox="0 0 1000 1000"><g stroke="#00f" fill="#f00" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g></svg>`;
   let seed = 1;
   const rnd = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 1000;
   const lpath = (n: number, digits = false): string => {
@@ -974,11 +977,11 @@ test.describe('sheets: file open / download round-trips', () => {
     page,
   }) => {
     // the heavy part of the fixture becomes the most polylines the budget admits at 1000 x 600 px (it is charged as the bitmap of that box)
-    const worstN = largest((n) => polylines(n), 1000 * 600);
+    const worstN = largest((n) => plainPolylines(n), 1000 * 600);
     expect(worstN).toBeGreaterThan(0);
-    expect(admittedAt(polylines(worstN + 1), 1000 * 600)).toBe(false);
+    expect(admittedAt(plainPolylines(worstN + 1), 1000 * 600)).toBe(false);
     const file = await svgBudgetFile(
-      polylines(worstN),
+      plainPolylines(worstN),
       [
         { svg: polylines(1800), name: 'Review 7', w: 1200, h: 800, row: 2 },
         { svg: r8Path(), name: 'Review 8', w: 1200, h: 800, row: 3 },
@@ -1369,7 +1372,7 @@ test.describe('sheets: file open / download round-trips', () => {
       row: 1 + (i % 4),
     }));
     await startTicks(page);
-    await openSvgBudgetFile(page, await svgBudgetFile(polylines(20), parts));
+    await openSvgBudgetFile(page, await svgBudgetFile(plainPolylines(20), parts));
     const objects = page.getByTestId('grid-objects');
     await slowExpect(objects).toBeVisible();
     for (const p of parts)
