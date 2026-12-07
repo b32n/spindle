@@ -32,8 +32,8 @@ export const MAX_SVG_GLYPHS = 256;
 /** The weight of an SVG whose text has no bound the model can state (a `font-size` that is not a plain number, a size past `MAX_SVG_FONT_RATIO`, more glyphs than `MAX_SVG_GLYPHS`, text in a nested `svg`, text in a root that slices): over every budget, so it is kept and not drawn (`xlsx.images.svgOverBudget`). */
 export const SVG_UNBOUNDED_WEIGHT = 1e9;
 
-/** The glyphs a browser draws from a font it loads on first use (a colour emoji, a symbol, an arrow, a variation selector, a joiner): the first of them a WebKit process paints costs 180 to 300 ms whatever the glyph and the size (E2E runs 47868617666, 47884758538, 47887747477: one emoji at 800 px 280 ms, at 12 px 190 ms), so text that holds one is over every budget (`SVG_WEIGHTS.glyphFallbackFixed`). */
-const FALLBACK_GLYPH = /[\u2190-\u2BFF\u{1F000}-\u{1FAFF}\u{E0000}-\u{E01EF}\uFE00-\uFE0F\u3030\u303D\u3297\u3299]|\u200D|\u20E3/u;
+/** The glyphs a browser draws from the font it has at hand (ASCII, Latin-1 and Latin Extended-A and B, general punctuation, currency). Every other glyph (a colour emoji, a symbol, an arrow, CJK, Greek, Cyrillic, a combining mark, a joiner) is drawn from a font the browser loads on first use: the first of them a WebKit process paints costs 180 to 300 ms whatever the glyph, its size and their number (E2E runs 47868617666, 47884758538, 47887747477, 47893280501: one emoji at 800 px 280 ms, at 12 px 190 ms, one CJK glyph at 800 px 277 ms, ten at 300 px 204 ms), so text that holds one is over every budget (`SVG_WEIGHTS.glyphFallbackFixed`). */
+const PLAIN_GLYPH = /^[\u0020-\u024F\u2010-\u2027\u2030-\u205E\u20A0-\u20CF]$/;
 
 /** The stops of a gradient up to which a stop costs `SVG_WEIGHTS.stop`; each stop past it costs `SVG_WEIGHTS.stopRich`. */
 export const SVG_RICH_STOPS = 16;
@@ -83,9 +83,9 @@ export const SVG_WEIGHTS = {
   glyph: 0.14,
   /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). Review 12: from 1.6, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   glyphPlaced: 2.2,
-  /** Each distinct glyph at or above U+0080 (accented Latin, CJK, a combining mark; an emoji or a symbol is over the budget by `glyphFallbackFixed`: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms; 150 after the third: one emoji of the size of the picture 184 ms, which is a placeholder now). */
+  /** Each distinct glyph at or above U+0080 (accented Latin; any other glyph is over the budget by `glyphFallbackFixed`: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms; 150 after the third: one emoji of the size of the picture 184 ms, which is a placeholder now). */
   glyphDistinct: 150,
-  /** Once, when the text holds a glyph of `FALLBACK_GLYPH`: a fixed cost of the first emoji or symbol a process paints (184 to 280 ms in WebKit whatever its size or count), more than any box may weigh (240 is the most a paint at a quarter of a megapixel may weigh), so that text is a placeholder (`xlsx.images.svgOverBudget`). Review 13: ASCII, Latin and CJK text is admitted. */
+  /** Once, when the text holds a glyph that is not `PLAIN_GLYPH`: a fixed cost of the first emoji or symbol a process paints (184 to 280 ms in WebKit whatever its size or count), more than any box may weigh (240 is the most a paint at a quarter of a megapixel may weigh), so that text is a placeholder (`xlsx.images.svgOverBudget`). Review 13: ASCII and Latin text is admitted, any other script is not. */
   glyphFallbackFixed: 240,
   /** Each distinct glyph below U+0080, the same. */
   glyphAscii: 1,
@@ -494,7 +494,7 @@ function countText(chunk: string, frame: Frame, tally: Tally): void {
     const key = `${code}@${ratio}`;
     if (tally.glyphs.has(key)) continue;
     tally.glyphs.add(key);
-    if (FALLBACK_GLYPH.test(ch)) tally.fallback = true;
+    if (!PLAIN_GLYPH.test(ch)) tally.fallback = true;
     if (code >= 0x80) tally.distinct += Math.max(squared, SVG_GLYPH_FLOOR);
     else tally.distinctAscii += Math.max(squared, SVG_GLYPH_FLOOR);
   }
