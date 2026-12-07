@@ -32,6 +32,12 @@ export const MAX_SVG_GLYPHS = 256;
 /** The weight of an SVG whose text has no bound the model can state (a `font-size` that is not a plain number, a size past `MAX_SVG_FONT_RATIO`, more glyphs than `MAX_SVG_GLYPHS`, text in a nested `svg`, text in a root that slices): over every budget, so it is kept and not drawn (`xlsx.images.svgOverBudget`). */
 export const SVG_UNBOUNDED_WEIGHT = 1e9;
 
+/** The glyphs a browser draws from a font it loads on first use (a colour emoji, a symbol, an arrow, a variation selector, a joiner): the first of them a WebKit process paints costs 180 to 300 ms whatever the glyph and the size (E2E runs 47868617666, 47884758538, 47887747477: one emoji at 800 px 280 ms, at 12 px 190 ms), so text that holds one is over every budget (`SVG_WEIGHTS.glyphFallbackFixed`). */
+const FALLBACK_GLYPH = /[\u2190-\u2BFF\u{1F000}-\u{1FAFF}\u{E0000}-\u{E01EF}\uFE00-\uFE0F\u3030\u303D\u3297\u3299]|\u200D|\u20E3/u;
+
+/** The stops of a gradient up to which a stop costs `SVG_WEIGHTS.stop`; each stop past it costs `SVG_WEIGHTS.stopRich`. */
+export const SVG_RICH_STOPS = 16;
+
 /** The least a glyph is charged for its size, as a fraction of the picture squared: making one costs something at any size. */
 export const SVG_GLYPH_FLOOR = 0.06;
 
@@ -65,6 +71,8 @@ export const SVG_WEIGHTS = {
   gradientRadialFixed: 240,
   /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). Review 12: from 0.04, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.07, then 0.25 after the cold sweep of the final head: 13 rects of 100 stops 204 ms against the 166 ms target). */
   stop: 0.25,
+  /** More for each stop past `SVG_RICH_STOPS` of the richest gradient, for each element with a gradient in scope: 13 rects of 100 stops 204 ms and 6 of them 178 ms in WebKit at 0.24 MP (E2E runs 47868617666 and 47887747477), so a gradient of 100 stops is over the budget of one rect (2.5 puts 40 stops at 78 for each element, which admits two). A chart's gradient of a handful of stops is not charged more. */
+  stopRich: 2.5,
   /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   layer: 16,
   /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
@@ -75,18 +83,20 @@ export const SVG_WEIGHTS = {
   glyph: 0.14,
   /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). Review 12: from 1.6, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   glyphPlaced: 2.2,
-  /** Each distinct glyph at or above U+0080 (a colour emoji, a symbol, a combining mark: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms; 150 after the third: one emoji of the size of the picture 184 ms, which is a placeholder now). */
+  /** Each distinct glyph at or above U+0080 (accented Latin, CJK, a combining mark; an emoji or a symbol is over the budget by `glyphFallbackFixed`: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms; 150 after the third: one emoji of the size of the picture 184 ms, which is a placeholder now). */
   glyphDistinct: 150,
+  /** Once, when the text holds a glyph of `FALLBACK_GLYPH`: a fixed cost of the first emoji or symbol a process paints (184 to 280 ms in WebKit whatever its size or count), more than any box may weigh (240 is the most a paint at a quarter of a megapixel may weigh), so that text is a placeholder (`xlsx.images.svgOverBudget`). Review 13: ASCII, Latin and CJK text is admitted. */
+  glyphFallbackFixed: 240,
   /** Each distinct glyph below U+0080, the same. */
   glyphAscii: 1,
   /** More for each distinct glyph at or above U+0080 when any element strokes. Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms; 150 after the third: one emoji of the size of the picture 184 ms, which is a placeholder now). */
   glyphStroke: 28,
   /** Each use of a clip path, whatever it holds: 15 ms for a rect clipped by a circle at 1500 x 1000 in WebKit on CI (30 uses 442 ms), 0.3 in Chrome. Review 12: from 10, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  clipUse: 18,
+  clipUse: 25,
   /** Each shape of a clip path, for each use of the clip path (0.05). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  clipElement: 1.8,
+  clipElement: 2.5,
   /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.26, 0.34: a clip of one path 171 ms; 0.4 after the third sweep: 162 and 157 ms for a clip of one path and of circles, near the margin). */
-  clipSegment: 0.4,
+  clipSegment: 0.56,
   clipEvenodd: 0.3,
 } as const;
 
@@ -301,7 +311,7 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
   // (what the paint weights count: `clips` by the id of the clip path, the flags are the document's)
   const tally: Tally = {
     segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false, spread: false, radial: false,
-    extent: DEFAULT_EXTENT, flow: 0, distinct: 0, distinctAscii: 0, glyphs: new Set(), unbounded: false, slice: false,
+    extent: DEFAULT_EXTENT, flow: 0, distinct: 0, distinctAscii: 0, fallback: false, glyphs: new Set(), unbounded: false, slice: false,
   };
   const clips = new Map<string, { elements: number; segments: number }>();
   const n = text.length;
@@ -424,6 +434,7 @@ interface Tally {
   /** The distinct glyphs at or above U+0080, and below it, each as its size (as a fraction of the picture, squared) says. */
   distinct: number;
   distinctAscii: number;
+  fallback: boolean;
   /** The distinct glyphs seen, by code point and size. */
   glyphs: Set<string>;
   /** The text has no bound the model can state (`SVG_UNBOUNDED_WEIGHT`). */
@@ -483,6 +494,7 @@ function countText(chunk: string, frame: Frame, tally: Tally): void {
     const key = `${code}@${ratio}`;
     if (tally.glyphs.has(key)) continue;
     tally.glyphs.add(key);
+    if (FALLBACK_GLYPH.test(ch)) tally.fallback = true;
     if (code >= 0x80) tally.distinct += Math.max(squared, SVG_GLYPH_FLOOR);
     else tally.distinctAscii += Math.max(squared, SVG_GLYPH_FLOOR);
   }
@@ -538,8 +550,8 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
 function paintWeight(t: Tally, refs: readonly Reference[], clips: ReadonlyMap<string, { elements: number; segments: number }>): number {
   const w = SVG_WEIGHTS;
   if (t.unbounded) return SVG_UNBOUNDED_WEIGHT;
-  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + (t.spread ? w.gradientSpread : 0) + (t.radial ? w.gradientRadial : 0) + w.stop * t.stops) + (t.gradients > 0 ? w.gradientFixed + (t.radial ? w.gradientRadialFixed : 0) : 0);
-  weight += t.layers * w.layer + t.alphas * w.alpha + t.runs * w.run + t.flow * (t.placed ? w.glyphPlaced : w.glyph) + (t.distinct * (w.glyphDistinct + (t.stroke ? w.glyphStroke : 0))) + t.distinctAscii * w.glyphAscii;
+  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + (t.spread ? w.gradientSpread : 0) + (t.radial ? w.gradientRadial : 0) + w.stop * t.stops + w.stopRich * Math.max(0, t.stops - SVG_RICH_STOPS)) + (t.gradients > 0 ? w.gradientFixed + (t.radial ? w.gradientRadialFixed : 0) : 0);
+  weight += t.layers * w.layer + t.alphas * w.alpha + t.runs * w.run + t.flow * (t.placed ? w.glyphPlaced : w.glyph) + (t.distinct * (w.glyphDistinct + (t.stroke ? w.glyphStroke : 0))) + t.distinctAscii * w.glyphAscii + (t.fallback ? w.glyphFallbackFixed : 0);
   for (const [kind, id] of refs) {
     if (kind !== 'clipPath') continue;
     const clip = clips.get(id) as { elements: number; segments: number };

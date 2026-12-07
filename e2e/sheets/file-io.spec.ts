@@ -1063,27 +1063,27 @@ test.describe('sheets: file open / download round-trips', () => {
       | { make: (n: number) => string; box: [number, number]; logged?: boolean };
     const BIG: [number, number] = [800, 500];
     const families: Record<string, Family> = {
-      'text, distinct emoji, size 800': (n) => text(n, 800, glyphs(n, 0x1f300)),
-      'text, distinct emoji, size 300': (n) => text(n, 300, glyphs(n, 0x1f300)),
-      'text, distinct emoji, size 12': (n) => text(n, 12, glyphs(n, 0x1f300)),
-      'text, distinct symbols (U+2190), size 800': (n) => text(n, 800, glyphs(n, 0x2190)),
+      'text, distinct CJK, size 800': (n) => text(n, 800, glyphs(n, 0x4e00)),
+      'text, distinct CJK, size 300': (n) => text(n, 300, glyphs(n, 0x4e00)),
+      'text, distinct CJK, size 12': (n) => text(n, 12, glyphs(n, 0x4e00)),
+      'text, distinct accented Latin, size 800': (n) => text(n, 800, glyphs(n, 0xc0)),
       'text, distinct letters, size 4000': (n) => text(n, 4000, alnum.slice(0, Math.min(n, 62))),
-      'text, distinct emoji, stroke 30 and opacity .5': (n) =>
-        text(n, 600, glyphs(n, 0x1f300), ' stroke="#000" stroke-width="30" opacity=".5"'),
-      'text, distinct emoji, inside a clip path': (n) =>
+      'text, distinct CJK, stroke 30 and opacity .5': (n) =>
+        text(n, 600, glyphs(n, 0x4e00), ' stroke="#000" stroke-width="30" opacity=".5"'),
+      'text, distinct CJK, inside a clip path': (n) =>
         doc(
-          `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${glyphs(n, 0x1f300)}</text></g>`,
+          `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${glyphs(n, 0x4e00)}</text></g>`,
           '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
         ),
-      'text, one glyph repeated, size 800': (n) => text(n, 800, '\u{1F600}'.repeat(n)),
-      'text, emoji at a scale of 3 (a transform)': (n) =>
+      'text, one glyph repeated, size 800': (n) => text(n, 800, '\u4e2d'.repeat(n)),
+      'text, CJK at a scale of 3 (a transform)': (n) =>
         doc(
-          `<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">${glyphs(n, 0x1f300)}</text></g>`
+          `<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">${glyphs(n, 0x4e00)}</text></g>`
         ),
       ...Object.fromEntries(
         [100, 500, 800].map((size) => [
-          `text, size sweep ${size}, distinct emoji`,
-          { make: (n: number) => text(n, size, glyphs(n, 0x1f300)), box: BIG },
+          `text, size sweep ${size}, distinct CJK`,
+          { make: (n: number) => text(n, size, glyphs(n, 0x4e00)), box: BIG },
         ])
       ),
       'rects, linear gradient of a tiny vector, repeat, 40 stops (600 x 400)': {
@@ -1106,16 +1106,16 @@ test.describe('sheets: file open / download round-trips', () => {
         box: [600, 400],
         logged: true,
       },
-      'small box 500 x 500 (the 250,000 px floor): emoji, size 800': {
-        make: (n) => text(n, 800, glyphs(n, 0x1f300)),
+      'small box 500 x 500 (the 250,000 px floor): CJK, size 800': {
+        make: (n) => text(n, 800, glyphs(n, 0x4e00)),
         box: [500, 500],
       },
-      'small box 600 x 400: emoji, stroke 30': {
-        make: (n) => text(n, 1000, glyphs(n, 0x1f300), ' stroke="#000" stroke-width="30"'),
+      'small box 600 x 400: CJK, stroke 30': {
+        make: (n) => text(n, 1000, glyphs(n, 0x4e00), ' stroke="#000" stroke-width="30"'),
         box: [600, 400],
       },
-      'small box 500 x 500: distinct emoji at size 100': {
-        make: (n) => text(n, 100, glyphs(n, 0x1f300)),
+      'small box 500 x 500: distinct CJK at size 100': {
+        make: (n) => text(n, 100, glyphs(n, 0x4e00)),
         box: [500, 500],
       },
       'path, plain fill': (n) => doc(`<path fill="#369" d="${lpath(n)}"/>`),
@@ -1137,11 +1137,11 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
         ),
-      'rects, gradient of 100 stops (600 x 400)': {
+      'rects, gradient of 40 stops (600 x 400)': {
         make: (n) =>
           doc(
             `<g fill="url(#g)">${rects(n, '')}</g>`,
-            `<linearGradient id="g">${stops(100)}</linearGradient>`
+            `<linearGradient id="g">${stops(40)}</linearGradient>`
           ),
         box: [600, 400],
       },
@@ -1270,11 +1270,23 @@ test.describe('sheets: file open / download round-trips', () => {
       for (const px of [800 * 500, 600 * 400, 500 * 500, 150 * 100, 1])
         expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
 
-    // one emoji of the size of the picture (184 ms cold in WebKit at 0.4 MP, over the margin of 1.5) is a placeholder at the large boxes; at a size of 0.8 of the picture it is drawn (the family above)
-    for (const px of [800 * 500, 1500 * 1000])
-      expect(admittedAt(text(1, 1000, glyphs(1, 0x1f300)), px), `one emoji at 1000, ${px} px`).toBe(
-        false
-      );
+    // text that holds an emoji or a symbol is a placeholder at every box and size: the first one a WebKit process paints costs 180 to 300 ms whatever it is (280 ms for one at 800 px, 190 ms at 12 px, 214 ms for an arrow; E2E runs 47868617666, 47884758538, 47887747477)
+    for (const [name, svg] of Object.entries({
+      'one emoji at 1000': text(1, 1000, glyphs(1, 0x1f300)),
+      'one emoji at 12': text(1, 12, glyphs(1, 0x1f300)),
+      'one emoji at 800': text(1, 800, glyphs(1, 0x1f300)),
+      'one arrow': text(1, 800, glyphs(1, 0x2190)),
+      'one emoji in a clip path': doc(
+        `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${glyphs(1, 0x1f300)}</text></g>`,
+        '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
+      ),
+      'a gradient of 100 stops, one rect': grads(
+        1,
+        `<linearGradient id="g">${stops(100)}</linearGradient>`
+      ),
+    }))
+      for (const px of [800 * 500, 1500 * 1000, 600 * 400, 150 * 100, 1])
+        expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
 
     // the path of review 8 (7.1 s in a canvas of 1200 x 800) is refused at that box and at any other
     seed = 1;
@@ -1283,7 +1295,7 @@ test.describe('sheets: file open / download round-trips', () => {
     for (const px of [1200 * 800, 1500 * 1000, 100 * 100, 1])
       expect(svgOverBudget(r8.weight as number, px)).toBe(true);
 
-    // the text of review 9 (distinct emoji at a large size: 4.4 s for 816 of them at 1500 x 1000, and a crash at 5000) is refused at every box, and so is a size that is not a plain number
+    // the text of review 9 (distinct glyphs at a large size: 4.4 s for 816 of them at 1500 x 1000, and a crash at 5000) is refused at every box, and so is a size that is not a plain number
     for (const [count, size] of [
       [80, 1000],
       [816, 1000],
@@ -1291,10 +1303,10 @@ test.describe('sheets: file open / download round-trips', () => {
       [20, 1000000],
     ] as const)
       for (const px of [1500 * 1000, 600 * 400, 150 * 100, 1]) {
-        const info = sniffImage(Buffer.from(text(count, size, glyphs(count, 0x1f300))));
+        const info = sniffImage(Buffer.from(text(count, size, glyphs(count, 0x4e00))));
         expect(
           info.weight !== undefined && svgOverBudget(info.weight, px),
-          `${count} emoji at ${size}, ${px} px`
+          `${count} CJK glyphs at ${size}, ${px} px`
         ).toBe(true);
       }
     // text in a root that slices (review 11: the glyph is scaled by the larger of the two ratios of the box, 30000 x 50 or 1500 x 1000) has no bound: refused at every box
