@@ -349,16 +349,18 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       gradient: 4.2,
       gradientSpread: 80,
       gradientRadial: 12,
+      gradientRadialFixed: 60,
       gradientFixed: 40,
       stop: 0.04,
       layer: 12,
       alpha: 1,
       run: 3,
       glyph: 0.1,
-      glyphPlaced: 0.8,
+      glyphPlaced: 1.6,
       glyphDistinct: 20,
       glyphAscii: 1,
       glyphStroke: 20,
+      clipUse: 10,
       clipElement: 1,
       clipSegment: 0.15,
       clipEvenodd: 0.3,
@@ -422,11 +424,11 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     near(weightOf(plain(' spreadMethod="pad"') + use), base);
     near(weightOf(plain(' spreadMethod="reflect"') + use), base + W.gradientSpread);
     near(weightOf(plain(' spreadMethod="repeat"') + use), base + W.gradientSpread);
-    near(weightOf(`<radialGradient id="g" fx="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread + W.gradientRadial);
-    near(weightOf(`<radialGradient id="g" fy="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread + W.gradientRadial);
+    near(weightOf(`<radialGradient id="g" fx="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread + W.gradientRadial + W.gradientRadialFixed);
+    near(weightOf(`<radialGradient id="g" fy="0.9"><stop offset="0"/></radialGradient>${use}`), base + W.gradientSpread + W.gradientRadial + W.gradientRadialFixed);
     // a radial gradient weighs more for each shape, wherever it is in the document, and a linear one does not
-    near(weightOf(`<radialGradient id="g"><stop offset="0"/></radialGradient>${use}`), base + W.gradientRadial);
-    near(weightOf(`<radialGradient id="h"/>${plain('') + use}`), base + W.gradientRadial);
+    near(weightOf(`<radialGradient id="g"><stop offset="0"/></radialGradient>${use}`), base + W.gradientRadial + W.gradientRadialFixed);
+    near(weightOf(`<radialGradient id="h"/>${plain('') + use}`), base + W.gradientRadial + W.gradientRadialFixed);
     // (a rect that is not a gradient has no such thing: the attribute is on a shape, which is not a gradient)
     near(weightOf('<rect fx="1" spreadMethod="reflect"/>'), W.element);
     near(weightOf(plain(' spreadMethod="reflect"') + use + '<rect/>'), base + W.element + W.gradientSpread);
@@ -546,10 +548,10 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     const clip = (attrs: string): string => `<clipPath id="c"${attrs}><path d="M0 0 L1 1"/><rect/></clipPath>`;
     const use = '<rect clip-path="url(#c)"/>';
     near(weightOf(clip('')), 0);
-    near(weightOf(clip('') + use), W.element + W.clipElement * 2 + 4 * W.clipSegment);
-    near(weightOf(clip('') + use + use), 2 * W.element + 2 * (W.clipElement * 2 + 4 * W.clipSegment));
-    near(weightOf(clip(' clip-rule="evenodd"') + use), W.element + W.clipElement * 2 + 4 * (W.clipSegment + W.clipEvenodd));
-    near(weightOf(clip('') + `<g clip-path="url(#c)"><rect/><rect/></g>`), 2 * W.element + W.clipElement * 2 + 4 * W.clipSegment);
+    near(weightOf(clip('') + use), W.element + W.clipUse + W.clipElement * 2 + 4 * W.clipSegment);
+    near(weightOf(clip('') + use + use), 2 * W.element + 2 * (W.clipUse + W.clipElement * 2 + 4 * W.clipSegment));
+    near(weightOf(clip(' clip-rule="evenodd"') + use), W.element + W.clipUse + W.clipElement * 2 + 4 * (W.clipSegment + W.clipEvenodd));
+    near(weightOf(clip('') + `<g clip-path="url(#c)"><rect/><rect/></g>`), 2 * W.element + W.clipUse + W.clipElement * 2 + 4 * W.clipSegment);
     // (a clip path with no id cannot be used, and what is in it is not painted)
     near(weightOf('<clipPath><rect/></clipPath>'), 0);
   });

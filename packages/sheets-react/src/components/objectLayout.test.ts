@@ -433,7 +433,7 @@ describe('an SVG is charged by the weight of its geometry and the bitmap it is p
   // 154 KB: 4,800 full-cover rects that inherit one radial gradient
   const rectsOf = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><radialGradient id="g"><stop offset="0" stop-color="#f00"/></radialGradient></defs><g fill="url(#g)">${'<rect x="0" y="0" width="1000" height="1000"/>'.repeat(4800)}</g></svg>`);
   // 100 of the polylines: a payload that is within the budget at a small box
-  const fewPolylines = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(60)}</g></svg>`);
+  const fewPolylines = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(30)}</g></svg>`);
   // the payload of review 8: one path of 99 KB of random segments, evenodd, a stroke of 40, round joins, 50% opacity (7.1 s in a canvas of 1200 x 800)
   const r8 = ((): Uint8Array => {
     let seed = 7;
@@ -450,7 +450,7 @@ describe('an SVG is charged by the weight of its geometry and the bitmap it is p
   const sized = (w: number, h: number, vw = 1200, vh = 800): RasterSize => rasterSize(w, h, vw, vh);
   const over = (d: Drawn): boolean => d.type === 'box' && d.label.includes('xlsx.images.svgOverBudget');
 
-  it('is a placeholder with the loss id for each payload at the box sizes measured: 1,800 polylines at 1200x800 and at the 4,800 rects, the path of review 8 at 1200x800 and at any box; 60 polylines are drawn at 400x300 and 100x100', () => {
+  it('is a placeholder with the loss id for each payload at the box sizes measured: 1,800 polylines at 1200x800 and at the 4,800 rects, the path of review 8 at 1200x800 and at any box; 30 polylines are drawn at 400x300 and 100x100', () => {
     const cache = new ImageCache();
     expect(over(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(1200, 800)))).toBe(true);
     expect(over(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(2400, 1600)))).toBe(true);

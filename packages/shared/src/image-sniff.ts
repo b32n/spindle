@@ -35,8 +35,8 @@ export const MAX_SVG_RASTER_PX = 1_500_000;
 /** The fewest pixels a paint is charged for: what a path costs to flatten and a clip to apply does not shrink with the bitmap (a path of 8,000 segments took 150 to 320 ms in a bitmap of 200 x 150), so a small box is charged as a quarter of a megapixel. */
 export const MIN_SVG_COST_PX = 250_000;
 
-/** The most paint cost (`svgPaintCost`) one SVG may have. Over it the SVG is kept and not drawn (`xlsx.images.svgOverBudget`). */
-export const MAX_SVG_PAINT_COST = 125;
+/** The most paint cost (`svgPaintCost`) one SVG may have. Over it the SVG is kept and not drawn (`xlsx.images.svgOverBudget`). It was 125 until WebKit on the CI runner, uncached, measured 150 to 260 ms for the worst shapes of that budget, with 75 to 110 ms of a paint and an encode that any picture costs there: 60 leaves the worst measured shape of each family under 250 ms in WebKit, Firefox and Chrome. */
+export const MAX_SVG_PAINT_COST = 60;
 
 /** The paint cost of an SVG of paint `weight` painted into a bitmap of `px` pixels (taken as at least `MIN_SVG_COST_PX` and at most `MAX_SVG_RASTER_PX`), in weight times megapixels. */
 export const svgPaintCost = (weight: number, px: number): number => (weight * Math.min(Math.max(px, MIN_SVG_COST_PX), MAX_SVG_RASTER_PX)) / 1_000_000;

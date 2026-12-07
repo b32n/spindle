@@ -250,18 +250,18 @@ describe('the paint cost of an SVG: the weight of its geometry times the pixels 
     expect([MAX_SVG_RASTER_PX, MIN_SVG_COST_PX]).toEqual([1_500_000, 250_000]);
   });
 
-  it('is over the budget of a picture past 125 units, exactly, at any box: a small box is charged a quarter of a megapixel, a large one the bound of the bitmap', () => {
-    expect(MAX_SVG_PAINT_COST).toBe(125);
-    expect(svgOverBudget(125, 1_000_000)).toBe(false);
-    expect(svgOverBudget(125.1, 1_000_000)).toBe(true);
-    // at a quarter of a megapixel and under (a small logo, a thumbnail) 500 is the most, and at 1.5 MP and over 83.3
-    expect(svgOverBudget(500, 1)).toBe(false);
-    expect(svgOverBudget(500.1, 1)).toBe(true);
-    expect(svgOverBudget(83.3, 30_000_000)).toBe(false);
-    expect(svgOverBudget(83.4, 30_000_000)).toBe(true);
-    // the payloads of review 7 (1,800 polylines of an inherited gradient, 4,800 rects) at 1200x800 are over, as one of 150 plain elements is not at any box
+  it('is over the budget of a picture past 60 units, exactly, at any box: a small box is charged a quarter of a megapixel, a large one the bound of the bitmap', () => {
+    expect(MAX_SVG_PAINT_COST).toBe(60);
+    expect(svgOverBudget(60, 1_000_000)).toBe(false);
+    expect(svgOverBudget(60.1, 1_000_000)).toBe(true);
+    // at a quarter of a megapixel and under (a small logo, a thumbnail) 240 is the most, and at 1.5 MP and over 40
+    expect(svgOverBudget(240, 1)).toBe(false);
+    expect(svgOverBudget(240.1, 1)).toBe(true);
+    expect(svgOverBudget(40, 30_000_000)).toBe(false);
+    expect(svgOverBudget(40.1, 30_000_000)).toBe(true);
+    // the payloads of review 7 (1,800 polylines of an inherited gradient, 4,800 rects) at 1200x800 are over, as one of 100 plain elements is not at any box
     expect(svgOverBudget(1800 * 2, 960_000)).toBe(true);
-    expect(svgOverBudget(150 * SVG_WEIGHTS.element, 30_000_000)).toBe(false);
+    expect(svgOverBudget(100 * SVG_WEIGHTS.element, 30_000_000)).toBe(false);
   });
 
   it('is told of a part at the extent the file gives its object, in EMU: a weight of 200 at 1200x800 px is over, at 100x100 px or with no extent (96x32) it is not', () => {
@@ -270,8 +270,8 @@ describe('the paint cost of an SVG: the weight of its geometry times the pixels 
     expect(svgOverBudgetAt(200)).toBe(false);
     expect(svgOverBudgetAt(90_000)).toBe(true);
     // the same decision as the editor's for a box of that size
-    expect(svgOverBudgetAt(84, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(true);
-    expect(svgOverBudgetAt(83, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(false);
+    expect(svgOverBudgetAt(40.1, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(true);
+    expect(svgOverBudgetAt(40, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(false);
   });
 
   it('refuses the payload of review 8 at the size it froze the page at and at every other, and a plain fill of the same path at that size too', () => {

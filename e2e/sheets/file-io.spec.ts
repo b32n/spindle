@@ -1039,10 +1039,10 @@ test.describe('sheets: file open / download round-trips', () => {
         (_, i) =>
           `<stop offset="${(i / n).toFixed(4)}" stop-color="#${((i * 977) % 4096).toString(16).padStart(3, '0')}"/>`
       ).join('');
-    const clipped = (clip: string): string =>
+    const clipped = (clip: string, uses = 3): string =>
       doc(
         Array.from(
-          { length: 30 },
+          { length: uses },
           () => '<rect clip-path="url(#c)" width="1000" height="1000" fill="#369"/>'
         ).join(''),
         `<clipPath id="c">${clip}</clipPath>`
@@ -1077,14 +1077,14 @@ test.describe('sheets: file open / download round-trips', () => {
         ),
       ...Object.fromEntries(
         [100, 500, 2000].map((size) => [
-          `text, size sweep ${size}, distinct emoji${size === 2000 ? ' (1000 x 600)' : ''}`,
+          `text, size sweep ${size}, distinct emoji${size === 2000 ? ' (600 x 400)' : ''}`,
           {
             make: (n: number) => text(n, size, glyphs(n, 0x1f300)),
-            box: size === 2000 ? [1000, 600] : [1500, 1000],
+            box: size === 2000 ? [600, 400] : [1500, 1000],
           },
         ])
       ),
-      'rects, radial gradient with a focal point at the edge, reflect, 40 stops (1000 x 600: at 1500 x 1000 one is over the budget)':
+      'rects, radial gradient with a focal point at the edge, reflect, 40 stops (600 x 400: at 1500 x 1000 one is over the budget)':
         {
           make: (n) =>
             grads(
@@ -1094,9 +1094,9 @@ test.describe('sheets: file open / download round-trips', () => {
                 '</radialGradient>'
               )
             ),
-          box: [1000, 600],
+          box: [600, 400],
         },
-      'rects, radial gradient of a tiny radius, repeat, 40 stops (1000 x 600)': {
+      'rects, radial gradient of a tiny radius, repeat, 40 stops (600 x 400)': {
         make: (n) =>
           grads(
             n,
@@ -1105,9 +1105,9 @@ test.describe('sheets: file open / download round-trips', () => {
               '</radialGradient>'
             )
           ),
-        box: [1000, 600],
+        box: [600, 400],
       },
-      'rects, linear gradient of a tiny vector, repeat, 40 stops (1000 x 600)': {
+      'rects, linear gradient of a tiny vector, repeat, 40 stops (600 x 400)': {
         make: (n) =>
           grads(
             n,
@@ -1116,12 +1116,14 @@ test.describe('sheets: file open / download round-trips', () => {
               '</linearGradient>'
             )
           ),
-        box: [1000, 600],
+        box: [600, 400],
       },
-      'rects, plain radial gradient, 40 stops': (n) =>
-        grads(n, GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')),
-      'small box 500 x 500 (the 250,000 px floor): emoji, size 4000': {
-        make: (n) => text(n, 4000, glyphs(n, 0x1f300)),
+      'rects, plain radial gradient, 40 stops (600 x 400)': {
+        make: (n) => grads(n, GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')),
+        box: [600, 400],
+      },
+      'small box 500 x 500 (the 250,000 px floor): emoji, size 3000': {
+        make: (n) => text(n, 3000, glyphs(n, 0x1f300)),
         box: [500, 500],
       },
       'small box 600 x 400: emoji, stroke 30': {
@@ -1162,16 +1164,22 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
         ),
-      'rects, gradient of 100 stops': (n) =>
-        doc(
-          `<g fill="url(#g)">${rects(n, '')}</g>`,
-          `<linearGradient id="g">${stops(100)}</linearGradient>`
-        ),
-      'polylines of review 7 (inherited gradient, stroke 900, opacity .6)': (n) =>
-        doc(
-          `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
-          GRADIENT
-        ),
+      'rects, gradient of 100 stops (600 x 400)': {
+        make: (n) =>
+          doc(
+            `<g fill="url(#g)">${rects(n, '')}</g>`,
+            `<linearGradient id="g">${stops(100)}</linearGradient>`
+          ),
+        box: [600, 400],
+      },
+      'polylines of review 7 (inherited gradient, stroke 900, opacity .6) (600 x 400)': {
+        make: (n) =>
+          doc(
+            `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
+            GRADIENT
+          ),
+        box: [600, 400],
+      },
       'rects, opacity layers': (n) =>
         doc(
           rects(
@@ -1195,12 +1203,14 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="1000" fill="#369" stroke="#000" stroke-width="40">${'W'.repeat(Math.min(n, 1999))}</text>`
         ),
-      'clip path of one path, 30 uses': (n) => clipped(`<path d="${lpath(n)}"/>`),
-      'clip path of one evenodd path, 30 uses (1000 x 600)': {
+      'clip path, n uses of a clip of one circle': (n) =>
+        clipped('<circle cx="500" cy="500" r="300"/>', n),
+      'clip path of one path, 3 uses': (n) => clipped(`<path d="${lpath(n)}"/>`),
+      'clip path of one evenodd path, 3 uses (600 x 400)': {
         make: (n) => clipped(`<path clip-rule="evenodd" d="${lpath(n)}"/>`),
-        box: [1000, 600],
+        box: [600, 400],
       },
-      'clip path of circles, 30 uses': (n) =>
+      'clip path of circles, 3 uses': (n) =>
         clipped(
           Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
         ),
