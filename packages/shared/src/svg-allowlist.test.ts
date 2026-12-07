@@ -1,13 +1,30 @@
-import { MAX_SVG_DEPTH, MAX_SVG_ELEMENTS, svgIsDrawable } from './svg-allowlist';
+import {
+  MAX_SVG_DEFINITIONS,
+  MAX_SVG_DEPTH,
+  MAX_SVG_ELEMENTS,
+  MAX_SVG_PATH_DATA,
+  MAX_SVG_REFERENCES,
+  MAX_SVG_TEXT,
+  MAX_SVG_TRANSFORM,
+  svgIsDrawable,
+} from './svg-allowlist';
 
 const NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
 const doc = (inner: string, attrs = ''): string => `<svg ${NS}${attrs}>${inner}</svg>`;
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==';
 
+// the payload of review 6: each clip path clips by the one before it, and each rect uses the last
+const chain = (n: number, m: number): string =>
+  doc(
+    Array.from({ length: n }, (_, i) => `<clipPath id="c${i}"${i > 0 ? ` clip-path="url(#c${i - 1})"` : ''}><circle cx="1500" cy="1500" r="1499.00${i}"/></clipPath>`).join('') +
+      `<rect width="3000" height="3000" clip-path="url(#c${n - 1})"/>`.repeat(m)
+  );
+
 describe('svgIsDrawable: a real parse against an allow-list', () => {
   it('has bounds with names', () => {
     expect(MAX_SVG_ELEMENTS).toBe(5000);
     expect(MAX_SVG_DEPTH).toBe(32);
+    expect([MAX_SVG_REFERENCES, MAX_SVG_DEFINITIONS, MAX_SVG_PATH_DATA, MAX_SVG_TEXT, MAX_SVG_TRANSFORM]).toEqual([32, 16, 100_000, 2000, 256]);
   });
 
   const PLAIN: Array<[string, string]> = [
@@ -16,12 +33,19 @@ describe('svgIsDrawable: a real parse against an allow-list', () => {
     ['a gradient that continues another by a link to it', doc('<linearGradient id="a" xlink:href="#b"/><radialGradient id="b" href="#a"/>')],
     ['text with the predefined entities, a title and a description', doc('<title>T &amp; U</title><desc>see http://example.com &lt;x&gt; &quot;&apos;</desc><text x="1" y="2" font-family="Arial" xml:space="preserve">hi <tspan dx="1">there</tspan></text>')],
     ['shapes and a clip path', doc('<clipPath id="c"><circle cx="1" cy="1" r="1"/></clipPath><g clip-path="url(#c)" transform="translate(1,2) scale(2)" opacity="0.5"><ellipse rx="1" ry="2"/><line x1="0" x2="1"/><polyline points="0,0 1,1"/><polygon points="0,0 1,1 2,0"/><path d="M0 0L9 9z" stroke="black" stroke-width="2"/></g>')],
-    ['a style attribute of plain declarations', doc('<rect style="fill:red;stroke:#000" width="1" height="1"/>')],
+    ['a style attribute of plain declarations, with white space and an empty one', doc('<rect style=" fill : red ;; stroke:#000; stroke-width:2;" width="1" height="1"/>')],
+    ['a style that paints with a gradient', doc('<linearGradient id="g"/><rect style="fill:url(#g)" width="1" height="1"/>')],
+    ['a clip path that is used by a shape and a group', doc('<clipPath id="c"><rect width="1" height="1"/></clipPath><rect clip-path="url(#c)"/><g style="clip-path:url(#c)"/>')],
+    ['a clip path that is used before it is defined', doc('<rect clip-path="url(#c)"/><clipPath id="c"/>')],
+    ['references at the limit', doc('<clipPath id="c"/>' + '<rect clip-path="url(#c)"/>'.repeat(32))],
+    ['definitions at the limit', doc(Array.from({ length: 16 }, (_, k) => `<clipPath id="c${k}"/>`).join(''))],
+    ['path data at the limit', doc(`<path d="${'M0 0 '.repeat(20_000)}"/>`)],
+    ['a transform at the limit', doc(`<g transform="${'t'.repeat(256)}"/>`)],
     ['a nested svg', doc('<svg x="1" y="1" width="2" height="2"><rect/></svg>')],
     ['a comment that holds markup, quotes and a namespace declaration, which is never read', doc('<!-- xmlns=" --><rect width="1" height="1"/><!-- " --><!-- <image href="x"/> &#117; \\ -->')],
     ['a declaration, a byte order of nothing, comments around the root, single quotes and a prefix', `<?xml version='1.1' encoding="UTF-8" standalone="yes"?>\n<!-- a -->\n<s:svg xmlns:s='http://www.w3.org/2000/svg'  viewBox="0 0 1 1" >\n <s:rect\n  width='1'\n/>\n</s:svg>\n<!-- b -->\n`],
     ['a nested default namespace of the same address', doc('<g xmlns="http://www.w3.org/2000/svg"><rect/></g>')],
-    ['a prefixed link', `<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink"><linearGradient xlink:href="#a" x:href="#a" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg>`],
+    ['a prefixed link', `<svg xmlns="http://www.w3.org/2000/svg" xmlns:x="http://www.w3.org/1999/xlink"><linearGradient id="a"/><linearGradient xlink:href="#a" x:href="#a" xmlns:xlink="http://www.w3.org/1999/xlink"/></svg>`],
   ];
   it.each(PLAIN)('draws %s', (_n, text) => {
     expect(svgIsDrawable(text)).toBe(true);
@@ -131,6 +155,55 @@ describe('svgIsDrawable: a real parse against an allow-list', () => {
     ['a closing parenthesis alone', doc('<rect transform="1)"/>')],
     ['a closing parenthesis before a call', doc('<rect transform=") translate(1)"/>')],
     ['a closing parenthesis after a call', doc('<rect transform="translate(1))"/>')],
+    // review 6: render cost by references (a chain of clip paths and many shapes that use the last costs the product of the two)
+    ['r6: a chain of 300 clip paths and 300 rects that use the last (N = M = 300, 46 KB, 9 to 19 s in Chrome)', chain(300, 300)],
+    ['r6: the same at N = M = 600', chain(600, 600)],
+    ['a chain of two clip paths', doc('<clipPath id="a"/><clipPath id="b" clip-path="url(#a)"/><rect clip-path="url(#b)"/>')],
+    ['a clip path that clips itself', doc('<clipPath id="a" clip-path="url(#a)"/>')],
+    ['a clip path that clips by the style', doc('<clipPath id="a"/><clipPath id="b" style="clip-path:url(#a)"/>')],
+    ['a clip inside a clip path (a shape of it clipped by another clip path)', doc('<clipPath id="a"/><clipPath id="b"><circle clip-path="url(#a)"/></clipPath>')],
+    ['a clip inside a group of a clip path', doc('<clipPath id="a"/><clipPath id="b"><g><circle style="clip-path:url(#a)"/></g></clipPath>')],
+    ['more references than the limit', doc('<clipPath id="c"/>' + '<rect clip-path="url(#c)"/>'.repeat(33))],
+    ['more references than the limit, of gradient paints', doc('<linearGradient id="g"/>' + '<rect fill="url(#g)" stroke="url(#g)"/>'.repeat(17))],
+    ['more definitions than the limit', doc(Array.from({ length: 17 }, (_, k) => `<linearGradient id="g${k}"/>`).join(''))],
+    ['more definitions than the limit, clip paths and gradients together', doc(Array.from({ length: 9 }, (_, k) => `<clipPath id="c${k}"/><radialGradient id="g${k}"/>`).join(''))],
+    ['a reference to nothing', doc('<rect clip-path="url(#nothing)"/>')],
+    ['a paint that names nothing', doc('<rect fill="url(#nothing)"/>')],
+    ['a gradient link to nothing', doc('<linearGradient href="#nothing"/>')],
+    ['a prefixed gradient link to nothing', doc('<linearGradient xlink:href="#nothing"/>')],
+    ['a clip that names a gradient', doc('<linearGradient id="g"/><rect clip-path="url(#g)"/>')],
+    ['a paint that names a clip path', doc('<clipPath id="c"/><rect fill="url(#c)"/>')],
+    ['a stroke that names a rect', doc('<rect id="r"/><rect stroke="url(#r)"/>')],
+    ['a gradient link that names a clip path', doc('<clipPath id="c"/><linearGradient href="#c"/>')],
+    ['a reference in the style to nothing', doc('<rect style="fill:url(#nothing)"/>')],
+    ['a reference in an attribute that takes no reference', doc('<linearGradient id="g"/><rect stop-color="url(#g)"/>')],
+    ['a reference in a style property that takes no reference', doc('<linearGradient id="g"/><rect style="font-family:url(#g)"/>')],
+    ['a reference in the path data', doc('<linearGradient id="g"/><path d="url(#g)"/>')],
+    ['a link on a shape', doc('<rect id="r"/><rect href="#r"/>')],
+    ['a link on a group', doc('<clipPath id="c"/><g xlink:href="#c"/>')],
+    ['two elements with one id', doc('<clipPath id="c"/><clipPath id="c"/>')],
+    ['two shapes with one id', doc('<rect id="a"/><rect id="a"/>')],
+    ['path data over the limit', doc(`<path d="${'M0 0 '.repeat(25_000)}"/>`)],
+    ['path data over the limit in two paths', doc(`<path d="${'M0 0 '.repeat(12_500)}"/><polyline points="${'0,0 '.repeat(12_500)}"/>`)],
+    ['a transform over the limit', doc(`<g transform="${'t'.repeat(257)}"/>`)],
+    ['a gradient transform over the limit', doc(`<linearGradient gradientTransform="${'t'.repeat(257)}"/>`)],
+    ['text over the limit', doc(`<text>${'a'.repeat(2001)}</text>`)],
+    ['text over the limit in many runs', doc(`<text>${'<tspan>aaaaaaaaaa</tspan>'.repeat(201)}</text>`)],
+    // review 6: the stated rules hold in a style as in an attribute
+    ['a dash array in a style', doc('<path d="M0 0L9 9" style="stroke-dasharray:0.0004;stroke-width:40;stroke-linecap:round"/>')],
+    ['a filter in a style', doc('<rect style="filter:url(#f)"/>')],
+    ['a mask in a style', doc('<rect style="mask:url(#m)"/>')],
+    ['a marker in a style', doc('<rect style="marker-end:url(#m)"/>')],
+    ['a property that is not on the list in a style', doc('<rect style="fill:red;background:red"/>')],
+    ['a property in another case in a style', doc('<rect style="STROKE-DASHARRAY:1"/>')],
+    ['an id in a style', doc('<rect style="id:a"/>')],
+    ['a href in a style', doc('<rect style="href:#a"/>')],
+    ['a style in a style', doc('<rect style="style:fill:red"/>')],
+    ['a declaration with no colon', doc('<rect style="fill"/>')],
+    ['a declaration with a second colon', doc('<rect style="fill:red:blue"/>')],
+    ['a declaration that starts with a colon', doc('<rect style=":red"/>')],
+    ['a function that is not a colour in a style', doc('<rect style="fill:calc(1 + 2)"/>')],
+    ['a clip path in a style inside a clip path', doc('<clipPath id="a"/><clipPath id="b"><rect style="clip-path:url(#a)"/></clipPath>')],
   ];
   it.each(HOSTILE)('does not draw %s', (_n, text) => {
     expect(svgIsDrawable(text)).toBe(false);
@@ -152,6 +225,8 @@ describe('svgIsDrawable: a real parse against an allow-list', () => {
     expect(svgIsDrawable(doc(`<rect fill="${'a'.repeat(200_000)}"/>`))).toBe(true);
     expect(svgIsDrawable(doc(`<rect fill="${'('.repeat(100_000)}"/>`))).toBe(false);
     expect(svgIsDrawable(doc(`<rect fill="${'a('.repeat(100_000)}"/>`))).toBe(false);
+    expect(svgIsDrawable(doc(`<rect style="${'a;'.repeat(100_000)}"/>`))).toBe(false);
+    expect(svgIsDrawable(doc(`<rect style="${';'.repeat(200_000)}"/>`))).toBe(true);
     // (a loose bound that only a quadratic scan would pass: seconds, not milliseconds)
     expect(Date.now() - t0).toBeLessThan(5000);
   });
@@ -205,5 +280,46 @@ describe('svgIsDrawable: a real parse against an allow-list', () => {
       for (const f of FORBIDDEN) expect({ text, f: String(f), hit: f.test(oracle) }).toEqual({ text, f: String(f), hit: false });
     }
     expect(drawn).toBeGreaterThan(50);
+  });
+
+  // Chained references: documents built from clip paths, gradients, ids and references, in any order and nesting. Whatever is drawn is checked by an oracle that reads the text (not the parser): every
+  // reference names an element of the right kind, no clip path (or what is in it) is clipped, the references and the definitions are within the limits, and no id is used twice.
+  const REFERENCE_PIECES: readonly string[] = [
+    '<clipPath id="a">', '<clipPath id="b">', '<clipPath id="a" clip-path="url(#b)">', '<clipPath id="b" clip-path="url(#a)">', '</clipPath>', '<linearGradient id="g" href="#h"/>', '<linearGradient id="h" href="#g"/>',
+    '<radialGradient id="r"/>', '<rect clip-path="url(#a)"/>', '<rect clip-path="url(#b)"/>', '<circle style="clip-path:url(#a)"/>', '<rect fill="url(#g)"/>', '<rect stroke="url(#r)"/>', '<rect fill="url(#a)"/>',
+    '<g clip-path="url(#a)">', '<g clip-path="url(#nothing)">', '</g>', '<clipPath id="a"/>', '<linearGradient id="g"/>', '<rect style="fill:url(#h);clip-path:url(#b)"/>', '<rect id="a"/>',
+  ];
+  const oracleOk = (text: string, limits: { references: number; definitions: number }): void => {
+    const ids = new Map<string, string>();
+    for (const m of text.matchAll(/<(\w+)[^>]*?\bid="(\w+)"/g)) {
+      expect({ text, dup: m[2], seen: ids.has(m[2]) }).toEqual({ text, dup: m[2], seen: false });
+      ids.set(m[2], m[1]);
+    }
+    const uses = [...text.matchAll(/(clip-path|fill|stroke|href)(?:="|:)(?:url\()?#(\w+)/g)];
+    expect({ text, uses: uses.length <= limits.references }).toEqual({ text, uses: true });
+    for (const [, where, id] of uses) {
+      const kind = ids.get(id);
+      expect({ text, where, id, ok: where === 'clip-path' ? kind === 'clipPath' : kind === 'linearGradient' || kind === 'radialGradient' }).toEqual({ text, where, id, ok: true });
+    }
+    expect({ text, definitions: (text.match(/<(clipPath|linearGradient|radialGradient)[ >/]/g) ?? []).length <= limits.definitions }).toEqual({ text, definitions: true });
+    // (a clip path that carries a clip, or holds an element that does)
+    for (const m of text.matchAll(/<clipPath\b(?:[^>]*\/>|[^>]*>(?:(?!<\/clipPath>)[\s\S])*)/g)) expect({ text, clipped: /clip-path/.test(m[0]) }).toEqual({ text, clipped: false });
+  };
+  it('draws no chained, dangling or misplaced reference of a seeded stream of fragments, and bounds the ones it draws', () => {
+    let seed = 0xc11b;
+    const next = (m: number): number => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed % m;
+    };
+    let drawn = 0;
+    for (let k = 0; k < 20000; k++) {
+      let body = '';
+      for (let j = next(9); j >= 0; j--) body += REFERENCE_PIECES[next(REFERENCE_PIECES.length)];
+      const text = doc(body);
+      if (!svgIsDrawable(text, { references: 6, definitions: 4 })) continue;
+      drawn++;
+      oracleOk(text, { references: 6, definitions: 4 });
+    }
+    expect(drawn).toBeGreaterThan(100);
   });
 });

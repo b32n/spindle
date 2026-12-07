@@ -786,7 +786,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-34 pictures whose primary image is an SVG: the five that are not purely graphical (a script and a nested PNG, character references, a nested PNG hidden between a comment or a text that hold xmlns=", a blur filter) are placeholders (no image element, no script, no decoding), and the plain one is drawn', async ({
+  test('S-FIO-34 pictures whose primary image is an SVG: the seven that are not purely graphical (a script and a nested PNG, character references, a nested PNG hidden between a comment or a text that hold xmlns=", a blur filter, a chain of 300 clip paths used by 300 rects, a dash array in a style) are placeholders (no image element, no script, no decoding, and shown at once: the chain freezes a browser for seconds if it is drawn), and the plain one is drawn', async ({
     page,
   }) => {
     const root = path.resolve(__dirname, '../../fixtures/xlsx');
@@ -800,6 +800,7 @@ test.describe('sheets: file open / download round-trips', () => {
       .getByRole('dialog', { name: /Import/ })
       .getByRole('button', { name: /^Import( anyway)?$/ })
       .click();
+    const imported = Date.now();
 
     const objects = page.getByTestId('grid-objects');
     await slowExpect(objects).toBeVisible();
@@ -811,9 +812,18 @@ test.describe('sheets: file open / download round-trips', () => {
       .toBeGreaterThan(0);
     // the two that load other content are placeholders: no image element is made for either, so the browser never reads the SVG, never runs its script and never decodes what it holds
     await expect(objects.getByRole('img', { name: 'Script SVG' })).toHaveCount(0);
-    for (const name of ['Entity SVG', 'Comment SVG', 'Text SVG', 'Filter SVG'])
+    for (const name of [
+      'Entity SVG',
+      'Comment SVG',
+      'Text SVG',
+      'Filter SVG',
+      'Clip chain SVG',
+      'Style dash SVG',
+    ])
       await expect(objects.getByRole('img', { name })).toHaveCount(0);
-    await expect(objects.getByText('Picture (kept, not drawn)')).toHaveCount(5);
+    await expect(objects.getByText('Picture (kept, not drawn)')).toHaveCount(7);
+    // (the chain of clip paths is not drawn, so the tab is not held by it: all are in view within a bound that a drawn chain, 9 to 19 s in Chrome, would miss. The decision itself is asserted by the unit tests)
+    expect(Date.now() - imported).toBeLessThan(8000);
     // the only image in the overlay is the plain one, and no element of it has a background
     await expect(objects.locator('img')).toHaveCount(1);
     expect(
@@ -832,16 +842,19 @@ test.describe('sheets: file open / download round-trips', () => {
       )
     ).toBeUndefined();
 
-    // the list says five pictures are kept and not drawn, and the download keeps all six images as they were
+    // the list says seven pictures are kept and not drawn (and one is shown), and the download keeps all eight images as they were
     await page.getByTestId('preserved-content-button').click();
     await expect(page.getByTestId('preserved-sheet')).toContainText(
       'pictures (shown, not editable)'
+    );
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'pictures (kept, not drawn) (7)'
     );
     await page.keyboard.press('Escape');
     const original = await JSZip.loadAsync(file);
     const saved = await JSZip.loadAsync((await downloadXlsx(page)).bytes);
     const kept = Object.keys(original.files).filter((n) => /^xl\/media\/[^/]+$/.test(n));
-    expect(kept).toHaveLength(6);
+    expect(kept).toHaveLength(8);
     for (const name of kept) {
       expect(saved.file(name), name).not.toBeNull();
       expect(

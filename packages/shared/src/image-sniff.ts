@@ -151,7 +151,7 @@ function isSvg(b: Uint8Array): boolean {
 }
 
 /** What `bytes` are, by their signature (the Windows metafiles by theirs, an SVG by its root element), with the pixels the header gives. An SVG over `maxSvgBytes`, or one that is not purely graphical by the allow-list parse of `svgIsDrawable` (which `limits` bound), is `refused`. */
-export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTES, limits?: SvgLimits): ImageInfo {
+export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTES, limits?: Partial<SvgLimits>): ImageInfo {
   const b = bytes;
   if (b.length >= 8 && b[0] === 0x89 && ascii(b, 1, 'PNG\r\n\x1a\n')) return png(b);
   if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return jpeg(b);

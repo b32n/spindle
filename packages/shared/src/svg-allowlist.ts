@@ -8,10 +8,40 @@ export const MAX_SVG_ELEMENTS = 5000;
 /** The deepest nesting of an SVG that is drawn (an injectable limit of `svgIsDrawable`). */
 export const MAX_SVG_DEPTH = 32;
 
+/** The most references (`url(#id)` and `href="#id"`) an SVG that is drawn holds in all: each is a clip or a paint that the renderer applies again where it is used (an injectable limit of `svgIsDrawable`). */
+export const MAX_SVG_REFERENCES = 32;
+
+/** The most clip paths and gradients an SVG that is drawn defines in all (an injectable limit of `svgIsDrawable`). */
+export const MAX_SVG_DEFINITIONS = 16;
+
+/** The most characters of path data (`d` and `points`, all of them together) of an SVG that is drawn: a path costs the renderer in proportion to its segments (an injectable limit of `svgIsDrawable`). */
+export const MAX_SVG_PATH_DATA = 100_000;
+
+/** The most characters of text (in `text`, `tspan`, `title` and `desc`, all of them together) of an SVG that is drawn (an injectable limit of `svgIsDrawable`). */
+export const MAX_SVG_TEXT = 2000;
+
+/** The longest `transform` or `gradientTransform` of an SVG that is drawn: a list of a few transforms, not a thousand (an injectable limit of `svgIsDrawable`). */
+export const MAX_SVG_TRANSFORM = 256;
+
 export interface SvgLimits {
   elements: number;
   depth: number;
+  references: number;
+  definitions: number;
+  pathData: number;
+  text: number;
+  transform: number;
 }
+
+const DEFAULT_LIMITS: SvgLimits = {
+  elements: MAX_SVG_ELEMENTS,
+  depth: MAX_SVG_DEPTH,
+  references: MAX_SVG_REFERENCES,
+  definitions: MAX_SVG_DEFINITIONS,
+  pathData: MAX_SVG_PATH_DATA,
+  text: MAX_SVG_TEXT,
+  transform: MAX_SVG_TRANSFORM,
+};
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const XLINK_NS = 'http://www.w3.org/1999/xlink';
@@ -25,7 +55,8 @@ const ELEMENTS: ReadonlySet<string> = new Set([
 /** The elements whose text is drawn or read as a label: text anywhere else is not allowed. */
 const TEXT_ELEMENTS: ReadonlySet<string> = new Set(['text', 'tspan', 'title', 'desc']);
 
-// Presentation, geometry and paint attributes. Not here: `class`, `filter`, `mask`, `marker-*`, `stroke-dasharray` (a tiny dash on a long path is a loop for the renderer), event handlers, `src`.
+// Presentation, geometry and paint attributes, and the same list names the properties a `style` may set (but `id`, `style` and `href`, which are not properties). Not here: `class`, `filter`, `mask`,
+// `marker-*`, `stroke-dasharray` (a tiny dash on a long path is a loop for the renderer), event handlers, `src`.
 const ATTRIBUTES: ReadonlySet<string> = new Set([
   'id', 'version', 'viewBox', 'preserveAspectRatio', 'width', 'height', 'x', 'y', 'x1', 'x2', 'y1', 'y2', 'cx', 'cy', 'r', 'rx', 'ry', 'fx', 'fy', 'd', 'points', 'transform', 'gradientTransform',
   'gradientUnits', 'spreadMethod', 'clipPathUnits', 'clip-path', 'clip-rule', 'offset', 'fill', 'fill-opacity', 'fill-rule', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-linecap',
@@ -34,6 +65,16 @@ const ATTRIBUTES: ReadonlySet<string> = new Set([
 ]);
 
 // What a value may be made of: no quote, no `&` (so no character reference and no entity), no `<`, no `/` (so no address, no `//`), no `@` (no `@import`), no backslash (no CSS escape).
+/** The properties a `style` may set: the attributes of a drawing, as a property. */
+const STYLE_PROPERTIES: ReadonlySet<string> = new Set([...ATTRIBUTES].filter((a) => !['id', 'style', 'href', 'version', 'viewBox', 'preserveAspectRatio'].includes(a)));
+
+/** The elements that define what other elements refer to, and so are counted (`MAX_SVG_DEFINITIONS`). */
+const GRADIENTS: ReadonlySet<string> = new Set(['linearGradient', 'radialGradient']);
+
+// What a reference may name, by where it is: a paint is a gradient, a clip is a clip path. A reference that names anything else, or nothing in the document, is refused. A clip path (and what is in it)
+// may not itself be clipped, so a clip is never a chain and what a clip costs is the cost of its own shapes.
+const REFERENCE_KINDS: ReadonlyMap<string, 'gradient' | 'clipPath'> = new Map([['fill', 'gradient'], ['stroke', 'gradient'], ['href', 'gradient'], ['clip-path', 'clipPath']]);
+
 const VALUE_CHARS = /^[A-Za-z0-9 \t\r\n.,:;#%()_+-]*$/;
 const FRAGMENT = /^#[A-Za-z0-9_.-]+$/;
 const NUMBERS = /^[0-9eE.,+\- %\t\r\n]*$/;
@@ -79,6 +120,44 @@ function valueOk(name: string, value: string): boolean {
   return !VALUE_TOKENS.some((t) => lower.includes(t)) && callsOk(value);
 }
 
+type Reference = readonly ['gradient' | 'clipPath', string];
+
+/** The `url(#id)` ids in `v` (callsOk has already allowed no other address in a call). */
+function fragmentsOf(v: string): string[] {
+  return [...v.matchAll(/url\(#([^)]*)\)/gi)].map((m) => m[1]);
+}
+
+/**
+ * Whether `value` of the property `name` is allowed on an element named `local` (`clipped`: in a clip path or is one), with the references it makes added to `refs`. A style is checked
+ * declaration by declaration, each property against the same list as an attribute and with the same rules (a `:` in a value is never plain).
+ */
+function propertyOk(local: string, clipped: boolean, name: string, value: string, refs: Reference[], limits: SvgLimits): boolean {
+  if (name === 'style') {
+    for (const declaration of value.split(';')) {
+      if (declaration.trim() === '') continue;
+      const at = declaration.indexOf(':');
+      const property = declaration.slice(0, at).trim();
+      const v = declaration.slice(at + 1).trim();
+      if (at < 0 || v.includes(':') || !STYLE_PROPERTIES.has(property) || !propertyOk(local, clipped, property, v, refs, limits)) return false;
+    }
+    return true;
+  }
+  if (!valueOk(name, value)) return false;
+  if ((name === 'd' || name === 'points') && (limits.pathData -= value.length) < 0) return false;
+  if ((name === 'transform' || name === 'gradientTransform') && value.length > limits.transform) return false;
+  if (name === 'clip-path' && clipped) return false;
+  if (name === 'href') {
+    if (!GRADIENTS.has(local)) return false;
+    refs.push(['gradient', value.slice(1)]);
+    return true;
+  }
+  const fragments = fragmentsOf(value);
+  const kind = REFERENCE_KINDS.get(name);
+  if (fragments.length > 0 && kind === undefined) return false;
+  for (const id of fragments) refs.push([kind as 'gradient' | 'clipPath', id]);
+  return true;
+}
+
 interface Frame {
   name: string;
   local: string;
@@ -98,7 +177,13 @@ function resolve(stack: readonly Frame[], prefix: string): string | undefined {
  * a CDATA section, a processing instruction (other than the plain XML declaration at the very start), a namespace other than the two exact ones, an element or attribute not listed, a value that
  * is not plain, a second root and anything after the root but white space and comments. Comments are skipped to their end and never read. A single forward pass over `text`.
  */
-export function svgIsDrawable(text: string, limits: SvgLimits = { elements: MAX_SVG_ELEMENTS, depth: MAX_SVG_DEPTH }): boolean {
+export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}): boolean {
+  // (the data and the text are counted down in these copies)
+  const limits: SvgLimits = { ...DEFAULT_LIMITS, ...given };
+  let textLeft = limits.text;
+  const refs: Reference[] = [];
+  const ids = new Map<string, string>();
+  let definitions = 0;
   const n = text.length;
   let i = 0;
   if (text.startsWith('<?')) {
@@ -113,8 +198,8 @@ export function svgIsDrawable(text: string, limits: SvgLimits = { elements: MAX_
   for (;;) {
     const lt = text.indexOf('<', i);
     const chunk = text.slice(i, lt < 0 ? n : lt);
-    if (chunk.trim() !== '' && (stack.length === 0 || !TEXT_ELEMENTS.has(stack[stack.length - 1].local) || TEXT_REFUSED.test(chunk))) return false;
-    if (lt < 0) return rooted && stack.length === 0;
+    if (chunk.trim() !== '' && (stack.length === 0 || !TEXT_ELEMENTS.has(stack[stack.length - 1].local) || TEXT_REFUSED.test(chunk) || (textLeft -= chunk.length) < 0)) return false;
+    if (lt < 0) return rooted && stack.length === 0 && refs.length <= limits.references && refs.every(([kind, id]) => (kind === 'clipPath' ? ids.get(id) === 'clipPath' : GRADIENTS.has(ids.get(id) ?? '')));
     if (text.startsWith('<!--', lt)) {
       const end = text.indexOf('-->', lt + 4);
       if (end < 0) return false;
@@ -158,15 +243,23 @@ export function svgIsDrawable(text: string, limits: SvgLimits = { elements: MAX_
     frame.local = open[1].slice(colon + 1);
     if (resolve(stack, prefix) !== SVG_NS || !ELEMENTS.has(frame.local) || (!rooted && frame.local !== 'svg')) return false;
     rooted = true;
+    if (frame.local === 'clipPath' || GRADIENTS.has(frame.local)) definitions++;
+    if (definitions > limits.definitions) return false;
+    const clipped = stack.some((f) => f.local === 'clipPath');
     for (const [name, value] of attrs) {
       if (name === 'xmlns' || name.startsWith('xmlns:')) continue;
       const c = name.indexOf(':');
       if (c < 0) {
-        if (!ATTRIBUTES.has(name) || !valueOk(name, value)) return false;
+        if (!ATTRIBUTES.has(name) || !propertyOk(frame.local, clipped, name, value, refs, limits)) return false;
+        // (an id names one element, so that a reference names one)
+        if (name === 'id') {
+          if (ids.has(value)) return false;
+          ids.set(value, frame.local);
+        }
       } else {
         const p = name.slice(0, c);
         const local = name.slice(c + 1);
-        const ok = p === 'xml' ? local === 'space' && (value === 'preserve' || value === 'default') : local === 'href' && resolve(stack, p) === XLINK_NS && FRAGMENT.test(value);
+        const ok = p === 'xml' ? local === 'space' && (value === 'preserve' || value === 'default') : local === 'href' && resolve(stack, p) === XLINK_NS && FRAGMENT.test(value) && propertyOk(frame.local, clipped, 'href', value, refs, limits);
         if (!ok) return false;
       }
     }

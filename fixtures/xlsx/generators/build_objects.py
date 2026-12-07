@@ -154,10 +154,10 @@ def grid_objects(path):
 
 
 def grid_hostile_svg(path):
-    """Six pictures whose primary blip is an SVG (a hostile file can do what Excel never does): one with a script and a nested PNG as a data URL, one that writes `url(data:image/png...)` with character references in the text of a style, two that hide a nested PNG between a comment and a text that hold `xmlns="` (what a pattern that removed namespace declarations once ate), one with a blur filter over a huge box (cost), and a plain one (drawn)."""
+    """Eight pictures whose primary blip is an SVG (a hostile file can do what Excel never does): one with a script and a nested PNG as a data URL, one that writes `url(data:image/png...)` with character references in the text of a style, two that hide a nested PNG between a comment and a text that hold `xmlns="` (what a pattern that removed namespace declarations once ate), one with a blur filter over a huge box (cost), one that chains 300 clip paths and uses the last in 300 rects (review 6: about 300 x 300 clips, 9 to 19 s in Chrome), one that sets a dash array in a style attribute, and a plain one (drawn)."""
     b = X.Book(title="Hostile SVG")
     sh = b.sheet("Hostile")
-    sh.set(1, 1, "Six pictures whose image is an SVG: the five that run a script, load a nested image or are not purely graphical are placeholders, the plain one is drawn")
+    sh.set(1, 1, "Eight pictures whose image is an SVG: the seven that run a script, load a nested image, cost more than their size or are not purely graphical are placeholders, the plain one is drawn")
     nested = base64.b64encode(X.png(8, 8, fg=(200, 20, 20))).decode()
     ns = 'xmlns="http://www.w3.org/2000/svg" width="24" height="24"'
     media = {
@@ -168,13 +168,19 @@ def grid_hostile_svg(path):
         "image4.svg": f'<svg {ns}><!-- xmlns=" --><image width="24" height="24" href=\'data:image/png;base64,{nested}\'/><!-- " --></svg>'.encode(),
         "image5.svg": (f'<svg {ns}><desc>xmlns="</desc><style>a{{background:url(data:image/png;base64,{nested})}}</style><desc>"</desc><rect width="24" height="24" fill="#c83c1e"/></svg>').encode(),
         "image6.svg": f'<svg {ns}><filter id="f"><feGaussianBlur stdDeviation="100000"/></filter><rect width="9999999" height="9999999" filter="url(#f)"/></svg>'.encode(),
+        # a chain of 300 clip paths (each clipped by the one before) and 300 rects that use the last: the cost is the product (9 to 19 s in Chrome at 46 KB)
+        "image7.svg": (f'<svg {ns} viewBox="0 0 3000 3000">'
+                       + "".join(f'<clipPath id="c{i}"' + (f' clip-path="url(#c{i - 1})"' if i else "") + f'><circle cx="1500" cy="1500" r="1499.00{i}"/></clipPath>' for i in range(300))
+                       + '<rect width="3000" height="3000" clip-path="url(#c299)"/>' * 300 + '</svg>').encode(),
+        # the rule "no dash array" written in a style attribute, where it was not checked
+        "image8.svg": f'<svg {ns}><path d="M0 12L24 12" style="stroke-dasharray:0.0004;stroke-width:40;stroke-linecap:round" stroke="#c83c1e"/></svg>'.encode(),
     }
     for n, d in media.items():
         b.add(f"xl/media/{n}", d)
     rels = X.Rels()
     ids = {n: rels.add("image", f"../media/{n}") for n in media}
     anchors = "".join(f'<xdr:oneCellAnchor>{_from(1, 3 + 3 * i)}<xdr:ext cx="304800" cy="304800"/>{_pic(i + 1, name, ids[f"image{i + 1}.svg"])}</xdr:oneCellAnchor>'
-                      for i, name in enumerate(["Script SVG", "Entity SVG", "Plain SVG", "Comment SVG", "Text SVG", "Filter SVG"]))
+                      for i, name in enumerate(["Script SVG", "Entity SVG", "Plain SVG", "Comment SVG", "Text SVG", "Filter SVG", "Clip chain SVG", "Style dash SVG"]))
     _drawing(b, sh, anchors, rels)
     b.write(path)
 

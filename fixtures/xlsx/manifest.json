@@ -547,7 +547,7 @@
         "images.svg",
         "images.oneCell"
       ],
-      "notes": "Six one-cell pictures whose primary image is an SVG, as a hostile file can write and Excel does not: one holds a script and a nested PNG as a data URL, one writes url(data:image/png...) with character references in the text of a style, two hide a nested PNG between a comment and a text that hold xmlns=\" (what a pattern once ate), one is a blur filter over a huge box, and one is plain. The editor draws only the plain one (the allow-list parse of an SVG, which refuses every element and attribute not on the list); the other five are labelled placeholders, and nothing runs or decodes (the end-to-end test S-FIO-34 opens it in a browser).",
+      "notes": "Eight one-cell pictures whose primary image is an SVG, as a hostile file can write and Excel does not: one holds a script and a nested PNG as a data URL, one writes url(data:image/png...) with character references in the text of a style, two hide a nested PNG between a comment and a text that hold xmlns=\" (what a pattern once ate), one is a blur filter over a huge box, one chains 300 clip paths and uses the last in 300 rects (the cost is the product of the two: seconds in a browser), one sets a dash array in a style attribute, and one is plain. The editor draws only the plain one (the allow-list parse of an SVG, which refuses every element and attribute not on the list, every chain of references, and more references than a small limit); the other seven are labelled placeholders, and nothing runs or decodes (the end-to-end test S-FIO-34 opens it in a browser).",
       "generator": "generators/build_objects.py"
     },
     {

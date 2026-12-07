@@ -10,7 +10,7 @@
       "fragments": [],
       "parts": [
         {
-          "bytes": 3915,
+          "bytes": 5117,
           "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
           "name": "xl/drawings/drawing1.xml",
           "rels": [
@@ -43,9 +43,19 @@
               "id": "rId6",
               "kind": "image",
               "target": "xl/media/image6.svg"
+            },
+            {
+              "id": "rId7",
+              "kind": "image",
+              "target": "xl/media/image7.svg"
+            },
+            {
+              "id": "rId8",
+              "kind": "image",
+              "target": "xl/media/image8.svg"
             }
           ],
-          "sha256": "3e66a01dd6f7807b36f5dade0057224bf3551bfc3b5b9d1b9ffde30a93c87ab8"
+          "sha256": "9852330830b6fe1bd37111df531506d659f6b245e96b267fb4e6a9ac1a7a2ff7"
         },
         {
           "bytes": 376,
@@ -82,6 +92,18 @@
           "contentType": "image/svg+xml",
           "name": "xl/media/image6.svg",
           "sha256": "f1b33c4e9d7deab25acf54e72095c7d9913949aa61c0a89c2e0bf521d0b4da94"
+        },
+        {
+          "bytes": 46240,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image7.svg",
+          "sha256": "6b458a678231ec249c72173aab7c10e12e96a0bb37c1dd42f8f8e997bbf28afd"
+        },
+        {
+          "bytes": 178,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image8.svg",
+          "sha256": "e4fc63d977e03e4497d0c0b3f2864b07098928c807b8f0627692535cfb0f999e"
         }
       ],
       "rels": []
@@ -90,7 +112,7 @@
       {
         "cells": {
           "A1": {
-            "value": "Six pictures whose image is an SVG: the five that run a script, load a nested image or are not purely graphical are placeholders, the plain one is drawn"
+            "value": "Eight pictures whose image is an SVG: the seven that run a script, load a nested image, cost more than their size or are not purely graphical are placeholders, the plain one is drawn"
           }
         },
         "colCount": 100,
@@ -222,6 +244,48 @@
               "name": "Filter SVG",
               "parts": [
                 "xl/media/image6.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Clip chain SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B22"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Clip chain SVG",
+              "parts": [
+                "xl/media/image7.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Style dash SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B25"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Style dash SVG",
+              "parts": [
+                "xl/media/image8.svg"
               ],
               "size": {
                 "cx": 304800,
