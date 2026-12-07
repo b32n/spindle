@@ -484,12 +484,17 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
 
   it('weighs the text of a size that is not a plain number, or past the ratio, or with more glyphs than the cap, as unbounded (over every budget)', () => {
     const view = ' viewBox="0 0 100 100"';
-    for (const size of ['2em', '50%', 'calc(1+1)', 'large', '12pt', 'var(--s)', '-5', '1e999', '']) {
-      const style = size.startsWith('calc') || size.startsWith('var') ? `style="font-size: ${size}"` : `font-size="${size}"`;
+    const sizeAttr = (size: string): string => (size.startsWith('calc') || size.startsWith('var') ? `style="font-size: ${size}"` : `font-size="${size}"`);
+    // (a value that is allowed is unbounded; one that is not allowed at all, `calc(1+1)` and `var(--s)`, is refused as a whole and has no weight)
+    for (const size of ['2em', '50%', 'large', '12pt', '-5', '1e999', '']) {
       const stats = { elements: 0, weight: 0 };
-      // (a value that is not allowed at all, `var(--s)`, is refused as a whole; the others are allowed and unbounded)
-      const ok = svgIsDrawable(doc(`<text ${style}>a</text>`, view), {}, stats);
-      if (ok) expect(stats.weight).toBe(SVG_UNBOUNDED_WEIGHT);
+      expect(svgIsDrawable(doc(`<text ${sizeAttr(size)}>a</text>`, view), {}, stats)).toBe(true);
+      expect(stats.weight).toBe(SVG_UNBOUNDED_WEIGHT);
+    }
+    for (const size of ['calc(1+1)', 'var(--s)']) {
+      const stats = { elements: 0, weight: 0 };
+      expect(svgIsDrawable(doc(`<text ${sizeAttr(size)}>a</text>`, view), {}, stats)).toBe(false);
+      expect(stats.weight).toBe(0);
     }
     expect(weightOf('<text font-size="2em">a</text>', view)).toBe(SVG_UNBOUNDED_WEIGHT);
     expect(weightOf('<text font-size="50%">a</text>', view)).toBe(SVG_UNBOUNDED_WEIGHT);
@@ -516,6 +521,18 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     const glyphs = (n: number): string => Array.from({ length: n }, (_, i) => String.fromCodePoint(0x4e00 + i)).join('');
     expect(weightOf(`<text font-size="1">${glyphs(MAX_SVG_GLYPHS)}</text>`, view)).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
     expect(weightOf(`<text font-size="1">${glyphs(MAX_SVG_GLYPHS + 1)}</text>`, view)).toBe(SVG_UNBOUNDED_WEIGHT);
+  });
+
+  it('weighs text in a root that slices as unbounded, whatever the sizes (the scale is the larger of the two ratios of a box the model does not see), and text in a root that meets or sets none as it did', () => {
+    for (const attrs of [' viewBox="0 0 30000 50" preserveAspectRatio="xMidYMid slice"', ' viewBox="0 0 100 100" preserveAspectRatio="xMinYMin  slice"', ' viewBox="0 0 100 100" preserveAspectRatio="none slice"']) {
+      expect(weightOf('<text font-size="1">a</text>', attrs)).toBe(SVG_UNBOUNDED_WEIGHT);
+      expect(weightOf('<tspan font-size="1">a</tspan>', attrs)).toBe(SVG_UNBOUNDED_WEIGHT);
+      // (a shape in it is no text)
+      expect(weightOf('<rect width="5" height="5"/>', attrs)).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    }
+    for (const attrs of [' viewBox="0 0 30000 50" preserveAspectRatio="xMidYMid meet"', ' viewBox="0 0 100 100" preserveAspectRatio="none"', ' viewBox="0 0 100 100"']) {
+      expect(weightOf('<text font-size="1">a</text>', attrs)).toBeLessThan(SVG_UNBOUNDED_WEIGHT);
+    }
   });
 
   it('scales the size by the transforms above the text (scale, matrix, skew; rotate and translate by 1) and by a nested svg that has a viewBox', () => {

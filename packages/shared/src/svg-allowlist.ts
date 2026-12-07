@@ -29,7 +29,7 @@ export const MAX_SVG_FONT_RATIO = 4;
 /** The most distinct glyphs (a code point at a size) the text of an SVG that is drawn holds: the renderer makes each glyph once, and what that costs is the cost of the text. */
 export const MAX_SVG_GLYPHS = 256;
 
-/** The weight of an SVG whose text has no bound the model can state (a `font-size` that is not a plain number, a size past `MAX_SVG_FONT_RATIO`, more glyphs than `MAX_SVG_GLYPHS`, text in a nested `svg`): over every budget, so it is kept and not drawn (`xlsx.images.svgOverBudget`). */
+/** The weight of an SVG whose text has no bound the model can state (a `font-size` that is not a plain number, a size past `MAX_SVG_FONT_RATIO`, more glyphs than `MAX_SVG_GLYPHS`, text in a nested `svg`, text in a root that slices): over every budget, so it is kept and not drawn (`xlsx.images.svgOverBudget`). */
 export const SVG_UNBOUNDED_WEIGHT = 1e9;
 
 /** The least a glyph is charged for its size, as a fraction of the picture squared: making one costs something at any size. */
@@ -300,7 +300,7 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
   // (what the paint weights count: `clips` by the id of the clip path, the flags are the document's)
   const tally: Tally = {
     segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false, spread: false, radial: false,
-    extent: DEFAULT_EXTENT, flow: 0, distinct: 0, distinctAscii: 0, glyphs: new Set(), unbounded: false,
+    extent: DEFAULT_EXTENT, flow: 0, distinct: 0, distinctAscii: 0, glyphs: new Set(), unbounded: false, slice: false,
   };
   const clips = new Map<string, { elements: number; segments: number }>();
   const n = text.length;
@@ -427,6 +427,8 @@ interface Tally {
   glyphs: Set<string>;
   /** The text has no bound the model can state (`SVG_UNBOUNDED_WEIGHT`). */
   unbounded: boolean;
+  /** The root `preserveAspectRatio` slices: it scales the content by the larger of the two ratios of the box, which depends on a box the model does not see here, so text in it has no bound. */
+  slice: boolean;
 }
 
 /** The smaller side of the picture: of the `viewBox`, else of the `width` and `height` when plain numbers; `0` when they are given and are not (so that no size of text is within it). */
@@ -468,7 +470,7 @@ function countText(chunk: string, frame: Frame, tally: Tally): void {
     return;
   }
   const ratio = (frame.size * frame.scale) / tally.extent;
-  if (!(ratio <= MAX_SVG_FONT_RATIO)) {
+  if (tally.slice || !(ratio <= MAX_SVG_FONT_RATIO)) {
     tally.unbounded = true;
     return;
   }
@@ -488,7 +490,10 @@ function countText(chunk: string, frame: Frame, tally: Tally): void {
 
 /** Adds what the element `frame` (whose properties are `props`, its parent `parent`) costs to `tally`, and to the clip path it is in. */
 function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Frame | undefined, tally: Tally, clips: Map<string, { elements: number; segments: number }>): void {
-  if (parent === undefined) tally.extent = extentOf(props);
+  if (parent === undefined) {
+    tally.extent = extentOf(props);
+    tally.slice = /\bslice\b/.test(props.get('preserveAspectRatio') ?? '');
+  }
   else if (frame.local === 'svg') frame.scale *= nestedScale(props);
   const fontSize = props.get('font-size');
   if (fontSize !== undefined) frame.size = PLAIN_LENGTH.test(fontSize) ? Number.parseFloat(fontSize) : Number.NaN;
