@@ -594,7 +594,7 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
   it('tells on export, with stable ids and the sheet and the object: the heavy part once (not the small box that names it again), and one line for each kind of hidden object; nothing else is told', async () => {
     const { wb } = await opened('grid-svg-budget.xlsx');
     const out = await save(wb);
-    expect(line(out.warnings, BUDGET_ID)).toEqual([`${BUDGET_ID}: sheet "Budget", picture "Heavy chart" at D9 (part xl/media/image2.svg, paint weight 6910) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`]);
+    expect(line(out.warnings, BUDGET_ID)).toEqual([`${BUDGET_ID}: sheet "Budget", picture "Heavy chart" at D9 (part xl/media/image2.svg, paint weight 12100) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`]);
     expect(line(out.warnings, HIDDEN_ID)).toEqual([
       `${HIDDEN_ID}: sheet "Budget", picture "Hidden picture" at G61 is hidden in the file (\`hidden\` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).`,
       expect.stringMatching(/^xlsx\.objects\.hidden: sheet "Budget", chart "Hidden chart" at I61:K64 is hidden in the file/),

@@ -23,18 +23,21 @@ describe('rasterSize: the bitmap an SVG is painted into, never more than the vie
     expect(rasterSize(15.4, 3, 1200, 800)).toEqual({ w: 15, h: 3, step: 0 });
     expect(rasterSize(16, 16, 1200, 800)).toEqual({ w: 16, h: 16, step: 0 });
     expect(rasterSize(300, 200, 1200, 800)).toEqual({ w: 291, h: 194, step: 0 });
-    expect(rasterSize(1200, 800, 1200, 800)).toEqual({ w: 1166, h: 777, step: 0 });
-    expect(MAX_SVG_RASTER_PX).toBe(1_500_000);
-    expect(rasterSize(1500, 1000, 3000, 2000)).toEqual({ w: 1448, h: 965, step: 0 });
+    expect(rasterSize(600, 400, 1200, 800)).toEqual({ w: 583, h: 389, step: 0 });
+    expect(MAX_SVG_RASTER_PX).toBe(400_000);
+    // a box over the bound (0.4 MP) is halved: 1200 x 800 and 1500 x 1000 are bitmaps of a quarter of their pixels, shown scaled up
+    expect(rasterSize(1200, 800, 1200, 800)).toEqual({ w: 583, h: 389, step: 1 });
+    expect(rasterSize(1500, 1000, 3000, 2000)).toEqual({ w: 724, h: 483, step: 1 });
+    expect(rasterSize(800, 500, 1200, 800)).toEqual({ w: 789, h: 493, step: 0 });
   });
 
   it('halves each side until the pixels fit the view: a box much larger than the view is a bitmap the size of the view or less', () => {
-    expect(rasterSize(2400, 1600, 1200, 800)).toEqual({ w: 1166, h: 777, step: 1 });
+    expect(rasterSize(2400, 1600, 1200, 800)).toEqual({ w: 583, h: 389, step: 2 });
     expect(rasterSize(2401, 1600, 1200, 800)).toEqual({ w: 583, h: 389, step: 2 });
-    expect(rasterSize(30_000_000, 30_000_000, 1200, 800)).toMatchObject({ step: 15 });
-    expect(rasterSize(4000, 3000, 4000, 3000)).toEqual({ w: 980, h: 735, step: 2 });
+    expect(rasterSize(30_000_000, 30_000_000, 1200, 800)).toMatchObject({ step: 16 });
+    expect(rasterSize(4000, 3000, 4000, 3000)).toEqual({ w: 490, h: 368, step: 3 });
     // the bound applies in a view larger than it, and is an argument
-    expect(rasterSize(4000, 3000, 8000, 6000)).toEqual({ w: 980, h: 735, step: 2 });
+    expect(rasterSize(4000, 3000, 8000, 6000)).toEqual({ w: 490, h: 368, step: 3 });
     expect(rasterSize(100, 100, 8000, 6000, 2500)).toEqual({ w: 49, h: 49, step: 1 });
   });
 
@@ -45,11 +48,11 @@ describe('rasterSize: the bitmap an SVG is painted into, never more than the vie
     expect(rasterSize(Number.NaN, 1, 1200, 800)).toMatchObject({ step: 0 });
   });
 
-  it('gives a drag a handful of sizes and not one for each pixel: the widths of 1000 to 1100 px fall in at most three buckets', () => {
+  it('gives a drag a handful of sizes and not one for each pixel: the widths of 600 to 660 px (a box within the bound) fall in at most three buckets', () => {
     const widths = new Set<number>();
-    for (let w = 1000; w <= 1100; w++) widths.add(rasterSize(w, w * 0.6, 3000, 2000).w);
+    for (let w = 600; w <= 660; w++) widths.add(rasterSize(w, w * 0.6, 3000, 2000).w);
     expect(widths.size).toBeLessThanOrEqual(3);
-    expect([...widths].every((w) => w <= 1100 && w >= 1000 * 0.95)).toBe(true);
+    expect([...widths].every((w) => w <= 660 && w >= 600 * 0.95)).toBe(true);
   });
 
   it('is deterministic over seeded large boxes: the pixels are within the limit, the aspect is kept, and the step is the smallest that fits', () => {

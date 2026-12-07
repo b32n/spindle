@@ -169,7 +169,7 @@ describe('ObjectOverlay', () => {
     const big = { ...at(1, 1, { id: 'h', kind: 'image', alt: 'Heavy', partRefs: [{ name: 'h.svg', hash: H }], image: { format: 'svg', shown: true } }), to: { row: 20, col: 6, rowOff: 0, colOff: 0 } };
     const tree = render(props([big], { workbook, rasters }));
     await tick();
-    expect(objects(tree).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget): Heavy']);
+    expect(objects(tree).map((el) => textOf(el))).toEqual(['Picture (kept, not drawn: too costly to draw, an SVG over the paint budget of one picture, xlsx.images.svgOverBudget): Heavy']);
     expect(asked).toEqual([]);
   });
 

@@ -998,7 +998,7 @@ describe('drawing objects', () => {
     });
 
     it('tells an SVG over the paint budget at the extent the file gives it once for its part, as xlsx.images.svgOverBudget, kept, and counts it as a picture that is not drawn (a small one, a hidden one and a part used twice are not told twice)', async () => {
-      const heavy = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg">${'<rect width="9" height="9"/>'.repeat(500)}</svg>`);
+      const heavy = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg">${'<rect width="9" height="9"/>'.repeat(700)}</svg>`);
       const big = (embed: string, id: number, hidden = ''): string =>
         pic(embed, id).replace('cx="9525" cy="9525"', `cx="${1200 * 9525}" cy="${800 * 9525}"`).replace(`<xdr:cNvPr id="${id}" name="P"/>`, `<xdr:cNvPr id="${id}" name="P"${hidden}/>`);
       const rels = [rel('rId1', 'image', '../media/heavy.svg'), rel('rId2', 'image', '../media/a.png')];

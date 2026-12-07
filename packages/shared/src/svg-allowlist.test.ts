@@ -341,28 +341,28 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
 
   it('has the weights that were calibrated on Chrome 156 (a change of one is a new calibration, with its measurements in the pull request)', () => {
     expect(W).toEqual({
-      segment: 0.06,
-      stroke: 0.15,
-      evenodd: 0.4,
+      segment: 0.132,
+      stroke: 0.37,
+      evenodd: 0.42,
       element: 0.3,
       elementStroke: 0.5,
-      gradient: 4.2,
+      gradient: 7.6,
       gradientSpread: 80,
-      gradientRadial: 12,
+      gradientRadial: 70,
       gradientRadialFixed: 60,
       gradientFixed: 40,
-      stop: 0.04,
-      layer: 12,
-      alpha: 1,
-      run: 3,
-      glyph: 0.1,
-      glyphPlaced: 1.6,
-      glyphDistinct: 20,
+      stop: 0.07,
+      layer: 16,
+      alpha: 1.3,
+      run: 4.2,
+      glyph: 0.14,
+      glyphPlaced: 2.2,
+      glyphDistinct: 102,
       glyphAscii: 1,
-      glyphStroke: 20,
-      clipUse: 10,
-      clipElement: 1,
-      clipSegment: 0.15,
+      glyphStroke: 28,
+      clipUse: 18,
+      clipElement: 1.8,
+      clipSegment: 0.26,
       clipEvenodd: 0.3,
     });
   });
@@ -585,7 +585,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     expect(heavy.weight * 0.96).toBeGreaterThan(5000);
     const plain = { elements: 0, weight: 0 };
     expect(svgIsDrawable(doc(`<path fill="#369" d="${d}"/>`), {}, plain)).toBe(true);
-    expect(plain.weight).toBeLessThan(heavy.weight / 10);
+    expect(plain.weight).toBeLessThan(heavy.weight / 5);
   });
 
   it('gives no weight for an SVG that is refused', () => {

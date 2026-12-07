@@ -36,56 +36,57 @@ export const SVG_UNBOUNDED_WEIGHT = 1e9;
 export const SVG_GLYPH_FLOOR = 0.06;
 
 /**
- * What the renderer spends on an SVG, in model milliseconds for each megapixel it is painted at, counted from the geometry while the document is tokenized (`stats.weight`). Measured on system Chrome 156 in software
- * rendering, at 1200 x 800 (the text at 1500 x 1000, 600 x 400, 500 x 500, 300 x 200 and 150 x 100 too), on payloads that cover all of the canvas (the worst a shape can do, which is what an element is taken to do here, whatever its box); each weight is at least twice the worst rate measured
- * over the range the budget admits (a rate is for the model's own count, a path segment being a command and a coordinate pair, so an explicit `L x y` is two). The table is in the pull request.
- * The flags (`stroke`, `evenodd`) are the document's: one stroke, or one `evenodd` rule, anywhere weighs every segment, so no inheritance is followed.
+ * What the renderer spends on an SVG, in model milliseconds for each megapixel it is painted at, counted from the geometry while the document is tokenized (`stats.weight`). The weights were calibrated on system Chrome 156 in software
+ * rendering, on payloads that cover all of the canvas (the worst a shape can do, which is what an element is taken to do here, whatever its box), and recalibrated in S16 review 12 from one cold sweep of every shape family of
+ * S-FIO-36 on Chromium, Firefox and WebKit on the CI runner (E2E run 47853129148, the first paint on a fresh context, the maximum of each family over the engines and the attempts, WebKit the slowest): a bitmap is at most
+ * `MAX_SVG_RASTER_PX` (0.4 MP), and a payload the budget admits of each family paints in at most 166 ms there (the 250 ms bound with a margin of 1.5) on every engine. The comments say what was measured when the weight was set;
+ * a weight that was raised in review 12 says so. The flags (`stroke`, `evenodd`) are the document's: one stroke, or one `evenodd` rule, anywhere weighs every segment, so no inheritance is followed.
  */
 export const SVG_WEIGHTS = {
-  /** A segment of a path, or a point of a polyline or polygon, filled by the non-zero rule (measured 0.011 to 0.015 for each true segment in Chrome, 30,000 of them 372 ms; a plain path of 879 of them measured 174 ms in WebKit on CI, 75 of it the fixed cost: 0.06 puts it near 150). */
-  segment: 0.06,
-  /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). */
-  stroke: 0.15,
-  /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). */
-  evenodd: 0.4,
+  /** A segment of a path, or a point of a polyline or polygon, filled by the non-zero rule (measured 0.011 to 0.015 for each true segment in Chrome, 30,000 of them 372 ms; a plain path of 879 of them measured 174 ms in WebKit on CI, 75 of it the fixed cost: 0.06 puts it near 150). Review 12: from 0.06, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  segment: 0.132,
+  /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  stroke: 0.37,
+  /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). Review 12: from 0.4, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  evenodd: 0.42,
   /** Each painted element (shape or text): a full-cover rect 0.13 ms. */
   element: 0.3,
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
   elementStroke: 0.5,
-  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. */
-  gradient: 4.2,
+  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. Review 12: from 4.2, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  gradient: 7.6,
   /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000 in Chrome, against 0.65 for a plain one, and 90 to 140 ms in WebKit (CI). */
   gradientSpread: 80,
   /** Once, when any gradient is in scope of an element: a gradient makes the bitmap costlier to encode (a rect of two stops, 28 ms at 1500 x 1000, 105 ms for 26 rects of random stops). */
   gradientFixed: 40,
-  /** More for each painted element with a gradient in scope when any gradient is radial: 57 ms for each full-cover rect at 1500 x 1000 in WebKit on CI (a plain radial of 40 stops, 7 rects 401 ms), 0.7 in Chrome. */
-  gradientRadial: 12,
+  /** More for each painted element with a gradient in scope when any gradient is radial: 57 ms for each full-cover rect at 1500 x 1000 in WebKit on CI (a plain radial of 40 stops, 7 rects 401 ms), 0.7 in Chrome. Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  gradientRadial: 70,
   /** Once, when any gradient is radial and in scope of a shape: a radial gradient of 40 stops costs 200 ms at 1500 x 1000 in WebKit on CI before the first shape (a linear one of 40 stops 30 ms). */
   gradientRadialFixed: 60,
-  /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). */
-  stop: 0.04,
-  /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). */
-  layer: 12,
-  /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). */
-  alpha: 1,
-  /** Each run of text (a `text` or a `tspan`: 0.06 to 0.34 ms for each, full-cover at size 1000). */
-  run: 3,
-  /** Each character of text that flows along its line (it is at most a line of the canvas, the rest is clipped: 1,900 of them at size 300 took 5 ms), times its size as a fraction of the picture, squared, and at least 1. */
-  glyph: 0.1,
-  /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). */
-  glyphPlaced: 1.6,
-  /** Each distinct glyph at or above U+0080 (a colour emoji, a symbol, a combining mark: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). */
-  glyphDistinct: 20,
+  /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). Review 12: from 0.04, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  stop: 0.07,
+  /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  layer: 16,
+  /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  alpha: 1.3,
+  /** Each run of text (a `text` or a `tspan`: 0.06 to 0.34 ms for each, full-cover at size 1000). Review 12: from 3, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  run: 4.2,
+  /** Each character of text that flows along its line (it is at most a line of the canvas, the rest is clipped: 1,900 of them at size 300 took 5 ms), times its size as a fraction of the picture, squared, and at least 1. Review 12: from 0.1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  glyph: 0.14,
+  /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). Review 12: from 1.6, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  glyphPlaced: 2.2,
+  /** Each distinct glyph at or above U+0080 (a colour emoji, a symbol, a combining mark: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  glyphDistinct: 102,
   /** Each distinct glyph below U+0080, the same. */
   glyphAscii: 1,
-  /** More for each distinct glyph at or above U+0080 when any element strokes. */
-  glyphStroke: 20,
-  /** Each use of a clip path, whatever it holds: 15 ms for a rect clipped by a circle at 1500 x 1000 in WebKit on CI (30 uses 442 ms), 0.3 in Chrome. */
-  clipUse: 10,
-  /** Each shape of a clip path, for each use of the clip path (0.05). */
-  clipElement: 1,
-  /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). */
-  clipSegment: 0.15,
+  /** More for each distinct glyph at or above U+0080 when any element strokes. Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  glyphStroke: 28,
+  /** Each use of a clip path, whatever it holds: 15 ms for a rect clipped by a circle at 1500 x 1000 in WebKit on CI (30 uses 442 ms), 0.3 in Chrome. Review 12: from 10, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  clipUse: 18,
+  /** Each shape of a clip path, for each use of the clip path (0.05). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  clipElement: 1.8,
+  /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  clipSegment: 0.26,
   clipEvenodd: 0.3,
 } as const;
 

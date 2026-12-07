@@ -24,18 +24,17 @@ export const MAX_SVG_BYTES = 256 * 1024;
 
 /**
  * What the renderer spends on an SVG is the weight of its geometry (`SVG_WEIGHTS`: path segments, polyline points, text runs, gradient, clip and opacity uses, counted in the one bounded tokenize) times the pixels it
- * paints them at (a browser paints an `<img>` of an SVG at the size it is shown at, and any element can cover all of it). One unit is a model millisecond for a megapixel, calibrated on system Chrome 156 (software
- * rendering) so that the model is at least twice the measured time for every shape of the measured families (paths, polylines, rects, gradients that pad, reflect, repeat or have a focal point, strokes, opacity, clips,
- * and text: ASCII and distinct glyphs of colour emoji and symbols at font sizes up to `MAX_SVG_FONT_RATIO` times the picture) at 1500 x 1000, 600 x 400, 500 x 500, 300 x 200 and 150 x 100 px, decode and PNG encode
- * included; the worst admitted payload of each family measured 250 ms or less (the table of shapes and their times is in the pull request, and the families are in `S-FIO-36`). The editor paints an SVG once, into a bitmap of at most `MAX_SVG_RASTER_PX` pixels that it then draws again,
- * so a picture's cost is its weight times the pixels of that bitmap.
+ * paints them at (a browser paints an `<img>` of an SVG at the size it is shown at, and any element can cover all of it). One unit is a model millisecond for a megapixel. The editor paints an SVG once, into a bitmap of at most
+ * `MAX_SVG_RASTER_PX` pixels (0.4 MP: 800 x 500, a box above it is halved, each side, until it fits) that it then draws again, so a picture's cost is its weight times the pixels of that bitmap, and a large picture is softer. The bound is the
+ * slowest engine's: on WebKit on the CI runner a paint and a PNG encode of 1.5 MP cost 120 to 230 ms whatever the content, and 60 to 135 ms at 0.25 MP, so that no bound on the weight alone could keep the first paint under 250 ms
+ * at 1.5 MP; the weights are calibrated on the cold sweep of S-FIO-36 on all three engines (see `SVG_WEIGHTS`), with a margin of 1.5.
  */
-export const MAX_SVG_RASTER_PX = 1_500_000;
+export const MAX_SVG_RASTER_PX = 400_000;
 
 /** The fewest pixels a paint is charged for: what a path costs to flatten and a clip to apply does not shrink with the bitmap (a path of 8,000 segments took 150 to 320 ms in a bitmap of 200 x 150), so a small box is charged as a quarter of a megapixel. */
 export const MIN_SVG_COST_PX = 250_000;
 
-/** The most paint cost (`svgPaintCost`) one SVG may have. Over it the SVG is kept and not drawn (`xlsx.images.svgOverBudget`). It was 125 until WebKit on the CI runner, uncached, measured 150 to 260 ms for the worst shapes of that budget, with 75 to 110 ms of a paint and an encode that any picture costs there: 60 leaves the worst measured shape of each family under 250 ms in WebKit, Firefox and Chrome. */
+/** The most paint cost (`svgPaintCost`) one SVG may have. Over it the SVG is kept and not drawn (`xlsx.images.svgOverBudget`). It was 125, then 60 with a bitmap of up to 1.5 MP; WebKit on the CI runner measured 120 to 230 ms for a paint and an encode of that size whatever the content, so the bitmap is at most 0.4 MP now and the weights are recalibrated, the bound of 60 kept. */
 export const MAX_SVG_PAINT_COST = 60;
 
 /** The paint cost of an SVG of paint `weight` painted into a bitmap of `px` pixels (taken as at least `MIN_SVG_COST_PX` and at most `MAX_SVG_RASTER_PX`), in weight times megapixels. */

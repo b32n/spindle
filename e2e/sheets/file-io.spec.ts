@@ -1024,7 +1024,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at its box (1500 x 1000 px unless it names a smaller; decode and PNG encode included, the first paint on a fresh page, cold), and the path of review 8 and the text of review 9 are refused', async ({
+  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at its box (800 x 500 px, the 0.4 MP of the largest bitmap, unless it names a smaller; decode and PNG encode included, the first paint on a fresh page, cold), and the path of review 8 and the text of review 9 are refused', async ({
     page,
     browser,
     browserName,
@@ -1057,8 +1057,9 @@ test.describe('sheets: file open / download round-trips', () => {
     const GRAD_SPREAD = (open: string, close: string): string => `${open}${stops(40)}${close}`;
     const grads = (n: number, def: string): string =>
       doc(`<g fill="url(#g)">${rects(n, '')}</g>`, def);
-    // a family is a shape of n units, painted into a canvas of its own box (at the 1500 x 1000 px of the largest bitmap unless it names one: a box under 250,000 px is charged as that)
+    // a family is a shape of n units, painted into a canvas of its own box (at the 800 x 500 px of the largest bitmap, 0.4 MP, unless it names one: a box under 250,000 px is charged as that)
     type Family = ((n: number) => string) | { make: (n: number) => string; box: [number, number] };
+    const BIG: [number, number] = [800, 500];
     const families: Record<string, Family> = {
       'text, distinct emoji, size 1000 (the picture)': (n) => text(n, 1000, glyphs(n, 0x1f300)),
       'text, distinct emoji, size 300': (n) => text(n, 300, glyphs(n, 0x1f300)),
@@ -1078,37 +1079,11 @@ test.describe('sheets: file open / download round-trips', () => {
           `<g transform="scale(3)"><text x="0" y="300" font-size="333" fill="#369">${glyphs(n, 0x1f300)}</text></g>`
         ),
       ...Object.fromEntries(
-        [100, 500, 2000].map((size) => [
-          `text, size sweep ${size}, distinct emoji${size === 2000 ? ' (600 x 400)' : ''}`,
-          {
-            make: (n: number) => text(n, size, glyphs(n, 0x1f300)),
-            box: size === 2000 ? [600, 400] : [1500, 1000],
-          },
+        [100, 500, 800].map((size) => [
+          `text, size sweep ${size}, distinct emoji`,
+          { make: (n: number) => text(n, size, glyphs(n, 0x1f300)), box: BIG },
         ])
       ),
-      'rects, radial gradient with a focal point at the edge, reflect, 40 stops (600 x 400: at 1500 x 1000 one is over the budget)':
-        {
-          make: (n) =>
-            grads(
-              n,
-              GRAD_SPREAD(
-                '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
-                '</radialGradient>'
-              )
-            ),
-          box: [600, 400],
-        },
-      'rects, radial gradient of a tiny radius, repeat, 40 stops (600 x 400)': {
-        make: (n) =>
-          grads(
-            n,
-            GRAD_SPREAD(
-              '<radialGradient id="g" r=".002" spreadMethod="repeat">',
-              '</radialGradient>'
-            )
-          ),
-        box: [600, 400],
-      },
       'rects, linear gradient of a tiny vector, repeat, 40 stops (600 x 400)': {
         make: (n) =>
           grads(
@@ -1124,8 +1099,8 @@ test.describe('sheets: file open / download round-trips', () => {
         make: (n) => grads(n, GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')),
         box: [600, 400],
       },
-      'small box 500 x 500 (the 250,000 px floor): emoji, size 3000': {
-        make: (n) => text(n, 3000, glyphs(n, 0x1f300)),
+      'small box 500 x 500 (the 250,000 px floor): emoji, size 800': {
+        make: (n) => text(n, 800, glyphs(n, 0x1f300)),
         box: [500, 500],
       },
       'small box 600 x 400: emoji, stroke 30': {
@@ -1134,17 +1109,6 @@ test.describe('sheets: file open / download round-trips', () => {
       },
       'small box 500 x 500: distinct emoji at size 100': {
         make: (n) => text(n, 100, glyphs(n, 0x1f300)),
-        box: [500, 500],
-      },
-      'small box 500 x 500: rects, radial gradient, focal, reflect, 40 stops': {
-        make: (n) =>
-          grads(
-            n,
-            GRAD_SPREAD(
-              '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
-              '</radialGradient>'
-            )
-          ),
         box: [500, 500],
       },
       'path, plain fill': (n) => doc(`<path fill="#369" d="${lpath(n)}"/>`),
@@ -1220,8 +1184,7 @@ test.describe('sheets: file open / download round-trips', () => {
     const measured: string[] = [];
     let worstMs = 0;
     for (const [name, family] of Object.entries(families)) {
-      const { make, box } =
-        typeof family === 'function' ? { make: family, box: [1500, 1000] } : family;
+      const { make, box } = typeof family === 'function' ? { make: family, box: BIG } : family;
       const n = largest(make, box[0] * box[1]);
       expect.soft(n, name).toBeGreaterThan(0);
       seed = 1;
@@ -1268,6 +1231,25 @@ test.describe('sheets: file open / download round-trips', () => {
       description: `${measured.join('; ')}; worst ${worstMs} ms`,
     });
     console.log(`S-FIO-36 ${browserName} worst cold ${worstMs} ms`);
+
+    // the shapes whose one painted element is over the budget at every box (a radial gradient that spreads or has a focal point, 40 stops: 194 to 224 ms in WebKit at 0.24 MP for one rect; text of a size far past the picture): kept, not drawn
+    const refusedShapes: Record<string, string> = {
+      'one rect, radial gradient with a focal point, reflect, 40 stops': grads(
+        1,
+        GRAD_SPREAD(
+          '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
+          '</radialGradient>'
+        )
+      ),
+      'one rect, radial gradient of a tiny radius, repeat, 40 stops': grads(
+        1,
+        GRAD_SPREAD('<radialGradient id="g" r=".002" spreadMethod="repeat">', '</radialGradient>')
+      ),
+      'two distinct emoji at size 2000': text(2, 2000, glyphs(2, 0x1f300)),
+    };
+    for (const [name, svg] of Object.entries(refusedShapes))
+      for (const px of [800 * 500, 600 * 400, 500 * 500, 150 * 100, 1])
+        expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
 
     // the path of review 8 (7.1 s in a canvas of 1200 x 800) is refused at that box and at any other
     seed = 1;

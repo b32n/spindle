@@ -273,7 +273,7 @@ export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array
     const source = ref === undefined || object.image?.shown === false ? undefined : images.get(ref.hash, () => bytes(ref.hash));
     if (source !== undefined && 'src' in source && ref !== undefined) {
       const cost = source.weight === undefined ? 0 : svgPaintCost(source.weight, size.w * size.h);
-      if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Picture (kept, not drawn: an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)', alt };
+      if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Picture (kept, not drawn: too costly to draw, an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)', alt };
       if (cost > budget.svg) return { type: 'box', label: 'Picture (kept, not drawn: more SVG than one view paints)', alt };
       if (!budget.charged.has(ref.hash)) {
         if (source.src.length > budget.left) return { type: 'box', label: 'Picture (kept, not drawn: more pictures than one view holds)', alt };

@@ -242,23 +242,23 @@ describe('the paint cost of an SVG: the weight of its geometry times the pixels 
   });
 
   it('is in weight and megapixels, the pixels taken as at least a quarter of a megapixel and never more than those of the bitmap an SVG is painted into', () => {
-    expect(svgPaintCost(100, 1_000_000)).toBe(100);
-    expect(svgPaintCost(1800, 960_000)).toBeCloseTo(1728, 6);
+    expect(svgPaintCost(100, 300_000)).toBe(30);
+    expect(svgPaintCost(1800, 960_000)).toBeCloseTo(720, 6);
     expect(svgPaintCost(10, 50_000_000)).toBe((10 * MAX_SVG_RASTER_PX) / 1_000_000);
     expect(svgPaintCost(100, 3072)).toBe(25);
     expect(svgPaintCost(100, MIN_SVG_COST_PX)).toBe(25);
-    expect([MAX_SVG_RASTER_PX, MIN_SVG_COST_PX]).toEqual([1_500_000, 250_000]);
+    expect([MAX_SVG_RASTER_PX, MIN_SVG_COST_PX]).toEqual([400_000, 250_000]);
   });
 
   it('is over the budget of a picture past 60 units, exactly, at any box: a small box is charged a quarter of a megapixel, a large one the bound of the bitmap', () => {
     expect(MAX_SVG_PAINT_COST).toBe(60);
-    expect(svgOverBudget(60, 1_000_000)).toBe(false);
-    expect(svgOverBudget(60.1, 1_000_000)).toBe(true);
-    // at a quarter of a megapixel and under (a small logo, a thumbnail) 240 is the most, and at 1.5 MP and over 40
+    expect(svgOverBudget(150, 1_000_000)).toBe(false);
+    expect(svgOverBudget(150.1, 1_000_000)).toBe(true);
+    // at a quarter of a megapixel and under (a small logo, a thumbnail) 240 is the most, and at 0.4 MP and over 150 (the bound of the bitmap)
     expect(svgOverBudget(240, 1)).toBe(false);
     expect(svgOverBudget(240.1, 1)).toBe(true);
-    expect(svgOverBudget(40, 30_000_000)).toBe(false);
-    expect(svgOverBudget(40.1, 30_000_000)).toBe(true);
+    expect(svgOverBudget(150, 30_000_000)).toBe(false);
+    expect(svgOverBudget(150.1, 30_000_000)).toBe(true);
     // the payloads of review 7 (1,800 polylines of an inherited gradient, 4,800 rects) at 1200x800 are over, as one of 100 plain elements is not at any box
     expect(svgOverBudget(1800 * 2, 960_000)).toBe(true);
     expect(svgOverBudget(100 * SVG_WEIGHTS.element, 30_000_000)).toBe(false);
@@ -270,8 +270,8 @@ describe('the paint cost of an SVG: the weight of its geometry times the pixels 
     expect(svgOverBudgetAt(200)).toBe(false);
     expect(svgOverBudgetAt(90_000)).toBe(true);
     // the same decision as the editor's for a box of that size
-    expect(svgOverBudgetAt(40.1, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(true);
-    expect(svgOverBudgetAt(40, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(false);
+    expect(svgOverBudgetAt(150.1, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(true);
+    expect(svgOverBudgetAt(150, { cx: 2_000_000 * 9525, cy: 9525 })).toBe(false);
   });
 
   it('refuses the payload of review 8 at the size it froze the page at and at every other, and a plain fill of the same path at that size too', () => {
