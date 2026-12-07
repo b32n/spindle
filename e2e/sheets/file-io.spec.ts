@@ -1072,13 +1072,13 @@ test.describe('sheets: file open / download round-trips', () => {
         text(n, 600, glyphs(n, 0x1f300), ' stroke="#000" stroke-width="30" opacity=".5"'),
       'text, distinct emoji, inside a clip path': (n) =>
         doc(
-          `<g clip-path="url(#c)"><text x="0" y="900" font-size="1000" fill="#369">${glyphs(n, 0x1f300)}</text></g>`,
+          `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${glyphs(n, 0x1f300)}</text></g>`,
           '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
         ),
-      'text, one glyph repeated, size 1000': (n) => text(n, 1000, '\u{1F600}'.repeat(n)),
+      'text, one glyph repeated, size 800': (n) => text(n, 800, '\u{1F600}'.repeat(n)),
       'text, emoji at a scale of 3 (a transform)': (n) =>
         doc(
-          `<g transform="scale(3)"><text x="0" y="300" font-size="333" fill="#369">${glyphs(n, 0x1f300)}</text></g>`
+          `<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">${glyphs(n, 0x1f300)}</text></g>`
         ),
       ...Object.fromEntries(
         [100, 500, 800].map((size) => [
