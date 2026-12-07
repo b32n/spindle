@@ -14,7 +14,7 @@ import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { sanitizePlainRegion } from './filters';
 import { isLineId } from './line-format';
 import { anchorRefs, columnLetters, resolveRefs, sanitizeAnchors, type KeptAnchorNote, type OpaqueAnchorData, type RefAnchorEnv, type RefResolveEnv, type RefScope } from './opaque-refs';
-import { objectItems, type SheetObject } from './objects';
+import { objectItems, sanitizeRecordedDrawings, type RecordedDrawing, type SheetObject } from './objects';
 import type { MergedRegion } from './types';
 
 /** One manual page break: `id` is the id of the row (or column) the break is above (left of). */
@@ -61,6 +61,8 @@ export interface WorkbookOpaqueData {
   rels: XlsxOpaqueRel[];
   /** The places that hold plain ranges in the kept parts that have some (tables, pivot tables and caches, charts), by part name; `sheet` is the sheet a table or pivot table is on. */
   partAnchors?: OpaquePartAnchors[];
+  /** What the reader recorded of the objects of each drawing when the file was read (`RecordedDrawing`): the only spans the export writes over. */
+  drawingSpans?: RecordedDrawing[];
 }
 
 export interface OpaquePartAnchors {
@@ -194,7 +196,8 @@ export function sanitizeWorkbookOpaque(value: unknown): WorkbookOpaqueData | und
   const fragments = sanitizeFragments(value.fragments, MAX_SHEET_FRAGMENTS);
   const rels = sanitizeRels(value.rels) ?? [];
   const partAnchors = sanitizePartAnchors(value.partAnchors);
-  return parts.length > 0 || fragments.length > 0 || rels.length > 0 ? { parts, fragments, rels, ...(partAnchors ? { partAnchors } : {}) } : undefined;
+  const drawingSpans = sanitizeRecordedDrawings(value.drawingSpans);
+  return parts.length > 0 || fragments.length > 0 || rels.length > 0 ? { parts, fragments, rels, ...(partAnchors ? { partAnchors } : {}), ...(drawingSpans ? { drawingSpans } : {}) } : undefined;
 }
 
 function sanitizeBreaks(value: unknown): OpaqueBreakData[] | undefined {

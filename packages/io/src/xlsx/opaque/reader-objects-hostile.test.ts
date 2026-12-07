@@ -44,15 +44,15 @@ describeHeavy('hostile drawings, in child processes', () => {
     expect(run.probe.warnings).toBeLessThan(10);
   });
 
-  it('the image sniffer on a megabyte of comments, and on SVGs of the most bytes that are nothing but comments, links, links with a run of white space after them, or url references: each answers at once, in a small heap, and an SVG of megabytes is refused by its size before it is read', () => {
+  it('the image sniffer on a megabyte of comments, and on SVGs of the most bytes that are nothing but comments, elements, nesting, long values, parentheses or white space: each answers at once, in a small heap (the allow-list parse is one forward pass), the ones over the element or depth limits are refused, and an SVG of megabytes is refused by its size before it is read', () => {
     const run = runChild<Record<string, { format: string; refused?: string; ms: number }>>(resolve(__dirname, '../read/hostile/sniff-probe.ts'), [], { heapMb: 128, timeoutMs: 30_000 });
     expect({ status: run.status, signal: run.signal }).toEqual({ status: 0, signal: null });
     expect(run.out.comments).toMatchObject({ format: 'unknown' });
-    for (const name of ['svgComments', 'svgLinks', 'svgHrefSpaces', 'svgUrls']) expect([name, run.out[name].format]).toEqual([name, 'svg']);
-    expect(run.out.svgComments.refused).toBeUndefined();
-    expect(run.out.svgLinks.refused).toBeUndefined();
-    expect(run.out.svgHrefSpaces.refused).toBeUndefined();
-    expect(run.out.svgUrls.refused).toBeUndefined();
+    for (const name of ['svgComments', 'svgOpenComments', 'svgRects', 'svgDeep', 'svgLetters', 'svgParens', 'svgSpaces', 'svgUrls']) expect([name, run.out[name].format]).toEqual([name, 'svg']);
+    // (drawn: comments are skipped, a long value of letters, white space and a few thousand elements are plain)
+    for (const name of ['svgComments', 'svgLetters', 'svgSpaces', 'svgUrls']) expect([name, run.out[name].refused]).toEqual([name, undefined]);
+    // (not drawn: comments that never end, more elements than the limit, nesting past it, a run of parentheses that is no function)
+    for (const name of ['svgOpenComments', 'svgRects', 'svgDeep', 'svgParens']) expect([name, run.out[name].refused]).toEqual([name, 'active']);
     expect(run.out.svgOver).toEqual({ format: 'svg', refused: 'bytes', ms: expect.any(Number) });
     // (what the child took is generous: a second each; a quadratic scan of 256 KiB takes minutes)
     for (const r of Object.values(run.out)) expect(r.ms).toBeLessThan(1_000);

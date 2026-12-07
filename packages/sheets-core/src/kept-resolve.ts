@@ -5,7 +5,7 @@
 import type { XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { filterHiddenRowsOf } from './features/filter';
 import { heirKey, resolveLine } from './kept-heirs';
-import { objectLabel, objectRange, objectsWithBadSpans, patchDrawing, patchesFor, type DrawingPatch, type SheetObject } from './objects';
+import { objectLabel, objectRange, objectsOffTheRecord, objectsWithBadSpans, patchDrawing, patchesFor, type DrawingPatch, type SheetObject } from './objects';
 import { resolveSheetOpaqueNoted, stayPut, type KeptNote } from './opaque';
 import { resolveRefs, type RefResolveEnv } from './opaque-refs';
 import type { SheetImpl } from './sheet';
@@ -118,6 +118,8 @@ export function resolveKept(workbook: WorkbookImpl, fileNames?: ReadonlyMap<stri
     // (an object is written whole or not at all: one whose spans are not the corners of its own anchor, or overlap those of another object, or a drawing that is not there, leaves it where the
     // file had it, both corners, and it is told; every object involved is, the one a span was pointed at too. What is left cannot overlap, so nothing more is skipped)
     const bad = source === undefined ? new Set(list.map((l) => l.object)) : objectsWithBadSpans(source, [...group.keys()]);
+    // (and any object whose spans are not what the reader recorded for it, for the hash of this very part: what a peer's value names is never written over, whatever the text there is)
+    for (const object of objectsOffTheRecord([...group].map(([o, at]) => ({ object: o, sheet: at.sheetId })), workbook.opaque?.drawingSpans, name, part?.hash)) bad.add(object);
     for (const object of bad) {
       const at = group.get(object) as { where: string; sheetId: string; told: boolean };
       if (at.told) continue;

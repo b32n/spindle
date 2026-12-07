@@ -84,6 +84,8 @@ export interface SheetObject {
 /** Most objects one sheet holds, and the caps a room has on them (a flat key each in the shared document): over them, the rest of a drawing's anchors stay in it as kept content. */
 export const MAX_SHEET_OBJECTS = 20_000;
 export const MAX_ROOM_OBJECTS = 20_000;
+/** Most drawings a room holds records for (one per sheet that has objects, at most as many as it has kept parts). */
+const MAX_ROOM_DRAWINGS = 10_000;
 
 const MAX_ROW = 1_048_575;
 const MAX_COL = 16_383;
@@ -532,6 +534,76 @@ function anchorHolds(source: string, span: XlsxObjectSpan): boolean {
   if (!ANCHOR_TAG.test(span.tag) || span.end > source.length || !source.startsWith(`<${span.tag}`, span.start) || !/[\s>]/.test(source.charAt(span.start + span.tag.length + 1))) return false;
   const close = source.lastIndexOf(`</${span.tag}`, span.end - 1);
   return close > span.start && /^\s*>$/.test(source.slice(close + span.tag.length + 2, span.end));
+}
+
+// ---- what the reader recorded -----------------------------------------------------------------------------------------------------------------
+
+/**
+ * What the reader recorded, when the file was opened, of the objects it modelled in one drawing: for each object (by the id it has on its sheet) the exact places in the part's text of its
+ * anchor element and of its corners, with the hash of the part they were read from. An anchor the reader did not model (over the room's cap, in a `Fallback`, not valid, or one that holds
+ * another anchor or a second corner) is in no record, so no object can name it: an object's spans are used to write the drawing only when they are what was recorded for that object, never
+ * because they look like an anchor or a corner of the text.
+ */
+export interface RecordedDrawing {
+  sheet: string;
+  name: string;
+  hash: string;
+  objects: Array<{ id: string; spans: SheetObject['spans'] }>;
+}
+
+/** The record of the objects of one drawing, as the reader found them (`objects` are the sheet's, all of this drawing's). */
+export function recordDrawing(sheet: string, name: string, hash: string, objects: readonly SheetObject[]): RecordedDrawing {
+  return { sheet, name, hash, objects: objects.map((o) => ({ id: o.id, spans: { ...o.spans } })) };
+}
+
+/** The most objects the records of a workbook hold (the room's cap on objects: there is one record for every object a room can have). */
+const MAX_RECORDED = MAX_ROOM_OBJECTS;
+
+/** The records of a graph from anything a peer or a saved document holds, rebuilt field by field, at most `MAX_RECORDED` objects in all; `undefined` when nothing is left. */
+export function sanitizeRecordedDrawings(value: unknown): RecordedDrawing[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: RecordedDrawing[] = [];
+  let room = MAX_RECORDED;
+  for (const item of value.slice(0, MAX_ROOM_DRAWINGS)) {
+    if (room <= 0) break;
+    if (!isObject(item) || !isLineId(item.sheet) || !text(item.name, MAX_PART_NAME) || !isOpaqueHash(item.hash) || !Array.isArray(item.objects)) continue;
+    const objects: RecordedDrawing['objects'] = [];
+    for (const entry of item.objects.slice(0, room)) {
+      if (!isObject(entry) || !isObjectId(entry.id) || !isObject(entry.spans)) continue;
+      const spans: SheetObject['spans'] = {};
+      const from = sanitizeSpan(entry.spans.from, 'from');
+      const to = sanitizeSpan(entry.spans.to, 'to');
+      const anchor = sanitizeAnchorSpan(entry.spans.anchor);
+      if (from) spans.from = from;
+      if (to) spans.to = to;
+      if (anchor) spans.anchor = anchor;
+      objects.push({ id: own(entry.id), spans });
+    }
+    room -= objects.length;
+    if (objects.length > 0) out.push({ sheet: own(item.sheet), name: own(item.name), hash: item.hash, objects });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+const sameSpan = (a: XlsxObjectSpan | undefined, b: XlsxObjectSpan | undefined): boolean => (a === undefined || b === undefined ? a === b : a.start === b.start && a.end === b.end && a.tag === b.tag);
+
+/**
+ * The objects of `placed` (every one of one drawing, `name`, whose part has `hash` now, each with the sheet it is on) whose spans are not exactly what was recorded for that object when the
+ * file was read: no record of the drawing for this hash (the part is not the one that was read), none for the object, or a span of any of the three that differs. Such an object is never
+ * written: its spans are a peer's, and the record is what the reader saw.
+ */
+export function objectsOffTheRecord(placed: ReadonlyArray<{ object: SheetObject; sheet: string }>, records: readonly RecordedDrawing[] | undefined, name: string, hash: string | undefined): Set<SheetObject> {
+  const bad = new Set<SheetObject>();
+  const known = new Map<string, SheetObject['spans']>();
+  for (const r of records ?? []) {
+    if (r.name !== name || r.hash !== hash) continue;
+    for (const o of r.objects) known.set(`${r.sheet}\0${o.id}`, o.spans);
+  }
+  for (const { object, sheet } of placed) {
+    const spans = known.get(`${sheet}\0${object.id}`);
+    if (spans === undefined || !sameSpan(spans.anchor, object.spans.anchor) || !sameSpan(spans.from, object.spans.from) || !sameSpan(spans.to, object.spans.to)) bad.add(object);
+  }
+  return bad;
 }
 
 /** The objects of `entries` whose place overlaps another's (or is the same): all of those involved, in one pass over the places sorted. */

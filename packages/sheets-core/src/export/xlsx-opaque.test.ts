@@ -67,7 +67,7 @@ function anchorsDump(wb: WorkbookImpl, own: string | undefined, anchors: OpaqueA
 
 function keptDump(wb: WorkbookImpl): unknown {
   return {
-    workbook: wb.opaque && { ...wb.opaque, partAnchors: wb.opaque.partAnchors?.map((p) => ({ name: p.name, scope: p.scope, sheet: p.sheet === undefined ? undefined : wb.sheets.get(p.sheet)?.name, anchors: anchorsDump(wb, p.sheet, p.anchors) })) },
+    workbook: wb.opaque && { ...wb.opaque, partAnchors: wb.opaque.partAnchors?.map((p) => ({ name: p.name, scope: p.scope, sheet: p.sheet === undefined ? undefined : wb.sheets.get(p.sheet)?.name, anchors: anchorsDump(wb, p.sheet, p.anchors) })), drawingSpans: wb.opaque.drawingSpans?.map((d) => ({ ...d, sheet: wb.sheets.get(d.sheet)?.name })) },
     sheets: [...wb.sheets.values()].map((s) => {
       const sheet = s as SheetImpl;
       const o = sheet.config.opaque;

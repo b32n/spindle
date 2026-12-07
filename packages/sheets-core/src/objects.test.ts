@@ -11,12 +11,15 @@ import {
   objectLabel,
   objectRange,
   objectSpansHold,
+  objectsOffTheRecord,
   objectsWithBadSpans,
   patchDrawing,
   patchesFor,
+  recordDrawing,
   resolveObject,
   resolveObjects,
   restCount,
+  sanitizeRecordedDrawings,
   sanitizeSheetObject,
   sanitizeSheetObjects,
   type LineSizes,
@@ -759,6 +762,65 @@ describe('the spans of all the objects of a drawing, looked at together', () => 
       expect(sanitizeSheetObject(object({ spans: { from: span(10, 20), to: span(30, 40, 'xdr:to'), anchor: bad as never } }))?.spans.anchor).toBeUndefined();
     }
     expect(sanitizeSheetObject(object())?.spans).toEqual({ from: span(10, 20), to: span(30, 40, 'xdr:to') });
+  });
+});
+
+describe('the record of what the reader found: the only spans a drawing is written over', () => {
+  const anchorSpan = span(0, 100, 'xdr:twoCellAnchor');
+  const mine = (id: string, spans: SheetObject['spans']): SheetObject => object({ id, spans });
+  const honest = { anchor: anchorSpan, from: span(10, 20), to: span(30, 40, 'xdr:to') };
+  const record = recordDrawing('s1', 'xl/drawings/drawing1.xml', HASH, [mine('o00001', honest)]);
+
+  it('is made of a copy of each object’s spans by its id, so a later change of the object does not change the record', () => {
+    const o = mine('o00001', { ...honest });
+    const rec = recordDrawing('s1', 'd', HASH, [o]);
+    o.spans.from = span(50, 60);
+    expect(rec).toEqual({ sheet: 's1', name: 'd', hash: HASH, objects: [{ id: 'o00001', spans: honest }] });
+  });
+
+  it('holds every object whose three spans are the recorded ones, and leaves out each one that has none, another id, another sheet, another drawing, another hash, or a span that differs in any field', () => {
+    const off = (placed: Array<{ object: SheetObject; sheet: string }>, over: { name?: string; hash?: string | null; records?: Array<typeof record> | null } = {}): string[] =>
+      [...objectsOffTheRecord(placed, over.records === null ? undefined : (over.records ?? [record]), over.name ?? 'xl/drawings/drawing1.xml', over.hash === null ? undefined : (over.hash ?? HASH))].map((o) => o.id).sort();
+    const same = mine('o00001', { ...honest });
+    expect(off([{ object: same, sheet: 's1' }])).toEqual([]);
+    expect(off([{ object: same, sheet: 's2' }])).toEqual(['o00001']);
+    expect(off([{ object: mine('o00002', { ...honest }), sheet: 's1' }])).toEqual(['o00002']);
+    expect(off([{ object: same, sheet: 's1' }], { name: 'xl/drawings/drawing2.xml' })).toEqual(['o00001']);
+    expect(off([{ object: same, sheet: 's1' }], { hash: 'b'.repeat(64) })).toEqual(['o00001']);
+    expect(off([{ object: same, sheet: 's1' }], { hash: null })).toEqual(['o00001']);
+    expect(off([{ object: same, sheet: 's1' }], { records: null })).toEqual(['o00001']);
+    expect(off([{ object: same, sheet: 's1' }], { records: [] })).toEqual(['o00001']);
+    const forged: Array<SheetObject['spans']> = [
+      { ...honest, anchor: span(0, 101, 'xdr:twoCellAnchor') },
+      { ...honest, anchor: span(1, 100, 'xdr:twoCellAnchor') },
+      { ...honest, anchor: span(0, 100, 'x:twoCellAnchor') },
+      { ...honest, from: span(11, 20) },
+      { ...honest, from: span(10, 21) },
+      { ...honest, from: span(10, 20, 'x:from') },
+      { ...honest, to: span(30, 41, 'xdr:to') },
+      { anchor: anchorSpan, from: honest.from },
+      { from: honest.from, to: honest.to },
+      { ...honest, from: undefined },
+      { ...honest, to: undefined },
+    ];
+    for (const spans of forged) expect(off([{ object: mine('o00001', spans), sheet: 's1' }])).toEqual(['o00001']);
+  });
+
+  it('is rebuilt from anything: only well-formed entries, field by field, nothing spread, and at most as many objects as a room can have', () => {
+    const entry = { sheet: 's1', name: 'xl/drawings/drawing1.xml', hash: HASH, objects: [{ id: 'o00001', spans: honest }] };
+    expect(sanitizeRecordedDrawings([entry])).toEqual([entry]);
+    const dirty = sanitizeRecordedDrawings([{ ...entry, extra: 1, objects: [{ id: 'o00001', spans: { ...honest, junk: 1, from: { ...honest.from, extra: 1 } }, more: 2 }] }]) as typeof record[];
+    expect(dirty).toEqual([{ sheet: 's1', name: 'xl/drawings/drawing1.xml', hash: HASH, objects: [{ id: 'o00001', spans: honest }] }]);
+    expect(Object.keys(dirty[0].objects[0].spans).sort()).toEqual(['anchor', 'from', 'to']);
+    for (const bad of [undefined, null, 1, 'x', {}, [], [null], [1], [{}], [{ ...entry, sheet: '' }], [{ ...entry, sheet: 5 }], [{ ...entry, name: '' }], [{ ...entry, name: 'x'.repeat(300) }], [{ ...entry, hash: 'zz' }], [{ ...entry, objects: 'x' }], [{ ...entry, objects: [] }], [{ ...entry, objects: [null, 1, { id: '__proto__', spans: {} }, { id: 'o1', spans: 3 }, { id: 'o1' }] }]]) {
+      expect(sanitizeRecordedDrawings(bad)).toBeUndefined();
+    }
+    // (spans that do not hold are left out of the entry, and an object whose three are gone stays with none: nothing can equal it)
+    expect(sanitizeRecordedDrawings([{ ...entry, objects: [{ id: 'o00001', spans: { anchor: { start: 5, end: 1, tag: 'xdr:twoCellAnchor' }, from: { start: 1, end: 2, tag: 'xdr:to' }, to: 7 } }] }])).toEqual([{ ...entry, objects: [{ id: 'o00001', spans: {} }] }]);
+    const many = (n: number): Array<{ id: string; spans: SheetObject['spans'] }> => Array.from({ length: n }, (_, i) => ({ id: `o${i}`, spans: honest }));
+    const capped = sanitizeRecordedDrawings([{ ...entry, objects: many(MAX_ROOM_OBJECTS - 2) }, { ...entry, name: 'b', objects: many(5) }, { ...entry, name: 'c', objects: many(5) }]) as typeof record[];
+    expect(capped.map((c) => c.objects.length)).toEqual([MAX_ROOM_OBJECTS - 2, 2]);
+    expect(sanitizeRecordedDrawings(Array.from({ length: 10_001 }, (_, i) => ({ ...entry, name: `d${i}`, objects: many(1) })))).toHaveLength(10_000);
   });
 });
 

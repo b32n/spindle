@@ -64,7 +64,7 @@ import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { keptAnchorLine, resolveKept } from './kept-resolve';
 import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
 import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
-import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type SheetObject } from './objects';
+import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type RecordedDrawing, type SheetObject } from './objects';
 import { stampOf } from './stamp';
 import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
@@ -477,6 +477,14 @@ export class WorkbookImpl implements Workbook {
     if (this.opaque === undefined) return;
     const { partAnchors: _old, ...rest } = this.opaque;
     this.opaque = list.length > 0 ? { ...rest, partAnchors: [...list] } : rest;
+    this.keptGeneration++;
+  }
+
+  /** @internal Record what the reader found of the objects of the drawings (`RecordedDrawing`), when the file was read: the export writes a drawing's corners only over spans that are these. */
+  setDrawingSpans(list: readonly RecordedDrawing[]): void {
+    if (this.opaque === undefined) return;
+    const { drawingSpans: _old, ...rest } = this.opaque;
+    this.opaque = list.length > 0 ? { ...rest, drawingSpans: [...list] } : rest;
     this.keptGeneration++;
   }
 

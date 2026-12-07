@@ -2,7 +2,7 @@ import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, X
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { filterHiddenRowsOf } from '../features/filter';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
-import { MAX_ROOM_OBJECTS, anchorObjects, objectSpansHold, type ObjectsLeftOut } from '../objects';
+import { MAX_ROOM_OBJECTS, anchorObjects, objectSpansHold, recordDrawing, type ObjectsLeftOut, type SheetObject } from '../objects';
 import { MAX_KEPT_WARNINGS, ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
 import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
@@ -96,6 +96,14 @@ function anchorDrawingObjects(workbook: WorkbookImpl, impl: SheetImpl, raw: NonN
   });
   const total = rest + (list.length - held.length);
   impl.setObjects(anchorObjects(impl.objectLines(filterHiddenRowsOf(impl, workbook)), held, hashes), raw.objectsRest === undefined && total === 0 ? undefined : total);
+  // (what the reader found is recorded, by the hash of each drawing: the export writes a drawing's corners only over spans that are these, never over ones a peer's value names)
+  const modelled = new Map<string, SheetObject[]>();
+  for (const o of impl.getObjects()) modelled.set(o.drawing, [...(modelled.get(o.drawing) ?? []), o]);
+  const records = [...modelled].flatMap(([name, objects]) => {
+    const hash = hashes.get(name);
+    return hash === undefined ? [] : [recordDrawing(impl.id, name, hash, objects)];
+  });
+  workbook.setDrawingSpans([...(workbook.opaque?.drawingSpans ?? []).filter((r) => r.sheet !== impl.id), ...records]);
 }
 
 /** What the workbook keeps, put together as it is now (ranges where the rows and columns are), for the export. */

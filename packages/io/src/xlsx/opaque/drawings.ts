@@ -66,6 +66,8 @@ interface Open {
   named: boolean;
   /** The content was inside markup compatibility and `content` is already the element of its `Choice`. */
   unwrapped?: true;
+  /** The anchor holds another anchor element or a second `from` or `to`: what a corner span would write over is not one element of this anchor, so it is not modelled. */
+  unsafe?: true;
 }
 
 const EDIT_AS: ReadonlySet<string> = new Set(['twoCell', 'oneCell', 'absolute']);
@@ -136,6 +138,7 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
     const pos = o.pos !== undefined ? (o.pos.x !== undefined && o.pos.y !== undefined && Math.abs(o.pos.x) <= MAX_EMU && Math.abs(o.pos.y) <= MAX_EMU ? { x: o.pos.x, y: o.pos.y } : null) : undefined;
     // each kind of anchor needs what the format gives it: a one-cell anchor its corner and extent, a two-cell its two corners (the first not after the second), an absolute one its position and extent
     const valid =
+      o.unsafe === undefined &&
       size !== null &&
       pos !== null &&
       (o.anchor === 'oneCell'
@@ -210,7 +213,9 @@ export function readDrawing(text: string, drawing: string, rels: ReadonlyMap<str
     }
     const parent = below[below.length - 1];
     below.push(name);
+    if (ANCHORS.has(name)) open.unsafe = true;
     if (below.length === 1) {
+      if ((name === 'from' && open.from !== undefined) || (name === 'to' && open.to !== undefined)) open.unsafe = true;
       if (name === 'from' || name === 'to') {
         const holder = { corner: {} as Partial<Record<string, number>>, span: { start, end: 0, tag: flat(qname) } };
         if (name === 'from') open.from = holder;

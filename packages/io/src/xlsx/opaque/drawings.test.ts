@@ -223,11 +223,23 @@ describe('anchors that are not read', () => {
     expect(read(fakeBlock)).toMatchObject({ objects: [], rest: 0 });
   });
 
-  it('ignores an anchor inside another anchor’s content and an element that is not an anchor at the top', () => {
+  it('never reads an anchor inside another anchor’s content as one, and does not model the anchor that holds it; an element that is not an anchor at the top is ignored', () => {
     const nested = oneCell(corner('from', 0, 0), EXT, `<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="1" name="G"/></xdr:nvGrpSpPr>${oneCell(corner('from', 5, 5), EXT, PIC('rId1'))}</xdr:grpSp>`);
     const r = read(nested + '<xdr:something><xdr:oneCellAnchor/></xdr:something>');
-    expect(r.objects).toHaveLength(1);
-    expect(r.rest).toBe(0);
+    expect(r.objects).toHaveLength(0);
+    expect(r.rest).toBe(1);
+  });
+
+  it('does not model an anchor that holds another anchor element or a second from or to: a span written over it would not be one corner of one anchor, so the anchor stays as the file has it and is counted as not read', () => {
+    const inner = twoCell(corner('from', 1, 1), corner('to', 2, 2), PIC('rId1'));
+    const nested = twoCell(corner('from', 3, 3), corner('to', 4, 4), `${oneCell(corner('from', 5, 5), EXT, PIC('rId1'))}<xdr:clientData/>`);
+    const twoFroms = twoCell(`${corner('from', 6, 6)}${corner('from', 7, 7)}`, corner('to', 8, 8), PIC('rId1'));
+    const twoTos = twoCell(corner('from', 6, 6), `${corner('to', 7, 7)}${corner('to', 8, 8)}`, PIC('rId1'));
+    const r = read(`${inner}${nested}${twoFroms}${twoTos}${inner}`);
+    expect(r.objects.map((o) => o.from?.col)).toEqual([1, 1]);
+    expect(r.rest).toBe(3);
+    // (a one-cell anchor with a second from is not read either)
+    expect(read(oneCell(`${corner('from', 1, 1)}${corner('from', 2, 2)}`, EXT, PIC('rId1')))).toMatchObject({ objects: [], rest: 1 });
   });
 
   it('reads nothing of markup that is not balanced, and counts what it had found as not read', () => {
