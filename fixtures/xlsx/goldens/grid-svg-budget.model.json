@@ -140,7 +140,7 @@
             "value": 8
           },
           "F1": {
-            "value": "A heavy SVG at a large box is a placeholder; the same part in a small box, and a plain logo, are drawn; a hidden picture, chart and shape are kept"
+            "value": "A heavy SVG is a placeholder at a large box and at a small one (a paint is charged as a quarter of a megapixel at least); a plain logo is drawn; a hidden picture, chart and shape are kept"
           }
         },
         "colCount": 100,
