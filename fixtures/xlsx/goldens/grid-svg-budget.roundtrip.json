@@ -28,7 +28,7 @@
     "xlsx.objects.hidden: sheet \"Budget\", picture \"Hidden picture\" at G61 is hidden in the file (`hidden` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).",
     "xlsx.objects.hidden: sheet \"Budget\", chart \"Hidden chart\" at I61:K64 is hidden in the file (`hidden` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).",
     "xlsx.objects.hidden: sheet \"Budget\", shape \"Hidden callout\" at M61:O64 is hidden in the file (`hidden` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).",
-    "xlsx.images.svgOverBudget: sheet \"Budget\", picture \"Heavy chart\" at D9 (part xl/media/image2.svg, paint weight 2940) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder."
+    "xlsx.images.svgOverBudget: sheet \"Budget\", picture \"Heavy chart\" at D9 (part xl/media/image2.svg, paint weight 6910) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder."
   ],
   "reimportWarnings": [],
   "status": "ok"
