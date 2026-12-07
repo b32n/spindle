@@ -1063,7 +1063,7 @@ test.describe('sheets: file open / download round-trips', () => {
       | { make: (n: number) => string; box: [number, number]; logged?: boolean };
     const BIG: [number, number] = [800, 500];
     const families: Record<string, Family> = {
-      'text, distinct emoji, size 1000 (the picture)': (n) => text(n, 1000, glyphs(n, 0x1f300)),
+      'text, distinct emoji, size 800': (n) => text(n, 800, glyphs(n, 0x1f300)),
       'text, distinct emoji, size 300': (n) => text(n, 300, glyphs(n, 0x1f300)),
       'text, distinct emoji, size 12': (n) => text(n, 12, glyphs(n, 0x1f300)),
       'text, distinct symbols (U+2190), size 800': (n) => text(n, 800, glyphs(n, 0x2190)),
@@ -1269,6 +1269,12 @@ test.describe('sheets: file open / download round-trips', () => {
     for (const [name, svg] of Object.entries(refusedShapes))
       for (const px of [800 * 500, 600 * 400, 500 * 500, 150 * 100, 1])
         expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
+
+    // one emoji of the size of the picture (184 ms cold in WebKit at 0.4 MP, over the margin of 1.5) is a placeholder at the large boxes; at a size of 0.8 of the picture it is drawn (the family above)
+    for (const px of [800 * 500, 1500 * 1000])
+      expect(admittedAt(text(1, 1000, glyphs(1, 0x1f300)), px), `one emoji at 1000, ${px} px`).toBe(
+        false
+      );
 
     // the path of review 8 (7.1 s in a canvas of 1200 x 800) is refused at that box and at any other
     seed = 1;
