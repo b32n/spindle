@@ -193,7 +193,7 @@ describe('what a picture may cost the view that draws it: SVG and the total of a
     expect(objects(r).map((o) => o.image)).toEqual([{ format: 'svg', shown: false, why: 'unsafe' }, { format: 'svg', shown: true }]);
     expect(r.limitLoss ?? []).toEqual([]);
     expect(r.opaqueParts?.some((p) => p.bytes.length === NESTED.length)).toBe(true);
-    expect((await detectXlsxLoss(zip)).items.find((i) => i.id === 'xlsx.images')).toMatchObject({ count: 1, state: 'kept', effect: expect.stringMatching(/An SVG that is plain is drawn/) });
+    expect((await detectXlsxLoss(zip)).items.find((i) => i.id === 'xlsx.images')).toMatchObject({ count: 1, state: 'kept', effect: expect.stringMatching(/does not pass the allow-list parse.*filters are refused.*An SVG that passes is drawn/) });
   });
 
   it('an SVG over 256 KiB is a placeholder too', async () => {

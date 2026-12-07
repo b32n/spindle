@@ -173,7 +173,7 @@ def grid_hostile_svg(path):
         b.add(f"xl/media/{n}", d)
     rels = X.Rels()
     ids = {n: rels.add("image", f"../media/{n}") for n in media}
-    anchors = "".join(f'<xdr:oneCellAnchor>{_from(1 + 3 * i, 3)}<xdr:ext cx="304800" cy="304800"/>{_pic(i + 1, name, ids[f"image{i + 1}.svg"])}</xdr:oneCellAnchor>'
+    anchors = "".join(f'<xdr:oneCellAnchor>{_from(1, 3 + 3 * i)}<xdr:ext cx="304800" cy="304800"/>{_pic(i + 1, name, ids[f"image{i + 1}.svg"])}</xdr:oneCellAnchor>'
                       for i, name in enumerate(["Script SVG", "Entity SVG", "Plain SVG", "Comment SVG", "Text SVG", "Filter SVG"]))
     _drawing(b, sh, anchors, rels)
     b.write(path)

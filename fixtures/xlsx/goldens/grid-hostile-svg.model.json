@@ -45,7 +45,7 @@
               "target": "xl/media/image6.svg"
             }
           ],
-          "sha256": "695091cf813ff6098534ef7f650b54d4dcfbf5b536f92d7760f336522d821fcb"
+          "sha256": "3e66a01dd6f7807b36f5dade0057224bf3551bfc3b5b9d1b9ffde30a93c87ab8"
         },
         {
           "bytes": 376,
@@ -128,7 +128,7 @@
               "alt": "Entity SVG",
               "anchor": "oneCell",
               "from": {
-                "at": "E4"
+                "at": "B7"
               },
               "image": {
                 "format": "svg",
@@ -149,7 +149,7 @@
               "alt": "Plain SVG",
               "anchor": "oneCell",
               "from": {
-                "at": "H4"
+                "at": "B10"
               },
               "image": {
                 "format": "svg",
@@ -169,7 +169,7 @@
               "alt": "Comment SVG",
               "anchor": "oneCell",
               "from": {
-                "at": "K4"
+                "at": "B13"
               },
               "image": {
                 "format": "svg",
@@ -190,7 +190,7 @@
               "alt": "Text SVG",
               "anchor": "oneCell",
               "from": {
-                "at": "N4"
+                "at": "B16"
               },
               "image": {
                 "format": "svg",
@@ -211,7 +211,7 @@
               "alt": "Filter SVG",
               "anchor": "oneCell",
               "from": {
-                "at": "Q4"
+                "at": "B19"
               },
               "image": {
                 "format": "svg",
