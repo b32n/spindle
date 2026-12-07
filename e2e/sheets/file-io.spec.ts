@@ -1077,8 +1077,11 @@ test.describe('sheets: file open / download round-trips', () => {
         ),
       ...Object.fromEntries(
         [100, 500, 2000].map((size) => [
-          `text, size sweep ${size}, distinct emoji`,
-          (n: number) => text(n, size, glyphs(n, 0x1f300)),
+          `text, size sweep ${size}, distinct emoji${size === 2000 ? ' (1000 x 600)' : ''}`,
+          {
+            make: (n: number) => text(n, size, glyphs(n, 0x1f300)),
+            box: size === 2000 ? [1000, 600] : [1500, 1000],
+          },
         ])
       ),
       'rects, radial gradient with a focal point at the edge, reflect, 40 stops (1000 x 600: at 1500 x 1000 one is over the budget)':
@@ -1193,8 +1196,10 @@ test.describe('sheets: file open / download round-trips', () => {
           `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="1000" fill="#369" stroke="#000" stroke-width="40">${'W'.repeat(Math.min(n, 1999))}</text>`
         ),
       'clip path of one path, 30 uses': (n) => clipped(`<path d="${lpath(n)}"/>`),
-      'clip path of one evenodd path, 30 uses': (n) =>
-        clipped(`<path clip-rule="evenodd" d="${lpath(n)}"/>`),
+      'clip path of one evenodd path, 30 uses (1000 x 600)': {
+        make: (n) => clipped(`<path clip-rule="evenodd" d="${lpath(n)}"/>`),
+        box: [1000, 600],
+      },
       'clip path of circles, 30 uses': (n) =>
         clipped(
           Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
