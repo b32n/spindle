@@ -627,6 +627,8 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
       rels = rels.replace('</Relationships>', `<Relationship Id="rIdH${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/heavy${i}.svg"/></Relationships>`);
       extra += heavy.replace(/r:embed="[^"]*"/, `r:embed="rIdH${i}"`).replace(/cNvPr id="\d+" name="[^"]*" descr="[^"]*"/, `cNvPr id="${200 + i}" name="Heavy ${i}" descr="Heavy ${i}"`);
     }
+    // (the first heavy part named by a second big object: told once)
+    extra += heavy.replace(/cNvPr id="\d+" name="[^"]*" descr="[^"]*"/, 'cNvPr id="199" name="Heavy twice" descr="Heavy twice"');
     for (let i = 0; i < 24; i++) extra += hiddenPic.replace(/cNvPr hidden="1" id="\d+" name="[^"]*" descr="[^"]*"/, `cNvPr hidden="1" id="${300 + i}" name="Hidden ${i}" descr="Hidden ${i}"`);
     drawing = drawing.replace('</xdr:wsDr>', `${extra}</xdr:wsDr>`);
     zip.file('xl/drawings/drawing1.xml', drawing);

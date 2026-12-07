@@ -867,6 +867,97 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
+  test('S-FIO-35 an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (400 polylines of a gradient, a wide round stroke and an opacity) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shape of review 7 (1,800 of them at 1200 x 800 px) is a labelled placeholder that paints nothing', async ({
+    page,
+  }) => {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const zip = await JSZip.loadAsync(await readFile(path.join(root, 'grid-svg-budget.xlsx')));
+    const polylines = (n: number): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(n)}</g></svg>`;
+    // the heavy part of the fixture becomes the worst admitted shape at 1000 x 600 px (400 x 0.6 = 240 of the 250 units of one picture)
+    zip.file('xl/media/image2.svg', polylines(400));
+    // and a second part, the shape of review 7, is added at 1200 x 800 px (1,806 elements: over the budget at any box this big)
+    zip.file('xl/media/image4.svg', polylines(1800));
+    let rels = await (zip.file('xl/drawings/_rels/drawing1.xml.rels') as JSZip.JSZipObject).async(
+      'string'
+    );
+    rels = rels.replace(
+      '</Relationships>',
+      '<Relationship Id="rIdR7" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image4.svg"/></Relationships>'
+    );
+    zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
+    let drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
+    const anchors = drawing.match(/<xdr:oneCellAnchor>.*?<\/xdr:oneCellAnchor>/g) as string[];
+    expect(anchors).toHaveLength(4);
+    drawing = drawing.replace(
+      anchors[1],
+      anchors[1].replace(
+        `cx="${1200 * 9525}" cy="${800 * 9525}"`,
+        `cx="${1000 * 9525}" cy="${600 * 9525}"`
+      )
+    );
+    const r7 = anchors[1]
+      .replace(/r:embed="[^"]*"/, 'r:embed="rIdR7"')
+      .replace(/<xdr:row>\d+<\/xdr:row>/, '<xdr:row>2</xdr:row>')
+      .replace(
+        /cNvPr id="\d+" name="[^"]*" descr="[^"]*"/,
+        'cNvPr id="90" name="Review 7" descr="Review 7"'
+      );
+    drawing = drawing.replace('</xdr:wsDr>', `${r7}</xdr:wsDr>`);
+    zip.file('xl/drawings/drawing1.xml', drawing);
+    const file = await zip.generateAsync({ type: 'nodebuffer' });
+
+    // a tick every 50 ms in the page: the longest gap between two is how long the page did not answer
+    await page.evaluate(() => {
+      const w = window as unknown as { __gap: number };
+      w.__gap = 0;
+      let last = performance.now();
+      setInterval(() => {
+        const now = performance.now();
+        w.__gap = Math.max(w.__gap, now - last);
+        last = now;
+      }, 50);
+    });
+    await openViaChooser(page, OPEN, {
+      name: 'grid-svg-paint.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: file,
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    // the worst admitted shape is drawn (as the PNG bitmap it is painted into, never the SVG), and decoded at the size of its box
+    const worst = objects.getByRole('img', { name: 'Heavy chart', exact: true });
+    await expect(worst).toBeVisible();
+    const src = await worst.getAttribute('src');
+    expect(src?.startsWith('data:image/png;base64,')).toBe(true);
+    expect(
+      await worst.evaluate((el: HTMLImageElement) => [el.naturalWidth, el.naturalHeight])
+    ).toEqual([1000, 600]);
+    // the shape of review 7 is a placeholder that names the loss id; no image element is made for it
+    await expect(objects.getByRole('img', { name: 'Review 7' })).toHaveCount(0);
+    await expect(
+      objects.getByText('an SVG over the paint budget of one picture, xlsx.images.svgOverBudget')
+    ).toHaveCount(1);
+    // the page answered while all this was painted (a paint of the shape of review 7 at this size takes 1.5 s and more, and 8 of them 13 s)
+    const gap = await page.evaluate(() => (window as unknown as { __gap: number }).__gap);
+    expect(gap, `the longest gap between two ticks of the page: ${gap} ms`).toBeLessThan(2500);
+
+    // a scroll paints no SVG: the same bitmap is shown
+    const box = (await sheet.canvas.boundingBox()) as { x: number; y: number };
+    await page.mouse.move(box.x + 300, box.y + 200);
+    for (const dy of [60, 60, -60]) {
+      await page.mouse.wheel(0, dy);
+      await expect.poll(() => worst.getAttribute('src')).toBe(src);
+    }
+    expect(await worst.getAttribute('src')).toBe(src);
+    expect(pageErrors).toEqual([]);
+  });
+
   test('S-FIO-07 CSV with quotes, commas and newlines opens into the right cells', async ({
     page,
   }) => {
