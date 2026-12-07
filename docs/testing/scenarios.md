@@ -106,7 +106,9 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-32 | every column of a kept sparkline range deleted: the fragment stays where the file had it and the list tells it with xlsx.package.keptAnchor | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-33 | a workbook with pictures and a chart: the pictures are drawn read only, the chart and the shape are labelled placeholders over the grid, the keyboard still moves the selection, and the download keeps every part | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-34 | pictures whose primary image is an SVG: the seven that are not purely graphical (a script and a nested PNG, character references, a nested PNG hidden between a comment or a text that hold xmlns=", a blur filter, a chain of 300 clip paths used by 300 rects, a dash array in a style) are placeholders (no image element, no script, no decoding, and shown at once: the chain freezes a browser for seconds if it is drawn), and the plain one is drawn | covered |  |  | `e2e/sheets/file-io.spec.ts` |
-| S-FIO-35 | an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (400 polylines of a gradient, a wide round stroke and an opacity) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shape of review 7 (1,800 of them at 1200 x 800 px) is a labelled placeholder that paints nothing | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-35 | an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (polylines of a gradient, a wide round stroke and an opacity) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shapes of reviews 7 and 8 (1,800 polylines; one path of 99 KB, evenodd and a wide stroke) are labelled placeholders that paint nothing | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-36 | the worst SVG the paint budget admits of each shape paints in under 250 ms at the largest bitmap (1500 x 1000 px, decode and PNG encode included, the best of three), and the path of review 8 is refused | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-37 | 40 distinct SVGs in view that together are more than the bitmap cache holds are painted once each and the page goes idle: the paint count stays flat, a scroll paints none, and the page answers | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-07 | CSV with quotes, commas and newlines opens into the right cells | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-08 | CSV -> CSV: the downloaded text is valid CSV that re-opens to the same cells | covered | yes |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-09 | unicode CSV (accents, CJK, emoji, RTL, CRLF) round-trips byte for byte | covered |  |  | `e2e/sheets/file-io.spec.ts` |
@@ -552,7 +554,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 488
+- covered: 490
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

@@ -617,6 +617,22 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
     expect(objectNoteLines(wb).filter((m) => m.startsWith(HIDDEN_ID))).toHaveLength(3);
   });
 
+  it('tells the payload of review 8 (one path of 99 KB of random segments, evenodd, a stroke of 40, round joins, 50% opacity: 7.1 s in a canvas of 1200 x 800) as an SVG over the paint budget on import and on export, once for its part, and saves the drawing unchanged', async () => {
+    let seed = 7;
+    const digit = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 10;
+    let d = 'M1 1 L';
+    while (d.length < 99_000) d += `${digit()} ${digit()} `;
+    const zip = await JSZip.loadAsync(load('grid-svg-budget.xlsx'));
+    zip.file('xl/media/image2.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${d}"/></svg>`);
+    const wb = new WorkbookImpl('wb', 'WB');
+    const { loss } = await importFromXlsx(await zip.generateAsync({ type: 'uint8array' }), wb);
+    // (the part is named by two objects, the heavy box and a small one: one item, and one line)
+    expect(loss.items.find((i) => i.id === BUDGET_ID)).toMatchObject({ count: 1, state: 'kept', where: ['Budget'] });
+    const out = await save(wb);
+    expect(line(out.warnings, BUDGET_ID)).toEqual([expect.stringMatching(/^xlsx\.images\.svgOverBudget: sheet "Budget", picture "Heavy chart" at D9 \(part xl\/media\/image2\.svg, paint weight \d+\) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder\.$/)]);
+    expect(out.drawing).toBe(await original('grid-svg-budget.xlsx'));
+  });
+
   it('tells a hidden text box on export as it does a picture, a chart and a shape (the line is for any kind of object): the id, the sheet and the object, and nothing else for it', async () => {
     const { wb, sheet } = await opened('grid-objects.xlsx');
     expect(objectNoteLines(wb).filter((m) => m.startsWith(HIDDEN_ID))).toEqual([]);
