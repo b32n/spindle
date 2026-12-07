@@ -177,7 +177,7 @@ function resolve(stack: readonly Frame[], prefix: string): string | undefined {
  * a CDATA section, a processing instruction (other than the plain XML declaration at the very start), a namespace other than the two exact ones, an element or attribute not listed, a value that
  * is not plain, a second root and anything after the root but white space and comments. Comments are skipped to their end and never read. A single forward pass over `text`.
  */
-export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}): boolean {
+export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stats?: { elements: number }): boolean {
   // (the data and the text are counted down in these copies)
   const limits: SvgLimits = { ...DEFAULT_LIMITS, ...given };
   let textLeft = limits.text;
@@ -199,7 +199,11 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}): boo
     const lt = text.indexOf('<', i);
     const chunk = text.slice(i, lt < 0 ? n : lt);
     if (chunk.trim() !== '' && (stack.length === 0 || !TEXT_ELEMENTS.has(stack[stack.length - 1].local) || TEXT_REFUSED.test(chunk) || (textLeft -= chunk.length) < 0)) return false;
-    if (lt < 0) return rooted && stack.length === 0 && refs.length <= limits.references && refs.every(([kind, id]) => (kind === 'clipPath' ? ids.get(id) === 'clipPath' : GRADIENTS.has(ids.get(id) ?? '')));
+    if (lt < 0) {
+      const ok = rooted && stack.length === 0 && refs.length <= limits.references && refs.every(([kind, id]) => (kind === 'clipPath' ? ids.get(id) === 'clipPath' : GRADIENTS.has(ids.get(id) ?? '')));
+      if (ok && stats !== undefined) stats.elements = count;
+      return ok;
+    }
     if (text.startsWith('<!--', lt)) {
       const end = text.indexOf('-->', lt + 4);
       if (end < 0) return false;

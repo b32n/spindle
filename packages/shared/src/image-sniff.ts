@@ -13,10 +13,29 @@ export interface ImageInfo {
   height?: number;
   /** An SVG that is not drawn: over `MAX_SVG_BYTES` (`bytes`), or one that is not purely graphical by the allow-list (`active`: an element, attribute, value or namespace that is not listed, markup that is not plain well-formed XML, or more elements or nesting than the limits). */
   refused?: 'bytes' | 'active';
+  /** The elements of an SVG that is drawn (what its paint cost is counted in, `svgPaintCost`). */
+  elements?: number;
 }
 
 /** The most bytes of an SVG that is drawn (an injectable argument of `sniffImage`): a vector picture of a logo or a chart is a few KB, and one past this is a program for the browser's renderer more than a picture. */
 export const MAX_SVG_BYTES = 256 * 1024;
+
+/**
+ * What the renderer spends on an SVG is its elements times the pixels it paints them at (a browser paints an `<img>` of an SVG at the size it is shown at, and any element can cover all of it). Measured on system
+ * Chrome 156 in software rendering, on a canvas at the size drawn: 1,800 polylines of one wide round-joined stroke by a gradient took 2.4 s at 1200x800 and 0.4 s at 400x300, 4,800 gradient-filled rects 3.8 s
+ * at 1200x800: about 1.4 ms for each million pixels of each element at the worst, 0.8 ms for the rects, so one unit (an element and a megapixel) is taken as 1.4 ms.
+ * The editor paints an SVG once, into a bitmap of at most `MAX_SVG_RASTER_PX` pixels that it then draws again, so a picture's cost is its elements times the pixels of that bitmap.
+ */
+export const MAX_SVG_RASTER_PX = 1_500_000;
+
+/** The most paint cost (`svgPaintCost`) one SVG may have: 250 units, about 350 ms of the worst measured shape (a full-cover shape of plain fill is about a fifth of that). Over it the SVG is kept and not drawn (`xlsx.images.svgOverBudget`). */
+export const MAX_SVG_PAINT_COST = 250;
+
+/** The paint cost of an SVG of `elements` painted into a bitmap of `px` pixels (never more than `MAX_SVG_RASTER_PX`), in elements times megapixels. */
+export const svgPaintCost = (elements: number, px: number): number => (elements * Math.min(px, MAX_SVG_RASTER_PX)) / 1_000_000;
+
+/** Whether an SVG of `elements` is over the paint budget of one picture when painted into `px` pixels. */
+export const svgOverBudget = (elements: number, px: number): boolean => svgPaintCost(elements, px) > MAX_SVG_PAINT_COST;
 
 /** What an SVG that is drawn counts for in a budget of pixels (its size on screen is the box it is drawn in, which is not known here, and a filter can cost more than its box): the whole picture is charged this much, once. */
 export const SVG_PIXELS = 1_000_000;
@@ -165,5 +184,6 @@ export function sniffImage(bytes: Uint8Array, maxSvgBytes: number = MAX_SVG_BYTE
   if (b.length >= 4 && (u32be(b, 0) === 0x49492a00 || u32be(b, 0) === 0x4d4d002a)) return { format: 'tiff' };
   if (!isSvg(b)) return { format: 'unknown' };
   if (b.length > maxSvgBytes) return { format: 'svg', refused: 'bytes' };
-  return svgIsDrawable(new TextDecoder('utf-8').decode(b), limits) ? { format: 'svg' } : { format: 'svg', refused: 'active' };
+  const stats = { elements: 0 };
+  return svgIsDrawable(new TextDecoder('utf-8').decode(b), limits, stats) ? { format: 'svg', elements: stats.elements } : { format: 'svg', refused: 'active' };
 }
