@@ -349,7 +349,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       gradient: 7.6,
       gradientSpread: 80,
       gradientRadial: 70,
-      gradientRadialFixed: 60,
+      gradientRadialFixed: 240,
       gradientFixed: 40,
       stop: 0.07,
       layer: 16,
@@ -357,12 +357,12 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       run: 4.2,
       glyph: 0.14,
       glyphPlaced: 2.2,
-      glyphDistinct: 102,
+      glyphDistinct: 125,
       glyphAscii: 1,
       glyphStroke: 28,
       clipUse: 18,
       clipElement: 1.8,
-      clipSegment: 0.26,
+      clipSegment: 0.34,
       clipEvenodd: 0.3,
     });
   });

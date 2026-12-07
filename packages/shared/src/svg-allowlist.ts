@@ -45,7 +45,7 @@ export const SVG_GLYPH_FLOOR = 0.06;
 export const SVG_WEIGHTS = {
   /** A segment of a path, or a point of a polyline or polygon, filled by the non-zero rule (measured 0.011 to 0.015 for each true segment in Chrome, 30,000 of them 372 ms; a plain path of 879 of them measured 174 ms in WebKit on CI, 75 of it the fixed cost: 0.06 puts it near 150). Review 12: from 0.06, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   segment: 0.132,
-  /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.26, then 0.34: a clip of one path 171 ms). */
   stroke: 0.37,
   /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). Review 12: from 0.4, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   evenodd: 0.42,
@@ -61,8 +61,8 @@ export const SVG_WEIGHTS = {
   gradientFixed: 40,
   /** More for each painted element with a gradient in scope when any gradient is radial: 57 ms for each full-cover rect at 1500 x 1000 in WebKit on CI (a plain radial of 40 stops, 7 rects 401 ms), 0.7 in Chrome. Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   gradientRadial: 70,
-  /** Once, when any gradient is radial and in scope of a shape: a radial gradient of 40 stops costs 200 ms at 1500 x 1000 in WebKit on CI before the first shape (a linear one of 40 stops 30 ms). */
-  gradientRadialFixed: 60,
+  /** Once, when any gradient is radial and in scope of a shape: the first radial gradient a WebKit process paints costs 317 to 335 ms at 0.24 MP for a single rect of 40 stops, and the same for 7 rects (E2E runs 47853129148 and 47863180064; 120 and 70 ms for the next), whatever the content: nothing the model counts bounds it, so it is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh, and the least this weighs with a shape) and a radial gradient is a placeholder, whatever its stops. Review 12: from 60. */
+  gradientRadialFixed: 240,
   /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). Review 12: from 0.04, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   stop: 0.07,
   /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
@@ -75,18 +75,18 @@ export const SVG_WEIGHTS = {
   glyph: 0.14,
   /** Each character of text when any run places its characters one by one (a list in `x`, `y`, `dx`, `dy` or `rotate`): each can be full-cover (0.39 ms at size 1000 with a stroke). Review 12: from 1.6, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   glyphPlaced: 2.2,
-  /** Each distinct glyph at or above U+0080 (a colour emoji, a symbol, a combining mark: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  glyphDistinct: 102,
+  /** Each distinct glyph at or above U+0080 (a colour emoji, a symbol, a combining mark: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, then 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms). */
+  glyphDistinct: 125,
   /** Each distinct glyph below U+0080, the same. */
   glyphAscii: 1,
-  /** More for each distinct glyph at or above U+0080 when any element strokes. Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
+  /** More for each distinct glyph at or above U+0080 when any element strokes. Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, then 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms). */
   glyphStroke: 28,
   /** Each use of a clip path, whatever it holds: 15 ms for a rect clipped by a circle at 1500 x 1000 in WebKit on CI (30 uses 442 ms), 0.3 in Chrome. Review 12: from 10, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   clipUse: 18,
   /** Each shape of a clip path, for each use of the clip path (0.05). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   clipElement: 1.8,
-  /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  clipSegment: 0.26,
+  /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.26, then 0.34: a clip of one path 171 ms). */
+  clipSegment: 0.34,
   clipEvenodd: 0.3,
 } as const;
 

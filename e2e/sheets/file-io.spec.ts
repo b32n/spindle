@@ -1058,7 +1058,9 @@ test.describe('sheets: file open / download round-trips', () => {
     const grads = (n: number, def: string): string =>
       doc(`<g fill="url(#g)">${rects(n, '')}</g>`, def);
     // a family is a shape of n units, painted into a canvas of its own box (at the 800 x 500 px of the largest bitmap, 0.4 MP, unless it names one: a box under 250,000 px is charged as that)
-    type Family = ((n: number) => string) | { make: (n: number) => string; box: [number, number] };
+    type Family =
+      | ((n: number) => string)
+      | { make: (n: number) => string; box: [number, number]; logged?: boolean };
     const BIG: [number, number] = [800, 500];
     const families: Record<string, Family> = {
       'text, distinct emoji, size 1000 (the picture)': (n) => text(n, 1000, glyphs(n, 0x1f300)),
@@ -1095,9 +1097,14 @@ test.describe('sheets: file open / download round-trips', () => {
           ),
         box: [600, 400],
       },
-      'rects, plain radial gradient, 40 stops (600 x 400)': {
-        make: (n) => grads(n, GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')),
+      'logged, refused (not asserted): one rect, plain radial gradient, 2 stops (600 x 400)': {
+        make: (n) =>
+          grads(
+            n,
+            '<radialGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></radialGradient>'
+          ),
         box: [600, 400],
+        logged: true,
       },
       'small box 500 x 500 (the 250,000 px floor): emoji, size 800': {
         make: (n) => text(n, 800, glyphs(n, 0x1f300)),
@@ -1184,12 +1191,16 @@ test.describe('sheets: file open / download round-trips', () => {
     const measured: string[] = [];
     let worstMs = 0;
     for (const [name, family] of Object.entries(families)) {
-      const { make, box } = typeof family === 'function' ? { make: family, box: BIG } : family;
-      const n = largest(make, box[0] * box[1]);
+      const { make, box, logged } =
+        typeof family === 'function'
+          ? { make: family, box: BIG, logged: false }
+          : { logged: false, ...family };
+      // a logged shape is refused by the budget (a radial gradient: its first paint in WebKit is 317 to 335 ms whatever it holds): it is painted once and printed, and nothing is asserted of its time
+      const n = logged ? 1 : largest(make, box[0] * box[1]);
       expect.soft(n, name).toBeGreaterThan(0);
       seed = 1;
       const svg = make(n);
-      expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(true);
+      expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(!logged);
       // each family on a fresh context and page (an engine's glyph and gradient caches are cold: the first paint is the one a user sees); the first time is the one asserted, the later ones are logged
       const fresh = await browser.newContext();
       let times: number[];
@@ -1219,12 +1230,12 @@ test.describe('sheets: file open / download round-trips', () => {
         await fresh.close();
       }
       const cold = Math.round(times[0]);
-      worstMs = Math.max(worstMs, cold);
+      if (!logged) worstMs = Math.max(worstMs, cold);
       const line = `${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, cold ${cold} ms (warm ${times.slice(1).map(Math.round)})`;
       measured.push(line);
       console.log(`S-FIO-36 ${browserName} ${line}`);
       // (soft: every family is measured and printed in one run, the failures are all of them)
-      expect.soft(cold, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
+      if (!logged) expect.soft(cold, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
     }
     test.info().annotations.push({
       type: 'measured',
@@ -1244,6 +1255,14 @@ test.describe('sheets: file open / download round-trips', () => {
       'one rect, radial gradient of a tiny radius, repeat, 40 stops': grads(
         1,
         GRAD_SPREAD('<radialGradient id="g" r=".002" spreadMethod="repeat">', '</radialGradient>')
+      ),
+      'one rect, plain radial gradient, 40 stops': grads(
+        1,
+        GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')
+      ),
+      'one rect, plain radial gradient, 2 stops': grads(
+        1,
+        '<radialGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></radialGradient>'
       ),
       'two distinct emoji at size 2000': text(2, 2000, glyphs(2, 0x1f300)),
     };
