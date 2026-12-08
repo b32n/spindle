@@ -149,6 +149,22 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
       expect(lines[0]).toMatch(/is a chart that is over the paint budget at the largest bitmap the editor paints, the file giving its box no extent \(a box the file does not give: a two-cell anchor\) \(paint weight (?:1[5-9]\d|2[0-3]\d)\): it is kept/);
     });
 
+    it('a chart whose box the file gives (a one-cell anchor with its extent) is told at that extent, in the words the export has always used', async () => {
+      const wb = await open((await frameOf()).zip);
+      const sheet = wb.getSheet() as SheetImpl;
+      const original = sheet.getObjects.bind(sheet);
+      const sized = (size: { cx: number; cy: number }): void => {
+        (sheet as unknown as { getObjects: () => ReturnType<SheetImpl['getObjects']> }).getObjects = () => original().map((o) => (o.kind === 'chart' && o.partRefs[0]?.name === 'xl/charts/chart8.xml' ? { ...o, anchor: { ...o.anchor, type: 'oneCell' as const }, size } : o));
+      };
+      sized({ cx: 1200 * 9525, cy: 800 * 9525 });
+      const lines = told(wb).filter((l) => l.includes('chart8.xml'));
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toMatch(/is a chart that is over the paint budget at the extent the file gives it \(paint weight \d+\): it is kept/);
+      // (the same part in a box of 40 x 30 px is a quarter of a megapixel at least: still over, for it is that heavy)
+      sized({ cx: 40 * 9525, cy: 30 * 9525 });
+      expect(told(wb).filter((l) => l.includes('chart8.xml'))).toHaveLength(1);
+    });
+
     it('a chart with more series than the reader draws is told with the reason, and the line is the same id', async () => {
       const { zip } = await frameOf();
       const series = Array.from({ length: 65 }, (_, k) => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>`).join('');
