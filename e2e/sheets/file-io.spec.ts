@@ -1303,7 +1303,7 @@ test.describe('sheets: file open / download round-trips', () => {
       for (const px of [800 * 500, 600 * 400, 500 * 500, 150 * 100, 1])
         expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
 
-    // text that holds a glyph at or above U+0080 (an emoji, a symbol, CJK, Cyrillic, accented Latin) is a placeholder at every box and size: the first one a WebKit process paints costs 180 to 300 ms whatever it is (280 ms for one emoji at 800 px, 190 ms at 12 px, 214 ms for an arrow, 277 ms for one CJK glyph at 800 px, 204 ms for ten at 300 px and 195 ms for ten accented Latin letters at 300 px; E2E runs 47868617666, 47884758538, 47887747477, 47893280501, 47897454778)
+    // text that holds a glyph at or above U+0080 (an emoji, a symbol, CJK, Cyrillic, accented Latin) is a placeholder at every box and size: the first one a WebKit process paints costs 180 to 300 ms whatever it is (the cold sweeps of S16 showed it for emoji, arrows, CJK and accented Latin alike, far above ASCII letters)
     for (const [name, svg] of Object.entries({
       'one emoji at 1000': text(1, 1000, glyphs(1, 0x1f300)),
       'one emoji at 12': text(1, 12, glyphs(1, 0x1f300)),
@@ -1467,7 +1467,7 @@ test.describe('sheets: file open / download round-trips', () => {
       ['line', 3],
       ['pie', 1],
     ] as const) {
-      // (a pie is also capped at the slices a sheet draws: the paint weight alone admitted 24, whose first cold paint was 259 ms once on WebKit)
+      // (a pie is also capped at the slices a sheet draws: the paint weight alone admitted 24, whose first cold paint once exceeded the 250 ms bound on WebKit)
       const n = Math.min(
         kind === 'pie' ? MAX_PIE_SLICES : 2000,
         largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1])

@@ -14,7 +14,7 @@ export function chartSvgWeight(svg: string, svgBytes?: number): number | undefin
 export const chartPaintOver = (weight: number, px?: number): boolean => svgOverBudget(weight, px ?? MAX_SVG_RASTER_PX);
 
 /**
- * The most slices of a pie a sheet draws. A slice is a path with an arc: the pie of 24 slices weighs 165 (the top of the paint budget's range at 800 x 500 px) and its first cold paint once reached 259 ms on WebKit in CI, over the 250 ms bound;
+ * The most slices of a pie a sheet draws. A slice is a path with an arc: the pie of 24 slices weighs 165 (the top of the paint budget's range at 800 x 500 px) and its first cold paint once exceeded the 250 ms bound on WebKit in CI;
  * the cap makes the admitted pie the one of 12 slices, which is the shape S-FIO-38 measures. The first cold paint of a pie varies by runner and can come within tens of milliseconds of the bound on a slow run. A pie of more slices is a placeholder under
  * `xlsx.charts.overBudget` (the cap), whatever its weight. The renderer draws any number (slides draw their pies as they did).
  */

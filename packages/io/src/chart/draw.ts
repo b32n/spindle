@@ -33,7 +33,7 @@ export function readChartPart(bytes: Uint8Array): ChartParseResult {
 
 /**
  * What one workbook may have read of its chart parts, all paths together (import, export and the editor's render ask the same question of the same set): the most distinct parts and the most bytes of them. A part is parsed synchronously and a
- * 2 MiB one takes ~0.4 s, so a file of many large distinct parts would freeze each of the three. The parts read are the first ones by content hash (code units, ascending) that fit, so the choice is the same on every peer, whatever the order of the objects
+ * 2 MiB one takes long enough to freeze a view, so a file of many large distinct parts would freeze each of the three. The parts read are the first ones by content hash (code units, ascending) that fit, so the choice is the same on every peer, whatever the order of the objects
  * or of the views: the others are kept as written and shown as a placeholder (`xlsx.charts.overBudget`).
  */
 export const MAX_CHART_READ_PARTS = 64;
