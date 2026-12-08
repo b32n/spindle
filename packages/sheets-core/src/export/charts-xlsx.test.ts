@@ -1,0 +1,104 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import JSZip from 'jszip';
+import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
+import type { SheetImpl } from '../sheet';
+import { WorkbookImpl } from '../workbook';
+import { CHART_OVER_BUDGET_ID, objectNoteLines } from './xlsx-opaque';
+import { exportToXlsx, importFromXlsx } from './xlsx';
+
+// Charts drawn read only from their cached values (X11c) through the XLSX adapter: the chart parts are kept, and written back byte for byte (drawing a chart changes nothing in the file), the editor model is
+// untouched (no new keys: a chart is the object it was in S16), and the one new thing told on export is a chart over the paint budget, once for its part, with the stable id.
+
+const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
+const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
+const charts = async (zip: JSZip): Promise<Map<string, Uint8Array>> => {
+  const out = new Map<string, Uint8Array>();
+  for (const name of Object.keys(zip.files).filter((n) => /^xl\/charts\/chart\d+\.xml$/.test(n)).sort()) out.set(name, await (zip.file(name) as JSZip.JSZipObject).async('uint8array'));
+  return out;
+};
+
+describe('grid-charts.xlsx: charts drawn from their caches, written back as they were', () => {
+  it('writes every chart part back byte for byte (the nine parts, drawn or not), and the whole drawing unchanged: a download keeps the charts as the file had them', async () => {
+    const original = load('grid-charts.xlsx');
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(original, wb);
+    const warnings: string[] = [];
+    const saved = await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) });
+    expect(await validateXlsxPackage(saved)).toEqual([]);
+    const before = await charts(await JSZip.loadAsync(original));
+    const after = await charts(await JSZip.loadAsync(saved));
+    expect([...after.keys()]).toEqual([...before.keys()]);
+    expect(before.size).toBe(9);
+    for (const [name, bytes] of before) expect([name, Buffer.from(after.get(name) as Uint8Array).equals(Buffer.from(bytes))]).toEqual([name, true]);
+    const drawing = async (b: Uint8Array): Promise<string> => (await (await JSZip.loadAsync(b)).file('xl/drawings/drawing1.xml')?.async('string')) as string;
+    expect(await drawing(saved)).toBe(await drawing(original));
+  });
+
+  it('models each chart as the S16 object it was: nine objects of kind chart, each with its part named, and nothing else new in the model', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(load('grid-charts.xlsx'), wb);
+    const objects = (wb.getSheet() as SheetImpl).getObjects();
+    expect(objects.map((o) => [o.kind, o.partRefs.length, o.alt?.slice(0, 16)])).toEqual([
+      ['chart', 1, 'Quarterly sales '],
+      ['chart', 1, 'Revenue by regio'],
+      ['chart', 1, 'Monthly visits a'],
+      ['chart', 1, 'Market share by '],
+      ['chart', 1, 'Chart with label'],
+      ['chart', 1, 'A scatter chart:'],
+      ['chart', 1, 'A stacked column'],
+      ['chart', 1, 'A chart of 400 p'],
+      ['chart', 1, 'A chart with no '],
+    ]);
+  });
+
+  it('tells the one chart that is over the paint budget on export with the stable id, once for its part, naming the sheet, the chart and the part, and says nothing for the others', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(load('grid-charts.xlsx'), wb);
+    const lines = objectNoteLines(wb);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(new RegExp(`^${CHART_OVER_BUDGET_ID.replace(/\./g, '\\.')}: sheet "Charts", chart "Heavy" at [A-Z]+\\d+:[A-Z]+\\d+ \\(part xl/charts/chart8\\.xml, paint weight \\d+\\) is a chart over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder\\.$`));
+    expect(CHART_OVER_BUDGET_ID).toBe('xlsx.charts.overBudget');
+  });
+
+  it('gives the first 20 lines and counts the rest: 23 distinct heavy chart parts; a part named by two charts is told once; a chart this peer holds no part of, and a hidden one, are not told', async () => {
+    const zip = await JSZip.loadAsync(load('grid-charts.xlsx'));
+    let drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
+    let rels = await (zip.file('xl/drawings/_rels/drawing1.xml.rels') as JSZip.JSZipObject).async('string');
+    const heavy = await (zip.file('xl/charts/chart8.xml') as JSZip.JSZipObject).async('string');
+    const anchors = drawing.match(/<xdr:twoCellAnchor>.*?<\/xdr:twoCellAnchor>/g) as string[];
+    const frame = anchors[7];
+    const hidden = frame.replace(/<xdr:cNvPr id="\d+"/, '<xdr:cNvPr hidden="1" id="999"');
+    let extra = '';
+    for (let i = 0; i < 22; i++) {
+      zip.file(`xl/charts/heavy${i}.xml`, heavy.replace('<a:t>Heavy</a:t>', `<a:t>Heavy ${i}</a:t>`));
+      rels = rels.replace('</Relationships>', `<Relationship Id="rIdH${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/heavy${i}.xml"/></Relationships>`);
+      extra += frame.replace(/r:id="[^"]*"/, `r:id="rIdH${i}"`).replace(/<xdr:cNvPr id="\d+"/, `<xdr:cNvPr id="${200 + i}"`);
+    }
+    // (the first heavy part named by a second chart, and a hidden one)
+    extra += frame.replace(/<xdr:cNvPr id="\d+"/, '<xdr:cNvPr id="198"') + hidden;
+    drawing = drawing.replace('</xdr:wsDr>', `${extra}</xdr:wsDr>`);
+    zip.file('xl/drawings/drawing1.xml', drawing);
+    zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(new Uint8Array(await zip.generateAsync({ type: 'uint8array' })), wb);
+    const lines = objectNoteLines(wb).filter((m) => m.startsWith(CHART_OVER_BUDGET_ID));
+    // (chart8 and the 22 copies, 23 parts; the copy of a part is told once: the 22 differ in their title, so are 22 parts of their own)
+    expect(lines).toHaveLength(21);
+    expect(lines[20]).toBe(`${CHART_OVER_BUDGET_ID}: 3 more charts over the paint budget are kept and shown as placeholders, in the same way.`);
+    // (this peer holds none of the parts yet: nothing to tell)
+    wb.opaqueParts.clear();
+    expect(objectNoteLines(wb).filter((m) => m.startsWith(CHART_OVER_BUDGET_ID))).toEqual([]);
+  });
+
+  it('says nothing of a chart whose drawing names no part (its relationship is gone): it is the placeholder it always was', async () => {
+    const zip = await JSZip.loadAsync(load('grid-charts.xlsx'));
+    const rels = await (zip.file('xl/drawings/_rels/drawing1.xml.rels') as JSZip.JSZipObject).async('string');
+    // (the heavy chart, the eighth, has no relationship)
+    zip.file('xl/drawings/_rels/drawing1.xml.rels', rels.replace(/<Relationship [^>]*chart8\.xml"[^>]*\/>/, ''));
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(new Uint8Array(await zip.generateAsync({ type: 'uint8array' })), wb);
+    expect((wb.getSheet() as SheetImpl).getObjects().filter((o) => o.kind === 'chart' && o.partRefs.length === 0)).toHaveLength(1);
+    expect(objectNoteLines(wb)).toEqual([]);
+  });
+});

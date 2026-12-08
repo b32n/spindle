@@ -1,3 +1,4 @@
+import { chartImageOf, readChartPart, type ChartData, type ChartDrawing } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_BYTES, drawnPixels, imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
 
 // The pictures of a sheet's drawing, as the page draws them (S16): an `<img>` whose source is a data URL, never markup in the page, so an SVG that holds a script is an image and the script
@@ -47,7 +48,8 @@ export interface DrawBudget {
 export const drawBudget = (chars: number = MAX_DRAW_TOTAL, pixels: number = MAX_DRAW_TOTAL_PIXELS, svg: number = MAX_DRAW_SVG_COST): DrawBudget => ({ left: chars, pixels, svg, charged: new Set() });
 
 /** A picture ready to draw: its data URL and what it costs the browser to decode (pixels; `weight`: the paint weight of an SVG, which is painted once into a bitmap, `svgRaster.ts`), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). */
-export type ImageSource = { src: string; pixels: number; weight?: number } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' };
+/** (`chart`: the labels and the name of a chart that `src` is the geometry of, X11c) */
+export type ImageSource = { src: string; pixels: number; weight?: number; chart?: ChartDrawing } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' };
 
 function base64(bytes: Uint8Array): string {
   let out = '';
@@ -68,6 +70,37 @@ export function imageSourceOf(bytes: Uint8Array | undefined, limits: DrawLimits 
   return { src: `data:${mime};base64,${base64(bytes)}`, pixels: drawnPixels(info) as number, ...(info.weight === undefined ? {} : { weight: info.weight }) };
 }
 
+/** The most chart parts whose cached values the page keeps read (a part is read once, whatever sizes it is drawn at). */
+export const MAX_CHARTS_READ = 256;
+
+// A chart part's values by the hash of its bytes (a part is content-addressed, so an entry never goes stale); `null` is "not drawn" (a chart type, a cache or a part the reader does not draw, or refuses). The oldest go first.
+const read = new Map<string, ChartData | null>();
+
+function chartDataOf(hash: string, bytes: Uint8Array): ChartData | null {
+  if (read.has(hash)) return read.get(hash) as ChartData | null;
+  const result = readChartPart(bytes);
+  const data = result.ok ? result.data : null;
+  if (read.size >= MAX_CHARTS_READ) read.delete(read.keys().next().value as string);
+  read.set(hash, data);
+  return data;
+}
+
+/** Forget the chart parts read (tests). */
+export const clearChartReads = (): void => read.clear();
+
+/**
+ * The source of a chart part drawn at `width` x `height` px (X11c): the geometry as the data URL of an SVG that is checked like any picture's (the allow-list parse and its paint weight, `imageSourceOf`) and the labels of the chart, which the page lays
+ * over it as text. `undefined` bytes: the part is not here yet. A chart the reader does not draw is `format`, and one whose SVG the allow-list does not take is `unsafe`.
+ */
+export function chartSourceOf(hash: string, bytes: Uint8Array | undefined, width: number, height: number): ImageSource {
+  if (bytes === undefined) return { why: 'missing' };
+  const data = chartDataOf(hash, bytes);
+  if (data === null) return { why: 'format' };
+  const drawing = chartImageOf(data, width, height);
+  const source = imageSourceOf(new TextEncoder().encode(drawing.svg));
+  return 'src' in source ? { ...source, chart: drawing } : source;
+}
+
 /** What the cache holds in all, in characters (data URLs and the keys of every entry): twice what one render may draw, so the pictures of two views together stay, and the number of pictures does not matter. */
 export const MAX_CACHE_CHARS = 2 * MAX_DRAW_TOTAL;
 
@@ -81,7 +114,8 @@ export class ImageCache {
     return hash.length + ('src' in source ? source.src.length : 0);
   }
 
-  get(hash: string, bytes: () => Uint8Array | undefined): ImageSource {
+  /** `make` makes the source from the bytes (a picture's by default; a chart's is `chartSourceOf` at a size, under a key of its own). */
+  get(hash: string, bytes: () => Uint8Array | undefined, make: (bytes: Uint8Array | undefined) => ImageSource = imageSourceOf): ImageSource {
     const known = this.entries.get(hash);
     if (known !== undefined) {
       // (most recently used last)
@@ -89,7 +123,7 @@ export class ImageCache {
       this.entries.set(hash, known);
       return known;
     }
-    const made = imageSourceOf(bytes());
+    const made = make(bytes());
     // a part that is not here yet may be: a joining peer gets the objects first and the parts after, so a miss is asked again at the next render (what the bytes say is kept)
     if ('why' in made && made.why === 'missing') return made;
     this.entries.set(hash, made);

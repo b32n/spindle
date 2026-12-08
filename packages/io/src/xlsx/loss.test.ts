@@ -1021,6 +1021,30 @@ describe('drawing objects', () => {
       expect(item(hiddenOnly, 'xlsx.images')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
     });
 
+    it('tells a chart that the editor would draw read only but whose drawing is over the paint budget at the extent the file gives it, once for its part, as xlsx.charts.overBudget, kept (a small chart, a hidden one, a chart the editor does not draw at all and a part used twice are not told twice)', async () => {
+      const CNS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
+      const series = (n: number, points: number): string =>
+        Array.from({ length: n }, (_, k) => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx><c:val><c:numLit><c:ptCount val="${points}"/>${Array.from({ length: points }, (_, i) => `<c:pt idx="${i}"><c:v>${(i * 7 + k) % 23}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser>`).join('');
+      const part = (plot: string): string => `<c:chartSpace ${CNS}><c:chart><c:plotArea>${plot}</c:plotArea></c:chart></c:chartSpace>`;
+      const heavy = part(`<c:barChart><c:barDir val="col"/>${series(4, 100)}</c:barChart>`);
+      const light = part(`<c:barChart><c:barDir val="col"/>${series(1, 4)}</c:barChart>`);
+      const scatter = part(`<c:scatterChart>${series(4, 100)}</c:scatterChart>`);
+      const frame = (embed: string, id: number, size: [number, number], hidden = ''): string =>
+        placed(`<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="C"${hidden}/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="c"><c:chart r:id="${embed}"/></a:graphicData></a:graphic></xdr:graphicFrame>`).replace('cx="9525" cy="9525"', `cx="${size[0] * 9525}" cy="${size[1] * 9525}"`);
+      const rels = [rel('rId1', 'chart', '../charts/heavy.xml'), rel('rId2', 'chart', '../charts/light.xml'), rel('rId3', 'chart', '../charts/scatter.xml'), rel('rId4', 'chart', '../charts/gone.xml')];
+      const files = { 'xl/charts/heavy.xml': heavy, 'xl/charts/light.xml': light, 'xl/charts/scatter.xml': scatter };
+      const report = await detectXlsxLoss(await pics(frame('rId1', 2, [1200, 800]) + frame('rId1', 3, [600, 400]) + frame('rId1', 4, [800, 500], ' hidden="1"') + frame('rId2', 5, [480, 320]) + frame('rId3', 6, [480, 320]) + frame('rId4', 7, [480, 320]), rels, files));
+      expect(item(report, 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept', where: ['D'], label: 'chart(s) over the paint budget' });
+      expect(item(report, 'xlsx.charts.overBudget')?.effect).toContain('xlsx.charts.overBudget');
+      expect(item(report, 'xlsx.charts.overBudget')?.effect).toContain('D8: not verified');
+      // (every chart is still told as kept under xlsx.charts: nothing is new lost, and the effect says what is drawn)
+      expect(item(report, 'xlsx.charts')).toMatchObject({ state: 'kept' });
+      expect(item(report, 'xlsx.charts')?.effect).toContain('drawn read only from them, as saved');
+      // (nothing over: the light chart, the scatter chart and the part that is not there are not told as over the budget)
+      const fine = await detectXlsxLoss(await pics(frame('rId2', 5, [480, 320]) + frame('rId3', 6, [480, 320]) + frame('rId4', 7, [480, 320]) + frame('rId1', 4, [800, 500], ' hidden="1"'), rels, files));
+      expect(ids(fine)).not.toContain('xlsx.charts.overBudget');
+    });
+
     it('reports nothing for a workbook whose pictures are all drawn (and does not call their parts orphans)', async () => {
       const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/c.svg')], { 'xl/media/a.png': PNG, 'xl/media/c.svg': SVG });
       expect(ids(await detectXlsxLoss(bytes))).not.toContain('xlsx.images');

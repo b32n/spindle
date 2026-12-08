@@ -1,5 +1,6 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
+import { chartPaintWeight } from '@b32nio/spindle-io/chart';
 import { sniffImage, svgOverBudgetAt } from '@b32nio/spindle-shared';
 import { filterHiddenRowsOf } from '../features/filter';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, short, type KeptResolved } from '../kept-resolve';
@@ -120,6 +121,7 @@ export interface KeptForExport {
 /** The ids of the lines the export gives for a drawing object the file hides, and for an SVG over the paint budget (the same ids as the import's items; `xlsx.objects.hidden` has no import item of its own: the hidden objects are counted in the items of their kind). */
 export const OBJECT_HIDDEN_ID = 'xlsx.objects.hidden';
 export const SVG_OVER_BUDGET_ID = 'xlsx.images.svgOverBudget';
+export const CHART_OVER_BUDGET_ID = 'xlsx.charts.overBudget';
 
 const NO_WEIGHT = -1;
 
@@ -134,6 +136,11 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
   let overCount = 0;
   const weights = new Map<string, number>();
   const told = new Set<string>();
+  // (a chart the editor draws read only from its cached values, over the paint budget at the extent the file gives it: told once for its part, like an SVG)
+  const charts = new Map<string, number | undefined>();
+  const overCharts: string[] = [];
+  let chartCount = 0;
+  const toldCharts = new Set<string>();
   for (const sheet of workbook.sheets.values()) {
     const where = `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`;
     for (const object of (sheet as SheetImpl).getObjects()) {
@@ -141,6 +148,21 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
       if (object.hidden === true) {
         hiddenCount++;
         if (hidden.length < MAX_KEPT_WARNINGS) hidden.push(`${OBJECT_HIDDEN_ID}: ${where}, ${label} is hidden in the file (\`hidden\` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).`);
+        continue;
+      }
+      if (object.kind === 'chart') {
+        const part = object.partRefs[0];
+        if (part === undefined || toldCharts.has(part.hash)) continue;
+        const key = `${part.hash}|${object.size?.cx ?? ''}x${object.size?.cy ?? ''}`;
+        if (!charts.has(key)) {
+          const bytes = workbook.opaqueParts.get(part.hash)?.bytes;
+          charts.set(key, bytes === undefined ? undefined : chartPaintWeight(bytes, object.size));
+        }
+        const weight = charts.get(key);
+        if (weight === undefined || !svgOverBudgetAt(weight, object.size)) continue;
+        toldCharts.add(part.hash);
+        chartCount++;
+        if (overCharts.length < MAX_KEPT_WARNINGS) overCharts.push(`${CHART_OVER_BUDGET_ID}: ${where}, ${label} (part ${short(part.name)}, paint weight ${Math.round(weight)}) is a chart over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`);
         continue;
       }
       const ref = object.kind === 'image' ? object.partRefs[0] : undefined;
@@ -158,7 +180,8 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
   }
   if (hiddenCount > hidden.length) hidden.push(`${OBJECT_HIDDEN_ID}: ${hiddenCount - hidden.length} more objects the file hides are kept, hidden, in the same way.`);
   if (overCount > over.length) over.push(`${SVG_OVER_BUDGET_ID}: ${overCount - over.length} more SVG parts over the paint budget are kept and shown as placeholders, in the same way.`);
-  return [...hidden, ...over];
+  if (chartCount > overCharts.length) overCharts.push(`${CHART_OVER_BUDGET_ID}: ${chartCount - overCharts.length} more charts over the paint budget are kept and shown as placeholders, in the same way.`);
+  return [...hidden, ...over, ...overCharts];
 }
 
 /** `fileNames` are the names the sheets have in the file (by sheet id), when they differ from the editor's. */

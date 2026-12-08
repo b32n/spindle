@@ -15,6 +15,7 @@ import {
 } from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
+import { chartPaintWeight } from '../chart/draw';
 import { cleanLocation, isDrawnFormat, isEvaluableCriteria, MAX_SVG_PAINT_COST, MAX_SVG_RASTER_PX, sniffImage, svgOverBudgetAt, withinPixels } from '@b32nio/spindle-shared';
 import { readDrawingBytes } from './opaque/drawings';
 import { decodePart } from './read/package';
@@ -72,7 +73,7 @@ class Tally {
 }
 
 const TALLY_KEYS = [
-  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'svgOverBudget', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
+  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'svgOverBudget', 'chartOverBudget', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
@@ -452,12 +453,13 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   const mediaParts = count(/^xl\/media\//);
   const pictures = t.images.total + scan.backgroundPictures + cellImages.images;
   // (what is counted by its part alone, with no drawing that holds it, is not kept: nothing names the part)
-  if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, `kept: the chart and its drawing are stored unchanged and saved back; the chart is not drawn and cannot be edited (a labelled placeholder, "Chart (kept, not editable)", shows at its place); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted.${hiddenEffect('A chart', t.hiddenCharts.total)}`, t.charts.where, false, 'kept');
+  if (t.charts.total > 0) add('xlsx.charts', 'chart(s)', t.charts.total, `kept: the chart and its drawing are stored unchanged and saved back; the chart cannot be edited. A bar, column, line or single-series pie chart whose chart part holds cached values (c:numCache, c:strCache or a literal) is drawn read only from them, as saved (never recomputed from the cells, so a chart whose cells changed since the file was saved shows the values it was saved with; Excel's drawing is not verified, D8); any other chart (scatter, area, stacked, combined, 3-D, a log or reversed value axis, a pie of several series, a chart with no cached values, one over the caps of 64 series and 2,000 points or 2 MiB of part, one that is not plain markup) is a labelled placeholder, "Chart (kept, not editable)", at its place, and one whose drawing is over the paint budget says so (xlsx.charts.overBudget); the chart moves with its cells and the ranges of its series follow rows or columns that are inserted or deleted.${hiddenEffect('A chart', t.hiddenCharts.total)}`, t.charts.where, false, 'kept');
   else add('xlsx.charts', 'chart(s)', count(/^xl\/charts\/chart\d*\.xml$/), 'lost: no drawing holds the chart, so nothing names its part and it is not kept');
   // (S16: the pictures the editor draws, read only and moving with their cells, are not reported; what is reported is the ones it keeps and cannot draw)
   if (pictures > 0) add('xlsx.images', 'image(s)', pictures, `kept: stored unchanged and saved back. A picture is shown read only and cannot be edited. A picture that is not drawn shows as a labelled placeholder where it is anchored on the sheet. Not drawn: a format a browser cannot draw (EMF, WMF, TIFF), a header with no pixels or zero of them, a sheet background, a picture in a cell, a picture in a group. Not drawn: an SVG that is over 256 KiB, or that does not pass the allow-list parse (only plain shapes, paths, text and gradients: no script, style, link, use, mask, nested image or filter, no entity, character reference, CDATA or document type, no address or data URL, no chain of clip paths, no dash array in a style, no reference to what the document does not hold, at most 32 references and 16 clip paths and gradients, and limits on elements, depth, path data, text and transforms; filters are refused because a blur over a large box costs the renderer more than its file). An SVG that passes is drawn; any other is a placeholder, because a browser decodes what an SVG holds at any size. A picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it.${hiddenEffect('A picture', t.hiddenImages.total)}`, t.images.where, false, 'kept');
   else if (t.imagesDrawn.total === 0) add('xlsx.images', 'image(s)', mediaParts, 'lost: no drawing or sheet holds the image, so nothing names its part and it is not kept');
   add('xlsx.images.svgOverBudget', 'SVG image(s) over the paint budget', t.svgOverBudget.total, `kept: the image part is stored unchanged and saved back, and the picture shows as a labelled placeholder ("Picture (kept, not drawn: too costly to draw, an SVG over the paint budget of one picture, xlsx.images.svgOverBudget)") where it is anchored. The editor paints an SVG once into a bitmap and draws the bitmap, so its cost is the weight of its geometry (the segments of its paths and the points of its polylines, each shape, text run, gradient, clip and opacity use, counted while the file is read; one stroke or one evenodd rule anywhere weighs every segment) times the megapixels of that bitmap (at most ${MAX_SVG_RASTER_PX} pixels, by the extent the file gives the object): a part over ${MAX_SVG_PAINT_COST} is not drawn, whatever its size in bytes, so that each shape of the measured families that is drawn (paths, polylines, rects, gradients, strokes, opacity, clips and text, distinct glyphs of emoji and symbols and their font size included) paints in at most 250 ms at the size it is drawn at (calibrated on system Chrome 156, at 1500 x 1000 down to 150 x 100 px; the weights and the measured shapes are in SVG_WEIGHTS and the pull request). Text whose font size is not a plain number, is more than four times the picture, or has more than 256 distinct glyphs is over the budget at any size. A path of 30,000 random segments with a thick stroke and an evenodd fill (7.1 s in a 1200 x 800 canvas) is over the budget at any size the editor draws. A stroke dash array is refused as an attribute, and a pattern, mask, marker, filter and use are not on the list of elements, so their cost never arises. Told once for each part; the editor decides again at the size of the box it is drawn at, and a view that holds more SVG than it can paint shows the rest as a placeholder too. Excel's drawing of the picture is not affected (D8: not verified).`, t.svgOverBudget.where, false, 'kept');
+  add('xlsx.charts.overBudget', 'chart(s) over the paint budget', t.chartOverBudget.total, `kept: the chart part is stored unchanged and saved back, and the chart shows as a labelled placeholder ("Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)") where it is anchored. A drawable chart (bar, column, line, single-series pie, from its cached values) is drawn as geometry only (rectangles, lines, polylines, circles and slices, no text: its labels are text of the page laid over it), painted once into a bitmap like an SVG picture, so it is charged the paint weight of that geometry times the megapixels of its bitmap (at most ${MAX_SVG_RASTER_PX} pixels, by the extent the file gives the object) against ${MAX_SVG_PAINT_COST}: a chart of many hundreds of points is over, at any size the editor draws or at the size of a large box. Told once for each part; the editor decides again at the size of the box it is drawn at. Excel's drawing of the chart is not affected (D8: not verified).`, t.chartOverBudget.where, false, 'kept');
   add('xlsx.tables', 'table(s)', count(/^xl\/tables\/table\d*\.xml$/), 'kept: the table definition is stored and saved back (its range follows inserted and deleted rows and columns; one that would change size stays as the file had it and is told, xlsx.package.keptAnchor), but the cells are plain cells (no table styling, filter buttons or structured references), and a table whose range no longer has its header cells in the saved file is left out of it (the save says so)', undefined, false, 'kept');
   add('xlsx.pivotTables', 'pivot table(s)', count(/^xl\/pivotTables\/pivotTable\d*\.xml$/), 'kept: the pivot table and its cache are stored and saved back (the location of the pivot table and the source range of its cache follow inserted and deleted rows and columns); the cells show the last values the file computed, and the pivot table does not refresh when its source data changes (it goes stale)', undefined, false, 'kept');
   add('xlsx.macros', 'macro project', count(/^xl\/vbaProject\.bin$/), 'lost: macros are dropped');
@@ -705,10 +707,13 @@ interface SheetsScan {
   /** The paint weight of each SVG image that is drawn, by part, and the parts already told as over the paint budget (each is told once, whatever number of objects name it). */
   svgWeights: Map<string, number>;
   svgOver: Set<string>;
+  /** Chart parts told as over the paint budget (once for each part), and the weight of each chart part at the extent a chart gives it (`undefined`: not drawn). */
+  chartOver: Set<string>;
+  chartWeights: Map<string, number | undefined>;
 }
 
 async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptions, t: Tallies): Promise<SheetsScan> {
-  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map(), svgWeights: new Map(), svgOver: new Set() };
+  const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map(), svgWeights: new Map(), svgOver: new Set(), chartOver: new Set(), chartWeights: new Map() };
   for (const sheet of sheets) {
     if (!sheet.path || (sheet.kind !== 'worksheet' && sheet.kind !== 'chartsheet')) continue;
     const name = sheet.name;
@@ -884,6 +889,20 @@ async function scanDrawing(pkg: Package, part: string, name: string, owned: Read
       else if (object.kind === 'chart') t.hiddenCharts.add(name);
       else if (object.kind === 'shape') t.hiddenShapes.add(name);
       else if (object.kind === 'textbox') t.hiddenTextBoxes.add(name);
+    }
+    // (S16 X11c: a chart the editor draws read only from its cached values, over the paint budget at the extent the file gives it, is a placeholder, told once for its part. What it does not draw at all, a type, a cache, a part, is the placeholder `xlsx.charts` tells)
+    const chart = object.kind === 'chart' ? object.parts[0] : undefined;
+    if (chart !== undefined && object.hidden !== true && !scan.chartOver.has(chart)) {
+      const key = `${chart}|${object.size?.cx ?? ''}x${object.size?.cy ?? ''}`;
+      if (!scan.chartWeights.has(key)) {
+        const data = await pkg.bytes(chart);
+        scan.chartWeights.set(key, data === undefined ? undefined : chartPaintWeight(data, object.size));
+      }
+      const weight = scan.chartWeights.get(key);
+      if (weight !== undefined && svgOverBudgetAt(weight, object.size)) {
+        scan.chartOver.add(chart);
+        t.chartOverBudget.add(name);
+      }
     }
     const target = object.kind === 'image' ? object.parts[0] : undefined;
     if (target === undefined) continue;

@@ -39,7 +39,7 @@ BUILDERS = {
     "edge-encrypted": E.encrypted, "edge-legacy-xls": E.legacy_xls, "edge-duplicate-sheet-names": E.duplicate_sheet_names,
     "edge-index-out-of-range": E.index_out_of_range, "edge-invalid-xml": E.invalid_xml, "edge-empty-workbook": E.empty_workbook,
     "styles-theme": SF.styles_theme, "number-formats": SF.number_formats, "formulas-modern": SF.formulas_modern, "references": SF.references,
-    "images": O.images, "charts": O.charts, "grid-objects": O.grid_objects, "grid-hostile-svg": O.grid_hostile_svg, "grid-svg-budget": O.grid_svg_budget, "comments": O.comments, "links": O.links, "tables": O.tables, "filters-sort": O.filters_sort, "filters-icons-x14": O.filters_icons_x14,
+    "images": O.images, "charts": O.charts, "grid-charts": O.grid_charts, "grid-objects": O.grid_objects, "grid-hostile-svg": O.grid_hostile_svg, "grid-svg-budget": O.grid_svg_budget, "comments": O.comments, "links": O.links, "tables": O.tables, "filters-sort": O.filters_sort, "filters-icons-x14": O.filters_icons_x14,
     "pivots-slicers": O.pivots_slicers, "sparklines": O.sparklines, "cf-x14": O.x14_cf, "protection": O.protection, "print-setup": O.print_setup,
     "rich-text": O.rich_text, "macro-enabled": O.macro_enabled, "opaque-extras": OP.opaque_extras, "edge-opaque-hostile": OP.hostile,
 }

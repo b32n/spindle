@@ -35,6 +35,12 @@ export function rasterSize(boxW: number, boxH: number, viewW: number, viewH: num
   return bucketed(Math.max(1, boxW * scale), Math.max(1, boxH * scale), step);
 }
 
+/** A box (px) taken to its bucket, each side, the aspect kept: the size a chart is drawn at, so that a drag of a column asks for a handful of drawings and not one for each pixel. */
+export const boxBucket = (boxW: number, boxH: number): { w: number; h: number } => {
+  const { w, h } = bucketed(Math.max(1, boxW), Math.max(1, boxH), 0);
+  return { w, h };
+};
+
 /** `size` taken down by `extra` halvings of each side (a bucket again, the aspect kept); `extra` 0 is `size`. */
 export const scaledSize = (size: RasterSize, extra: number): RasterSize => (extra === 0 ? size : bucketed(size.w / 2 ** extra, size.h / 2 ** extra, size.step + extra));
 

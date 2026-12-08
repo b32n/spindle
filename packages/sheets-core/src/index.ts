@@ -34,6 +34,9 @@ export {
 export type { CalendarDate, CompiledFormat, DateSystem, FormatOptions as NumberFormatOptions, FormatResult } from './number-format';
 export * from './export';
 
+// Charts drawn read only from the cached values of a kept chart part
+export * from './chart';
+
 // Canvas rendering module
 export * from './canvas';
 
