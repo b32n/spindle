@@ -941,9 +941,6 @@ test.describe('sheets: file open / download round-trips', () => {
     '<linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>';
   const polylines = (n: number): string =>
     `<svg ${NS} viewBox="0 0 1000 1000"><defs>${GRADIENT}</defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(n)}</g></svg>`;
-  // review 14: the worst shape the budget admits has no gradient (a gradient is a placeholder): polylines of a wide round stroke and an opacity
-  const plainPolylines = (n: number): string =>
-    `<svg ${NS} viewBox="0 0 1000 1000"><g stroke="#00f" fill="#f00" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g></svg>`;
   let seed = 1;
   const rnd = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 1000;
   const lpath = (n: number, digits = false): string => {
@@ -977,11 +974,11 @@ test.describe('sheets: file open / download round-trips', () => {
     page,
   }) => {
     // the heavy part of the fixture becomes the most polylines the budget admits at 1000 x 600 px (it is charged as the bitmap of that box)
-    const worstN = largest((n) => plainPolylines(n), 1000 * 600);
+    const worstN = largest((n) => polylines(n), 1000 * 600);
     expect(worstN).toBeGreaterThan(0);
-    expect(admittedAt(plainPolylines(worstN + 1), 1000 * 600)).toBe(false);
+    expect(admittedAt(polylines(worstN + 1), 1000 * 600)).toBe(false);
     const file = await svgBudgetFile(
-      plainPolylines(worstN),
+      polylines(worstN),
       [
         { svg: polylines(1800), name: 'Review 7', w: 1200, h: 800, row: 2 },
         { svg: r8Path(), name: 'Review 8', w: 1200, h: 800, row: 3 },
@@ -1032,6 +1029,8 @@ test.describe('sheets: file open / download round-trips', () => {
     browser,
     browserName,
   }) => {
+    // five fresh contexts for each of the families, on every engine
+    test.setTimeout(600_000);
     const rects = (n: number, a: string): string =>
       Array.from({ length: n }, () => `<rect ${a} x="0" y="0" width="1000" height="1000"/>`).join(
         ''
@@ -1073,6 +1072,11 @@ test.describe('sheets: file open / download round-trips', () => {
       'text, distinct letters, size 12': (n) => text(n, 12, letters(n)),
       'text, distinct letters, stroke 4 and opacity .5': (n) =>
         text(n, 100, letters(n), ' stroke="#000" stroke-width="4" opacity=".5"'),
+      'text, distinct letters, inside a clip path': (n) =>
+        doc(
+          `<g clip-path="url(#c)"><text x="0" y="900" font-size="100" fill="#369">${letters(n)}</text></g>`,
+          '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
+        ),
       'text, one glyph repeated, size 100': (n) => text(n, 100, 'W'.repeat(n)),
       'text, letters at a scale of 3 (a transform)': (n) =>
         doc(
@@ -1084,6 +1088,14 @@ test.describe('sheets: file open / download round-trips', () => {
           { make: (n: number) => text(n, size, letters(n)), box: BIG },
         ])
       ),
+      'rects, linear gradient of a tiny vector, repeat, 16 stops (600 x 400)': {
+        make: (n) =>
+          grads(
+            n,
+            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
+          ),
+        box: [600, 400],
+      },
       'logged, refused (not asserted): one rect, plain radial gradient, 2 stops (600 x 400)': {
         make: (n) =>
           grads(
@@ -1124,6 +1136,22 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
         ),
+      'rects, gradient of 16 stops (600 x 400)': {
+        make: (n) =>
+          doc(
+            `<g fill="url(#g)">${rects(n, '')}</g>`,
+            `<linearGradient id="g">${stops(16)}</linearGradient>`
+          ),
+        box: [600, 400],
+      },
+      'polylines of review 7 (inherited gradient, stroke 900, opacity .6) (600 x 400)': {
+        make: (n) =>
+          doc(
+            `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
+            GRADIENT
+          ),
+        box: [600, 400],
+      },
       'rects, opacity layers': (n) =>
         doc(
           rects(
@@ -1147,8 +1175,21 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="100" fill="#369" stroke="#000" stroke-width="4">${'W'.repeat(Math.min(n, 1999))}</text>`
         ),
+      'clip path, n uses of a clip of one circle': (n) =>
+        clipped('<circle cx="500" cy="500" r="300"/>', n),
+      'clip path of one path, 3 uses': (n) => clipped(`<path d="${lpath(n)}"/>`),
+      'clip path of one evenodd path, 3 uses (600 x 400)': {
+        make: (n) => clipped(`<path clip-rule="evenodd" d="${lpath(n)}"/>`),
+        box: [600, 400],
+      },
+      'clip path of circles, 3 uses': (n) =>
+        clipped(
+          Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
+        ),
     };
+    const COLD_RUNS = 5;
     const measured: string[] = [];
+    const medians: number[] = [];
     let worstMs = 0;
     for (const [name, family] of Object.entries(families)) {
       const { make, box, logged } =
@@ -1161,37 +1202,42 @@ test.describe('sheets: file open / download round-trips', () => {
       seed = 1;
       const svg = make(n);
       expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(!logged);
-      // each family on a fresh context and page (an engine's glyph and gradient caches are cold: the first paint is the one a user sees); the first time is the one asserted, the later ones are logged
-      const fresh = await browser.newContext();
-      let times: number[];
-      try {
-        times = await (
-          await fresh.newPage()
-        ).evaluate(
-          async ({ svg, w, h }) => {
-            const out: number[] = [];
-            for (let k = 0; k < 3; k++) {
-              const t0 = performance.now();
-              const img = new Image();
-              img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg.replace('<svg', `<!--${k}--><svg`))}`;
-              await img.decode();
-              const canvas = document.createElement('canvas');
-              canvas.width = w;
-              canvas.height = h;
-              (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
-              canvas.toDataURL('image/png');
-              out.push(performance.now() - t0);
-            }
-            return out;
-          },
-          { svg, w: box[0], h: box[1] }
-        );
-      } finally {
-        await fresh.close();
+      // each family on FIVE fresh contexts and pages in turn (an engine's glyph and gradient caches are cold: the first paint is the one a user sees), nothing warmed up: the five cold times are recorded; every one must be under 250 ms (the bound), and the median is the calibration output (166 ms on WebKit, the 250 ms bound with a margin of 1.5), printed and annotated, not asserted (a shared runner swings 2 to 4 times on the same content)
+      const times: number[] = [];
+      for (let k = 0; k < COLD_RUNS; k++) {
+        const fresh = await browser.newContext();
+        try {
+          times.push(
+            await (
+              await fresh.newPage()
+            ).evaluate(
+              async ({ svg, w, h }) => {
+                const t0 = performance.now();
+                const img = new Image();
+                img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+                await img.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+                canvas.toDataURL('image/png');
+                return performance.now() - t0;
+              },
+              { svg, w: box[0], h: box[1] }
+            )
+          );
+        } finally {
+          await fresh.close();
+        }
       }
-      const cold = Math.round(times[0]);
-      if (!logged) worstMs = Math.max(worstMs, cold);
-      const line = `${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, cold ${cold} ms (warm ${times.slice(1).map(Math.round)})`;
+      const sorted = [...times].sort((x, y) => x - y).map(Math.round);
+      const cold = sorted[sorted.length - 1];
+      const median = sorted[Math.floor(sorted.length / 2)];
+      if (!logged) {
+        worstMs = Math.max(worstMs, cold);
+        medians.push(median);
+      }
+      const line = `${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, cold x${COLD_RUNS} ${times.map(Math.round)} ms, median ${median} ms`;
       measured.push(line);
       console.log(`S-FIO-36 ${browserName} ${line}`);
       // (soft: every family is measured and printed in one run, the failures are all of them)
@@ -1199,9 +1245,11 @@ test.describe('sheets: file open / download round-trips', () => {
     }
     test.info().annotations.push({
       type: 'measured',
-      description: `${measured.join('; ')}; worst ${worstMs} ms`,
+      description: `${measured.join('; ')}; worst cold ${worstMs} ms; worst median ${Math.max(...medians)} ms`,
     });
-    console.log(`S-FIO-36 ${browserName} worst cold ${worstMs} ms`);
+    console.log(
+      `S-FIO-36 ${browserName} worst cold ${worstMs} ms, worst median ${Math.max(...medians)} ms`
+    );
 
     // the shapes whose one painted element is over the budget at every box (a radial gradient that spreads or has a focal point, 40 stops: 194 to 224 ms in WebKit at 0.24 MP for one rect; text of a size far past the picture): kept, not drawn
     const refusedShapes: Record<string, string> = {
@@ -1242,29 +1290,6 @@ test.describe('sheets: file open / download round-trips', () => {
       'rects, gradient of 40 stops': grads(
         1,
         `<linearGradient id="g">${stops(40)}</linearGradient>`
-      ),
-      // review 14 (the third cycle of cold sweeps): a gradient or a clip path is over the budget of any box, because the same content paints in 156 and 247 ms (two rects of 16 stops), 55 and 194 ms (polylines of a gradient), 119 and 178 ms (a clip of one path) and 103 and 184 ms (a clip of circles) on the CI runner's WebKit
-      'rects, gradient of 16 stops, two rects': grads(
-        2,
-        `<linearGradient id="g">${stops(16)}</linearGradient>`
-      ),
-      'one rect, linear gradient of 2 stops': grads(
-        1,
-        '<linearGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></linearGradient>'
-      ),
-      'one rect, linear gradient of a tiny vector, repeat, 16 stops': grads(
-        1,
-        `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
-      ),
-      'one polyline, inherited gradient, stroke 900, opacity .6': polylines(1),
-      'a clip of one circle, one use': clipped('<circle cx="500" cy="500" r="300"/>', 1),
-      'a clip of one path': clipped(`<path d="${lpath(21)}"/>`),
-      'a clip of six circles': clipped(
-        Array.from({ length: 6 }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
-      ),
-      'text inside a clip path': doc(
-        `<g clip-path="url(#c)"><text x="0" y="900" font-size="100" fill="#369">abc</text></g>`,
-        '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
       ),
     };
     for (const [name, svg] of Object.entries(refusedShapes))
@@ -1372,7 +1397,7 @@ test.describe('sheets: file open / download round-trips', () => {
       row: 1 + (i % 4),
     }));
     await startTicks(page);
-    await openSvgBudgetFile(page, await svgBudgetFile(plainPolylines(20), parts));
+    await openSvgBudgetFile(page, await svgBudgetFile(polylines(20), parts));
     const objects = page.getByTestId('grid-objects');
     await slowExpect(objects).toBeVisible();
     for (const p of parts)
