@@ -2,5 +2,6 @@
 export * from './types';
 export { niceScale, formatNumber } from './scale';
 export type { NiceScale } from './scale';
-export { renderChartSvg, chartLabel, escapeXml, stripInvalidXmlChars, safeColor, CHART_PALETTE } from './render';
-export type { ChartRenderOptions } from './render';
+export { renderChartSvg, renderChartImage, CHART_TEXT, MAX_CATEGORY_LABELS, MAX_LEGEND_ENTRIES, chartLabel, escapeXml, stripInvalidXmlChars, safeColor, CHART_PALETTE } from './render';
+export type { ChartRenderOptions, ChartLabel, ChartImage } from './render';
+export { chartSvgWeight, chartPaintOver, MAX_PIE_SLICES, pieOver } from './paint';

@@ -62,7 +62,7 @@ export const SVG_WEIGHTS = {
   element: 0.3,
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
   elementStroke: 0.5,
-  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it): 0.68 to 0.78 ms for each rect, 1.33 for a wide-stroked polyline. Review 12: from 4.2, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. Review 14: 70 (then 10): the first paint of rects with a gradient of 16 stops is 222 ms cold in WebKit at 13 of them and at 6 (E2E runs 47918328980 and 47923155684), 194 ms for 11 polylines of 2 stops against 55 ms in the run before, so a first gradient paint has a floor that no count bounds below two shapes: a gradient admits two painted shapes at 600 x 400 and one at 1000 x 600. */
+  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it). Review 12: from 4.2, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. Review 14: 70 (round 14 tried 10, reverted): the first paint of a gradient on WebKit has a floor that does not shrink with the number of shapes (rects of 16 stops cost nearly the same at 13 of them as at 6, and a handful of polylines of 2 stops varies several-fold between runs), so no count bounds it below two shapes: a gradient admits two painted shapes at 600 x 400 and one at 1000 x 600. */
   gradient: 70,
   /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000 in Chrome, against 0.65 for a plain one, and 90 to 140 ms in WebKit (CI). */
   gradientSpread: 80,
@@ -88,7 +88,7 @@ export const SVG_WEIGHTS = {
   glyphPlaced: 2.2,
   /** Each distinct glyph at or above U+0080 (the glyph is over the budget by `glyphFallbackFixed` anyway: the renderer makes it once, whether it is in the canvas or not), times its size as a fraction of the picture, squared (at least `SVG_GLYPH_FLOOR`). Review 12: from 20, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (102, 125 after the second sweep: 12 and 300 px emoji at 190 and 173 ms; 150 after the third: one emoji of the size of the picture 184 ms, which is a placeholder now). */
   glyphDistinct: 150,
-  /** Once, when the text holds a glyph at or above U+0080 (an emoji, a symbol, CJK, Cyrillic or even accented Latin): the first of them a WebKit process paints costs 180 to 300 ms whatever the glyph, its size and their number (E2E runs 47868617666, 47884758538, 47887747477, 47893280501, 47897454778: one emoji at 800 px 280 ms, at 12 px 190 ms, one CJK glyph at 800 px 277 ms, ten at 300 px 204 ms, ten accented Latin letters at 300 px 195 ms, against 41 to 70 ms for ASCII letters), more than any box may weigh (240 is the most a paint at a quarter of a megapixel may weigh), so that text is a placeholder (`xlsx.images.svgOverBudget`). Review 13: only ASCII text is admitted. */
+  /** Once, when the text holds a glyph at or above U+0080 (an emoji, a symbol, CJK, Cyrillic or even accented Latin): the first of them a WebKit process paints costs a large part of the 250 ms bound, far more than ASCII letters, whatever the glyph, its size and their number, more than any box may weigh (240 is the most a paint at a quarter of a megapixel may weigh), so that text is a placeholder (`xlsx.images.svgOverBudget`). Review 13: only ASCII text is admitted. */
   glyphFallbackFixed: 240,
   /** Each distinct glyph below U+0080, the same. */
   glyphAscii: 1,
@@ -105,7 +105,6 @@ export const SVG_WEIGHTS = {
   clipEvenodd: 0.3,
 } as const;
 
-/** The elements that paint (what the weights count as an element); a `tspan` is a run of its text, and a clip path's shapes are counted for each use of it. */
 /** The attributes of a run of text that place its characters one by one when they hold a list. */
 const PLACEMENT: readonly string[] = ['x', 'y', 'dx', 'dy', 'rotate'];
 
@@ -118,6 +117,7 @@ const DEFAULT_EXTENT = 150;
 /** A plain number of user units: digits, a point, an exponent, and `px`; no other unit, no `em`, `%`, `calc` or `var`. */
 const PLAIN_LENGTH = /^\+?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?:px)?$/;
 
+/** The elements that paint (what the weights count as an element); a `tspan` is a run of its text, and a clip path's shapes are counted for each use of it. */
 const PAINTED: ReadonlySet<string> = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text']);
 
 /** The commands and coordinate pairs of a path's data or a point list: the segments the renderer flattens (letters, and numbers by their own pattern). */

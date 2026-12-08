@@ -1,7 +1,9 @@
 import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
+import type { ChartLabel } from '@b32nio/spindle-sheets-core';
+import { MAX_PIE_SLICES } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import type { DrawBudget, ImageCache } from './objectImages';
-import { drawBudget } from './objectImages';
+import { chartOverBudget, chartSourceOf, notChartPart, drawBudget } from './objectImages';
 import { rasterSize, type RasterSize, type SvgRasters } from './svgRaster';
 import { rowHiddenInGrid } from './sheetView';
 
@@ -234,10 +236,32 @@ const MAX_ALT_TEXT = 120;
  * like "Picture 12" says nothing), anything else, or a picture that is not drawn, as a labelled placeholder whose text is the label and the alternative text of the file.
  */
 export type Drawn =
-  | { type: 'image'; src: string; alt: string; crop?: SheetObject['crop'] }
-  // (an SVG is not shown as it is: `src` is its safe data URL, painted once into a bitmap of `size` by `svgRaster.ts`, and the bitmap is shown)
-  | { type: 'svg'; hash: string; src: string; size: RasterSize; alt: string; crop?: SheetObject['crop'] }
+  | { type: 'image'; src: string; alt: string; crop?: SheetObject['crop']; chart?: ChartText }
+  // (an SVG is not shown as it is: `src` is its safe data URL, painted once into a bitmap of `size` by `svgRaster.ts`, and the bitmap is shown; `chart` is the text a chart's drawing has laid over it, X11c)
+  | { type: 'svg'; hash: string; src: string; size: RasterSize; alt: string; crop?: SheetObject['crop']; chart?: ChartText }
   | { type: 'box'; label: string; alt: string };
+
+/** The text of a chart drawn read only (X11c): its pieces, each placed on the `width` x `height` px the geometry was drawn for, laid over the picture as text nodes of the page (the picture holds no glyph). */
+export interface ChartText {
+  labels: readonly ChartLabel[];
+  width: number;
+  height: number;
+}
+
+/** The style of one piece of chart text in a box that shows the chart whole: where the drawing put it (a fraction of the drawing, so it follows the picture however it is scaled), by its start, middle or end, on its baseline. */
+export function chartLabelStyle(label: ChartLabel, width: number, height: number): Record<string, string | number> {
+  const across = label.anchor === 'middle' ? '-50%' : label.anchor === 'end' ? '-100%' : '0';
+  return {
+    position: 'absolute',
+    left: `${(label.x / width) * 100}%`,
+    top: `${(label.y / height) * 100}%`,
+    transform: `translate(${across}, -80%)`,
+    font: `${label.bold ? 'bold ' : ''}${label.size}px sans-serif`,
+    lineHeight: 1,
+    color: '#404040',
+    whiteSpace: 'nowrap',
+  };
+}
 
 /** The text of a placeholder: its label, and the alternative text of the file after it (cut when long). */
 export const boxText = (drawn: { label: string; alt: string }): string => (drawn.alt === '' ? drawn.label : `${drawn.label}: ${drawn.alt.length > MAX_ALT_TEXT ? `${drawn.alt.slice(0, MAX_ALT_TEXT - 1)}…` : drawn.alt}`);
@@ -253,7 +277,8 @@ export function rasterSizeOf(placed: Pick<Placed, 'boxW' | 'boxH'>, crop: SheetO
 export function shownAs(drawn: Drawn, rasters: SvgRasters): Exclude<Drawn, { type: 'svg' }> {
   if (drawn.type !== 'svg') return drawn;
   const found = rasters.lookup(drawn.hash, drawn.src, drawn.size);
-  if (found.state === 'ready') return { type: 'image', src: found.url, alt: drawn.alt, ...(drawn.crop === undefined ? {} : { crop: drawn.crop }) };
+  if (found.state === 'ready') return { type: 'image', src: found.url, alt: drawn.alt, ...(drawn.crop === undefined ? {} : { crop: drawn.crop }), ...(drawn.chart === undefined ? {} : { chart: drawn.chart }) };
+  if (drawn.chart !== undefined) return { type: 'box', label: found.state === 'pending' ? 'Chart (being drawn)' : 'Chart (kept, not drawn: the chart could not be painted)', alt: drawn.alt };
   if (found.state === 'pending') return { type: 'box', label: 'Picture (SVG, being drawn)', alt: drawn.alt };
   return { type: 'box', label: 'Picture (kept, not drawn: the SVG could not be painted)', alt: drawn.alt };
 }
@@ -264,10 +289,19 @@ const DEFAULT_RASTER: RasterSize = { w: DEFAULT_PX.w, h: DEFAULT_PX.h, step: 0 }
 /**
  * What a placed object is drawn as. `budget` is what one render may still spend on data URLs, on pixels to decode (a picture over either is a placeholder; each picture drawn pays once however many
  * objects show it) and on SVG paint (each object that draws an SVG pays its paint weight times the megapixels of its bitmap `size`, so a part that many objects name is paid for by each; an SVG over the cost of one
- * picture, `MAX_SVG_PAINT_COST`, or over what the render has left, is a placeholder). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
+ * picture, `MAX_SVG_PAINT_COST`, or over what the render has left, is a placeholder; a chart also pays its pieces of text and its pictures once for each of the `panes` it is drawn in). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
  */
-export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget = drawBudget(Infinity, Infinity, Infinity), size: RasterSize = DEFAULT_RASTER): Drawn {
+export function drawnAs(
+  object: SheetObject,
+  bytes: (hash: string) => Uint8Array | undefined,
+  images: ImageCache,
+  budget: DrawBudget = drawBudget(Infinity, Infinity, Infinity),
+  size: RasterSize = DEFAULT_RASTER,
+  box: { w: number; h: number } = DEFAULT_PX,
+  panes = 1
+): Drawn {
   const alt = object.alt ?? '';
+  if (object.kind === 'chart') return drawnChart(object, bytes, images, budget, size, box, alt, panes);
   if (object.kind === 'image') {
     const ref = object.partRefs[0];
     const source = ref === undefined || object.image?.shown === false ? undefined : images.get(ref.hash, () => bytes(ref.hash));
@@ -291,6 +325,50 @@ export function drawnAs(object: SheetObject, bytes: (hash: string) => Uint8Array
     return { type: 'box', label: 'Picture (kept, not drawn)', alt };
   }
   return { type: 'box', label: `${KIND_LABEL[object.kind]} (kept, not editable)`, alt };
+}
+
+/** What the placeholder of a chart says when the editor does not draw it (a type, a cache or a part it does not read, or a part that is not here yet). */
+const CHART_PLACEHOLDER = 'Chart (kept, not editable)';
+
+/**
+ * A chart drawn read only from the cached values of its kept part (X11c), or its placeholder. The geometry is an SVG (no text) at the box of the object taken to its bucket, held as a picture's SVG is: the same allow-list, byte and pixel bounds, the same paint
+ * cost (its weight times the megapixels of the bitmap `size`) against one picture's `MAX_SVG_PAINT_COST` and what the view has left, and the same bitmap cache; the text is `chart`, laid over the bitmap by the overlay. Never recomputed from the cells: the chart is as it was saved.
+ */
+function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget, size: RasterSize, box: { w: number; h: number }, alt: string, panes: number): Drawn {
+  const ref = object.partRefs[0];
+  const placeholder: Drawn = { type: 'box', label: CHART_PLACEHOLDER, alt };
+  if (ref === undefined) return placeholder;
+  const key = `${ref.hash}:chart:${box.w}x${box.h}`;
+  // (whether the workbook is read for the part is decided here, before the cache: the cache only remembers the drawing of an admitted part, so what is drawn is a function of the model and the admitted set, the same on every peer whatever each has drawn before)
+  const held = budget.readable === undefined ? undefined : bytes(ref.hash);
+  // (a part that is not typed as a chart is none of the budget's: the reader keeps it as a chart object, the editor does not draw it, and import and export tell it under `xlsx.charts` as before)
+  if (held !== undefined && notChartPart(ref.hash, budget.readable)) return placeholder;
+  if (held !== undefined && chartOverBudget(ref.hash, held, budget.readable)) return { type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt };
+  const source = images.get(key, () => bytes(ref.hash), (b) => chartSourceOf(ref.hash, b, box.w, box.h));
+  if ('why' in source && source.why === 'pie') return { type: 'box', label: `Chart (kept, not drawn: a pie of more than ${MAX_PIE_SLICES} slices is not drawn, xlsx.charts.overBudget)`, alt };
+  if ('why' in source && source.why === 'cap') return { type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt };
+  if (!('src' in source) || source.chart === undefined || source.weight === undefined) {
+    return 'why' in source && source.why === 'unsafe' ? { type: 'box', label: 'Chart (kept, not drawn: its drawing is more than the editor paints)', alt } : placeholder;
+  }
+  const cost = svgPaintCost(source.weight, size.w * size.h);
+  if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)', alt };
+  if (cost > budget.svg) return { type: 'box', label: 'Chart (kept, not drawn: more SVG than one view paints)', alt };
+  // (an object that spans panes is drawn in each, its picture and its text again: the view is charged for every pane)
+  if (source.chart.labels.length * panes > budget.labels) return { type: 'box', label: 'Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget)', alt };
+  if (panes > budget.boxes) return { type: 'box', label: 'Chart (kept, not drawn: more chart pictures than one view holds, xlsx.charts.overBudget)', alt };
+  if (!budget.charged.has(key)) {
+    if (source.src.length > budget.left) return { type: 'box', label: 'Chart (kept, not drawn: more pictures than one view holds)', alt };
+    if (source.pixels > budget.pixels) return { type: 'box', label: 'Chart (kept, not drawn: more pixels than one view decodes)', alt };
+    budget.left -= source.src.length;
+    budget.pixels -= source.pixels;
+    budget.charged.add(key);
+  }
+  budget.svg -= cost;
+  budget.labels -= source.chart.labels.length * panes;
+  budget.boxes -= panes;
+  // (the name of the chart: its title, kind and series; "as saved" says that the values are the file's, not the cells'; then the file's own alternative text)
+  const name = `${source.chart.label}, as saved in the file`;
+  return { type: 'svg', hash: key, src: source.src, size, alt: alt === '' ? name : `${name}. ${alt}`, chart: { labels: source.chart.labels, width: source.chart.width, height: source.chart.height } };
 }
 
 /** The style of a picture inside its box that shows only what is left after a crop (each edge a fraction of the image): the image is scaled up so the part that stays fills the box. */

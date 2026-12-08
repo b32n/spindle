@@ -44,6 +44,9 @@ const MAX_LABEL = 300;
 const MAX_VALUE = 1e100;
 /** Per-point elements (bars, dots, category labels) drawn at most; above it every n-th category is drawn, which bounds the SVG size. */
 const MAX_DRAWN = 2000;
+/** The text of the image form (`renderChartImage`, the sheets' page nodes) is bounded: category labels at most (above it every n-th category is labelled, from the first) and legend entries at most (then "…n more"), so with the ticks and the title the pieces of text of one chart are bounded whatever the cache holds. The markup form (`renderChartSvg`, slides) is not thinned: it is what it was. */
+export const MAX_CATEGORY_LABELS = 40;
+export const MAX_LEGEND_ENTRIES = 24;
 
 const clampSize = (n: unknown, fallback: number): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, n)) : fallback);
 const usable = (v: number | null): v is number => v !== null && Number.isFinite(v) && Math.abs(v) <= MAX_VALUE;
@@ -58,8 +61,25 @@ export function chartLabel(d: ChartData): string {
   return `${d.title ? `${trim(d.title, 80)}: ` : ''}${d.kind} chart, ${d.series.length} series${names ? ` (${names})` : ''}, ${points} categories`;
 }
 
-function text(x: number, y: number, s: string, anchor: 'start' | 'middle' | 'end', size: number, extra = ''): string {
-  return `<text x="${num(x)}" y="${num(y)}" text-anchor="${anchor}" font-size="${size}" fill="${TEXT}" ${FONT}${extra}>${escapeXml(s)}</text>`;
+/** One piece of chart text, positioned on the chart's own pixel grid (`x`, `y` is the baseline start/middle/end point as in SVG `text`). */
+export interface ChartLabel {
+  text: string;
+  x: number;
+  y: number;
+  anchor: 'start' | 'middle' | 'end';
+  size: number;
+  bold: boolean;
+}
+
+// Where `text` puts a piece of text instead of writing a `<text>` element: set by `renderChartImage` for its one synchronous call.
+let sink: ChartLabel[] | undefined;
+
+function text(x: number, y: number, s: string, anchor: 'start' | 'middle' | 'end', size: number, bold = false): string {
+  if (sink !== undefined) {
+    sink.push({ text: stripInvalidXmlChars(s), x: Number(num(x)), y: Number(num(y)), anchor, size, bold });
+    return '';
+  }
+  return `<text x="${num(x)}" y="${num(y)}" text-anchor="${anchor}" font-size="${size}" fill="${TEXT}" ${FONT}${bold ? ' font-weight="bold"' : ''}>${escapeXml(s)}</text>`;
 }
 
 /** Shorten to `max` characters (code points, so a surrogate pair is never split) with an ellipsis. */
@@ -77,6 +97,10 @@ function legend(items: { name: string; color: string }[], width: number, top: nu
     const it = items[i];
     const label = trim(it.name, 24);
     const w = 22 + Array.from(label).length * 6.2 + 12;
+    if (sink !== undefined && i >= MAX_LEGEND_ENTRIES) {
+      svg += text(x, y, `…${items.length - i} more`, 'start', 11);
+      break;
+    }
     if (x + w > width && x > 12) {
       if (y - top >= (MAX_LEGEND_ROWS - 1) * 16) {
         svg += text(x, y, `…${items.length - i} more`, 'start', 11);
@@ -175,13 +199,16 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const n = Math.max(1, d.categories.length);
   const step = Math.max(1, Math.ceil((n * Math.max(1, sc)) / MAX_DRAWN));
   const drawn = (i: number): boolean => i < n && i % step === 0;
+  // in the image form every n-th category is named, from the first: the same on every peer, and at most MAX_CATEGORY_LABELS pieces of text whatever the count (the markup form names the categories it draws)
+  const labelStep = Math.ceil(n / MAX_CATEGORY_LABELS);
+  const named = (i: number): boolean => (sink === undefined ? drawn(i) : i % labelStep === 0);
   const band = (horizontal ? plotB - plotT : plotR - plotL) / n;
   const zero = val(Math.min(Math.max(0, scale.min), scale.max));
   // Excel puts the first category at the bottom of a horizontal bar chart; `reverseCategories` (axis maxMin) flips any chart
   const flip = horizontal ? !d.reverseCategories : d.reverseCategories === true;
   const slot = (i: number): number => (flip ? n - 1 - i : i);
   d.categories.forEach((c, i) => {
-    if (!drawn(i)) return;
+    if (!named(i)) return;
     const mid = (horizontal ? plotT : plotL) + band * (slot(i) + 0.5);
     out += horizontal ? text(plotL - 4, mid + 3, trim(c, 10), 'end', 10) : text(mid, plotB + 14, trim(c, Math.max(3, Math.floor(band / 6))), 'middle', 10);
   });
@@ -230,21 +257,58 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   return out;
 }
 
-/** Render a chart as a standalone `<svg>` string with `role="img"` and an `aria-label`. */
-export function renderChartSvg(d: ChartData, options: ChartRenderOptions = {}): string {
+/** The drawing of a chart inside its `<svg>` (and the size it was drawn for). With a `sink` the text goes to it, positioned, and the markup holds no `<text>`. */
+function drawing(d: ChartData, options: ChartRenderOptions): { width: number; height: number; inner: string } {
   const width = clampSize(options.width, DEFAULT_WIDTH);
   const height = clampSize(options.height, DEFAULT_HEIGHT);
   const colors = d.kind === 'pie' ? d.categories.map((_, i) => palette(i)) : d.series.map((s, i) => safeColor(s.color) ?? palette(i));
   const items = d.kind === 'pie' ? d.categories.map((name, i) => ({ name, color: colors[i] })) : d.series.map((s, i) => ({ name: s.name, color: colors[i] }));
   const top = d.title ? 30 : 12;
   const drawn = d.legend ? legend(items, width, 0) : { svg: '', height: 0 };
+  // the legend is the first text made: its labels are relative to its group, so they are taken out and put back where the group is
+  const legendLabels = sink === undefined ? [] : sink.splice(0);
   // a legend that would take over the chart (tiny canvas) is left out
   const showLegend = d.legend && drawn.height + 8 <= height * 0.4;
   const lg = showLegend ? drawn : { svg: '', height: 0 };
   const bottom = showLegend ? lg.height + 8 : 8;
-  const legendSvg = showLegend ? `<g transform="translate(0 ${num(height - bottom + 12)})">${lg.svg}</g>` : '';
+  const legendTop = height - bottom + 12;
+  const legendSvg = showLegend ? `<g transform="translate(0 ${num(legendTop)})">${lg.svg}</g>` : '';
   const safe: ChartData = { ...d, series: d.series.map((s, i) => ({ ...s, color: colors[i] })) };
   const body = d.kind === 'pie' ? pie(safe, width, height, top, bottom) : axes(safe, width, height, top, bottom);
-  const title = d.title ? text(width / 2, 20, trim(d.title, 80), 'middle', 14, ' font-weight="bold"') : '';
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(chartLabel(d))}"><rect width="${width}" height="${height}" fill="#ffffff"/>${title}${body}${legendSvg}</svg>`;
+  const title = d.title ? text(width / 2, 20, trim(d.title, 80), 'middle', 14, true) : '';
+  if (sink !== undefined && showLegend) for (const l of legendLabels) sink.push({ ...l, y: Number(num(l.y + legendTop)) });
+  return { width, height, inner: `<rect width="${width}" height="${height}" fill="#ffffff"/>${title}${body}${legendSvg}` };
+}
+
+/** Render a chart as a standalone `<svg>` string with `role="img"` and an `aria-label`. */
+export function renderChartSvg(d: ChartData, options: ChartRenderOptions = {}): string {
+  const { width, height, inner } = drawing(d, options);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="100%" height="100%" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${escapeXml(chartLabel(d))}">${inner}</svg>`;
+}
+
+/** The text colour and font of the labels of a chart image (what `renderChartSvg` writes on each `<text>`). */
+export const CHART_TEXT = { color: TEXT, family: 'sans-serif' } as const;
+
+/** A chart as an image source and the text to lay over it. */
+export interface ChartImage {
+  /** Geometry only: no `<text>`, no `role`, no `aria-label`, no percentages, in the pixels of `width` x `height` (the size the labels are placed in). Every byte is ASCII. */
+  svg: string;
+  width: number;
+  height: number;
+  labels: ChartLabel[];
+}
+
+/**
+ * A chart for a host that shows the drawing as an `<img>` data URL (painted into a bitmap) and draws the text itself as text nodes over it, so that what the browser paints holds no glyph (the S16 allow-list admits
+ * only a few ASCII glyphs and charges the first non-ASCII one heavily), a label may be any text, and a screen reader is given the label of the chart once. The labels are in the pixels of `width` x `height`.
+ */
+export function renderChartImage(d: ChartData, options: ChartRenderOptions = {}): ChartImage {
+  const labels: ChartLabel[] = [];
+  sink = labels;
+  try {
+    const { width, height, inner } = drawing(d, options);
+    return { svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">${inner}</svg>`, width, height, labels };
+  } finally {
+    sink = undefined;
+  }
 }

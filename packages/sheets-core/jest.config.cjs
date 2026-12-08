@@ -4,7 +4,11 @@ module.exports = {
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
   // The fidelity runner (scripts/xlsx-fidelity) imports the built package by name; tests bind the source instead.
-  moduleNameMapper: { '^@b32nio/spindle-sheets-core$': '<rootDir>/src/index.ts' },
+  moduleNameMapper: {
+    '^@b32nio/spindle-sheets-core$': '<rootDir>/src/index.ts',
+    '^@b32nio/spindle-io/chart$': '<rootDir>/../io/src/chart/index.ts',
+    '^@b32nio/spindle-shared/chart$': '<rootDir>/../shared/src/chart/index.ts',
+  },
   transform: {
     '^.+\\.ts$': [
       'ts-jest',
@@ -28,6 +32,8 @@ module.exports = {
             '@b32nio/spindle-shared/export/xlsx': ['../shared/src/export/xlsx/index.ts'],
             '@b32nio/spindle-shared/opaque': ['../shared/src/opaque/index.ts'],
             '@b32nio/spindle-io/xlsx': ['../io/src/xlsx/index.ts'],
+            '@b32nio/spindle-io/chart': ['../io/src/chart/index.ts'],
+            '@b32nio/spindle-shared/chart': ['../shared/src/chart/index.ts'],
             '@b32nio/spindle-sheets-core': ['./src/index.ts'],
           },
         },

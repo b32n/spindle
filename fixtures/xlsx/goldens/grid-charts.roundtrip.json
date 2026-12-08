@@ -1,0 +1,32 @@
+{
+  "diff": {
+    "added": 0,
+    "after": {
+      "cells": 15,
+      "formats": 0,
+      "formulas": 0,
+      "merges": 0,
+      "sheets": 1,
+      "styles": 0
+    },
+    "before": {
+      "cells": 15,
+      "formats": 0,
+      "formulas": 0,
+      "merges": 0,
+      "sheets": 1,
+      "styles": 0
+    },
+    "byField": {},
+    "changed": 0,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
+    "truncated": false
+  },
+  "exportWarnings": [
+    "xlsx.charts.overBudget: sheet \"Charts\", chart \"Heavy\" at K46:P60 (part xl/charts/chart8.xml) is a chart that is over the paint budget at the largest bitmap the editor paints, the file giving its box no extent (a box the file does not give: a two-cell anchor) (paint weight 330): it is kept, saved back as the file had it, and shown as a placeholder."
+  ],
+  "reimportWarnings": [],
+  "status": "ok"
+}

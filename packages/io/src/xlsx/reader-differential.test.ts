@@ -74,7 +74,7 @@ const manifest = JSON.parse(readFileSync(resolve(__dirname, '../../../../fixture
  * Fixtures added to the corpus after the oracle was frozen: the old reader was never run on them and cannot be (it is gone), so they have no entry and are not
  * compared. Each is held to its own goldens (`fixtures/xlsx/goldens`), and the test below keeps this list honest: the oracle has no entry for exactly these.
  */
-const AFTER_THE_ORACLE: ReadonlySet<string> = new Set(['formula-too-long', 'filters-icons-x14', 'opaque-extras', 'edge-opaque-hostile', 'grid-objects', 'grid-hostile-svg', 'grid-svg-budget']);
+const AFTER_THE_ORACLE: ReadonlySet<string> = new Set(['formula-too-long', 'filters-icons-x14', 'opaque-extras', 'edge-opaque-hostile', 'grid-objects', 'grid-hostile-svg', 'grid-svg-budget', 'grid-charts']);
 const committed = manifest.fixtures.filter((f) => !f.generatedAtRuntime && !AFTER_THE_ORACLE.has(f.id));
 
 type Category =

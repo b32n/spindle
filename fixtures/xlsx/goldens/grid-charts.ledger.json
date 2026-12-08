@@ -1,0 +1,118 @@
+{
+  "importError": false,
+  "package": "zip",
+  "parts": [
+    {
+      "name": "[Content_Types].xml",
+      "rule": "package.contentTypes",
+      "status": "mapped"
+    },
+    {
+      "name": "_rels/.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "docProps/app.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "docProps/core.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/_rels/workbook.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/charts/chart1.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart2.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart3.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart4.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart5.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart6.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart7.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart8.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/charts/chart9.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/drawings/_rels/drawing1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/drawings/drawing1.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/sharedStrings.xml",
+      "rule": "sharedStrings",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/styles.xml",
+      "rule": "styles",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/workbook.xml",
+      "rule": "workbook",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet1.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    }
+  ],
+  "totals": {
+    "dropped": 0,
+    "mapped": 11,
+    "opaque": 10,
+    "total": 21,
+    "unaccounted": 0
+  }
+}

@@ -509,6 +509,24 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "grid-charts",
+      "filename": "grid-charts.xlsx",
+      "title": "Charts drawn read only from their cached values",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "charts.bar",
+        "charts.line",
+        "charts.pie",
+        "charts.scatter"
+      ],
+      "notes": "One sheet of nine charts, each a two-cell chart over its own box (X11c): a column, a bar, a line and a pie chart hand-authored to the schema, shaped like Excel's (cell references and cached values; none was saved by Excel), a column chart whose title and labels are not ASCII (drawn: the text is laid over the picture), a column chart whose cells were changed after it was saved (the chart shows what it was saved with), and the charts that stay labelled placeholders: a scatter chart, a stacked column chart, a column chart of 100 categories and 4 series (over the paint budget, told as xlsx.charts.overBudget once for its part on import and on export) and a chart with no cached values. The chart parts are stored unchanged and saved back. The drawing is the editor's reading of the cached values, not Excel's: not checked in Excel (D8).",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "grid-objects",
       "filename": "grid-objects.xlsx",
       "title": "Objects on the grid",

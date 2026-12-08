@@ -115,6 +115,83 @@ def charts(path):
     b.write(path)
 
 
+def _esc(t):
+    return t.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def cached_chart_xml(kind, title, cats, series, grouping="clustered", legend=True, sheet="Charts"):
+    """A chart part shaped like the ones Excel writes (hand-authored to the schema, never saved by Excel): each series with its cell references AND the cached values (`c:strCache`, `c:numCache`) the editor draws read only. series is [(name, [values])]."""
+    n = len(cats)
+
+    def ser(i, name, vals):
+        col = "BCDEFG"[i]
+        tx = f'<c:tx><c:strRef><c:f>{sheet}!${col}$1</c:f><c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>{_esc(name)}</c:v></c:pt></c:strCache></c:strRef></c:tx>'
+        cat = (f'<c:cat><c:strRef><c:f>{sheet}!$A$2:$A${n + 1}</c:f><c:strCache><c:ptCount val="{n}"/>'
+               + "".join(f'<c:pt idx="{k}"><c:v>{_esc(c)}</c:v></c:pt>' for k, c in enumerate(cats)) + "</c:strCache></c:strRef></c:cat>")
+        val = (f'<c:val><c:numRef><c:f>{sheet}!${col}$2:${col}${n + 1}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{len(vals)}"/>'
+               + "".join(f'<c:pt idx="{k}"><c:v>{v}</c:v></c:pt>' for k, v in enumerate(vals)) + "</c:numCache></c:numRef></c:val>")
+        if kind == "scatter":
+            xv = (f'<c:xVal><c:numRef><c:f>{sheet}!$B$2:$B${n + 1}</c:f><c:numCache><c:formatCode>General</c:formatCode><c:ptCount val="{n}"/>'
+                  + "".join(f'<c:pt idx="{k}"><c:v>{k + 1}</c:v></c:pt>' for k in range(n)) + "</c:numCache></c:numRef></c:xVal>")
+            yv = val.replace("<c:val>", "<c:yVal>").replace("</c:val>", "</c:yVal>")
+            return f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/>{tx}{xv}{yv}</c:ser>'
+        return f'<c:ser><c:idx val="{i}"/><c:order val="{i}"/>{tx}{cat}{val}</c:ser>'
+
+    sers = "".join(ser(i, name, vals) for i, (name, vals) in enumerate(series))
+    axes = '<c:axId val="111"/><c:axId val="222"/>'
+    body = {"column": f'<c:barChart><c:barDir val="col"/><c:grouping val="{grouping}"/><c:varyColors val="0"/>{sers}{axes}</c:barChart>',
+            "bar": f'<c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/><c:varyColors val="0"/>{sers}{axes}</c:barChart>',
+            "line": f'<c:lineChart><c:grouping val="standard"/><c:varyColors val="0"/>{sers}<c:marker val="1"/>{axes}</c:lineChart>',
+            "pie": f'<c:pieChart><c:varyColors val="1"/>{sers}<c:firstSliceAng val="0"/></c:pieChart>',
+            "scatter": f'<c:scatterChart><c:scatterStyle val="lineMarker"/><c:varyColors val="0"/>{sers}{axes}</c:scatterChart>'}[kind]
+    if kind == "pie":
+        ax = ""
+    elif kind == "scatter":
+        ax = ('<c:valAx><c:axId val="111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="222"/></c:valAx>'
+              '<c:valAx><c:axId val="222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="111"/></c:valAx>')
+    else:
+        ax = ('<c:catAx><c:axId val="111"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="b"/><c:crossAx val="222"/></c:catAx>'
+              '<c:valAx><c:axId val="222"/><c:scaling><c:orientation val="minMax"/></c:scaling><c:delete val="0"/><c:axPos val="l"/><c:crossAx val="111"/></c:valAx>')
+    head = (f'<c:title><c:tx><c:rich><a:bodyPr/><a:p><a:r><a:t>{_esc(title)}</a:t></a:r></a:p></c:rich></c:tx><c:overlay val="0"/></c:title><c:autoTitleDeleted val="0"/>' if title else '<c:autoTitleDeleted val="1"/>')
+    return (f'{X.HEAD}<c:chartSpace xmlns:c="{CHART}" xmlns:a="{D}" xmlns:r="{X.R}"><c:chart>{head}<c:plotArea><c:layout/>{body}{ax}</c:plotArea>'
+            + ('<c:legend><c:legendPos val="b"/></c:legend>' if legend else "") + '<c:plotVisOnly val="1"/></c:chart></c:chartSpace>')
+
+
+def grid_charts(path):
+    """Charts drawn read only from their cached values (X11c): a column, a bar, a line and a pie chart hand-authored to the schema, shaped like Excel's (cell references and caches; no chart here was saved by Excel), a column chart whose title and labels are not ASCII (drawn: the text is laid over the picture), a column chart whose cells were changed after it was saved (the chart shows what it was saved with), and the ones that stay placeholders: a scatter chart, a stacked column chart, a column chart of 100 categories and 4 series (over the paint budget) and one with no cached values."""
+    b = X.Book(title="Grid charts")
+    sh = b.sheet("Charts")
+    sh.row(1, ["Quarter", "North", "South"])
+    # (the cells of the first chart say 120, 180...: the chart was saved with 12, 18...)
+    for i, r in enumerate([("Q1", 120, 80), ("Q2", 180, 95), ("Q3", 90, 60), ("Q4", 140, 110)], 2):
+        sh.row(i, r)
+    quarters = ["Q1", "Q2", "Q3", "Q4"]
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun"]
+    many = [f"C{i}" for i in range(1, 101)]
+    charts_ = [
+        ("Quarterly sales", cached_chart_xml("column", "Quarterly sales", quarters, [("North", [12, 18, 9, 14]), ("South", [8, 9.5, 6, 11])]), "Quarterly sales by region, as saved in the file"),
+        ("Revenue by region", cached_chart_xml("bar", "Revenue by region", ["North", "South", "East", "West"], [("Revenue", [40, 25, 32, 18])], legend=False), "Revenue by region"),
+        ("Monthly trend", cached_chart_xml("line", "Monthly trend", months, [("Visits", [5, 7, 6, 9, 12, 11]), ("Orders", [1, 2, 2, 3, 5, 4])]), "Monthly visits and orders"),
+        ("Market share", cached_chart_xml("pie", "Market share", ["Alpha", "Beta", "Gamma", "Delta"], [("Share", [45, 25, 20, 10])]), "Market share by product"),
+        ("Umsaetze", cached_chart_xml("column", "Ums\u00e4tze in \u20ac (\u65e5\u672c)", ["Z\u00fcrich", "Gen\u00e8ve", "K\u00f6ln"], [("\u00dcberschuss", [3, 5, 4])], legend=False), "Chart with labels that are not ASCII"),
+        ("Scatter", cached_chart_xml("scatter", "Scatter", quarters, [("Points", [3, 1, 4, 2])], legend=False), "A scatter chart: not drawn"),
+        ("Stacked", cached_chart_xml("column", "Stacked", quarters, [("North", [3, 1, 4, 2]), ("South", [1, 2, 3, 4])], grouping="stacked"), "A stacked column chart: not drawn"),
+        ("Heavy", cached_chart_xml("column", "Heavy", many, [(f"S{k}", [(i * 7 + k * 3) % 23 + 1 for i in range(100)]) for k in range(4)]), "A chart of 400 points: over the paint budget"),
+        ("No cache", chart_xml([("bar", [0, 1])]), "A chart with no cached values"),
+    ]
+    rels = X.Rels()
+    anchors = ""
+    for n, (name, xml, descr) in enumerate(charts_, 1):
+        b.add(f"xl/charts/chart{n}.xml", xml, "chart")
+        rid = rels.add("chart", f"../charts/chart{n}.xml")
+        col, row = 4 + (n - 1) % 2 * 6, (n - 1) // 2 * 15
+        anchors += (f'<xdr:twoCellAnchor>{_from(col, row, (col + 5, row + 14))}'
+                    f'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{n + 1}" name="{name}" descr="{descr}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+                    f'<a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>')
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
 SVG_SCRIPT = (b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><script>window.__spindleSvgScriptRan = true;</script>'
               b'<rect width="24" height="24" fill="#c83c1e"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>')
 
