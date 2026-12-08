@@ -1,6 +1,6 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
-import { admitChartParts, chartOver, type ChartOver } from '@b32nio/spindle-io/chart';
+import { admitChartParts, chartBoxOf, chartOver, type ChartOver } from '@b32nio/spindle-io/chart';
 import { sniffImage, svgOverBudgetAt } from '@b32nio/spindle-shared';
 import { filterHiddenRowsOf } from '../features/filter';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, short, type KeptResolved } from '../kept-resolve';
@@ -127,7 +127,7 @@ const CHART_PART = /drawingml\.chart\+xml$/;
 
 /** Why a chart is a placeholder for a cost, as the export's line says it (the same reasons as the import's item). */
 const chartOverText = (over: ChartOver): string =>
-  over.reason === 'paint' ? `over the paint budget at the extent the file gives it (paint weight ${Math.round(over.weight as number)})` : over.reason === 'cap' ? 'over the series and point caps of the chart reader' : 'beyond the chart parts one workbook reads';
+  over.reason === 'paint' ? `over the paint budget at ${over.worstBox === true ? 'the largest bitmap the editor paints, the file giving its box no extent (a box the file does not give: a two-cell anchor)' : 'the extent the file gives it'} (paint weight ${Math.round(over.weight as number)})` : over.reason === 'cap' ? 'over the series and point caps of the chart reader' : 'beyond the chart parts one workbook reads';
 
 const NO_WEIGHT = -1;
 
@@ -161,7 +161,7 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
         const part = object.partRefs[0];
         if (part === undefined || toldCharts.has(part.hash)) continue;
         const bytes = workbook.opaqueParts.get(part.hash)?.bytes;
-        const over = bytes === undefined ? undefined : chartOver(part.hash, bytes, object.size, admitted, charts);
+        const over = bytes === undefined ? undefined : chartOver(part.hash, bytes, chartBoxOf(object.anchor.type, object.size), admitted, charts);
         if (over === undefined) continue;
         toldCharts.add(part.hash);
         chartCount++;

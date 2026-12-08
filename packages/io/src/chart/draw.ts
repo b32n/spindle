@@ -1,12 +1,11 @@
-import { chartLabel, renderChartImage, type ChartData, type ChartImage, type ChartParseResult } from '@b32nio/spindle-shared/chart';
-import { sniffImage, svgOverBudgetAt } from '@b32nio/spindle-shared';
-import { unsafeBytes } from '../xlsx/opaque/closure';
-import { decodePart } from '../xlsx/read/package';
+import { chartLabel, chartPaintOver, chartSvgWeight, renderChartImage, type ChartData, type ChartImage, type ChartParseResult } from '@b32nio/spindle-shared/chart';
+import { unsafeBytes } from '../common/markup-check';
+import { decodePart } from '../common/part-text';
 import { parseChartXml } from './parse';
 
 // ---------------------------------------------------------------------------
 // A kept chart part as a host draws it read only (X11c, sheets): bytes -> ChartData (cached values only), ChartData -> a geometry-only SVG for an `<img>` data URL plus the text to lay over it.
-// Pure functions of the bytes and the size; the part is never rewritten. The host decides what a drawing costs (`sniffImage` gives the paint weight of the SVG) and caches by content hash.
+// Pure functions of the bytes and the size; the part is never rewritten. The host decides what a drawing costs (`chartSvgWeight` gives the paint weight of the SVG) and caches by content hash.
 // ---------------------------------------------------------------------------
 
 /** The content type S15's content-driven markup check is given for a chart part. */
@@ -88,11 +87,18 @@ export function clearChartMemo(): void {
 }
 
 /** Why a chart is a placeholder though the reader could draw it: `budget` (the workbook's chart reads are spent), `cap` (more series or points than the reader draws) or `paint` (over the paint budget at the extent the file gives it). */
-export type ChartOver = { reason: 'budget' | 'cap' | 'paint'; weight?: number };
+export type ChartOver = { reason: 'budget' | 'cap' | 'paint'; weight?: number; worstBox?: true };
 
 /**
- * Whether a chart part, shown at the extent the file gives its object (`size`, EMU), is a placeholder for a cost and why: the one answer the import and the export tell (once for each content hash, `xlsx.charts.overBudget`).
- * `undefined`: it is drawn, or it is not drawn for another reason (a type, a cache or a part the reader does not draw: `xlsx.charts`). `weight` caches the weights by part and size.
+ * The box of a chart object that the file gives: its extent when the anchor is a one-cell or absolute one, and none for a two-cell anchor (the usual one of a chart), whose box is where its two cells are now, which the editor works out from the
+ * heights and widths of the rows and columns and an import or an export cannot.
+ */
+export const chartBoxOf = (anchor: 'oneCell' | 'twoCell' | 'absolute', size: { cx: number; cy: number } | undefined): { cx: number; cy: number } | undefined => (anchor === 'twoCell' ? undefined : size);
+
+/**
+ * Whether a chart part, shown in a box of `size` (EMU, from `chartBoxOf`), is a placeholder for a cost and why: the one answer the import and the export tell (once for each content hash, `xlsx.charts.overBudget`). A box that is not known
+ * (`undefined`) is taken at the largest bitmap the editor paints (`MAX_SVG_RASTER_PX`, 0.4 MP), the worst case, so that every chart the editor could show as a placeholder for its paint is told (the report may tell a chart the editor draws in a
+ * smaller box; it never leaves out one the editor does not draw). `undefined`: it is drawn, or it is not drawn for another reason (a type, a cache or a part the reader does not draw: `xlsx.charts`). `weight` caches the weights by part and size.
  */
 export function chartOver(hash: string, bytes: Uint8Array, size: { cx: number; cy: number } | undefined, admitted: ReadonlySet<string>, weights: Map<string, number | undefined> = new Map()): ChartOver | undefined {
   if (bytes.byteLength > MAX_CHART_PART_BYTES) return undefined;
@@ -102,7 +108,8 @@ export function chartOver(hash: string, bytes: Uint8Array, size: { cx: number; c
   const key = `${hash}|${size?.cx ?? ''}x${size?.cy ?? ''}`;
   if (!weights.has(key)) weights.set(key, chartPaintWeight(read.data, size));
   const weight = weights.get(key);
-  return weight !== undefined && svgOverBudgetAt(weight, size) ? { reason: 'paint', weight } : undefined;
+  if (weight === undefined || !chartPaintOver(weight, size === undefined ? undefined : (size.cx / 9525) * (size.cy / 9525))) return undefined;
+  return size === undefined ? { reason: 'paint', weight, worstBox: true } : { reason: 'paint', weight };
 }
 
 /** A chart drawn for a host: the geometry-only SVG and labels (`ChartImage`) and the accessible name of the chart. */
@@ -123,6 +130,5 @@ export function chartImageOf(data: ChartData, width: number, height: number): Ch
 export function chartPaintWeight(data: ChartData, size?: { cx: number; cy: number }, svgBytes?: number): number | undefined {
   const width = size === undefined ? CHART_DEFAULT_SIZE.width : size.cx / 9525;
   const height = size === undefined ? CHART_DEFAULT_SIZE.height : size.cy / 9525;
-  const info = sniffImage(new TextEncoder().encode(chartImageOf(data, width, height).svg), svgBytes);
-  return info.format === 'svg' && info.refused === undefined ? info.weight : undefined;
+  return chartSvgWeight(chartImageOf(data, width, height).svg, svgBytes);
 }

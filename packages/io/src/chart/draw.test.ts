@@ -1,5 +1,5 @@
 import * as chartModule from './index';
-import { admitChartParts, chartImageOf, chartOver, chartPaintWeight, chartReadStats, clearChartMemo, CHART_DEFAULT_SIZE, MAX_CHART_MEMO, MAX_CHART_PART_BYTES, readChartMemo, readChartPart } from './index';
+import { admitChartParts, chartBoxOf, chartImageOf, chartOver, chartPaintWeight, chartReadStats, clearChartMemo, CHART_DEFAULT_SIZE, MAX_CHART_MEMO, MAX_CHART_PART_BYTES, readChartMemo, readChartPart } from './index';
 
 const NS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
 const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -152,6 +152,25 @@ describe('chartOver (why a chart the reader could draw is a placeholder: the one
     expect(chartOver('column', column, { cx: 1200 * 9525, cy: 800 * 9525 }, all)).toBeUndefined();
   });
 
+  it('decides a chart whose box is not given at the largest bitmap the editor paints (0.4 MP): a part of weight between 150 and 240 is over there, and under in a box of a quarter of a megapixel or less', () => {
+    const points = Array.from({ length: 60 }, (_, i) => i);
+    const line = chart(`<c:lineChart>${ser('A', points, points.map(String))}${ser('B', points, points.map(String))}</c:lineChart>`);
+    const read = readChartPart(line);
+    const weight = read.ok ? (chartPaintWeight(read.data) as number) : 0;
+    expect([weight > 150, weight < 240]).toEqual([true, true]);
+    const px = (w: number, h: number): { cx: number; cy: number } => ({ cx: w * 9525, cy: h * 9525 });
+    expect(chartOver('line', line, undefined, new Set(['line']))).toEqual({ reason: 'paint', weight, worstBox: true });
+    expect(chartOver('line', line, px(480, 320), new Set(['line']))).toBeUndefined();
+    expect(chartOver('line', line, px(500, 500), new Set(['line']))).toBeUndefined();
+    expect(chartOver('line', line, px(800, 500), new Set(['line']))).toEqual({ reason: 'paint', weight });
+    expect(chartOver('line', line, px(2000, 2000), new Set(['line']))).toEqual({ reason: 'paint', weight });
+  });
+
+  it('takes the extent of a one-cell or absolute anchor as the box and none from a two-cell anchor', () => {
+    const size = { cx: 9525, cy: 9525 };
+    expect([chartBoxOf('oneCell', size), chartBoxOf('absolute', size), chartBoxOf('twoCell', size), chartBoxOf('oneCell', undefined)]).toEqual([size, size, undefined, undefined]);
+  });
+
   it('weighs a part once for each size when given the cache', () => {
     const weights = new Map<string, number | undefined>();
     chartOver('heavy', heavy, undefined, all, weights);
@@ -163,7 +182,7 @@ describe('chartOver (why a chart the reader could draw is a placeholder: the one
 
 describe('the exports of @b32nio/spindle-io/chart', () => {
   it('names the readers, the drawers, the budget and the memo, each a value that is there', () => {
-    const names = ['parseChartXml', 'readChartPart', 'chartImageOf', 'chartPaintWeight', 'readChartMemo', 'clearChartMemo', 'chartReadStats', 'chartOver', 'admitChartParts', 'MAX_CHART_PART_BYTES', 'CHART_DEFAULT_SIZE', 'MAX_CHART_READ_PARTS', 'MAX_CHART_READ_BYTES', 'MAX_CHART_MEMO', 'DEFAULT_CHART_READ_LIMITS'];
+    const names = ['parseChartXml', 'readChartPart', 'chartImageOf', 'chartPaintWeight', 'readChartMemo', 'clearChartMemo', 'chartReadStats', 'chartOver', 'chartBoxOf', 'admitChartParts', 'MAX_CHART_PART_BYTES', 'CHART_DEFAULT_SIZE', 'MAX_CHART_READ_PARTS', 'MAX_CHART_READ_BYTES', 'MAX_CHART_MEMO', 'DEFAULT_CHART_READ_LIMITS'];
     for (const n of names) expect([n, (chartModule as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
     expect(Object.keys(chartModule).sort()).toEqual([...names].sort());
   });

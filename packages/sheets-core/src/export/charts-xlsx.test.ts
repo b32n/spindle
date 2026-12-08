@@ -61,7 +61,7 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
     await importFromXlsx(load('grid-charts.xlsx'), wb);
     const lines = objectNoteLines(wb);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(new RegExp(`^${CHART_OVER_BUDGET_ID.replace(/\./g, '\\.')}: sheet "Charts", chart "Heavy" at [A-Z]+\\d+:[A-Z]+\\d+ \\(part xl/charts/chart8\\.xml\\) is a chart that is over the paint budget at the extent the file gives it \\(paint weight \\d+\\): it is kept, saved back as the file had it, and shown as a placeholder\\.$`));
+    expect(lines[0]).toMatch(new RegExp(`^${CHART_OVER_BUDGET_ID.replace(/\./g, '\\.')}: sheet "Charts", chart "Heavy" at [A-Z]+\\d+:[A-Z]+\\d+ \\(part xl/charts/chart8\\.xml\\) is a chart that is over the paint budget at the largest bitmap the editor paints, the file giving its box no extent \\(a box the file does not give: a two-cell anchor\\) \\(paint weight \\d+\\): it is kept, saved back as the file had it, and shown as a placeholder\\.$`));
     expect(CHART_OVER_BUDGET_ID).toBe('xlsx.charts.overBudget');
   });
 
@@ -131,6 +131,22 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
       await add(zip, { twinA: heavy, twinB: heavy });
       // (chart8 and its two twins have one content hash: one line)
       expect(told(await open(zip))).toHaveLength(1);
+    });
+
+    it('a chart in a two-cell anchor (no box of its own in the file) of paint weight between 150 and 240 is told, at the largest bitmap the editor paints, as the import tells it', async () => {
+      const { zip } = await frameOf();
+      const points = Array.from({ length: 60 }, (_, i) => i);
+      const series = [0, 1].map((k) => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx><c:val><c:numLit><c:ptCount val="60"/>${points.map((i) => `<c:pt idx="${i}"><c:v>${(i * 7 + k) % 23}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser>`).join('');
+      await add(zip, { line: `<c:chartSpace ${NS}><c:chart><c:plotArea><c:lineChart>${series}</c:lineChart></c:plotArea></c:chart></c:chartSpace>` });
+      const lines = told(await open(zip)).filter((l) => l.includes('xl/charts/line.xml'));
+      expect(lines).toHaveLength(1);
+      // (a frame that states an extent of 480 x 320 px in a two-cell anchor gives no box either)
+      const framed = await frameOf();
+      await add(framed.zip, { line: `<c:chartSpace ${NS}><c:chart><c:plotArea><c:lineChart>${series}</c:lineChart></c:plotArea></c:chart></c:chartSpace>` });
+      const drawing = await (framed.zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
+      framed.zip.file('xl/drawings/drawing1.xml', drawing.replace(/(<xdr:cNvPr id="30\d"[^>]*\/>[^]*?<\/xdr:nvGraphicFramePr>)/, '$1<xdr:xfrm><a:off x="0" y="0"/><a:ext cx="4572000" cy="3048000"/></xdr:xfrm>'));
+      expect(told(await open(framed.zip)).filter((l) => l.includes('xl/charts/line.xml'))).toHaveLength(1);
+      expect(lines[0]).toMatch(/is a chart that is over the paint budget at the largest bitmap the editor paints, the file giving its box no extent \(a box the file does not give: a two-cell anchor\) \(paint weight (?:1[5-9]\d|2[0-3]\d)\): it is kept/);
     });
 
     it('a chart with more series than the reader draws is told with the reason, and the line is the same id', async () => {

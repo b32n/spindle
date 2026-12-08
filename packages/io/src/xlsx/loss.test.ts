@@ -1,4 +1,5 @@
 import JSZip from 'jszip';
+import { chartPaintWeight, readChartPart } from '../chart/draw';
 import { detectXlsxLoss, LIMITS, type DetectXlsxLossOptions } from './loss';
 import type { ImportLossItem, ImportLossReport } from '@b32nio/spindle-shared';
 
@@ -1041,13 +1042,37 @@ describe('drawing objects', () => {
       // (every chart is still told as kept under xlsx.charts: nothing is new lost, and the effect says what is drawn)
       expect(item(report, 'xlsx.charts')).toMatchObject({ state: 'kept' });
       expect(item(report, 'xlsx.charts')?.effect).toContain('drawn read only from them, as saved');
-      // (a two-cell anchor gives the object no extent of its own: the renderer's default, 480 x 320 px, and a quarter of a megapixel at least are what the part is charged at, and the heavy part is over at that too)
+      // (a two-cell anchor gives the object no extent of its own: the part is charged at the largest bitmap the editor paints, and the heavy part is over at that too)
       const corner = (tag: string): string => `<xdr:${tag}><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
       const twoCell = `<xdr:twoCellAnchor>${corner('from')}${corner('to')}<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="9" name="C"/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="c"><c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>`;
       expect(item(await detectXlsxLoss(await pics(twoCell + twoCell, rels, files)), 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
       // (nothing over: the light chart, the scatter chart and the part that is not there are not told as over the budget)
       const fine = await detectXlsxLoss(await pics(frame('rId2', 5, [480, 320]) + frame('rId3', 6, [480, 320]) + frame('rId4', 7, [480, 320]) + frame('rId1', 4, [800, 500], ' hidden="1"'), rels, files));
       expect(ids(fine)).not.toContain('xlsx.charts.overBudget');
+    });
+
+    it('decides a chart whose box the file does not give (a two-cell anchor) at the largest bitmap the editor paints, so every chart the editor shows as a placeholder is told: a line chart of paint weight between 150 and 240 is told in a two-cell anchor, and not in a one-cell box of 480 x 320 px that holds it', async () => {
+      const CNS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
+      const points = 60;
+      const series = Array.from({ length: 2 }, (_, k) => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx><c:val><c:numLit><c:ptCount val="${points}"/>${Array.from({ length: points }, (_, i) => `<c:pt idx="${i}"><c:v>${(i * 7 + k) % 23}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser>`).join('');
+      const part = `<c:chartSpace ${CNS}><c:chart><c:plotArea><c:lineChart>${series}</c:lineChart></c:plotArea></c:chart></c:chartSpace>`;
+      const rels = [rel('rId1', 'chart', '../charts/line.xml')];
+      const files = { 'xl/charts/line.xml': part };
+      const graphic = (id: number): string => `<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="C"/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="c"><c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame>`;
+      const corner = (tag: string): string => `<xdr:${tag}><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
+      const twoCell = `<xdr:twoCellAnchor>${corner('from')}${corner('to')}${graphic(2)}</xdr:twoCellAnchor>`;
+      const oneCell = (w: number, h: number): string => `<xdr:oneCellAnchor>${corner('from')}<xdr:ext cx="${w * 9525}" cy="${h * 9525}"/>${graphic(3)}</xdr:oneCellAnchor>`;
+      // (its weight is between the two bounds: over at 0.4 MP, under at a quarter of a megapixel)
+      const read = readChartPart(new TextEncoder().encode(part));
+      const weight = read.ok ? (chartPaintWeight(read.data) as number) : 0;
+      expect([weight > 150, weight < 240]).toEqual([true, true]);
+      expect(item(await detectXlsxLoss(await pics(twoCell, rels, files)), 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
+      expect(item(await detectXlsxLoss(await pics(twoCell, rels, files)), 'xlsx.charts.overBudget')?.effect).toContain('a box the file does not give');
+      // (a two-cell anchor whose frame states an extent of 480 x 320 px is no box either: the cells give it)
+      const withExtent = twoCell.replace('</xdr:nvGraphicFramePr>', '</xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="4572000" cy="3048000"/></xdr:xfrm>');
+      expect(item(await detectXlsxLoss(await pics(withExtent, rels, files)), 'xlsx.charts.overBudget')).toMatchObject({ count: 1 });
+      expect(ids(await detectXlsxLoss(await pics(oneCell(480, 320), rels, files)))).not.toContain('xlsx.charts.overBudget');
+      expect(item(await detectXlsxLoss(await pics(oneCell(1200, 800), rels, files)), 'xlsx.charts.overBudget')).toMatchObject({ count: 1 });
     });
 
     describe('xlsx.charts.overBudget: one key (the content hash) and every reason', () => {

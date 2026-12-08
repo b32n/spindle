@@ -2,6 +2,7 @@ import type JSZip from 'jszip';
 import type { XlsxRelationship } from '@b32nio/spindle-shared/export/xlsx';
 import { declaredEntrySize, openSafeZip, resolveLimits, type ImportLimits } from '../../common/safe-zip';
 import type { XmlElement } from '../xml';
+import { decodePart } from '../../common/part-text';
 import { abbreviate } from './capped';
 import { contentTypeOf, EMPTY_CONTENT_TYPES, parseContentTypes, type ContentTypes } from './content-types';
 import { LimitLoss } from './limit-loss';
@@ -25,13 +26,8 @@ export interface OpenXlsxOptions {
   limits?: Partial<ImportLimits>;
 }
 
-/** Text of a part: UTF-8 (BOM removed) or, for the rare producer that writes it, UTF-16 with a byte order mark. */
-export function decodePart(bytes: Uint8Array): string {
-  if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) return new TextDecoder('utf-16le').decode(bytes.subarray(2));
-  if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) return new TextDecoder('utf-16be').decode(bytes.subarray(2));
-  const start = bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
-  return new TextDecoder('utf-8').decode(bytes.subarray(start));
-}
+/** Text of a part (`common/part-text.ts`, where the chart reader reaches it without this package). */
+export { decodePart };
 
 /**
  * An opened XLSX package: the safe zip (`openSafeZip`, so every limit of X4 has already been enforced), its content types,

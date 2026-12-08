@@ -1,5 +1,5 @@
 import * as chartModule from './index';
-import { CHART_TEXT, renderChartImage, renderChartSvg } from './index';
+import { CHART_TEXT, chartPaintOver, chartSvgWeight, renderChartImage, renderChartSvg } from './index';
 import type { ChartData } from './index';
 import { sniffImage } from '../image-sniff';
 
@@ -126,9 +126,23 @@ describe('the pieces of text of one chart are bounded whatever the cache holds',
   });
 });
 
+describe('the paint of a chart', () => {
+  it('weighs the geometry of a chart image by the S16 weights, and nothing for an SVG the allow-list does not take', () => {
+    const weight = chartSvgWeight(renderChartImage(base(), { width: 480, height: 320 }).svg);
+    expect(weight).toBeGreaterThan(0);
+    expect(chartSvgWeight('<svg xmlns="http://www.w3.org/2000/svg"><script>x</script></svg>')).toBeUndefined();
+    expect(chartSvgWeight(renderChartImage(base(), { width: 480, height: 320 }).svg, 10)).toBeUndefined();
+  });
+
+  it('is over the paint budget of one picture by weight times the pixels (at most 0.4 MP), and the largest bitmap when the pixels are not known', () => {
+    expect([chartPaintOver(150, 250_000), chartPaintOver(240, 250_000), chartPaintOver(241, 250_000)]).toEqual([false, false, true]);
+    expect([chartPaintOver(150), chartPaintOver(151), chartPaintOver(151, 100)]).toEqual([false, true, false]);
+  });
+});
+
 describe('the exports of @b32nio/spindle-shared/chart', () => {
   it('names the model, the scale, the renderer and its bounds, each a value that is there', () => {
-    const names = ['CHART_LIMITS', 'niceScale', 'formatNumber', 'renderChartSvg', 'renderChartImage', 'CHART_TEXT', 'MAX_CATEGORY_LABELS', 'MAX_LEGEND_ENTRIES', 'chartLabel', 'escapeXml', 'stripInvalidXmlChars', 'safeColor', 'CHART_PALETTE'];
+    const names = ['CHART_LIMITS', 'niceScale', 'formatNumber', 'renderChartSvg', 'renderChartImage', 'CHART_TEXT', 'MAX_CATEGORY_LABELS', 'MAX_LEGEND_ENTRIES', 'chartSvgWeight', 'chartPaintOver', 'chartLabel', 'escapeXml', 'stripInvalidXmlChars', 'safeColor', 'CHART_PALETTE'];
     for (const n of names) expect([n, (chartModule as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
     expect(Object.keys(chartModule).sort()).toEqual([...names].sort());
   });
