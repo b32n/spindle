@@ -44,7 +44,7 @@ const MAX_LABEL = 300;
 const MAX_VALUE = 1e100;
 /** Per-point elements (bars, dots, category labels) drawn at most; above it every n-th category is drawn, which bounds the SVG size. */
 const MAX_DRAWN = 2000;
-/** Category labels drawn at most (above it every n-th category is labelled, from the first) and legend entries drawn at most (then "…n more"): with the ticks and the title the pieces of text of one chart are bounded whatever the cache holds. */
+/** The text of the image form (`renderChartImage`, the sheets' page nodes) is bounded: category labels at most (above it every n-th category is labelled, from the first) and legend entries at most (then "…n more"), so with the ticks and the title the pieces of text of one chart are bounded whatever the cache holds. The markup form (`renderChartSvg`, slides) is not thinned: it is what it was. */
 export const MAX_CATEGORY_LABELS = 40;
 export const MAX_LEGEND_ENTRIES = 24;
 
@@ -97,7 +97,7 @@ function legend(items: { name: string; color: string }[], width: number, top: nu
     const it = items[i];
     const label = trim(it.name, 24);
     const w = 22 + Array.from(label).length * 6.2 + 12;
-    if (i >= MAX_LEGEND_ENTRIES) {
+    if (sink !== undefined && i >= MAX_LEGEND_ENTRIES) {
       svg += text(x, y, `…${items.length - i} more`, 'start', 11);
       break;
     }
@@ -199,15 +199,16 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const n = Math.max(1, d.categories.length);
   const step = Math.max(1, Math.ceil((n * Math.max(1, sc)) / MAX_DRAWN));
   const drawn = (i: number): boolean => i < n && i % step === 0;
-  // every n-th category is named, from the first: the same on every peer, and at most MAX_CATEGORY_LABELS pieces of text whatever the count
+  // in the image form every n-th category is named, from the first: the same on every peer, and at most MAX_CATEGORY_LABELS pieces of text whatever the count (the markup form names the categories it draws)
   const labelStep = Math.ceil(n / MAX_CATEGORY_LABELS);
+  const named = (i: number): boolean => (sink === undefined ? drawn(i) : i % labelStep === 0);
   const band = (horizontal ? plotB - plotT : plotR - plotL) / n;
   const zero = val(Math.min(Math.max(0, scale.min), scale.max));
   // Excel puts the first category at the bottom of a horizontal bar chart; `reverseCategories` (axis maxMin) flips any chart
   const flip = horizontal ? !d.reverseCategories : d.reverseCategories === true;
   const slot = (i: number): number => (flip ? n - 1 - i : i);
   d.categories.forEach((c, i) => {
-    if (i % labelStep !== 0) return;
+    if (!named(i)) return;
     const mid = (horizontal ? plotT : plotL) + band * (slot(i) + 0.5);
     out += horizontal ? text(plotL - 4, mid + 3, trim(c, 10), 'end', 10) : text(mid, plotB + 14, trim(c, Math.max(3, Math.floor(band / 6))), 'middle', 10);
   });

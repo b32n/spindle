@@ -113,9 +113,11 @@ describe('the pieces of text of one chart are bounded whatever the cache holds',
     expect(t).toContain('…40 more');
   });
 
-  it('the markup form (slides) is thinned the same way: the number of <text> is bounded', () => {
+  it('the markup form (slides) is not thinned: it names every category it draws and every legend entry, as it did (markup.test.ts pins it byte for byte)', () => {
     const svg = renderChartSvg(base({ categories: many(2000), series: [{ name: 'A', values: [] }], legend: false }));
-    expect((svg.match(/<text /g) ?? []).length).toBeLessThanOrEqual(40 + 1 + 65);
+    expect((svg.match(/<text /g) ?? []).length).toBeGreaterThan(2000);
+    const legend = renderChartSvg(base({ categories: ['a'], series: Array.from({ length: 30 }, (_, i) => ({ name: `s${i}`, values: [1] })) }), { width: 8192 });
+    expect(legend).toContain('>s29<');
   });
 
   it('the thinning is deterministic: the same chart gives the same labels', () => {
