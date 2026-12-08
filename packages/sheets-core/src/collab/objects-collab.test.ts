@@ -11,6 +11,7 @@ import { MAX_ROOM_OBJECTS, type SheetObject } from '../objects';
 import { MAX_OPAQUE_PART_BYTES } from '../opaque';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
+import { converge, waitFor } from '../test-support/wait-for';
 import { CollabBlockedError, getCollabBlockers } from './blockers';
 import {
   COLLAB_SCHEMA_VERSION,
@@ -34,7 +35,6 @@ import {
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
 const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
 
 class GatedProvider extends InMemoryProvider {
   private held: Array<['doc' | 'awareness', Uint8Array]> = [];
@@ -107,6 +107,12 @@ const drawingOf = async (wb: WorkbookImpl): Promise<{ text: string; told: string
   return { text: await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string'), told: told.filter((m) => m.startsWith(KEPT_ANCHOR_ID) && !/part xl\/charts/.test(m)) };
 };
 const objectKeys = (meta: Y.Map<unknown>): string[] => [...meta.keys()].filter((k) => k.startsWith(OBJECT_KEY_PREFIX)).sort();
+
+/** Wait until the peers show the same of the objects (by name, where they are, every corner, the text of the drawing they export), and until that no longer changes. */
+const sameNames = (peers: WorkbookImpl[]): Promise<void> => converge('the peers hold the same objects', peers, (w) => sheetOf(w).getObjects().map((o) => o.name));
+const sameWhere = (peers: WorkbookImpl[]): Promise<void> => converge('the peers place the objects the same', peers, where);
+const sameExact = (peers: WorkbookImpl[]): Promise<void> => converge('the peers have the same corners', peers, exact);
+const sameDrawing = (peers: WorkbookImpl[]): Promise<void> => converge('the peers export the same drawing', peers, async (w) => (await drawingOf(w)).text);
 
 afterEach(() => __resetInMemoryRooms());
 
@@ -224,20 +230,20 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-move' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'o-move' });
-    await settle();
+    await sameNames([a, b]);
     expect(where(b)).toEqual(where(a));
     expect(sheetOf(b).getObjects()).toHaveLength(8);
     const keys = (): string[] => objectKeys(getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetOf(a).id) as Y.Map<unknown>).meta);
     const before = keys();
     edit(a, (s) => s.insertRows(3, 2));
-    await settle();
+    await sameWhere([a, b]);
     expect(where(b)).toEqual(where(a));
     expect(sheetOf(b).getResolvedObjects()[0].from?.row).toBe(10);
     // (the structure of the sheet is written, an object is not)
     expect(keys()).toEqual(before);
     const late = new WorkbookImpl('late', 'L');
     const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: 'o-move' });
-    await settle();
+    await sameWhere([a, late]);
     expect(where(late)).toEqual(where(a));
     expect((await drawingOf(late)).text).toBe((await drawingOf(a)).text);
     [ha, hb, hl].forEach((h) => h.detach());
@@ -249,7 +255,7 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-span-${release.join('')}` });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-span-${release.join('')}` });
-    await settle();
+    await sameNames([a, b]);
     const original = writtenCorners((await drawingOf(await opened())).text);
     const [chart, callout] = ['Sales chart', 'Callout'].map((n) => sheetOf(a).getObjects().find((o) => o.name === n) as SheetObject);
     const metaB = getSheetYTypes(getWorkbookYTypes(hb.ydoc).sheets.get(sheetOf(b).id) as Y.Map<unknown>).meta;
@@ -258,7 +264,7 @@ describe('a room that holds objects', () => {
     hb.ydoc.transact(() => metaB.set(`${OBJECT_KEY_PREFIX}${chart.id}`, { ...chart, spans: { ...chart.spans, from: callout.spans.from } }));
     edit(a, (s) => s.insertRows(0, 3));
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameWhere([a, b]);
     expect(where(a)).toEqual(where(b));
     const [fromA, fromB] = [await drawingOf(a), await drawingOf(b)];
     expect(fromB.text).toBe(fromA.text);
@@ -279,20 +285,20 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-race-${release.join('')}` });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-race-${release.join('')}` });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     edit(a, (s) => s.insertRows(0, 3));
     // row 8 is the top row of three pictures and of the first corner row of "Cropped photo"
     edit(b, (s) => s.deleteRows(8, 1));
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameWhere([a, b]);
     expect(where(a)).toEqual(where(b));
     const [fromA, fromB] = [await drawingOf(a), await drawingOf(b)];
     expect(fromA.text).toBe(fromB.text);
     expect(fromA.told).toEqual(fromB.told);
     const late = new WorkbookImpl('late', 'L');
     const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: `o-race-${release.join('')}` });
-    await settle();
+    await sameWhere([a, late]);
     expect(where(late)).toEqual(where(a));
     // no object is left without a place: each is where its cells are, or says why it stays
     for (const r of sheetOf(a).getResolvedObjects()) expect(r.stays === undefined || r.stays === 'deleted' || r.stays === 'absent').toBe(true);
@@ -305,13 +311,13 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-two-${release.join('')}` });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-two-${release.join('')}` });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     // "Cropped photo" covers rows 8 to 11
     edit(a, (s) => s.deleteRows(8, 1));
     edit(b, (s) => s.deleteRows(11, 1));
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameWhere([a, b]);
     expect(where(a)).toEqual(where(b));
     expect((await drawingOf(a)).text).toBe((await drawingOf(b)).text);
     [ha, hb].forEach((h) => h.detach());
@@ -324,7 +330,7 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-span-${release.join('')}` });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-span-${release.join('')}` });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     // the hostile peer writes through the real binding's document: two objects whose corner spans are the whole <xdr:pic> and the whole <xdr:oneCellAnchor> of the drawing (elements a patch would replace if the tag were not checked)
     const frame = /<xdr:pic>[\s\S]*?<\/xdr:pic>/.exec(original) as RegExpExecArray;
@@ -337,7 +343,7 @@ describe('a room that holds objects', () => {
     });
     edit(a, (s) => s.insertRows(0, 2));
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameDrawing([a, b]);
     for (const wb of [a, b]) {
       const { text } = await drawingOf(wb);
       expect(text).toContain(frame[0]);
@@ -362,7 +368,7 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-wide-${release.join('')}` });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-wide-${release.join('')}` });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     const first = original.indexOf('<xdr:from>');
     // (the furthest `</xdr:from>` within the length a corner can be: the span covers other objects' corners and shapes but is short enough for the length bound to let it through)
@@ -380,7 +386,7 @@ describe('a room that holds objects', () => {
     });
     edit(a, (s) => s.insertRows(0, 2));
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameDrawing([a, b]);
     const count = (text: string, tag: string): number => text.split(`<${tag}`).length - 1;
     for (const wb of [a, b]) {
       const { text } = await drawingOf(wb);
@@ -397,7 +403,7 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     // rows 9 and 14 (0-based) are inside "Cropped photo" (8 to 11) and the callout (13 to 16); row 8 is the top corner row of the picture, row 16 the bottom corner row of the callout
     edit(a, (s) => {
@@ -409,11 +415,11 @@ describe('a room that holds objects', () => {
       s.deleteRows(16, 1);
     });
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameWhere([a, b]);
     expect(where(a)).toEqual(where(b));
     const late = new WorkbookImpl('late', 'L');
     const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
-    await settle();
+    await sameWhere([a, late]);
     expect(where(late)).toEqual(where(a));
     const [fromA, fromB, fromLate] = [await drawingOf(a), await drawingOf(b), await drawingOf(late)];
     expect(fromA.text).toBe(fromB.text);
@@ -438,7 +444,7 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     // (a filter that shows only "show": rows 1 to 11, above and inside the pictures, are hidden, as the file would write them)
     a.recordHistory();
@@ -449,12 +455,12 @@ describe('a room that holds objects', () => {
       s.deleteRows(16, 1);
     });
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameExact([a, b]);
     expect(filterHiddenRowsOf(sheetOf(a), a).size).toBeGreaterThan(10);
     expect(exact(a)).toEqual(exact(b));
     const late = new WorkbookImpl('late', 'L');
     const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
-    await settle();
+    await sameExact([a, late]);
     expect(exact(late)).toEqual(exact(a));
     const [fromA, fromB, fromLate] = [await drawingOf(a), await drawingOf(b), await drawingOf(late)];
     expect(fromA.text).toBe(fromB.text);
@@ -474,7 +480,7 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     // row 9 is inside "Cropped photo" (oneCell, rows 8 to 11) and above the callout (absolute, rows 13 to 16); column 4 is inside the photo (columns 3 to 5) and before the callout (columns 7 to 9)
     edit(a, (s) => {
@@ -486,11 +492,11 @@ describe('a room that holds objects', () => {
       s.deleteRows(20, 1);
     });
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameExact([a, b]);
     expect(exact(a)).toEqual(exact(b));
     const late = new WorkbookImpl('late', 'L');
     const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
-    await settle();
+    await sameExact([a, late]);
     expect(exact(late)).toEqual(exact(a));
     const [fromA, fromB, fromLate] = [await drawingOf(a), await drawingOf(b), await drawingOf(late)];
     expect(fromA.text).toBe(fromB.text);
@@ -541,7 +547,7 @@ describe('a room that holds objects', () => {
       const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
       const b = new WorkbookImpl('b', 'B');
       const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
-      await settle();
+      await sameNames([a, b]);
       gates.forEach((g) => g.gate());
       const rnd = lcg(seed * 7919);
       for (const peer of [a, b]) {
@@ -549,11 +555,11 @@ describe('a room that holds objects', () => {
         edit(peer, (s) => ops.forEach((op) => op(s, peer)));
       }
       release.forEach((i) => gates[i].release());
-      await settle();
+      await sameExact([a, b]);
       expect(exact(a)).toEqual(exact(b));
       const late = new WorkbookImpl('late', 'L');
       const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: room });
-      await settle();
+      await sameExact([a, late]);
       expect(exact(late)).toEqual(exact(a));
       expect((await drawingOf(a)).text).toBe((await drawingOf(b)).text);
       expect((await drawingOf(late)).text).toBe((await drawingOf(a)).text);
@@ -567,7 +573,7 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'o-sort' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'o-sort' });
-    await settle();
+    await sameNames([a, b]);
     const sheet = sheetOf(a);
     const first = sheet.getObjects()[0];
     const rows = [sheet.ensureRowId(1), sheet.ensureRowId(3)];
@@ -576,16 +582,16 @@ describe('a room that holds objects', () => {
     const placed: SheetObject = { ...first, anchor: { type: 'twoCell', from: { rowId: rows[0], colId: col, rowOff: 0, colOff: 0, row: 1, col: 1 }, to: { rowId: rows[1], colId: col, rowOff: 0, colOff: 0, row: 3, col: 2 } }, spans: { from: first.spans.from, to: { start: 100000, end: 100010, tag: 'xdr:to' } } };
     sheet.setObjects([placed, ...sheet.getObjects().slice(1)]);
     a._mirrorLoadToRoom();
-    await settle();
+    await converge('b holds the picture a placed', [a, b], (w) => sheetOf(w).getObjects());
     // (the room as a version 7 room, and the object written before: the sort below is what writes it again)
     a.setCellValue(undefined, 1, 1, 5);
     a.setCellValue(undefined, 2, 1, 9);
     a.setCellValue(undefined, 3, 1, 7);
-    await settle();
+    await converge('b holds the cells a set', [a, b], (w) => [1, 2, 3].map((r) => w.getCell(undefined, r, 1)?.value));
     ha.ydoc.getMap('meta').set('schemaVersion', 7);
     a.setSortOrder([{ column: 1, direction: 'desc' }]);
     a.sortSheet();
-    await settle();
+    await sameWhere([a, b]);
     expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(where(b)).toEqual(where(a));
     expect(sheetOf(b).getResolvedObjects()[0].from?.row).toBe(1);
@@ -606,10 +612,12 @@ describe('a room that holds objects', () => {
     });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'o-gate' });
-    await settle();
-    expect(sheetOf(b).getObjects()).toEqual([]);
-    expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
-    expect(b.getPreservedContent().sheets[0].items.map((i) => i.label)).toEqual(['drawing (charts, shapes, images)']);
+    await waitFor('b joined the version 7 room, stamped 8, and keeps the drawing as it was (its part verified)', async () => {
+      expect(Object.keys((await JSZip.loadAsync(await exportToXlsx(b))).files)).toContain('xl/drawings/drawing1.xml');
+      expect(sheetOf(b).getObjects()).toEqual([]);
+      expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+      expect(b.getPreservedContent().sheets[0].items.map((i) => i.label)).toEqual(['drawing (charts, shapes, images)']);
+    });
     edit(b, (s) => s.insertRows(0, 1));
     const out = await drawingOf(b);
     expect(out.told).toEqual([expect.stringMatching(/drawing objects that are not modelled/)]);
@@ -627,10 +635,12 @@ describe('a room that holds objects', () => {
     const handles = [await peers[0].attachCollab(gates[0], identity('B'), { roomId: `o-join-${release.join('')}` }), await peers[1].attachCollab(gates[1], identity('C'), { roomId: `o-join-${release.join('')}` })];
     gates.forEach((g) => g.gate());
     release.forEach((i) => gates[i].release());
-    await settle();
-    for (const h of [ha, ...handles]) expect(readSchemaVersion(h.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
-    expect(where(peers[0])).toEqual(where(a));
-    expect(where(peers[1])).toEqual(where(a));
+    await waitFor('both peers stamped 8 and read the room as a does', () => {
+      for (const h of [ha, ...handles]) expect(readSchemaVersion(h.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+      expect(where(peers[0])).toEqual(where(a));
+      expect(where(peers[1])).toEqual(where(a));
+    });
+    await sameWhere([a, ...peers]);
     [ha, ...handles].forEach((h) => h.detach());
   });
 
@@ -641,12 +651,12 @@ describe('a room that holds objects', () => {
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: `o-open-${release.join('')}` });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: `o-open-${release.join('')}` });
-    await settle();
+    await sameNames([a, b]);
     gates.forEach((g) => g.gate());
     await importFromXlsx(load('grid-objects.xlsx'), a);
     await importFromXlsx(load('images.xlsx'), b);
     release.forEach((i) => gates[i].release());
-    await settle();
+    await sameWhere([a, b]);
     expect(where(b)).toEqual(where(a));
     const names = sheetOf(a).getObjects().map((o) => o.name);
     expect(names.includes('Red square') !== names.includes('png')).toBe(true);

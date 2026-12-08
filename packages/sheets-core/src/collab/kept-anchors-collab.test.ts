@@ -8,6 +8,7 @@ import { KEPT_ANCHOR_ID } from '../kept-resolve';
 import { columnLetters } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
+import { converge } from '../test-support/wait-for';
 import { COLLAB_SCHEMA_VERSION, OPAQUE_EDITS_KEY, getSheetYTypes, getWorkbookYTypes, hydrateYDocFromData, readSchemaVersion, serializeYDocToData } from './y-schema';
 
 // Kept content that names cells follows the rows and columns of a shared workbook the same way on every peer (S15): the anchors are ids of the rows and columns,
@@ -16,7 +17,6 @@ import { COLLAB_SCHEMA_VERSION, OPAQUE_EDITS_KEY, getSheetYTypes, getWorkbookYTy
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
 
 class GatedProvider extends InMemoryProvider {
   private held: Array<['doc' | 'awareness', Uint8Array]> = [];
@@ -53,6 +53,9 @@ const edit = (wb: WorkbookImpl, run: (sheet: SheetImpl) => void): void => {
   run(sheetOf(wb));
 };
 
+/** Waits until the peers export the same ranges and tell the same lines, and until that no longer changes. */
+const synced = (peers: WorkbookImpl[]): Promise<void> => converge('the peers export the same ranges and lines', peers, (wb) => exported(wb));
+
 afterEach(() => __resetInMemoryRooms());
 
 const START = ['Sparks!B2:E2', 'F2', 'Sparks!B3:E3', 'F3', 'Sparks!B4:E4', 'F4', 'Sparks!B2:E2', 'G2', 'Sparks!B3:E3', 'G3', 'Sparks!B4:E4', 'G4'];
@@ -64,10 +67,10 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-move' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-move' });
-    await settle();
+    await synced([a, b]);
     expect((await exported(b)).ranges).toEqual(START);
     edit(a, (s) => s.insertRows(0, 2));
-    await settle();
+    await synced([a, b]);
     const sheetId = a.getData().sheets[0].id;
     const meta = getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetId) as Y.Map<unknown>).meta;
     expect(meta.get(OPAQUE_EDITS_KEY)).toBe(1);
@@ -76,11 +79,11 @@ describe('kept content that names cells, in a room', () => {
     expect((await exported(b)).ranges).toEqual(SHIFTED);
     const c = new WorkbookImpl('c', 'C');
     const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'k-move' });
-    await settle();
+    await synced([a, b, c]);
     expect((await exported(c)).ranges).toEqual(SHIFTED);
     // an edit by the joiner moves them on the others
     edit(c, (s) => s.insertCols(0, 1));
-    await settle();
+    await synced([a, b, c]);
     expect((await exported(a)).ranges[0]).toBe('Sparks!C4:F4');
     expect((await exported(b)).ranges[0]).toBe('Sparks!C4:F4');
     for (const h of [ha, hb, hc]) h.detach();
@@ -91,17 +94,17 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-told' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-told' });
-    await settle();
+    await synced([a, b]);
     expect((await exported(b)).told).toEqual([]);
     edit(b, (s) => s.deleteCols(1, 4)); // every column of the data of every sparkline
-    await settle();
+    await synced([a, b]);
     const fromA = await exported(a);
     const fromB = await exported(b);
     expect(fromA.told).toHaveLength(6);
     expect(fromB).toEqual(fromA);
     const c = new WorkbookImpl('c', 'C');
     const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'k-told' });
-    await settle();
+    await synced([a, b, c]);
     expect(await exported(c)).toEqual(fromA);
     // the indicator says the same lines on each
     for (const wb of [a, b, c]) expect(wb.getPreservedContent().sheets[0].told).toEqual(fromA.told);
@@ -113,15 +116,15 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-undo' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-undo' });
-    await settle();
+    await synced([a, b]);
     edit(a, (s) => s.deleteCols(1, 4));
-    await settle();
+    await synced([a, b]);
     expect((await exported(b)).told).toHaveLength(6);
     expect(a.undo()).toBe(true);
-    await settle();
+    await synced([a, b]);
     for (const wb of [a, b]) expect(await exported(wb)).toEqual({ ranges: START, told: [] });
     expect(a.redo()).toBe(true);
-    await settle();
+    await synced([a, b]);
     for (const wb of [a, b]) expect((await exported(wb)).told).toHaveLength(6);
     ha.detach();
     hb.detach();
@@ -132,23 +135,23 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-shrink' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-shrink' });
-    await settle();
+    await synced([a, b]);
     edit(a, (s) => s.insertRows(0, 2));
-    await settle();
+    await synced([a, b]);
     edit(b, (s) => s.deleteCols(1, 1)); // the first column of the data of every sparkline, after rows were inserted
-    await settle();
+    await synced([a, b]);
     const SHRUNK = ['Sparks!B4:D4', 'E4', 'Sparks!B5:D5', 'E5', 'Sparks!B6:D6', 'E6', 'Sparks!B4:D4', 'F4', 'Sparks!B5:D5', 'F5', 'Sparks!B6:D6', 'F6'];
     expect(await exported(a)).toEqual({ ranges: SHRUNK, told: [] });
     expect(await exported(b)).toEqual({ ranges: SHRUNK, told: [] });
     const c = new WorkbookImpl('c', 'C');
     const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'k-shrink' });
-    await settle();
+    await synced([a, b, c]);
     expect(await exported(c)).toEqual({ ranges: SHRUNK, told: [] });
     expect(b.undo()).toBe(true);
-    await settle();
+    await synced([a, b, c]);
     for (const wb of [a, b, c]) expect((await exported(wb)).ranges).toEqual(SHIFTED);
     expect(b.redo()).toBe(true);
-    await settle();
+    await synced([a, b, c]);
     for (const wb of [a, b, c]) expect(await exported(wb)).toEqual({ ranges: SHRUNK, told: [] });
     for (const h of [ha, hb, hc]) h.detach();
   });
@@ -207,13 +210,13 @@ describe('kept content that names cells, in a room', () => {
       handles.push(await wb.attachCollab(gates[i], identity(`P${i}`), { roomId: room }));
       peers.push(wb);
     }
-    await settle();
+    await synced(peers);
     gates.forEach((g) => g.gate());
     return { peers, gates, ydocs: handles.map((h) => h.ydoc), detach: () => handles.forEach((h) => h.detach()) };
   }
-  const releaseIn = async (gates: GatedProvider[], order: number[]): Promise<void> => {
+  const releaseIn = async (gates: GatedProvider[], order: number[], peers: WorkbookImpl[]): Promise<void> => {
     order.forEach((i) => gates[i].release());
-    await settle();
+    await synced(peers);
   };
 
   it.each([
@@ -229,7 +232,7 @@ describe('kept content that names cells, in a room', () => {
     const cols = dataCols(a);
     edit(a, (s) => s.deleteCols(colA, 1));
     edit(b, (s) => s.deleteCols(colB, 1));
-    await releaseIn(gates, release);
+    await releaseIn(gates, release, peers);
     // (the order maps of a sheet are one value, rewritten whole by the peer that edits them: of two deletes at once the grid every peer has afterwards is one of them, whichever
     // was let out first, and one column of the data is gone from it. The ranges are the columns of the data that stay.)
     for (const wb of peers) {
@@ -248,10 +251,10 @@ describe('kept content that names cells, in a room', () => {
     const { peers, gates, detach } = await racing('k-adj-late');
     edit(peers[0], (s) => s.deleteCols(1, 1));
     edit(peers[1], (s) => s.deleteCols(2, 1));
-    await releaseIn(gates, [0, 1]);
+    await releaseIn(gates, [0, 1], peers);
     const late = new WorkbookImpl('late', 'L');
     const hl = await late.attachCollab(new InMemoryProvider(), identity('L'), { roomId: 'k-adj-late' });
-    await settle();
+    await synced([peers[0], late]);
     expect(await exported(late)).toEqual(await exported(peers[0]));
     expect((await exported(late)).ranges.slice(0, 2)).toEqual(['Sparks!B2:D2', 'F2'].map((r, i) => (i === 1 ? 'E2' : r)));
     const copy = new WorkbookImpl('copy', 'C');
@@ -266,12 +269,12 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-seq' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-seq' });
-    await settle();
+    await synced([a, b]);
     const cols = dataCols(a);
     edit(a, (s) => s.deleteCols(1, 1)); // column B
-    await settle();
+    await synced([a, b]);
     edit(b, (s) => s.deleteCols(1, 1)); // what was column C
-    await settle();
+    await synced([a, b]);
     // the data was columns B to E; B and C went, D and E are B and C now
     for (const wb of [a, b]) expect(gridRange(wb, cols)).toBe('Sparks!B2:C2');
     expect((await exported(a)).ranges.slice(0, 2)).toEqual(['Sparks!B2:C2', 'D2']);
@@ -286,12 +289,12 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-block' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-block' });
-    await settle();
+    await synced([a, b]);
     edit(a, (s) => s.deleteCols(0, 3)); // A, B and C: the first two data columns and the one before them
-    await settle();
+    await synced([a, b]);
     for (const wb of [a, b]) expect((await exported(wb)).ranges.slice(0, 2)).toEqual(['Sparks!A2:B2', 'C2']);
     edit(b, (s) => s.deleteCols(0, 2)); // what stays of the data: all of it
-    await settle();
+    await synced([a, b]);
     const gone = await exported(a);
     // (the cells of the sparklines were F and G: they are the first columns now)
     expect(gone.ranges.slice(0, 2)).toEqual(['Sparks!B2:E2', 'A2']);
@@ -305,11 +308,11 @@ describe('kept content that names cells, in a room', () => {
     const seq = await racing('k-whole-seq');
     const [a, b] = seq.peers;
     seq.gates.forEach((g) => g.release());
-    await settle();
+    await synced(seq.peers);
     edit(a, (s) => s.deleteCols(1, 2));
-    await settle();
+    await synced(seq.peers);
     edit(b, (s) => s.deleteCols(1, 2));
-    await settle();
+    await synced(seq.peers);
     for (const wb of seq.peers) {
       const out = await exported(wb);
       expect(out.ranges.slice(0, 2)).toEqual(['Sparks!B2:E2', 'B2']);
@@ -319,7 +322,7 @@ describe('kept content that names cells, in a room', () => {
     const same = await racing('k-whole-race');
     edit(same.peers[0], (s) => s.deleteCols(1, 2));
     edit(same.peers[1], (s) => s.deleteCols(3, 2));
-    await releaseIn(same.gates, [0, 1]);
+    await releaseIn(same.gates, [0, 1], same.peers);
     // (two deletes of two columns each at once, overlapping the data: the grid every peer ends with is made of both in part, in whatever way the document keeps each key (it can hold
     // a column twice at one place, or lose all four), so no range is asserted here but the agreement: the export of the two peers is the same, and it is a file the writer accepts)
     const out = await exported(same.peers[0]);
@@ -338,7 +341,7 @@ describe('kept content that names cells, in a room', () => {
     edit(peers[0], (s) => s.deleteCols(1, 1));
     edit(peers[1], (s) => s.deleteCols(2, 1));
     edit(peers[2], (s) => s.insertRows(0, 2));
-    await releaseIn(gates, release);
+    await releaseIn(gates, release, peers);
     const outs = [];
     for (const wb of peers) outs.push(await exported(wb));
     expect(outs[1]).toEqual(outs[0]);
@@ -359,7 +362,7 @@ describe('kept content that names cells, in a room', () => {
       const cols = dataCols(peers[0]);
       edit(peers[0], (s) => s.deleteCols(1, 1));
       edit(peers[1], (s) => s.insertCols(0, 1));
-      await releaseIn(gates, release);
+      await releaseIn(gates, release, peers);
       const out = await exported(peers[0]);
       expect(await exported(peers[1])).toEqual(out);
       if (orderly(peers[0], cols)) {
@@ -376,12 +379,12 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-undo-adj' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-undo-adj' });
-    await settle();
+    await synced([a, b]);
     const cols = dataCols(a);
     edit(a, (s) => s.deleteCols(1, 1)); // B
-    await settle();
+    await synced([a, b]);
     edit(b, (s) => s.deleteCols(1, 1)); // what was C
-    await settle();
+    await synced([a, b]);
     const both = async (ranges: string): Promise<void> => {
       for (const wb of [a, b]) {
         expect(gridRange(wb, cols)).toBe(ranges);
@@ -394,11 +397,11 @@ describe('kept content that names cells, in a room', () => {
     await both('Sparks!B2:C2');
     // B takes its delete of C back: the corner of the data, B, is gone, and the line after it that stays is C again (the heirs of B kept C when B's delete took it)
     expect(b.undo()).toBe(true);
-    await settle();
+    await synced([a, b]);
     await both('Sparks!B2:D2');
     // and again: the redo takes C away, and the corner is the line after C that stays
     expect(b.redo()).toBe(true);
-    await settle();
+    await synced([a, b]);
     await both('Sparks!B2:C2');
     ha.detach();
     hb.detach();
@@ -424,20 +427,20 @@ describe('kept content that names cells, in a room', () => {
     const places = [5, 6].map((i) => sheetOf(a).getColId(i) as string); // the columns of the cells of the sparklines (F and G)
     if (how === 'sequential') {
       gates.forEach((g) => g.release());
-      await settle();
+      await synced(peers);
       edit(a, (s) => s.deleteCols(1, 1)); // B
-      await settle();
+      await synced(peers);
       edit(b, (s) => s.deleteCols(1, 1)); // what was C
-      await settle();
+      await synced(peers);
     } else {
       edit(a, (s) => s.deleteCols(1, 1));
       edit(b, (s) => s.deleteCols(2, 1)); // C, as the grid of each of them has it
-      await releaseIn(gates, release);
+      await releaseIn(gates, release, peers);
     }
     gates.forEach((g) => g.release());
     const late = new WorkbookImpl('late', 'LATE');
     const lateHandle = await late.attachCollab(new InMemoryProvider(), identity('LATE'), { roomId: room });
-    await settle();
+    await synced([...peers, late]);
     const all = [...peers, late];
     // the export of every peer is what its grid says (`cornerRange`), and the grid is the same on all of them. A sparkline is written where its cell is: when the order maps of a grid
     // that two edits made in part have lost the column of its cell, it is not written (and told), the data range or not.
@@ -461,10 +464,10 @@ describe('kept content that names cells, in a room', () => {
     await agree('after the deletes');
     expect(peers[undoer].undo()).toBe(true);
     gates.forEach((g) => g.release());
-    await settle();
+    await synced([...peers, late]);
     await agree('after the undo');
     expect(peers[undoer].redo()).toBe(true);
-    await settle();
+    await synced([...peers, late]);
     await agree('after the redo');
     lateHandle.detach();
     detach();
@@ -484,12 +487,12 @@ describe('kept content that names cells, in a room', () => {
         const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
         const b = new WorkbookImpl('b', 'B');
         const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
-        await settle();
+        await synced([a, b]);
         const rows = [2, 3, 4, 5].map((i) => sheetOf(a).ensureRowId(i));
         gates.forEach((g) => g.gate());
         edit(a, (s) => s.deleteRows(top, 1));
         edit(b, (s) => s.deleteRows(bottom, 1));
-        await releaseIn(gates, release);
+        await releaseIn(gates, release, [a, b]);
         const sqref = async (wb: WorkbookImpl): Promise<string> => {
           const xml = await (await JSZip.loadAsync(await exportToXlsx(wb))).file('xl/worksheets/sheet1.xml')!.async('string');
           return (xml.match(/<protectedRange sqref="([^"]*)"/) as RegExpMatchArray)[1];
@@ -510,7 +513,7 @@ describe('kept content that names cells, in a room', () => {
     const sheetId = peers[0].getData().sheets[0].id;
     edit(peers[0], (s) => s.deleteCols(1, 1));
     edit(peers[1], (s) => s.deleteCols(4, 1));
-    await releaseIn(gates, [0, 1]);
+    await releaseIn(gates, [0, 1], peers);
     const meta = getSheetYTypes(getWorkbookYTypes(ydocs[0]).sheets.get(sheetId) as Y.Map<unknown>).meta;
     const keys = [...meta.keys()].filter((k) => k.startsWith('keptHeir:'));
     expect(keys.length).toBeGreaterThanOrEqual(2);
@@ -532,13 +535,13 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(pa, identity('A'), { roomId: `k-race-${order}` });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(pb, identity('B'), { roomId: `k-race-${order}` });
-    await settle();
+    await synced([a, b]);
     pa.gate();
     pb.gate();
     edit(a, (s) => s.insertRows(0, 2));
     edit(b, (s) => s.deleteRows(2, 1)); // the row of the second sparkline of each group
     (order === 'A then B' ? [pa, pb] : [pb, pa]).forEach((p) => p.release());
-    await settle();
+    await synced([a, b]);
     const fromA = await exported(a);
     const fromB = await exported(b);
     expect(fromB).toEqual(fromA);
@@ -553,7 +556,7 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-sort' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-sort' });
-    await settle();
+    await synced([a, b]);
     const table = async (wb: WorkbookImpl): Promise<string[]> => {
       const zip = await JSZip.loadAsync(await exportToXlsx(wb));
       return ((await (zip.file('xl/tables/table1.xml') as JSZip.JSZipObject).async('string')).match(/ref="[^"]*"/g) ?? []) as string[];
@@ -563,14 +566,14 @@ describe('kept content that names cells, in a room', () => {
     const id = a.getSheet().id;
     a.setSortOrder([{ column: 0, direction: 'desc' }], id);
     a.getSheet().setSortRegion({ startRow: 1, startCol: 0, endRow: 4, endCol: 4 });
-    await settle();
+    await converge('the sort settings reach b', [a, b], (w) => w.getData().sheets[0].config);
     a.sortSheet(id);
-    await settle();
+    await converge('the sorted cells reach b', [a, b], (w) => [0, 1, 2, 3, 4, 5].map((r) => w.getCell(undefined, r, 0)?.value));
     expect(await table(a)).toEqual(start);
     expect(await table(b)).toEqual(start);
     expect(a.getCell(undefined, 1, 0)?.value).toBe(b.getCell(undefined, 1, 0)?.value);
     expect(a.undo()).toBe(true);
-    await settle();
+    await converge('the sorted cells reach b', [a, b], (w) => [0, 1, 2, 3, 4, 5].map((r) => w.getCell(undefined, r, 0)?.value));
     expect(await table(b)).toEqual(start);
     ha.detach();
     hb.detach();
@@ -581,14 +584,14 @@ describe('kept content that names cells, in a room', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'k-sort-sheet' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-sort-sheet' });
-    await settle();
+    await synced([a, b]);
     const sqrefs = async (wb: WorkbookImpl): Promise<string[]> => (await exported(wb)).ranges.filter((r) => /^[A-Z]+\d+:/.test(r));
     const id = a.getSheet().id;
     const before = getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(id) as Y.Map<unknown>).meta.get('opaque');
     a.setSortOrder([{ column: 0, direction: 'desc' }], id);
-    await settle();
+    await converge('the sort settings reach b', [a, b], (w) => w.getData().sheets[0].config);
     a.sortSheet(id);
-    await settle();
+    await synced([a, b]);
     expect(await sqrefs(a)).toEqual(['A2:A6', 'B2:B6']);
     expect(await sqrefs(b)).toEqual(['A2:A6', 'B2:B6']);
     expect(getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(id) as Y.Map<unknown>).meta.get('opaque')).not.toEqual(before);
@@ -604,7 +607,7 @@ describe('kept content that names cells, in a room', () => {
     expect(getSheetYTypes(getWorkbookYTypes(ha.ydoc).sheets.get(sheetId) as Y.Map<unknown>).meta.get(OPAQUE_EDITS_KEY)).toBe(1);
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'k-seed' });
-    await settle();
+    await synced([a, b]);
     expect(await exported(b)).toEqual(await exported(a));
     expect((await exported(b)).told).toHaveLength(6);
     ha.detach();

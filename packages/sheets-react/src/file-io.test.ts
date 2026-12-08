@@ -3,6 +3,7 @@ import { InMemoryProvider } from '@b32nio/spindle-shared';
 import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { converge, waitFor } from '../../sheets-core/src/test-support/wait-for';
 import { exportWorkbookFile, importWorkbookFile, inspectWorkbookFile, SHEETS_EXPORT_FORMATS } from './file-io';
 
 function makeWorkbook(): WorkbookImpl {
@@ -91,15 +92,16 @@ describe('sheets import loss report', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'csv-room' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'csv-room' });
-    await new Promise((r) => setTimeout(r, 40));
+    await converge('the peers joined', [a, b], (w) => w.getData().sheets.map((sh) => sh.id));
     await expect(importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'))).rejects.toMatchObject({ name: 'ImportError', code: 'room-replace-unconfirmed' });
     await expect(importWorkbookFile(a, asFile(new Uint8Array([1]), 'x.xlsx'), { replaceSharedWorkbook: false })).rejects.toMatchObject({ code: 'room-replace-unconfirmed' });
     expect(a.getSheet().getCell(0, 0)?.value).not.toBe('x');
     const { loss } = await importWorkbookFile(a, asFile('x,y\n1,2', 'ok.csv'), { replaceSharedWorkbook: true });
     expect(loss.items.map((i) => i.id)).toEqual(['xlsx.package.roomReplaced']);
-    await new Promise((r) => setTimeout(r, 40));
-    expect(b.getSheet().getCell(0, 0)?.value).toBe('x');
-    expect(b.getSheet().getCell(1, 1)?.value).toBe(2);
+    await waitFor('b holds the content of the replacing file', () => {
+      expect(b.getSheet().getCell(0, 0)?.value).toBe('x');
+      expect(b.getSheet().getCell(1, 1)?.value).toBe(2);
+    });
     ha.detach();
     hb.detach();
   });

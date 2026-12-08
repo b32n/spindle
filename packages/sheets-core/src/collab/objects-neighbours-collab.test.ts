@@ -9,13 +9,13 @@ import type { SheetObject } from '../objects';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
 import { OBJECT_KEY_PREFIX, getSheetYTypes, getWorkbookYTypes } from './y-schema';
+import { converge } from '../test-support/wait-for';
 
 // A span a peer points at the anchor of an object the reader did not model (over the room's cap, or the `Fallback` of a markup compatibility block): the export writes an object's corners only
 // over the spans the reader recorded for that object when the file was read, so such an anchor is byte for byte what the file had, whatever the peer's value says (S16 review 6).
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
 
 class GatedProvider extends InMemoryProvider {
   private held: Array<['doc' | 'awareness', Uint8Array]> = [];
@@ -119,7 +119,7 @@ describe('an object whose spans a peer pointed at an anchor the reader did not m
     const ha = await a.attachCollab(gates[0], identity('A'), { roomId: room });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(gates[1], identity('B'), { roomId: room });
-    await settle();
+    await converge('b holds the objects of a', [a, b], (w) => sheetOf(w).getObjects().map((o) => o.name));
     const target = sheetOf(a).getObjects().find((o) => o.name === 'Note box') as SheetObject;
     const metaB = getSheetYTypes(getWorkbookYTypes(hb.ydoc).sheets.get(sheetOf(b).id) as Y.Map<unknown>).meta;
     gates.forEach((g) => g.gate());
@@ -127,10 +127,10 @@ describe('an object whose spans a peer pointed at an anchor the reader did not m
     hb.ydoc.transact(() => metaB.set(`${OBJECT_KEY_PREFIX}${target.id}`, { ...target, spans: { ...target.spans, anchor: { start: chart.start, end: next.end, tag: chart.tag }, from: next.from } }));
     edit(a, (s) => s.insertRows(0, 3));
     release.forEach((i) => gates[i].release());
-    await settle();
+    await converge('a and b hold the same exported drawing', [a, b], async (w) => (await exported(w)).text);
     const late = new WorkbookImpl('c', 'C');
     const hc = await late.attachCollab(new InMemoryProvider(), identity('C'), { roomId: room });
-    await settle();
+    await converge('the late joiner exports the same drawing', [a, late], async (w) => (await exported(w)).text);
     const [fromA, fromB, fromC] = [await exported(a), await exported(b), await exported(late)];
     for (const out of [fromA, fromB, fromC]) {
       expect(out.text).toBe(fromA.text);

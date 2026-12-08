@@ -6,6 +6,7 @@ import { exportToXlsx, importFromXlsx } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
 import * as Y from 'yjs';
 import { clearStaleGenerations, getWorkbookYTypes, readGeneration } from './y-schema';
+import { converge, quiesce, waitFor } from '../test-support/wait-for';
 
 // Two peers open different files into the same shared workbook at the same moment (S15). The room is replaced by exactly ONE of the two files, the same one on every
 // peer: its sheets, cells, kept parts, names and notes, and nothing of the other file; what a third peer added to the old content meanwhile goes with the old content.
@@ -13,7 +14,6 @@ import { clearStaleGenerations, getWorkbookYTypes, readGeneration } from './y-sc
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
 const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 60));
 
 class GatedProvider extends InMemoryProvider {
   private held: Array<['doc' | 'awareness', Uint8Array]> = [];
@@ -85,16 +85,15 @@ describe('two peers open different files at the same moment: exactly one of the 
       const hb = await b.attachCollab(make(), identity('B'), { roomId: 'race' });
       const c = new WorkbookImpl('c', 'C');
       const hc = await c.attachCollab(make(), identity('C'), { roomId: 'race' });
-      await settle();
+      await converge('the three peers joined', [a, b, c], (w) => w.getData().sheets.map((s) => s.id));
       pa.gate();
       pb.gate();
       await importFromXlsx(load(fileA), a);
       await importFromXlsx(load(fileB), b);
       if (extra) c.addSheet('Extra');
       (order === 'A then B' ? [pa, pb] : [pb, pa]).forEach((p) => p.release());
-      await settle();
-      await settle();
       const peers = [a, b, c];
+      await converge('the three peers hold the same workbook', peers, fingerprint);
       const got = await Promise.all(peers.map(fingerprint));
       // one of the two files, whole, on every peer (and nothing of the other, nothing of the third peer's sheet)
       const winner = JSON.stringify(got[0]) === JSON.stringify(fa) ? fa : fb;
@@ -110,9 +109,10 @@ describe('two peers open different files at the same moment: exactly one of the 
       hb.detach();
       const reloaded = new WorkbookImpl('b2', 'B2');
       const hr = await reloaded.attachCollab(new InMemoryProvider(), identity('B2'), { roomId: 'race' });
-      await settle();
-      expect(await fingerprint(late)).toEqual(winner);
-      expect(await fingerprint(reloaded)).toEqual(winner);
+      await waitFor('a late joiner and a reloaded peer hold the winner', async () => {
+        expect(await fingerprint(late)).toEqual(winner);
+        expect(await fingerprint(reloaded)).toEqual(winner);
+      });
       [ha, hc, hd, hr].forEach((h) => h.detach());
     },
   );
@@ -122,13 +122,14 @@ describe('two peers open different files at the same moment: exactly one of the 
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'after' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'after' });
-    await settle();
+    await converge('the two peers joined', [a, b], (w) => w.getData().sheets.map((s) => s.id));
     await importFromXlsx(load('charts.xlsx'), a);
-    await settle();
+    await converge('b holds the opened file', [a, b], (w) => w.getData().sheets.map((s) => s.name));
     b.addSheet('Later');
-    await settle();
-    expect(a.getData().sheets.map((s) => s.name)).toContain('Later');
-    expect(b.getData().sheets.map((s) => s.name)).toContain('Later');
+    await waitFor('both peers have the sheet b added', () => {
+      expect(a.getData().sheets.map((s) => s.name)).toContain('Later');
+      expect(b.getData().sheets.map((s) => s.name)).toContain('Later');
+    });
     ha.detach();
     hb.detach();
   });
@@ -165,12 +166,12 @@ describe('two peers open different files at the same moment: exactly one of the 
     const ha = await a.attachCollab(pa, identity('A'), { roomId: 'leave' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'leave' });
-    await settle();
+    await converge('the two peers joined', [a, b], (w) => w.getData().sheets.map((s) => s.id));
     pa.gate();
     await importFromXlsx(load('comments.xlsx'), a);
     pa.release();
     hb.detach();
-    await settle();
+    await quiesce('a', () => a.getData());
     expect(a.getData().sheets.length).toBeGreaterThan(0);
     ha.detach();
   });

@@ -7,6 +7,7 @@ import { KEPT_ANCHOR_ID, keptAnchorLine } from '../kept-resolve';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
 import { exportToXlsx, importFromXlsx } from './xlsx';
+import { converge } from '../test-support/wait-for';
 
 // A corner that an insert would push past the last row (1,048,576) or column (XFD) of a sheet is not a place in a file (Excel refuses the drawing): the object stays where the file had it, whatever
 // its anchor says it does with the cells (twoCell, oneCell, absolute), and the export tells it (xlsx.package.keptAnchor); and every peer of a room says the same.
@@ -158,20 +159,19 @@ describe('an object whose corner would pass the last row or column', () => {
 
 describe('in a room, every peer says the same of an object that would pass the last row', () => {
   const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
-  const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 60));
   it('two peers insert rows at once: both, and a late joiner, write the same drawing and tell the same lines', async () => {
     const a = new WorkbookImpl('a', 'A');
     await importFromXlsx(await atTheEdge('row'), a);
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'limit-room' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'limit-room' });
-    await settle();
+    await converge('b holds the sheet of a', [a, b], (w) => w.getData().sheets.map((sh) => sh.id));
     (a.getSheet() as SheetImpl).insertRows(0, 30);
     (b.getSheet() as SheetImpl).insertRows(2, 30);
-    await settle();
+    await converge('a and b converge on the rows', [a, b], async (w) => (await save(w)).drawing);
     const c = new WorkbookImpl('c', 'C');
     const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'limit-room' });
-    await settle();
+    await converge('the late joiner holds the same drawing', [a, c], async (w) => (await save(w)).drawing);
     const [sa, sb, sc] = [await save(a), await save(b), await save(c)];
     expect(sa.told.length).toBeGreaterThan(0);
     expect(sb).toEqual(sa);

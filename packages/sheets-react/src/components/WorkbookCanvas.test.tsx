@@ -4,6 +4,7 @@ import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { WorkbookProvider } from '../context/WorkbookContext';
 import { WorkbookCanvas } from './WorkbookCanvas';
 import * as fileIo from '../file-io';
+import { quiesce, waitFor } from '../../../sheets-core/src/test-support/wait-for';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { InMemoryProvider, __resetInMemoryRooms } from '@b32nio/spindle-shared';
@@ -217,16 +218,18 @@ describe('WorkbookCanvas opening a file with kept content in a shared workbook (
     const ha = await shared.attachCollab(new InMemoryProvider(), identity('a'), { roomId: 'canvas-replace' });
     const peer = new WorkbookImpl('p', 'P');
     const hb = await peer.attachCollab(new InMemoryProvider(), identity('b'), { roomId: 'canvas-replace' });
-    await new Promise((r) => setTimeout(r, 40));
+    await waitFor('the peer holds the cell of the room', () => expect(peer.getSheet().getCell(0, 0)?.value).toBe('room'));
     await ask(shared, false);
-    await new Promise((r) => setTimeout(r, 40));
+    // (declined: nothing changes, so nothing more arrives)
+    await quiesce('the peer', () => [peer.getSheet().getCell(0, 0)?.value, peer.opaque]);
     expect(peer.getSheet().getCell(0, 0)?.value).toBe('room');
     expect(peer.opaque).toBeUndefined();
     await ask(shared, true);
-    await new Promise((r) => setTimeout(r, 40));
-    expect(peer.opaque).toBeDefined();
-    expect(peer.opaqueParts.size).toBe(shared.opaqueParts.size);
-    expect(peer.getSheet().getCell(0, 0)?.value).not.toBe('room');
+    await waitFor('the peer holds the kept content of the replacing file', () => {
+      expect(peer.opaque).toBeDefined();
+      expect(peer.opaqueParts.size).toBe(shared.opaqueParts.size);
+      expect(peer.getSheet().getCell(0, 0)?.value).not.toBe('room');
+    });
     ha.detach();
     hb.detach();
   });
