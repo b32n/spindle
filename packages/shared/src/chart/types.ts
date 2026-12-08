@@ -37,7 +37,10 @@ export type ChartUnsupportedReason =
   | 'empty'
   | 'too-large'
   | 'multi-series-pie'
-  | 'value-axis';
+  | 'value-axis'
+  /** The part is over the size a host reads (`MAX_CHART_PART_BYTES`), or holds a document type, an entity declaration or a processing instruction (S15's rule for any part that is read). */
+  | 'part-size'
+  | 'unsafe';
 
 export type ChartParseResult = { ok: true; data: ChartData } | { ok: false; reason: ChartUnsupportedReason };
 
