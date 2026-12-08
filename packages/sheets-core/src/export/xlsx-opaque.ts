@@ -127,7 +127,7 @@ const CHART_PART = /drawingml\.chart\+xml$/;
 
 /** Why a chart is a placeholder for a cost, as the export's line says it (the same reasons as the import's item). */
 const chartOverText = (over: ChartOver): string =>
-  over.reason === 'paint' ? `over the paint budget at ${over.worstBox === true ? 'the largest bitmap the editor paints, the file giving its box no extent (a box the file does not give: a two-cell anchor)' : 'the extent the file gives it'} (paint weight ${Math.round(over.weight as number)})` : over.reason === 'cap' ? 'over the series and point caps of the chart reader' : 'beyond the chart parts one workbook reads';
+  over.reason === 'paint' ? `over the paint budget at ${over.worstBox === true ? 'the largest bitmap the editor paints, the file giving its box no extent (a box the file does not give: a two-cell anchor)' : 'the extent the file gives it'} (paint weight ${Math.round(over.weight as number)})` : over.reason === 'cap' ? 'over the series, point and pie-slice caps of the editor' : 'beyond the chart parts one workbook reads';
 
 const NO_WEIGHT = -1;
 

@@ -1,5 +1,5 @@
 import * as chartModule from './index';
-import { CHART_TEXT, chartPaintOver, chartSvgWeight, renderChartImage, renderChartSvg } from './index';
+import { CHART_TEXT, MAX_PIE_SLICES, chartPaintOver, pieOver, chartSvgWeight, renderChartImage, renderChartSvg } from './index';
 import type { ChartData } from './index';
 import { sniffImage } from '../image-sniff';
 
@@ -140,9 +140,19 @@ describe('the paint of a chart', () => {
   });
 });
 
+describe('the slices of a pie a sheet draws', () => {
+  const pieOf = (n: number): ChartData => ({ kind: 'pie', legend: false, categories: Array.from({ length: n }, (_, i) => `C${i}`), series: [{ name: 'S', values: Array.from({ length: n }, () => 1) }] });
+  it('is 12: a pie of that many points is drawn, one more is over, and a chart of another kind or a pie with no series never is', () => {
+    expect(MAX_PIE_SLICES).toBe(12);
+    expect([pieOver(pieOf(1)), pieOver(pieOf(12)), pieOver(pieOf(13)), pieOver(pieOf(2000))]).toEqual([false, false, true, true]);
+    expect(pieOver({ ...pieOf(13), kind: 'column' })).toBe(false);
+    expect(pieOver({ kind: 'pie', legend: false, categories: [], series: [] })).toBe(false);
+  });
+});
+
 describe('the exports of @b32nio/spindle-shared/chart', () => {
   it('names the model, the scale, the renderer and its bounds, each a value that is there', () => {
-    const names = ['CHART_LIMITS', 'niceScale', 'formatNumber', 'renderChartSvg', 'renderChartImage', 'CHART_TEXT', 'MAX_CATEGORY_LABELS', 'MAX_LEGEND_ENTRIES', 'chartSvgWeight', 'chartPaintOver', 'chartLabel', 'escapeXml', 'stripInvalidXmlChars', 'safeColor', 'CHART_PALETTE'];
+    const names = ['CHART_LIMITS', 'niceScale', 'formatNumber', 'renderChartSvg', 'renderChartImage', 'CHART_TEXT', 'MAX_CATEGORY_LABELS', 'MAX_LEGEND_ENTRIES', 'chartSvgWeight', 'chartPaintOver', 'MAX_PIE_SLICES', 'pieOver', 'chartLabel', 'escapeXml', 'stripInvalidXmlChars', 'safeColor', 'CHART_PALETTE'];
     for (const n of names) expect([n, (chartModule as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
     expect(Object.keys(chartModule).sort()).toEqual([...names].sort());
   });

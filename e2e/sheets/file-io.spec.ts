@@ -15,7 +15,12 @@ import {
 import { dumpWorkbook } from '../support/sheets-dump';
 import { buildXlsx, readXlsx } from '../support/xlsx-package';
 import { sniffImage, svgOverBudget } from '../../packages/shared/src/image-sniff';
-import { renderChartImage, type ChartKind } from '../../packages/shared/src/chart';
+import {
+  MAX_PIE_SLICES,
+  pieOver,
+  renderChartImage,
+  type ChartKind,
+} from '../../packages/shared/src/chart';
 
 const OPEN = 'Open file (.xlsx, .csv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1431,7 +1436,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 and 24 lines, 24 columns of one category, a pie of 24 slices) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
+  test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 and 24 lines, 24 columns of one category; a pie of at most 12 slices, the most a sheet draws) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
     browser,
     browserName,
   }) => {
@@ -1462,8 +1467,9 @@ test.describe('sheets: file open / download round-trips', () => {
       ['line', 3],
       ['pie', 1],
     ] as const) {
+      // (a pie is also capped at the slices a sheet draws: the paint weight alone admitted 24, whose first cold paint was 259 ms once on WebKit)
       const n = Math.min(
-        2000,
+        kind === 'pie' ? MAX_PIE_SLICES : 2000,
         largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1])
       );
       expect.soft(n, `${kind} x ${series}`).toBeGreaterThan(0);
@@ -1482,13 +1488,12 @@ test.describe('sheets: file open / download round-trips', () => {
         svg: chartOf(kind, series, n),
         admitted: true,
       };
-    // many series of few points (a polyline for each series: the weight is in the series, not the points), up to the legend's 24 entries; a column chart of one category and 24 series; a pie of 24 slices
+    // many series of few points (a polyline for each series: the weight is in the series, not the points), up to the legend's 24 entries; a column chart of one category and 24 series
     for (const [kind, series, n] of [
       ['line', 20, 3],
       ['line', 20, 4],
       ['line', 24, 3],
       ['column', 24, 1],
-      ['pie', 1, 24],
     ] as const)
       families[`${kind}, ${series} series, ${n} categories (many series, few points)`] = {
         svg: chartOf(kind, series, n),
@@ -1555,6 +1560,23 @@ test.describe('sheets: file open / download round-trips', () => {
       const n = largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1]);
       if (n < 2000) expect(admittedAt(chartOf(kind, series, n + 1), BOX[0] * BOX[1])).toBe(false);
     }
+    // a pie of one slice more than a sheet draws is over the cap, whatever its weight (the weight alone would admit more)
+    expect(
+      pieOver({
+        kind: 'pie',
+        legend: false,
+        categories: [],
+        series: [{ name: 'S', values: Array(MAX_PIE_SLICES).fill(1) }],
+      })
+    ).toBe(false);
+    expect(
+      pieOver({
+        kind: 'pie',
+        legend: false,
+        categories: [],
+        series: [{ name: 'S', values: Array(MAX_PIE_SLICES + 1).fill(1) }],
+      })
+    ).toBe(true);
   });
 
   test('S-FIO-39 a workbook with a bar chart and a pie chart (and others): the charts are drawn read only from their cached values as images named by the chart, with their text over them, the charts that are not drawn are labelled placeholders, the keyboard still moves the selection, and the download keeps every chart part byte for byte', async ({

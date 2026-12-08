@@ -37,9 +37,9 @@ describe('the overlay of 200 hostile charts, rendered in a child process', () =>
     expect(r.images).toBeLessThanOrEqual(MAX_DRAW_CHART_BOXES);
   });
 
-  it('64 series, a pie of 2,000 slices and names of 50,000 characters: the legend and the names are cut, not one node for each series, slice or character', () => {
+  it('64 series and names of 50,000 characters: the legend and the names are cut, not one node for each series or character; a pie of 2,000 slices is past the slices a sheet draws, so each of its charts is a placeholder and has no node of text or picture', () => {
     expect(out.manySeries.labels / out.manySeries.images).toBeLessThanOrEqual(130);
-    expect(out.pieNoValues.labels / out.pieNoValues.images).toBeLessThanOrEqual(130);
+    expect([out.pieNoValues.images, out.pieNoValues.labels, out.pieNoValues.notDrawn]).toEqual([0, 0, out.pieNoValues.objects]);
     expect(out.longNames.labels / out.longNames.images).toBeLessThanOrEqual(130);
     expect(out.longNames.bytes).toBeLessThan(1_000_000);
   });

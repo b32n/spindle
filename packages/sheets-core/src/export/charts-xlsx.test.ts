@@ -171,7 +171,16 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
       await add(zip, { many: `<c:chartSpace ${NS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>${series}</c:barChart></c:plotArea></c:chart></c:chartSpace>` });
       const lines = told(await open(zip));
       expect(lines).toHaveLength(2);
-      expect(lines.filter((l) => /\(part xl\/charts\/many\.xml\) is a chart that is over the series and point caps of the chart reader: it is kept/.test(l))).toHaveLength(1);
+      expect(lines.filter((l) => /\(part xl\/charts\/many\.xml\) is a chart that is over the series, point and pie-slice caps of the editor: it is kept/.test(l))).toHaveLength(1);
+    });
+
+    it('a pie of more slices than a sheet draws (13) is told with the reason (the same id), one of 12 is not', async () => {
+      const { zip } = await frameOf();
+      const pie = (n: number): string => `<c:chartSpace ${NS}><c:chart><c:plotArea><c:pieChart><c:ser><c:tx><c:v>S</c:v></c:tx><c:val><c:numLit><c:ptCount val="${n}"/>${Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${i + 1}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>`;
+      await add(zip, { pie12: pie(12), pie13: pie(13) });
+      const lines = told(await open(zip));
+      expect(lines.filter((l) => /\(part xl\/charts\/pie13\.xml\) is a chart that is over the series, point and pie-slice caps of the editor: it is kept/.test(l))).toHaveLength(1);
+      expect(lines.filter((l) => l.includes('pie12.xml'))).toHaveLength(0);
     });
 
     it('a workbook reads 64 distinct chart parts: the 65th and beyond are told with the reason, in the first 20 lines and the count of the rest, and the part that is drawn is not', async () => {
@@ -226,7 +235,7 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
 
 describe('what this package hands the editor\'s React package to draw a chart part', () => {
   it('is the memoised reader, its budget and the drawer, each a value that is there', () => {
-    const names = ['readChartMemo', 'clearChartMemo', 'admitChartParts', 'chartImageOf', 'chartReadStats', 'MAX_CHART_MEMO', 'MAX_CHART_PART_BYTES'];
+    const names = ['readChartMemo', 'clearChartMemo', 'admitChartParts', 'chartImageOf', 'chartReadStats', 'MAX_CHART_MEMO', 'MAX_CHART_PART_BYTES', 'pieOver', 'MAX_PIE_SLICES'];
     for (const n of names) expect([n, (chartExports as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
     expect(Object.keys(chartExports).sort()).toEqual([...names].sort());
   });

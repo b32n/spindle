@@ -1,4 +1,4 @@
-import { chartLabel, chartPaintOver, chartSvgWeight, renderChartImage, type ChartData, type ChartImage, type ChartParseResult } from '@b32nio/spindle-shared/chart';
+import { chartLabel, chartPaintOver, chartSvgWeight, pieOver, renderChartImage, type ChartData, type ChartImage, type ChartParseResult } from '@b32nio/spindle-shared/chart';
 import { unsafeBytes } from '../common/markup-check';
 import { decodePart } from '../common/part-text';
 import { parseChartXml } from './parse';
@@ -86,7 +86,7 @@ export function clearChartMemo(): void {
   chartReadStats.bytes = 0;
 }
 
-/** Why a chart is a placeholder though the reader could draw it: `budget` (the workbook's chart reads are spent), `cap` (more series or points than the reader draws) or `paint` (over the paint budget at the extent the file gives it). */
+/** Why a chart is a placeholder though the reader could draw it: `budget` (the workbook's chart reads are spent), `cap` (more series or points than the reader draws, or slices of a pie than a sheet draws) or `paint` (over the paint budget at the extent the file gives it). */
 export type ChartOver = { reason: 'budget' | 'cap' | 'paint'; weight?: number; worstBox?: true };
 
 /**
@@ -105,6 +105,8 @@ export function chartOver(hash: string, bytes: Uint8Array, size: { cx: number; c
   if (!admitted.has(hash)) return { reason: 'budget' };
   const read = readChartMemo(hash, bytes);
   if (!read.ok) return read.reason === 'too-large' ? { reason: 'cap' } : undefined;
+  // (a pie of more slices than a sheet draws is the cap's, whatever its weight: a pie of ~2,000 slices has none, the allow-list refuses it)
+  if (pieOver(read.data)) return { reason: 'cap' };
   const key = `${hash}|${size?.cx ?? ''}x${size?.cy ?? ''}`;
   if (!weights.has(key)) weights.set(key, chartPaintWeight(read.data, size));
   const weight = weights.get(key);

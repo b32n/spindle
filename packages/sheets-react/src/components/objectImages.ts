@@ -1,4 +1,4 @@
-import { admitChartParts, chartImageOf, clearChartMemo, MAX_CHART_PART_BYTES, readChartMemo, type ChartDrawing } from '@b32nio/spindle-sheets-core';
+import { admitChartParts, chartImageOf, clearChartMemo, MAX_CHART_PART_BYTES, pieOver, readChartMemo, type ChartDrawing } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_BYTES, drawnPixels, imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
 
 // The pictures of a sheet's drawing, as the page draws them (S16): an `<img>` whose source is a data URL, never markup in the page, so an SVG that holds a script is an image and the script
@@ -120,6 +120,7 @@ export function chartSourceOf(hash: string, bytes: Uint8Array | undefined, width
   if (bytes === undefined) return { why: 'missing' };
   const read = readChartMemo(hash, bytes);
   if (!read.ok) return { why: read.reason === 'too-large' ? 'cap' : 'format' };
+  if (pieOver(read.data)) return { why: 'cap' };
   const { svg, ...chart } = chartImageOf(read.data, width, height);
   const source = imageSourceOf(new TextEncoder().encode(svg));
   return 'src' in source ? { ...source, chart } : source;

@@ -152,6 +152,13 @@ describe('chartOver (why a chart the reader could draw is a placeholder: the one
     expect(chartOver('column', column, { cx: 1200 * 9525, cy: 800 * 9525 }, all)).toBeUndefined();
   });
 
+  it('says cap for a pie of more slices than a sheet draws, whatever its weight (a pie of 2,000 slices has none: the allow-list refuses it), and is silent for one of 12', () => {
+    const pie = (n: number): Uint8Array => chart(`<c:pieChart>${ser('S', Array.from({ length: n }, (_, i) => i + 1), Array.from({ length: n }, (_, i) => `c${i}`))}</c:pieChart>`);
+    expect([chartOver('p12', pie(12), undefined, new Set(['p12'])), chartOver('p13', pie(13), undefined, new Set(['p13'])), chartOver('p13', pie(13), { cx: 100 * 9525, cy: 100 * 9525 }, new Set(['p13']))]).toEqual([undefined, { reason: 'cap' }, { reason: 'cap' }]);
+    const huge = chart(`<c:pieChart>${ser('S', [1], ['a']).replace(/ptCount val="1"/g, 'ptCount val="1999"')}</c:pieChart>`);
+    expect(chartOver('huge', huge, undefined, new Set(['huge']))).toEqual({ reason: 'cap' });
+  });
+
   it('decides a chart whose box is not given at the largest bitmap the editor paints (0.4 MP): a part of weight between 150 and 240 is over there, and under in a box of a quarter of a megapixel or less', () => {
     const points = Array.from({ length: 60 }, (_, i) => i);
     const line = chart(`<c:lineChart>${ser('A', points, points.map(String))}${ser('B', points, points.map(String))}</c:lineChart>`);

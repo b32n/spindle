@@ -1093,10 +1093,18 @@ describe('drawing objects', () => {
         expect(item(apart, 'xlsx.charts.overBudget')).toMatchObject({ count: 2 });
       });
 
+      it('a pie of more slices than a sheet draws (12) is told as over, with the same id (reason: cap), a pie of 12 is not, and a pie of 2,000 points the allow-list refuses is told the same', async () => {
+        const pie = (n: number): string => part(`<c:pieChart>${series(1, n)}</c:pieChart>`);
+        const told = async (xml: string): Promise<ReturnType<typeof item>> => item(await detectXlsxLoss(await pics(frame('rId1', 2), [rel('rId1', 'chart', '../charts/a.xml')], { 'xl/charts/a.xml': xml })), 'xlsx.charts.overBudget');
+        expect(await told(pie(13))).toMatchObject({ count: 1, state: 'kept' });
+        expect(await told(pie(2000))).toMatchObject({ count: 1, state: 'kept' });
+        expect(await told(pie(12))).toBeUndefined();
+      });
+
       it('more series than the reader draws is told as over, with the same id (reason: cap), and its effect names the caps and the read budget', async () => {
         const report = await detectXlsxLoss(await pics(frame('rId1', 2), [rel('rId1', 'chart', '../charts/a.xml')], { 'xl/charts/a.xml': part(`<c:barChart><c:barDir val="col"/>${series(65, 1)}</c:barChart>`) }));
         expect(item(report, 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
-        expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/more than 64 series or 2000 points.*reason: cap/);
+        expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/more than 64 series or 2000 points in its cache, or a pie of more than 12 slices \(reason: cap\)/);
         expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/64 distinct parts and 8 MiB.*reason: budget/);
       });
 
