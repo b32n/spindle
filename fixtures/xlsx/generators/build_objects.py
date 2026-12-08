@@ -120,7 +120,7 @@ def _esc(t):
 
 
 def cached_chart_xml(kind, title, cats, series, grouping="clustered", legend=True, sheet="Charts"):
-    """A chart part as Excel writes it: each series with its cell references AND the cached values (`c:strCache`, `c:numCache`) the editor draws read only. series is [(name, [values])]."""
+    """A chart part shaped like the ones Excel writes (hand-authored to the schema, never saved by Excel): each series with its cell references AND the cached values (`c:strCache`, `c:numCache`) the editor draws read only. series is [(name, [values])]."""
     n = len(cats)
 
     def ser(i, name, vals):
@@ -158,7 +158,7 @@ def cached_chart_xml(kind, title, cats, series, grouping="clustered", legend=Tru
 
 
 def grid_charts(path):
-    """Charts drawn read only from their cached values (X11c): a column, a bar, a line and a pie chart as Excel writes them (cell references and caches), a column chart whose title and labels are not ASCII (drawn: the text is laid over the picture), a column chart whose cells were changed after it was saved (the chart shows what it was saved with), and the ones that stay placeholders: a scatter chart, a stacked column chart, a column chart of 100 categories and 4 series (over the paint budget) and one with no cached values."""
+    """Charts drawn read only from their cached values (X11c): a column, a bar, a line and a pie chart hand-authored to the schema, shaped like Excel's (cell references and caches; no chart here was saved by Excel), a column chart whose title and labels are not ASCII (drawn: the text is laid over the picture), a column chart whose cells were changed after it was saved (the chart shows what it was saved with), and the ones that stay placeholders: a scatter chart, a stacked column chart, a column chart of 100 categories and 4 series (over the paint budget) and one with no cached values."""
     b = X.Book(title="Grid charts")
     sh = b.sheet("Charts")
     sh.row(1, ["Quarter", "North", "South"])
