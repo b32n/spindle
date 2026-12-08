@@ -1,5 +1,6 @@
 import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
 import type { ChartLabel } from '@b32nio/spindle-sheets-core';
+import { MAX_PIE_SLICES } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import type { DrawBudget, ImageCache } from './objectImages';
 import { chartOverBudget, chartSourceOf, notChartPart, drawBudget } from './objectImages';
@@ -344,6 +345,7 @@ function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | u
   if (held !== undefined && notChartPart(ref.hash, budget.readable)) return placeholder;
   if (held !== undefined && chartOverBudget(ref.hash, held, budget.readable)) return { type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt };
   const source = images.get(key, () => bytes(ref.hash), (b) => chartSourceOf(ref.hash, b, box.w, box.h));
+  if ('why' in source && source.why === 'pie') return { type: 'box', label: `Chart (kept, not drawn: a pie of more than ${MAX_PIE_SLICES} slices is not drawn, xlsx.charts.overBudget)`, alt };
   if ('why' in source && source.why === 'cap') return { type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt };
   if (!('src' in source) || source.chart === undefined || source.weight === undefined) {
     return 'why' in source && source.why === 'unsafe' ? { type: 'box', label: 'Chart (kept, not drawn: its drawing is more than the editor paints)', alt } : placeholder;

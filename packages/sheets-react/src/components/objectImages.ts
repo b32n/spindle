@@ -65,7 +65,7 @@ export const drawBudget = (chars: number = MAX_DRAW_TOTAL, pixels: number = MAX_
 
 /** A picture ready to draw: its data URL and what it costs the browser to decode (pixels; `weight`: the paint weight of an SVG, which is painted once into a bitmap, `svgRaster.ts`), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). */
 /** (`chart`: the labels and the name of a chart that `src` is the geometry of, X11c) */
-export type ImageSource = { src: string; pixels: number; weight?: number; chart?: ChartText } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' | 'cap' };
+export type ImageSource = { src: string; pixels: number; weight?: number; chart?: ChartText } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' | 'cap' | 'pie' };
 
 /** The accessible name of a chart and its text, as the page holds them (the geometry is the image). */
 export type ChartText = Omit<ChartDrawing, 'svg'>;
@@ -120,7 +120,7 @@ export function chartSourceOf(hash: string, bytes: Uint8Array | undefined, width
   if (bytes === undefined) return { why: 'missing' };
   const read = readChartMemo(hash, bytes);
   if (!read.ok) return { why: read.reason === 'too-large' ? 'cap' : 'format' };
-  if (pieOver(read.data)) return { why: 'cap' };
+  if (pieOver(read.data)) return { why: 'pie' };
   const { svg, ...chart } = chartImageOf(read.data, width, height);
   const source = imageSourceOf(new TextEncoder().encode(svg));
   return 'src' in source ? { ...source, chart } : source;
