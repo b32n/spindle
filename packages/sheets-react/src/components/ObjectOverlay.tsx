@@ -1,6 +1,6 @@
 import React from 'react';
 import type { SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
-import { ImageCache, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget } from './objectImages';
+import { ImageCache, MAX_DRAW_LABELS, MAX_DRAW_SVG_COST, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget, readableCharts } from './objectImages';
 import { boxText, chartLabelStyle, cropStyle, drawnAs, MAX_PLACED, placeObjects, rasterSizeOf, shownAs, type ChartText, type Drawn, type Pane, type Placed } from './objectLayout';
 import { boxBucket, scaledSize, SvgRasters } from './svgRaster';
 import { filterHiddenRows } from './sheetView';
@@ -21,6 +21,8 @@ export interface ObjectOverlayProps {
   drawLimit?: number;
   /** The most pixels this render has the browser decode in all its pictures (default `MAX_DRAW_TOTAL_PIXELS`). */
   pixelLimit?: number;
+  /** The most pieces of chart text (DOM nodes) this render holds in all its charts (default `MAX_DRAW_LABELS`). */
+  labelLimit?: number;
   /** Paints the SVGs into bitmaps (default one for the page: a bitmap is made once for each picture and size, so a scroll paints no SVG). */
   rasters?: SvgRasters;
   scrollTop: number;
@@ -86,7 +88,7 @@ function paneBox(pane: Pane, children: React.ReactNode): React.ReactElement {
   );
 }
 
-export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, pixelLimit = MAX_DRAW_TOTAL_PIXELS, rasters = pageRasters, scrollTop, scrollLeft, headerWidth, headerHeight, width, height }: ObjectOverlayProps): React.ReactElement | null {
+export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, pixelLimit = MAX_DRAW_TOTAL_PIXELS, labelLimit = MAX_DRAW_LABELS, rasters = pageRasters, scrollTop, scrollLeft, headerWidth, headerHeight, width, height }: ObjectOverlayProps): React.ReactElement | null {
   // (the kept parts of a peer arrive after its objects: the overlay is drawn again when the workbook says it holds more)
   const [, setChanges] = React.useState(0);
   React.useEffect(() => workbook.on('workbookChange', () => setChanges((n) => n + 1)), [workbook]);
@@ -98,7 +100,7 @@ export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, pix
   if (resolved.length === 0) return null;
   const view = { scrollTop, scrollLeft, width: Math.max(0, width - headerWidth), height: Math.max(0, height - headerHeight), frozenRows: sheet.getFrozenRows(), frozenCols: sheet.getFrozenCols() };
   const { panes, placed, omitted } = placeObjects(sheet, resolved, view, MAX_PLACED, filtered);
-  const budget = drawBudget(drawLimit, pixelLimit);
+  const budget = drawBudget(drawLimit, pixelLimit, MAX_DRAW_SVG_COST, labelLimit, readableCharts(workbook.opaqueParts.values()));
   // (each object is drawn as one thing in every pane it is in, and paid for once; an SVG as the bitmap it is painted into, at the size of its box in this view)
   const first = new Map<string, Drawn>();
   for (const p of placed) if (!first.has(p.object.id)) first.set(p.object.id, drawnAs(p.object, (hash) => partOf(workbook, hash), images, budget, rasterSizeOf(p, p.object.crop, view.width, view.height), boxBucket(p.boxW, p.boxH)));

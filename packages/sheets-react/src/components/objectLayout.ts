@@ -337,13 +337,16 @@ function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | u
   const placeholder: Drawn = { type: 'box', label: CHART_PLACEHOLDER, alt };
   if (ref === undefined) return placeholder;
   const key = `${ref.hash}:chart:${box.w}x${box.h}`;
-  const source = images.get(key, () => bytes(ref.hash), (b) => chartSourceOf(ref.hash, b, box.w, box.h));
+  const source = images.get(key, () => bytes(ref.hash), (b) => chartSourceOf(ref.hash, b, box.w, box.h, budget.readable));
+  if ('why' in source && source.why === 'budget') return { type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt };
+  if ('why' in source && source.why === 'cap') return { type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt };
   if (!('src' in source) || source.chart === undefined || source.weight === undefined) {
     return 'why' in source && source.why === 'unsafe' ? { type: 'box', label: 'Chart (kept, not drawn: its drawing is more than the editor paints)', alt } : placeholder;
   }
   const cost = svgPaintCost(source.weight, size.w * size.h);
   if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)', alt };
   if (cost > budget.svg) return { type: 'box', label: 'Chart (kept, not drawn: more SVG than one view paints)', alt };
+  if (source.chart.labels.length > budget.labels) return { type: 'box', label: 'Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget)', alt };
   if (!budget.charged.has(key)) {
     if (source.src.length > budget.left) return { type: 'box', label: 'Chart (kept, not drawn: more pictures than one view holds)', alt };
     if (source.pixels > budget.pixels) return { type: 'box', label: 'Chart (kept, not drawn: more pixels than one view decodes)', alt };
@@ -352,6 +355,7 @@ function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | u
     budget.charged.add(key);
   }
   budget.svg -= cost;
+  budget.labels -= source.chart.labels.length;
   // (the name of the chart: its title, kind and series; "as saved" says that the values are the file's, not the cells'; then the file's own alternative text)
   const name = `${source.chart.label}, as saved in the file`;
   return { type: 'svg', hash: key, src: source.src, size, alt: alt === '' ? name : `${name}. ${alt}`, chart: { labels: source.chart.labels, width: source.chart.width, height: source.chart.height } };

@@ -1,7 +1,8 @@
 import type { SheetObject } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import { chartLabelStyle, drawnAs, rasterSizeOf, shownAs, type Drawn } from './objectLayout';
-import { ImageCache, MAX_CHARTS_READ, chartSourceOf, clearChartReads, drawBudget } from './objectImages';
+import { MAX_CHART_MEMO, MAX_CHART_PART_BYTES, chartReadStats } from '@b32nio/spindle-sheets-core';
+import { ImageCache, LABEL_CHARS, MAX_DRAW_LABELS, chartSourceOf, clearChartReads, drawBudget, readableCharts } from './objectImages';
 import { SvgRasters, boxBucket, rasterSize } from './svgRaster';
 
 // Charts drawn read only from the cached values of their kept part (X11c): the layer that decides what a chart object is (a drawing and its text, or a placeholder and why), as data.
@@ -139,13 +140,89 @@ describe('chartSourceOf', () => {
     const first = chartSourceOf('0'.repeat(64), source(0), 480, 320);
     chartSourceOf('0'.repeat(64), source(0), 300, 200);
     expect(reads).toBe(2);
-    for (let n = 1; n <= MAX_CHARTS_READ; n++) chartSourceOf(String(n).padStart(64, '0'), source(n), 480, 320);
+    for (let n = 1; n <= MAX_CHART_MEMO; n++) chartSourceOf(String(n).padStart(64, '0'), source(n), 480, 320);
     // (the first part was the oldest: read again)
     const again = chartSourceOf('0'.repeat(64), source(0), 480, 320);
-    expect(reads).toBe(2 + MAX_CHARTS_READ + 1);
+    expect(reads).toBe(2 + MAX_CHART_MEMO + 1);
     expect(again).toEqual(first);
     const decoded = atob((first as { src: string }).src.replace('data:image/svg+xml;base64,', ''));
     expect(decoded).not.toMatch(/<text|<script|href|http:\/\/(?!www\.w3\.org)/);
+  });
+});
+
+describe('the text of a chart is bounded and charged to the view', () => {
+  const cats = (n: number): string[] => Array.from({ length: n }, (_, i) => `C${i}`);
+  const own = (n: string): Partial<SheetObject> => ({ partRefs: [{ name: 'xl/charts/chart1.xml', hash: n.repeat(64) }] });
+  const emptyValues = part(`<c:barChart><c:barDir val="col"/><c:ser><c:tx><c:v>S</c:v></c:tx><c:cat><c:strLit><c:ptCount val="2000"/>${pts(cats(2000))}</c:strLit></c:cat><c:val><c:numLit><c:ptCount val="2000"/></c:numLit></c:val></c:ser></c:barChart>`);
+  const svgOf = (d: Drawn): Extract<Drawn, { type: 'svg' }> => d as Extract<Drawn, { type: 'svg' }>;
+
+  it('2,000 categories and an empty value cache are drawn with 40 category names, not 2,000: the labels of the chart are counted and charged to the view', () => {
+    const budget = drawBudget();
+    const d = svgOf(drawnAs(chart(own('1')), () => emptyValues, cache(), budget, SIZE, BOX));
+    expect(d.type).toBe('svg');
+    const count = (d.chart as unknown as { labels: unknown[] }).labels.length;
+    expect(count).toBe(48);
+    expect(budget.labels).toBe(MAX_DRAW_LABELS - 48);
+  });
+
+  it('a chart whose text is more than the view has left is a placeholder that names xlsx.charts.overBudget, and charges nothing', () => {
+    const budget = drawBudget(Infinity, Infinity, Infinity, 47);
+    expect(drawnAs(chart(own('1')), () => emptyValues, cache(), budget, SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget)', alt: 'Sales by region' });
+    expect(budget).toMatchObject({ labels: 47, svg: Infinity, left: Infinity, pixels: Infinity });
+    expect(budget.charged.size).toBe(0);
+    // (exactly what it needs is enough, and the next one is over)
+    const exact = drawBudget(Infinity, Infinity, Infinity, 48);
+    expect(drawnAs(chart(own('1')), () => emptyValues, cache(), exact, SIZE, BOX).type).toBe('svg');
+    expect(drawnAs(chart({ ...own('1'), id: 'c2' }), () => emptyValues, cache(), exact, SIZE, BOX)).toMatchObject({ type: 'box' });
+  });
+
+  it('more series or points than the reader draws is a placeholder that names xlsx.charts.overBudget (the cap), whatever the view has left', () => {
+    const many = part(`<c:barChart>${Array.from({ length: 65 }, (_, k) => ser(`S${k}`, [1], ['a'])).join('')}</c:barChart>`);
+    expect(drawnAs(chart(own('2')), () => many, cache(), drawBudget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt: 'Sales by region' });
+  });
+
+  it('a part beyond the chart parts the workbook is read for is a placeholder that names xlsx.charts.overBudget, is not parsed, and is asked again when the set changes (the answer is not cached)', () => {
+    const images = cache();
+    const parses = chartReadStats.parses;
+    const none = drawBudget(Infinity, Infinity, Infinity, Infinity, new Set<string>());
+    expect(drawnAs(chart(own('3')), () => COLUMN, images, none, SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt: 'Sales by region' });
+    expect(chartReadStats.parses).toBe(parses);
+    expect(images.size).toBe(0);
+    const some = drawBudget(Infinity, Infinity, Infinity, Infinity, new Set(['3'.repeat(64)]));
+    expect(drawnAs(chart(own('3')), () => COLUMN, images, some, SIZE, BOX).type).toBe('svg');
+  });
+
+  it('a part over the size of a chart is not "beyond the budget": it takes no share and is the placeholder it was', () => {
+    const big = new Uint8Array(MAX_CHART_PART_BYTES + 1);
+    expect(drawnAs(chart(own('4')), () => big, cache(), drawBudget(Infinity, Infinity, Infinity, Infinity, new Set<string>()), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not editable)', alt: 'Sales by region' });
+  });
+
+  it('readableCharts is the set the import and the export use: the chart parts of the store by content type, the first by hash that fit', () => {
+    const parts = [
+      { hash: 'b', contentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', bytes: new Uint8Array(10) },
+      { hash: 'a', contentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', bytes: new Uint8Array(10) },
+      { hash: 'c', contentType: 'image/png', bytes: new Uint8Array(10) },
+    ];
+    expect([...readableCharts(parts)]).toEqual(['a', 'b']);
+  });
+
+  it('the cache counts the text of a chart in the size of its entry: the labels are held for each size bucket, so two charts that fit by their data URLs alone are not both kept', () => {
+    const one = chartSourceOf(HASH, COLUMN, 480, 320);
+    const urlChars = (s: typeof one): number => ('src' in s ? s.src.length : 0);
+    const labelChars = (s: typeof one): number => ('chart' in s && s.chart !== undefined ? s.chart.label.length + s.chart.labels.reduce((n: number, l: { text: string }) => n + l.text.length + LABEL_CHARS, 0) : 0);
+    expect(labelChars(one)).toBeGreaterThan(500);
+    // (room for two entries by their data URLs and keys; not for two with their text)
+    const limit = 2 * (urlChars(one) + 3) + 100;
+    const images = new ImageCache(limit);
+    images.get('k1', () => COLUMN, (b) => chartSourceOf(HASH, b, 480, 320));
+    images.get('k2', () => COLUMN, (b) => chartSourceOf(HASH, b, 480, 320));
+    expect(images.size).toBe(1);
+    // (a picture without text costs what it did)
+    const plain = new ImageCache(limit);
+    const png = (): Uint8Array => Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+    plain.get('k1', png);
+    plain.get('k2', png);
+    expect(plain.size).toBe(2);
   });
 });
 

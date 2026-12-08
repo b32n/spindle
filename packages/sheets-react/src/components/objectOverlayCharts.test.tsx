@@ -34,7 +34,7 @@ const obj = (over: Partial<SheetObject>): SheetObject => ({ id: 'o1', kind: 'cha
 const at = (row: number, col: number, o: Partial<SheetObject>): ResolvedObject => ({ object: obj(o), from: { row, col, rowOff: 0, colOff: 0 }, to: { row: row + 12, col: col + 4, rowOff: 0, colOff: 0 } });
 
 function fakeWorkbook(parts: Array<[string, Uint8Array]>) {
-  const opaqueParts = new Map(parts.map(([hash, bytes]) => [hash, { name: `xl/charts/${hash.slice(0, 4)}`, hash, bytes }]));
+  const opaqueParts = new Map(parts.map(([hash, bytes]) => [hash, { name: `xl/charts/${hash.slice(0, 4)}`, hash, bytes, contentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml' }]));
   const workbook = { opaqueParts, date1904: false, getFormatPool: () => new Map(), on: () => () => undefined };
   return workbook as unknown as WorkbookImpl;
 }

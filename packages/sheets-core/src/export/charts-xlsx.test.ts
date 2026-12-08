@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
-import { chartImageOf, readChartPart } from '../index';
+import { chartImageOf, clearChartMemo, readChartMemo } from '../index';
 import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
@@ -18,6 +18,8 @@ const charts = async (zip: JSZip): Promise<Map<string, Uint8Array>> => {
   for (const name of Object.keys(zip.files).filter((n) => /^xl\/charts\/chart\d+\.xml$/.test(n)).sort()) out.set(name, await (zip.file(name) as JSZip.JSZipObject).async('uint8array'));
   return out;
 };
+
+beforeEach(() => clearChartMemo());
 
 describe('grid-charts.xlsx: charts drawn from their caches, written back as they were', () => {
   it('writes every chart part back byte for byte (the nine parts, drawn or not), and the whole drawing unchanged: a download keeps the charts as the file had them', async () => {
@@ -58,7 +60,7 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
     await importFromXlsx(load('grid-charts.xlsx'), wb);
     const lines = objectNoteLines(wb);
     expect(lines).toHaveLength(1);
-    expect(lines[0]).toMatch(new RegExp(`^${CHART_OVER_BUDGET_ID.replace(/\./g, '\\.')}: sheet "Charts", chart "Heavy" at [A-Z]+\\d+:[A-Z]+\\d+ \\(part xl/charts/chart8\\.xml, paint weight \\d+\\) is a chart over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder\\.$`));
+    expect(lines[0]).toMatch(new RegExp(`^${CHART_OVER_BUDGET_ID.replace(/\./g, '\\.')}: sheet "Charts", chart "Heavy" at [A-Z]+\\d+:[A-Z]+\\d+ \\(part xl/charts/chart8\\.xml\\) is a chart that is over the paint budget at the extent the file gives it \\(paint weight \\d+\\): it is kept, saved back as the file had it, and shown as a placeholder\\.$`));
     expect(CHART_OVER_BUDGET_ID).toBe('xlsx.charts.overBudget');
   });
 
@@ -86,10 +88,86 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
     const lines = objectNoteLines(wb).filter((m) => m.startsWith(CHART_OVER_BUDGET_ID));
     // (chart8 and the 22 copies, 23 parts; the copy of a part is told once: the 22 differ in their title, so are 22 parts of their own)
     expect(lines).toHaveLength(21);
-    expect(lines[20]).toBe(`${CHART_OVER_BUDGET_ID}: 3 more charts over the paint budget are kept and shown as placeholders, in the same way.`);
+    expect(lines[20]).toBe(`${CHART_OVER_BUDGET_ID}: 3 more charts over a drawing budget are kept and shown as placeholders, in the same way.`);
     // (this peer holds none of the parts yet: nothing to tell)
     wb.opaqueParts.clear();
     expect(objectNoteLines(wb).filter((m) => m.startsWith(CHART_OVER_BUDGET_ID))).toEqual([]);
+  });
+
+  describe('one key (the content hash) and every reason, as the import tells them', () => {
+    const NS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
+    const frameOf = async (): Promise<{ zip: JSZip; frame: string; anchors: string[]; heavy: string }> => {
+      const zip = await JSZip.loadAsync(load('grid-charts.xlsx'));
+      const drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
+      const anchors = drawing.match(/<xdr:twoCellAnchor>.*?<\/xdr:twoCellAnchor>/g) as string[];
+      return { zip, frame: anchors[7], anchors, heavy: await (zip.file('xl/charts/chart8.xml') as JSZip.JSZipObject).async('string') };
+    };
+    const open = async (zip: JSZip): Promise<WorkbookImpl> => {
+      const wb = new WorkbookImpl('wb', 'WB');
+      await importFromXlsx(new Uint8Array(await zip.generateAsync({ type: 'uint8array' })), wb);
+      return wb;
+    };
+    const add = async (zip: JSZip, parts: Record<string, string>): Promise<void> => {
+      const drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
+      let rels = await (zip.file('xl/drawings/_rels/drawing1.xml.rels') as JSZip.JSZipObject).async('string');
+      let types = await (zip.file('[Content_Types].xml') as JSZip.JSZipObject).async('string');
+      const frame = ((drawing.match(/<xdr:twoCellAnchor>.*?<\/xdr:twoCellAnchor>/g) as string[])[7]);
+      let extra = '';
+      Object.keys(parts).forEach((name, i) => {
+        zip.file(`xl/charts/${name}.xml`, parts[name]);
+        rels = rels.replace('</Relationships>', `<Relationship Id="rIdX${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/chart" Target="../charts/${name}.xml"/></Relationships>`);
+        types = types.replace('</Types>', `<Override PartName="/xl/charts/${name}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/></Types>`);
+        extra += frame.replace(/r:id="[^"]*"/, `r:id="rIdX${i}"`).replace(/<xdr:cNvPr id="\d+"/, `<xdr:cNvPr id="${300 + i}"`);
+      });
+      zip.file('xl/drawings/drawing1.xml', drawing.replace('</xdr:wsDr>', `${extra}</xdr:wsDr>`));
+      zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
+      zip.file('[Content_Types].xml', types);
+    };
+    const told = (wb: WorkbookImpl): string[] => objectNoteLines(wb).filter((m) => m.startsWith(CHART_OVER_BUDGET_ID));
+
+    it('two chart parts with the same bytes are told once (the import gives one item for them)', async () => {
+      const { zip, heavy } = await frameOf();
+      await add(zip, { twinA: heavy, twinB: heavy });
+      // (chart8 and its two twins have one content hash: one line)
+      expect(told(await open(zip))).toHaveLength(1);
+    });
+
+    it('a chart with more series than the reader draws is told with the reason, and the line is the same id', async () => {
+      const { zip } = await frameOf();
+      const series = Array.from({ length: 65 }, (_, k) => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>1</c:v></c:pt></c:numLit></c:val></c:ser>`).join('');
+      await add(zip, { many: `<c:chartSpace ${NS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/>${series}</c:barChart></c:plotArea></c:chart></c:chartSpace>` });
+      const lines = told(await open(zip));
+      expect(lines).toHaveLength(2);
+      expect(lines.filter((l) => /\(part xl\/charts\/many\.xml\) is a chart that is over the series and point caps of the chart reader: it is kept/.test(l))).toHaveLength(1);
+    });
+
+    it('a workbook reads 64 distinct chart parts: the 65th and beyond are told with the reason, in the first 20 lines and the count of the rest, and the part that is drawn is not', async () => {
+      const { zip } = await frameOf();
+      const parts: Record<string, string> = {};
+      for (let i = 0; i < 100; i++) parts[`p${i}`] = `<c:chartSpace ${NS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:tx><c:v>S${i}</c:v></c:tx><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>${i}</c:v></c:pt></c:numLit></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+      await add(zip, parts);
+      const wb = await open(zip);
+      const lines = told(wb);
+      // (109 chart parts in the file: the 9 of the fixture and the 100; 64 are read, 45 are not: chart8 is over the paint budget and the others are beyond the budget; 20 lines and the rest counted)
+      const beyond = lines.filter((l) => l.includes('beyond the chart parts one workbook reads')).length;
+      expect(lines).toHaveLength(21);
+      expect(beyond).toBeGreaterThan(0);
+      expect(lines[20]).toMatch(/^xlsx\.charts\.overBudget: \d+ more charts over a drawing budget are kept and shown as placeholders, in the same way\.$/);
+    });
+
+    it('the same set of parts gives the same answer in any order of the objects (the choice is by content hash)', async () => {
+      const { zip } = await frameOf();
+      const parts: Record<string, string> = {};
+      for (let i = 0; i < 70; i++) parts[`p${i}`] = `<c:chartSpace ${NS}><c:chart><c:plotArea><c:barChart><c:barDir val="col"/><c:ser><c:tx><c:v>S${i}</c:v></c:tx><c:val><c:numLit><c:ptCount val="1"/><c:pt idx="0"><c:v>${i}</c:v></c:pt></c:numLit></c:val></c:ser></c:barChart></c:plotArea></c:chart></c:chartSpace>`;
+      await add(zip, parts);
+      const wb = await open(zip);
+      const names = (): string[] => told(wb).flatMap((l) => l.match(/part (xl\/charts\/p\d+\.xml)/)?.[1] ?? []).sort();
+      const first = names();
+      const sheet = wb.getSheet() as SheetImpl;
+      const original = sheet.getObjects.bind(sheet);
+      (sheet as unknown as { getObjects: () => ReturnType<SheetImpl['getObjects']> }).getObjects = () => [...original()].reverse();
+      expect(names()).toEqual(first);
+    });
   });
 
   it('says nothing of a chart whose drawing names no part (its relationship is gone): it is the placeholder it always was', async () => {
@@ -105,7 +183,7 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
 
   it('hands the editor\'s React package the reader and the drawer of a chart part, through this package', async () => {
     const zip = await JSZip.loadAsync(load('grid-charts.xlsx'));
-    const read = readChartPart(await (zip.file('xl/charts/chart1.xml') as JSZip.JSZipObject).async('uint8array'));
+    const read = readChartMemo('h', await (zip.file('xl/charts/chart1.xml') as JSZip.JSZipObject).async('uint8array'));
     expect(read.ok && read.data.kind).toBe('column');
     const drawing = chartImageOf((read.ok && read.data) as never, 480, 320);
     expect(drawing.label).toBe('Quarterly sales: column chart, 2 series (North, South), 4 categories');

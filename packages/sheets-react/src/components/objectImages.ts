@@ -1,4 +1,4 @@
-import { chartImageOf, readChartPart, type ChartData, type ChartDrawing } from '@b32nio/spindle-sheets-core';
+import { admitChartParts, chartImageOf, clearChartMemo, MAX_CHART_PART_BYTES, readChartMemo, type ChartDrawing } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_BYTES, drawnPixels, imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
 
 // The pictures of a sheet's drawing, as the page draws them (S16): an `<img>` whose source is a data URL, never markup in the page, so an SVG that holds a script is an image and the script
@@ -27,6 +27,12 @@ export const MAX_DRAW_TOTAL_PIXELS = 64_000_000;
  */
 export const MAX_DRAW_SVG_COST = 600;
 
+/**
+ * The most pieces of chart text (DOM nodes) one render of the overlay holds in all its charts together: a chart has at most about 130 of them (the title, 40 category names, 24 legend entries and a count of the rest, the ticks), so the view
+ * holds 30 charts of the most text, or hundreds of small ones; a frozen pane that shows an object again shows its text again (at most four times). A chart past it is a placeholder (`xlsx.charts.overBudget`), whichever order the objects are in.
+ */
+export const MAX_DRAW_LABELS = 4000;
+
 /** What the page bounds one picture by (the defaults are the constants above; a test or a host can give others). */
 export interface DrawLimits {
   bytes: number;
@@ -41,15 +47,22 @@ export interface DrawBudget {
   pixels: number;
   /** The SVG paint cost left (`MAX_DRAW_SVG_COST`): charged for each object that draws an SVG. */
   svg: number;
+  /** The pieces of chart text the view has left to hold as DOM nodes (`MAX_DRAW_LABELS`): charged for each chart object drawn. */
+  labels: number;
+  /** The content hashes of the chart parts the workbook is read for (`admitChartParts`); `undefined`: every part (a test). */
+  readable?: ReadonlySet<string>;
   charged: Set<string>;
 }
 
 /** A budget for one render. */
-export const drawBudget = (chars: number = MAX_DRAW_TOTAL, pixels: number = MAX_DRAW_TOTAL_PIXELS, svg: number = MAX_DRAW_SVG_COST): DrawBudget => ({ left: chars, pixels, svg, charged: new Set() });
+export const drawBudget = (chars: number = MAX_DRAW_TOTAL, pixels: number = MAX_DRAW_TOTAL_PIXELS, svg: number = MAX_DRAW_SVG_COST, labels: number = MAX_DRAW_LABELS, readable?: ReadonlySet<string>): DrawBudget => ({ left: chars, pixels, svg, labels, ...(readable === undefined ? {} : { readable }), charged: new Set() });
 
 /** A picture ready to draw: its data URL and what it costs the browser to decode (pixels; `weight`: the paint weight of an SVG, which is painted once into a bitmap, `svgRaster.ts`), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). */
 /** (`chart`: the labels and the name of a chart that `src` is the geometry of, X11c) */
-export type ImageSource = { src: string; pixels: number; weight?: number; chart?: ChartDrawing } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' };
+export type ImageSource = { src: string; pixels: number; weight?: number; chart?: ChartText } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' | 'budget' | 'cap' };
+
+/** The accessible name of a chart and its text, as the page holds them (the geometry is the image). */
+export type ChartText = Omit<ChartDrawing, 'svg'>;
 
 function base64(bytes: Uint8Array): string {
   let out = '';
@@ -70,36 +83,34 @@ export function imageSourceOf(bytes: Uint8Array | undefined, limits: DrawLimits 
   return { src: `data:${mime};base64,${base64(bytes)}`, pixels: drawnPixels(info) as number, ...(info.weight === undefined ? {} : { weight: info.weight }) };
 }
 
-/** The most chart parts whose cached values the page keeps read (a part is read once, whatever sizes it is drawn at). */
-export const MAX_CHARTS_READ = 256;
-
-// A chart part's values by the hash of its bytes (a part is content-addressed, so an entry never goes stale); `null` is "not drawn" (a chart type, a cache or a part the reader does not draw, or refuses). The oldest go first.
-const read = new Map<string, ChartData | null>();
-
-function chartDataOf(hash: string, bytes: Uint8Array): ChartData | null {
-  if (read.has(hash)) return read.get(hash) as ChartData | null;
-  const result = readChartPart(bytes);
-  const data = result.ok ? result.data : null;
-  if (read.size >= MAX_CHARTS_READ) read.delete(read.keys().next().value as string);
-  read.set(hash, data);
-  return data;
+/** The content hashes of the chart parts the workbook is read for (`admitChartParts`, the same set the import and the export use): from the chart parts its store holds, by content type. */
+export function readableCharts(parts: Iterable<{ hash: string; contentType: string; bytes: Uint8Array }>): Set<string> {
+  const charts: { hash: string; size: number }[] = [];
+  for (const p of parts) if (/drawingml\.chart\+xml$/.test(p.contentType)) charts.push({ hash: p.hash, size: p.bytes.byteLength });
+  return admitChartParts(charts);
 }
 
 /** Forget the chart parts read (tests). */
-export const clearChartReads = (): void => read.clear();
+export const clearChartReads = (): void => clearChartMemo();
 
 /**
  * The source of a chart part drawn at `width` x `height` px (X11c): the geometry as the data URL of an SVG that is checked like any picture's (the allow-list parse and its paint weight, `imageSourceOf`) and the labels of the chart, which the page lays
  * over it as text. `undefined` bytes: the part is not here yet. A chart the reader does not draw is `format`, and one whose SVG the allow-list does not take is `unsafe`.
  */
-export function chartSourceOf(hash: string, bytes: Uint8Array | undefined, width: number, height: number): ImageSource {
+export function chartSourceOf(hash: string, bytes: Uint8Array | undefined, width: number, height: number, readable?: ReadonlySet<string>): ImageSource {
   if (bytes === undefined) return { why: 'missing' };
-  const data = chartDataOf(hash, bytes);
-  if (data === null) return { why: 'format' };
-  const drawing = chartImageOf(data, width, height);
-  const source = imageSourceOf(new TextEncoder().encode(drawing.svg));
-  return 'src' in source ? { ...source, chart: drawing } : source;
+  // (a part beyond what the workbook is read for is not parsed; a part over the size of a chart is `format`, as the reader refuses it)
+  if (readable !== undefined && !readable.has(hash) && bytes.byteLength <= MAX_CHART_PART_BYTES) return { why: 'budget' };
+  const read = readChartMemo(hash, bytes);
+  if (!read.ok) return { why: read.reason === 'too-large' ? 'cap' : 'format' };
+  const { svg, ...chart } = chartImageOf(read.data, width, height);
+  const source = imageSourceOf(new TextEncoder().encode(svg));
+  return 'src' in source ? { ...source, chart } : source;
 }
+
+/** What one label of a chart costs the cache besides its characters: the object, its position, anchor, size and weight, and the span the page makes of it. */
+export const LABEL_CHARS = 64;
+const chartChars = (chart: ChartText): number => chart.label.length + chart.labels.reduce((n: number, l: { text: string }) => n + l.text.length + LABEL_CHARS, 0);
 
 /** What the cache holds in all, in characters (data URLs and the keys of every entry): twice what one render may draw, so the pictures of two views together stay, and the number of pictures does not matter. */
 export const MAX_CACHE_CHARS = 2 * MAX_DRAW_TOTAL;
@@ -110,8 +121,9 @@ export class ImageCache {
   private chars = 0;
   constructor(private readonly limit = MAX_CACHE_CHARS) {}
 
+  /** What an entry costs in characters: the key, the data URL, and the text of a chart (each label's characters and `LABEL_CHARS` for its position and style). */
   private weight(hash: string, source: ImageSource): number {
-    return hash.length + ('src' in source ? source.src.length : 0);
+    return hash.length + ('src' in source ? source.src.length + (source.chart === undefined ? 0 : chartChars(source.chart)) : 0);
   }
 
   /** `make` makes the source from the bytes (a picture's by default; a chart's is `chartSourceOf` at a size, under a key of its own). */
@@ -125,7 +137,7 @@ export class ImageCache {
     }
     const made = make(bytes());
     // a part that is not here yet may be: a joining peer gets the objects first and the parts after, so a miss is asked again at the next render (what the bytes say is kept)
-    if ('why' in made && made.why === 'missing') return made;
+    if ('why' in made && (made.why === 'missing' || made.why === 'budget')) return made;
     this.entries.set(hash, made);
     this.chars += this.weight(hash, made);
     // (the oldest go first; the picture just made stays whatever its size, as one picture is at most MAX_DRAW_BYTES)

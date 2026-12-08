@@ -1,6 +1,6 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
-import { chartPaintWeight } from '@b32nio/spindle-io/chart';
+import { admitChartParts, chartOver, type ChartOver } from '@b32nio/spindle-io/chart';
 import { sniffImage, svgOverBudgetAt } from '@b32nio/spindle-shared';
 import { filterHiddenRowsOf } from '../features/filter';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, short, type KeptResolved } from '../kept-resolve';
@@ -123,6 +123,12 @@ export const OBJECT_HIDDEN_ID = 'xlsx.objects.hidden';
 export const SVG_OVER_BUDGET_ID = 'xlsx.images.svgOverBudget';
 export const CHART_OVER_BUDGET_ID = 'xlsx.charts.overBudget';
 
+const CHART_PART = /drawingml\.chart\+xml$/;
+
+/** Why a chart is a placeholder for a cost, as the export's line says it (the same reasons as the import's item). */
+const chartOverText = (over: ChartOver): string =>
+  over.reason === 'paint' ? `over the paint budget at the extent the file gives it (paint weight ${Math.round(over.weight as number)})` : over.reason === 'cap' ? 'over the series and point caps of the chart reader' : 'beyond the chart parts one workbook reads';
+
 const NO_WEIGHT = -1;
 
 /**
@@ -138,6 +144,7 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
   const told = new Set<string>();
   // (a chart the editor draws read only from its cached values, over the paint budget at the extent the file gives it: told once for its part, like an SVG)
   const charts = new Map<string, number | undefined>();
+  const admitted = admitChartParts([...workbook.opaqueParts.values()].filter((p) => CHART_PART.test(p.contentType)).map((p) => ({ hash: p.hash, size: p.bytes.byteLength })));
   const overCharts: string[] = [];
   let chartCount = 0;
   const toldCharts = new Set<string>();
@@ -153,16 +160,12 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
       if (object.kind === 'chart') {
         const part = object.partRefs[0];
         if (part === undefined || toldCharts.has(part.hash)) continue;
-        const key = `${part.hash}|${object.size?.cx ?? ''}x${object.size?.cy ?? ''}`;
-        if (!charts.has(key)) {
-          const bytes = workbook.opaqueParts.get(part.hash)?.bytes;
-          charts.set(key, bytes === undefined ? undefined : chartPaintWeight(bytes, object.size));
-        }
-        const weight = charts.get(key);
-        if (weight === undefined || !svgOverBudgetAt(weight, object.size)) continue;
+        const bytes = workbook.opaqueParts.get(part.hash)?.bytes;
+        const over = bytes === undefined ? undefined : chartOver(part.hash, bytes, object.size, admitted, charts);
+        if (over === undefined) continue;
         toldCharts.add(part.hash);
         chartCount++;
-        if (overCharts.length < MAX_KEPT_WARNINGS) overCharts.push(`${CHART_OVER_BUDGET_ID}: ${where}, ${label} (part ${short(part.name)}, paint weight ${Math.round(weight)}) is a chart over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`);
+        if (overCharts.length < MAX_KEPT_WARNINGS) overCharts.push(`${CHART_OVER_BUDGET_ID}: ${where}, ${label} (part ${short(part.name)}) is a chart that is ${chartOverText(over)}: it is kept, saved back as the file had it, and shown as a placeholder.`);
         continue;
       }
       const ref = object.kind === 'image' ? object.partRefs[0] : undefined;
@@ -180,7 +183,7 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
   }
   if (hiddenCount > hidden.length) hidden.push(`${OBJECT_HIDDEN_ID}: ${hiddenCount - hidden.length} more objects the file hides are kept, hidden, in the same way.`);
   if (overCount > over.length) over.push(`${SVG_OVER_BUDGET_ID}: ${overCount - over.length} more SVG parts over the paint budget are kept and shown as placeholders, in the same way.`);
-  if (chartCount > overCharts.length) overCharts.push(`${CHART_OVER_BUDGET_ID}: ${chartCount - overCharts.length} more charts over the paint budget are kept and shown as placeholders, in the same way.`);
+  if (chartCount > overCharts.length) overCharts.push(`${CHART_OVER_BUDGET_ID}: ${chartCount - overCharts.length} more charts over a drawing budget are kept and shown as placeholders, in the same way.`);
   return [...hidden, ...over, ...overCharts];
 }
 

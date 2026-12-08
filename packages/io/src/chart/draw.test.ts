@@ -1,4 +1,4 @@
-import { chartImageOf, chartPaintWeight, CHART_DEFAULT_SIZE, MAX_CHART_PART_BYTES, readChartPart } from './index';
+import { admitChartParts, chartImageOf, chartOver, chartPaintWeight, chartReadStats, clearChartMemo, CHART_DEFAULT_SIZE, MAX_CHART_MEMO, MAX_CHART_PART_BYTES, readChartMemo, readChartPart } from './index';
 
 const NS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
 const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
@@ -53,24 +53,109 @@ describe('chartImageOf', () => {
   });
 });
 
+const weightOf = (part: Uint8Array, size?: { cx: number; cy: number }, svgBytes?: number): number | undefined => {
+  const read = readChartPart(part);
+  return read.ok ? chartPaintWeight(read.data, size, svgBytes) : undefined;
+};
+
 describe('chartPaintWeight', () => {
   it('is the weight of the SVG the chart is drawn as, at the extent the file gives or the default', () => {
-    const w = chartPaintWeight(column);
+    const w = weightOf(column);
     expect(w).toBeGreaterThan(0);
-    expect(chartPaintWeight(column, { cx: CHART_DEFAULT_SIZE.width * 9525, cy: CHART_DEFAULT_SIZE.height * 9525 })).toBe(w);
-    expect(chartPaintWeight(column, { cx: 800 * 9525, cy: 600 * 9525 })).toBeGreaterThan(0);
+    expect(weightOf(column, { cx: CHART_DEFAULT_SIZE.width * 9525, cy: CHART_DEFAULT_SIZE.height * 9525 })).toBe(w);
+    expect(weightOf(column, { cx: 800 * 9525, cy: 600 * 9525 })).toBeGreaterThan(0);
   });
 
   it('is undefined for a chart that is not drawn', () => {
-    expect(chartPaintWeight(bytes('x'))).toBeUndefined();
+    expect(weightOf(bytes('x'))).toBeUndefined();
     // (an SVG over the byte cap of the sniffer is not one the editor draws)
-    expect(chartPaintWeight(column, undefined, 10)).toBeUndefined();
-    expect(chartPaintWeight(chart(`<c:areaChart>${ser('A', [1], ['x'])}</c:areaChart>`))).toBeUndefined();
+    expect(weightOf(column, undefined, 10)).toBeUndefined();
+    expect(weightOf(chart(`<c:areaChart>${ser('A', [1], ['x'])}</c:areaChart>`))).toBeUndefined();
   });
 
   it('a chart whose labels are any text is drawn the same: they are not in the SVG', () => {
-    const plain = chartPaintWeight(chart(`<c:barChart>${ser('A', [1, 2], ['a', 'b'])}</c:barChart>`));
-    const accents = chartPaintWeight(chart(`<c:barChart>${ser('Ä', [1, 2], ['é', '日本'])}</c:barChart>`, undefined, 'Umsätze €'));
+    const plain = weightOf(chart(`<c:barChart>${ser('A', [1, 2], ['a', 'b'])}</c:barChart>`));
+    const accents = weightOf(chart(`<c:barChart>${ser('Ä', [1, 2], ['é', '日本'])}</c:barChart>`, undefined, 'Umsätze €'));
     expect(accents).toBe(plain);
+  });
+});
+
+describe('the chart reads of one workbook (admitChartParts)', () => {
+  const part = (hash: string, size = 10): { hash: string; size: number } => ({ hash, size });
+
+  it('admits the first parts by content hash (code units, ascending) that fit, whatever the order they are given in', () => {
+    const parts = ['d', 'B', 'a', 'c', 'A'].map((h) => part(h));
+    expect([...admitChartParts(parts, { parts: 3, bytes: 1000 })]).toEqual(['A', 'B', 'a']);
+    expect([...admitChartParts([...parts].reverse(), { parts: 3, bytes: 1000 })]).toEqual(['A', 'B', 'a']);
+  });
+
+  it('counts a hash once however many parts hold it, and spends the byte budget: a part that does not fit is left out and a smaller later one may still be read', () => {
+    expect([...admitChartParts([part('a', 600), part('a', 600), part('b', 600), part('c', 300)], { parts: 10, bytes: 1000 })]).toEqual(['a', 'c']);
+  });
+
+  it('gives no share to a part over what a chart is read at, and defaults to 64 parts and 8 MiB', () => {
+    expect([...admitChartParts([part('a', MAX_CHART_PART_BYTES + 1), part('b')])]).toEqual(['b']);
+    expect(admitChartParts(Array.from({ length: 100 }, (_, i) => part(`h${String(i).padStart(3, '0')}`))).size).toBe(64);
+    expect(admitChartParts(Array.from({ length: 10 }, (_, i) => part(`h${i}`, MAX_CHART_PART_BYTES))).size).toBe(4);
+  });
+});
+
+describe('readChartMemo (a part is parsed once for its content hash, for every path)', () => {
+  beforeEach(() => clearChartMemo());
+
+  it('parses once however many times it is asked, counts the bytes parsed, and gives the same answer', () => {
+    const first = readChartMemo('h1', column);
+    for (let i = 0; i < 5; i++) expect(readChartMemo('h1', column)).toBe(first);
+    expect(chartReadStats).toEqual({ parses: 1, bytes: column.byteLength });
+    readChartMemo('h2', column);
+    expect(chartReadStats.parses).toBe(2);
+  });
+
+  it('keeps at most MAX_CHART_MEMO parts, the least recently used going first', () => {
+    for (let i = 0; i < MAX_CHART_MEMO; i++) readChartMemo(`h${i}`, column);
+    readChartMemo('h0', column); // h0 is the most recent now, h1 the oldest
+    readChartMemo('new', column);
+    expect(chartReadStats.parses).toBe(MAX_CHART_MEMO + 1);
+    readChartMemo('h0', column);
+    expect(chartReadStats.parses).toBe(MAX_CHART_MEMO + 1);
+    readChartMemo('h1', column);
+    expect(chartReadStats.parses).toBe(MAX_CHART_MEMO + 2);
+  });
+
+  it('refuses a part over the size without parsing it twice, and clearing starts the counts again', () => {
+    const big = new Uint8Array(MAX_CHART_PART_BYTES + 1);
+    expect(readChartMemo('big', big)).toEqual({ ok: false, reason: 'part-size' });
+    clearChartMemo();
+    expect(chartReadStats).toEqual({ parses: 0, bytes: 0 });
+  });
+});
+
+describe('chartOver (why a chart the reader could draw is a placeholder: the one answer of import and export)', () => {
+  beforeEach(() => clearChartMemo());
+  const heavy = chart(`<c:barChart><c:barDir val="col"/>${Array.from({ length: 4 }, (_, k) => ser(`S${k}`, Array.from({ length: 100 }, (_, i) => (i * 7 + k) % 23), Array.from({ length: 100 }, (_, i) => `c${i}`))).join('')}</c:barChart>`);
+  const many = chart(`<c:barChart>${Array.from({ length: 65 }, (_, k) => ser(`S${k}`, [1], ['a'])).join('')}</c:barChart>`);
+  const all = new Set(['column', 'heavy', 'many', 'scatter']);
+
+  it('is undefined for a chart that is drawn, one that is not drawn for another reason (a type, a part over the size) and a hash the budget has', () => {
+    expect(chartOver('column', column, undefined, all)).toBeUndefined();
+    expect(chartOver('scatter', chart(`<c:scatterChart>${ser('A', [1], ['x'])}</c:scatterChart>`), undefined, all)).toBeUndefined();
+    expect(chartOver('big', new Uint8Array(MAX_CHART_PART_BYTES + 1), undefined, new Set())).toBeUndefined();
+  });
+
+  it('says budget for a part the workbook does not read (and does not parse it), cap for more series than the reader draws, paint for a drawing over the paint budget at the extent the file gives', () => {
+    expect(chartOver('column', column, undefined, new Set())).toEqual({ reason: 'budget' });
+    expect(chartReadStats.parses).toBe(0);
+    expect(chartOver('many', many, undefined, all)).toEqual({ reason: 'cap' });
+    const over = chartOver('heavy', heavy, { cx: 1200 * 9525, cy: 800 * 9525 }, all);
+    expect(over).toMatchObject({ reason: 'paint', weight: expect.any(Number) });
+    expect(chartOver('column', column, { cx: 1200 * 9525, cy: 800 * 9525 }, all)).toBeUndefined();
+  });
+
+  it('weighs a part once for each size when given the cache', () => {
+    const weights = new Map<string, number | undefined>();
+    chartOver('heavy', heavy, undefined, all, weights);
+    chartOver('heavy', heavy, undefined, all, weights);
+    expect([...weights.keys()]).toEqual(['heavy|x']);
+    expect(chartReadStats.parses).toBe(1);
   });
 });

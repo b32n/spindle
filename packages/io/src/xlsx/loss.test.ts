@@ -61,7 +61,8 @@ async function build(spec: Spec = {}): Promise<Uint8Array> {
       zip.file(`xl/${dir}/_rels/sheet${n}.xml.rels`, `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${s.rels.join('')}</Relationships>`);
     }
   });
-  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"/>');
+  const charts = Object.keys(spec.files ?? {}).filter((n) => /^xl\/charts\/[^/]+\.xml$/.test(n));
+  zip.file('[Content_Types].xml', `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">${charts.map((n) => `<Override PartName="/${n}" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('')}</Types>`);
   zip.file('xl/_rels/workbook.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${wbRels.join('')}</Relationships>`);
   zip.file('xl/workbook.xml', `<workbook ${MAIN}>${spec.workbookHead ?? ''}<sheets>${sheetEls.join('')}</sheets>${spec.workbook ?? ''}</workbook>`);
   if (spec.styles !== undefined) zip.file('xl/styles.xml', spec.styles);
@@ -1034,7 +1035,7 @@ describe('drawing objects', () => {
       const rels = [rel('rId1', 'chart', '../charts/heavy.xml'), rel('rId2', 'chart', '../charts/light.xml'), rel('rId3', 'chart', '../charts/scatter.xml'), rel('rId4', 'chart', '../charts/gone.xml')];
       const files = { 'xl/charts/heavy.xml': heavy, 'xl/charts/light.xml': light, 'xl/charts/scatter.xml': scatter };
       const report = await detectXlsxLoss(await pics(frame('rId1', 2, [1200, 800]) + frame('rId1', 3, [600, 400]) + frame('rId1', 4, [800, 500], ' hidden="1"') + frame('rId2', 5, [480, 320]) + frame('rId3', 6, [480, 320]) + frame('rId4', 7, [480, 320]), rels, files));
-      expect(item(report, 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept', where: ['D'], label: 'chart(s) over the paint budget' });
+      expect(item(report, 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept', where: ['D'], label: 'chart(s) over a drawing budget' });
       expect(item(report, 'xlsx.charts.overBudget')?.effect).toContain('xlsx.charts.overBudget');
       expect(item(report, 'xlsx.charts.overBudget')?.effect).toContain('D8: not verified');
       // (every chart is still told as kept under xlsx.charts: nothing is new lost, and the effect says what is drawn)
@@ -1047,6 +1048,48 @@ describe('drawing objects', () => {
       // (nothing over: the light chart, the scatter chart and the part that is not there are not told as over the budget)
       const fine = await detectXlsxLoss(await pics(frame('rId2', 5, [480, 320]) + frame('rId3', 6, [480, 320]) + frame('rId4', 7, [480, 320]) + frame('rId1', 4, [800, 500], ' hidden="1"'), rels, files));
       expect(ids(fine)).not.toContain('xlsx.charts.overBudget');
+    });
+
+    describe('xlsx.charts.overBudget: one key (the content hash) and every reason', () => {
+      const CNS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
+      const series = (n: number, points: number, seed = 0): string =>
+        Array.from({ length: n }, (_, k) => `<c:ser><c:tx><c:v>S${k}-${seed}</c:v></c:tx><c:val><c:numLit><c:ptCount val="${points}"/>${Array.from({ length: points }, (_, i) => `<c:pt idx="${i}"><c:v>${(i * 7 + k + seed) % 23}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser>`).join('');
+      const part = (plot: string): string => `<c:chartSpace ${CNS}><c:chart><c:plotArea>${plot}</c:plotArea></c:chart></c:chartSpace>`;
+      const frame = (embed: string, id: number): string =>
+        placed(`<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="C"/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="c"><c:chart r:id="${embed}"/></a:graphicData></a:graphic></xdr:graphicFrame>`).replace('cx="9525" cy="9525"', `cx="${480 * 9525}" cy="${320 * 9525}"`);
+
+      it('two chart parts with the same bytes are one item (the export tells them once too)', async () => {
+        const heavy = part(`<c:barChart><c:barDir val="col"/>${series(4, 100)}</c:barChart>`);
+        const rels = [rel('rId1', 'chart', '../charts/a.xml'), rel('rId2', 'chart', '../charts/b.xml')];
+        const twin = await detectXlsxLoss(await pics(frame('rId1', 2) + frame('rId2', 3), rels, { 'xl/charts/a.xml': heavy, 'xl/charts/b.xml': heavy }));
+        expect(item(twin, 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
+        // (a different byte makes a different part: two items)
+        const apart = await detectXlsxLoss(await pics(frame('rId1', 2) + frame('rId2', 3), rels, { 'xl/charts/a.xml': heavy, 'xl/charts/b.xml': `${heavy}<!-- b -->` }));
+        expect(item(apart, 'xlsx.charts.overBudget')).toMatchObject({ count: 2 });
+      });
+
+      it('more series than the reader draws is told as over, with the same id (reason: cap), and its effect names the caps and the read budget', async () => {
+        const report = await detectXlsxLoss(await pics(frame('rId1', 2), [rel('rId1', 'chart', '../charts/a.xml')], { 'xl/charts/a.xml': part(`<c:barChart><c:barDir val="col"/>${series(65, 1)}</c:barChart>`) }));
+        expect(item(report, 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
+        expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/more than 64 series or 2000 points.*reason: cap/);
+        expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/64 distinct parts and 8 MiB.*reason: budget/);
+      });
+
+      it('a workbook reads 64 distinct chart parts: the 65th (by content hash) is told as over (reason: budget), and 64 are not', async () => {
+        const book = (n: number): Promise<Uint8Array> => {
+          const files: Record<string, string> = {};
+          const rels: string[] = [];
+          let inner = '';
+          for (let i = 0; i < n; i++) {
+            files[`xl/charts/c${i}.xml`] = part(`<c:barChart><c:barDir val="col"/>${series(1, 3, i)}</c:barChart>`);
+            rels.push(rel(`rId${i + 1}`, 'chart', `../charts/c${i}.xml`));
+            inner += frame(`rId${i + 1}`, i + 2);
+          }
+          return pics(inner, rels, files);
+        };
+        expect(item(await detectXlsxLoss(await book(65)), 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
+        expect(ids(await detectXlsxLoss(await book(64)))).not.toContain('xlsx.charts.overBudget');
+      });
     });
 
     it('reports nothing for a workbook whose pictures are all drawn (and does not call their parts orphans)', async () => {

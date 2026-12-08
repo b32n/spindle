@@ -44,6 +44,9 @@ const MAX_LABEL = 300;
 const MAX_VALUE = 1e100;
 /** Per-point elements (bars, dots, category labels) drawn at most; above it every n-th category is drawn, which bounds the SVG size. */
 const MAX_DRAWN = 2000;
+/** Category labels drawn at most (above it every n-th category is labelled, from the first) and legend entries drawn at most (then "…n more"): with the ticks and the title the pieces of text of one chart are bounded whatever the cache holds. */
+export const MAX_CATEGORY_LABELS = 40;
+export const MAX_LEGEND_ENTRIES = 24;
 
 const clampSize = (n: unknown, fallback: number): number => (typeof n === 'number' && Number.isFinite(n) ? Math.min(MAX_SIZE, Math.max(MIN_SIZE, n)) : fallback);
 const usable = (v: number | null): v is number => v !== null && Number.isFinite(v) && Math.abs(v) <= MAX_VALUE;
@@ -94,6 +97,10 @@ function legend(items: { name: string; color: string }[], width: number, top: nu
     const it = items[i];
     const label = trim(it.name, 24);
     const w = 22 + Array.from(label).length * 6.2 + 12;
+    if (i >= MAX_LEGEND_ENTRIES) {
+      svg += text(x, y, `…${items.length - i} more`, 'start', 11);
+      break;
+    }
     if (x + w > width && x > 12) {
       if (y - top >= (MAX_LEGEND_ROWS - 1) * 16) {
         svg += text(x, y, `…${items.length - i} more`, 'start', 11);
@@ -192,13 +199,15 @@ function axes(d: ChartData, width: number, height: number, top: number, bottom: 
   const n = Math.max(1, d.categories.length);
   const step = Math.max(1, Math.ceil((n * Math.max(1, sc)) / MAX_DRAWN));
   const drawn = (i: number): boolean => i < n && i % step === 0;
+  // every n-th category is named, from the first: the same on every peer, and at most MAX_CATEGORY_LABELS pieces of text whatever the count
+  const labelStep = Math.ceil(n / MAX_CATEGORY_LABELS);
   const band = (horizontal ? plotB - plotT : plotR - plotL) / n;
   const zero = val(Math.min(Math.max(0, scale.min), scale.max));
   // Excel puts the first category at the bottom of a horizontal bar chart; `reverseCategories` (axis maxMin) flips any chart
   const flip = horizontal ? !d.reverseCategories : d.reverseCategories === true;
   const slot = (i: number): number => (flip ? n - 1 - i : i);
   d.categories.forEach((c, i) => {
-    if (!drawn(i)) return;
+    if (i % labelStep !== 0) return;
     const mid = (horizontal ? plotT : plotL) + band * (slot(i) + 0.5);
     out += horizontal ? text(plotL - 4, mid + 3, trim(c, 10), 'end', 10) : text(mid, plotB + 14, trim(c, Math.max(3, Math.floor(band / 6))), 'middle', 10);
   });

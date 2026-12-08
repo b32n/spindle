@@ -72,3 +72,53 @@ describe('renderChartImage (the chart as an image source and the text over it)',
     }
   });
 });
+
+describe('the pieces of text of one chart are bounded whatever the cache holds', () => {
+  const many = (n: number): string[] => Array.from({ length: n }, (_, i) => `c${i}`);
+  const labels = (d: ChartData, size = 480): ReturnType<typeof renderChartImage>['labels'] => renderChartImage(d, { width: size, height: size === 480 ? 320 : size }).labels;
+  // the category names: size 10 on the category axis (under a column, left of a bar)
+  const cats = (d: ChartData): string[] => labels(d).filter((l) => l.size === 10 && l.anchor === (d.kind === 'bar' ? 'end' : 'middle')).map((l) => l.text);
+
+  it('2,000 categories with no values: every 50th is named from the first, and nothing else grows (the title, the ticks, the legend)', () => {
+    const d = base({ categories: many(2000), series: [{ name: 'A', values: [] }], legend: true });
+    const named = cats(d);
+    expect(named).toHaveLength(40);
+    named.forEach((t, i) => expect(`c${i * 50}`.startsWith(t.replace('…', ''))).toBe(true));
+    const all = labels(d);
+    expect(all.filter((l) => l.size === 14)).toHaveLength(1);
+    expect(all.length).toBeLessThanOrEqual(40 + 1 + 24 + 1 + 65);
+  });
+
+  it('exactly 40 categories are all named, 41 are named every second one (21 labels)', () => {
+    expect(cats(base({ categories: many(40), series: [{ name: 'A', values: [1] }], legend: false }))).toHaveLength(40);
+    expect(cats(base({ categories: many(41), series: [{ name: 'A', values: [1] }], legend: false }))).toHaveLength(21);
+  });
+
+  it('a horizontal bar chart thins its categories the same way', () => {
+    expect(cats(base({ kind: 'bar', categories: many(400), series: [{ name: 'A', values: [1] }], legend: false }))).toHaveLength(40);
+  });
+
+  it('a pie of 2,000 slices has a legend of at most 24 entries and "…n more", whatever the width', () => {
+    const d = base({ kind: 'pie', categories: many(2000), series: [{ name: 'A', values: many(2000).map(() => 1) }], legend: true });
+    const t = labels(d, 8192).map((l) => l.text);
+    expect(t.filter((s) => /^c\d+$/.test(s))).toHaveLength(24);
+    expect(t).toContain('…1976 more');
+  });
+
+  it('64 series: the legend names 24 of them and counts the rest', () => {
+    const series = Array.from({ length: 64 }, (_, i) => ({ name: `s${i}`, values: [1] }));
+    const t = labels(base({ categories: ['a'], series }), 8192).map((l) => l.text);
+    expect(t.filter((s) => /^s\d+$/.test(s))).toHaveLength(24);
+    expect(t).toContain('…40 more');
+  });
+
+  it('the markup form (slides) is thinned the same way: the number of <text> is bounded', () => {
+    const svg = renderChartSvg(base({ categories: many(2000), series: [{ name: 'A', values: [] }], legend: false }));
+    expect((svg.match(/<text /g) ?? []).length).toBeLessThanOrEqual(40 + 1 + 65);
+  });
+
+  it('the thinning is deterministic: the same chart gives the same labels', () => {
+    const d = base({ categories: many(777), series: [{ name: 'A', values: [] }] });
+    expect(renderChartImage(d).labels).toEqual(renderChartImage(d).labels);
+  });
+});
