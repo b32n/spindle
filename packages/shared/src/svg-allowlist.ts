@@ -105,7 +105,6 @@ export const SVG_WEIGHTS = {
   clipEvenodd: 0.3,
 } as const;
 
-/** The elements that paint (what the weights count as an element); a `tspan` is a run of its text, and a clip path's shapes are counted for each use of it. */
 /** The attributes of a run of text that place its characters one by one when they hold a list. */
 const PLACEMENT: readonly string[] = ['x', 'y', 'dx', 'dy', 'rotate'];
 
@@ -118,6 +117,7 @@ const DEFAULT_EXTENT = 150;
 /** A plain number of user units: digits, a point, an exponent, and `px`; no other unit, no `em`, `%`, `calc` or `var`. */
 const PLAIN_LENGTH = /^\+?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?:px)?$/;
 
+/** The elements that paint (what the weights count as an element); a `tspan` is a run of its text, and a clip path's shapes are counted for each use of it. */
 const PAINTED: ReadonlySet<string> = new Set(['path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon', 'text']);
 
 /** The commands and coordinate pairs of a path's data or a point list: the segments the renderer flattens (letters, and numbers by their own pattern). */

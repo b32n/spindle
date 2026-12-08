@@ -63,8 +63,7 @@ export interface DrawBudget {
 /** A budget for one render. */
 export const drawBudget = (chars: number = MAX_DRAW_TOTAL, pixels: number = MAX_DRAW_TOTAL_PIXELS, svg: number = MAX_DRAW_SVG_COST, labels: number = MAX_DRAW_LABELS, readable?: ReadonlySet<string>, boxes: number = MAX_DRAW_CHART_BOXES): DrawBudget => ({ left: chars, pixels, svg, labels, boxes, ...(readable === undefined ? {} : { readable }), charged: new Set() });
 
-/** A picture ready to draw: its data URL and what it costs the browser to decode (pixels; `weight`: the paint weight of an SVG, which is painted once into a bitmap, `svgRaster.ts`), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). */
-/** (`chart`: the labels and the name of a chart that `src` is the geometry of, X11c) */
+/** A picture ready to draw: its data URL and what it costs the browser to decode (pixels; `weight`: the paint weight of an SVG, which is painted once into a bitmap, `svgRaster.ts`), or why it is not drawn (`unsafe`: an SVG that loads other content or is over its byte cap). (`chart`: the labels and the name of a chart that `src` is the geometry of, X11c) */
 export type ImageSource = { src: string; pixels: number; weight?: number; chart?: ChartText } | { why: 'format' | 'size' | 'bytes' | 'missing' | 'unsafe' | 'cap' | 'pie' };
 
 /** The accessible name of a chart and its text, as the page holds them (the geometry is the image). */

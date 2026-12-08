@@ -11,7 +11,7 @@ import { parseChartXml } from './parse';
 /** The content type S15's content-driven markup check is given for a chart part. */
 const CHART_TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
 
-/** Whether a content type is a chart part's (`drawingml.chart+xml`; a chartex or an `application/xml` part is not): the one answer the import, the export and the editor use. */
+/** Whether a content type is a chart part's: the type ends in `drawingml.chart+xml`, case-sensitive, parameters not accepted (a chartex or an `application/xml` part is not): the one answer the import, the export and the editor use. */
 export const isChartPartType = (contentType: string | undefined): boolean => /drawingml\.chart\+xml$/.test(contentType ?? '');
 
 /** The largest chart part read (bytes): a cached chart is a few KB, and parsing is synchronous. */
