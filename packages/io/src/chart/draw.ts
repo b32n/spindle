@@ -12,6 +12,9 @@ import { parseChartXml } from './parse';
 const CHART_TYPE = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
 
 /** The largest chart part read (bytes): a cached chart is a few KB, and parsing is synchronous. */
+/** Whether a content type is a chart part's (`drawingml.chart+xml`; a chartex or an `application/xml` part is not): the one answer the import, the export and the editor use. */
+export const isChartPartType = (contentType: string | undefined): boolean => /drawingml\.chart\+xml$/.test(contentType ?? '');
+
 export const MAX_CHART_PART_BYTES = 2 * 1024 * 1024;
 
 /** The size a chart is drawn at to find its paint weight when the file gives its object none (the renderer's own default). */

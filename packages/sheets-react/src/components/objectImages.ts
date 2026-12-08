@@ -1,4 +1,4 @@
-import { admitChartParts, chartImageOf, clearChartMemo, MAX_CHART_PART_BYTES, pieOver, readChartMemo, type ChartDrawing } from '@b32nio/spindle-sheets-core';
+import { admitChartParts, isChartPartType, chartImageOf, clearChartMemo, MAX_CHART_PART_BYTES, pieOver, readChartMemo, type ChartDrawing } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_BYTES, drawnPixels, imageMime, sniffImage, withinPixels } from '@b32nio/spindle-shared';
 
 // The pictures of a sheet's drawing, as the page draws them (S16): an `<img>` whose source is a data URL, never markup in the page, so an SVG that holds a script is an image and the script
@@ -97,7 +97,7 @@ export class ReadableCharts extends Set<string> {
 /** The content hashes of the chart parts the workbook is read for (`admitChartParts`, the same set the import and the export use): from the chart parts its store holds, by content type. */
 export function readableCharts(parts: Iterable<{ hash: string; contentType: string; bytes: Uint8Array }>): ReadableCharts {
   const charts: { hash: string; size: number }[] = [];
-  for (const p of parts) if (/drawingml\.chart\+xml$/.test(p.contentType)) charts.push({ hash: p.hash, size: p.bytes.byteLength });
+  for (const p of parts) if (isChartPartType(p.contentType)) charts.push({ hash: p.hash, size: p.bytes.byteLength });
   const out = new ReadableCharts(admitChartParts(charts));
   out.typed = new Set(charts.map((c) => c.hash));
   return out;

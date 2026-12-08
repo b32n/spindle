@@ -1,6 +1,6 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
-import { admitChartParts, chartBoxOf, chartOver, type ChartOver } from '@b32nio/spindle-io/chart';
+import { admitChartParts, chartBoxOf, chartOver, isChartPartType, type ChartOver } from '@b32nio/spindle-io/chart';
 import { sniffImage, svgOverBudgetAt } from '@b32nio/spindle-shared';
 import { filterHiddenRowsOf } from '../features/filter';
 import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, short, type KeptResolved } from '../kept-resolve';
@@ -123,8 +123,6 @@ export const OBJECT_HIDDEN_ID = 'xlsx.objects.hidden';
 export const SVG_OVER_BUDGET_ID = 'xlsx.images.svgOverBudget';
 export const CHART_OVER_BUDGET_ID = 'xlsx.charts.overBudget';
 
-const CHART_PART = /drawingml\.chart\+xml$/;
-
 /** Why a chart is a placeholder for a cost, as the export's line says it (the same reasons as the import's item). */
 const chartOverText = (over: ChartOver): string =>
   over.reason === 'paint' ? `over the paint budget at ${over.worstBox === true ? 'the largest bitmap the editor paints, the file giving its box no extent (a box the file does not give: a two-cell anchor)' : 'the extent the file gives it'} (paint weight ${Math.round(over.weight as number)})` : over.reason === 'cap' ? 'over the series, point and pie-slice caps of the editor' : 'beyond the chart parts one workbook reads';
@@ -144,7 +142,7 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
   const told = new Set<string>();
   // (a chart the editor draws read only from its cached values, over the paint budget at the extent the file gives it: told once for its part, like an SVG)
   const charts = new Map<string, number | undefined>();
-  const admitted = admitChartParts([...workbook.opaqueParts.values()].filter((p) => CHART_PART.test(p.contentType)).map((p) => ({ hash: p.hash, size: p.bytes.byteLength })));
+  const admitted = admitChartParts([...workbook.opaqueParts.values()].filter((p) => isChartPartType(p.contentType)).map((p) => ({ hash: p.hash, size: p.bytes.byteLength })));
   const overCharts: string[] = [];
   let chartCount = 0;
   const toldCharts = new Set<string>();
@@ -160,7 +158,9 @@ export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<
       if (object.kind === 'chart') {
         const part = object.partRefs[0];
         if (part === undefined || toldCharts.has(part.hash)) continue;
-        const bytes = workbook.opaqueParts.get(part.hash)?.bytes;
+        const held = workbook.opaqueParts.get(part.hash);
+        // (a part that is not typed as a chart part is no chart one workbook reads or not: the editor draws a plain placeholder and the import tells it under `xlsx.charts`, so it is not told here)
+        const bytes = held !== undefined && isChartPartType(held.contentType) ? held.bytes : undefined;
         const over = bytes === undefined ? undefined : chartOver(part.hash, bytes, chartBoxOf(object.anchor.type, object.size), admitted, charts);
         if (over === undefined) continue;
         toldCharts.add(part.hash);

@@ -15,7 +15,7 @@ import {
 } from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
 import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
-import { admitChartParts, chartBoxOf, chartOver, MAX_CHART_PART_BYTES, MAX_CHART_READ_BYTES, MAX_CHART_READ_PARTS } from '../chart/draw';
+import { admitChartParts, chartBoxOf, chartOver, isChartPartType, MAX_CHART_PART_BYTES, MAX_CHART_READ_BYTES, MAX_CHART_READ_PARTS } from '../chart/draw';
 import { CHART_LIMITS, MAX_CATEGORY_LABELS, MAX_LEGEND_ENTRIES, MAX_PIE_SLICES } from '@b32nio/spindle-shared/chart';
 import { hashBytes } from '@b32nio/spindle-shared/opaque';
 import { cleanLocation, isDrawnFormat, isEvaluableCriteria, MAX_SVG_PAINT_COST, MAX_SVG_RASTER_PX, sniffImage, svgOverBudgetAt, withinPixels } from '@b32nio/spindle-shared';
@@ -74,9 +74,6 @@ class Tally {
     return [...this.perSheet.keys()];
   }
 }
-
-/** The content type of a chart part. */
-const CHART_PART = /drawingml\.chart\+xml$/;
 
 const TALLY_KEYS = [
   'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'svgOverBudget', 'chartOverBudget', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
@@ -207,7 +204,7 @@ class Package {
     const types = parseContentTypes(await this.text('[Content_Types].xml'));
     const found = new Map<string, ChartPart>();
     for (const name of Object.keys(this.zip.files)) {
-      if (this.zip.files[name].dir || !CHART_PART.test(contentTypeOf(types, name) ?? '')) continue;
+      if (this.zip.files[name].dir || !isChartPartType(contentTypeOf(types, name))) continue;
       const bytes = await this.bytes(name);
       // (a part over what a chart is read at is not held: only its size, which the budget does not count)
       if (bytes !== undefined) found.set(name, { size: bytes.byteLength, hash: await hashBytes(bytes), ...(bytes.byteLength <= MAX_CHART_PART_BYTES ? { bytes } : {}) });

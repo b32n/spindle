@@ -3,6 +3,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { chartImageOf, clearChartMemo, readChartMemo } from '../index';
 import * as chartExports from '../chart';
+import { detectXlsxLoss } from '../../../io/src/xlsx/loss';
 import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
@@ -84,6 +85,9 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
     drawing = drawing.replace('</xdr:wsDr>', `${extra}</xdr:wsDr>`);
     zip.file('xl/drawings/drawing1.xml', drawing);
     zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
+    // (the copies are chart parts: typed so)
+    const types = await (zip.file('[Content_Types].xml') as JSZip.JSZipObject).async('string');
+    zip.file('[Content_Types].xml', types.replace('</Types>', `${Array.from({ length: 22 }, (_, i) => `<Override PartName="/xl/charts/heavy${i}.xml" ContentType="application/vnd.openxmlformats-officedocument.drawingml.chart+xml"/>`).join('')}</Types>`));
     const wb = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(new Uint8Array(await zip.generateAsync({ type: 'uint8array' })), wb);
     const lines = objectNoteLines(wb).filter((m) => m.startsWith(CHART_OVER_BUDGET_ID));
@@ -223,6 +227,44 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
     expect(objectNoteLines(wb)).toEqual([]);
   });
 
+  describe('a chart part that is not typed as a chart part (chartex, application/xml) is no chart one workbook reads: told on neither side as over a budget, import and export agreeing', () => {
+    const retyped = async (part: string, type: string): Promise<Uint8Array> => {
+      const zip = await JSZip.loadAsync(load('grid-charts.xlsx'));
+      const types = await (zip.file('[Content_Types].xml') as JSZip.JSZipObject).async('string');
+      const next = types.replace(new RegExp(`(PartName="/${part.replace('/', '\\/')}" ContentType=")[^"]*"`), `$1${type}"`);
+      expect(next).not.toBe(types);
+      zip.file('[Content_Types].xml', next);
+      return new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
+    };
+    const toldBoth = async (bytes: Uint8Array): Promise<{ exported: string[]; imported: string[] }> => {
+      const wb = new WorkbookImpl('wb', 'WB');
+      await importFromXlsx(bytes, wb);
+      const exported = objectNoteLines(wb).filter((m) => m.startsWith(CHART_OVER_BUDGET_ID)).map((m) => /\(part ([^)]*)\)/.exec(m)?.[1] ?? m);
+      const report = await detectXlsxLoss(bytes);
+      const item = report.items.find((i) => i.id === CHART_OVER_BUDGET_ID);
+      return { exported, imported: item === undefined ? [] : [`${item.count}`] };
+    };
+
+    it.each(['application/vnd.ms-office.chartex+xml', 'application/xml'])('a light chart (chart1) typed %s is told on neither side', async (type) => {
+      const { exported, imported } = await toldBoth(await retyped('xl/charts/chart1.xml', type));
+      // (the heavy chart8 is still told: once, on both sides)
+      expect(exported).toEqual(['xl/charts/chart8.xml']);
+      expect(imported).toEqual(['1']);
+    });
+
+    it.each(['application/vnd.ms-office.chartex+xml', 'application/xml'])('the heavy chart (chart8) typed %s is told on neither side: it is not a chart part, so no budget is the reason', async (type) => {
+      const { exported, imported } = await toldBoth(await retyped('xl/charts/chart8.xml', type));
+      expect(exported).toEqual([]);
+      expect(imported).toEqual([]);
+    });
+
+    it('the unchanged fixture is told on both sides as the same one chart', async () => {
+      const { exported, imported } = await toldBoth(load('grid-charts.xlsx'));
+      expect(exported).toEqual(['xl/charts/chart8.xml']);
+      expect(imported).toEqual(['1']);
+    });
+  });
+
   it('hands the editor\'s React package the reader and the drawer of a chart part, through this package', async () => {
     const zip = await JSZip.loadAsync(load('grid-charts.xlsx'));
     const read = readChartMemo('h', await (zip.file('xl/charts/chart1.xml') as JSZip.JSZipObject).async('uint8array'));
@@ -235,7 +277,7 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
 
 describe('what this package hands the editor\'s React package to draw a chart part', () => {
   it('is the memoised reader, its budget and the drawer, each a value that is there', () => {
-    const names = ['readChartMemo', 'clearChartMemo', 'admitChartParts', 'chartImageOf', 'chartReadStats', 'MAX_CHART_MEMO', 'MAX_CHART_PART_BYTES', 'pieOver', 'MAX_PIE_SLICES'];
+    const names = ['readChartMemo', 'clearChartMemo', 'admitChartParts', 'chartImageOf', 'chartReadStats', 'MAX_CHART_MEMO', 'MAX_CHART_PART_BYTES', 'pieOver', 'MAX_PIE_SLICES', 'isChartPartType'];
     for (const n of names) expect([n, (chartExports as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
     expect(Object.keys(chartExports).sort()).toEqual([...names].sort());
   });
