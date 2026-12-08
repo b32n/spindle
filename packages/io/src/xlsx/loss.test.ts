@@ -1075,6 +1075,13 @@ describe('drawing objects', () => {
         expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/64 distinct parts and 8 MiB.*reason: budget/);
       });
 
+      it('a chart part over 2 MiB takes no share of the read budget and is not told as over: it is the placeholder `xlsx.charts` tells (the part is not held for reading)', async () => {
+        const big = `${part(`<c:barChart><c:barDir val="col"/>${series(4, 100)}</c:barChart>`)}<!-- ${' '.repeat(2 * 1024 * 1024 + 10)} -->`;
+        const report = await detectXlsxLoss(await pics(frame('rId1', 2), [rel('rId1', 'chart', '../charts/a.xml')], { 'xl/charts/a.xml': big }));
+        expect(ids(report)).not.toContain('xlsx.charts.overBudget');
+        expect(item(report, 'xlsx.charts')).toMatchObject({ state: 'kept' });
+      });
+
       it('a workbook reads 64 distinct chart parts: the 65th (by content hash) is told as over (reason: budget), and 64 are not', async () => {
         const book = (n: number): Promise<Uint8Array> => {
           const files: Record<string, string> = {};

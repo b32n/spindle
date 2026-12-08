@@ -48,7 +48,7 @@ export function admitChartParts(parts: Iterable<{ hash: string; size: number }>,
   for (const p of parts) if (p.size <= MAX_CHART_PART_BYTES) distinct.set(p.hash, p.size);
   const admitted = new Set<string>();
   let bytes = 0;
-  for (const hash of [...distinct.keys()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+  for (const hash of [...distinct.keys()].sort((a, b) => (a < b ? -1 : 1))) {
     const size = distinct.get(hash) as number;
     if (admitted.size >= limits.parts || bytes + size > limits.bytes) continue;
     admitted.add(hash);

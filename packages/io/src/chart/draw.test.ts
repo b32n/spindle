@@ -1,3 +1,4 @@
+import * as chartModule from './index';
 import { admitChartParts, chartImageOf, chartOver, chartPaintWeight, chartReadStats, clearChartMemo, CHART_DEFAULT_SIZE, MAX_CHART_MEMO, MAX_CHART_PART_BYTES, readChartMemo, readChartPart } from './index';
 
 const NS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"';
@@ -157,5 +158,13 @@ describe('chartOver (why a chart the reader could draw is a placeholder: the one
     chartOver('heavy', heavy, undefined, all, weights);
     expect([...weights.keys()]).toEqual(['heavy|x']);
     expect(chartReadStats.parses).toBe(1);
+  });
+});
+
+describe('the exports of @b32nio/spindle-io/chart', () => {
+  it('names the readers, the drawers, the budget and the memo, each a value that is there', () => {
+    const names = ['parseChartXml', 'readChartPart', 'chartImageOf', 'chartPaintWeight', 'readChartMemo', 'clearChartMemo', 'chartReadStats', 'chartOver', 'admitChartParts', 'MAX_CHART_PART_BYTES', 'CHART_DEFAULT_SIZE', 'MAX_CHART_READ_PARTS', 'MAX_CHART_READ_BYTES', 'MAX_CHART_MEMO', 'DEFAULT_CHART_READ_LIMITS'];
+    for (const n of names) expect([n, (chartModule as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
+    expect(Object.keys(chartModule).sort()).toEqual([...names].sort());
   });
 });

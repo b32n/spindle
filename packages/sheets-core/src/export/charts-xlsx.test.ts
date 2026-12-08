@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
 import { chartImageOf, clearChartMemo, readChartMemo } from '../index';
+import * as chartExports from '../chart';
 import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
@@ -188,5 +189,13 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
     const drawing = chartImageOf((read.ok && read.data) as never, 480, 320);
     expect(drawing.label).toBe('Quarterly sales: column chart, 2 series (North, South), 4 categories');
     expect(drawing.svg).not.toContain('<text');
+  });
+});
+
+describe('what this package hands the editor\'s React package to draw a chart part', () => {
+  it('is the memoised reader, its budget and the drawer, each a value that is there', () => {
+    const names = ['readChartMemo', 'clearChartMemo', 'admitChartParts', 'chartImageOf', 'chartReadStats', 'MAX_CHART_MEMO', 'MAX_CHART_PART_BYTES'];
+    for (const n of names) expect([n, (chartExports as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
+    expect(Object.keys(chartExports).sort()).toEqual([...names].sort());
   });
 });

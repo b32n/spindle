@@ -1,3 +1,4 @@
+import * as chartModule from './index';
 import { CHART_TEXT, renderChartImage, renderChartSvg } from './index';
 import type { ChartData } from './index';
 import { sniffImage } from '../image-sniff';
@@ -120,5 +121,13 @@ describe('the pieces of text of one chart are bounded whatever the cache holds',
   it('the thinning is deterministic: the same chart gives the same labels', () => {
     const d = base({ categories: many(777), series: [{ name: 'A', values: [] }] });
     expect(renderChartImage(d).labels).toEqual(renderChartImage(d).labels);
+  });
+});
+
+describe('the exports of @b32nio/spindle-shared/chart', () => {
+  it('names the model, the scale, the renderer and its bounds, each a value that is there', () => {
+    const names = ['CHART_LIMITS', 'niceScale', 'formatNumber', 'renderChartSvg', 'renderChartImage', 'CHART_TEXT', 'MAX_CATEGORY_LABELS', 'MAX_LEGEND_ENTRIES', 'chartLabel', 'escapeXml', 'stripInvalidXmlChars', 'safeColor', 'CHART_PALETTE'];
+    for (const n of names) expect([n, (chartModule as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
+    expect(Object.keys(chartModule).sort()).toEqual([...names].sort());
   });
 });
