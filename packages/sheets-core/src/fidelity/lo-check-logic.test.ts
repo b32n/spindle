@@ -160,7 +160,7 @@ describe('fillBigWorkbook', () => {
 
 describe('the D8 files that are a fixture edited and written again (S15)', () => {
   it('are numbered from 22 and named for what is done to them', () => {
-    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx', '39-svg-budget.xlsx']);
+    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx', '39-svg-budget.xlsx', '40-charts-cached.xlsx']);
   });
 
   it('writes a different file for each of the three filter cases (one for each editAs, not one file under three names)', async () => {
@@ -248,6 +248,8 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
       ],
       // (no edit: the three objects the file hides keep hidden="1", and the heavy picture is where the file had it)
       'svg-budget': [/<xdr:cNvPr hidden="1" id="5" name="Hidden picture"/, /<xdr:cNvPr hidden="1" id="20" name="Hidden chart"/, /<xdr:cNvPr hidden="1" id="31" name="Hidden callout"/, /<xdr:oneCellAnchor><xdr:from><xdr:col>3<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>8<\/xdr:row>/],
+      // (no edit: the nine chart parts are written back as they were, the cache the editor draws from is in the file, and the chart over the paint budget is told on export)
+      'charts-cached': [/<c:numCache><c:formatCode>General<\/c:formatCode><c:ptCount val="4"\/><c:pt idx="0"><c:v>12<\/c:v>/, /<a:t>Ums\u00e4tze in \u20ac \(\u65e5\u672c\)<\/a:t>/],
       // (rows 9 to 12 deleted, then two rows inserted: the oneCell picture is three rows tall at the row that took the place of the deleted ones, two rows lower; the metafile stays where the file had it)
       'objects-onecell-deleted': [
         /<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>10<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>5<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>13<\/xdr:row>/,
@@ -256,6 +258,7 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
     };
     for (const pattern of [expected[entry.name]].flat()) expect(text).toMatch(pattern);
     expect(warnings.some((w) => w.startsWith('xlsx.images.svgOverBudget'))).toBe(entry.name === 'svg-budget');
+    expect(warnings.filter((w) => w.startsWith('xlsx.charts.overBudget'))).toHaveLength(entry.name === 'charts-cached' ? 1 : 0);
     expect(warnings.filter((w) => w.startsWith('xlsx.objects.hidden'))).toHaveLength(entry.name === 'svg-budget' ? 3 : 0);
     expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'objects-deleted' || entry.name === 'objects-onecell-deleted');
   });

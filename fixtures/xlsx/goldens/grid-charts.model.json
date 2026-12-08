@@ -64,7 +64,7 @@
           "sha256": "78b4d539bcc02407b3c3db0b38a91e77d00924b9c1a88da8c5024fa674f0ee1b"
         },
         {
-          "bytes": 6428,
+          "bytes": 6422,
           "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
           "name": "xl/drawings/drawing1.xml",
           "rels": [
@@ -114,7 +114,7 @@
               "target": "xl/charts/chart9.xml"
             }
           ],
-          "sha256": "9cf88cd86fc666131aa8eab82d111caaeb3d20d48280b1b3780ac8ce1a03654a"
+          "sha256": "5dec04edefa1fede4e6033d1a40e8d7eb3fb58a76cd0340919445a538d8c77e4"
         }
       ],
       "rels": []
@@ -190,14 +190,14 @@
                 "xl/charts/chart1.xml"
               ],
               "to": {
-                "at": "L17"
+                "at": "J15"
               }
             },
             {
               "alt": "Revenue by region",
               "anchor": "twoCell",
               "from": {
-                "at": "M1"
+                "at": "K1"
               },
               "kind": "chart",
               "name": "Revenue by region",
@@ -205,14 +205,14 @@
                 "xl/charts/chart2.xml"
               ],
               "to": {
-                "at": "T17"
+                "at": "P15"
               }
             },
             {
               "alt": "Monthly visits and orders",
               "anchor": "twoCell",
               "from": {
-                "at": "U1"
+                "at": "E16"
               },
               "kind": "chart",
               "name": "Monthly trend",
@@ -220,14 +220,14 @@
                 "xl/charts/chart3.xml"
               ],
               "to": {
-                "at": "AB17"
+                "at": "J30"
               }
             },
             {
               "alt": "Market share by product",
               "anchor": "twoCell",
               "from": {
-                "at": "E18"
+                "at": "K16"
               },
               "kind": "chart",
               "name": "Market share",
@@ -235,14 +235,14 @@
                 "xl/charts/chart4.xml"
               ],
               "to": {
-                "at": "L34"
+                "at": "P30"
               }
             },
             {
               "alt": "Chart with labels that are not ASCII",
               "anchor": "twoCell",
               "from": {
-                "at": "M18"
+                "at": "E31"
               },
               "kind": "chart",
               "name": "Umsaetze",
@@ -250,14 +250,14 @@
                 "xl/charts/chart5.xml"
               ],
               "to": {
-                "at": "T34"
+                "at": "J45"
               }
             },
             {
               "alt": "A scatter chart: not drawn",
               "anchor": "twoCell",
               "from": {
-                "at": "U18"
+                "at": "K31"
               },
               "kind": "chart",
               "name": "Scatter",
@@ -265,14 +265,14 @@
                 "xl/charts/chart6.xml"
               ],
               "to": {
-                "at": "AB34"
+                "at": "P45"
               }
             },
             {
               "alt": "A stacked column chart: not drawn",
               "anchor": "twoCell",
               "from": {
-                "at": "E35"
+                "at": "E46"
               },
               "kind": "chart",
               "name": "Stacked",
@@ -280,14 +280,14 @@
                 "xl/charts/chart7.xml"
               ],
               "to": {
-                "at": "L51"
+                "at": "J60"
               }
             },
             {
               "alt": "A chart of 400 points: over the paint budget",
               "anchor": "twoCell",
               "from": {
-                "at": "M35"
+                "at": "K46"
               },
               "kind": "chart",
               "name": "Heavy",
@@ -295,14 +295,14 @@
                 "xl/charts/chart8.xml"
               ],
               "to": {
-                "at": "T51"
+                "at": "P60"
               }
             },
             {
               "alt": "A chart with no cached values",
               "anchor": "twoCell",
               "from": {
-                "at": "U35"
+                "at": "E61"
               },
               "kind": "chart",
               "name": "No cache",
@@ -310,7 +310,7 @@
                 "xl/charts/chart9.xml"
               ],
               "to": {
-                "at": "AB51"
+                "at": "J75"
               }
             }
           ],

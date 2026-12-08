@@ -184,8 +184,8 @@ def grid_charts(path):
     for n, (name, xml, descr) in enumerate(charts_, 1):
         b.add(f"xl/charts/chart{n}.xml", xml, "chart")
         rid = rels.add("chart", f"../charts/chart{n}.xml")
-        col, row = 4 + (n - 1) % 3 * 8, (n - 1) // 3 * 17
-        anchors += (f'<xdr:twoCellAnchor>{_from(col, row, (col + 7, row + 16))}'
+        col, row = 4 + (n - 1) % 2 * 6, (n - 1) // 2 * 15
+        anchors += (f'<xdr:twoCellAnchor>{_from(col, row, (col + 5, row + 14))}'
                     f'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="{n + 1}" name="{name}" descr="{descr}"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
                     f'<a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="{rid}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/></xdr:twoCellAnchor>')
     _drawing(b, sh, anchors, rels)

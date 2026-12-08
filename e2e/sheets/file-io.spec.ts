@@ -15,6 +15,7 @@ import {
 import { dumpWorkbook } from '../support/sheets-dump';
 import { buildXlsx, readXlsx } from '../support/xlsx-package';
 import { sniffImage, svgOverBudget } from '../../packages/shared/src/image-sniff';
+import { renderChartImage, type ChartKind } from '../../packages/shared/src/chart';
 
 const OPEN = 'Open file (.xlsx, .csv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -1187,6 +1188,7 @@ test.describe('sheets: file open / download round-trips', () => {
           Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
         ),
     };
+    // (the five 'cold' paints of a family run in fresh contexts inside ONE browser process, so what only the first paint of a process pays, WebKit's first radial gradient or first fallback glyph (317 to 335 ms), shows on the first paint of the process and not on the other four: the gate is on every one of the five, and the median is the calibration)
     const COLD_RUNS = 5;
     const measured: string[] = [];
     const medians: number[] = [];
@@ -1426,6 +1428,220 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(gap, `the longest gap between two ticks of the page while idle: ${gap} ms`).toBeLessThan(
       1000
     );
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, and an ordinary one) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
+    browser,
+    browserName,
+  }) => {
+    test.setTimeout(300_000);
+    // (the box of the largest bitmap: the chart is drawn at its box, and painted into a bitmap of at most 0.4 MP)
+    const BOX: [number, number] = [800, 500];
+    const chartOf = (kind: ChartKind, series: number, n: number): string =>
+      renderChartImage(
+        {
+          kind,
+          title: 'Sales',
+          legend: series > 1,
+          categories: Array.from({ length: n }, (_, i) => `C${i + 1}`),
+          series: Array.from({ length: series }, (_, k) => ({
+            name: `S${k + 1}`,
+            values: Array.from({ length: n }, (_, i) => ((i * 7 + k * 3) % 23) + 1),
+          })),
+        },
+        { width: BOX[0], height: BOX[1] }
+      ).svg;
+    // the families: the most categories the model admits at the box, and an ordinary chart of each kind
+    const families: Record<string, { svg: string; admitted: boolean }> = {};
+    for (const [kind, series] of [
+      ['column', 1],
+      ['column', 4],
+      ['bar', 2],
+      ['line', 1],
+      ['line', 3],
+      ['pie', 1],
+    ] as const) {
+      const n = Math.min(
+        2000,
+        largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1])
+      );
+      expect.soft(n, `${kind} x ${series}`).toBeGreaterThan(0);
+      families[`${kind}, ${series} series, ${n} categories (the most admitted)`] = {
+        svg: chartOf(kind, series, n),
+        admitted: true,
+      };
+    }
+    for (const [kind, series, n] of [
+      ['column', 2, 4],
+      ['bar', 1, 6],
+      ['line', 2, 12],
+      ['pie', 1, 5],
+    ] as const)
+      families[`${kind}, ${series} series, ${n} categories (ordinary)`] = {
+        svg: chartOf(kind, series, n),
+        admitted: true,
+      };
+    const COLD_RUNS = 5;
+    const medians: number[] = [];
+    let worstMs = 0;
+    for (const [name, { svg, admitted }] of Object.entries(families)) {
+      expect.soft(admittedAt(svg, BOX[0] * BOX[1]), name).toBe(admitted);
+      // the chart's SVG holds no text (the labels are the page's): nothing a font does is in the paint
+      expect.soft(svg, name).not.toContain('<text');
+      const times: number[] = [];
+      for (let k = 0; k < COLD_RUNS; k++) {
+        const fresh = await browser.newContext();
+        try {
+          times.push(
+            await (
+              await fresh.newPage()
+            ).evaluate(
+              async ({ svg, w, h }) => {
+                const t0 = performance.now();
+                const img = new Image();
+                img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+                await img.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+                canvas.toDataURL('image/png');
+                return performance.now() - t0;
+              },
+              { svg, w: BOX[0], h: BOX[1] }
+            )
+          );
+        } finally {
+          await fresh.close();
+        }
+      }
+      const sorted = [...times].sort((x, y) => x - y).map(Math.round);
+      const cold = sorted[sorted.length - 1];
+      const median = sorted[Math.floor(sorted.length / 2)];
+      worstMs = Math.max(worstMs, cold);
+      medians.push(median);
+      console.log(
+        `S-FIO-38 ${browserName} ${name}: ${svg.length} bytes, cold x${COLD_RUNS} ${times.map(Math.round)} ms, median ${median} ms`
+      );
+      expect.soft(cold, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
+    }
+    test.info().annotations.push({
+      type: 'measured',
+      description: `worst cold ${worstMs} ms; worst median ${Math.max(...medians)} ms`,
+    });
+    console.log(
+      `S-FIO-38 ${browserName} worst cold ${worstMs} ms, worst median ${Math.max(...medians)} ms`
+    );
+
+    // one more category than the most admitted is over the budget at this box (the budget decides, the paint is not tried)
+    for (const [kind, series] of [
+      ['column', 4],
+      ['line', 3],
+      ['pie', 1],
+    ] as const) {
+      const n = largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1]);
+      if (n < 2000) expect(admittedAt(chartOf(kind, series, n + 1), BOX[0] * BOX[1])).toBe(false);
+    }
+  });
+
+  test('S-FIO-39 a workbook with a bar chart and a pie chart (and others): the charts are drawn read only from their cached values as images named by the chart, with their text over them, the charts that are not drawn are labelled placeholders, the keyboard still moves the selection, and the download keeps every chart part byte for byte', async ({
+    page,
+  }) => {
+    // (nine charts of 500 x 280 px in two columns: the page is as large as they are)
+    await page.setViewportSize({ width: 1700, height: 1500 });
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const original = await JSZip.loadAsync(await readFile(path.join(root, 'grid-charts.xlsx')));
+    await openViaChooser(page, OPEN, {
+      name: 'grid-charts.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: await readFile(path.join(root, 'grid-charts.xlsx')),
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    const drawn = async (name: RegExp) => {
+      const img = objects.getByRole('img', { name });
+      await expect(img).toBeVisible();
+      // (the bitmap the chart's geometry was painted into: a PNG data URL, decoded)
+      await expect
+        .poll(() => img.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth > 0))
+        .toBe(true);
+      expect(await img.getAttribute('src')).toMatch(/^data:image\/png;base64,/);
+      return img;
+    };
+    // the bar chart and the pie chart: images named by the chart (its title, kind and series, as saved), not the placeholder text
+    await drawn(
+      /^Revenue by region: bar chart, 1 series \(Revenue\), 4 categories, as saved in the file\. Revenue by region$/
+    );
+    await drawn(
+      /^Market share: pie chart, 1 series \(Share\), 4 categories, as saved in the file\. Market share by product$/
+    );
+    await drawn(
+      /^Quarterly sales: column chart, 2 series \(North, South\), 4 categories, as saved in the file\./
+    );
+    await drawn(
+      /^Monthly trend: line chart, 2 series \(Visits, Orders\), 6 categories, as saved in the file\./
+    );
+    // a chart whose labels are not ASCII is drawn too: its text is the page's
+    await drawn(/^Umsätze in € \(日本\): column chart/);
+    // the text of the charts is text in the overlay, hidden from a reader (the image has the name)
+    const texts = objects.getByTestId('grid-chart-labels');
+    await expect(texts.first()).toHaveAttribute('aria-hidden', 'true');
+    await expect(objects.getByText('Quarterly sales', { exact: true })).toBeVisible();
+    await expect(objects.getByText('Umsätze in € (日本)', { exact: true })).toBeVisible();
+    await expect(objects.getByText('Zürich', { exact: true })).toBeVisible();
+    // no markup in the page: no svg element anywhere in the overlay
+    expect(await objects.locator('svg').count()).toBe(0);
+    // the charts that are not drawn are placeholders with their labels: a scatter chart, a stacked chart, a chart with no cached values, and the chart over the paint budget (told with its stable id)
+    await expect(
+      objects.getByText('Chart (kept, not editable): A scatter chart: not drawn')
+    ).toBeVisible();
+    await expect(
+      objects.getByText('Chart (kept, not editable): A stacked column chart: not drawn')
+    ).toBeVisible();
+    await expect(
+      objects.getByText('Chart (kept, not editable): A chart with no cached values')
+    ).toBeVisible();
+    await expect(
+      objects.getByText(
+        'Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget): A chart of 400 points: over the paint budget'
+      )
+    ).toBeVisible();
+    // nothing in the overlay takes the pointer or the focus
+    expect(await objects.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+    expect(await objects.locator('[tabindex]').count()).toBe(0);
+
+    // the grid is used as it was: a click selects a cell and the keys move the selection
+    await sheet.clickCell(0, 0);
+    await expect.poll(() => sheet.selectionLabel()).toBe('A1');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => sheet.selectionLabel()).toBe('B2');
+
+    // the list says what is kept, and the chart over the budget is told on its own line
+    await page.getByTestId('preserved-content-button').click();
+    await expect(page.getByTestId('preserved-sheet')).toContainText('charts (kept, not editable)');
+    await page.keyboard.press('Escape');
+
+    // the download keeps every chart part as it was (drawing a chart changes nothing in the file)
+    const file = await downloadXlsx(page);
+    const saved = await JSZip.loadAsync(file.bytes);
+    const kept = Object.keys(original.files).filter((n) => /^xl\/charts\/chart\d+\.xml$/.test(n));
+    expect(kept.length).toBe(9);
+    for (const name of kept) {
+      expect(saved.file(name), name).not.toBeNull();
+      expect(
+        Buffer.from(await (saved.file(name) as JSZip.JSZipObject).async('uint8array')).equals(
+          Buffer.from(await (original.file(name) as JSZip.JSZipObject).async('uint8array'))
+        ),
+        name
+      ).toBe(true);
+    }
     expect(pageErrors).toEqual([]);
   });
 
