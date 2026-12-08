@@ -2,7 +2,7 @@ import { renderChartSvg } from './index';
 import { createHash } from 'node:crypto';
 import { markupCorpus } from './markupCorpus';
 
-// The markup form of the renderer, which slides draws, is what it was before the sheets wiring (X11c): the output for each input of the corpus is pinned to the SHA-256 of what the renderer on master (e958ef62) wrote.
+// The markup form of the renderer, which slides draws, is what it was before the sheets wiring (X11c): the output for each input of the corpus is pinned to the SHA-256 of what it wrote then.
 // The image form thins its text (40 category names, 24 legend entries); the markup form must not (a 60-category chart gave 67 <text> on master, 200 categories 207, 60 categories with 30 series 81).
 const MASTER: Record<string, string> = {
   "column 1 categories": '1c9b9073b844d793df9536f31fde3888232993f350ec70ff84dbcd6024fe7e92',
