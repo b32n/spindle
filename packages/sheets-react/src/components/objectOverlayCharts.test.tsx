@@ -131,4 +131,24 @@ describe('a chart over the grid', () => {
     const p = props([at(1, 1, { id: 'h', partRefs: [{ name: 'xl/charts/chart5.xml', hash: '5'.repeat(64) }] })], { workbook: fakeWorkbook([['5'.repeat(64), heavy]]) });
     expect(objects(render(p)).map((el) => textOf(el))).toEqual(['Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)']);
   });
+  it('is drawn in each pane of frozen rows and columns it spans, each pane its own box that clips it, the picture and its text moved together by what the pane cuts off', async () => {
+    const { rasters } = bitmaps();
+    const wide = { ...bar(0), to: { row: 12, col: 12, rowOff: 0, colOff: 0 }, from: { row: 0, col: 0, rowOff: 0, colOff: 0 } };
+    const p = props([wide], { rasters, scrollTop: 100, scrollLeft: 300 });
+    const sheet = p.sheet as unknown as { getFrozenRows: () => number; getFrozenCols: () => number };
+    sheet.getFrozenRows = () => 2;
+    sheet.getFrozenCols = () => 1;
+    render(p);
+    await tick();
+    const tree = render(p);
+    const panes = findAll(tree, (el) => el.props['data-testid'] === 'grid-objects-pane') as MiniElement[];
+    expect(panes.map((el) => el.props['data-pane'])).toEqual(['corner', 'rows', 'cols', 'body']);
+    for (const pane of panes) {
+      expect((pane.props.style as Record<string, unknown>).overflow).toBe('hidden');
+      // (the box of the chart is its whole size in each pane, shifted by what the pane cuts off: the picture and the labels are inside the same box)
+      expect(findAll(pane, (el) => el.type === 'img')).toHaveLength(1);
+      expect(findAll(pane, (el) => el.props['data-testid'] === 'grid-chart-labels')).toHaveLength(1);
+    }
+    expect(findAll(tree, (el) => el.type === 'img')).toHaveLength(4);
+  });
 });

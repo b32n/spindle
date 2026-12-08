@@ -1040,6 +1040,10 @@ describe('drawing objects', () => {
       // (every chart is still told as kept under xlsx.charts: nothing is new lost, and the effect says what is drawn)
       expect(item(report, 'xlsx.charts')).toMatchObject({ state: 'kept' });
       expect(item(report, 'xlsx.charts')?.effect).toContain('drawn read only from them, as saved');
+      // (a two-cell anchor gives the object no extent of its own: the renderer's default, 480 x 320 px, and a quarter of a megapixel at least are what the part is charged at, and the heavy part is over at that too)
+      const corner = (tag: string): string => `<xdr:${tag}><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
+      const twoCell = `<xdr:twoCellAnchor>${corner('from')}${corner('to')}<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="9" name="C"/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="c"><c:chart r:id="rId1"/></a:graphicData></a:graphic></xdr:graphicFrame></xdr:twoCellAnchor>`;
+      expect(item(await detectXlsxLoss(await pics(twoCell + twoCell, rels, files)), 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
       // (nothing over: the light chart, the scatter chart and the part that is not there are not told as over the budget)
       const fine = await detectXlsxLoss(await pics(frame('rId2', 5, [480, 320]) + frame('rId3', 6, [480, 320]) + frame('rId4', 7, [480, 320]) + frame('rId1', 4, [800, 500], ' hidden="1"'), rels, files));
       expect(ids(fine)).not.toContain('xlsx.charts.overBudget');

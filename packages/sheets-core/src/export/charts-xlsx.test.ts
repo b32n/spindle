@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import JSZip from 'jszip';
+import { chartImageOf, readChartPart } from '../index';
 import { validateXlsxPackage } from '../../../io/src/xlsx/validate-package';
 import type { SheetImpl } from '../sheet';
 import { WorkbookImpl } from '../workbook';
@@ -100,5 +101,14 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
     await importFromXlsx(new Uint8Array(await zip.generateAsync({ type: 'uint8array' })), wb);
     expect((wb.getSheet() as SheetImpl).getObjects().filter((o) => o.kind === 'chart' && o.partRefs.length === 0)).toHaveLength(1);
     expect(objectNoteLines(wb)).toEqual([]);
+  });
+
+  it('hands the editor\'s React package the reader and the drawer of a chart part, through this package', async () => {
+    const zip = await JSZip.loadAsync(load('grid-charts.xlsx'));
+    const read = readChartPart(await (zip.file('xl/charts/chart1.xml') as JSZip.JSZipObject).async('uint8array'));
+    expect(read.ok && read.data.kind).toBe('column');
+    const drawing = chartImageOf((read.ok && read.data) as never, 480, 320);
+    expect(drawing.label).toBe('Quarterly sales: column chart, 2 series (North, South), 4 categories');
+    expect(drawing.svg).not.toContain('<text');
   });
 });
