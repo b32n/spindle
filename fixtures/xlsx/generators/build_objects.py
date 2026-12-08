@@ -115,6 +115,105 @@ def charts(path):
     b.write(path)
 
 
+SVG_SCRIPT = (b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><script>window.__spindleSvgScriptRan = true;</script>'
+              b'<rect width="24" height="24" fill="#c83c1e"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>')
+
+
+def _shape(i, name, text=None, box=False, prst="rect"):
+    body = f'<xdr:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>{text}</a:t></a:r></a:p></xdr:txBody>' if text else ""
+    return (f'<xdr:sp macro="" textlink=""><xdr:nvSpPr><xdr:cNvPr id="{i + 1}" name="{name}" descr="{name} (shape)"/><xdr:cNvSpPr{" txBox=\"1\"" if box else ""}/></xdr:nvSpPr>'
+            f'<xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1219200" cy="609600"/></a:xfrm><a:prstGeom prst="{prst}"><a:avLst/></a:prstGeom></xdr:spPr>{body}</xdr:sp><xdr:clientData/>')
+
+
+def grid_objects(path):
+    """One sheet with the objects S16 draws and moves: pictures (PNG one-cell, cropped JPEG two-cell, a PNG with an SVG that holds a script as its svgBlip extension (the form Excel writes), an EMF placeholder, a GIF absolute), a chart, a shape and a text box."""
+    b = X.Book(title="Grid objects")
+    sh = sample(b.sheet("Grid"))
+    sh.set(1, 6, "Objects on the grid: pictures are drawn, the chart, the shape and the text box are placeholders")
+    media = {"image1.png": X.png(32, 32), "image2.jpg": JPEG, "image3.svg": SVG_SCRIPT, "image4.emf": emf(), "image5.gif": GIF, "image6.png": X.png(24, 24, fg=(200, 60, 30))}
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    # (the chart helper names the sheet of the charts fixture: this sheet is called Grid)
+    b.add("xl/charts/chart1.xml", chart_xml([("bar", [0, 1])]).replace("Charts!", "Grid!"), "chart")
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    chart = rels.add("chart", "../charts/chart1.xml")
+    crop = '<a:srcRect l="10000" t="20000" r="10000" b="5000"/>'
+    frame = (f'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr id="20" name="Sales chart" descr="Sales by region"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+             f'<a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="{chart}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>')
+    anchors = (f'<xdr:oneCellAnchor>{_from(1, 8)}<xdr:ext cx="304800" cy="304800"/>{_pic(1, "Red square", ids["image1.png"])}</xdr:oneCellAnchor>'
+               f'<xdr:twoCellAnchor editAs="oneCell">{_from(3, 8, (5, 11))}{_pic(2, "Cropped photo", ids["image2.jpg"], crop)}</xdr:twoCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(6, 8)}<xdr:ext cx="304800" cy="304800"/>{_pic(3, "Hostile SVG", ids["image6.png"], svg=ids["image3.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(8, 8, (10, 11))}{_pic(4, "Metafile", ids["image4.emf"])}</xdr:twoCellAnchor>'
+               f'<xdr:absoluteAnchor><xdr:pos x="3810000" y="3810000"/><xdr:ext cx="304800" cy="304800"/>{_pic(5, "Corner GIF", ids["image5.gif"])}</xdr:absoluteAnchor>'
+               f'<xdr:twoCellAnchor>{_from(1, 13, (6, 25))}{frame}</xdr:twoCellAnchor>'
+               f'<xdr:twoCellAnchor editAs="absolute">{_from(7, 13, (9, 16))}{_shape(30, "Callout", "Look here", prst="wedgeRectCallout")}</xdr:twoCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(7, 18, (10, 21))}{_shape(31, "Note box", "A text box", box=True)}</xdr:twoCellAnchor>')
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
+def grid_hostile_svg(path):
+    """Eight pictures whose primary blip is an SVG (a hostile file can do what Excel never does): one with a script and a nested PNG as a data URL, one that writes `url(data:image/png...)` with character references in the text of a style, two that hide a nested PNG between a comment and a text that hold `xmlns="` (what a pattern that removed namespace declarations once ate), one with a blur filter over a huge box (cost), one that chains 300 clip paths and uses the last in 300 rects (review 6: about 300 x 300 clips, 9 to 19 s in Chrome), one that sets a dash array in a style attribute, and a plain one (drawn)."""
+    b = X.Book(title="Hostile SVG")
+    sh = b.sheet("Hostile")
+    sh.set(1, 1, "Eight pictures whose image is an SVG: the seven that run a script, load a nested image, cost more than their size or are not purely graphical are placeholders, the plain one is drawn")
+    nested = base64.b64encode(X.png(8, 8, fg=(200, 20, 20))).decode()
+    ns = 'xmlns="http://www.w3.org/2000/svg" width="24" height="24"'
+    media = {
+        "image1.svg": (f'<svg {ns} xmlns:xlink="http://www.w3.org/1999/xlink"><script>window.__spindleSvgScriptRan = true;</script>'
+                       f'<image width="24" height="24" xlink:href="data:image/png;base64,{nested}"/></svg>').encode(),
+        "image2.svg": (f'<svg {ns}><style>svg{{background:&#117;rl(&#100;ata:image/png;base64,{nested})}}</style><rect width="24" height="24" fill="#c83c1e"/></svg>').encode(),
+        "image3.svg": f'<svg {ns}><rect width="24" height="24" fill="#1e5ac8"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>'.encode(),
+        "image4.svg": f'<svg {ns}><!-- xmlns=" --><image width="24" height="24" href=\'data:image/png;base64,{nested}\'/><!-- " --></svg>'.encode(),
+        "image5.svg": (f'<svg {ns}><desc>xmlns="</desc><style>a{{background:url(data:image/png;base64,{nested})}}</style><desc>"</desc><rect width="24" height="24" fill="#c83c1e"/></svg>').encode(),
+        "image6.svg": f'<svg {ns}><filter id="f"><feGaussianBlur stdDeviation="100000"/></filter><rect width="9999999" height="9999999" filter="url(#f)"/></svg>'.encode(),
+        # a chain of 300 clip paths (each clipped by the one before) and 300 rects that use the last: the cost is the product (9 to 19 s in Chrome at 46 KB)
+        "image7.svg": (f'<svg {ns} viewBox="0 0 3000 3000">'
+                       + "".join(f'<clipPath id="c{i}"' + (f' clip-path="url(#c{i - 1})"' if i else "") + f'><circle cx="1500" cy="1500" r="1499.00{i}"/></clipPath>' for i in range(300))
+                       + '<rect width="3000" height="3000" clip-path="url(#c299)"/>' * 300 + '</svg>').encode(),
+        # the rule "no dash array" written in a style attribute, where it was not checked
+        "image8.svg": f'<svg {ns}><path d="M0 12L24 12" style="stroke-dasharray:0.0004;stroke-width:40;stroke-linecap:round" stroke="#c83c1e"/></svg>'.encode(),
+    }
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    anchors = "".join(f'<xdr:oneCellAnchor>{_from(1, 3 + 3 * i)}<xdr:ext cx="304800" cy="304800"/>{_pic(i + 1, name, ids[f"image{i + 1}.svg"])}</xdr:oneCellAnchor>'
+                      for i, name in enumerate(["Script SVG", "Entity SVG", "Plain SVG", "Comment SVG", "Text SVG", "Filter SVG", "Clip chain SVG", "Style dash SVG"]))
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
+def grid_svg_budget(path):
+    """The paint budget of an SVG (S16 review 8) and the objects a file hides: a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient, anchored at 1200 x 800 px (over the budget of one picture: a placeholder, told as xlsx.images.svgOverBudget once for the part), the same part again at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least, 28,023 units of 60), and a picture, a chart and a shape that the file hides (hidden on their properties: kept, hidden, told on import and on export)."""
+    b = X.Book(title="SVG paint budget")
+    sh = sample(b.sheet("Budget"))
+    sh.set(1, 6, "A heavy SVG is a placeholder at a large box and at a small one (a paint is charged as a quarter of a megapixel at least); a plain logo is drawn; a hidden picture, chart and shape are kept")
+    logo = b'<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#1e5ac8"/><circle cx="12" cy="12" r="7" fill="#f0f0f0"/></svg>'
+    heavy = ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#c83c1e"/><stop offset="1" stop-color="#1e5ac8"/></linearGradient></defs>'
+             '<g fill="url(#g)">' + '<rect x="0" y="0" width="1000" height="1000"/>' * 1500 + '</g></svg>').encode()
+    media = {"image1.svg": logo, "image2.svg": heavy, "image3.png": X.png(24, 24)}
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    b.add("xl/charts/chart1.xml", chart_xml([("bar", [0, 1])]).replace("Charts!", "Budget!"), "chart")
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    chart = rels.add("chart", "../charts/chart1.xml")
+    hide = lambda xml: xml.replace("<xdr:cNvPr ", '<xdr:cNvPr hidden="1" ', 1)
+    frame = (f'<xdr:graphicFrame macro=""><xdr:nvGraphicFramePr><xdr:cNvPr hidden="1" id="20" name="Hidden chart" descr="Hidden chart"/><xdr:cNvGraphicFramePr/></xdr:nvGraphicFramePr><xdr:xfrm><a:off x="0" y="0"/><a:ext cx="0" cy="0"/></xdr:xfrm>'
+             f'<a:graphic><a:graphicData uri="{CHART}"><c:chart r:id="{chart}"/></a:graphicData></a:graphic></xdr:graphicFrame><xdr:clientData/>')
+    px = 9525
+    anchors = (f'<xdr:oneCellAnchor>{_from(1, 8)}<xdr:ext cx="{24 * px}" cy="{24 * px}"/>{_pic(1, "Plain logo", ids["image1.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(3, 8)}<xdr:ext cx="{1200 * px}" cy="{800 * px}"/>{_pic(2, "Heavy chart", ids["image2.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(1, 60)}<xdr:ext cx="{100 * px}" cy="{100 * px}"/>{_pic(3, "Heavy chart, small", ids["image2.svg"])}</xdr:oneCellAnchor>'
+               f'<xdr:oneCellAnchor>{_from(6, 60)}<xdr:ext cx="{24 * px}" cy="{24 * px}"/>{hide(_pic(4, "Hidden picture", ids["image3.png"]))}</xdr:oneCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(8, 60, (10, 63))}{frame}</xdr:twoCellAnchor>'
+               f'<xdr:twoCellAnchor>{_from(12, 60, (14, 63))}{hide(_shape(30, "Hidden callout", "Not shown"))}</xdr:twoCellAnchor>')
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
 VML = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
        '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>%s</xml>')
 VSHAPE = ('<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:%dpt;width:108pt;height:60pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">'

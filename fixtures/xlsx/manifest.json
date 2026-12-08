@@ -509,6 +509,67 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "grid-objects",
+      "filename": "grid-objects.xlsx",
+      "title": "Objects on the grid",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "images.png",
+        "images.jpeg",
+        "images.svg",
+        "images.emf",
+        "images.gif",
+        "images.oneCell",
+        "images.twoCell",
+        "images.absolute",
+        "images.crop",
+        "charts.bar",
+        "objects.shapes",
+        "objects.textBoxes"
+      ],
+      "notes": "One sheet with every kind of object the editor draws or marks (S16): a PNG (one-cell), a cropped JPEG (two-cell), a PNG whose svgBlip extension is an SVG that holds a script (the form Excel writes: the PNG is drawn, the SVG is kept and never run), an EMF (kept, a placeholder), a GIF (absolute), a clustered column chart, a shape (two-cell, editAs absolute: it does not move or resize with cells) and a text box (two-cell, placeholders). The cropped JPEG is editAs oneCell (it moves with cells and keeps its size), the others two-cell without editAs (move and size with cells). Alternative text on every one.",
+      "generator": "generators/build_objects.py"
+    },
+    {
+      "id": "grid-hostile-svg",
+      "filename": "grid-hostile-svg.xlsx",
+      "title": "Pictures whose image is a hostile SVG",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "images.svg",
+        "images.oneCell"
+      ],
+      "notes": "Eight one-cell pictures whose primary image is an SVG, as a hostile file can write and Excel does not: one holds a script and a nested PNG as a data URL, one writes url(data:image/png...) with character references in the text of a style, two hide a nested PNG between a comment and a text that hold xmlns=\" (what a pattern once ate), one is a blur filter over a huge box, one chains 300 clip paths and uses the last in 300 rects (the cost is the product of the two: seconds in a browser), one sets a dash array in a style attribute, and one is plain. The editor draws only the plain one (the allow-list parse of an SVG, which refuses every element and attribute not on the list, every chain of references, and more references than a small limit); the other seven are labelled placeholders, and nothing runs or decodes (the end-to-end test S-FIO-34 opens it in a browser).",
+      "generator": "generators/build_objects.py"
+    },
+    {
+      "id": "grid-svg-budget",
+      "filename": "grid-svg-budget.xlsx",
+      "title": "An SVG over the paint budget, and objects the file hides",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "images.svg",
+        "images.png",
+        "images.oneCell",
+        "charts.bar",
+        "objects.shapes"
+      ],
+      "notes": "One sheet for the paint budget of an SVG and for the objects a file hides (S16 review 8): a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient anchored at 1200 x 800 px (over the budget of one picture, 60 units: a labelled placeholder, told as xlsx.images.svgOverBudget once for its part on import and on export), the same part at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least), and a picture, a chart and a shape that the file hides with hidden on their properties (kept, hidden: not drawn, told on import and on export as xlsx.objects.hidden). The drawing is saved unchanged. Not checked in Excel (D8).",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "tables",
       "filename": "tables.xlsx",
       "title": "Tables",

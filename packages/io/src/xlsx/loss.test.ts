@@ -10,7 +10,7 @@ import type { ImportLossItem, ImportLossReport } from '@b32nio/spindle-shared';
 const MAIN = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"';
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const X14 = 'xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main" xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main"';
-const XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
+const XDR = 'xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"';
 
 interface SheetSpec {
   name?: string;
@@ -36,7 +36,7 @@ interface Spec {
   workbookHead?: string;
   styles?: string;
   sharedStrings?: string;
-  files?: Record<string, string>;
+  files?: Record<string, string | Uint8Array>;
 }
 
 const STYLES = (inner = '') => `<styleSheet ${MAIN}>${inner}</styleSheet>`;
@@ -934,6 +934,118 @@ describe('drawing objects', () => {
     expect(item(report, 'xlsx.objects.shapes')).toMatchObject({ count: 5, where: ['D'] });
     expect(item(report, 'xlsx.objects.textBoxes')).toMatchObject({ count: 1 });
     expect(ids(report)).not.toContain('xlsx.charts');
+  });
+
+  describe('pictures (S16: the ones the editor draws are not reported)', () => {
+    const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
+    const EMF = Uint8Array.from([1, 0, 0, 0, ...new Array<number>(36).fill(0), 0x20, 0x45, 0x4d, 0x46, 0, 0, 0, 0]);
+    const SVG = new TextEncoder().encode('<svg xmlns="http://www.w3.org/2000/svg"/>');
+    // (an anchor the reader reads: a picture is drawn only where the reader models its anchor)
+    const placed = (inner: string) => `<xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from><xdr:ext cx="9525" cy="9525"/>${inner}</xdr:oneCellAnchor>`;
+    const pic = (embed: string | undefined, id = 2) => placed(`<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="P"/></xdr:nvPicPr><xdr:blipFill>${embed === undefined ? '<a:blip/>' : `<a:blip r:embed="${embed}"/>`}</xdr:blipFill></xdr:pic>`);
+    const pics = (inner: string, rels: string[], files: Record<string, Uint8Array | string>) =>
+      build({ sheets: [{ name: 'D', tail: '', rels: [rel('rId1', 'drawing', '../drawings/drawing1.xml')] }], files: { 'xl/drawings/drawing1.xml': drawing(inner), 'xl/drawings/_rels/drawing1.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`, ...files } });
+
+    it('reports only the pictures that are not drawn: a metafile, a picture with no image named, one whose part is missing or outside the package', async () => {
+      const bytes = await pics(
+        pic('rId1', 2) + pic('rId1', 3) + pic('rId2', 4) + pic('rId3', 5) + pic(undefined, 6) + pic('rId4', 7) + pic('rId5', 8),
+        [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/b.emf'), rel('rId3', 'image', '../media/c.svg'), rel('rId4', 'image', '../media/gone.png'), rel('rId5', 'image', 'https://example.com/x.png', true)],
+        { 'xl/media/a.png': PNG, 'xl/media/b.emf': EMF, 'xl/media/c.svg': SVG }
+      );
+      expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 4, state: 'kept', where: ['D'] });
+    });
+
+    it('tells a picture the file hides as kept, hidden, with the count, quoting the clause of ECMA-376 and saying that Excel is not verified (a hidden picture is not drawn, whatever its image)', async () => {
+      const rels = [rel('rId1', 'image', '../media/a.png')];
+      const files = { 'xl/media/a.png': PNG };
+      const hidden = placed('<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="2" name="P" hidden="1"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic>');
+      const alone = item(await detectXlsxLoss(await pics(hidden, rels, files)), 'xlsx.images');
+      expect(alone).toMatchObject({ count: 1, state: 'kept', where: ['D'] });
+      expect(alone?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+      expect(alone?.effect).toContain('is kept, hidden: it is not drawn and has no placeholder');
+      expect(alone?.effect).toContain('ECMA-376 Part 1, 20.1.2.2.8 cNvPr: "Specifies whether this DrawingML object shall be displayed"');
+      expect(alone?.effect).toContain("Excel's behaviour is not verified (D8)");
+      expect(alone?.effect).not.toContain('Excel does not show it either');
+      // (two hidden, and one that is told for its format: the count is of the hidden ones)
+      const two = await detectXlsxLoss(await pics(hidden + hidden.replace('id="2"', 'id="3"') + pic('rId2', 4), [...rels, rel('rId2', 'image', '../media/b.emf')], { ...files, 'xl/media/b.emf': EMF }));
+      expect(item(two, 'xlsx.images')).toMatchObject({ count: 3, effect: expect.stringContaining('Hidden in this file: 2 (kept, hidden).') });
+      // (none hidden: no count)
+      const none = item(await detectXlsxLoss(await pics(pic('rId2', 4), [rel('rId2', 'image', '../media/b.emf')], { 'xl/media/b.emf': EMF })), 'xlsx.images');
+      expect(none?.effect).not.toContain('Hidden in this file');
+    });
+
+    it('reports a picture inside a group (at any depth) as not drawn, though its format is one the editor draws: the group is kept as one placeholder, and a picture beside it is drawn', async () => {
+      const inner = (id: number): string => `<xdr:pic><xdr:nvPicPr><xdr:cNvPr id="${id}" name="P"/></xdr:nvPicPr><xdr:blipFill><a:blip r:embed="rId1"/></xdr:blipFill></xdr:pic>`;
+      const group = (id: number, body: string): string => `<xdr:grpSp><xdr:nvGrpSpPr><xdr:cNvPr id="${id}" name="G"/></xdr:nvGrpSpPr>${body}</xdr:grpSp>`;
+      const rels = [rel('rId1', 'image', '../media/a.png')];
+      const files = { 'xl/media/a.png': PNG };
+      const bytes = await pics(placed(group(2, inner(3) + group(4, inner(5)))) + pic('rId1', 6), rels, files);
+      expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 2, state: 'kept', where: ['D'] });
+      // the picture beside the group alone is drawn: nothing to report
+      expect(ids(await detectXlsxLoss(await pics(pic('rId1', 6), rels, files)))).not.toContain('xlsx.images');
+    });
+
+    it('does not throw on a drawing that is not XML (no tree, no anchors): no anchor can be read from it, so its picture is told as an image no drawing holds (its part is not named by anything the detector can read)', async () => {
+      const bytes = await pics('', [rel('rId1', 'image', '../media/a.png')], { 'xl/media/a.png': PNG, 'xl/drawings/drawing1.xml': 'this part is not XML at all' });
+      const report = await detectXlsxLoss(bytes);
+      expect(item(report, 'xlsx.images')).toMatchObject({ count: 1, effect: expect.stringMatching(/^lost: no drawing or sheet holds the image/) });
+    });
+
+    it('reports a raster picture whose header gives no pixels as not drawn (the editor does not draw what it cannot bound), and a drawn one beside it as drawn', async () => {
+      const cut = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x44, 0x41, 0x54, 0, 0, 0, 2, 0, 0, 0, 2, 8, 6, 0, 0, 0]);
+      const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/cut.png')], { 'xl/media/a.png': PNG, 'xl/media/cut.png': cut });
+      expect(item(await detectXlsxLoss(bytes), 'xlsx.images')).toMatchObject({ count: 1, state: 'kept', where: ['D'] });
+    });
+
+    it('tells an SVG over the paint budget at the extent the file gives it once for its part, as xlsx.images.svgOverBudget, kept, and counts it as a picture that is not drawn (a small one, a hidden one and a part used twice are not told twice)', async () => {
+      const heavy = new TextEncoder().encode(`<svg xmlns="http://www.w3.org/2000/svg">${'<rect width="9" height="9"/>'.repeat(700)}</svg>`);
+      const big = (embed: string, id: number, hidden = ''): string =>
+        pic(embed, id).replace('cx="9525" cy="9525"', `cx="${1200 * 9525}" cy="${800 * 9525}"`).replace(`<xdr:cNvPr id="${id}" name="P"/>`, `<xdr:cNvPr id="${id}" name="P"${hidden}/>`);
+      const rels = [rel('rId1', 'image', '../media/heavy.svg'), rel('rId2', 'image', '../media/a.png')];
+      const files = { 'xl/media/heavy.svg': heavy, 'xl/media/a.png': PNG };
+      // (the same part named by two objects at that size: told once; a 1x1 px object of the same part is a small box, a hidden one is told as hidden only)
+      const report = await detectXlsxLoss(await pics(big('rId1', 2) + big('rId1', 3) + pic('rId1', 4) + big('rId1', 5, ' hidden="1"') + pic('rId2', 6), rels, files));
+      expect(item(report, 'xlsx.images.svgOverBudget')).toMatchObject({ count: 1, state: 'kept', where: ['D'], label: 'SVG image(s) over the paint budget' });
+      expect(item(report, 'xlsx.images.svgOverBudget')?.effect).toContain('is not drawn, whatever its size in bytes');
+      expect(item(report, 'xlsx.images.svgOverBudget')?.effect).toContain('xlsx.images.svgOverBudget');
+      expect(item(report, 'xlsx.images.svgOverBudget')?.effect).toContain('D8: not verified');
+      // (the two big pictures and the hidden one are not drawn; the 1x1 px object of the part is, and so is the PNG)
+      expect(item(report, 'xlsx.images')).toMatchObject({ count: 3 });
+      // (the part is small at its extent: not told, and drawn)
+      const small = await detectXlsxLoss(await pics(pic('rId1', 4), rels, files));
+      expect(ids(small)).not.toContain('xlsx.images.svgOverBudget');
+      expect(ids(small)).not.toContain('xlsx.images');
+      // (hidden only: no SVG item, the picture is told as hidden)
+      const hiddenOnly = await detectXlsxLoss(await pics(big('rId1', 2, ' hidden="1"'), rels, files));
+      expect(ids(hiddenOnly)).not.toContain('xlsx.images.svgOverBudget');
+      expect(item(hiddenOnly, 'xlsx.images')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    });
+
+    it('reports nothing for a workbook whose pictures are all drawn (and does not call their parts orphans)', async () => {
+      const bytes = await pics(pic('rId1', 2) + pic('rId2', 3), [rel('rId1', 'image', '../media/a.png'), rel('rId2', 'image', '../media/c.svg')], { 'xl/media/a.png': PNG, 'xl/media/c.svg': SVG });
+      expect(ids(await detectXlsxLoss(bytes))).not.toContain('xlsx.images');
+    });
+  });
+
+  it('tells a chart, a shape and a text box the file hides as kept, hidden, with the count (none is drawn and none has a placeholder), and says nothing of it for those that are not hidden', async () => {
+    // (anchors the reader reads: an object is modelled, and so told as hidden, only where its anchor has its corners)
+    const corner = (tag: string): string => `<xdr:${tag}><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:${tag}>`;
+    const placed2 = (inner: string): string => `<xdr:twoCellAnchor>${corner('from')}${corner('to')}${inner}</xdr:twoCellAnchor>`;
+    const chart = (id: number, hidden: boolean) => placed2(`<xdr:graphicFrame><xdr:nvGraphicFramePr><xdr:cNvPr id="${id}" name="C"${hidden ? ' hidden="1"' : ''}/></xdr:nvGraphicFramePr><a:graphic><a:graphicData uri="c"><c:chart r:id="rId9"/></a:graphicData></a:graphic></xdr:graphicFrame>`);
+    const shape = (id: number, txBox: boolean, hidden: boolean) =>
+      placed2(`<xdr:sp><xdr:nvSpPr><xdr:cNvPr id="${id}" name="S"${hidden ? ' hidden="true"' : ''}/><xdr:cNvSpPr${txBox ? ' txBox="1"' : ''}/></xdr:nvSpPr></xdr:sp>`);
+    const bytes = await sheetWith(chart(2, true) + chart(3, true) + chart(4, false) + shape(5, false, true) + shape(6, false, false) + shape(7, true, true) + shape(8, true, false));
+    const report = await full(bytes);
+    expect(item(report, 'xlsx.charts')?.effect).toContain('Hidden in this file: 2 (kept, hidden).');
+    expect(item(report, 'xlsx.objects.shapes')?.effect).toContain('A shape the file hides');
+    expect(item(report, 'xlsx.objects.shapes')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    expect(item(report, 'xlsx.objects.textBoxes')?.effect).toContain('A text box the file hides');
+    expect(item(report, 'xlsx.objects.textBoxes')?.effect).toContain('Hidden in this file: 1 (kept, hidden).');
+    const plain = await full(await sheetWith(chart(2, false) + shape(5, false, false) + shape(7, true, false)));
+    for (const id of ['xlsx.charts', 'xlsx.objects.shapes', 'xlsx.objects.textBoxes']) {
+      expect(item(plain, id)?.effect).toContain('is kept, hidden: it is not drawn and has no placeholder');
+      expect(item(plain, id)?.effect).not.toContain('Hidden in this file');
+    }
   });
 
   it('counts a chart once even when its markup is repeated in a compatibility fallback', async () => {

@@ -6,14 +6,15 @@
 // What names rows and columns is anchored to them by stable ids, like a merged region, so an insert or a delete moves it with the rows: the manual page breaks
 // and the ranges whose errors are ignored, and every plain range inside the kept text of a sheet (sparklines, x14 conditional formats and validations, protected
 // ranges, custom views...) or of a kept part (a table's range, a pivot table's location and source, a chart's series): see `opaque-refs.ts`. What cannot follow (a
-// range whose corner row or column was deleted, a name or a 3-D reference in place of a range) and what the editor does not move (the anchors inside a drawing:
-// plan S16 owns them) is kept where the file put it, and told when the file is written and in the editor (`PreservedContent`, `keptAnchorLines`).
+// range whose corner row or column was deleted, a name or a 3-D reference in place of a range) and what the editor does not move (the anchors inside a drawing that are
+// not objects of the sheet; the objects move with their cells, see `objects.ts`) is kept where the file put it, and told when the file is written and in the editor (`PreservedContent`, `keptAnchorLines`).
 
 import type { XlsxOpaqueBreak, XlsxOpaqueFragment, XlsxOpaqueIgnoredError, XlsxOpaquePart, XlsxOpaqueRel, XlsxOpaqueSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { isOpaqueHash, type OpaquePart } from '@b32nio/spindle-shared/opaque';
 import { sanitizePlainRegion } from './filters';
 import { isLineId } from './line-format';
 import { anchorRefs, columnLetters, resolveRefs, sanitizeAnchors, type KeptAnchorNote, type OpaqueAnchorData, type RefAnchorEnv, type RefResolveEnv, type RefScope } from './opaque-refs';
+import { objectItems, sanitizeRecordedDrawings, type RecordedDrawing, type SheetObject } from './objects';
 import type { MergedRegion } from './types';
 
 /** One manual page break: `id` is the id of the row (or column) the break is above (left of). */
@@ -60,6 +61,8 @@ export interface WorkbookOpaqueData {
   rels: XlsxOpaqueRel[];
   /** The places that hold plain ranges in the kept parts that have some (tables, pivot tables and caches, charts), by part name; `sheet` is the sheet a table or pivot table is on. */
   partAnchors?: OpaquePartAnchors[];
+  /** What the reader recorded of the objects of each drawing when the file was read (`RecordedDrawing`): the only spans the export writes over. */
+  drawingSpans?: RecordedDrawing[];
 }
 
 export interface OpaquePartAnchors {
@@ -193,7 +196,8 @@ export function sanitizeWorkbookOpaque(value: unknown): WorkbookOpaqueData | und
   const fragments = sanitizeFragments(value.fragments, MAX_SHEET_FRAGMENTS);
   const rels = sanitizeRels(value.rels) ?? [];
   const partAnchors = sanitizePartAnchors(value.partAnchors);
-  return parts.length > 0 || fragments.length > 0 || rels.length > 0 ? { parts, fragments, rels, ...(partAnchors ? { partAnchors } : {}) } : undefined;
+  const drawingSpans = sanitizeRecordedDrawings(value.drawingSpans);
+  return parts.length > 0 || fragments.length > 0 || rels.length > 0 ? { parts, fragments, rels, ...(partAnchors ? { partAnchors } : {}), ...(drawingSpans ? { drawingSpans } : {}) } : undefined;
 }
 
 function sanitizeBreaks(value: unknown): OpaqueBreakData[] | undefined {
@@ -293,13 +297,13 @@ export interface KeptNote {
   what: string;
   /** The range as the file had it (empty for what has no range of its own, an anchor inside a drawing). */
   range: string;
-  reason: KeptAnchorNote['reason'] | 'stays';
+  reason: KeptAnchorNote['reason'] | 'stays' | 'moved' | 'limit';
 }
 
-/** The elements whose own anchors sit inside a part the editor does not read: they stay where the file put them (plan S16 moves drawing objects). */
-const STAYS_PUT: ReadonlySet<string> = new Set(['drawing', 'legacyDrawing', 'controls', 'oleObjects', 'picture']);
+/** The elements whose own anchors sit inside a part the editor does not read: they stay where the file put them (the objects of a drawing are moved: `objects.ts`). */
+const STAYS_PUT: ReadonlySet<string> = new Set(['legacyDrawing', 'controls', 'oleObjects', 'picture']);
 
-/** Whether a kept sheet element holds anchors the editor does not move (plan S16 moves drawing objects). */
+/** Whether a kept sheet element holds anchors the editor does not move (the objects of a drawing are moved: `objects.ts`). */
 export const stayPut = (element: string): boolean => STAYS_PUT.has(element);
 
 /** A sheet's kept elements with the anchors at the positions they are at now (what the export writes), and what did not follow. An anchor whose row or column has been deleted is left out and told. */
@@ -424,14 +428,19 @@ export function tally(names: Iterable<string>): PreservedItem[] {
   return [...counts].map(([label, n]) => ({ label, count: n }));
 }
 
-/** The labels of a sheet's kept content. */
-export function sheetItems(data: SheetOpaqueData): PreservedItem[] {
-  const names = data.fragments.map((f) => f.element);
+/** The labels of a sheet's kept content. With `objects` (the sheet's drawing objects, S16) the drawing is listed by what is in it, and the anchors that are not objects are told. */
+export function sheetItems(data: SheetOpaqueData, objects?: { list: readonly SheetObject[]; rest?: number }): PreservedItem[] {
+  const names = data.fragments.filter((f) => objects === undefined || f.element !== 'drawing').map((f) => f.element);
   for (const rel of data.rels ?? []) names.push(rel.type.slice(rel.type.lastIndexOf('/') + 1));
   if (data.rowBreaks) names.push('rowBreaks');
   if (data.colBreaks) names.push('colBreaks');
   if (data.ignoredErrors) names.push('ignoredErrors');
-  return tally(names);
+  const items = tally(names);
+  if (objects !== undefined) {
+    items.push(...objectItems(objects.list));
+    if (objects.rest !== undefined && objects.rest > 0) items.push({ label: 'drawing objects that are kept as written, not drawn or moved', count: objects.rest });
+  }
+  return items;
 }
 
 /** The labels of the workbook's kept content. */

@@ -2,8 +2,8 @@
   "format": "xlsx",
   "items": [
     {
-      "count": 5,
-      "effect": "kept: stored unchanged and saved back; the image is not drawn and cannot be edited, and its place on the sheet does not follow rows or columns that are inserted or deleted (plan S16); a save tells it, with xlsx.package.keptAnchor",
+      "count": 1,
+      "effect": "kept: stored unchanged and saved back. A picture is shown read only and cannot be edited. A picture that is not drawn shows as a labelled placeholder where it is anchored on the sheet. Not drawn: a format a browser cannot draw (EMF, WMF, TIFF), a header with no pixels or zero of them, a sheet background, a picture in a cell, a picture in a group. Not drawn: an SVG that is over 256 KiB, or that does not pass the allow-list parse (only plain shapes, paths, text and gradients: no script, style, link, use, mask, nested image or filter, no entity, character reference, CDATA or document type, no address or data URL, no chain of clip paths, no dash array in a style, no reference to what the document does not hold, at most 32 references and 16 clip paths and gradients, and limits on elements, depth, path data, text and transforms; filters are refused because a blur over a large box costs the renderer more than its file). An SVG that passes is drawn; any other is a placeholder, because a browser decodes what an SVG holds at any size. A picture whose anchor the editor does not read (a value it cannot use, over the object limit, a drawing that is not UTF-8) shows nothing and stays where the file put it. A picture the file hides (`hidden` on its properties) is kept, hidden: it is not drawn and has no placeholder, and it is saved back as the file had it (ECMA-376 Part 1, 20.1.2.2.8 cNvPr: \"Specifies whether this DrawingML object shall be displayed\"; \"An application may have settings which allow this object to be viewed\"; Excel's behaviour is not verified (D8)).",
       "id": "xlsx.images",
       "label": "image(s)",
       "state": "kept",

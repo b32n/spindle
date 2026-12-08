@@ -279,6 +279,32 @@ export function normalizeWorkbook(data: unknown): JsonObject {
       outConfig.opaque = opaqueOut;
     }
 
+    // the objects of the sheet's drawing (S16) at the cells they are at (the ids are random): kind, anchor, name, alternative text, the parts, the verdict on a picture
+    if (asArray(config.objects).length > 0 || config.objectsRest !== undefined) {
+      const corner = (c: unknown): Json => {
+        const o = asObj(c);
+        return { at: cellAddress(rowOf(o.rowId) ?? -1, colOf(o.colId) ?? -1), ...(o.colOff !== 0 ? { colOff: o.colOff as number } : {}), ...(o.rowOff !== 0 ? { rowOff: o.rowOff as number } : {}) };
+      };
+      outConfig.objects = asArray(config.objects).map(asObj).map((o): Json => {
+        const anchor = asObj(o.anchor);
+        return {
+          kind: String(o.kind),
+          anchor: String(anchor.type),
+          ...(anchor.from ? { from: corner(anchor.from) } : {}),
+          ...(anchor.to ? { to: corner(anchor.to) } : {}),
+          ...(anchor.editAs ? { editAs: String(anchor.editAs) } : {}),
+          ...(anchor.pos ? { pos: anchor.pos as Json } : {}),
+          ...(o.size ? { size: o.size as Json } : {}),
+          ...(o.name !== undefined ? { name: String(o.name) } : {}),
+          ...(o.alt !== undefined ? { alt: String(o.alt) } : {}),
+          parts: asArray(o.partRefs).map((r) => String(asObj(r).name)),
+          ...(o.image ? { image: o.image as Json } : {}),
+          ...(o.crop ? { crop: o.crop as Json } : {}),
+        };
+      });
+      if (config.objectsRest !== undefined) outConfig.objectsRest = Number(config.objectsRest);
+    }
+
     const threads = asArray(sheet.threads)
       .map(asObj)
       .map((t) => {

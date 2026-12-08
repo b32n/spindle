@@ -79,9 +79,22 @@ describe('limits', () => {
       maxOpaquePartBytes: 16 * MB,
       maxOpaqueTotalBytes: 64 * MB,
       maxOpaqueParts: 10_000,
+      maxObjects: 20_000,
+      maxImages: 2_000,
+      maxImageBytes: 8 * MB,
+      maxImageTotalBytes: 32 * MB,
+      maxImagePixels: 25_000_000,
+      maxImageTotalPixels: 64_000_000,
     });
     expect(resolveLimits()).toEqual(DEFAULT_IMPORT_LIMITS);
     expect(resolveLimits({ maxEntries: 3 })).toEqual({ ...DEFAULT_IMPORT_LIMITS, maxEntries: 3 });
+    // a limit that is not a number from 0 up is the default, not a cap taken away (every comparison with undefined or NaN is false), and a limit of 0 is a cap of 0
+    const bad = { maxImages: undefined, maxObjects: Number.NaN, maxImageBytes: -1, maxImagePixels: Number.POSITIVE_INFINITY, maxEntries: '3' as unknown as number, maxCells: null as unknown as number, maxImageTotalPixels: 0 };
+    expect(resolveLimits(bad)).toEqual({ ...DEFAULT_IMPORT_LIMITS, maxImageTotalPixels: 0 });
+    expect(resolveLimits(null as unknown as undefined)).toEqual(DEFAULT_IMPORT_LIMITS);
+    expect(resolveLimits({ maxObjects: 5.5 }).maxObjects).toBe(5.5);
+    // (the defaults object is not changed, nor shared)
+    expect(resolveLimits()).not.toBe(DEFAULT_IMPORT_LIMITS);
   });
 });
 

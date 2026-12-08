@@ -129,6 +129,18 @@ export interface ImportLimits {
   maxOpaqueTotalBytes: number;
   /** XLSX only. Parts kept as written over the whole package (one element may also keep at most 256 parts, through relationships at most 8 deep). Past it the elements that do not fit are left out whole. */
   maxOpaqueParts: number;
+  /** XLSX only. Objects of drawings (pictures, charts, shapes, text boxes, controls) the editor draws and moves, over the workbook. The rest of a drawing's anchors stay in it, kept as written (not drawn, not moved), with a loss item. */
+  maxObjects: number;
+  /** XLSX only. Pictures drawn over the workbook. The others are kept and shown as a placeholder, with a loss item. */
+  maxImages: number;
+  /** XLSX only. Bytes of one picture that is drawn (a larger one is a placeholder: it is held as a data URL by the page). */
+  maxImageBytes: number;
+  /** XLSX only. Bytes of all the pictures that are drawn, together (equal images count once each time they are drawn). */
+  maxImageTotalBytes: number;
+  /** XLSX only. Pixels (width times height, from the image's own header) of one picture that is drawn: a small file can decode to far more memory than its size. */
+  maxImagePixels: number;
+  /** XLSX only. Pixels of all the pictures that are drawn, together (a part named by many anchors counts once; an SVG counts as 1,000,000): what a view has to decode when it shows them all, which a small file can make very large with many images that each pass `maxImagePixels`. */
+  maxImageTotalPixels: number;
 }
 
 /**
@@ -175,6 +187,12 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxOpaquePartBytes: 16 * MB,
   maxOpaqueTotalBytes: 64 * MB,
   maxOpaqueParts: 10_000,
+  maxObjects: 20_000,
+  maxImages: 2_000,
+  maxImageBytes: 8 * MB,
+  maxImageTotalBytes: 32 * MB,
+  maxImagePixels: 25_000_000,
+  maxImageTotalPixels: 64_000_000,
 };
 
 export interface SafeZipOptions {
@@ -183,7 +201,19 @@ export interface SafeZipOptions {
   target?: string;
 }
 
-export const resolveLimits = (limits?: Partial<ImportLimits>): ImportLimits => ({ ...DEFAULT_IMPORT_LIMITS, ...limits });
+/**
+ * The limits of an import: the defaults, with each limit the caller gave that is a number from 0 up (0 cuts everything). One that is `undefined`, not a number, `NaN`, negative or infinite is
+ * the default: a spread of the options would let `{ maxImages: undefined }` or a `NaN` take a cap away, since every comparison with either is false.
+ */
+export function resolveLimits(limits?: Partial<ImportLimits>): ImportLimits {
+  const out: ImportLimits = { ...DEFAULT_IMPORT_LIMITS };
+  if (limits === undefined || limits === null) return out;
+  for (const key of Object.keys(DEFAULT_IMPORT_LIMITS) as Array<keyof ImportLimits>) {
+    const value = limits[key];
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0) out[key] = value;
+  }
+  return out;
+}
 
 const mb = (n: number): string => (n >= MB ? `${Math.round(n / MB)} MB` : `${n} bytes`);
 

@@ -1,0 +1,108 @@
+{
+  "importError": false,
+  "package": "zip",
+  "parts": [
+    {
+      "name": "[Content_Types].xml",
+      "rule": "package.contentTypes",
+      "status": "mapped"
+    },
+    {
+      "name": "_rels/.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "docProps/app.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "docProps/core.xml",
+      "rule": "docProps",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/_rels/workbook.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/charts/chart1.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/drawings/_rels/drawing1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/drawings/drawing1.xml",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/media/image1.png",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/media/image2.jpg",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/media/image3.svg",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/media/image4.emf",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/media/image5.gif",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/media/image6.png",
+      "rule": "opaque",
+      "status": "opaque"
+    },
+    {
+      "name": "xl/sharedStrings.xml",
+      "rule": "sharedStrings",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/styles.xml",
+      "rule": "styles",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/workbook.xml",
+      "rule": "workbook",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/_rels/sheet1.xml.rels",
+      "rule": "package.relationships",
+      "status": "mapped"
+    },
+    {
+      "name": "xl/worksheets/sheet1.xml",
+      "rule": "worksheet",
+      "status": "mapped"
+    }
+  ],
+  "totals": {
+    "dropped": 0,
+    "mapped": 11,
+    "opaque": 8,
+    "total": 19,
+    "unaccounted": 0
+  }
+}

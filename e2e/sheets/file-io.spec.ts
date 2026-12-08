@@ -14,6 +14,7 @@ import {
 } from '../support/file-io';
 import { dumpWorkbook } from '../support/sheets-dump';
 import { buildXlsx, readXlsx } from '../support/xlsx-package';
+import { sniffImage, svgOverBudget } from '../../packages/shared/src/image-sniff';
 
 const OPEN = 'Open file (.xlsx, .csv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
@@ -575,9 +576,7 @@ test.describe('sheets: file open / download round-trips', () => {
     await button.focus();
     await page.keyboard.press('Enter');
     await expect(panel).toBeVisible();
-    await expect(page.getByTestId('preserved-sheet')).toContainText(
-      'drawing (charts, shapes, images)'
-    );
+    await expect(page.getByTestId('preserved-sheet')).toContainText('charts (kept, not editable)');
     await page.keyboard.press('Escape');
     await expect(panel).toBeHidden();
     await expect(button).toBeFocused();
@@ -711,6 +710,722 @@ test.describe('sheets: file open / download round-trips', () => {
     await page.keyboard.press('Escape');
     const kept = await sparkRanges(await downloadXlsx(page));
     expect(kept[0]).toBe('Sparks!B2:E2');
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-33 a workbook with pictures and a chart: the pictures are drawn read only, the chart and the shape are labelled placeholders over the grid, the keyboard still moves the selection, and the download keeps every part', async ({
+    page,
+  }) => {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const original = await JSZip.loadAsync(await readFile(path.join(root, 'grid-objects.xlsx')));
+    await openViaChooser(page, OPEN, {
+      name: 'grid-objects.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: await readFile(path.join(root, 'grid-objects.xlsx')),
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+
+    // the overlay is in the page as DOM: a picture is an image with the alternative text of the file, the chart is a placeholder whose label is text
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    const png = objects.getByRole('img', { name: 'Red square' });
+    await expect(png).toBeVisible();
+    await expect
+      .poll(() => png.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth))
+      .toBe(32);
+    await expect(objects.getByRole('img', { name: 'Cropped photo' })).toBeVisible();
+    await expect(objects.getByRole('img', { name: 'Hostile SVG' })).toBeVisible();
+    await expect(objects.getByText('Chart (kept, not editable)')).toBeVisible();
+    await expect(objects.getByText('Shape (kept, not editable)')).toBeVisible();
+    await expect(objects.getByText('Text box (kept, not editable)')).toBeVisible();
+    // the picture in a format no browser draws is a placeholder too
+    await expect(objects.getByText('Picture (kept, not drawn)')).toBeVisible();
+    // (the script of the SVG that is only the svgBlip of the picture "Hostile SVG" is never loaded: the PNG is the picture. An SVG as the primary image is S-FIO-34.)
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __spindleSvgScriptRan?: boolean }).__spindleSvgScriptRan
+      )
+    ).toBeUndefined();
+    // nothing in the overlay takes the pointer or the focus
+    expect(await objects.evaluate((el) => getComputedStyle(el).pointerEvents)).toBe('none');
+    expect(await objects.locator('[tabindex]').count()).toBe(0);
+
+    // the grid is used as it was: a click selects a cell and the keys move the selection
+    await sheet.clickCell(0, 0);
+    await expect.poll(() => sheet.selectionLabel()).toBe('A1');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('ArrowRight');
+    await expect.poll(() => sheet.selectionLabel()).toBe('B2');
+
+    // the list says what is kept, the pictures as shown and read only
+    await page.getByTestId('preserved-content-button').click();
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'pictures (shown, not editable)'
+    );
+    await expect(page.getByTestId('preserved-sheet')).toContainText('charts (kept, not editable)');
+    await page.keyboard.press('Escape');
+
+    // the download keeps the parts of the pictures and of the chart, as they were
+    const file = await downloadXlsx(page);
+    const saved = await JSZip.loadAsync(file.bytes);
+    const kept = Object.keys(original.files).filter((n) => /^xl\/(media|charts)\/[^/]+$/.test(n));
+    // (five pictures and the chart, and the PNG that is the picture of the SVG with a script as its svgBlip extension)
+    expect(kept.length).toBe(7);
+    for (const name of kept) {
+      expect(saved.file(name), name).not.toBeNull();
+      expect(
+        Buffer.from(await (saved.file(name) as JSZip.JSZipObject).async('uint8array')).equals(
+          Buffer.from(await (original.file(name) as JSZip.JSZipObject).async('uint8array'))
+        ),
+        name
+      ).toBe(true);
+    }
+    expect(saved.file('xl/drawings/drawing1.xml')).not.toBeNull();
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-34 pictures whose primary image is an SVG: the seven that are not purely graphical (a script and a nested PNG, character references, a nested PNG hidden between a comment or a text that hold xmlns=", a blur filter, a chain of 300 clip paths used by 300 rects, a dash array in a style) are placeholders (no image element, no script, no decoding, and shown at once: the chain freezes a browser for seconds if it is drawn), and the plain one is drawn', async ({
+    page,
+  }) => {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const file = await readFile(path.join(root, 'grid-hostile-svg.xlsx'));
+    await openViaChooser(page, OPEN, {
+      name: 'grid-hostile-svg.xlsx',
+      mimeType: XLSX_MIME,
+      buffer: file,
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+    const imported = Date.now();
+
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    // the plain SVG is an image, and it is decoded by the browser (it has its size)
+    const plain = objects.getByRole('img', { name: 'Plain SVG' });
+    await expect(plain).toBeVisible();
+    await expect
+      .poll(() => plain.evaluate((el: HTMLImageElement) => el.complete && el.naturalWidth))
+      .toBeGreaterThan(0);
+    // the two that load other content are placeholders: no image element is made for either, so the browser never reads the SVG, never runs its script and never decodes what it holds
+    await expect(objects.getByRole('img', { name: 'Script SVG' })).toHaveCount(0);
+    for (const name of [
+      'Entity SVG',
+      'Comment SVG',
+      'Text SVG',
+      'Filter SVG',
+      'Clip chain SVG',
+      'Style dash SVG',
+    ])
+      await expect(objects.getByRole('img', { name })).toHaveCount(0);
+    await expect(objects.getByText('Picture (kept, not drawn)')).toHaveCount(7);
+    // (the chain of clip paths is not drawn, so the tab is not held by it: all are in view within a bound that a drawn chain, 9 to 19 s in Chrome, would miss. The decision itself is asserted by the unit tests)
+    expect(Date.now() - imported).toBeLessThan(8000);
+    // the only image in the overlay is the plain one, and no element of it has a background
+    await expect(objects.locator('img')).toHaveCount(1);
+    expect(
+      await objects.evaluate(
+        (el) =>
+          [...el.querySelectorAll('*')].filter(
+            (e) => getComputedStyle(e).backgroundImage !== 'none'
+          ).length
+      )
+    ).toBe(0);
+    // give the page time to run anything a browser would have run, then look at the flag the script sets
+    await page.waitForTimeout(500);
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __spindleSvgScriptRan?: boolean }).__spindleSvgScriptRan
+      )
+    ).toBeUndefined();
+
+    // the list says seven pictures are kept and not drawn (and one is shown), and the download keeps all eight images as they were
+    await page.getByTestId('preserved-content-button').click();
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'pictures (shown, not editable)'
+    );
+    await expect(page.getByTestId('preserved-sheet')).toContainText(
+      'pictures (kept, not drawn) (7)'
+    );
+    await page.keyboard.press('Escape');
+    const original = await JSZip.loadAsync(file);
+    const saved = await JSZip.loadAsync((await downloadXlsx(page)).bytes);
+    const kept = Object.keys(original.files).filter((n) => /^xl\/media\/[^/]+$/.test(n));
+    expect(kept).toHaveLength(8);
+    for (const name of kept) {
+      expect(saved.file(name), name).not.toBeNull();
+      expect(
+        Buffer.from(await (saved.file(name) as JSZip.JSZipObject).async('uint8array')).equals(
+          Buffer.from(await (original.file(name) as JSZip.JSZipObject).async('uint8array'))
+        ),
+        name
+      ).toBe(true);
+    }
+    expect(pageErrors).toEqual([]);
+  });
+
+  // The grid-svg-budget fixture with its heavy part (image2.svg) replaced and more SVG parts added, each a picture of its own at `size` px from row `row`.
+  async function svgBudgetFile(
+    heavy: string,
+    extra: Array<{ svg: string; name: string; w: number; h: number; row: number }>,
+    heavySize?: { w: number; h: number }
+  ): Promise<Buffer> {
+    const root = path.resolve(__dirname, '../../fixtures/xlsx');
+    const zip = await JSZip.loadAsync(await readFile(path.join(root, 'grid-svg-budget.xlsx')));
+    zip.file('xl/media/image2.svg', heavy);
+    let rels = await (zip.file('xl/drawings/_rels/drawing1.xml.rels') as JSZip.JSZipObject).async(
+      'string'
+    );
+    let drawing = await (zip.file('xl/drawings/drawing1.xml') as JSZip.JSZipObject).async('string');
+    const anchors = drawing.match(/<xdr:oneCellAnchor>.*?<\/xdr:oneCellAnchor>/g) as string[];
+    expect(anchors).toHaveLength(4);
+    if (heavySize !== undefined)
+      drawing = drawing.replace(
+        anchors[1],
+        anchors[1].replace(
+          `cx="${1200 * 9525}" cy="${800 * 9525}"`,
+          `cx="${heavySize.w * 9525}" cy="${heavySize.h * 9525}"`
+        )
+      );
+    let added = '';
+    extra.forEach((e, i) => {
+      zip.file(`xl/media/extra${i}.svg`, e.svg);
+      rels = rels.replace(
+        '</Relationships>',
+        `<Relationship Id="rIdX${i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/extra${i}.svg"/></Relationships>`
+      );
+      added += anchors[1]
+        .replace(/r:embed="[^"]*"/, `r:embed="rIdX${i}"`)
+        .replace(`cx="${1200 * 9525}" cy="${800 * 9525}"`, `cx="${e.w * 9525}" cy="${e.h * 9525}"`)
+        .replace(/<xdr:row>\d+<\/xdr:row>/, `<xdr:row>${e.row}</xdr:row>`)
+        .replace(
+          /cNvPr id="\d+" name="[^"]*" descr="[^"]*"/,
+          `cNvPr id="${400 + i}" name="${e.name}" descr="${e.name}"`
+        );
+    });
+    drawing = drawing.replace('</xdr:wsDr>', `${added}</xdr:wsDr>`);
+    zip.file('xl/drawings/_rels/drawing1.xml.rels', rels);
+    zip.file('xl/drawings/drawing1.xml', drawing);
+    return zip.generateAsync({ type: 'nodebuffer' });
+  }
+  async function openSvgBudgetFile(page: Page, buffer: Buffer): Promise<void> {
+    await openViaChooser(page, OPEN, {
+      name: 'grid-svg-paint.xlsx',
+      mimeType: XLSX_MIME,
+      buffer,
+    });
+    await page
+      .getByRole('dialog', { name: /Import/ })
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+  }
+  // a tick every 50 ms in the page: the longest gap between two is how long the page did not answer (reset it with `__gap = 0`)
+  const startTicks = (page: Page) =>
+    page.evaluate(() => {
+      const w = window as unknown as { __gap: number };
+      w.__gap = 0;
+      let last = performance.now();
+      setInterval(() => {
+        const now = performance.now();
+        w.__gap = Math.max(w.__gap, now - last);
+        last = now;
+      }, 50);
+    });
+
+  const NS = 'xmlns="http://www.w3.org/2000/svg"';
+  const GRADIENT =
+    '<linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>';
+  const polylines = (n: number): string =>
+    `<svg ${NS} viewBox="0 0 1000 1000"><defs>${GRADIENT}</defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(n)}</g></svg>`;
+  let seed = 1;
+  const rnd = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 1000;
+  const lpath = (n: number, digits = false): string => {
+    let d = 'M1 1 L';
+    for (let i = 0; i < n; i++) d += digits ? `${rnd() % 10} ${rnd() % 10} ` : `${rnd()} ${rnd()} `;
+    return d;
+  };
+  // whether sniffImage draws an SVG of the text at a bitmap of `px` pixels, and the most of a shape that it does
+  const admittedAt = (svg: string, px: number): boolean => {
+    const info = sniffImage(Buffer.from(svg));
+    return (
+      info.refused === undefined && info.weight !== undefined && !svgOverBudget(info.weight, px)
+    );
+  };
+  const largest = (make: (n: number) => string, px: number): number => {
+    let lo = 0;
+    let hi = 1;
+    while (hi < 8192 && admittedAt(make(hi), px)) [lo, hi] = [hi, hi * 2];
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (admittedAt(make(mid), px)) lo = mid;
+      else hi = mid;
+    }
+    return lo;
+  };
+  // the review-8 path: one path of about 99 KB of random segments, evenodd, a stroke of 40, round joins, 50% opacity (7.1 s in a canvas of 1200 x 800)
+  const r8Path = (): string =>
+    `<svg ${NS} viewBox="0 0 1000 1000"><path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${lpath(24000, true)}"/></svg>`;
+
+  test('S-FIO-35 an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (polylines of a gradient, a wide round stroke and an opacity) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shapes of reviews 7 and 8 (1,800 polylines; one path of 99 KB, evenodd and a wide stroke) are labelled placeholders that paint nothing', async ({
+    page,
+  }) => {
+    // the heavy part of the fixture becomes the most polylines the budget admits at 1000 x 600 px (it is charged as the bitmap of that box)
+    const worstN = largest((n) => polylines(n), 1000 * 600);
+    expect(worstN).toBeGreaterThan(0);
+    expect(admittedAt(polylines(worstN + 1), 1000 * 600)).toBe(false);
+    const file = await svgBudgetFile(
+      polylines(worstN),
+      [
+        { svg: polylines(1800), name: 'Review 7', w: 1200, h: 800, row: 2 },
+        { svg: r8Path(), name: 'Review 8', w: 1200, h: 800, row: 3 },
+      ],
+      { w: 1000, h: 600 }
+    );
+    await startTicks(page);
+    await openSvgBudgetFile(page, file);
+
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    // the worst admitted shape is drawn (as the PNG bitmap it is painted into, never the SVG), and decoded at the size of its box
+    const worst = objects.getByRole('img', { name: 'Heavy chart', exact: true });
+    await expect(worst).toBeVisible();
+    const src = await worst.getAttribute('src');
+    expect(src?.startsWith('data:image/png;base64,')).toBe(true);
+    // (the bitmap is the box taken down by halves until its pixels fit the view, its longer side at a bucket (4.4% apart): 1000 x 600 in a view of 0.6 million pixels or more, so the size depends on the window)
+    const [naturalW, naturalH] = await worst.evaluate((el: HTMLImageElement) => [
+      el.naturalWidth,
+      el.naturalHeight,
+    ]);
+    expect(naturalW).toBeLessThanOrEqual(1000);
+    expect(naturalW).toBeGreaterThan(40);
+    expect(Math.abs(naturalH - (naturalW * 600) / 1000)).toBeLessThanOrEqual(1);
+    // the shapes of reviews 7 and 8 are placeholders that name the loss id; no image element is made for them
+    await expect(objects.getByRole('img', { name: 'Review 7' })).toHaveCount(0);
+    await expect(objects.getByRole('img', { name: 'Review 8' })).toHaveCount(0);
+    await expect(
+      objects.getByText('an SVG over the paint budget of one picture, xlsx.images.svgOverBudget')
+    ).toHaveCount(2);
+    // the page answered while all this was painted (a paint of the shape of review 7 at this size takes 1.5 s and more, and of review 8 7 s)
+    const gap = await page.evaluate(() => (window as unknown as { __gap: number }).__gap);
+    expect(gap, `the longest gap between two ticks of the page: ${gap} ms`).toBeLessThan(2500);
+
+    // a scroll paints no SVG: the same bitmap is shown
+    const box = (await sheet.canvas.boundingBox()) as { x: number; y: number };
+    await page.mouse.move(box.x + 300, box.y + 200);
+    for (const dy of [60, 60, -60]) {
+      await page.mouse.wheel(0, dy);
+      await expect.poll(() => worst.getAttribute('src')).toBe(src);
+    }
+    expect(await worst.getAttribute('src')).toBe(src);
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('S-FIO-36 the worst SVG the paint budget admits of each shape paints in under 250 ms at its box (800 x 500 px, the 0.4 MP of the largest bitmap, unless it names a smaller; decode and PNG encode included, the first paint on a fresh page, cold), and the path of review 8 and the text of review 9 are refused', async ({
+    page,
+    browser,
+    browserName,
+  }) => {
+    // five fresh contexts for each of the families, on every engine
+    test.setTimeout(600_000);
+    const rects = (n: number, a: string): string =>
+      Array.from({ length: n }, () => `<rect ${a} x="0" y="0" width="1000" height="1000"/>`).join(
+        ''
+      );
+    const doc = (body: string, defs = ''): string =>
+      `<svg ${NS} viewBox="0 0 1000 1000"><defs>${defs}</defs>${body}</svg>`;
+    const stops = (n: number): string =>
+      Array.from(
+        { length: n },
+        (_, i) =>
+          `<stop offset="${(i / n).toFixed(4)}" stop-color="#${((i * 977) % 4096).toString(16).padStart(3, '0')}"/>`
+      ).join('');
+    const clipped = (clip: string, uses = 3): string =>
+      doc(
+        Array.from(
+          { length: uses },
+          () => '<rect clip-path="url(#c)" width="1000" height="1000" fill="#369"/>'
+        ).join(''),
+        `<clipPath id="c">${clip}</clipPath>`
+      );
+    const glyphs = (n: number, from: number): string =>
+      Array.from({ length: n }, (_, i) => String.fromCodePoint(from + i)).join('');
+    const alnum = '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+    // n distinct letters (the model admits 24)
+    const letters = (n: number): string => alnum.slice(0, Math.min(n, alnum.length));
+    const text = (n: number, size: number, chars: string, attrs = ''): string =>
+      doc(`<text x="0" y="900" font-size="${size}" fill="#369"${attrs}>${chars}</text>`);
+    const GRAD_SPREAD = (open: string, close: string): string => `${open}${stops(40)}${close}`;
+    const grads = (n: number, def: string): string =>
+      doc(`<g fill="url(#g)">${rects(n, '')}</g>`, def);
+    // a family is a shape of n units, painted into a canvas of its own box (at the 800 x 500 px of the largest bitmap, 0.4 MP, unless it names one: a box under 250,000 px is charged as that)
+    type Family =
+      | ((n: number) => string)
+      | { make: (n: number) => string; box: [number, number]; logged?: boolean };
+    const BIG: [number, number] = [800, 500];
+    const families: Record<string, Family> = {
+      // review 14: text is admitted up to a tenth of its picture (the data says 109 ms at most on WebKit over every sweep, against 138 at 0.5 and 279 at 2.67) and 24 distinct glyphs
+      'text, distinct letters, size 100 (a tenth of the picture)': (n) => text(n, 100, letters(n)),
+      'text, distinct letters, size 12': (n) => text(n, 12, letters(n)),
+      'text, distinct letters, stroke 4 and opacity .5': (n) =>
+        text(n, 100, letters(n), ' stroke="#000" stroke-width="4" opacity=".5"'),
+      'text, distinct letters, inside a clip path': (n) =>
+        doc(
+          `<g clip-path="url(#c)"><text x="0" y="900" font-size="100" fill="#369">${letters(n)}</text></g>`,
+          '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
+        ),
+      'text, one glyph repeated, size 100': (n) => text(n, 100, 'W'.repeat(n)),
+      'text, letters at a scale of 3 (a transform)': (n) =>
+        doc(
+          `<g transform="scale(3)"><text x="0" y="300" font-size="33" fill="#369">${letters(n)}</text></g>`
+        ),
+      ...Object.fromEntries(
+        [12, 50, 100].map((size) => [
+          `text, size sweep ${size}, distinct letters`,
+          { make: (n: number) => text(n, size, letters(n)), box: BIG },
+        ])
+      ),
+      'rects, linear gradient of a tiny vector, repeat, 16 stops (600 x 400)': {
+        make: (n) =>
+          grads(
+            n,
+            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
+          ),
+        box: [600, 400],
+      },
+      'logged, refused (not asserted): one rect, plain radial gradient, 2 stops (600 x 400)': {
+        make: (n) =>
+          grads(
+            n,
+            '<radialGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></radialGradient>'
+          ),
+        box: [600, 400],
+        logged: true,
+      },
+      'small box 500 x 500 (the 250,000 px floor): letters, size 100': {
+        make: (n) => text(n, 100, letters(n)),
+        box: [500, 500],
+      },
+      'small box 600 x 400: letters, size 100, stroke 4': {
+        make: (n) => text(n, 100, letters(n), ' stroke="#000" stroke-width="4"'),
+        box: [600, 400],
+      },
+      'small box 500 x 500: distinct letters at size 12': {
+        make: (n) => text(n, 12, letters(n)),
+        box: [500, 500],
+      },
+      'path, plain fill': (n) => doc(`<path fill="#369" d="${lpath(n)}"/>`),
+      'path, stroke 40, round joins': (n) =>
+        doc(
+          `<path fill="none" stroke="#000" stroke-width="40" stroke-linejoin="round" stroke-linecap="round" d="${lpath(n)}"/>`
+        ),
+      'path, stroke 900': (n) =>
+        doc(
+          `<path fill="none" stroke="#000" stroke-width="900" stroke-linejoin="round" d="${lpath(n)}"/>`
+        ),
+      'path, evenodd fill': (n) => doc(`<path fill="#369" fill-rule="evenodd" d="${lpath(n)}"/>`),
+      'path of review 8 (evenodd, stroke 40, opacity .5)': (n) =>
+        doc(
+          `<path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${lpath(n)}"/>`
+        ),
+      'rects, full cover': (n) => doc(rects(n, 'fill="#369"')),
+      'rects, stroke 1e9': (n) =>
+        doc(
+          rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
+        ),
+      'rects, gradient of 16 stops (600 x 400)': {
+        make: (n) =>
+          doc(
+            `<g fill="url(#g)">${rects(n, '')}</g>`,
+            `<linearGradient id="g">${stops(16)}</linearGradient>`
+          ),
+        box: [600, 400],
+      },
+      'polylines of review 7 (inherited gradient, stroke 900, opacity .6) (600 x 400)': {
+        make: (n) =>
+          doc(
+            `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
+            GRADIENT
+          ),
+        box: [600, 400],
+      },
+      'rects, opacity layers': (n) =>
+        doc(
+          rects(
+            n,
+            'fill="#369" stroke="#000" stroke-width="10" stroke-linejoin="round" opacity=".6"'
+          )
+        ),
+      'groups of opacity, a rect with fill and stroke opacity in each': (n) =>
+        doc(
+          Array.from(
+            { length: n },
+            () =>
+              '<g opacity=".6"><rect width="1000" height="1000" fill="#369" stroke="#000" stroke-width="10" fill-opacity=".5" stroke-opacity=".5"/></g>'
+          ).join('')
+        ),
+      'text, stacked, size 100, stroke 4': (n) =>
+        doc(
+          `<text x="0" y="900" font-size="100" fill="#369" stroke="#000" stroke-width="4" stroke-linejoin="round">${Array.from({ length: n }, () => '<tspan x="0" y="900">W</tspan>').join('')}</text>`
+        ),
+      'text, one run, characters placed one by one': (n) =>
+        doc(
+          `<text x="${Array.from({ length: Math.min(n, 1999) }, () => '0').join(' ')}" y="900" font-size="100" fill="#369" stroke="#000" stroke-width="4">${'W'.repeat(Math.min(n, 1999))}</text>`
+        ),
+      'clip path, n uses of a clip of one circle': (n) =>
+        clipped('<circle cx="500" cy="500" r="300"/>', n),
+      'clip path of one path, 3 uses': (n) => clipped(`<path d="${lpath(n)}"/>`),
+      'clip path of one evenodd path, 3 uses (600 x 400)': {
+        make: (n) => clipped(`<path clip-rule="evenodd" d="${lpath(n)}"/>`),
+        box: [600, 400],
+      },
+      'clip path of circles, 3 uses': (n) =>
+        clipped(
+          Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
+        ),
+    };
+    const COLD_RUNS = 5;
+    const measured: string[] = [];
+    const medians: number[] = [];
+    let worstMs = 0;
+    for (const [name, family] of Object.entries(families)) {
+      const { make, box, logged } =
+        typeof family === 'function'
+          ? { make: family, box: BIG, logged: false }
+          : { logged: false, ...family };
+      // a logged shape is refused by the budget (a radial gradient: its first paint in WebKit is 317 to 335 ms whatever it holds): it is painted once and printed, and nothing is asserted of its time
+      const n = logged ? 1 : largest(make, box[0] * box[1]);
+      expect.soft(n, name).toBeGreaterThan(0);
+      seed = 1;
+      const svg = make(n);
+      expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(!logged);
+      // each family on FIVE fresh contexts and pages in turn (an engine's glyph and gradient caches are cold: the first paint is the one a user sees), nothing warmed up: the five cold times are recorded; every one must be under 250 ms (the bound), and the median is the calibration output (166 ms on WebKit, the 250 ms bound with a margin of 1.5), printed and annotated, not asserted (a shared runner swings 2 to 4 times on the same content)
+      const times: number[] = [];
+      for (let k = 0; k < COLD_RUNS; k++) {
+        const fresh = await browser.newContext();
+        try {
+          times.push(
+            await (
+              await fresh.newPage()
+            ).evaluate(
+              async ({ svg, w, h }) => {
+                const t0 = performance.now();
+                const img = new Image();
+                img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+                await img.decode();
+                const canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+                canvas.toDataURL('image/png');
+                return performance.now() - t0;
+              },
+              { svg, w: box[0], h: box[1] }
+            )
+          );
+        } finally {
+          await fresh.close();
+        }
+      }
+      const sorted = [...times].sort((x, y) => x - y).map(Math.round);
+      const cold = sorted[sorted.length - 1];
+      const median = sorted[Math.floor(sorted.length / 2)];
+      if (!logged) {
+        worstMs = Math.max(worstMs, cold);
+        medians.push(median);
+      }
+      const line = `${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, cold x${COLD_RUNS} ${times.map(Math.round)} ms, median ${median} ms`;
+      measured.push(line);
+      console.log(`S-FIO-36 ${browserName} ${line}`);
+      // (soft: every family is measured and printed in one run, the failures are all of them)
+      if (!logged) expect.soft(cold, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
+    }
+    test.info().annotations.push({
+      type: 'measured',
+      description: `${measured.join('; ')}; worst cold ${worstMs} ms; worst median ${Math.max(...medians)} ms`,
+    });
+    console.log(
+      `S-FIO-36 ${browserName} worst cold ${worstMs} ms, worst median ${Math.max(...medians)} ms`
+    );
+
+    // the shapes whose one painted element is over the budget at every box (a radial gradient that spreads or has a focal point, 40 stops: 194 to 224 ms in WebKit at 0.24 MP for one rect; text of a size far past the picture): kept, not drawn
+    const refusedShapes: Record<string, string> = {
+      'one rect, radial gradient with a focal point, reflect, 40 stops': grads(
+        1,
+        GRAD_SPREAD(
+          '<radialGradient id="g" cx=".5" cy=".5" r=".5" fx=".99" fy=".99" spreadMethod="reflect">',
+          '</radialGradient>'
+        )
+      ),
+      'one rect, radial gradient of a tiny radius, repeat, 40 stops': grads(
+        1,
+        GRAD_SPREAD('<radialGradient id="g" r=".002" spreadMethod="repeat">', '</radialGradient>')
+      ),
+      'one rect, plain radial gradient, 40 stops': grads(
+        1,
+        GRAD_SPREAD('<radialGradient id="g">', '</radialGradient>')
+      ),
+      'one rect, plain radial gradient, 2 stops': grads(
+        1,
+        '<radialGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></radialGradient>'
+      ),
+      'two distinct emoji at size 2000': text(2, 2000, glyphs(2, 0x1f300)),
+      // review 14: the worst cold paints over every sweep (ASCII at 0.3 232 ms, 0.8 279 ms, with a stroke of 30 261 ms, at a scale of 3 180 ms, four times the picture 141 ms) and a gradient of 40 stops (257 ms for two rects)
+      'ASCII at size 300': text(5, 300, 'abcde'),
+      'ASCII at size 800': text(5, 800, 'abcde'),
+      'ASCII at size 101 (past a tenth)': text(1, 101, 'a'),
+      'ASCII, stroke 30 and opacity .5, size 600': text(
+        5,
+        600,
+        'abcde',
+        ' stroke="#000" stroke-width="30" opacity=".5"'
+      ),
+      'ASCII at a scale of 3, size 266': doc(
+        '<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">abcde</text></g>'
+      ),
+      'more than 24 distinct letters at size 12': text(25, 12, letters(25)),
+      'rects, gradient of 40 stops': grads(
+        1,
+        `<linearGradient id="g">${stops(40)}</linearGradient>`
+      ),
+    };
+    for (const [name, svg] of Object.entries(refusedShapes))
+      for (const px of [800 * 500, 600 * 400, 500 * 500, 150 * 100, 1])
+        expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
+
+    // text that holds a glyph at or above U+0080 (an emoji, a symbol, CJK, Cyrillic, accented Latin) is a placeholder at every box and size: the first one a WebKit process paints costs 180 to 300 ms whatever it is (280 ms for one emoji at 800 px, 190 ms at 12 px, 214 ms for an arrow, 277 ms for one CJK glyph at 800 px, 204 ms for ten at 300 px and 195 ms for ten accented Latin letters at 300 px; E2E runs 47868617666, 47884758538, 47887747477, 47893280501, 47897454778)
+    for (const [name, svg] of Object.entries({
+      'one emoji at 1000': text(1, 1000, glyphs(1, 0x1f300)),
+      'one emoji at 12': text(1, 12, glyphs(1, 0x1f300)),
+      'one emoji at 800': text(1, 800, glyphs(1, 0x1f300)),
+      'one arrow': text(1, 800, glyphs(1, 0x2190)),
+      'one CJK glyph at 800': text(1, 800, glyphs(1, 0x4e00)),
+      'one CJK glyph at 12': text(1, 12, glyphs(1, 0x4e00)),
+      'one accented Latin letter at 100': text(1, 100, '\u00e9'),
+      'ten accented Latin letters at 300': text(10, 300, glyphs(10, 0xc0)),
+      'one Cyrillic letter': text(1, 100, 'Ж'),
+      'one emoji in a clip path': doc(
+        `<g clip-path="url(#c)"><text x="0" y="900" font-size="800" fill="#369">${glyphs(1, 0x1f300)}</text></g>`,
+        '<clipPath id="c"><rect width="1000" height="1000"/></clipPath>'
+      ),
+      'a gradient of 100 stops, one rect': grads(
+        1,
+        `<linearGradient id="g">${stops(100)}</linearGradient>`
+      ),
+    }))
+      for (const px of [800 * 500, 1500 * 1000, 600 * 400, 150 * 100, 1])
+        expect(admittedAt(svg, px), `${name}, ${px} px`).toBe(false);
+
+    // the path of review 8 (7.1 s in a canvas of 1200 x 800) is refused at that box and at any other
+    seed = 1;
+    const r8 = sniffImage(Buffer.from(r8Path()));
+    expect(r8).toMatchObject({ format: 'svg', elements: 2 });
+    for (const px of [1200 * 800, 1500 * 1000, 100 * 100, 1])
+      expect(svgOverBudget(r8.weight as number, px)).toBe(true);
+
+    // the text of review 9 (distinct glyphs at a large size: 4.4 s for 816 of them at 1500 x 1000, and a crash at 5000) is refused at every box, and so is a size that is not a plain number
+    for (const [count, size] of [
+      [80, 1000],
+      [816, 1000],
+      [80, 5000],
+      [20, 1000000],
+    ] as const)
+      for (const px of [1500 * 1000, 600 * 400, 150 * 100, 1]) {
+        const info = sniffImage(Buffer.from(text(count, size, glyphs(count, 0x4e00))));
+        expect(
+          info.weight !== undefined && svgOverBudget(info.weight, px),
+          `${count} CJK glyphs at ${size}, ${px} px`
+        ).toBe(true);
+      }
+    // ASCII text of a size past four times the picture, or that is not a plain number, is refused by its size alone
+    for (const size of ['5000', '1000000', '1e99', '5em'])
+      for (const px of [1500 * 1000, 600 * 400, 1]) {
+        const info = sniffImage(
+          Buffer.from(doc(`<text x="0" y="900" font-size="${size}" fill="#369">${alnum}</text>`))
+        );
+        expect(
+          info.weight !== undefined && svgOverBudget(info.weight, px),
+          `ASCII at ${size}, ${px} px`
+        ).toBe(true);
+      }
+    // text in a root that slices (review 11: the glyph is scaled by the larger of the two ratios of the box, 30000 x 50 or 1500 x 1000) has no bound: refused at every box
+    for (const view of ['0 0 30000 50', '0 0 1000 1000', '0 0 50 30000'])
+      for (const px of [30000 * 50, 1500 * 1000, 50 * 30000, 1])
+        expect(
+          svgOverBudget(
+            sniffImage(
+              Buffer.from(
+                `<svg ${NS} viewBox="${view}" preserveAspectRatio="xMidYMid slice"><text x="0" y="40" font-size="40" fill="#369">W</text></svg>`
+              )
+            ).weight as number,
+            px
+          ),
+          `${view} at ${px} px`
+        ).toBe(true);
+    for (const size of ['2em', '50%', 'large', '1e999'])
+      expect(
+        svgOverBudget(
+          sniffImage(Buffer.from(doc(`<text font-size="${size}">a</text>`))).weight as number,
+          1
+        ),
+        size
+      ).toBe(true);
+  });
+
+  test('S-FIO-37 40 distinct SVGs in view that together are more than the bitmap cache holds are painted once each and the page goes idle: the paint count stays flat, a scroll paints none, and the page answers', async ({
+    page,
+  }) => {
+    // each paint ends in a PNG encode of a canvas: the number of those is the number of SVG paints
+    await page.evaluate(() => {
+      const w = window as unknown as { __paints: number };
+      w.__paints = 0;
+      const real = HTMLCanvasElement.prototype.toDataURL;
+      HTMLCanvasElement.prototype.toDataURL = function (...args: Parameters<typeof real>) {
+        w.__paints++;
+        return real.apply(this, args);
+      };
+    });
+    // 40 parts of one rect each, of 40 colours (distinct bytes: distinct parts), each a picture of 1000 x 480 px: 77 MB decoded, more than the 64 MiB the cache holds
+    const parts = Array.from({ length: 40 }, (_, i) => ({
+      svg: `<svg ${NS} viewBox="0 0 10 10"><rect width="10" height="10" fill="#${(0x100000 + i * 997).toString(16)}"/></svg>`,
+      name: `Cell ${i}`,
+      w: 1000,
+      h: 480,
+      row: 1 + (i % 4),
+    }));
+    await startTicks(page);
+    await openSvgBudgetFile(page, await svgBudgetFile(polylines(20), parts));
+    const objects = page.getByTestId('grid-objects');
+    await slowExpect(objects).toBeVisible();
+    for (const p of parts)
+      await expect(objects.getByRole('img', { name: p.name, exact: true })).toBeVisible();
+    const paints = (): Promise<number> =>
+      page.evaluate(() => (window as unknown as { __paints: number }).__paints);
+    // settled: the count does not move while the page stays as it is, nor while it scrolls
+    await expect
+      .poll(async () => {
+        const a = await paints();
+        await page.waitForTimeout(500);
+        return (await paints()) === a;
+      })
+      .toBe(true);
+    const settled = await paints();
+    // (each of the 40 once, the fixture's own parts, and a size the first renders may have asked for before the window had its size)
+    expect(settled).toBeGreaterThanOrEqual(40);
+    expect(settled).toBeLessThanOrEqual(80);
+    await page.evaluate(() => ((window as unknown as { __gap: number }).__gap = 0));
+    const box = (await sheet.canvas.boundingBox()) as { x: number; y: number };
+    await page.mouse.move(box.x + 300, box.y + 200);
+    for (const dy of [60, 60, -60]) await page.mouse.wheel(0, dy);
+    await page.waitForTimeout(2500);
+    expect(await paints()).toBe(settled);
+    const gap = await page.evaluate(() => (window as unknown as { __gap: number }).__gap);
+    expect(gap, `the longest gap between two ticks of the page while idle: ${gap} ms`).toBeLessThan(
+      1000
+    );
     expect(pageErrors).toEqual([]);
   });
 

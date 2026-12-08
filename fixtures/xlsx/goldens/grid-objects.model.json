@@ -1,0 +1,392 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 1327,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawingml.chart+xml",
+          "name": "xl/charts/chart1.xml",
+          "sha256": "614c9fe9de9e9b7d54fc466c34183d2f0891a6134ffb228c8fec82e26550a1f1"
+        },
+        {
+          "bytes": 5654,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.png"
+            },
+            {
+              "id": "rId2",
+              "kind": "image",
+              "target": "xl/media/image2.jpg"
+            },
+            {
+              "id": "rId3",
+              "kind": "image",
+              "target": "xl/media/image3.svg"
+            },
+            {
+              "id": "rId4",
+              "kind": "image",
+              "target": "xl/media/image4.emf"
+            },
+            {
+              "id": "rId5",
+              "kind": "image",
+              "target": "xl/media/image5.gif"
+            },
+            {
+              "id": "rId6",
+              "kind": "image",
+              "target": "xl/media/image6.png"
+            },
+            {
+              "id": "rId7",
+              "kind": "chart",
+              "target": "xl/charts/chart1.xml"
+            }
+          ],
+          "sha256": "910fe8ea78491464fdf41cb42b18a79878df41fc6908e35abdc9fbec1f566fa7"
+        },
+        {
+          "bytes": 213,
+          "contentType": "image/png",
+          "name": "xl/media/image1.png",
+          "sha256": "ede444d0e09b6e49928603bbe2c678592cd02251d27e5b980992870cbf03e896"
+        },
+        {
+          "bytes": 663,
+          "contentType": "image/jpeg",
+          "name": "xl/media/image2.jpg",
+          "sha256": "266be23bd984ec18dd04e609877aee61ace2251ce2860eaebf9aa6678babd07b"
+        },
+        {
+          "bytes": 213,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image3.svg",
+          "sha256": "97267d7f2cbd9f284a34634eea15a7683d7a7eb47daa31998c5fad324e8dcfcb"
+        },
+        {
+          "bytes": 108,
+          "contentType": "image/x-emf",
+          "name": "xl/media/image4.emf",
+          "sha256": "a85f3c810cfb4477bac92855979e6a9c09b3a851132dad564a6fb8293e38eab2"
+        },
+        {
+          "bytes": 42,
+          "contentType": "image/gif",
+          "name": "xl/media/image5.gif",
+          "sha256": "ef1955ae757c8b966c83248350331bd3a30f658ced11f387f8ebf05ab3368629"
+        },
+        {
+          "bytes": 185,
+          "contentType": "image/png",
+          "name": "xl/media/image6.png",
+          "sha256": "317011d3f7e99861bee1f9728e41a156f24106d98b87c6d70b1360510b247bfa"
+        }
+      ],
+      "rels": []
+    },
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Region"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "South"
+          },
+          "A4": {
+            "value": "East"
+          },
+          "A5": {
+            "value": "West"
+          },
+          "A6": {
+            "value": "Centre"
+          },
+          "B1": {
+            "value": "Q1"
+          },
+          "B2": {
+            "value": 10
+          },
+          "B3": {
+            "value": 5
+          },
+          "B4": {
+            "value": 7
+          },
+          "B5": {
+            "value": 1
+          },
+          "B6": {
+            "value": 4
+          },
+          "C1": {
+            "value": "Q2"
+          },
+          "C2": {
+            "value": 20
+          },
+          "C3": {
+            "value": 15
+          },
+          "C4": {
+            "value": 8
+          },
+          "C5": {
+            "value": 2
+          },
+          "C6": {
+            "value": 6
+          },
+          "D1": {
+            "value": "Q3"
+          },
+          "D2": {
+            "value": 30
+          },
+          "D3": {
+            "value": 25
+          },
+          "D4": {
+            "value": 9
+          },
+          "D5": {
+            "value": 3
+          },
+          "D6": {
+            "value": 8
+          },
+          "F1": {
+            "value": "Objects on the grid: pictures are drawn, the chart, the shape and the text box are placeholders"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "objects": [
+            {
+              "alt": "Red square",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B9"
+              },
+              "image": {
+                "format": "png",
+                "height": 32,
+                "shown": true,
+                "width": 32
+              },
+              "kind": "image",
+              "name": "Red square",
+              "parts": [
+                "xl/media/image1.png"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Cropped photo",
+              "anchor": "twoCell",
+              "crop": {
+                "b": 0.05,
+                "l": 0.1,
+                "r": 0.1,
+                "t": 0.2
+              },
+              "editAs": "oneCell",
+              "from": {
+                "at": "D9"
+              },
+              "image": {
+                "format": "jpeg",
+                "height": 8,
+                "shown": true,
+                "width": 8
+              },
+              "kind": "image",
+              "name": "Cropped photo",
+              "parts": [
+                "xl/media/image2.jpg"
+              ],
+              "size": {
+                "cx": 609600,
+                "cy": 609600
+              },
+              "to": {
+                "at": "F12"
+              }
+            },
+            {
+              "alt": "Hostile SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "G9"
+              },
+              "image": {
+                "format": "png",
+                "height": 24,
+                "shown": true,
+                "width": 24
+              },
+              "kind": "image",
+              "name": "Hostile SVG",
+              "parts": [
+                "xl/media/image6.png"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Metafile",
+              "anchor": "twoCell",
+              "from": {
+                "at": "I9"
+              },
+              "image": {
+                "format": "emf",
+                "shown": false,
+                "why": "format"
+              },
+              "kind": "image",
+              "name": "Metafile",
+              "parts": [
+                "xl/media/image4.emf"
+              ],
+              "size": {
+                "cx": 609600,
+                "cy": 609600
+              },
+              "to": {
+                "at": "K12"
+              }
+            },
+            {
+              "alt": "Corner GIF",
+              "anchor": "absolute",
+              "image": {
+                "format": "gif",
+                "height": 1,
+                "shown": true,
+                "width": 1
+              },
+              "kind": "image",
+              "name": "Corner GIF",
+              "parts": [
+                "xl/media/image5.gif"
+              ],
+              "pos": {
+                "x": 3810000,
+                "y": 3810000
+              },
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Sales by region",
+              "anchor": "twoCell",
+              "from": {
+                "at": "B14"
+              },
+              "kind": "chart",
+              "name": "Sales chart",
+              "parts": [
+                "xl/charts/chart1.xml"
+              ],
+              "to": {
+                "at": "G26"
+              }
+            },
+            {
+              "alt": "Callout (shape)",
+              "anchor": "twoCell",
+              "editAs": "absolute",
+              "from": {
+                "at": "H14"
+              },
+              "kind": "shape",
+              "name": "Callout",
+              "parts": [],
+              "size": {
+                "cx": 1219200,
+                "cy": 609600
+              },
+              "to": {
+                "at": "J17"
+              }
+            },
+            {
+              "alt": "Note box (shape)",
+              "anchor": "twoCell",
+              "from": {
+                "at": "H19"
+              },
+              "kind": "textbox",
+              "name": "Note box",
+              "parts": [],
+              "size": {
+                "cx": 1219200,
+                "cy": 609600
+              },
+              "to": {
+                "at": "K22"
+              }
+            }
+          ],
+          "objectsRest": 0,
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Grid",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

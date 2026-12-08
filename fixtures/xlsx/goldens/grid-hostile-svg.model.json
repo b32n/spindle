@@ -1,0 +1,325 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 5117,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.svg"
+            },
+            {
+              "id": "rId2",
+              "kind": "image",
+              "target": "xl/media/image2.svg"
+            },
+            {
+              "id": "rId3",
+              "kind": "image",
+              "target": "xl/media/image3.svg"
+            },
+            {
+              "id": "rId4",
+              "kind": "image",
+              "target": "xl/media/image4.svg"
+            },
+            {
+              "id": "rId5",
+              "kind": "image",
+              "target": "xl/media/image5.svg"
+            },
+            {
+              "id": "rId6",
+              "kind": "image",
+              "target": "xl/media/image6.svg"
+            },
+            {
+              "id": "rId7",
+              "kind": "image",
+              "target": "xl/media/image7.svg"
+            },
+            {
+              "id": "rId8",
+              "kind": "image",
+              "target": "xl/media/image8.svg"
+            }
+          ],
+          "sha256": "9852330830b6fe1bd37111df531506d659f6b245e96b267fb4e6a9ac1a7a2ff7"
+        },
+        {
+          "bytes": 376,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image1.svg",
+          "sha256": "55ec38fd46c715ad1b47908cff52e7e2026c90fb72c2f94ce0cc5ef7a7a5e290"
+        },
+        {
+          "bytes": 326,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image2.svg",
+          "sha256": "21477f11bd8f2982916fe68f25c426d415fe3135d197e9f210eb26b2456a2aa6"
+        },
+        {
+          "bytes": 160,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image3.svg",
+          "sha256": "9957ff5971e86136432e991c78008e8394c4b88226f348d5d4e10f3d6be452fd"
+        },
+        {
+          "bytes": 300,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image4.svg",
+          "sha256": "01246256f3ccb49e113f7fe105ed4c33911217d16d12ce4d58063cbdd29f9602"
+        },
+        {
+          "bytes": 348,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image5.svg",
+          "sha256": "04db522dd9b82f0f5a86e3f371b667cfd78d90c4d51970f88ff5b87a161ed18a"
+        },
+        {
+          "bytes": 189,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image6.svg",
+          "sha256": "f1b33c4e9d7deab25acf54e72095c7d9913949aa61c0a89c2e0bf521d0b4da94"
+        },
+        {
+          "bytes": 46240,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image7.svg",
+          "sha256": "6b458a678231ec249c72173aab7c10e12e96a0bb37c1dd42f8f8e997bbf28afd"
+        },
+        {
+          "bytes": 178,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image8.svg",
+          "sha256": "e4fc63d977e03e4497d0c0b3f2864b07098928c807b8f0627692535cfb0f999e"
+        }
+      ],
+      "rels": []
+    },
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Eight pictures whose image is an SVG: the seven that run a script, load a nested image, cost more than their size or are not purely graphical are placeholders, the plain one is drawn"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "objects": [
+            {
+              "alt": "Script SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B4"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Script SVG",
+              "parts": [
+                "xl/media/image1.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Entity SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B7"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Entity SVG",
+              "parts": [
+                "xl/media/image2.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Plain SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B10"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Plain SVG",
+              "parts": [
+                "xl/media/image3.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Comment SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B13"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Comment SVG",
+              "parts": [
+                "xl/media/image4.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Text SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B16"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Text SVG",
+              "parts": [
+                "xl/media/image5.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Filter SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B19"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Filter SVG",
+              "parts": [
+                "xl/media/image6.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Clip chain SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B22"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Clip chain SVG",
+              "parts": [
+                "xl/media/image7.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            },
+            {
+              "alt": "Style dash SVG",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B25"
+              },
+              "image": {
+                "format": "svg",
+                "shown": false,
+                "why": "unsafe"
+              },
+              "kind": "image",
+              "name": "Style dash SVG",
+              "parts": [
+                "xl/media/image8.svg"
+              ],
+              "size": {
+                "cx": 304800,
+                "cy": 304800
+              }
+            }
+          ],
+          "objectsRest": 0,
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Hostile",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

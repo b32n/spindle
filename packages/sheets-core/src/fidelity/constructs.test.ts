@@ -433,6 +433,9 @@ const POSITIVE: Array<[string, OoxmlParts, number]> = [
   ['objects.customXml', names('customXml/item1.xml', 'customXml/itemProps1.xml'), 1],
   ['objects.formControls', names('xl/ctrlProps/ctrlProp1.xml'), 1],
   ['objects.embedded', names('xl/embeddings/oleObject1.bin'), 1],
+  // (a shape is an `xdr:sp` that is not a text box: two shapes and a text box are two shapes, and the text box is counted once)
+  ['objects.shapes', mk(draw('<xdr:sp><xdr:cNvSpPr/></xdr:sp><xdr:sp><xdr:cNvSpPr/></xdr:sp><xdr:sp><xdr:cNvSpPr txBox="1"/></xdr:sp>')), 2],
+  ['objects.textBoxes', mk(draw('<xdr:sp><xdr:cNvSpPr/></xdr:sp><xdr:sp><xdr:cNvSpPr txBox="1"/></xdr:sp>')), 1],
   ['sheet.ignoredErrors', mk(sheet('<ignoredErrors><ignoredError sqref="A1" formula="1"/></ignoredErrors>')), 1],
   ['sheet.customViews', mk(sheet('<customSheetViews><customSheetView guid="{1}"/></customSheetViews>')), 1],
   [
@@ -510,6 +513,14 @@ describe('XLSX construct probes', () => {
 
   it.each(POSITIVE)('%s counts its construct', (id, parts, expected) => {
     expect(findConstruct(id)?.count(parts)).toBe(expected);
+  });
+
+  it('counts the shapes and the text boxes of a drawing whatever prefix the file gives its namespace, and `true` as the boolean of a text box', () => {
+    const drawing = mk(draw('<s:sp><s:cNvSpPr/></s:sp><s:sp><s:cNvSpPr txBox="true"/></s:sp><s:sp><s:cNvSpPr/></s:sp><s:spPr/><sp><cNvSpPr txBox="1"/></sp>'));
+    expect(findConstruct('objects.shapes')?.count(drawing)).toBe(2);
+    expect(findConstruct('objects.textBoxes')?.count(drawing)).toBe(2);
+    // (a text box that says txBox="0" is a shape)
+    expect(findConstruct('objects.textBoxes')?.count(mk(draw('<s:sp><s:cNvSpPr txBox="0"/></s:sp>')))).toBe(0);
   });
 
   it.each(CONSTRUCTS.map((c) => [c.id, c] as const))(

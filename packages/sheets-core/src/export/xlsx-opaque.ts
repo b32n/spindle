@@ -1,6 +1,9 @@
 import type { ImportLossItem, SpreadsheetExportInput, SpreadsheetImportResult, XlsxOpaqueDropped, XlsxOpaquePart, XlsxOpaqueRel } from '@b32nio/spindle-shared/export/xlsx';
 import { hashBytes, type OpaquePart } from '@b32nio/spindle-shared/opaque';
-import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, type KeptResolved } from '../kept-resolve';
+import { sniffImage, svgOverBudgetAt } from '@b32nio/spindle-shared';
+import { filterHiddenRowsOf } from '../features/filter';
+import { KEPT_ANCHOR_ID, keptAnchorLine, partText, resolveKept, short, type KeptResolved } from '../kept-resolve';
+import { MAX_ROOM_OBJECTS, anchorObjects, objectLabel, objectRange, objectSpansHold, recordDrawing, type ObjectsLeftOut, type SheetObject } from '../objects';
 import { MAX_KEPT_WARNINGS, ROOM_CAPS, anchorSheetOpaque, type OpaquePartAnchors, type PartsLeftOut, type RoomCaps } from '../opaque';
 import { anchorRefs, type RefAnchorEnv, type RefScope } from '../opaque-refs';
 import type { SheetImpl } from '../sheet';
@@ -48,6 +51,7 @@ export function anchorSheets(workbook: WorkbookImpl, sheetIds: readonly string[]
     if (sheet.opaque === undefined) return;
     const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
     impl.setOpaque(anchorSheetOpaque(impl, sheet.opaque, { env, sheetId: sheetIds[i] }));
+    anchorDrawingObjects(workbook, impl, sheet.opaque, result);
     for (const rel of [...sheet.opaque.fragments.flatMap((f) => f.rels ?? []), ...(sheet.opaque.rels ?? [])]) {
       const kind = relKind(rel);
       if (rel.external !== true && (kind === 'table' || kind === 'pivotTable') && !owner.has(rel.target)) owner.set(rel.target, sheetIds[i]);
@@ -69,6 +73,42 @@ export function anchorSheets(workbook: WorkbookImpl, sheetIds: readonly string[]
   workbook.setPartAnchors(list);
 }
 
+/**
+ * The objects of a sheet's drawing, anchored to the rows and columns by id (S16). An object whose anchor corners are not at the places of the drawing's text that the reader said (the
+ * text the editor reads is what the reader read, so only a reader that disagrees makes this happen) cannot be written again and is left as an anchor that stays where the file put it.
+ */
+function anchorDrawingObjects(workbook: WorkbookImpl, impl: SheetImpl, raw: NonNullable<SpreadsheetImportResult['sheets'][number]['opaque']>, result: SpreadsheetImportResult): void {
+  const list = raw.objects ?? [];
+  const rest = raw.objectsRest ?? 0;
+  if (list.length === 0) {
+    if (raw.objectsRest !== undefined) impl.setObjects(undefined, rest);
+    return;
+  }
+  const hashes = new Map((workbook.opaque?.parts ?? []).map((p) => [p.name, p.hash] as const));
+  const bytes = new Map((result.opaqueParts ?? []).map((p) => [p.hash, p.bytes] as const));
+  const texts = new Map<string, string | undefined>();
+  const held = list.filter((o) => {
+    if (!texts.has(o.drawing)) {
+      const data = bytes.get(hashes.get(o.drawing) ?? '');
+      texts.set(o.drawing, data === undefined ? undefined : partText(data));
+    }
+    const source = texts.get(o.drawing);
+    return source !== undefined && objectSpansHold(source, o);
+  });
+  const total = rest + (list.length - held.length);
+  impl.setObjects(anchorObjects(impl.objectLines(filterHiddenRowsOf(impl, workbook)), held, hashes), raw.objectsRest === undefined && total === 0 ? undefined : total);
+  // (what the reader found is recorded, by the hash of each drawing: the export writes a drawing's corners only over spans that are these, never over ones a peer's value names)
+  const modelled = new Map<string, SheetObject[]>();
+  for (const o of impl.getObjects()) {
+    const list = modelled.get(o.drawing) ?? [];
+    list.push(o);
+    modelled.set(o.drawing, list);
+  }
+  // (every object that was read came from a drawing that is kept, so each drawing has its hash)
+  const records = [...modelled].map(([name, objects]) => recordDrawing(impl.id, name, hashes.get(name) as string, objects));
+  workbook.setDrawingSpans([...(workbook.opaque?.drawingSpans ?? []).filter((r) => r.sheet !== impl.id), ...records]);
+}
+
 /** What the workbook keeps, put together as it is now (ranges where the rows and columns are), for the export. */
 export interface KeptForExport {
   resolved: KeptResolved;
@@ -77,11 +117,56 @@ export interface KeptForExport {
   warnings: string[];
 }
 
+/** The ids of the lines the export gives for a drawing object the file hides, and for an SVG over the paint budget (the same ids as the import's items; `xlsx.objects.hidden` has no import item of its own: the hidden objects are counted in the items of their kind). */
+export const OBJECT_HIDDEN_ID = 'xlsx.objects.hidden';
+export const SVG_OVER_BUDGET_ID = 'xlsx.images.svgOverBudget';
+
+const NO_WEIGHT = -1;
+
+/**
+ * The lines for `onWarning` about objects that are kept as the file had them and not drawn as they could be: each object the file hides (`hidden` on its properties: kept, hidden), one line for each, and each SVG part
+ * that is over the paint budget at the extent the file gives its object, one line for each part (a picture the file hides is told as hidden only). The first `MAX_KEPT_WARNINGS` of each are given one by one, the rest counted.
+ */
+export function objectNoteLines(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): string[] {
+  const hidden: string[] = [];
+  const over: string[] = [];
+  let hiddenCount = 0;
+  let overCount = 0;
+  const weights = new Map<string, number>();
+  const told = new Set<string>();
+  for (const sheet of workbook.sheets.values()) {
+    const where = `sheet "${short(fileNames?.get(sheet.id) ?? sheet.name)}"`;
+    for (const object of (sheet as SheetImpl).getObjects()) {
+      const label = `${objectLabel(object)}${objectRange(object) === '' ? '' : ` at ${objectRange(object)}`}`;
+      if (object.hidden === true) {
+        hiddenCount++;
+        if (hidden.length < MAX_KEPT_WARNINGS) hidden.push(`${OBJECT_HIDDEN_ID}: ${where}, ${label} is hidden in the file (\`hidden\` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).`);
+        continue;
+      }
+      const ref = object.kind === 'image' ? object.partRefs[0] : undefined;
+      if (ref === undefined || told.has(ref.hash)) continue;
+      if (!weights.has(ref.hash)) {
+        const bytes = workbook.opaqueParts.get(ref.hash)?.bytes;
+        weights.set(ref.hash, (bytes === undefined ? undefined : sniffImage(bytes).weight) ?? NO_WEIGHT);
+      }
+      const n = weights.get(ref.hash) as number;
+      if (n === NO_WEIGHT || !svgOverBudgetAt(n, object.size)) continue;
+      told.add(ref.hash);
+      overCount++;
+      if (over.length < MAX_KEPT_WARNINGS) over.push(`${SVG_OVER_BUDGET_ID}: ${where}, ${label} (part ${short(ref.name)}, paint weight ${Math.round(n)}) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`);
+    }
+  }
+  if (hiddenCount > hidden.length) hidden.push(`${OBJECT_HIDDEN_ID}: ${hiddenCount - hidden.length} more objects the file hides are kept, hidden, in the same way.`);
+  if (overCount > over.length) over.push(`${SVG_OVER_BUDGET_ID}: ${overCount - over.length} more SVG parts over the paint budget are kept and shown as placeholders, in the same way.`);
+  return [...hidden, ...over];
+}
+
 /** `fileNames` are the names the sheets have in the file (by sheet id), when they differ from the editor's. */
 export async function keptForExport(workbook: WorkbookImpl, fileNames?: ReadonlyMap<string, string>): Promise<KeptForExport> {
   const resolved = resolveKept(workbook, fileNames);
   const warnings = resolved.notes.slice(0, MAX_KEPT_WARNINGS).map(keptAnchorLine);
   if (resolved.notes.length > MAX_KEPT_WARNINGS) warnings.push(`xlsx.package.keptAnchor: ${resolved.notes.length - MAX_KEPT_WARNINGS} more ranges and anchors of kept content did not follow the rows and columns, in the same way.`);
+  warnings.push(...objectNoteLines(workbook, fileNames));
   if (workbook.opaque === undefined && workbook.opaqueParts.size === 0) return { resolved, workbook: {}, warnings };
   const graph = workbook.opaque ?? { parts: [], fragments: [], rels: [] };
   const changed = new Map<string, OpaquePart>();
@@ -108,7 +193,19 @@ export function keptAnchorItem(count: number, where: string[]): ImportLossItem {
     count,
     where,
     effect:
-      'kept: ranges inside kept content that are not one plain range (a name, a formula, a 3-D or structured reference) and the anchors inside drawings, form controls and embedded objects (plan S16 moves those) stay where the file put them when rows or columns are inserted or deleted; every other range of kept content (sparklines, extensions, protected ranges, custom views, tables, pivot tables and caches, chart series) follows the rows and columns; a save after such an edit tells each one that stayed or went, with this id',
+      'kept: ranges inside kept content that are not one plain range (a name, a formula, a 3-D or structured reference), the anchors of form controls and embedded objects (in a legacy drawing the editor does not read) and the anchors of a drawing that are not objects the editor models (over a limit, not valid, or wrapped in markup compatibility) stay where the file put them when rows or columns are inserted or deleted; every other range of kept content (sparklines, extensions, protected ranges, custom views, tables, pivot tables and caches, chart series) and the pictures, charts, shapes and text boxes of a drawing follow the rows and columns; a save after such an edit tells each one that stayed or went, with this id',
+    state: 'kept',
+  };
+}
+
+/** The import item for the drawing objects a file opened into a shared workbook could not bring to the room: over the room's cap (`xlsx.package.sizeLimit`, counted; the anchors stay in the drawing, kept as written). */
+export function roomObjectsItem(left: ObjectsLeftOut, max: number = MAX_ROOM_OBJECTS): ImportLossItem {
+  return {
+    id: 'xlsx.package.sizeLimit',
+    label: 'drawing object(s) not modelled in the shared workbook because they are over what a room carries',
+    count: left.count,
+    where: left.where,
+    effect: `kept: a shared workbook carries at most ${max} drawing objects, whatever the import limits are, so the others are neither drawn nor moved with their cells in the shared workbook: the drawing is kept whole and saved back, and they stay where the file put them`,
     state: 'kept',
   };
 }

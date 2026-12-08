@@ -26,6 +26,12 @@ export interface XmlElement {
   children: XmlElement[];
 }
 
+/** The namespaces of the spreadsheet drawing (transitional and ISO strict), and of markup compatibility: what the drawing reader and the loss detector both look elements up by. */
+export const NS_XDR = 'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing';
+// network-allow: XML namespace identifier of the ISO strict variant, never requested
+export const NS_XDR_STRICT = 'http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing';
+export const NS_MC = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
+
 const NAMESPACES: Record<string, string> = {
   'http://schemas.openxmlformats.org/spreadsheetml/2006/main': 'main',
   // network-allow: XML namespace identifier of the ISO strict variant, never requested
@@ -33,10 +39,9 @@ const NAMESPACES: Record<string, string> = {
   'http://schemas.microsoft.com/office/spreadsheetml/2009/9/main': 'x14',
   'http://schemas.microsoft.com/office/spreadsheetml/2010/11/main': 'x15',
   'http://schemas.microsoft.com/office/excel/2006/main': 'xm',
-  'http://schemas.openxmlformats.org/markup-compatibility/2006': 'mc',
-  'http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing': 'xdr',
-  // network-allow: XML namespace identifier of the ISO strict variant, never requested
-  'http://purl.oclc.org/ooxml/drawingml/spreadsheetDrawing': 'xdr',
+  [NS_MC]: 'mc',
+  [NS_XDR]: 'xdr',
+  [NS_XDR_STRICT]: 'xdr',
   'http://schemas.openxmlformats.org/package/2006/relationships': 'rel',
 };
 
