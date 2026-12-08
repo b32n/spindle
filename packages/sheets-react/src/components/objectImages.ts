@@ -89,11 +89,18 @@ export function imageSourceOf(bytes: Uint8Array | undefined, limits: DrawLimits 
   return { src: `data:${mime};base64,${base64(bytes)}`, pixels: drawnPixels(info) as number, ...(info.weight === undefined ? {} : { weight: info.weight }) };
 }
 
+/** The content hashes of the chart parts the workbook is read for (`admitChartParts`); `typed`: the hashes of every part the store holds under a chart content type, admitted or not (a part of another type, an Excel 2016 `cx:chart` for one, is not in the set the budget is about). */
+export class ReadableCharts extends Set<string> {
+  typed: ReadonlySet<string> = new Set();
+}
+
 /** The content hashes of the chart parts the workbook is read for (`admitChartParts`, the same set the import and the export use): from the chart parts its store holds, by content type. */
-export function readableCharts(parts: Iterable<{ hash: string; contentType: string; bytes: Uint8Array }>): Set<string> {
+export function readableCharts(parts: Iterable<{ hash: string; contentType: string; bytes: Uint8Array }>): ReadableCharts {
   const charts: { hash: string; size: number }[] = [];
   for (const p of parts) if (/drawingml\.chart\+xml$/.test(p.contentType)) charts.push({ hash: p.hash, size: p.bytes.byteLength });
-  return admitChartParts(charts);
+  const out = new ReadableCharts(admitChartParts(charts));
+  out.typed = new Set(charts.map((c) => c.hash));
+  return out;
 }
 
 /** Forget the chart parts read (tests). */
@@ -101,6 +108,9 @@ export const clearChartReads = (): void => clearChartMemo();
 
 /** Whether the workbook is read for this chart part: a part beyond the admitted set (`readable`, `admitChartParts`) is not drawn, and a part over the size of a chart takes no share (it is refused as it was). A pure function of the part and the set, never of what the cache holds. */
 export const chartOverBudget = (hash: string, bytes: Uint8Array, readable?: ReadonlySet<string>): boolean => readable !== undefined && !readable.has(hash) && bytes.byteLength <= MAX_CHART_PART_BYTES;
+
+/** Whether the part is no chart part by its content type (an Excel 2016 `cx:chart`, a part typed `application/xml`): the workbook is not read for it, it is not in the set the budget is about, and its placeholder is the plain one. A plain `readable` set (a test) holds only chart parts. */
+export const notChartPart = (hash: string, readable?: ReadonlySet<string>): boolean => readable instanceof ReadableCharts && !readable.typed.has(hash);
 
 /**
  * The source of a chart part drawn at `width` x `height` px (X11c): the geometry as the data URL of an SVG that is checked like any picture's (the allow-list parse and its paint weight, `imageSourceOf`) and the labels of the chart, which the page lays

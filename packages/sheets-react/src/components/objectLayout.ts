@@ -2,7 +2,7 @@ import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
 import type { ChartLabel } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import type { DrawBudget, ImageCache } from './objectImages';
-import { chartOverBudget, chartSourceOf, drawBudget } from './objectImages';
+import { chartOverBudget, chartSourceOf, notChartPart, drawBudget } from './objectImages';
 import { rasterSize, type RasterSize, type SvgRasters } from './svgRaster';
 import { rowHiddenInGrid } from './sheetView';
 
@@ -340,6 +340,8 @@ function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | u
   const key = `${ref.hash}:chart:${box.w}x${box.h}`;
   // (whether the workbook is read for the part is decided here, before the cache: the cache only remembers the drawing of an admitted part, so what is drawn is a function of the model and the admitted set, the same on every peer whatever each has drawn before)
   const held = budget.readable === undefined ? undefined : bytes(ref.hash);
+  // (a part that is not typed as a chart is none of the budget's: the reader keeps it as a chart object, the editor does not draw it, and import and export tell it under `xlsx.charts` as before)
+  if (held !== undefined && notChartPart(ref.hash, budget.readable)) return placeholder;
   if (held !== undefined && chartOverBudget(ref.hash, held, budget.readable)) return { type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt };
   const source = images.get(key, () => bytes(ref.hash), (b) => chartSourceOf(ref.hash, b, box.w, box.h));
   if ('why' in source && source.why === 'cap') return { type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt };

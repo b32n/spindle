@@ -33,8 +33,8 @@ const H = { bar: '1'.repeat(64), pie: '2'.repeat(64), scatter: '3'.repeat(64) };
 const obj = (over: Partial<SheetObject>): SheetObject => ({ id: 'o1', kind: 'chart', anchor: { type: 'twoCell' }, partRefs: [], drawing: 'd', spans: {}, ...over });
 const at = (row: number, col: number, o: Partial<SheetObject>): ResolvedObject => ({ object: obj(o), from: { row, col, rowOff: 0, colOff: 0 }, to: { row: row + 12, col: col + 4, rowOff: 0, colOff: 0 } });
 
-function fakeWorkbook(parts: Array<[string, Uint8Array]>) {
-  const opaqueParts = new Map(parts.map(([hash, bytes]) => [hash, { name: `xl/charts/${hash.slice(0, 4)}`, hash, bytes, contentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml' }]));
+function fakeWorkbook(parts: Array<[string, Uint8Array]>, contentType = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml') {
+  const opaqueParts = new Map(parts.map(([hash, bytes]) => [hash, { name: `xl/charts/${hash.slice(0, 4)}`, hash, bytes, contentType }]));
   const workbook = { opaqueParts, date1904: false, getFormatPool: () => new Map(), on: () => () => undefined };
   return workbook as unknown as WorkbookImpl;
 }
@@ -130,6 +130,17 @@ describe('a chart over the grid', () => {
     const heavy = part(`<c:barChart><c:barDir val="col"/>${Array.from({ length: 4 }, (_, k) => ser(`S${k}`, cats.map((_, i) => (i * 7 + k) % 23), cats)).join('')}</c:barChart>`, 'Heavy');
     const p = props([at(1, 1, { id: 'h', partRefs: [{ name: 'xl/charts/chart5.xml', hash: '5'.repeat(64) }] })], { workbook: fakeWorkbook([['5'.repeat(64), heavy]]) });
     expect(objects(render(p)).map((el) => textOf(el))).toEqual(['Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)']);
+  });
+  it('a chart whose part is not typed as a chart (an Excel 2016 chartex part, application/xml) shows the plain placeholder, not "more chart parts than one workbook reads"', async () => {
+    const { rasters } = bitmaps();
+    for (const type of ['application/vnd.ms-office.chartex+xml', 'application/xml']) {
+      const p = props([bar()], { rasters, workbook: fakeWorkbook([[H.bar, BAR]], type) });
+      render(p);
+      await tick();
+      const tree = render(p);
+      expect(objects(tree).map((el) => textOf(el))).toEqual(['Chart (kept, not editable): Sales by region']);
+      expect(findAll(tree, (el) => el.type === 'img')).toHaveLength(0);
+    }
   });
   it('is drawn in each pane of frozen rows and columns it spans, each pane its own box that clips it, the picture and its text moved together by what the pane cuts off', async () => {
     const { rasters } = bitmaps();

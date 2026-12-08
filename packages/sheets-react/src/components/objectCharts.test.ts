@@ -2,7 +2,7 @@ import type { SheetObject } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import { chartLabelStyle, drawnAs, rasterSizeOf, shownAs, type Drawn } from './objectLayout';
 import { MAX_CHART_MEMO, MAX_CHART_PART_BYTES, chartReadStats } from '@b32nio/spindle-sheets-core';
-import { ImageCache, LABEL_CHARS, MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS, chartSourceOf, clearChartReads, drawBudget, readableCharts } from './objectImages';
+import { ImageCache, LABEL_CHARS, MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS, chartSourceOf, clearChartReads, drawBudget, readableCharts, ReadableCharts } from './objectImages';
 import { SvgRasters, boxBucket, rasterSize } from './svgRaster';
 
 // Charts drawn read only from the cached values of their kept part (X11c): the layer that decides what a chart object is (a drawing and its text, or a placeholder and why), as data.
@@ -190,6 +190,25 @@ describe('the text of a chart is bounded and charged to the view', () => {
     expect(images.size).toBe(0);
     const some = drawBudget(Infinity, Infinity, Infinity, Infinity, new Set(['3'.repeat(64)]));
     expect(drawnAs(chart(own('3')), () => COLUMN, images, some, SIZE, BOX).type).toBe('svg');
+  });
+
+  it('a part that is not typed as a chart (an Excel 2016 chartex part, application/xml) is the plain placeholder, never "more chart parts than one workbook reads": it is none of the budget\'s, even if its bytes are a chart the reader could draw, and is not parsed', () => {
+    const CHART = 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml';
+    for (const type of ['application/vnd.ms-office.chartex+xml', 'application/xml']) {
+      const readable = readableCharts([
+        { hash: '5'.repeat(64), contentType: type, bytes: COLUMN },
+        { hash: '6'.repeat(64), contentType: CHART, bytes: COLUMN },
+      ]);
+      const images = cache();
+      const parses = chartReadStats.parses;
+      const budget = (): ReturnType<typeof drawBudget> => drawBudget(Infinity, Infinity, Infinity, Infinity, readable);
+      expect(drawnAs(chart(own('5')), () => COLUMN, images, budget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not editable)', alt: 'Sales by region' });
+      expect(chartReadStats.parses).toBe(parses);
+      expect(images.size).toBe(0);
+      // (a part typed as a chart that the set holds is drawn, one it does not hold is over budget)
+      expect(drawnAs(chart(own('6')), () => COLUMN, images, budget(), SIZE, BOX).type).toBe('svg');
+      expect(drawnAs(chart(own('7')), () => COLUMN, images, drawBudget(Infinity, Infinity, Infinity, Infinity, Object.assign(new ReadableCharts(['6'.repeat(64)]), { typed: new Set(['6'.repeat(64), '7'.repeat(64)]) })), SIZE, BOX)).toMatchObject({ type: 'box', label: expect.stringContaining('xlsx.charts.overBudget') });
+    }
   });
 
   it('a part over the size of a chart is not "beyond the budget": it takes no share and is the placeholder it was', () => {
