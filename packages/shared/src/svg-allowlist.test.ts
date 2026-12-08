@@ -17,6 +17,7 @@ import {
   SVG_WEIGHTS as W,
   svgIsDrawable,
 } from './svg-allowlist';
+import { svgOverBudget } from './image-sniff';
 
 const NS = 'xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"';
 const doc = (inner: string, attrs = ''): string => `<svg ${NS}${attrs}>${inner}</svg>`;
@@ -351,7 +352,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       evenodd: 0.5,
       element: 0.3,
       elementStroke: 0.5,
-      gradient: 70,
+      gradient: 105,
       gradientSpread: 80,
       gradientRadial: 70,
       gradientRadialFixed: 240,
@@ -369,8 +370,8 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       textBeyondFixed: 240,
       glyphStroke: 28,
       clipUse: 30,
-      clipElement: 3,
-      clipSegment: 0.68,
+      clipElement: 4,
+      clipSegment: 0.9,
       clipEvenodd: 0.3,
     });
   });
@@ -378,7 +379,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
   it('has the admission caps that the worst cold paint of each family over every CI run set (review 14: a change of one is a new calibration)', () => {
     expect(SVG_ADMIT_FONT_RATIO).toBe(0.1);
     expect(SVG_ADMIT_GLYPHS).toBe(24);
-    expect(SVG_RICH_STOPS).toBe(16);
+    expect(SVG_RICH_STOPS).toBe(2);
   });
 
   it('counts the segments of path data and of a point list: a command and each pair of numbers, exponents and signs and decimals as one number', () => {
@@ -425,8 +426,8 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     const F = W.gradientFixed;
     near(weightOf(`${GRAD(2)}<rect fill="url(#g)"/>`), W.element + W.gradient + 2 * W.stop + F);
     near(weightOf(`${GRAD(2)}<rect stroke="url(#g)"/>`), W.element + W.elementStroke + W.gradient + 2 * W.stop + F);
-    near(weightOf(`${GRAD(3)}<g fill="url(#g)"><rect/><circle/></g><rect/>`), 3 * W.element + 2 * (W.gradient + 3 * W.stop) + F);
-    near(weightOf(`${GRAD(2)}${GRAD(2).replace('id="g"', 'id="h"').replace('<stop offset="0"/><stop offset="0"/>', '<stop offset="0"/>'.repeat(5))}<rect fill="url(#h)"/>`), W.element + W.gradient + 5 * W.stop + F);
+    near(weightOf(`${GRAD(2)}<g fill="url(#g)"><rect/><circle/></g><rect/>`), 3 * W.element + 2 * (W.gradient + 2 * W.stop) + F);
+    near(weightOf(`${GRAD(1)}${GRAD(2).replace('id="g"', 'id="h"')}<rect fill="url(#h)"/>`), W.element + W.gradient + 2 * W.stop + F);
     near(weightOf('<rect fill="red" stroke="blue"/>'), W.element + W.elementStroke);
   });
 
@@ -495,16 +496,42 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       expect(weightOf(`<text font-size="10">${ch}</text>`, view)).toBeLessThan(W.glyphFallbackFixed);
   });
 
-  it('charges a gradient of more than 16 stops a fixed 240 once (WebKit paints two rects of 40 stops in 36 to 257 ms), so it is over the budget of any box, and a gradient of 16 or fewer nothing of it', () => {
+  it('charges a gradient of more than SVG_RICH_STOPS stops a fixed 240 once (its first paint on WebKit costs far more than that of two stops), so it is over the budget of any box, and a gradient of SVG_RICH_STOPS or fewer nothing of it', () => {
     const rect = '<rect width="10" height="10" fill="url(#g)"/>';
     const at = (stops: number): number => weightOf(`${GRAD(stops)}${rect}`, ' viewBox="0 0 100 100"');
-    near(at(17) - at(16), W.stop + W.stopsBeyondFixed);
-    near(at(16) - at(10), 6 * W.stop);
-    near(at(40) - at(17), 23 * W.stop);
-    expect(at(40)).toBeGreaterThan(240);
-    expect(at(16)).toBeLessThan(W.stopsBeyondFixed);
+    near(at(SVG_RICH_STOPS + 1) - at(SVG_RICH_STOPS), W.stop + W.stopsBeyondFixed);
+    near(at(SVG_RICH_STOPS) - at(1), (SVG_RICH_STOPS - 1) * W.stop);
+    near(at(40) - at(SVG_RICH_STOPS + 1), (40 - SVG_RICH_STOPS - 1) * W.stop);
+    expect(at(SVG_RICH_STOPS + 1)).toBeGreaterThan(250);
+    expect(at(SVG_RICH_STOPS)).toBeLessThan(W.stopsBeyondFixed);
     // (a gradient no shape uses is not charged)
     near(weightOf(`${GRAD(40)}<rect/>`, ' viewBox="0 0 100 100"'), W.element);
+  });
+
+  it('admits one painted shape of a gradient at 600 x 400 (a rect of two stops, a polyline with a wide stroke) and no second one, and no shape of a gradient of three stops (the shapes S-FIO-36 paints)', () => {
+    const rects = (n: number, stops: number): string => `${GRAD(stops)}<g fill="url(#g)">${'<rect width="1000" height="1000"/>'.repeat(n)}</g>`;
+    const polylines = (n: number): string => `${GRAD(2)}<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`;
+    const view = ' viewBox="0 0 1000 1000"';
+    const admitted = (body: string, px: number): boolean => !svgOverBudget(weightOf(body, view), px);
+    expect(admitted(rects(1, 2), 600 * 400)).toBe(true);
+    expect(admitted(rects(2, 2), 600 * 400)).toBe(false);
+    expect(admitted(rects(1, SVG_RICH_STOPS + 1), 600 * 400)).toBe(false);
+    expect(admitted(rects(1, 16), 600 * 400)).toBe(false);
+    expect(admitted(polylines(1), 600 * 400)).toBe(true);
+    expect(admitted(polylines(2), 600 * 400)).toBe(false);
+  });
+
+  it('admits clips at the sizes S-FIO-36 paints: a clip of one path to 14 segments, of circles to 4, one circle to 4 uses (three uses, 800 x 500)', () => {
+    const clipped = (clip: string, uses = 3): string => `<defs><clipPath id="c">${clip}</clipPath></defs>${'<rect clip-path="url(#c)" width="1000" height="1000"/>'.repeat(uses)}`;
+    const path = (n: number): string => `<path d="M1 1 L${'5 5 '.repeat(n)}"/>`;
+    const circles = (n: number): string => '<circle cx="500" cy="500" r="300"/>'.repeat(n);
+    const admitted = (body: string): boolean => !svgOverBudget(weightOf(body, ' viewBox="0 0 1000 1000"'), 800 * 500);
+    expect(admitted(clipped(path(14)))).toBe(true);
+    expect(admitted(clipped(path(15)))).toBe(false);
+    expect(admitted(clipped(circles(4)))).toBe(true);
+    expect(admitted(clipped(circles(5)))).toBe(false);
+    expect(admitted(clipped('<circle cx="500" cy="500" r="300"/>', 4))).toBe(true);
+    expect(admitted(clipped('<circle cx="500" cy="500" r="300"/>', 5))).toBe(false);
   });
 
   it('charges text larger than SVG_ADMIT_FONT_RATIO of its picture, or with more distinct glyphs than SVG_ADMIT_GLYPHS, a fixed 240 once, and no smaller text', () => {

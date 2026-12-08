@@ -33,7 +33,7 @@ export const MAX_SVG_GLYPHS = 256;
 export const SVG_UNBOUNDED_WEIGHT = 1e9;
 
 /** The stops of a gradient up to which a stop costs `SVG_WEIGHTS.stop`; each stop past it costs `SVG_WEIGHTS.stopRich`. */
-export const SVG_RICH_STOPS = 16;
+export const SVG_RICH_STOPS = 2;
 
 /** The largest `font-size` of text the budget admits, as a multiple of the smaller side of its picture (after the scale of the transforms above it). Review 14: WebKit on the CI runner paints ASCII text of that size (n=5 to 23 glyphs) in at most 109 ms cold over every sweep (E2E runs 47863180064 to 47909732524), against 138 ms at 0.5, 232 at 0.75 and 279 at 2.67 (the same content paints in 126 and 279 ms in two runs: the larger the glyph, the more of the box it covers, and the first paint of it is the one that is slow). Text above it is a placeholder (`xlsx.images.svgOverBudget`). */
 export const SVG_ADMIT_FONT_RATIO = 0.1;
@@ -62,8 +62,8 @@ export const SVG_WEIGHTS = {
   element: 0.3,
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
   elementStroke: 0.5,
-  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it). Review 12: from 4.2, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. Review 14: 70 (round 14 tried 10, reverted): the first paint of a gradient on WebKit has a floor that does not shrink with the number of shapes (rects of 16 stops cost nearly the same at 13 of them as at 6, and a handful of polylines of 2 stops varies several-fold between runs), so no count bounds it below two shapes: a gradient admits two painted shapes at 600 x 400 and one at 1000 x 600. */
-  gradient: 70,
+  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it). A gradient paints on WebKit at a cost that does not shrink with the number of shapes and varies several-fold between runs of the same content, so the weight leaves room for one painted shape at 600 x 400 and at 1000 x 600 (a rect of two stops, or a polyline of a few points with a wide stroke), and a second one is over the budget. */
+  gradient: 105,
   /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000 in Chrome, against 0.65 for a plain one, and 90 to 140 ms in WebKit (CI). */
   gradientSpread: 80,
   /** Once, when any gradient is in scope of an element: a gradient makes the bitmap costlier to encode (a rect of two stops, 28 ms at 1500 x 1000, 105 ms for 26 rects of random stops). */
@@ -72,9 +72,9 @@ export const SVG_WEIGHTS = {
   gradientRadial: 70,
   /** Once, when any gradient is radial and in scope of a shape: the first radial gradient a WebKit process paints costs 317 to 335 ms at 0.24 MP for a single rect of 40 stops, and the same for 7 rects (E2E runs 47853129148 and 47863180064; 120 and 70 ms for the next), whatever the content: nothing the model counts bounds it, so it is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh, and the least this weighs with a shape) and a radial gradient is a placeholder, whatever its stops. Review 12: from 60. */
   gradientRadialFixed: 240,
-  /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). Review 12: from 0.04, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.07, then 0.25 after the cold sweep of the final head: 13 rects of 100 stops 204 ms against the 166 ms target). Review 15: 2.2 (then 1.2), from the medians of the cold paints on WebKit over every sweep: two rects of 16 stops 156 to 247 ms (median 201), against 55 to 71 ms for polylines of 2 stops, so 16 stops admit one rect at 600 x 400 and 2 stops admit two. */
+  /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). Only a gradient of `SVG_RICH_STOPS` stops or fewer is admitted, so this is charged for those. */
   stop: 2.2,
-  /** Once, when the richest gradient has more than `SVG_RICH_STOPS` stops: 13 rects of 100 stops 204 ms, 6 of them 178, two rects of 40 stops 36 to 257 ms in WebKit at 0.24 MP (E2E runs 47868617666, 47887747477, 47904606768 and the sweeps between), so a gradient of more stops than 16 is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh). A chart's gradient of a handful of stops is not charged. */
+  /** Once, when the richest gradient has more than `SVG_RICH_STOPS` stops: the first paint of a gradient of many stops on WebKit costs far more than that of two (the stops are made once for each new gradient, whatever the shapes), so a gradient of more stops is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh). A logo or a badge with a gradient of two stops is not charged. */
   stopsBeyondFixed: 240,
   /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   layer: 23,
@@ -98,10 +98,10 @@ export const SVG_WEIGHTS = {
   glyphStroke: 28,
   /** Each use of a clip path, whatever it holds: 15 ms for a rect clipped by a circle at 1500 x 1000 in WebKit on CI (30 uses 442 ms), 0.3 in Chrome. Review 12: from 10, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   clipUse: 30,
-  /** Each shape of a clip path, for each use of the clip path (0.05). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  clipElement: 3,
-  /** Each segment of a clip path, for each use (0.015 non-zero); more when any `clip-rule` is `evenodd` (0.16 to 0.38). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.26, 0.34: a clip of one path 171 ms; 0.4 after the third sweep: 162 and 157 ms for a clip of one path and of circles, near the margin). */
-  clipSegment: 0.68,
+  /** Each shape of a clip path, for each use of the clip path: a clip of a few shapes is applied once for each use, and a handful of shapes in a clip of three uses is as much as a paint at 0.4 MP may weigh. */
+  clipElement: 4,
+  /** Each segment of a clip path, for each use (more when any `clip-rule` is `evenodd`, `clipEvenodd`): a path of a few tens of segments in a clip of three uses is the most a paint at 0.4 MP may weigh. */
+  clipSegment: 0.9,
   clipEvenodd: 0.3,
 } as const;
 

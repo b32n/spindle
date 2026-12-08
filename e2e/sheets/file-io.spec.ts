@@ -1094,11 +1094,11 @@ test.describe('sheets: file open / download round-trips', () => {
           { make: (n: number) => text(n, size, letters(n)), box: BIG },
         ])
       ),
-      'rects, linear gradient of a tiny vector, repeat, 16 stops (600 x 400)': {
+      'rects, linear gradient of a tiny vector, repeat, 2 stops (600 x 400)': {
         make: (n) =>
           grads(
             n,
-            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
+            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(2)}</linearGradient>`
           ),
         box: [600, 400],
       },
@@ -1142,11 +1142,11 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
         ),
-      'rects, gradient of 16 stops (600 x 400)': {
+      'rects, gradient of 2 stops (600 x 400)': {
         make: (n) =>
           doc(
             `<g fill="url(#g)">${rects(n, '')}</g>`,
-            `<linearGradient id="g">${stops(16)}</linearGradient>`
+            `<linearGradient id="g">${stops(2)}</linearGradient>`
           ),
         box: [600, 400],
       },
@@ -1294,9 +1294,12 @@ test.describe('sheets: file open / download round-trips', () => {
         '<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">abcde</text></g>'
       ),
       'more than 24 distinct letters at size 12': text(25, 12, letters(25)),
-      'rects, gradient of 40 stops': grads(
-        1,
-        `<linearGradient id="g">${stops(40)}</linearGradient>`
+      // a gradient of more than two stops is a placeholder at every box, whatever its shapes
+      ...Object.fromEntries(
+        [3, 16, 40].map((k) => [
+          `rects, gradient of ${k} stops`,
+          grads(1, `<linearGradient id="g">${stops(k)}</linearGradient>`),
+        ])
       ),
     };
     for (const [name, svg] of Object.entries(refusedShapes))
