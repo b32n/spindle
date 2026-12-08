@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { MAX_DRAW_LABELS } from './objectImages';
+import { MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS } from './objectImages';
 
 // The pieces of text of a chart are DOM nodes: a small file must not be able to make the editor hold hundreds of thousands of them. The overlay of a sheet of 200 hostile charts is rendered to markup in a child process (a small
 // heap, a time limit: surviving is the proof) and its nodes are counted: the text of each chart is thinned by the renderer and the view holds at most `MAX_DRAW_LABELS` pieces in all, whatever the cache of a chart says.
@@ -12,7 +12,7 @@ const out = JSON.parse(run.stdout.trim().split('\n').pop() ?? '{}') as Record<st
 describe('the overlay of 200 hostile charts, rendered in a child process', () => {
   it('the child survives and answers every shape', () => {
     expect({ status: run.status, signal: run.signal }).toEqual({ status: 0, signal: null });
-    expect(Object.keys(out)).toEqual(['categoriesNoValues', 'categoriesNullValues', 'manySeries', 'pieNoValues', 'longNames']);
+    expect(Object.keys(out)).toEqual(['categoriesNoValues', 'categoriesNullValues', 'manySeries', 'pieNoValues', 'frozenPanes', 'longNames']);
   });
 
   it('2,000 categories with an empty or all-null cache (an SVG of a few hundred bytes): the view holds 3,995 pieces of text, 85 charts are drawn and the other 115 are placeholders that name xlsx.charts.overBudget (it was about 400,000 spans)', () => {
@@ -28,6 +28,13 @@ describe('the overlay of 200 hostile charts, rendered in a child process', () =>
       expect([name, r.images + r.notDrawn]).toEqual([name, r.objects]);
       expect([name, r.bytes < 1_000_000]).toEqual([name, true]);
     }
+  });
+
+  it('60 charts that straddle both freeze lines (3 frozen rows, 2 frozen columns), each drawn in four panes: the spans and the pictures of all the panes are within the budget (it was up to four times the 4,000 pieces of text)', () => {
+    const r = out.frozenPanes;
+    expect([r.labels, r.images, r.labelBoxes, r.notDrawn, r.objects]).toEqual([4000, 80, 80, 160, 240]);
+    expect(r.labels).toBeLessThanOrEqual(MAX_DRAW_LABELS);
+    expect(r.images).toBeLessThanOrEqual(MAX_DRAW_CHART_BOXES);
   });
 
   it('64 series, a pie of 2,000 slices and names of 50,000 characters: the legend and the names are cut, not one node for each series, slice or character', () => {

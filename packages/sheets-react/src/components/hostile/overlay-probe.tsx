@@ -23,6 +23,8 @@ const SHAPES: Record<string, () => Uint8Array> = {
   // a pie of 2,000 slices with no values
   pieNoValues: () => chartPart(`<c:pieChart><c:ser><c:tx><c:v>S</c:v></c:tx>${cats(2000)}<c:val><c:numLit><c:ptCount val="2000"/></c:numLit></c:val></c:ser></c:pieChart>`),
   // names of 50,000 characters: the title, the series and the categories
+  // three series of 40 categories with values: about 70 pieces of text and 4 panes to be drawn in (run with frozen rows and columns, below)
+  frozenPanes: () => chartPart(`<c:barChart><c:barDir val="col"/>${Array.from({ length: 3 }, (_, k) => `<c:ser><c:tx><c:v>Series ${k}</c:v></c:tx>${cats(40)}<c:val><c:numLit><c:ptCount val="40"/>${pts(Array.from({ length: 40 }, (_, i) => (i * 3 + k) % 11))}</c:numLit></c:val></c:ser>`).join('')}</c:barChart>`, 'Frozen'),
   longNames: () => chartPart(`<c:lineChart><c:ser><c:tx><c:v>${'s'.repeat(50_000)}</c:v></c:tx>${cats(30, () => 'k'.repeat(50_000))}<c:val><c:numLit><c:ptCount val="30"/>${pts(Array.from({ length: 30 }, (_, i) => i))}</c:numLit></c:val></c:ser></c:lineChart>`, 't'.repeat(50_000)),
 };
 
@@ -31,17 +33,18 @@ function fakeWorkbook(part: Uint8Array, hash: string): WorkbookImpl {
   return { opaqueParts: parts, date1904: false, getFormatPool: () => new Map(), on: () => () => undefined } as unknown as WorkbookImpl;
 }
 
-async function run(shape: string, objects: number): Promise<Record<string, number>> {
+async function run(shape: string, objects: number, frozen = false): Promise<Record<string, number>> {
   clearChartReads();
   // (the page caches drawings by content hash: each shape is a part of its own)
   const hash = String(Object.keys(SHAPES).indexOf(shape)).repeat(64);
   const workbook = fakeWorkbook(SHAPES[shape](), hash);
   const resolved: ResolvedObject[] = Array.from({ length: objects }, (_, i) => ({
     object: { id: `o${i}`, kind: 'chart', anchor: { type: 'twoCell' }, partRefs: [{ name: 'xl/charts/chart1.xml', hash }], drawing: 'd', spans: {} } as SheetObject,
-    from: { row: i % 20, col: i % 5, rowOff: 0, colOff: 0 },
-    to: { row: (i % 20) + 4 + (i % 7), col: (i % 5) + 2 + (i % 3), rowOff: 0, colOff: 0 },
+    // (a frozen view: every chart straddles both freeze lines, so it is drawn in all four panes)
+    from: frozen ? { row: 0, col: 0, rowOff: 0, colOff: 0 } : { row: i % 20, col: i % 5, rowOff: 0, colOff: 0 },
+    to: frozen ? { row: 10, col: 6, rowOff: 0, colOff: 0 } : { row: (i % 20) + 4 + (i % 7), col: (i % 5) + 2 + (i % 3), rowOff: 0, colOff: 0 },
   }));
-  const sheet = { getResolvedObjects: () => resolved, getFrozenRows: () => 0, getFrozenCols: () => 0, getRowHeight: () => 20, getColWidth: () => 100, isRowHidden: () => false, isColHidden: () => false, getFilters: () => new Map() } as unknown as SheetImpl;
+  const sheet = { getResolvedObjects: () => resolved, getFrozenRows: () => (frozen ? 3 : 0), getFrozenCols: () => (frozen ? 2 : 0), getRowHeight: () => 20, getColWidth: () => 100, isRowHidden: () => false, isColHidden: () => false, getFilters: () => new Map() } as unknown as SheetImpl;
   const rasters = new SvgRasters(() => Promise.resolve('data:image/png;base64,AA=='));
   const props = { sheet, workbook, rasters, scrollTop: 0, scrollLeft: 0, headerWidth: 50, headerHeight: 24, width: 850, height: 424 };
   let html = '';
@@ -60,6 +63,6 @@ async function run(shape: string, objects: number): Promise<Record<string, numbe
 
 (async () => {
   const out: Record<string, Record<string, number>> = {};
-  for (const shape of Object.keys(SHAPES)) out[shape] = await run(shape, 200);
+  for (const shape of Object.keys(SHAPES)) out[shape] = await run(shape, shape === 'frozenPanes' ? 60 : 200, shape === 'frozenPanes');
   console.log(JSON.stringify(out));
 })();

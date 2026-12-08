@@ -1,6 +1,6 @@
 import React from 'react';
 import type { SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
-import { ImageCache, MAX_DRAW_LABELS, MAX_DRAW_SVG_COST, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget, readableCharts } from './objectImages';
+import { ImageCache, MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS, MAX_DRAW_SVG_COST, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget, readableCharts } from './objectImages';
 import { boxText, chartLabelStyle, cropStyle, drawnAs, MAX_PLACED, placeObjects, rasterSizeOf, shownAs, type ChartText, type Drawn, type Pane, type Placed } from './objectLayout';
 import { boxBucket, scaledSize, SvgRasters } from './svgRaster';
 import { filterHiddenRows } from './sheetView';
@@ -23,6 +23,8 @@ export interface ObjectOverlayProps {
   pixelLimit?: number;
   /** The most pieces of chart text (DOM nodes) this render holds in all its charts (default `MAX_DRAW_LABELS`). */
   labelLimit?: number;
+  /** The most `<img>` elements this render holds for charts, one for each pane a chart is drawn in (default `MAX_DRAW_CHART_BOXES`). */
+  chartBoxLimit?: number;
   /** Paints the SVGs into bitmaps (default one for the page: a bitmap is made once for each picture and size, so a scroll paints no SVG). */
   rasters?: SvgRasters;
   scrollTop: number;
@@ -88,7 +90,7 @@ function paneBox(pane: Pane, children: React.ReactNode): React.ReactElement {
   );
 }
 
-export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, pixelLimit = MAX_DRAW_TOTAL_PIXELS, labelLimit = MAX_DRAW_LABELS, rasters = pageRasters, scrollTop, scrollLeft, headerWidth, headerHeight, width, height }: ObjectOverlayProps): React.ReactElement | null {
+export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, pixelLimit = MAX_DRAW_TOTAL_PIXELS, labelLimit = MAX_DRAW_LABELS, chartBoxLimit = MAX_DRAW_CHART_BOXES, rasters = pageRasters, scrollTop, scrollLeft, headerWidth, headerHeight, width, height }: ObjectOverlayProps): React.ReactElement | null {
   // (the kept parts of a peer arrive after its objects: the overlay is drawn again when the workbook says it holds more)
   const [, setChanges] = React.useState(0);
   React.useEffect(() => workbook.on('workbookChange', () => setChanges((n) => n + 1)), [workbook]);
@@ -100,10 +102,12 @@ export function ObjectOverlay({ sheet, workbook, drawLimit = MAX_DRAW_TOTAL, pix
   if (resolved.length === 0) return null;
   const view = { scrollTop, scrollLeft, width: Math.max(0, width - headerWidth), height: Math.max(0, height - headerHeight), frozenRows: sheet.getFrozenRows(), frozenCols: sheet.getFrozenCols() };
   const { panes, placed, omitted } = placeObjects(sheet, resolved, view, MAX_PLACED, filtered);
-  const budget = drawBudget(drawLimit, pixelLimit, MAX_DRAW_SVG_COST, labelLimit, readableCharts(workbook.opaqueParts.values()));
+  const budget = drawBudget(drawLimit, pixelLimit, MAX_DRAW_SVG_COST, labelLimit, readableCharts(workbook.opaqueParts.values()), chartBoxLimit);
   // (each object is drawn as one thing in every pane it is in, and paid for once; an SVG as the bitmap it is painted into, at the size of its box in this view)
+  const inPanes = new Map<string, number>();
+  for (const p of placed) inPanes.set(p.object.id, (inPanes.get(p.object.id) ?? 0) + 1);
   const first = new Map<string, Drawn>();
-  for (const p of placed) if (!first.has(p.object.id)) first.set(p.object.id, drawnAs(p.object, (hash) => partOf(workbook, hash), images, budget, rasterSizeOf(p, p.object.crop, view.width, view.height), boxBucket(p.boxW, p.boxH)));
+  for (const p of placed) if (!first.has(p.object.id)) first.set(p.object.id, drawnAs(p.object, (hash) => partOf(workbook, hash), images, budget, rasterSizeOf(p, p.object.crop, view.width, view.height), boxBucket(p.boxW, p.boxH), inPanes.get(p.object.id)));
   // (the bitmaps the view needs are taken down together to what the cache holds, and kept while this render shows them: a view larger than the cache is painted once, at a smaller size)
   const extra = rasters.plan([...first.values()].flatMap((d) => (d.type === 'svg' ? [{ hash: d.hash, size: d.size }] : [])));
   const drawn = new Map<string, Exclude<Drawn, { type: 'svg' }>>();

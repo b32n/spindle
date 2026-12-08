@@ -151,4 +151,51 @@ describe('a chart over the grid', () => {
     }
     expect(findAll(tree, (el) => el.type === 'img')).toHaveLength(4);
   });
+
+  // (the overlay's cache is the page's: a part another workbook drew stays in it)
+  it('draws what the workbook\'s admitted chart parts say, not what an earlier workbook left in the page\'s cache: the same chart is drawn in one workbook and a placeholder in another whose 64 smaller parts use up the reads', async () => {
+    const { rasters } = bitmaps();
+    const small = Array.from({ length: 64 }, (_, i): [string, Uint8Array] => [`0${i.toString(16).padStart(63, '0')}`, part(`<c:barChart><c:barDir val="col"/>${ser('S', [i], ['a'])}</c:barChart>`, `Small ${i}`)]);
+    const alone = props([bar()], { rasters });
+    render(alone);
+    await tick();
+    expect(findAll(render(alone), (el) => el.type === 'img')).toHaveLength(1);
+    const crowded = props([bar()], { rasters, workbook: fakeWorkbook([[H.bar, BAR], ...small]) });
+    expect(objects(render(crowded)).map((el) => textOf(el))).toEqual(['Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget): Sales by region']);
+    // (back in a workbook that reads it: drawn again)
+    expect(findAll(render(alone), (el) => el.type === 'img')).toHaveLength(1);
+  });
+
+  describe('frozen panes at the bound of the view', () => {
+    const wide = (): ResolvedObject => ({ ...bar(0), from: { row: 0, col: 0, rowOff: 0, colOff: 0 }, to: { row: 12, col: 12, rowOff: 0, colOff: 0 } });
+    async function frozen(over: Partial<ObjectOverlayProps>) {
+      const { rasters } = bitmaps();
+      const p = props([wide()], { rasters, ...over });
+      const sheet = p.sheet as unknown as { getFrozenRows: () => number; getFrozenCols: () => number };
+      sheet.getFrozenRows = () => 2;
+      sheet.getFrozenCols = () => 1;
+      render(p);
+      await tick();
+      return render(p);
+    }
+    const spans = (tree: unknown): number => findAll(tree, (el) => el.props['data-testid'] === 'grid-chart-labels').reduce((n, box) => n + findAll(box, (el) => el.type === 'span').length, 0);
+    const imgs = (tree: unknown): number => findAll(tree, (el) => el.type === 'img').length;
+
+    it('holds the text of the chart once for each of its four panes: the spans mounted are the labels times four, and a view that holds one fewer shows four placeholders and no span', async () => {
+      const open = await frozen({});
+      const total = spans(open);
+      expect([imgs(open), total % 4, total > 0]).toEqual([4, 0, true]);
+      const exact = await frozen({ labelLimit: total });
+      expect([imgs(exact), spans(exact)]).toEqual([4, total]);
+      const short = await frozen({ labelLimit: total - 1 });
+      expect([imgs(short), spans(short), objects(short).map((el) => textOf(el))]).toEqual([0, 0, Array(4).fill('Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget): Sales by region')]);
+    });
+
+    it('holds the picture of the chart once for each pane: a view that holds three pictures shows four placeholders, four shows four pictures', async () => {
+      const four = await frozen({ chartBoxLimit: 4 });
+      expect(imgs(four)).toBe(4);
+      const three = await frozen({ chartBoxLimit: 3 });
+      expect([imgs(three), objects(three).map((el) => textOf(el))]).toEqual([0, Array(4).fill('Chart (kept, not drawn: more chart pictures than one view holds, xlsx.charts.overBudget): Sales by region')]);
+    });
+  });
 });

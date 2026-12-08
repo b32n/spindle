@@ -2,7 +2,7 @@ import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
 import type { ChartLabel } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import type { DrawBudget, ImageCache } from './objectImages';
-import { chartSourceOf, drawBudget } from './objectImages';
+import { chartOverBudget, chartSourceOf, drawBudget } from './objectImages';
 import { rasterSize, type RasterSize, type SvgRasters } from './svgRaster';
 import { rowHiddenInGrid } from './sheetView';
 
@@ -288,7 +288,7 @@ const DEFAULT_RASTER: RasterSize = { w: DEFAULT_PX.w, h: DEFAULT_PX.h, step: 0 }
 /**
  * What a placed object is drawn as. `budget` is what one render may still spend on data URLs, on pixels to decode (a picture over either is a placeholder; each picture drawn pays once however many
  * objects show it) and on SVG paint (each object that draws an SVG pays its paint weight times the megapixels of its bitmap `size`, so a part that many objects name is paid for by each; an SVG over the cost of one
- * picture, `MAX_SVG_PAINT_COST`, or over what the render has left, is a placeholder). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
+ * picture, `MAX_SVG_PAINT_COST`, or over what the render has left, is a placeholder; a chart also pays its pieces of text and its pictures once for each of the `panes` it is drawn in). `bytes` gives the bytes of a kept part by hash (`undefined` when this peer does not hold it).
  */
 export function drawnAs(
   object: SheetObject,
@@ -296,10 +296,11 @@ export function drawnAs(
   images: ImageCache,
   budget: DrawBudget = drawBudget(Infinity, Infinity, Infinity),
   size: RasterSize = DEFAULT_RASTER,
-  box: { w: number; h: number } = DEFAULT_PX
+  box: { w: number; h: number } = DEFAULT_PX,
+  panes = 1
 ): Drawn {
   const alt = object.alt ?? '';
-  if (object.kind === 'chart') return drawnChart(object, bytes, images, budget, size, box, alt);
+  if (object.kind === 'chart') return drawnChart(object, bytes, images, budget, size, box, alt, panes);
   if (object.kind === 'image') {
     const ref = object.partRefs[0];
     const source = ref === undefined || object.image?.shown === false ? undefined : images.get(ref.hash, () => bytes(ref.hash));
@@ -332,13 +333,15 @@ const CHART_PLACEHOLDER = 'Chart (kept, not editable)';
  * A chart drawn read only from the cached values of its kept part (X11c), or its placeholder. The geometry is an SVG (no text) at the box of the object taken to its bucket, held as a picture's SVG is: the same allow-list, byte and pixel bounds, the same paint
  * cost (its weight times the megapixels of the bitmap `size`) against one picture's `MAX_SVG_PAINT_COST` and what the view has left, and the same bitmap cache; the text is `chart`, laid over the bitmap by the overlay. Never recomputed from the cells: the chart is as it was saved.
  */
-function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget, size: RasterSize, box: { w: number; h: number }, alt: string): Drawn {
+function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget, size: RasterSize, box: { w: number; h: number }, alt: string, panes: number): Drawn {
   const ref = object.partRefs[0];
   const placeholder: Drawn = { type: 'box', label: CHART_PLACEHOLDER, alt };
   if (ref === undefined) return placeholder;
   const key = `${ref.hash}:chart:${box.w}x${box.h}`;
-  const source = images.get(key, () => bytes(ref.hash), (b) => chartSourceOf(ref.hash, b, box.w, box.h, budget.readable));
-  if ('why' in source && source.why === 'budget') return { type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt };
+  // (whether the workbook is read for the part is decided here, before the cache: the cache only remembers the drawing of an admitted part, so what is drawn is a function of the model and the admitted set, the same on every peer whatever each has drawn before)
+  const held = budget.readable === undefined ? undefined : bytes(ref.hash);
+  if (held !== undefined && chartOverBudget(ref.hash, held, budget.readable)) return { type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt };
+  const source = images.get(key, () => bytes(ref.hash), (b) => chartSourceOf(ref.hash, b, box.w, box.h));
   if ('why' in source && source.why === 'cap') return { type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt };
   if (!('src' in source) || source.chart === undefined || source.weight === undefined) {
     return 'why' in source && source.why === 'unsafe' ? { type: 'box', label: 'Chart (kept, not drawn: its drawing is more than the editor paints)', alt } : placeholder;
@@ -346,7 +349,9 @@ function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | u
   const cost = svgPaintCost(source.weight, size.w * size.h);
   if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)', alt };
   if (cost > budget.svg) return { type: 'box', label: 'Chart (kept, not drawn: more SVG than one view paints)', alt };
-  if (source.chart.labels.length > budget.labels) return { type: 'box', label: 'Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget)', alt };
+  // (an object that spans panes is drawn in each, its picture and its text again: the view is charged for every pane)
+  if (source.chart.labels.length * panes > budget.labels) return { type: 'box', label: 'Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget)', alt };
+  if (panes > budget.boxes) return { type: 'box', label: 'Chart (kept, not drawn: more chart pictures than one view holds, xlsx.charts.overBudget)', alt };
   if (!budget.charged.has(key)) {
     if (source.src.length > budget.left) return { type: 'box', label: 'Chart (kept, not drawn: more pictures than one view holds)', alt };
     if (source.pixels > budget.pixels) return { type: 'box', label: 'Chart (kept, not drawn: more pixels than one view decodes)', alt };
@@ -355,7 +360,8 @@ function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | u
     budget.charged.add(key);
   }
   budget.svg -= cost;
-  budget.labels -= source.chart.labels.length;
+  budget.labels -= source.chart.labels.length * panes;
+  budget.boxes -= panes;
   // (the name of the chart: its title, kind and series; "as saved" says that the values are the file's, not the cells'; then the file's own alternative text)
   const name = `${source.chart.label}, as saved in the file`;
   return { type: 'svg', hash: key, src: source.src, size, alt: alt === '' ? name : `${name}. ${alt}`, chart: { labels: source.chart.labels, width: source.chart.width, height: source.chart.height } };

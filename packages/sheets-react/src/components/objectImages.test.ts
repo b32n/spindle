@@ -1,4 +1,4 @@
-import { DEFAULT_DRAW_LIMITS, ImageCache, MAX_CACHE_CHARS, MAX_DRAW_BYTES, MAX_DRAW_LABELS, MAX_DRAW_PIXELS, MAX_DRAW_SVG_BYTES, MAX_DRAW_SVG_COST, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget, imageSourceOf } from './objectImages';
+import { DEFAULT_DRAW_LIMITS, ImageCache, MAX_CACHE_CHARS, MAX_DRAW_BYTES, MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS, MAX_DRAW_PIXELS, MAX_DRAW_SVG_BYTES, MAX_DRAW_SVG_COST, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget, imageSourceOf } from './objectImages';
 
 const be32 = (n: number): number[] => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const png = (w: number, h: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52, ...be32(w), ...be32(h), 8, 6, 0, 0, 0, 0, 0, 0, 0]);
@@ -34,9 +34,9 @@ describe('imageSourceOf: a picture as the page draws it', () => {
   it('has a budget for one render: the characters and the pixels it may spend (one view holds 32 Mi characters, about 24 MiB of picture bytes, and decodes 64 million pixels), and the pictures already paid for', () => {
     expect(MAX_DRAW_TOTAL).toBe(32 * 1024 * 1024);
     expect(MAX_DRAW_TOTAL_PIXELS).toBe(64_000_000);
-    expect(drawBudget()).toEqual({ left: MAX_DRAW_TOTAL, pixels: MAX_DRAW_TOTAL_PIXELS, svg: MAX_DRAW_SVG_COST, labels: MAX_DRAW_LABELS, charged: new Set() });
-    expect(drawBudget(5, 6)).toEqual({ left: 5, pixels: 6, svg: MAX_DRAW_SVG_COST, labels: MAX_DRAW_LABELS, charged: new Set() });
-    expect(drawBudget(5, 6, 7, 8, new Set(['h']))).toEqual({ left: 5, pixels: 6, svg: 7, labels: 8, readable: new Set(['h']), charged: new Set() });
+    expect(drawBudget()).toEqual({ left: MAX_DRAW_TOTAL, pixels: MAX_DRAW_TOTAL_PIXELS, svg: MAX_DRAW_SVG_COST, labels: MAX_DRAW_LABELS, boxes: MAX_DRAW_CHART_BOXES, charged: new Set() });
+    expect(drawBudget(5, 6)).toEqual({ left: 5, pixels: 6, svg: MAX_DRAW_SVG_COST, labels: MAX_DRAW_LABELS, boxes: MAX_DRAW_CHART_BOXES, charged: new Set() });
+    expect(drawBudget(5, 6, 7, 8, new Set(['h']))).toEqual({ left: 5, pixels: 6, svg: 7, labels: 8, boxes: MAX_DRAW_CHART_BOXES, readable: new Set(['h']), charged: new Set() });
     expect(MAX_DRAW_LABELS).toBe(4000);
     expect(MAX_DRAW_SVG_COST).toBe(600);
   });

@@ -2,7 +2,7 @@ import type { SheetObject } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import { chartLabelStyle, drawnAs, rasterSizeOf, shownAs, type Drawn } from './objectLayout';
 import { MAX_CHART_MEMO, MAX_CHART_PART_BYTES, chartReadStats } from '@b32nio/spindle-sheets-core';
-import { ImageCache, LABEL_CHARS, MAX_DRAW_LABELS, chartSourceOf, clearChartReads, drawBudget, readableCharts } from './objectImages';
+import { ImageCache, LABEL_CHARS, MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS, chartSourceOf, clearChartReads, drawBudget, readableCharts } from './objectImages';
 import { SvgRasters, boxBucket, rasterSize } from './svgRaster';
 
 // Charts drawn read only from the cached values of their kept part (X11c): the layer that decides what a chart object is (a drawing and its text, or a placeholder and why), as data.
@@ -197,6 +197,52 @@ describe('the text of a chart is bounded and charged to the view', () => {
     expect(drawnAs(chart(own('4')), () => big, cache(), drawBudget(Infinity, Infinity, Infinity, Infinity, new Set<string>()), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not editable)', alt: 'Sales by region' });
   });
 
+  it('what is drawn is the admitted set\'s decision, not the cache\'s: a drawing in a warm cache stays a drawing only while its part is admitted, and is the placeholder the moment the set stops holding it', () => {
+    const images = cache();
+    const over = { type: 'box', label: 'Chart (kept, not drawn: more chart parts than one workbook reads, xlsx.charts.overBudget)', alt: 'Sales by region' };
+    const admitted = drawBudget(Infinity, Infinity, Infinity, Infinity, new Set(['3'.repeat(64)]));
+    expect(drawnAs(chart(own('3')), () => COLUMN, images, admitted, SIZE, BOX).type).toBe('svg');
+    expect(images.size).toBe(1);
+    const parses = chartReadStats.parses;
+    // (the same cache, the part no longer in the set: the cache's drawing is not shown, what a fresh peer shows is)
+    const gone = drawBudget(Infinity, Infinity, Infinity, Infinity, new Set<string>());
+    expect(drawnAs(chart(own('3')), () => COLUMN, images, gone, SIZE, BOX)).toEqual(over);
+    expect(drawnAs(chart(own('3')), () => COLUMN, cache(), drawBudget(Infinity, Infinity, Infinity, Infinity, new Set<string>()), SIZE, BOX)).toEqual(over);
+    expect(chartReadStats.parses).toBe(parses);
+    expect(gone).toMatchObject({ svg: Infinity, labels: Infinity, left: Infinity });
+    // (admitted again: drawn from the cache, nothing parsed again)
+    expect(drawnAs(chart(own('3')), () => COLUMN, images, drawBudget(Infinity, Infinity, Infinity, Infinity, new Set(['3'.repeat(64)])), SIZE, BOX).type).toBe('svg');
+    expect(chartReadStats.parses).toBe(parses);
+  });
+
+  it('the cache is the page\'s, whatever workbook is open: a part another workbook was drawn from is not drawn in one whose admitted set does not hold it', () => {
+    const images = cache();
+    const first = new Set([HASH]);
+    const second = new Set(['9'.repeat(64)]);
+    expect(drawnAs(chart(), () => COLUMN, images, drawBudget(Infinity, Infinity, Infinity, Infinity, first), SIZE, BOX).type).toBe('svg');
+    expect(drawnAs(chart(), () => COLUMN, images, drawBudget(Infinity, Infinity, Infinity, Infinity, second), SIZE, BOX)).toMatchObject({ type: 'box', label: expect.stringContaining('xlsx.charts.overBudget') });
+    expect(drawnAs(chart(), () => COLUMN, images, drawBudget(Infinity, Infinity, Infinity, Infinity, first), SIZE, BOX).type).toBe('svg');
+  });
+
+  it('two peers with caches of any warmth show the same charts: over random sets and random histories, each chart is drawn exactly when its part is admitted', () => {
+    const parts = Array.from({ length: 6 }, (_, i) => ({ hash: String(i + 1).repeat(64), bytes: part(`<c:barChart><c:barDir val="col"/>${ser('S', [i + 1, 2], ['a', 'b'])}</c:barChart>`, `Chart ${i}`) }));
+    const bytesOf = (hash: string): Uint8Array | undefined => parts.find((p) => p.hash === hash)?.bytes;
+    let seed = 12345;
+    const random = (n: number): number => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
+    const subset = (): Set<string> => new Set(parts.filter(() => random(2) === 0).map((p) => p.hash));
+    const shown = (images: ImageCache, admitted: Set<string>, order: number[]): string[] =>
+      order.map((i) => drawnAs(chart({ id: `c${i}`, partRefs: [{ name: 'a', hash: parts[i].hash }] }), bytesOf, images, drawBudget(Infinity, Infinity, Infinity, Infinity, admitted), SIZE, BOX).type).map((t, k) => `${order[k]}:${t}`).sort();
+    for (let trial = 0; trial < 150; trial++) {
+      const warm = cache();
+      for (let n = random(10); n > 0; n--) shown(warm, subset(), [random(6), random(6)]);
+      const admitted = subset();
+      const order = [0, 1, 2, 3, 4, 5].sort(() => random(3) - 1);
+      const expected = parts.map((p, i) => `${i}:${admitted.has(p.hash) ? 'svg' : 'box'}`).sort();
+      expect(shown(warm, admitted, order)).toEqual(expected);
+      expect(shown(cache(), admitted, order)).toEqual(expected);
+    }
+  });
+
   it('readableCharts is the set the import and the export use: the chart parts of the store by content type, the first by hash that fit', () => {
     const parts = [
       { hash: 'b', contentType: 'application/vnd.openxmlformats-officedocument.drawingml.chart+xml', bytes: new Uint8Array(10) },
@@ -262,5 +308,37 @@ describe('boxBucket', () => {
       const b = boxBucket(w, h);
       expect([b.w <= w, b.h <= h, b.w >= 1, b.h >= 1]).toEqual([true, true, true, true]);
     }
+  });
+});
+
+describe('a chart in several panes is charged for each', () => {
+  const cats = (n: number): string[] => Array.from({ length: n }, (_, i) => `C${i}`);
+  const own = (n: string): Partial<SheetObject> => ({ partRefs: [{ name: 'xl/charts/chart1.xml', hash: n.repeat(64) }] });
+  const many = part(`<c:barChart><c:barDir val="col"/>${ser('S', cats(30).map((_, i) => i), cats(30))}</c:barChart>`);
+  const labelsOf = (d: Drawn): number => (d as Extract<Drawn, { type: 'svg' }>).chart?.labels.length ?? -1;
+
+  it('pays its pieces of text and its pictures once for each pane it is drawn in', () => {
+    const budget = drawBudget();
+    const one = labelsOf(drawnAs(chart(own('1')), () => many, cache(), drawBudget(), SIZE, BOX));
+    expect(drawnAs(chart(own('1')), () => many, cache(), budget, SIZE, BOX, 4).type).toBe('svg');
+    expect(budget.labels).toBe(MAX_DRAW_LABELS - 4 * one);
+    expect(budget.boxes).toBe(MAX_DRAW_CHART_BOXES - 4);
+  });
+
+  it('is a placeholder that names xlsx.charts.overBudget when its text in all its panes is more than the view has left (one pane fits), and charges nothing', () => {
+    const one = labelsOf(drawnAs(chart(own('1')), () => many, cache(), drawBudget(), SIZE, BOX));
+    const budget = drawBudget(Infinity, Infinity, Infinity, 4 * one - 1);
+    expect(drawnAs(chart(own('1')), () => many, cache(), budget, SIZE, BOX, 4)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget)', alt: 'Sales by region' });
+    expect(budget).toMatchObject({ labels: 4 * one - 1, boxes: MAX_DRAW_CHART_BOXES });
+    expect(drawnAs(chart(own('1')), () => many, cache(), drawBudget(Infinity, Infinity, Infinity, 4 * one), SIZE, BOX, 4).type).toBe('svg');
+    expect(drawnAs(chart(own('1')), () => many, cache(), drawBudget(Infinity, Infinity, Infinity, 4 * one - 1), SIZE, BOX, 1).type).toBe('svg');
+  });
+
+  it('is a placeholder that names xlsx.charts.overBudget when its pictures in all its panes are more than the view holds', () => {
+    const budget = drawBudget(Infinity, Infinity, Infinity, Infinity, undefined, 3);
+    expect(drawnAs(chart(own('1')), () => many, cache(), budget, SIZE, BOX, 4)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: more chart pictures than one view holds, xlsx.charts.overBudget)', alt: 'Sales by region' });
+    expect(budget.boxes).toBe(3);
+    expect(drawnAs(chart(own('1')), () => many, cache(), budget, SIZE, BOX, 3).type).toBe('svg');
+    expect(budget.boxes).toBe(0);
   });
 });
