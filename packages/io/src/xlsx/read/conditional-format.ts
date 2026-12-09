@@ -32,7 +32,7 @@ import { flat } from './capped';
 import { readColor, DEFAULT_THEME_COLORS, type ColorContext } from './colors';
 import type { LookCache } from './cell-style';
 import { parseRangeRef } from './cell-ref';
-import { namespaceOf, type SaxAttrs, type SaxScope } from './sax';
+import { namespaceOf, scanXml, type SaxAttrs, type SaxScope } from './sax';
 import type { ReadBudget } from './sheet';
 import { parseDecimal, xsdBoolAttr } from './values';
 
@@ -520,4 +520,46 @@ function opaqueRule(el: XmlElement): ParsedRule {
   const priority = xsdInteger(el.attrs.priority, INT_MIN, INT_MAX);
   const dxfId = el.attrs.dxfId === undefined ? undefined : xsdInteger(el.attrs.dxfId, 0, UINT_MAX);
   return { rule: { kind: 'opaque', priority: priority ?? 1, ...(xsdBoolAttr(el.attrs.stopIfTrue) === true ? { stopIfTrue: true as const } : {}) }, ...(dxfId === undefined ? {} : { dxfId }), raw: true };
+}
+
+/**
+ * The element tree of the text of one rule (a rule kept as written, which the writer checks before it writes it back): namespaces as codes, attributes by local name in null-prototype objects (a name of the
+ * prototype is a name like any other), no text kept. The text is one element and as long as a rule may be (`MAX_CF_RAW_CHARS`), so the tree is small; `undefined` for text that is not XML or has no element.
+ */
+export function parseRuleXml(xml: string): XmlElement | undefined {
+  const stack: XmlElement[] = [];
+  let root: XmlElement | undefined;
+  scanXml(xml, {
+    open(name, attrs, _selfClosing, _start, _end, scope, qname) {
+      const el = element(name, namespaceCode(namespaceOf(scope, qname)), attrs);
+      if (stack.length > 0) stack[stack.length - 1].children.push(el);
+      else root ??= el;
+      stack.push(el);
+    },
+    close() {
+      stack.pop();
+    },
+    // (only the text of an `ext` matters to the check: the schema allows none there)
+    text(chunk) {
+      const top = stack[stack.length - 1];
+      if (top !== undefined && top.name === 'ext' && top.text.length <= MAX_CF_RAW_CHARS) top.text += chunk;
+    },
+  });
+  return root;
+}
+
+/**
+ * Whether the reader keeps this rule (as the loss detector's tree has it) as written only, not applied: it is in a pivot block, it has more elements than a rule is read from, or `parseCfRule` makes it an
+ * `opaque` rule. One reading for the reader and the detector, so the report says what the import did.
+ */
+export function isKeptAsWrittenOnly(rule: XmlElement, pivot: boolean, anchor: string): boolean {
+  if (pivot) return true;
+  const stack = [rule];
+  let elements = 0;
+  while (stack.length > 0 && elements <= MAX_CF_RULE_ELEMENTS) {
+    const el = stack.pop() as XmlElement;
+    elements++;
+    for (const child of el.children) stack.push(child);
+  }
+  return elements > MAX_CF_RULE_ELEMENTS || parseCfRule(rule, DEFAULT_CF_COLORS, anchor).rule.kind === 'opaque';
 }

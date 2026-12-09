@@ -1,4 +1,4 @@
-import type { SpreadsheetCell, SpreadsheetCellStyle, SpreadsheetCommentThread, SpreadsheetExportInput, SpreadsheetFilterCriteria, SpreadsheetMergedRange, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetCell, SpreadsheetCellStyle, SpreadsheetCfRule, SpreadsheetConditionalFormat, SpreadsheetCommentThread, SpreadsheetExportInput, SpreadsheetFilterCriteria, SpreadsheetMergedRange, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 
 // ---------------------------------------------------------------------------
 // Hostile models for the writer, made from a seed: the same seed is the same model (a small fixed generator, no clock, no `Math.random`).
@@ -31,6 +31,26 @@ const DATES = ['2024-01-02T03:04:05Z', '2024-01-02T03:04:05', '2024-01-02T03:04:
 const AUTHORS = ['Ann', 'Bob', '', 'A'.repeat(300), 'Ünï', '<&>', '\u0001x'];
 // network-allow: addresses as test data for the writer's link check, never requested
 const URLS = ['https://example.com/a', 'mailto:a@example.com', 'javascript:alert(1)', 'http://a b', '', 'https://example.com/' + 'p'.repeat(2_100), '#Sheet1!A1'];
+
+const CF_FORMULAS = ['A1>1', '=MOD(A1,2)=0', '$B$1+IFS(A1=1,2)', 'A1>1', '1', 'SUM(A:A)', '', ' ', 'x'.repeat(8_300), 'A1\u0001', '"a""b"', 'SUM('];
+const CF_VALUES = [{ type: 'min' }, { type: 'max' }, { type: 'min' }, { type: 'max' }, { type: 'percent', value: '50' }, { type: 'num', value: '7' }, { type: 'num', value: '5' }, { type: 'num', value: 'x' }, { type: 'percent', value: ' 50 ' }, { type: 'percentile', value: '1e2' }, { type: 'formula', value: '$A$1' }, { type: 'formula' }, { type: 'what' }, { type: 'num', value: '3', gte: false }, null, 5];
+const CF_RAWS = [
+  '<cfRule type="top10" rank="3"/>',
+  '<cfRule type="colorScale"><colorScale><cfvo type="min"/><cfvo type="max"/><cfvo type="max"/><cfvo type="max"/><color rgb="FF000000"/><color rgb="FF000000"/><color rgb="FF000000"/><color rgb="FF000000"/></colorScale></cfRule>',
+  '<cfRule type="expression"><formula>A1&gt;1</formula><extLst><ext uri="u"><y:a xmlns:y="urn:y"/></ext></extLst></cfRule>',
+  '<cfRule type="expression"><formula>A1&gt;1</formula><extLst><ext uri="u"><a/><b/></ext></extLst></cfRule>',
+  '<cfRule type="expression"><formula>A1&gt;1</formula><extLst><ext uri="u">text<y:a xmlns:y="urn:y"/></ext></extLst></cfRule>',
+  '<x:cfRule xmlns:x="http://schemas.openxmlformats.org/spreadsheetml/2006/main" type="duplicateValues"/>',
+  '<cfRule type="top10" rank="3"/><cfRule type="top10" rank="3"/>',
+  '<cfRule type="top10" rank="x"/>',
+  '<cfRule type="nope"/>',
+  '<!DOCTYPE a><cfRule type="top10" rank="3"/>',
+  '<cfRule type="top10" rank="3" bogus="1"/>',
+  '<cfRule type="expression"><formula>a & b</formula></cfRule>',
+  '',
+  'text',
+  5,
+];
 
 /** A model for `seed`: one to four sheets, each as big as a few hundred cells at most. */
 export function fuzzModel(seed: number): SpreadsheetExportInput {
@@ -84,6 +104,31 @@ export function fuzzModel(seed: number): SpreadsheetExportInput {
       { kind: 'color', cellColor: chance(0.5) },
       { kind: 'icon', iconSet: pick(['3Arrows', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons', 'nope']), iconId: pick([0, 2, 4, 9, 4294967295]) },
     ]);
+  // conditional formats: every kind with values that are valid and that are not, formats, kept rules (valid and not), links to twins, odd priorities and ranges
+  const cfValue = (): unknown => pick(CF_VALUES);
+  const cfRule = (): SpreadsheetCfRule => {
+    const kind = pick(['cellIs', 'cellIs', 'expression', 'top10', 'aboveAverage', 'duplicateValues', 'containsText', 'containsText', 'timePeriod', 'colorScale', 'colorScale', 'dataBar', 'dataBar', 'dataBar', 'iconSet', 'iconSet', 'opaque', 'nope', '__proto__']);
+    const rule: Record<string, unknown> = { kind, priority: pick([1, 2, 2, 3, 40, -5, 2147483647, 2147483648, 1.5, 'x', undefined, Number.NaN]) };
+    if (chance(0.15)) rule.stopIfTrue = pick([true, false, 'yes']);
+    if (chance(0.4)) rule.format = pick([{ style: style(), ...(chance(0.5) && { numberFormat: { code: pick(FORMATS) } }) }, { style: style() }, { style: { bold: true } }, {}, 5, null]);
+    if (kind === 'cellIs') Object.assign(rule, { operator: pick(['greaterThan', 'greaterThan', 'between', 'notBetween', 'equal', 'containsText', 'x']), formulas: Array.from({ length: pick([1, 1, 2, 2, 0, 3]) }, () => pick(CF_FORMULAS)) });
+    if (kind === 'expression') Object.assign(rule, { formula: pick(CF_FORMULAS), ...(chance(0.3) && { fileType: pick(['containsBlanks', 'containsErrors', 'cellIs', 5]) }) });
+    if (kind === 'top10') Object.assign(rule, { rank: pick([1, 3, 10, 0, -1, 2.5, 'x', 4294967295]), ...(chance(0.3) && { percent: true }), ...(chance(0.3) && { bottom: true }) });
+    if (kind === 'aboveAverage') Object.assign(rule, { ...(chance(0.4) && { below: true }), ...(chance(0.4) && { equalAverage: true }), ...(chance(0.4) && { stdDev: pick([1, 3, 0, -1, 'x']) }) });
+    if (kind === 'duplicateValues' && chance(0.5)) rule.unique = true;
+    if (kind === 'containsText') Object.assign(rule, { match: pick(['contains', 'notContains', 'beginsWith', 'endsWith', 'x']), text: pick(['a', 'a"b', '', 'x'.repeat(300), 'x'.repeat(255), '\u0001', '\ud800', 5, '<&>']) });
+    if (kind === 'timePeriod') rule.period = pick(['today', 'thisWeek', 'last7Days', 'nextMonth', 'x', 5]);
+    if (kind === 'colorScale') rule.stops = Array.from({ length: pick([2, 3, 3, 1, 4]) }, () => ({ value: cfValue(), color: pick(COLORS) }));
+    if (kind === 'dataBar') Object.assign(rule, { min: cfValue(), max: cfValue(), color: pick(COLORS), ...(chance(0.4) && { minLength: pick([0, 10, 100, 101, -1, 'x']) }), ...(chance(0.4) && { maxLength: pick([0, 90, 100, 101]) }), ...(chance(0.3) && { showValue: false }), ...(chance(0.3) && { extId: pick(['{E1B1C2D3-0001-4A00-8000-000000000001}', '{x}', 5]) }) });
+    if (kind === 'iconSet') Object.assign(rule, { iconSet: pick(['3Arrows', '4Rating', '5Quarters', '3Stars', '__proto__', 5]), thresholds: Array.from({ length: pick([3, 3, 4, 5, 2]) }, cfValue), ...(chance(0.3) && { showValue: false }), ...(chance(0.3) && { percent: false }), ...(chance(0.3) && { reverse: true }) });
+    if (chance(0.3)) rule.raw = pick(CF_RAWS);
+    return rule as unknown as SpreadsheetCfRule;
+  };
+  const cfBlock = (): SpreadsheetConditionalFormat => ({
+    ranges: some(3, () => pick([range(), range(), { startRow: 5, startCol: 5, endRow: 1, endCol: 1 }, { startRow: 0, startCol: 0, endRow: 1048576, endCol: 0 }, null as unknown as SpreadsheetMergedRange])),
+    rules: some(4, cfRule),
+    ...(chance(0.1) && { pivot: true as const }),
+  });
   const sheet = (index: number): SpreadsheetSheet => {
     const cells = new Map<string, SpreadsheetCell>();
     for (let i = int(300); i >= 0; i--) cells.set(`${int(40)}:${int(14)}`, cell());
@@ -111,6 +156,8 @@ export function fuzzModel(seed: number): SpreadsheetExportInput {
     if (chance(0.3)) s.autoFilter = { range: range(), columns: some(3, (i) => ({ column: i, criteria: filterCriteria(), ...(chance(0.2) && { hiddenButton: true as const }) })), ...(chance(0.2) && { incomplete: true as const }) };
     if (chance(0.3)) s.sortState = { range: range(), ...(chance(0.3) && { columnSort: true as const }), ...(chance(0.3) && { caseSensitive: true as const }), conditions: some(3, (i) => ({ column: i, ...(chance(0.5) && { descending: true as const }), ...(chance(0.2) && { sortBy: pick(['cellColor', 'fontColor', 'icon'] as const) }), ...(chance(0.1) && { customList: true as const }) })) };
     if (chance(0.4)) s.threads = some(6, thread);
+    if (chance(0.6)) s.conditionalFormats = some(4, cfBlock);
+    if (chance(0.4)) s.opaque = { fragments: [{ element: 'extLst', xml: '<extLst><ext uri="{u}"><y:g xmlns:y="urn:y">{E1B1C2D3-0001-4A00-8000-000000000001}</y:g></ext></extLst>' }] };
     return s;
   };
   const sheets = Array.from({ length: 1 + int(4) }, (_, i) => sheet(i));

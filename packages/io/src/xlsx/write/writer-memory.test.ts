@@ -31,6 +31,25 @@ describeHeavy('the package writer on the biggest models: memory and time stay bo
     ['links-100k', 768, 60, 6, (w) => expect(w).toEqual(['34470 hyperlink(s) were not written: an address other than http, https, mailto or tel, a location that is not valid, or more than 65530 on a sheet.'])],
     // 110,000 notes (100,000 are written) and 35,000 threads (none: the notes used the file's limit up), 5,000 of them past the limit of threaded comments
     ['notes-and-threads', 1024, 120, 8, (w) => expect(w.join('\n')).toMatch(/45000 note\(s\) were left out of the file \(at most 100000 are written\)/)],
+    // conditional formats (S17): a million rules (100,000 are written), two million ranges (a million are), 3,000 kept rules of 15,000 characters (8 Mi are), 100,000 formats (64,000 are), 100,000 links to twins in a list of as many GUIDs (all)
+    ['cf-rules-1m', 1024, 120, 12, (w) => {
+      expect(w).toHaveLength(21);
+      expect(w[20]).toBe('xlsx.cf.dropped: 899980 more conditional format item(s) were left out (the first 20 are named above).');
+      expect(w[0]).toMatch(/^xlsx\.cf\.dropped: sheet "Rules": block 1: rule 100001 \(duplicateValues\) is past the 100000 rules a file written here holds/);
+    }],
+    ['cf-ranges-2m', 1024, 120, 20, (w) => {
+      expect(w.every((m) => m.startsWith('xlsx.cf.dropped: '))).toBe(true);
+      expect(w[0]).toMatch(/block 977: its ranges are past the 1000000 a file written here holds/);
+    }],
+    ['cf-raw-3000', 1024, 120, 12, (w) => {
+      expect(w).toHaveLength(21);
+      expect(w[0]).toMatch(/^xlsx\.cf\.dropped: sheet "Raw": block 1: rule \d+ \(opaque\): the original text of the rules is past the 8388608 characters/);
+    }],
+    ['cf-dxfs-100k', 1024, 120, 12, (w) => {
+      expect(w).toHaveLength(21);
+      expect(w[0]).toMatch(/rule 64001 \(duplicateValues\): the workbook already has 64,000 differential formats/);
+    }],
+    ['cf-twins-100k', 1024, 120, 12, (w) => expect(w).toEqual([])],
     // 100 texts at the limit, ten of ten million characters, one of control characters: eleven are cut
     ['huge-texts', 1024, 60, 0.1, (w) => expect(w).toEqual(["11 text(s) were cut at Excel's limit of 32,767 characters."])],
   ];

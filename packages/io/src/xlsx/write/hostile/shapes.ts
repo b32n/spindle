@@ -15,6 +15,11 @@ export const SHAPES = [
   'links-100k',
   'huge-texts',
   'full-width',
+  'cf-rules-1m',
+  'cf-ranges-2m',
+  'cf-raw-3000',
+  'cf-dxfs-100k',
+  'cf-twins-100k',
   'empty',
 ] as const;
 export type Shape = (typeof SHAPES)[number];
@@ -109,6 +114,38 @@ function fullWidth(scale: number): SpreadsheetExportInput {
   return { sheets: [sheet('Wide', cells, { columnWidths })] };
 }
 
+const A1 = { startRow: 0, startCol: 0, endRow: 9, endCol: 0 };
+
+/** A model with one sheet that has these conditional formats (and the kept extension list `extLst`, when given). */
+const withFormats = (name: string, conditionalFormats: NonNullable<SpreadsheetSheet['conditionalFormats']>, extLst?: string): SpreadsheetExportInput => ({
+  sheets: [sheet(name, new Map([['0:0', { value: 1 }]]), { conditionalFormats, ...(extLst === undefined ? {} : { opaque: { fragments: [{ element: 'extLst', xml: extLst }] } }) })],
+});
+
+/** A million rules in one block (a file written here holds 100,000: the others are counted in the warnings). */
+const cfRules1m = (scale: number): SpreadsheetExportInput => withFormats('Rules', [{ ranges: [A1], rules: Array.from({ length: at(1_000_000, scale) }, (_, i) => ({ kind: 'duplicateValues' as const, priority: i + 1 })) }]);
+
+/** Two thousand blocks of 1,024 ranges each (a block keeps that many; a file written here holds a million ranges: the blocks past them are left out). */
+const cfRanges2m = (scale: number): SpreadsheetExportInput =>
+  withFormats('Ranges', Array.from({ length: at(2_000, scale) }, (_, b) => ({ ranges: Array.from({ length: at(1_024, scale) }, (_, i) => ({ startRow: b * 1_024 + i, startCol: 0, endRow: b * 1_024 + i, endCol: 0 })), rules: [{ kind: 'duplicateValues' as const, priority: b + 1 }] })));
+
+/** Three thousand rules kept as written of 15,000 characters each (the 8 Mi of a workbook hold about 560). */
+const cfRaw3000 = (scale: number): SpreadsheetExportInput => {
+  const text = (i: number): string => `<cfRule type="top10" rank="${i + 1}"><extLst><ext uri="{u}"><y:g xmlns:y="urn:y">${`x${i}`.repeat(Math.ceil(7_000 / `x${i}`.length))}</y:g></ext></extLst></cfRule>`;
+  return withFormats('Raw', [{ ranges: [A1], rules: Array.from({ length: at(3_000, scale) }, (_, i) => ({ kind: 'opaque' as const, priority: i + 1, raw: text(i) })) }]);
+};
+
+/** A hundred thousand rules with a format of their own each (a workbook holds 64,000 differential formats). */
+const cfDxfs100k = (scale: number): SpreadsheetExportInput =>
+  withFormats('Formats', [{ ranges: [A1], rules: Array.from({ length: at(100_000, scale) }, (_, i) => ({ kind: 'duplicateValues' as const, priority: i + 1, format: { style: { fontColor: `#${i.toString(16).padStart(6, '0')}`, bold: i % 2 === 0 } } })) }]);
+
+/** A hundred thousand data bars that each link to a twin in a kept extension list of as many GUIDs (the list is searched once, not for each rule). */
+function cfTwins100k(scale: number): SpreadsheetExportInput {
+  const n = at(100_000, scale);
+  const guid = (i: number): string => `{${i.toString(16).padStart(8, '0').toUpperCase()}-0001-4A00-8000-000000000001}`;
+  const extLst = `<extLst><ext uri="{u}"><y:g xmlns:y="urn:y">${Array.from({ length: n }, (_, i) => guid(i)).join('')}</y:g></ext></extLst>`;
+  return withFormats('Twins', [{ ranges: [A1], rules: Array.from({ length: n }, (_, i) => ({ kind: 'dataBar' as const, min: { type: 'min' as const }, max: { type: 'max' as const }, color: '#638ec6', extId: guid(i), priority: i + 1 })) }], extLst);
+}
+
 /** A shape at `scale` times its measured size (1 by default; a test of the shapes builds them small). */
 export function build(shape: Shape, scale = 1): SpreadsheetExportInput {
   switch (shape) {
@@ -130,6 +167,16 @@ export function build(shape: Shape, scale = 1): SpreadsheetExportInput {
       return hugeTexts(scale);
     case 'full-width':
       return fullWidth(scale);
+    case 'cf-rules-1m':
+      return cfRules1m(scale);
+    case 'cf-ranges-2m':
+      return cfRanges2m(scale);
+    case 'cf-raw-3000':
+      return cfRaw3000(scale);
+    case 'cf-dxfs-100k':
+      return cfDxfs100k(scale);
+    case 'cf-twins-100k':
+      return cfTwins100k(scale);
     case 'empty':
       return { sheets: [] };
   }
