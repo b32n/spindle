@@ -833,10 +833,11 @@ describe('hostile rules, in process and small', () => {
     const f = new CfFixture();
     f.put(0, [1]);
     const deep = (n: number): unknown => (n === 0 ? { type: 'number', value: 1 } : { type: 'percent', left: deep(n - 1) });
+    const resolved = [{ rule: { kind: 'expression', id: 'x', priority: 1, ranges: [], formula: { text: '1', ast: deep(40) } }, ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }] }];
     const host = {
       sheet: {
         getCfVersion: () => 'v',
-        getConditionalFormats: () => [{ rule: { kind: 'expression', id: 'x', priority: 1, ranges: [], formula: { text: '1', ast: deep(40) } }, ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }] }],
+        getConditionalFormats: () => resolved,
         getCell: () => undefined,
       },
       generation: () => 1,
@@ -851,8 +852,7 @@ describe('hostile rules, in process and small', () => {
     expect(painter.status.errors).toBe(1);
     // a tree that has too many nodes is not run either
     const wide = { type: 'function', functionName: 'SUM', args: Array.from({ length: 300 }, () => ({ type: 'number', value: 1 })) };
-    const rule = host.sheet.getConditionalFormats()[0].rule as unknown as { formula: { ast: unknown } };
-    rule.formula.ast = wide;
+    (resolved[0].rule.formula as { ast: unknown }).ast = wide;
     const again = createCfPainter({ ...host, generation: () => 2 } as never);
     again.begin();
     expect(again.resolve(0, 0)).toBeUndefined();
@@ -962,6 +962,15 @@ describe('the corners of the painter', () => {
     const made = Array.from({ length: 8 }, (_, r) => painter.resolve(r, 0) !== undefined);
     expect(made.filter(Boolean).length).toBeGreaterThan(0);
     expect(made.filter(Boolean).length).toBeLessThan(8);
+    // (several rules on one cell: the rule that goes over the work is cut, and the cell is not kept)
+    const many = new CfFixture();
+    many.put(0, [1, 2, 3]);
+    for (let i = 0; i < 5; i++) many.add({ kind: 'top10', rank: 1 }, { format: BOLD });
+    many.apply();
+    const crowded = many.paint({ limits: { workPerFrame: 3 } });
+    crowded.begin();
+    expect(crowded.resolve(2, 0)).toBeUndefined();
+    expect(crowded.status.overBudget).toBe(1);
     // (a cell outside every range costs no work: the clock is what cuts those)
     const idle = new CfFixture();
     idle.put(0, [1]);
@@ -1030,6 +1039,39 @@ describe('the engine’s context for a rule’s formula (a cell’s formula is r
     expect(f.column(3).map((p) => p?.style)).toEqual([{ bold: true }, { italic: true }, { textDecoration: 'underline' }]);
     f.wb.deleteSheet(other.id);
     expect(f.column(3).map((p) => p?.style)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('an indirect reference to a sheet that is not there is #REF! (a cell) or nothing (a range); a formula cell with no value is blank', () => {
+    const f = new CfFixture();
+    f.put(0, [1, 2, 3]);
+    f.wb.addSheet('Other');
+    f.add((m) => ({ kind: 'expression', formula: m('ISERROR(INDIRECT("Missing!A1"))') }), { format: BOLD, ranges: [[0, 0, 0, 0]] });
+    f.add((m) => ({ kind: 'expression', formula: m('SUM(INDIRECT("Missing!A1:A3"))=0') }), { format: { italic: true }, ranges: [[1, 0, 1, 0]] });
+    f.apply();
+    expect(f.column(2).map((p) => p?.style)).toEqual([{ bold: true }, { italic: true }]);
+    // (a formula cell whose stored value is nothing is a blank to a rule: it never calculates it)
+    const blank = new CfFixture();
+    blank.wb.setCell(undefined, 0, 0, { formula: '=1', value: null });
+    blank.add((m) => ({ kind: 'expression', formula: m('ISBLANK(A1)') }), { format: BOLD, ranges: [[0, 0, 0, 0]] }).apply();
+    expect(blank.at(0)?.style).toEqual({ bold: true });
+  });
+
+  it('the context answers for the sheets by name and for formula cells, as the context of a cell’s formula does (the read-only one too)', () => {
+    const f = new CfFixture();
+    const other = f.wb.addSheet('Other');
+    f.wb.setFormula(other.id, 0, 0, '=1+1');
+    f.wb.setCell(other.id, 1, 0, { value: 3, formulaAst: f.f('1').ast });
+    f.wb.setCellValue(other.id, 2, 0, 5);
+    type Context = { getSheetIdByName(name: string): string | undefined; isCellFormula(row: number, col: number, sheetName?: string): boolean };
+    const make = f.wb as unknown as { makeEvaluationContext(sheetId: string, cursor: { row: number; col: number }, readOnly: boolean): Context };
+    for (const readOnly of [true, false]) {
+      const ctx = make.makeEvaluationContext(f.sheet.id, { row: 0, col: 0 }, readOnly);
+      expect(ctx.getSheetIdByName('Other')).toBe(other.id);
+      expect(ctx.getSheetIdByName('Missing')).toBeUndefined();
+      expect([0, 1, 2, 3].map((r) => ctx.isCellFormula(r, 0, 'Other'))).toEqual([true, true, false, false]);
+      expect(ctx.isCellFormula(0, 0, 'Missing')).toBe(false);
+      expect(ctx.isCellFormula(0, 0)).toBe(false);
+    }
   });
 
   it('anything the engine throws that is not one of its error values is a #VALUE!, and a rule that throws is false', () => {
