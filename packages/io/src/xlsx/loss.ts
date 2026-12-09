@@ -816,7 +816,7 @@ function scanRule(rule: XmlElement, name: string, t: Tallies): void {
  * The rules of a `conditionalFormatting` block that the reader keeps as written only, and what of a block it cannot keep at all (S17): a block with no range of the sheet (its rules are left out), and an extension
  * list or a foreign element inside a block (not kept), are `xlsx.cf.unsupported` (one for each rule, one for each element), the reader's own counts of the same; a rule of another namespace is not one.
  */
-function scanBlock(block: XmlElement, name: string, t: Tallies, usable?: (formula: string) => boolean, texts: ReadonlyArray<string | undefined> = []): void {
+function scanBlock(block: XmlElement, name: string, t: Tallies, usable: ((formula: string) => boolean) | undefined, texts: ReadonlyArray<string | undefined>): void {
   const { ranges } = parseSqref(block.attrs.sqref ?? '', MAX_CF_BLOCK_RANGES);
   for (const child of block.children) if (child.name !== 'cfRule' || !isMain(child)) t.cfUnsupported.add(name);
   if (ranges.length === 0) {
@@ -845,7 +845,7 @@ function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies,
   // (the text of the rules is read from the sheet's XML as the reader does, for the checks of what is kept as written; only a sheet that has blocks is scanned again)
   const blocks = kids(root, 'conditionalFormatting').filter(isMain);
   const texts = blocks.length === 0 ? [] : cfRuleTexts(text);
-  blocks.forEach((cf, i) => scanBlock(cf, name, t, usable, texts[i]));
+  blocks.forEach((cf, i) => scanBlock(cf, name, t, usable, texts[i] as ReadonlyArray<string | undefined>));
   for (const cf of descendants(root, 'conditionalFormatting', 'x14'))
     for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t);
 

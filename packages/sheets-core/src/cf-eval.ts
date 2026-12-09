@@ -499,7 +499,7 @@ class Painter implements CfPainter {
   }
 
   /** The cost of each formula of the rule on the sheet as it is, and whether any is over what a run may cost (or a run of one was measured over what a frame may take). */
-  private price(p: Prepared, size: SheetSize = this.sizeNow()): void {
+  private price(p: Prepared, size: SheetSize): void {
     let blocked = p.slow;
     for (const compiled of p.formulas.values()) {
       compiled.cost = costOf(compiled.shape, size);

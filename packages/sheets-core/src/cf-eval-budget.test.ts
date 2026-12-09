@@ -378,8 +378,14 @@ describe('what a formula costs: the used extent, the functions that make arrays,
     painter.begin();
     expect(isBold(painter.resolve(1, 0, { value: 1 }))).toBe(false);
     expect(painter.status.tooExpensive).toBe(1);
-    // (and a sheet that was far and is not any more: made again when the rules are)
+    // (a cell that holds nothing, with or without a formula, is not where the extent ends: a stored cell with no value, and a formula with no value yet, count by their content)
     f.wb.setCellValue(undefined, 1_000_000, 3, null);
+    f.wb.setCell(undefined, 2_000_000, 4, { value: null, formulaAst: f.f('1').ast });
+    f.wb.setCellValue(undefined, 50, 60, null);
+    f.wb.setCellValue(undefined, 5, 70, 1);
+    painter.begin();
+    painter.resolve(1, 0, { value: 1 });
+    // (and a sheet that was far and is not any more: made again when the rules are)
     f.sheet.cells.clear();
     f.put(0, [1, 2, 3]);
     painter.begin();
