@@ -68,7 +68,7 @@ import { keptAnchorLine, resolveKept } from './kept-resolve';
 import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
 import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
 import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type RecordedDrawing, type SheetObject } from './objects';
-import { MAX_CF_RULES_ROOM, capCfForRoom, cfCornerIds, cfFormulasOf, mapCfTrees, moveCfRowIds, sanitizeCfRules, type CfLeftOut, type CfRule } from './conditional-format';
+import { MAX_CF_RAW_ROOM, MAX_CF_RULES_ROOM, capCfForRoom, cfCornerIds, cfFormulasOf, mapCfTrees, moveAstRowIds, moveCfRowIds, retargetAstCellsForDelete, sanitizeCfRules, type CfLeftOut, type CfRule } from './conditional-format';
 import { stampOf } from './stamp';
 import { CF_ERROR_VALUES, createCfPainter, type CfHost, type CfPainter, type CfPainterOptions, type CfRunner } from './cf-eval';
 import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
@@ -164,13 +164,11 @@ interface SheetSnapshot {
 /** A number for the heirs map a sheet holds now (a new map, which every change of them makes, is a new number): `0` for none. */
 const heirsStamp = stampOf;
 
-/** What an edit of kept anchors changed: the sheets whose kept content did, whether the kept graph did, and the objects of the sheet that a sort moved. */
+/** What an edit of kept anchors changed: the sheets whose kept content did, whether the kept graph did, and the objects of the sheet that a sort moved (the rules that a sort moved are `pendingCf`'s). */
 interface KeptChanges {
   touched: SheetImpl[];
   graphChanged: boolean;
   movedObjects?: { sheet: SheetImpl; objects: SheetObject[] };
-  /** The rules of the sheet that a sort moved (a rule is a place on the sheet, so its corners are the ids now at those places). */
-  movedRules?: { sheet: SheetImpl; rules: CfRule[] };
 }
 
 export class WorkbookImpl implements Workbook {
@@ -429,7 +427,7 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * @internal Before a file's content is written to the room: the drawing objects over the room's cap (`capObjectsForRoom`, `max` is a parameter so the logic is tested with a small one)
+   * @internal Before a file's content is written to the room: the drawing objects over the room's cap (`capObjectsForRoom`, `max` and `maxRaw` are parameters so the logic is tested with small ones)
    * are left out of the sheets' object lists and counted in their `objectsRest`, so this peer holds what the room will. What was left out, or nothing (also when the workbook is not shared).
    */
   _capObjectsForRoom(max: number = MAX_ROOM_OBJECTS): ObjectsLeftOut | undefined {
@@ -445,13 +443,13 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * @internal Before a file's content is written to the room: the conditional format rules over the room's cap (`capCfForRoom`, `max` is a parameter so the logic is tested with a small one) are left out
+   * @internal Before a file's content is written to the room: the conditional format rules over the room's cap (`capCfForRoom`, `max` and `maxRaw` are parameters so the logic is tested with small ones) are left out
    * of the sheets' rule lists (the first rules of the workbook stay, in the order of the sheets and the file), so this peer holds what the room will. What was left out, or nothing (also when the workbook is not shared).
    */
-  _capCfForRoom(max: number = MAX_CF_RULES_ROOM): CfLeftOut | undefined {
+  _capCfForRoom(max: number = MAX_CF_RULES_ROOM, maxRaw: number = MAX_CF_RAW_ROOM): CfLeftOut | undefined {
     if (!this.collabHandle) return undefined;
     const sheets = [...this.sheets.values()] as SheetImpl[];
-    const { rules, left } = capCfForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.cfRules })), max);
+    const { rules, left } = capCfForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.cfRules })), max, maxRaw);
     if (left.count === 0) return undefined;
     sheets.forEach((s, i) => {
       s.config.cfRules = rules[i];
@@ -3201,17 +3199,24 @@ export class WorkbookImpl implements Workbook {
         changes.movedObjects = { sheet: sorted, objects: moved.filter((o, i) => o !== objects[i]) };
       }
     }
-    // (the rules of the sheet stay at their places too)
+    // (the rules of the sheet stay at their places too: the ids at their corners and their anchor are the ids now at those places, and so are the row ids inside their formulas, of any sheet's rules that read the rows
+    // that were sorted: what a formula reads is the place it was written for, as what a range covers is. All in this transaction, so a peer never has the ranges moved and the formulas not)
+    this.rewriteCfTrees((ast) => moveAstRowIds(ast, rows));
     const rules = sorted?.config.cfRules;
     if (sorted !== undefined && rules !== undefined) {
       const moved = moveCfRowIds(rules, rows);
       if (moved !== rules) {
         sorted.config.cfRules = moved as CfRule[];
-        changes.movedRules = { sheet: sorted, rules: moved.filter((r, i) => r !== rules[i]) };
+        moved.forEach((r, i) => r !== rules[i] && this.notePendingCf(sorted, r));
       }
     }
-    if (!this.collabHandle || this.isApplyingRemoteChange) return;
-    this.collabHandle.ydoc.transact(() => this.writeKeptAnchors(changes));
+    if (this.collabHandle && !this.isApplyingRemoteChange) {
+      this.collabHandle.ydoc.transact(() => {
+        this.writeKeptAnchors(changes);
+        this.writePendingCf();
+      });
+    }
+    this.pendingCf.clear();
   }
 
   /**
@@ -3296,14 +3301,8 @@ export class WorkbookImpl implements Workbook {
 
   /** Write kept content that changed to the room (inside the caller's transaction). */
   private writeKeptAnchors(changes: KeptChanges): void {
-    if (changes.touched.length === 0 && !changes.graphChanged && changes.movedObjects === undefined && changes.movedRules === undefined) return;
+    if (changes.touched.length === 0 && !changes.graphChanged && changes.movedObjects === undefined) return;
     const types = getWorkbookYTypes(this.collabHandle!.ydoc);
-    if (changes.movedRules !== undefined) {
-      // (the version is stamped before a rule is written again, in the same transaction)
-      stampSchemaVersion(this.collabHandle!.ydoc);
-      const ySheet = types.sheets.get(changes.movedRules.sheet.id);
-      if (ySheet) writeSheetCf(getSheetYTypes(ySheet).meta, changes.movedRules.rules);
-    }
     if (changes.movedObjects !== undefined) {
       // (the version is stamped before an object is written again, in the same transaction)
       stampSchemaVersion(this.collabHandle!.ydoc);
@@ -3367,13 +3366,17 @@ export class WorkbookImpl implements Workbook {
         const rewritten = mapCfTrees(rule, (ast) => fn(ast, impl));
         if (rewritten === rule) return rule;
         changed = true;
-        let pending = this.pendingCf.get(impl.id);
-        if (pending === undefined) this.pendingCf.set(impl.id, (pending = new Map()));
-        pending.set(rewritten.id, rewritten);
+        this.notePendingCf(impl, rewritten);
         return rewritten;
       });
       if (changed) impl.config.cfRules = next;
     }
+  }
+
+  private notePendingCf(sheet: SheetImpl, rule: CfRule): void {
+    let pending = this.pendingCf.get(sheet.id);
+    if (pending === undefined) this.pendingCf.set(sheet.id, (pending = new Map()));
+    pending.set(rule.id, rule);
   }
 
   /** Write the rules the pending edits changed (inside the caller's transaction): the schema version first, then one key for each rule. */
@@ -3408,7 +3411,11 @@ export class WorkbookImpl implements Workbook {
       if (ast) this.names.set({ ...entry, ast });
     }
     // the formulas of the conditional format rules are not cells: their trees follow the same way
-    this.rewriteCfTrees((ast) => retargetRangesForDelete(ast, edited, edit));
+    // (the ranges inside a tree shrink as a cell's do; a relative reference to a single cell of a deleted line moves to the line that takes its place)
+    this.rewriteCfTrees((ast) => {
+      const ranges = retargetRangesForDelete(ast, edited, edit);
+      return retargetAstCellsForDelete(ranges ?? ast, edited, edit) ?? ranges;
+    });
     for (const [sheetId, sheet] of this.sheets) {
       const { cells } = sheet as SheetImpl;
       if (!cells.maybeFormulas) continue;

@@ -6,7 +6,7 @@
 // they are representable in the Y.Doc (an additive Y key) before they ship; a construct that is temporarily
 // model-only is added here as a check and removed again when its Y representation lands. This file imports no Yjs.
 
-import { MAX_CF_RULES_ROOM } from '../conditional-format';
+import { MAX_CF_RAW_ROOM, MAX_CF_RULES_ROOM } from '../conditional-format';
 import { MAX_ROOM_OBJECTS } from '../objects';
 import { ROOM_CAPS } from '../opaque';
 import type { WorkbookData } from '../types';
@@ -39,9 +39,9 @@ export class CollabBlockedError extends Error {
  *
  * Every construct the workbook model has is carried by the Y layout, so only size is a blocker: the kept parts (the pictures and charts of drawings, pivot caches, embedded objects...) over what a
  * shared workbook carries (a part over `ROOM_CAPS.partBytes`, all of them over `ROOM_CAPS.totalBytes` or `ROOM_CAPS.parts`: every peer refuses what is over them, so the shared copy would lose
- * it), the drawing objects over `MAX_ROOM_OBJECTS` and the conditional format rules over `MAX_CF_RULES_ROOM` (a flat key each). A file opened into a shared workbook is cut to the caps instead and says so (`capPartsForRoom`, `capObjectsForRoom`, `capCfForRoom`).
+ * it), the drawing objects over `MAX_ROOM_OBJECTS` the conditional format rules over `MAX_CF_RULES_ROOM` (a flat key each) and the original text they keep over `MAX_CF_RAW_ROOM` characters. A file opened into a shared workbook is cut to the caps instead and says so (`capPartsForRoom`, `capObjectsForRoom`, `capCfForRoom`).
  */
-export function getCollabBlockers(workbook: Pick<WorkbookData, 'sheets'> & Partial<Pick<WorkbookData, 'opaqueParts'>>, caps: { partBytes: number; totalBytes: number; parts: number; objects: number; cfRules?: number } = { ...ROOM_CAPS, objects: MAX_ROOM_OBJECTS, cfRules: MAX_CF_RULES_ROOM }): CollabBlocker[] {
+export function getCollabBlockers(workbook: Pick<WorkbookData, 'sheets'> & Partial<Pick<WorkbookData, 'opaqueParts'>>, caps: { partBytes: number; totalBytes: number; parts: number; objects: number; cfRules?: number; cfRaw?: number } = { ...ROOM_CAPS, objects: MAX_ROOM_OBJECTS, cfRules: MAX_CF_RULES_ROOM, cfRaw: MAX_CF_RAW_ROOM }): CollabBlocker[] {
   const blockers: CollabBlocker[] = [];
   let objects = 0;
   for (const sheet of workbook.sheets) objects += sheet.config.objects?.length ?? 0;
@@ -50,6 +50,10 @@ export function getCollabBlockers(workbook: Pick<WorkbookData, 'sheets'> & Parti
   for (const sheet of workbook.sheets) cfRules += sheet.config.cfRules?.length ?? 0;
   const cfCap = caps.cfRules ?? MAX_CF_RULES_ROOM;
   if (cfRules > cfCap) blockers.push({ id: 'collab.cfRulesOverCap', message: `The workbook has more conditional format rules than a shared workbook carries (${cfCap})`, count: cfRules });
+  let cfRaw = 0;
+  for (const sheet of workbook.sheets) for (const rule of sheet.config.cfRules ?? []) cfRaw += rule.raw?.length ?? 0;
+  const cfRawCap = caps.cfRaw ?? MAX_CF_RAW_ROOM;
+  if (cfRaw > cfRawCap) blockers.push({ id: 'collab.cfRawOverCap', message: `The conditional format rules of the workbook keep more original text than a shared workbook carries (${cfRawCap} characters)`, count: cfRaw });
   const parts = workbook.opaqueParts ?? [];
   let bytes = 0;
   let large = 0;

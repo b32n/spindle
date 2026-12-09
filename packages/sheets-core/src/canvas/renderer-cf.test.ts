@@ -214,6 +214,25 @@ describe('a rule’s own format over a cell that has a style (S6)', () => {
     expect(log[plain - 2]).toBe('fillStyle=#111111');
   });
 
+  it('a rule’s solid fill over a cell with a pattern fill replaces the pattern (the fill is one group), and a cell the rule is not true of keeps its pattern', async () => {
+    const own = { fillPattern: 'darkGrid', patternColor: '#123456', backgroundColor: '#eeeeee' };
+    const o = await open(
+      { '0:0': { value: 5, style: own }, '1:0': { value: 0, style: own } },
+      [block([{ kind: 'cellIs', operator: 'greaterThan', formulas: ['1'], priority: 1, format: { style: { backgroundColor: '#ffc7ce' } } }], 1, 0)]
+    );
+    const log = frame(stateOf(o, o.wb.getCfPainter(o.sheet.id)));
+    const fillOf = (row: number): string => log[log.indexOf(`fillRect(${cellX(0)},${cellY(row)},${COL},${ROW})`) - 1];
+    expect(fillOf(0)).toBe('fillStyle=#ffc7ce');
+    // (the other cell is drawn with its pattern: not the rule's colour)
+    expect(fillOf(1)).not.toBe('fillStyle=#ffc7ce');
+    expect(fillOf(1)).toMatch(/^fillStyle=#/);
+    // (no colour of the pattern is drawn over the rule's fill: the cell is the rule's colour alone)
+    const patternFlat = fillOf(1);
+    const first = log.indexOf(`fillRect(${cellX(0)},${cellY(0)},${COL},${ROW})`);
+    const second = log.indexOf(`fillRect(${cellX(0)},${cellY(1)},${COL},${ROW})`);
+    expect(log.slice(first + 1, second - 1).filter((l) => l === patternFlat)).toEqual([]);
+  });
+
   it('the rule is laid over the format of the row or the column too, for an empty cell', async () => {
     const o = await open({ '0:1': { value: 1 } }, [block([{ kind: 'expression', formula: 'TRUE', priority: 1, format: { style: { backgroundColor: '#ffc7ce' } } }], 1, 0)]);
     const log = frame(stateOf(o, o.wb.getCfPainter(o.sheet.id)));

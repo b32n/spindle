@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as Y from 'yjs';
 import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b32nio/spindle-shared';
-import { MAX_CF_RANGES_PER_RULE, MAX_CF_RULES_PER_SHEET, MAX_CF_RULES_ROOM, cfFormulasOf, type CfRule } from '../conditional-format';
+import { MAX_CF_RANGES_PER_RULE, MAX_CF_RAW_ROOM, MAX_CF_RULES_PER_SHEET, MAX_CF_RULES_ROOM, cfFormulasOf, type CfRule } from '../conditional-format';
 import { exportToXlsx, importFromXlsx } from '../export/xlsx';
 import { roomCfItem } from '../export/xlsx-conditional-format';
 import { renderStableAst, type StableFormulaNode } from '../formula-parser/stable-ast';
@@ -269,11 +269,23 @@ describe('what a file opened into a room carries is bounded by the room’s caps
     expect(item).toMatchObject({ id: 'xlsx.package.sizeLimit', state: 'lost', count: 5, where: ['CF'] });
     expect(item.effect).toMatch(/at most 10 conditional format rules/);
     expect(roomCfItem({ count: 1, where: [] }).effect).toContain(`${MAX_CF_RULES_ROOM}`);
+    expect(roomCfItem({ count: 1, where: [] }).effect).toContain(`${MAX_CF_RAW_ROOM} characters of the original text`);
     ha.detach();
     // a workbook that is not shared is not cut
     const alone = await opened();
     expect(alone._capCfForRoom(1)).toBeUndefined();
     expect(sheetOf(alone).getCfRules()).toHaveLength(15);
+  });
+
+  it('leaves out the rules whose kept original text is over the room\'s cap of characters in all, the first ones stay', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'cf-caps-raw' });
+    await importFromXlsx(load('cf-basic.xlsx'), a);
+    const sheet = sheetOf(a);
+    sheet.setConditionalFormats(sheet.getCfRules().map((r, i) => ({ ...r, raw: 'x'.repeat(i < 3 ? 10 : 100) }) as CfRule));
+    expect(a._capCfForRoom(100, 35)).toEqual({ count: 12, where: ['CF'] });
+    expect(sheet.getCfRules()).toHaveLength(3);
+    ha.detach();
   });
 
   it('a file opened into a room whose rules are over the cap reports what it left out with the other items of the open', async () => {
@@ -300,6 +312,15 @@ describe('what a file opened into a room carries is bounded by the room’s caps
     expect(getCollabBlockers(data(6), { partBytes: 1, totalBytes: 1, parts: 1, objects: 5, cfRules: 5 })).toEqual([expect.objectContaining({ id: 'collab.cfRulesOverCap', count: 6 })]);
     expect(getCollabBlockers(data(5), { partBytes: 1, totalBytes: 1, parts: 1, objects: 5, cfRules: 5 })).toEqual([]);
     expect(getCollabBlockers(data(MAX_CF_RULES_PER_SHEET))).toEqual([]);
+    // (the original text they keep has a cap too)
+    const raw = (n: number) => {
+      const d = wb.getData();
+      d.sheets[0].config.cfRules = many(3).map((r) => ({ ...r, raw: 'x'.repeat(n) }));
+      return d;
+    };
+    expect(getCollabBlockers(raw(4), { partBytes: 1, totalBytes: 1, parts: 1, objects: 5, cfRules: 5, cfRaw: 12 })).toEqual([]);
+    expect(getCollabBlockers(raw(5), { partBytes: 1, totalBytes: 1, parts: 1, objects: 5, cfRules: 5, cfRaw: 12 })).toEqual([expect.objectContaining({ id: 'collab.cfRawOverCap', count: 15 })]);
+    expect(getCollabBlockers(raw(5))).toEqual([]);
     // (the default cap is the room's)
     const spread = wb.getData();
     spread.sheets = Array.from({ length: 5 }, (_, i) => ({ ...spread.sheets[0], id: `s${i}`, config: { ...spread.sheets[0].config, cfRules: many(MAX_CF_RULES_PER_SHEET).map((r) => ({ ...r })) } }));
@@ -579,6 +600,67 @@ describe('an edit that rewrites the ids inside a rule’s formula writes that ru
     expect((where(b) as Array<[string, number, number[][]]>)[0][2]).toEqual([[1, 0, 3, 0]]);
     // the ids at the corners are the ids that are now at those places: the key was written again
     expect(JSON.stringify(metaOf(ha.ydoc, a).get('cf:r00005'))).not.toBe(before);
+    [ha, hb].forEach((h) => h.detach());
+  });
+});
+
+describe('a sort and a delete move the formulas and the anchor of a rule with the ranges, in one transaction', () => {
+  it('a sort by one peer keeps a rule with a relative reference at its places on every peer: its formula, its ranges and its anchor are written together', async () => {
+    const a = new WorkbookImpl('a', 'A');
+    // (the first populated row is the header of a sort)
+    a.setCellValue(undefined, 0, 0, 'h');
+    a.setCellValue(undefined, 0, 1, 'h');
+    [9, 5, 7, 1, 3].forEach((v, i) => {
+      a.setCellValue(undefined, i + 1, 0, v);
+      a.setCellValue(undefined, i + 1, 1, v);
+    });
+    const sheet = sheetOf(a);
+    const base = everyKind(a, sheet)[2];
+    a.setConditionalFormats(sheet.id, [{ ...base, id: 'x', ranges: [region(sheet, 1, 0, 5, 0)], anchor: { rowId: sheet.ensureRowId(1), colId: sheet.ensureColId(0) }, formula: formula(a, sheet, '$B2>4', 1, 0), format: { bold: true } } as CfRule]);
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'cf-sort-formula' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'cf-sort-formula' });
+    await same([a, b]);
+    const bold = (wb: WorkbookImpl): number[] => {
+      const painter = wb.getCfPainter(sheetOf(wb).id);
+      painter.begin();
+      return [1, 2, 3, 4, 5].filter((r) => painter.resolve(r, 0)?.style?.bold === true);
+    };
+    expect(bold(b)).toEqual([1, 2, 3]);
+    a.recordHistory();
+    a.setSortOrder([{ column: 0, direction: 'asc' }]);
+    a.sortSheet();
+    await same([a, b]);
+    // (the cells 5, 7 and 9 are the ones in rows 4 to 6 on both peers, and the rule's formula reads the same text)
+    expect(bold(a)).toEqual([3, 4, 5]);
+    expect(bold(b)).toEqual([3, 4, 5]);
+    expect(texts(b)).toEqual(['=$B2>4']);
+    expect(sheetOf(b).getConditionalFormats()[0].anchor).toEqual({ row: 1, col: 0 });
+    const stored = metaOf(ha.ydoc, a).get('cf:x') as CfRule;
+    expect(sheetOf(a).getRowIndex((stored.anchor as { rowId: string }).rowId)).toBe(1);
+    [ha, hb].forEach((h) => h.detach());
+  });
+
+  it('a delete of the anchor\'s row by one peer leaves a rule that reads its own row on every peer', async () => {
+    const a = new WorkbookImpl('a', 'A');
+    [5, 7, 3, 9, 2, 8].forEach((v, i) => a.setCellValue(undefined, i + 4, 1, v));
+    const sheet = sheetOf(a);
+    const base = everyKind(a, sheet)[2];
+    a.setConditionalFormats(sheet.id, [{ ...base, id: 'x', ranges: [region(sheet, 4, 0, 9, 0)], anchor: { rowId: sheet.ensureRowId(4), colId: sheet.ensureColId(0) }, formula: formula(a, sheet, '$B5>6', 4, 0), format: { bold: true } } as CfRule]);
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'cf-delete-anchor' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'cf-delete-anchor' });
+    await same([a, b]);
+    a.recordHistory();
+    sheetOf(a).deleteRows(4, 1);
+    await same([a, b]);
+    const bold = (wb: WorkbookImpl): number[] => {
+      const painter = wb.getCfPainter(sheetOf(wb).id);
+      painter.begin();
+      return [4, 5, 6, 7, 8].filter((r) => painter.resolve(r, 0)?.style?.bold === true);
+    };
+    expect(bold(a)).toEqual([4, 6, 8]);
+    expect(bold(b)).toEqual([4, 6, 8]);
     [ha, hb].forEach((h) => h.detach());
   });
 });

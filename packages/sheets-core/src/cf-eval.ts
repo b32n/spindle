@@ -7,17 +7,25 @@
 // (CT_CfRule, CT_ColorScale, CT_DataBar, CT_IconSet, CT_Cfvo; sml.xsd is the only text of the standard on hand: clause numbers unverified).
 //
 // What is bounded (every number is a constant below, documented in the document above and pinned by `cfEvalDocs.test.ts`):
-//   - the statistics of a rule (the sorted values of its ranges, the counts of its values, its thresholds) are made once for each (rule, values generation), by walking the STORED cells inside the rule's ranges only,
-//     never more than `MAX_CF_SCAN_CELLS`; a rule over it is not applied (`status.overScan`);
-//   - a frame (`begin()` to the next `begin()`) gives CF to at most `MAX_CF_CELLS_PER_RESOLVE` cells, runs at most `MAX_CF_WORK_PER_FRAME` units of work (a rule tried on a cell, a formula run: more for a bigger one) and
-//     takes at most `MAX_CF_FRAME_MS` by the clock the host gave (checked every `CF_CLOCK_STRIDE` steps); a cell past it gets nothing this frame (`status.overBudget`) and `onInvalidate` is called once, so the host paints
-//     again: what was resolved is kept, so the next frame goes on where this one stopped;
+//   - the statistics of a rule (the sorted values of its ranges, the counts of its values, its thresholds) are made once for each (ranges, values of those ranges) by walking the STORED cells inside the ranges only, never more
+//     than `MAX_CF_SCAN_CELLS`; a rule over it is not applied (`status.overScan`). The walk is CHARGED to the frame (`CF_SCAN_CELL_COST` units a cell, the clock looked at every `CF_SCAN_CHUNK` cells) and RESUMABLE: when the frame has no
+//     room left it stops where it is, the cells that need it are left without CF for that frame (`status.overBudget`, `onInvalidate`) and the next frame goes on from there, so the rule is applied once the walk is complete and
+//     never before. Rules with the same ranges share one walk. An edit of a cell does not start the walk again unless the cell is inside the ranges (the sheet's log of changed cells says which), and a rule whose
+//     thresholds are formulas makes its thresholds again, not the walk;
+//   - a frame (`begin()` to the next `begin()`) gives CF to at most `MAX_CF_CELLS_PER_RESOLVE` cells, runs at most `MAX_CF_WORK_PER_FRAME` units of work (a rule tried on a cell, a formula run: what `cf-cost.ts` estimates of it,
+//     a cell walked for statistics) and takes at most `MAX_CF_FRAME_MS` by the clock the host gave (checked every `CF_CLOCK_STRIDE` steps, before each formula and every `CF_SCAN_CHUNK` cells of a walk); a cell past it gets nothing this
+//     frame (`status.overBudget`) and `onInvalidate` is called once, so the host paints again: what was resolved is kept, so the next frame goes on where this one stopped. One call of the engine, and the sort of the numbers of a
+//     finished walk, cannot be interrupted: the frame is over by at most one of them, and the estimate below is what keeps a formula short;
+//   - a formula whose estimated cost for one cell (`cf-cost.ts`: the cells of the ranges it reads, whole columns and rows by the cells the sheet stores) is over `MAX_CF_FORMULA_COST` is not run: its rule is not applied
+//     (`status.tooExpensive`), the others are, and nothing throws or repaints for it. The estimate is made again when the number of cells the sheet stores doubles or halves;
 //   - the results are kept for the cells of a values generation, at most `MAX_CF_CELL_CACHE` of them (past it the cache is cleared, which costs time and never a wrong result).
 // A values generation is the workbook's counter of changes of any cell of any sheet, of the sheets themselves and of the names (`_cfValuesGeneration`): any edit that could change a rule's result moves it (coarse
-// and correct); the structure of the rules (`sheet.getCfVersion()`: the rules, the order of rows and columns, the heirs of deleted corners) and the day (time period rules) are keys of the cache too.
+// and correct); the structure of the rules (`sheet.getCfVersion()`: the rules, the order of rows and columns, the heirs of deleted corners) and the day (time period rules) are keys of the cache too. Statistics are kept longer
+// than results: they are of their ranges' cells only. A rule with a volatile function in a threshold (`TODAY()`, `RAND()`) makes its thresholds again for each frame (and when the day changes).
 
 import type { SpreadsheetCfIconSet } from '@b32nio/spindle-shared/export/xlsx';
 import type { Cell, CellFormat, CellStyle, Sheet } from './types';
+import { CF_FORMULA_BASE_COST, MAX_CF_FORMULA_COST, costOf, shapeOf, type FormulaShape } from './cf-cost';
 import { cfFormulasOf, compareCfRules, MAX_CF_AST_DEPTH, MAX_CF_AST_NODES, type CfCellRange, type CfFormula, type CfRule, type CfValue } from './conditional-format';
 import type { StableFormulaNode } from './formula-parser/stable-ast';
 import { compareValues, excelEqual } from './formula-parser/functions/helpers';
@@ -30,14 +38,19 @@ import { CF_BAR, CF_FILL, CF_ICON, CF_NUMBER_FORMAT, prepareCfFormat, takeCfGrou
 export const MAX_CF_SCAN_CELLS = 250_000;
 /** Most cells a frame gives CF to. */
 export const MAX_CF_CELLS_PER_RESOLVE = 30_000;
-/** Most units of work a frame does: one for a rule tried on a cell, `CF_FORMULA_BASE_COST` and one for each node of the tree for a formula run. */
+/** Most units of work a frame does: one for a rule tried on a cell, what `cf-cost.ts` estimates for a formula run (`CF_FORMULA_BASE_COST`, one for each node of the tree and `CF_RANGE_CELL_COST` for each cell of a range it reads), `CF_SCAN_CELL_COST` for a cell walked for statistics. */
 export const MAX_CF_WORK_PER_FRAME = 500_000;
-export const CF_FORMULA_BASE_COST = 10;
+export { CF_FORMULA_BASE_COST, CF_OVERSIZED_RANGE_CELLS, CF_RANGE_CELL_COST, CF_SPAN_FACTOR, MAX_CF_FORMULA_COST } from './cf-cost';
+/** Units of work for a cell walked for the statistics of a rule, and how many cells are walked between two looks at the work done and the clock (a power of two). */
+export const CF_SCAN_CELL_COST = 6;
+export const CF_SCAN_CHUNK = 256;
 /** Most milliseconds a frame spends (by the host's clock), and how many steps (cells and rules) pass between two looks at the clock (a power of two). */
 export const MAX_CF_FRAME_MS = 20;
 export const CF_CLOCK_STRIDE = 32;
 /** Most cell results kept for one values generation. */
 export const MAX_CF_CELL_CACHE = 100_000;
+/** Most numbers and counted values the finished walks of one painter hold in all (32 MB of numbers): a walk that would take it over is treated as one over `MAX_CF_SCAN_CELLS` (its rules are not applied, `status.overScan`). */
+export const MAX_CF_STATS_RETAINED = 4_000_000;
 /** A data bar's length, as a percentage of the cell's width, when the rule gives none (the defaults of CT_DataBar `minLength` and `maxLength` in sml.xsd). */
 export const CF_DEFAULT_BAR_MIN = 10;
 export const CF_DEFAULT_BAR_MAX = 90;
@@ -72,11 +85,15 @@ export interface CfPaint {
   hideText?: true;
 }
 
-/** What the painter has cut: rules whose ranges hold too many cells to look at, cells a frame had no room for, and formulas that failed (an error value is a false). All since the painter was made. */
+/**
+ * What the painter has cut: rules whose ranges hold too many cells to look at (`overScan`), cells a frame had no room for (`overBudget`: also the cells that waited for the walk of a rule's statistics to go on), formulas that failed
+ * (`errors`: an error value is a false) and rules with a formula too expensive to run (`tooExpensive`, counted when a rule becomes one that is not applied). All since the painter was made.
+ */
 export interface CfPainterStatus {
   overScan: number;
   overBudget: number;
   errors: number;
+  tooExpensive: number;
 }
 
 export interface CfPainterOptions {
@@ -97,6 +114,7 @@ export interface CfLimits {
   workPerFrame: number;
   frameMs: number;
   cellCache: number;
+  statsRetained: number;
 }
 
 export interface CfPainter {
@@ -135,10 +153,14 @@ export interface CfHost {
 
 interface Compiled {
   node: unknown;
+  /** What the formula reads (the cost is made again from it when the sheet's size changes). */
+  shape: FormulaShape;
+  /** The units of work one run of it costs now (`costOf`). */
   cost: number;
 }
 
-interface Stats {
+/** What a walk of a rule's ranges found (shared by every rule that has the ranges). */
+interface Walked {
   /** The numeric values of the rule's cells, ascending. */
   sorted: Float64Array;
   mean: number;
@@ -146,8 +168,29 @@ interface Stats {
   sd: number;
   /** How many cells hold each value (numbers by value, text without case, booleans), for the rules about repeats. */
   counts?: Map<string, number>;
-  /** The numbers the rule's thresholds are (a colour scale's stops, a data bar's two ends, an icon set's thresholds), `undefined` for one that is not a number. */
+}
+
+/** The statistics of a rule: what was walked, and the numbers its thresholds are (a colour scale's stops, a data bar's two ends, an icon set's thresholds), `undefined` for one that is not a number. */
+interface Stats extends Walked {
   thresholds?: Array<number | undefined>;
+}
+
+/**
+ * The walk of the ranges of one or more rules for their statistics: begun, resumed frame after frame while it is `walking`, and done when `walked` is there (or `over`: more cells than `scanCells`). `at` is the sheet's
+ * clock (`getCellsVersion`) of the cells it has seen, so an edit that is not inside `ranges` does not make it again.
+ */
+interface Scan {
+  ranges: CfCellRange[];
+  box: CfCellRange;
+  counts: boolean;
+  at: number;
+  walker: CellWalker;
+  numbers: number[];
+  repeats: Map<string, number> | undefined;
+  walked: Walked | undefined;
+  over: boolean;
+  /** What it holds (numbers and counted values), for the painter's total. */
+  retained: number;
 }
 
 interface Prepared {
@@ -159,14 +202,22 @@ interface Prepared {
   format: PreparedFormat | undefined;
   formulas: Map<CfFormula, Compiled>;
   volatile: boolean;
-  /** The values generation `stats` is of; `stats` is `undefined` for a rule that has nothing to count or was over the scan bound. */
+  /** A formula of it costs more than a run may (`MAX_CF_FORMULA_COST`): the rule is not applied. */
+  blocked: boolean;
+  /** Its thresholds are formulas (the numbers they give are made again when anything changed). */
+  formulaThresholds: boolean;
+  /** The walk `stats` was made from (a rule over the bound has `scan.over` and no stats), the values generation and the volatile epoch the thresholds are of. */
+  statsScan: Scan | undefined;
   statsGen: number;
+  statsEpoch: number;
   stats: Stats | undefined;
 }
 
 /** The marker of a cell that has no CF (cached, so it is not worked out again), and of a cell the frame ran out of room for. */
 const NONE: CfPaint = Object.freeze({});
 const ABORT: CfPaint = Object.freeze({});
+/** What the statistics of a rule are while their walk is not done: the frame ran out, the cell has to wait. */
+const PENDING = Symbol('pending');
 
 /** The error values of the engine: a formula that gives one of them is an error (and false). */
 export const CF_ERROR_VALUES: ReadonlySet<string> = new Set(['#REF!', '#VALUE!', '#DIV/0!', '#NUM!', '#N/A', '#NAME?', '#NULL!', '#CIRCULAR!']);
@@ -253,7 +304,7 @@ export function scaleColor(value: number, stops: ReadonlyArray<{ at: number; col
 // ---- the painter -----------------------------------------------------------------------------------------------------------------------------
 
 class Painter implements CfPainter {
-  readonly status: CfPainterStatus = { overScan: 0, overBudget: 0, errors: 0 };
+  readonly status: CfPainterStatus = { overScan: 0, overBudget: 0, errors: 0, tooExpensive: 0 };
   private readonly clock: () => number;
   private readonly now: () => Date;
   private readonly onInvalidate: (() => void) | undefined;
@@ -269,6 +320,12 @@ class Painter implements CfPainter {
   private cache = new Map<number, CfPaint>();
   private hasVolatile = false;
   private hasTime = false;
+  // the walks of the rules' ranges for their statistics, by ranges (kept while the cells inside the ranges are as they were), what they hold in all, and how big the sheet was when the rules were priced
+  private scans = new Map<string, Scan>();
+  private retained = 0;
+  private bucket = -1;
+  /** Counts the frames (and days) after which the thresholds of a rule with a volatile function are made again. */
+  private volatileEpoch = 0;
 
   // the frame
   private started = false;
@@ -291,7 +348,7 @@ class Painter implements CfPainter {
     this.clock = options.clock ?? defaultClock;
     this.now = options.now ?? (() => new Date());
     this.onInvalidate = options.onInvalidate;
-    this.limits = { scanCells: MAX_CF_SCAN_CELLS, cellsPerResolve: MAX_CF_CELLS_PER_RESOLVE, workPerFrame: MAX_CF_WORK_PER_FRAME, frameMs: MAX_CF_FRAME_MS, cellCache: MAX_CF_CELL_CACHE, ...options.limits };
+    this.limits = { scanCells: MAX_CF_SCAN_CELLS, cellsPerResolve: MAX_CF_CELLS_PER_RESOLVE, workPerFrame: MAX_CF_WORK_PER_FRAME, frameMs: MAX_CF_FRAME_MS, cellCache: MAX_CF_CELL_CACHE, statsRetained: MAX_CF_STATS_RETAINED, ...options.limits };
   }
 
   get version(): string {
@@ -316,10 +373,15 @@ class Painter implements CfPainter {
       if (!Object.is(today, this.today)) {
         this.today = today;
         this.cache.clear();
+        // (a threshold made from the day, `TODAY()`, is another one)
+        this.volatileEpoch++;
       }
     }
-    // (a rule with a volatile function gives a new result for a new frame; a frame that goes on where a cut one stopped keeps what that one made)
-    if (this.hasVolatile && !continuing) this.cache.clear();
+    // (a rule with a volatile function gives a new result for a new frame, and new thresholds; a frame that goes on where a cut one stopped keeps what that one made)
+    if (this.hasVolatile && !continuing) {
+      this.cache.clear();
+      this.volatileEpoch++;
+    }
   }
 
   resolve(row: number, col: number, cell?: Cell): CfPaint | undefined {
@@ -350,12 +412,80 @@ class Painter implements CfPainter {
     const cfv = this.host.sheet.getCfVersion();
     const epoch = this.host.epoch();
     this.gen = gen;
-    if (cfv !== this.cfv || epoch !== this.epoch) {
-      this.cfv = cfv;
-      this.epoch = epoch;
-      this.rebuild();
-    }
+    const places = cfv !== this.cfv;
+    const names = epoch !== this.epoch;
+    this.cfv = cfv;
+    this.epoch = epoch;
+    if (places) {
+      // (other rules, other places: what was walked is not known to be what the new rules need)
+      this.scans.clear();
+      this.retained = 0;
+    } else this.refreshScans();
+    // (other names or sheets make the formulas again, not the walks: they are of the cells inside the ranges)
+    if (places || names) this.rebuild();
+    else this.reprice();
     this.cache.clear();
+  }
+
+  /** The clock of the sheet's cells, `0` for a sheet that has none (a stub of a test: then nothing is known to be unchanged). */
+  private cellsVersion(): number | undefined {
+    return this.host.sheet.getCellsVersion?.();
+  }
+
+  /**
+   * After a change that is not of the rules: the walks whose ranges hold none of the cells that changed since they were made stay (their statistics are still right), the others go. A walk is told apart from an edit
+   * elsewhere by the sheet's log of changed cells (`getCellChangesSince`); a sheet that has none, or whose log does not reach back, drops them all.
+   */
+  private refreshScans(): void {
+    if (this.scans.size === 0) return;
+    const sheet = this.host.sheet;
+    const now = this.cellsVersion();
+    const logs = new Map<number, Array<[number, number]> | undefined>();
+    for (const [key, scan] of this.scans) {
+      if (scan.at === now) continue;
+      if (!logs.has(scan.at)) logs.set(scan.at, now === undefined ? undefined : sheet.getCellChangesSince?.(scan.at));
+      const changed = logs.get(scan.at);
+      if (changed === undefined || changed.some(([row, col]) => row >= scan.box.startRow && row <= scan.box.endRow && col >= scan.box.startCol && col <= scan.box.endCol && inRanges(scan.ranges, row, col))) this.drop(key, scan);
+      else scan.at = now as number;
+    }
+  }
+
+  /** Forget a walk (and what it holds). */
+  private drop(key: string, scan: Scan): void {
+    this.scans.delete(key);
+    this.retained -= scan.retained;
+    for (const p of this.rules) {
+      if (p.statsScan === scan) {
+        p.statsScan = undefined;
+        p.stats = undefined;
+      }
+    }
+  }
+
+  /**
+   * Make the cost of the rules' formulas again when the number of cells the sheet stores has doubled or halved since (a formula that reads a whole column costs what the column holds): a rule that has become too
+   * expensive is not applied, and one that has become cheap is.
+   */
+  private reprice(): void {
+    const bucket = Math.ceil(Math.log2(this.host.sheet.cells.size + 1));
+    if (bucket === this.bucket) return;
+    this.bucket = bucket;
+    for (const p of this.rules) {
+      const was = p.blocked;
+      this.price(p);
+      if (p.blocked && !was) this.status.tooExpensive++;
+    }
+  }
+
+  /** The cost of each formula of the rule on the sheet as it is, and whether any is over what a run may cost. */
+  private price(p: Prepared): void {
+    const stored = this.host.sheet.cells.size;
+    let blocked = false;
+    for (const compiled of p.formulas.values()) {
+      compiled.cost = costOf(compiled.shape, stored);
+      if (compiled.cost > MAX_CF_FORMULA_COST) blocked = true;
+    }
+    p.blocked = blocked;
   }
 
   private rebuild(): void {
@@ -365,8 +495,9 @@ class Painter implements CfPainter {
     this.hasTime = false;
     this.rules = [];
     const resolved = [...sheet.getConditionalFormats()].sort((a, b) => compareCfRules(a.rule, b.rule));
-    for (const { rule, ranges } of resolved) {
-      const made = this.prepare(rule, ranges);
+    this.bucket = Math.ceil(Math.log2(sheet.cells.size + 1));
+    for (const { rule, ranges, anchor } of resolved) {
+      const made = this.prepare(rule, ranges, anchor);
       if (made === undefined) continue;
       this.rules.push(made);
       if (made.volatile) this.hasVolatile = true;
@@ -375,7 +506,7 @@ class Painter implements CfPainter {
   }
 
   /** A rule made ready, or `undefined` for one that is not applied: a kind the editor does not model, a formula without a tree, a tree over the bounds or one with a reference to a deleted line. */
-  private prepare(rule: CfRule, ranges: CfCellRange[]): Prepared | undefined {
+  private prepare(rule: CfRule, ranges: CfCellRange[], anchor: { row: number; col: number }): Prepared | undefined {
     if (rule.kind === 'opaque') return undefined;
     const box: CfCellRange = { startRow: ranges[0].startRow, startCol: ranges[0].startCol, endRow: ranges[0].endRow, endCol: ranges[0].endCol };
     for (const r of ranges) {
@@ -388,12 +519,16 @@ class Painter implements CfPainter {
       rule,
       ranges,
       box,
-      anchorRow: ranges[0].startRow,
-      anchorCol: ranges[0].startCol,
+      anchorRow: anchor.row,
+      anchorCol: anchor.col,
       format: rule.format === undefined ? undefined : prepareCfFormat(rule.format),
       formulas: new Map(),
       volatile: false,
+      blocked: false,
+      formulaThresholds: (thresholdsOf(rule) ?? []).some((v) => v.type === 'formula'),
+      statsScan: undefined,
       statsGen: -1,
+      statsEpoch: -1,
       stats: undefined,
     };
     for (const f of cfFormulasOf(rule)) {
@@ -405,9 +540,13 @@ class Painter implements CfPainter {
       }
       const node = (this.runner as CfRunner).compile(f.ast, prepared.anchorRow, prepared.anchorCol);
       if (node === undefined) return undefined;
-      prepared.formulas.set(f, { node, cost: CF_FORMULA_BASE_COST + nodes });
+      // (what the formula reads, for the cost: the cells of its ranges for the first and the last cell of the rule)
+      const shape = shapeOf(node, { row: box.startRow, col: box.startCol }, { row: box.endRow, col: box.endCol });
+      prepared.formulas.set(f, { node, shape, cost: CF_FORMULA_BASE_COST + nodes });
       if (this.host.isVolatile(f.ast)) prepared.volatile = true;
     }
+    this.price(prepared);
+    if (prepared.blocked) this.status.tooExpensive++;
     return prepared;
   }
 
@@ -459,7 +598,7 @@ class Painter implements CfPainter {
     this.taken = 0;
     for (const p of this.rules) {
       const { box } = p;
-      if (row < box.startRow || row > box.endRow || col < box.startCol || col > box.endCol || !inRanges(p.ranges, row, col)) continue;
+      if (p.blocked || row < box.startRow || row > box.endRow || col < box.startCol || col > box.endCol || !inRanges(p.ranges, row, col)) continue;
       if (!this.spend(1)) return ABORT;
       const applied = this.apply(p, row, col, value);
       if (applied === undefined) return ABORT;
@@ -531,6 +670,7 @@ class Painter implements CfPainter {
         const key = repeatKey(value);
         if (key === undefined) return false;
         const stats = this.statsOf(p);
+        if (stats === PENDING) return undefined;
         const n = stats?.counts?.get(key);
         return n === undefined ? false : rule.unique === true ? n === 1 : n > 1;
       }
@@ -564,10 +704,11 @@ class Painter implements CfPainter {
     return result === undefined ? null : result;
   }
 
-  private topOrBottom(p: Prepared, value: unknown): boolean {
+  private topOrBottom(p: Prepared, value: unknown): boolean | undefined {
     const rule = p.rule as Extract<CfRule, { kind: 'top10' }>;
     if (!isNumber(value)) return false;
     const stats = this.statsOf(p);
+    if (stats === PENDING) return undefined;
     if (stats === undefined || stats.sorted.length === 0) return false;
     const n = stats.sorted.length;
     // (a percentage of the count, rounded down, and at least one; a rank over the count is all of them)
@@ -575,10 +716,11 @@ class Painter implements CfPainter {
     return rule.bottom === true ? value <= stats.sorted[k - 1] : value >= stats.sorted[n - k];
   }
 
-  private aboveAverage(p: Prepared, value: unknown): boolean {
+  private aboveAverage(p: Prepared, value: unknown): boolean | undefined {
     const rule = p.rule as Extract<CfRule, { kind: 'aboveAverage' }>;
     if (!isNumber(value)) return false;
     const stats = this.statsOf(p);
+    if (stats === PENDING) return undefined;
     if (stats === undefined || stats.sorted.length === 0) return false;
     const edge = (rule.stdDev ?? 0) * stats.sd;
     const equal = rule.equalAverage === true;
@@ -625,6 +767,7 @@ class Painter implements CfPainter {
   private overlay(p: Prepared, value: unknown): boolean | undefined {
     if (!isNumber(value)) return false;
     const stats = this.statsOf(p);
+    if (stats === PENDING) return undefined;
     const at = stats?.thresholds;
     if (at === undefined) return false;
     const rule = p.rule;
@@ -676,41 +819,97 @@ class Painter implements CfPainter {
 
   // ---- statistics ----
 
-  /** The statistics of a rule for this generation (made once); `undefined` for a rule with nothing to count or over the scan bound. */
-  private statsOf(p: Prepared): Stats | undefined {
-    if (p.statsGen === this.gen) return p.stats;
+  /**
+   * The statistics of a rule (the walk of its ranges, made once for all the rules that have them, and its thresholds); `undefined` for a rule with nothing to count or over the scan bound, `PENDING` while the walk is not
+   * done: the frame goes on with it as far as it has room, and the cell that asked waits for the next one (the rule is not applied before its statistics are complete).
+   */
+  private statsOf(p: Prepared): Stats | undefined | typeof PENDING {
+    const scan = this.scanOf(p);
+    if (scan.walked === undefined && !scan.over && !this.advance(scan)) return PENDING;
+    if (scan.over) {
+      // (counted once for the rule and the walk, not for each cell)
+      if (p.statsScan !== scan) {
+        p.statsScan = scan;
+        p.stats = undefined;
+        this.status.overScan++;
+      }
+      return undefined;
+    }
+    // (the thresholds are made again when a formula of them could give another number: any change, and a new frame for a volatile one)
+    const epoch = p.volatile ? this.volatileEpoch : 0;
+    if (p.statsScan === scan && (!p.formulaThresholds || p.statsGen === this.gen) && p.statsEpoch === epoch) return p.stats;
+    p.statsScan = scan;
     p.statsGen = this.gen;
-    p.stats = this.computeStats(p);
+    p.statsEpoch = epoch;
+    p.stats = this.statsFrom(p, scan.walked as Walked);
     return p.stats;
   }
 
-  private computeStats(p: Prepared): Stats | undefined {
-    const rule = p.rule;
-    const wantsCounts = rule.kind === 'duplicateValues';
+  /** The walk of a rule's ranges: the one made already for these ranges, or a new one. */
+  private scanOf(p: Prepared): Scan {
+    const counts = p.rule.kind === 'duplicateValues';
+    const key = `${counts ? 'c' : 'n'}|${p.ranges.map((r) => `${r.startRow},${r.startCol},${r.endRow},${r.endCol}`).join(';')}`;
+    const known = this.scans.get(key);
+    if (known !== undefined) return known;
     const numbers: number[] = [];
-    const counts = wantsCounts ? new Map<string, number>() : undefined;
-    const ok = scanCells(this.host.sheet, p.ranges, this.limits.scanCells, (value) => {
-      if (counts !== undefined) {
-        const key = repeatKey(value);
-        if (key !== undefined) counts.set(key, (counts.get(key) ?? 0) + 1);
+    const repeats = counts ? new Map<string, number>() : undefined;
+    const walker = new CellWalker(this.host.sheet, p.ranges, this.limits.scanCells, (value) => {
+      if (repeats !== undefined) {
+        const k = repeatKey(value);
+        if (k !== undefined) repeats.set(k, (repeats.get(k) ?? 0) + 1);
       } else if (isNumber(value)) numbers.push(value);
     });
-    if (!ok) {
-      this.status.overScan++;
-      return undefined;
+    const scan: Scan = { ranges: p.ranges, box: p.box, counts, at: this.cellsVersion() ?? 0, walker, numbers, repeats, walked: undefined, over: false, retained: 0 };
+    this.scans.set(key, scan);
+    return scan;
+  }
+
+  /** Charge `cells` walked to the frame; whether it has room for more (the work done, and the clock). */
+  private chargeScan(cells: number): boolean {
+    this.work += cells * CF_SCAN_CELL_COST;
+    return this.work <= this.limits.workPerFrame && this.clock() - this.frameAt <= this.limits.frameMs;
+  }
+
+  /** Walk on as far as the frame has room; whether the walk is done now (it holds its result, or it was over the bound). */
+  private advance(scan: Scan): boolean {
+    const result = scan.walker.step((cells) => this.chargeScan(cells));
+    if (result === 'more') return false;
+    if (result === 'over') {
+      scan.over = true;
+      scan.numbers = [];
+      scan.repeats = undefined;
+      return true;
     }
-    const sorted = Float64Array.from(numbers).sort();
+    // (a finished walk is kept while the cells inside its ranges are as they were; what the painter keeps in all is bounded, and a walk that would not fit is treated as one over the bound: its rules are not applied)
+    const size = scan.numbers.length + (scan.repeats?.size ?? 0);
+    if (this.retained + size > this.limits.statsRetained) {
+      scan.over = true;
+      scan.numbers = [];
+      scan.repeats = undefined;
+      return true;
+    }
+    const sorted = Float64Array.from(scan.numbers).sort();
     let sum = 0;
     for (const n of sorted) sum += n;
     const mean = sorted.length === 0 ? 0 : sum / sorted.length;
     let squares = 0;
     for (const n of sorted) squares += (n - mean) * (n - mean);
-    const stats: Stats = { sorted, mean, sd: sorted.length < 2 ? 0 : Math.sqrt(squares / (sorted.length - 1)), ...(counts === undefined ? {} : { counts }) };
-    const values = thresholdsOf(rule);
-    if (values !== undefined) {
-      if (sorted.length === 0) return undefined;
-      stats.thresholds = values.map((v) => this.threshold(p, v, stats));
-    }
+    scan.walked = { sorted, mean, sd: sorted.length < 2 ? 0 : Math.sqrt(squares / (sorted.length - 1)), ...(scan.repeats === undefined ? {} : { counts: scan.repeats }) };
+    scan.numbers = [];
+    scan.retained = size;
+    this.retained += size;
+    // (the sort of the numbers cannot be stopped: it is charged, so the rest of the frame is what is left)
+    this.work += sorted.length;
+    return true;
+  }
+
+  /** The statistics of a rule from what was walked: with the numbers its thresholds are, when it has thresholds (`undefined` when there is nothing to make them from). */
+  private statsFrom(p: Prepared, walked: Walked): Stats | undefined {
+    const values = thresholdsOf(p.rule);
+    if (values === undefined) return walked;
+    if (walked.sorted.length === 0) return undefined;
+    const stats: Stats = { ...walked };
+    stats.thresholds = values.map((v) => this.threshold(p, v, stats));
     return stats;
   }
 
@@ -779,39 +978,101 @@ function compareWith(operator: string, value: unknown, a: unknown, b: unknown): 
 }
 
 /**
- * Pass the value of every stored cell inside `ranges` to `visit` (each cell once, however many ranges hold it), visiting at most `limit` cells: for each range the cells inside it when that is fewer than the stored
- * cells of the sheet, else the stored cells (tested against the range). False when the bound was passed.
+ * Passes the value of every stored cell inside `ranges` to `visit` (each cell once, however many ranges hold it), visiting at most `limit` cells: for each range the cells inside it when that is fewer than the stored
+ * cells of the sheet, else the stored cells (tested against the range). It can stop and go on: `step` walks until the caller says stop (told how many cells were walked, every `CF_SCAN_CHUNK`: it is called at least once
+ * every chunk, so a step always makes some progress), and the next `step` goes on from the next cell. The sheet must not change between steps (the caller makes a new walker when it does).
  */
-export function scanCells(sheet: Sheet, ranges: readonly CfCellRange[], limit: number, visit: (value: unknown) => void): boolean {
-  const stored = sheet.cells.size;
-  const seen = ranges.length > 1 ? new Set<number>() : undefined;
-  let visited = 0;
-  const take = (row: number, col: number, cell: Cell | undefined): void => {
-    if (cell === undefined || cell.value === null || cell.value === undefined) return;
-    if (seen !== undefined) {
-      const key = row * KEY_COLS + col;
-      if (seen.has(key)) return;
-      seen.add(key);
-    }
-    visit(cell.value);
-  };
-  for (let i = 0; i < ranges.length; i++) {
-    const r = ranges[i];
-    // (a range inside an earlier one, the same one repeated included, holds no cell that one did not: a rule with a thousand copies of the whole sheet is walked once)
-    if (ranges.length > 1 && covered(ranges, i)) continue;
-    const area = (r.endRow - r.startRow + 1) * (r.endCol - r.startCol + 1);
-    if (area <= stored) {
-      visited += area;
-      if (visited > limit) return false;
-      for (let row = r.startRow; row <= r.endRow; row++) for (let col = r.startCol; col <= r.endCol; col++) take(row, col, sheet.getCell(row, col));
-    } else {
-      for (const [row, col, cell] of sheet.entries()) {
-        if (++visited > limit) return false;
-        if (row >= r.startRow && row <= r.endRow && col >= r.startCol && col <= r.endCol) take(row, col, cell);
-      }
-    }
+export class CellWalker {
+  private i = 0;
+  /** The range at `i` is begun: how it is walked (the cells inside it, or the stored cells tested against it) and where it is. */
+  private mode: 'area' | 'stored' | undefined;
+  private row = 0;
+  private col = 0;
+  private stored: Iterator<[number, number, Cell]> | undefined;
+  private visited = 0;
+  private readonly seen: Set<number> | undefined;
+  private readonly storedCells: number;
+
+  constructor(
+    private readonly sheet: Sheet,
+    private readonly ranges: readonly CfCellRange[],
+    private readonly limit: number,
+    private readonly visit: (value: unknown) => void
+  ) {
+    this.storedCells = sheet.cells.size;
+    this.seen = ranges.length > 1 ? new Set<number>() : undefined;
   }
-  return true;
+
+  private take(row: number, col: number, cell: Cell | undefined): void {
+    if (cell === undefined || cell.value === null || cell.value === undefined) return;
+    if (this.seen !== undefined) {
+      const key = row * KEY_COLS + col;
+      if (this.seen.has(key)) return;
+      this.seen.add(key);
+    }
+    this.visit(cell.value);
+  }
+
+  /** Walk on until the ranges are done (`'done'`), the bound was passed (`'over'`) or `charge` said stop (`'more'`). `charge(n)` is told that `n` more cells were walked and says whether to go on. */
+  step(charge: (cells: number) => boolean): 'done' | 'over' | 'more' {
+    let pending = 0;
+    const tick = (): boolean => {
+      if (++pending < CF_SCAN_CHUNK) return true;
+      const go = charge(pending);
+      pending = 0;
+      return go;
+    };
+    while (this.i < this.ranges.length) {
+      const r = this.ranges[this.i];
+      if (this.mode === undefined) {
+        // (a range inside an earlier one, the same one repeated included, holds no cell that one did not: a rule with a thousand copies of the whole sheet is walked once)
+        if (this.ranges.length > 1 && covered(this.ranges, this.i)) {
+          this.i++;
+          continue;
+        }
+        const area = (r.endRow - r.startRow + 1) * (r.endCol - r.startCol + 1);
+        if (area <= this.storedCells) {
+          this.visited += area;
+          if (this.visited > this.limit) return 'over';
+          this.mode = 'area';
+          this.row = r.startRow;
+          this.col = r.startCol;
+        } else {
+          this.mode = 'stored';
+          this.stored = this.sheet.entries();
+        }
+      }
+      if (this.mode === 'area') {
+        while (this.row <= r.endRow) {
+          this.take(this.row, this.col, this.sheet.getCell(this.row, this.col));
+          if (++this.col > r.endCol) {
+            this.col = r.startCol;
+            this.row++;
+          }
+          if (!tick()) return 'more';
+        }
+      } else {
+        for (;;) {
+          const next = (this.stored as Iterator<[number, number, Cell]>).next();
+          if (next.done === true) break;
+          const [row, col, cell] = next.value;
+          if (++this.visited > this.limit) return 'over';
+          if (row >= r.startRow && row <= r.endRow && col >= r.startCol && col <= r.endCol) this.take(row, col, cell);
+          if (!tick()) return 'more';
+        }
+      }
+      this.mode = undefined;
+      this.stored = undefined;
+      this.i++;
+    }
+    if (pending > 0) charge(pending);
+    return 'done';
+  }
+}
+
+/** Pass the value of every stored cell inside `ranges` to `visit` in one go (a `CellWalker` run to its end); false when the bound `limit` was passed. */
+export function scanCells(sheet: Sheet, ranges: readonly CfCellRange[], limit: number, visit: (value: unknown) => void): boolean {
+  return new CellWalker(sheet, ranges, limit, visit).step(() => true) === 'done';
 }
 
 /** Whether the range at `at` is inside one of the ranges before it. */

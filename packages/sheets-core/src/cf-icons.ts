@@ -207,7 +207,7 @@ export function drawCfIcon(ctx: CfIconContext, set: string, index: number, x: nu
       return;
     }
     case 'quarters': {
-      // (an empty circle in light gray with the filled quarters of a pie in the icon's colour, from twelve o'clock clockwise)
+      // (an empty circle in white (`WHITE`, not the light gray of the bars) with the filled quarters of a pie in the icon's colour, from twelve o'clock clockwise, and the circle's rim in the icon's colour)
       const [cx, cy, r] = [x + s / 2, y + s / 2, s * 0.45];
       ctx.fillStyle = WHITE;
       ctx.beginPath();

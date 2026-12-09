@@ -8,6 +8,7 @@ import {
   MAX_CF_RULES_ROOM,
   MAX_CF_TEXT,
   capCfForRoom,
+  MAX_CF_RAW_ROOM,
   cfCornerIds,
   cfFormulasOf,
   cfRuleIdAt,
@@ -439,6 +440,24 @@ describe('helpers', () => {
     // more sheets than the list holds: only the first five are named
     const many = Array.from({ length: 9 }, (_, i) => ({ name: `S${i}`, rules: rules.slice(0, 1) }));
     expect(capCfForRoom(many, 0).left.where).toEqual(['S0', 'S1', 'S2', 'S3', 'S4']);
+  });
+
+  it('capCfForRoom also holds the kept original text of the rules to its cap: the first rule of a sheet that does not fit ends that sheet\'s list, the next sheet goes on with what is left', () => {
+    const { wb, sheet } = sheetWith();
+    const [base] = everyKind(wb, sheet);
+    const withRaw = (n: number, id: string): CfRule => ({ ...base, id, raw: 'x'.repeat(n) });
+    const sheets = [
+      { name: 'A', rules: [withRaw(4, 'a1'), withRaw(4, 'a2'), withRaw(1, 'a3')] },
+      { name: 'B', rules: [withRaw(2, 'b1'), withRaw(5, 'b2')] },
+      { name: 'C', rules: [{ ...base, id: 'c1' }, withRaw(1, 'c2')] },
+    ];
+    const { rules, left } = capCfForRoom(sheets, 100, 10);
+    // (A: 4 + 4 fit, the third would be 9 chars: it fits too (9 <= 10); B: 2 fits (11 > 10 does not), so B has none; C: the rule with no raw text fits, the one of 1 character is the 10th)
+    expect(rules.map((r) => r?.map((x) => x.id))).toEqual([['a1', 'a2', 'a3'], undefined, ['c1', 'c2']]);
+    expect(left).toEqual({ count: 2, where: ['B'] });
+    expect(MAX_CF_RAW_ROOM).toBe(8 * 1024 * 1024);
+    // (the default cap)
+    expect(capCfForRoom(sheets).left.count).toBe(0);
   });
 });
 

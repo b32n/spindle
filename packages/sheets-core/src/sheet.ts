@@ -40,6 +40,9 @@ function rangesIntersect(a: Range, b: Range): boolean {
  * order maps: an orphan cell whose ids left the order maps can sit in the store with a clear flag (also before this flag existed);
  * nothing scans such a cell.
  */
+/** How many of the last changed cells a `CellMap` can tell (`changedSince`). */
+export const CELL_LOG_SIZE = 512;
+
 export class CellMap extends Map<string, Cell> {
   maybeFormulas = false;
   maybeCachedOnly = false;
@@ -47,19 +50,40 @@ export class CellMap extends Map<string, Cell> {
   onFirstFormula: (() => void) | undefined;
   /** Counts every change of the store (a cell set, deleted, or all cleared), so what is computed from the cells can tell when it is out of date. */
   version = 0;
+  /**
+   * The keys of the last cells that changed, one for each step of `version` (a key more than once when it changed more than once): what is computed from the cells of a region asks which cells changed since the version it
+   * was made at (`changedSince`), so an edit elsewhere does not make it again. At most `CELL_LOG_SIZE` keys are held (the oldest go first), and a clear empties the log (all the cells changed).
+   */
+  private log: string[] = [];
+
+  /** The keys of the cells that changed since `version` was the store's, oldest first; `undefined` when the log no longer reaches back to it (or the store was cleared since). */
+  changedSince(version: number): string[] | undefined {
+    const n = this.version - version;
+    if (n < 0 || n > this.log.length) return undefined;
+    return n === 0 ? [] : this.log.slice(this.log.length - n);
+  }
+
+  private note(key: string): void {
+    this.log.push(key);
+    // (cut in blocks: the log is a slice of its end, so it is never longer than twice its size, and a push is O(1) on average)
+    if (this.log.length >= 2 * CELL_LOG_SIZE) this.log.splice(0, CELL_LOG_SIZE);
+  }
 
   override delete(key: string): boolean {
     this.version++;
+    this.note(key);
     return super.delete(key);
   }
 
   override clear(): void {
     this.version++;
+    this.log.length = 0;
     super.clear();
   }
 
   override set(key: string, cell: Cell): this {
     this.version++;
+    this.note(key);
     if (cell.formula !== undefined || cell.formulaAst !== undefined) {
       if (!this.maybeFormulas) this.onFirstFormula?.();
       this.maybeFormulas = true;
@@ -150,6 +174,23 @@ export class SheetImpl implements Sheet {
    */
   getContentVersion(): number {
     return this.cells.version + this.structureVersion;
+  }
+
+  /** The clock of `getCellChangesSince`: it moves with every change of a stored cell. */
+  getCellsVersion(): number {
+    return this.cells.version;
+  }
+
+  /** The cells whose stored content changed since `getCellsVersion()` was `version` (see `Sheet.getCellChangesSince`). */
+  getCellChangesSince(version: number): Array<[number, number]> | undefined {
+    const keys = this.cells.changedSince(version);
+    if (keys === undefined) return undefined;
+    const out: Array<[number, number]> = [];
+    for (const key of keys) {
+      const at = this.stableKeyToIndices(key);
+      if (at !== undefined) out.push([at.row, at.col]);
+    }
+    return out;
   }
 
   /** A number that is different after any change to the order of rows and columns or the settings of the sheet, and not after an edit of a cell (what the kept ranges are resolved from). */

@@ -57,6 +57,7 @@ export class CfFixture {
       ...kind,
       id: options.id ?? `r${String(n).padStart(5, '0')}`,
       ranges,
+      anchor: { rowId: ranges[0].startRowId, colId: ranges[0].startColId },
       priority: options.priority ?? n,
       ...(options.stopIfTrue === true ? { stopIfTrue: true as const } : {}),
       ...(options.format === undefined ? {} : { format: options.format }),

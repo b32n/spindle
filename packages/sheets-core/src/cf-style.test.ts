@@ -68,13 +68,29 @@ describe('takeCfGroups', () => {
 });
 
 describe('overlayCfStyle', () => {
-  it('lays the fields of a rule over the cell’s own style into an object it reuses (cleared first)', () => {
+  it('lays the fields of a rule over the cell’s own style into an object it reuses (every field written, none deleted: the object keeps one shape)', () => {
     const out: CellStyle = { bold: true, fontFamily: 'left over' };
     const base: CellStyle = { italic: true, fontColor: '#000000', backgroundColor: '#ffffff' };
     expect(overlayCfStyle(out, base, { fontColor: '#ff0000', bold: true })).toBe(out);
     expect(out).toEqual({ italic: true, fontColor: '#ff0000', backgroundColor: '#ffffff', bold: true });
+    const keys = Object.keys(out);
     expect(overlayCfStyle(out, undefined, { bold: false })).toEqual({ bold: false });
-    expect(Object.keys(out)).toEqual(['bold']);
+    // (nothing of the earlier call is left, and no key was added or removed: a field that neither has is undefined)
+    expect(Object.keys(out)).toEqual(keys);
+    expect(out.fontFamily).toBeUndefined();
+    expect(Object.values(out).filter((v) => v !== undefined)).toEqual([false]);
+  });
+
+  it('a rule that sets the fill without a pattern (a solid fill) replaces the pattern of the cell’s own fill, one that sets a pattern keeps its own, and one that sets no fill leaves the cell’s', () => {
+    const out: CellStyle = {};
+    const patterned: CellStyle = { backgroundColor: '#eeeeee', fillPattern: 'darkGrid', patternColor: '#000000' };
+    expect(overlayCfStyle(out, patterned, { backgroundColor: '#ff0000' })).toEqual({ backgroundColor: '#ff0000' });
+    expect(out.fillPattern).toBeUndefined();
+    expect(out.patternColor).toBeUndefined();
+    expect(overlayCfStyle(out, patterned, { backgroundColor: '#ff0000', fillPattern: 'lightGrid', patternColor: '#00ff00' })).toEqual({ backgroundColor: '#ff0000', fillPattern: 'lightGrid', patternColor: '#00ff00' });
+    expect(overlayCfStyle(out, patterned, { bold: true })).toEqual({ ...patterned, bold: true });
+    // (the pattern of a rule alone, with no colour behind it, is the rule's pattern over the cell's colour)
+    expect(overlayCfStyle(out, patterned, { fillPattern: 'lightUp', patternColor: '#0000ff' })).toEqual({ backgroundColor: '#eeeeee', fillPattern: 'lightUp', patternColor: '#0000ff' });
   });
 
   it('a rule that only switches the strike-through off leaves a cell that was struck through with none, and leaves an underline alone', () => {

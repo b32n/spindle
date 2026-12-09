@@ -55,6 +55,17 @@ describe('useCfPainter', () => {
     expect(t.result()).toEqual({ painter: undefined, version: undefined });
   });
 
+  it('does not render again for the events of the workbook and its sheets while the sheet has no rules', () => {
+    const t = setup();
+    const before = t.renders();
+    t.wb.addSheet('Other');
+    t.wb.setCellValue(undefined, 3, 3, 'x');
+    t.wb.addDefinedName({ name: 'Name1', refersTo: 'Sheet1!$A$1' });
+    t.render();
+    expect(t.renders()).toBe(before + 1);
+    expect(t.result()).toEqual({ painter: undefined, version: undefined });
+  });
+
   it('keeps the same painter across renders, and renders again when a sheet changes as a whole; the version changes when the rules do', () => {
     const t = setup();
     t.wb.setConditionalFormats(t.sheet.id, [t.rule]);

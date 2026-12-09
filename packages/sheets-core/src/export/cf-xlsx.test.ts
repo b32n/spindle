@@ -27,7 +27,7 @@ const sheetXml = async (bytes: Uint8Array, n = 1): Promise<string> => (await (aw
 function plain(wb: WorkbookImpl, sheet: SheetImpl): unknown[] {
   return sheet.getConditionalFormats().map(({ rule, ranges }) => {
     const text = mapCfFormulas(rule, (f) => ({ text: f.ast === undefined ? f.text : renderStableAst(f.ast, wb._sheetResolver(), sheet).slice(1) }));
-    const { id: _id, ranges: _ranges, ...rest } = text;
+    const { id: _id, ranges: _ranges, anchor: _anchor, ...rest } = text;
     return { ...rest, at: ranges.map((r) => [r.startRow, r.startCol, r.endRow, r.endCol]) };
   });
 }
@@ -63,6 +63,9 @@ describe('opening a file with conditional formats', () => {
     const tree = cfFormulasOf(rules[1])[0];
     expect(tree.ast).toBeDefined();
     expect(tree.text).toBe('MOD(A2,2)=0');
+    // (the anchor is the ids of the first range's top left cell, taken once; it is the model's own and is not written)
+    for (const rule of rules) expect(rule.anchor).toEqual({ rowId: rule.ranges[0].startRowId, colId: rule.ranges[0].startColId });
+    expect(JSON.stringify(exportCfBlocks(sheetOf(wb), wb._sheetResolver()))).not.toContain('anchor');
   });
 
   it('cf-x14: the data bar and the icon set keep their link to the Excel 2010 extension', async () => {
@@ -313,7 +316,7 @@ describe('writing the rules where they are now', () => {
     const wb = new WorkbookImpl('wb', 'WB');
     const sheet = sheetOf(wb);
     const base = everyKind(wb, sheet)[2];
-    wb.setConditionalFormats(sheet.id, [{ ...base, id: 'x', ranges: [region(sheet, 5, 0, 9, 0)], formula: formula(wb, sheet, 'B1>1', 5, 0) } as CfRule]);
+    wb.setConditionalFormats(sheet.id, [{ ...base, id: 'x', ranges: [region(sheet, 5, 0, 9, 0)], formula: formula(wb, sheet, '$B$1>1', 5, 0) } as CfRule]);
     wb.recordHistory();
     sheet.deleteRows(0, 1);
     sheet.deleteCols(1, 1);

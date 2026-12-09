@@ -8,11 +8,12 @@
 
 import type { SpreadsheetCfIconSet, SpreadsheetCfOperator, SpreadsheetCfTimePeriod } from '@b32nio/spindle-shared/export/xlsx';
 import { MAX_STABLE_AST_DEPTH, MAX_STABLE_AST_NODES, sanitizeStableAst } from './formula-parser/stable-ast-sanitize';
-import type { StableFormulaNode } from './formula-parser/stable-ast';
+import type { StableCellRef, StableFormulaNode } from './formula-parser/stable-ast';
 import { resolveLine, type KeptHeirs } from './kept-heirs';
 import { isLineId } from './line-format';
 import { isObjectId } from './objects';
-import type { MergedRegion } from './types';
+import type { MergedRegion, Sheet } from './types';
+import type { StructuralEdit } from './formula-parser/ref-shift';
 
 // ---- bounds ----------------------------------------------------------------------------------------------------------------------------------
 
@@ -20,6 +21,8 @@ import type { MergedRegion } from './types';
 export const MAX_CF_RULES_PER_SHEET = 5000;
 /** Most rules a shared workbook holds over all its sheets (a flat key each in the shared document). */
 export const MAX_CF_RULES_ROOM = 20_000;
+/** Most characters of kept original text (`raw`) the rules of a shared workbook hold over all its sheets: the import limit `maxCfRawChars` of the reader, so a file that was read whole is carried whole. */
+export const MAX_CF_RAW_ROOM = 8 * 1024 * 1024;
 /** Most ranges one rule has, and one sheet's rules have in all. */
 export const MAX_CF_RANGES_PER_RULE = 1024;
 export const MAX_CF_RANGES_SHEET = 50_000;
@@ -81,6 +84,12 @@ export interface CfFormat {
   numberFormat?: string;
 }
 
+/** The ids of the row and the column of a rule's anchor cell. */
+export interface CfAnchor {
+  rowId: string;
+  colId: string;
+}
+
 /** What a rule does, by `kind` (the file's `type`, the variants of one idea folded together: as `SpreadsheetCfKind`, with the formulas as trees). */
 export type CfKind =
   | { kind: 'cellIs'; operator: SpreadsheetCfOperator; formulas: CfFormula[] }
@@ -101,6 +110,12 @@ export type CfRule = CfKind & {
   id: string;
   /** The ranges the rule applies to, as stable ids at their corners (`startRowId`/`startColId` the top left, `endRowId`/`endColId` the bottom right). */
   ranges: MergedRegion[];
+  /**
+   * The cell the formulas of the rule are relative to, as the ids of its row and column: the top left cell of the first range of the file's block, taken once at the import (a rule from a peer or a saved document
+   * may have none: the top left cell of its first range that is left is used then). Where it is now is read from the order maps and the heirs of a deleted line (`resolveCfAnchor`), so a rule's formulas
+   * do not change meaning when the first range is deleted or moves; a sort puts its ids at its place, like a corner.
+   */
+  anchor?: CfAnchor;
   /** A whole number; lower numbers first. Not necessarily distinct (a file may repeat one across blocks): ties are broken by the id, in code-unit order. */
   priority: number;
   stopIfTrue?: true;
@@ -320,6 +335,13 @@ function sanitizeRanges(value: unknown): MergedRegion[] | undefined {
   return out;
 }
 
+/** An anchor from anything a peer holds: two valid line ids; `undefined` otherwise (the rule then has none, and its first range stands in). */
+function sanitizeAnchor(value: unknown): CfAnchor | undefined {
+  if (!isObject(value)) return undefined;
+  const [rowId, colId] = [get(value, 'rowId'), get(value, 'colId')];
+  return isLineId(rowId) && isLineId(colId) ? { rowId: own(rowId), colId: own(colId) } : undefined;
+}
+
 /**
  * A rule from anything a peer or a saved document holds, rebuilt field by field: `undefined` when it is not a well-formed one (an unknown kind, a value out of range, a formula without text, no range). `key`
  * is the id the value is shared under: the rule's own id must be it (a peer cannot write one rule under another's key).
@@ -337,10 +359,12 @@ export function sanitizeCfRule(value: unknown, key?: string): CfRule | undefined
   // (a rule that the editor does not apply is its original text: without it there is nothing to write back)
   if (kind.kind === 'opaque' && raw === undefined) return undefined;
   const format = get(value, 'format') === undefined ? undefined : sanitizeCfFormat(get(value, 'format'));
+  const anchor = sanitizeAnchor(get(value, 'anchor'));
   return {
     ...kind,
     id: own(id),
     ranges,
+    ...(anchor === undefined ? {} : { anchor }),
     priority,
     ...(get(value, 'stopIfTrue') === true ? { stopIfTrue: true as const } : {}),
     ...(format === undefined ? {} : { format }),
@@ -495,18 +519,34 @@ export function resolveCfRanges(rule: Pick<CfRule, 'ranges'>, places: CfPlaces):
   return out;
 }
 
-/** A rule where its cells are now: the rule and its ranges; only rules with a range left are given. */
+/**
+ * Where the anchor cell of `rule` is now: its row and column ids found in the order maps, or, for a line that was deleted, the first of its heirs that stays (the line after it: as the top left corner of a range
+ * does); a rule with no anchor, or one of which a line is nowhere, has the top left cell of its first range that is left (`ranges`, as `resolveCfRanges` gave them); `undefined` when it has none.
+ */
+export function resolveCfAnchor(rule: Pick<CfRule, 'anchor'>, places: CfPlaces, ranges: readonly CfCellRange[]): { row: number; col: number } | undefined {
+  const { anchor } = rule;
+  if (anchor !== undefined) {
+    const row = places.getRowIndex(anchor.rowId) ?? resolveLine(places.keptHeirs, 'row', anchor.rowId, 'after', (id) => places.getRowIndex(id));
+    const col = places.getColIndex(anchor.colId) ?? resolveLine(places.keptHeirs, 'col', anchor.colId, 'after', (id) => places.getColIndex(id));
+    if (row !== undefined && col !== undefined) return { row, col };
+  }
+  return ranges.length === 0 ? undefined : { row: ranges[0].startRow, col: ranges[0].startCol };
+}
+
+/** A rule where its cells are now: the rule, its ranges and its anchor cell; only rules with a range left are given. */
 export interface ResolvedCfRule {
   rule: CfRule;
   ranges: CfCellRange[];
+  /** The cell the rule's formulas are relative to (`resolveCfAnchor`). */
+  anchor: { row: number; col: number };
 }
 
-/** Every rule of `rules` that has a range left, with where its ranges are now, in the order of `rules`. */
+/** Every rule of `rules` that has a range left, with where its ranges and its anchor are now, in the order of `rules`. */
 export function resolveCfRules(places: CfPlaces, rules: readonly CfRule[]): ResolvedCfRule[] {
   const out: ResolvedCfRule[] = [];
   for (const rule of rules) {
     const ranges = resolveCfRanges(rule, places);
-    if (ranges.length > 0) out.push({ rule, ranges });
+    if (ranges.length > 0) out.push({ rule, ranges, anchor: resolveCfAnchor(rule, places, ranges) as { row: number; col: number } });
   }
   return out;
 }
@@ -516,6 +556,7 @@ export function resolveCfRules(places: CfPlaces, rules: readonly CfRule[]): Reso
 /** The ids at the corners of the ranges of `rules` on one axis, added to `into` (the corners that need heirs when their lines are deleted). */
 export function cfCornerIds(rules: readonly CfRule[], axis: 'row' | 'col', into: Set<string>): void {
   for (const rule of rules) {
+    if (rule.anchor !== undefined) into.add(axis === 'row' ? rule.anchor.rowId : rule.anchor.colId);
     for (const r of rule.ranges) {
       into.add(axis === 'row' ? r.startRowId : r.startColId);
       into.add(axis === 'row' ? r.endRowId : r.endColId);
@@ -523,11 +564,14 @@ export function cfCornerIds(rules: readonly CfRule[], axis: 'row' | 'col', into:
   }
 }
 
-/** `rules` with the row ids of their corners replaced by `rows` (a sort moves the ids of the rows it sorts, and a rule is a place on the sheet). The same array when nothing changed. */
+/** `rules` with the row ids of their corners and anchors replaced by `rows` (a sort moves the ids of the rows it sorts, and a rule is a place on the sheet). The same array when nothing changed. */
 export function moveCfRowIds(rules: readonly CfRule[], rows: ReadonlyMap<string, string>): readonly CfRule[] {
   let changed = false;
   const next = rules.map((rule) => {
     let touched = false;
+    // (the anchor cell is a place too)
+    const movedAnchor = rule.anchor === undefined ? undefined : rows.get(rule.anchor.rowId);
+    if (movedAnchor !== undefined) touched = true;
     const ranges = rule.ranges.map((r) => {
       const [start, end] = [rows.get(r.startRowId), rows.get(r.endRowId)];
       if (start === undefined && end === undefined) return r;
@@ -536,9 +580,66 @@ export function moveCfRowIds(rules: readonly CfRule[], rows: ReadonlyMap<string,
     });
     if (!touched) return rule;
     changed = true;
-    return { ...rule, ranges };
+    return { ...rule, ranges, ...(movedAnchor === undefined ? {} : { anchor: { ...(rule.anchor as CfAnchor), rowId: movedAnchor } }) };
   });
   return changed ? next : rules;
+}
+
+/**
+ * `ast` with each cell reference (a cell, a range's corners) replaced by `fn` of it; a copy that shares what did not change, `undefined` when nothing did (a history snapshot shares the nodes, so a tree is never
+ * edited in place). A node of a reference to the positional kind (`unresolvedRow`: a sheet that did not exist, a 3D span) has ids that are no line's, so `fn` finds nothing there.
+ */
+function mapAstRefs(ast: StableFormulaNode, fn: (ref: StableCellRef) => StableCellRef, ranges: boolean): StableFormulaNode | undefined {
+  let out = ast;
+  const edit = (): StableFormulaNode => (out === ast ? (out = { ...ast }) : out);
+  if (ast.cellRef !== undefined) {
+    const next = fn(ast.cellRef);
+    if (next !== ast.cellRef) edit().cellRef = next;
+  }
+  if (ranges && ast.rangeRef !== undefined) {
+    const [start, end] = [fn(ast.rangeRef.start), fn(ast.rangeRef.end)];
+    if (start !== ast.rangeRef.start || end !== ast.rangeRef.end) edit().rangeRef = { ...ast.rangeRef, start, end };
+  }
+  if (ast.args !== undefined) {
+    const args = ast.args.map((a) => mapAstRefs(a, fn, ranges) ?? a);
+    if (args.some((a, i) => a !== (ast.args as StableFormulaNode[])[i])) edit().args = args;
+  }
+  for (const side of ['left', 'right'] as const) {
+    const child = ast[side];
+    const next = child === undefined ? undefined : mapAstRefs(child, fn, ranges);
+    if (next !== undefined) edit()[side] = next;
+  }
+  return out === ast ? undefined : out;
+}
+
+/**
+ * A sort exchanged the ids of rows (`rows`: the id that sat at a place, the id that sits there now): the references of a rule's formula are the places they were written for, as the rule's ranges are, so their row
+ * ids become the ids now at those places. Ids are unique over the workbook, so only the references to the rows that were sorted are touched, whatever sheet the rule is on. `undefined` when nothing changed.
+ */
+export const moveAstRowIds = (ast: StableFormulaNode, rows: ReadonlyMap<string, string>): StableFormulaNode | undefined =>
+  mapAstRefs(ast, (ref) => (rows.has(ref.rowId) ? { ...ref, rowId: rows.get(ref.rowId) as string } : ref), true);
+
+/**
+ * Before a delete of rows or columns of `sheet` takes their ids: a RELATIVE reference to a single cell of a rule's formula whose row (or column) is among them moves to the line that takes its place (the first one
+ * after the deleted block, the last one before it when none is after), as the corner of a range does, so a rule over `A5:A10` with `$B5>6` still reads its own row's `B` when row 5 goes. An absolute reference to a
+ * deleted line is `#REF!`, as in a cell's formula (UNVERIFIED in Excel, which keeps the formulas of a rule relative to the first cell of its range). The ranges of a tree are `retargetRangesForDelete`'s. `undefined` when nothing changed.
+ */
+export function retargetAstCellsForDelete(ast: StableFormulaNode, sheet: Sheet, edit: StructuralEdit): StableFormulaNode | undefined {
+  const rows = edit.axis === 'row';
+  const [from, to] = [edit.start, edit.start + edit.count];
+  const size = rows ? sheet.rowCount : sheet.colCount;
+  const heir = to < size ? to : edit.start - 1;
+  if (heir < 0) return undefined;
+  return mapAstRefs(
+    ast,
+    (ref) => {
+      if (rows ? ref.rowAbsolute : ref.colAbsolute) return ref;
+      const at = rows ? sheet.getRowIndex(ref.rowId) : sheet.getColIndex(ref.colId);
+      if (at === undefined || at < from || at >= to) return ref;
+      return rows ? { ...ref, rowId: sheet.ensureRowId(heir) } : { ...ref, colId: sheet.ensureColId(heir) };
+    },
+    false
+  );
 }
 
 // ---- the caps of a room ----------------------------------------------------------------------------------------------------------------------
@@ -549,20 +650,26 @@ export interface CfLeftOut {
   where: string[];
 }
 
-/** The rules of the first sheets, as many as fit `max` in all (in the order they come): what is over it is left out and counted, with the sheets it was left out of. */
-export function capCfForRoom(sheets: ReadonlyArray<{ name: string; rules: readonly CfRule[] | undefined }>, max: number = MAX_CF_RULES_ROOM): { rules: Array<CfRule[] | undefined>; left: CfLeftOut } {
+/** The rules of the first sheets, as many as fit `max` in all and whose kept original text (`raw`) is at most `maxRaw` characters in all (in the order they come; the first rule of a sheet that does not fit ends that sheet's list): what is over it is left out and counted, with the sheets it was left out of. */
+export function capCfForRoom(
+  sheets: ReadonlyArray<{ name: string; rules: readonly CfRule[] | undefined }>,
+  max: number = MAX_CF_RULES_ROOM,
+  maxRaw: number = MAX_CF_RAW_ROOM
+): { rules: Array<CfRule[] | undefined>; left: CfLeftOut } {
   let room = max;
+  let rawRoom = maxRaw;
   const left: CfLeftOut = { count: 0, where: [] };
   const rules = sheets.map((s) => {
     const list = s.rules ?? [];
-    const kept = list.slice(0, Math.max(0, room));
-    room -= kept.length;
-    const over = list.length - kept.length;
+    let n = 0;
+    while (n < list.length && n < room && (list[n].raw?.length ?? 0) <= rawRoom) rawRoom -= list[n++].raw?.length ?? 0;
+    room -= n;
+    const over = list.length - n;
     if (over > 0) {
       left.count += over;
       if (left.where.length < 5) left.where.push(s.name);
     }
-    return kept.length > 0 ? [...kept] : undefined;
+    return n > 0 ? list.slice(0, n) : undefined;
   });
   return { rules, left };
 }

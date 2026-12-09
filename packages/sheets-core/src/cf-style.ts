@@ -126,16 +126,29 @@ export function takeCfGroups(into: Partial<CellStyle>, from: PreparedFormat, tak
   return copied;
 }
 
+/** Every field of a cell's style (a typed record, so a field added to `CellStyle` is a compile error here): the fields `overlayCfStyle` writes, each one, every time. */
+const STYLE_FIELDS: Record<keyof CellStyle, true> = {
+  bold: true, italic: true, fontFamily: true, fontSize: true, fontColor: true, backgroundColor: true, textAlign: true, verticalAlign: true, borderTop: true, borderRight: true, borderBottom: true, borderLeft: true, textWrap: true,
+  textDecoration: true, underlineKind: true, strikethrough: true, textRotation: true, indent: true, shrinkToFit: true, fillPattern: true, patternColor: true, borderTopKind: true, borderRightKind: true, borderBottomKind: true,
+  borderLeftKind: true,
+};
+const STYLE_KEYS = Object.keys(STYLE_FIELDS) as Array<keyof CellStyle>;
+
 /**
- * `base` (the cell's own style, or none) with the fields of `over` laid over it, written into `out` (an object the caller keeps and reuses: its fields are cleared first, so nothing is allocated). A flag a rule
- * switched off (`strikethrough: false` over a cell struck through) leaves no decoration. Returns `out`.
+ * `base` (the cell's own style, or none) with the fields of `over` laid over it, written into `out` (an object the caller keeps and reuses: every field is written each time, a field that neither has is `undefined`,
+ * so the object keeps one shape and nothing is deleted or allocated). A flag a rule switched off (`strikethrough: false` over a cell struck through) leaves no decoration, and a rule that sets the fill without a
+ * pattern (a solid fill) replaces the pattern of the cell's own fill (the fill is one group). Returns `out`.
  */
 export function overlayCfStyle(out: CellStyle, base: CellStyle | undefined, over: Partial<CellStyle>): CellStyle {
-  for (const key in out) delete (out as Record<string, unknown>)[key];
-  if (base !== undefined) Object.assign(out, base);
-  Object.assign(out, over);
+  const target = out as Record<string, unknown>;
+  for (const key of STYLE_KEYS) target[key] = over[key] !== undefined ? over[key] : base?.[key];
   // (a rule that only switched a strike-through off, over a cell struck through, leaves it with none)
   if (over.strikethrough === false && over.textDecoration === undefined && base?.textDecoration === 'line-through') out.textDecoration = 'none';
+  // (the fill is one group: a rule that sets it wins the pattern of the cell's own fill too, so a solid fill over a pattern is a solid fill)
+  if ((over.backgroundColor !== undefined || over.fillPattern !== undefined) && over.fillPattern === undefined) {
+    out.fillPattern = undefined;
+    out.patternColor = undefined;
+  }
   return out;
 }
 
@@ -148,8 +161,8 @@ export function cfStyleOf(out: CellStyle, base: CellStyle | undefined, cf: { sty
   overlayCfStyle(out, base, cf.style ?? {});
   if (cf.fill !== undefined) {
     out.backgroundColor = cf.fill;
-    delete out.fillPattern;
-    delete out.patternColor;
+    out.fillPattern = undefined;
+    out.patternColor = undefined;
   }
   return out;
 }

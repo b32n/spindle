@@ -833,12 +833,13 @@ describe('hostile rules, in process and small', () => {
     const f = new CfFixture();
     f.put(0, [1]);
     const deep = (n: number): unknown => (n === 0 ? { type: 'number', value: 1 } : { type: 'percent', left: deep(n - 1) });
-    const resolved = [{ rule: { kind: 'expression', id: 'x', priority: 1, ranges: [], formula: { text: '1', ast: deep(40) } }, ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }] }];
+    const resolved = [{ rule: { kind: 'expression', id: 'x', priority: 1, ranges: [], formula: { text: '1', ast: deep(40) } }, ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }], anchor: { row: 0, col: 0 } }];
     const host = {
       sheet: {
         getCfVersion: () => 'v',
         getConditionalFormats: () => resolved,
         getCell: () => undefined,
+        cells: new Map(),
       },
       generation: () => 1,
       epoch: () => 1,
@@ -1089,7 +1090,7 @@ describe('what the painter makes of what a runner gives back', () => {
     const host = {
       sheet: {
         getCfVersion: () => 'v',
-        getConditionalFormats: () => [{ rule, ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }] }],
+        getConditionalFormats: () => [{ rule, ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }], anchor: { row: 0, col: 0 } }],
         getCell: () => ({ value: 1 }),
         cells: new Map(),
         entries: () => [][Symbol.iterator](),

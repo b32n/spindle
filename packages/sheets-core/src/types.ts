@@ -306,6 +306,13 @@ export interface Sheet {
   getHiddenColsAdjacent(col: number): { before: number[]; after: number[] };
   /** A number that changes with every change to the sheet's cells, row and column order or settings (see `cachedHiddenRows`); a sheet without one is not cached. */
   getContentVersion?(): number;
+  /** A number that changes with every change of a stored cell (`getCellChangesSince`'s clock); a sheet without one has no such log. */
+  getCellsVersion?(): number;
+  /**
+   * The cells (row, column) whose stored content changed since `getCellsVersion()` was `version`, in the order they changed (a cell more than once is listed more than once; a cell whose lines are gone is left out), or `undefined`
+   * when they cannot all be told (more changes than the log holds, or the store was cleared): what is computed from the cells of a range is out of date only when one of these is inside it.
+   */
+  getCellChangesSince?(version: number): Array<[number, number]> | undefined;
   getHiddenRowsAdjacent(row: number): { above: number[]; below: number[] };
   showColsInRange(startCol: number, endCol: number): void;
   showRowsInRange(startRow: number, endRow: number): void;

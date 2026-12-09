@@ -830,7 +830,7 @@ export function serializeYDocToData(
     s.config.objectsRest = capped.sheets[i].rest;
   });
 
-  // a room holds at most `MAX_CF_RULES_ROOM` rules over all its sheets (each sheet's read is cut to its own cap): the first ones, in the order of the sheets and of the keys, which every peer has the same
+  // a room holds at most `MAX_CF_RULES_ROOM` rules and `MAX_CF_RAW_ROOM` characters of their original text over all its sheets (each sheet's read is cut to its own cap): the first ones, in the order of the sheets and of the keys, which every peer has the same
   const cfCapped = capCfForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.cfRules })));
   sheets.forEach((s, i) => {
     s.config.cfRules = cfCapped.rules[i];

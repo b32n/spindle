@@ -9,7 +9,7 @@ const run = (scenario: string): ReturnType<typeof runChild<Record<string, unknow
 const survived = (r: { status: number | null; signal: string | null }): { status: number | null; signal: string | null } => ({ status: r.status, signal: r.signal });
 
 describeHeavy('the conditional format painter on hostile shapes, in child processes', () => {
-  it.each(['many-rules', 'huge-ranges', 'expensive', 'deep', 'volatile', 'cross-sheet', 'edits'])('%s: the child finishes and reports what the painter counted', (scenario) => {
+  it.each(['many-rules', 'huge-ranges', 'expensive', 'deep', 'volatile', 'cross-sheet', 'edits', 'costly-formulas'])('%s: the child finishes and reports what the painter counted', (scenario) => {
     const r = run(scenario);
     expect(survived(r)).toEqual({ status: 0, signal: null });
     expect(r.out).toMatchObject({ scenario });
@@ -17,6 +17,26 @@ describeHeavy('the conditional format painter on hostile shapes, in child proces
     expect(typeof r.out.painted).toBe('number');
     // (a host that paints again when a frame ran out gets every cell in the end: the frames go on where the one before stopped)
     expect(r.out.settled as number).toBeGreaterThanOrEqual(0);
+  });
+
+  it('20 rules over 200,000 cells: the walk is shared and goes over many frames, an edit outside the ranges reads no cell again, one inside walks again, and nothing was cut for good', () => {
+    const r = run('stats-200k');
+    expect(survived(r)).toEqual({ status: 0, signal: null });
+    expect(r.out).toMatchObject({ rules: 20, overScan: 0, tooExpensive: 0, errors: 0 });
+    // (one walk of 200,000 cells does not fit a frame; the same walk was not made twenty times; an edit outside the ranges needs no frame beyond the first)
+    expect(r.out.frames as number).toBeGreaterThan(1);
+    expect(r.out.frames as number).toBeLessThan(400);
+    // (the only reads are of the fifty cells asked about, one frame: no walk of the 200,000)
+    expect(r.out.outside).toBe(50);
+    expect(r.out.outsideFrames).toBe(1);
+    expect(r.out.again as number).toBeGreaterThan(1);
+  });
+
+  it('formulas that read whole columns or 100,000 cells are not run (counted, nothing thrown), and the rule beside them is applied', () => {
+    const r = run('costly-formulas');
+    expect(survived(r)).toEqual({ status: 0, signal: null });
+    expect(r.out).toMatchObject({ rules: 5, tooExpensive: 4, errors: 0 });
+    expect(r.out.painted as number).toBeGreaterThan(0);
   });
 
   it('5,000 rules: the sheet holds them all and the frames cut what they have no room for (counted, not failed)', () => {

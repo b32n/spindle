@@ -9,7 +9,7 @@
 // construction). What the editor's model cannot hold (over `MAX_CF_RULES_PER_SHEET` rules or `MAX_CF_RANGES_SHEET` ranges on a sheet, a formula over `MAX_CF_FORMULA_CHARS`) is cut in file order and counted (`xlsx.package.sizeLimit`).
 //
 // Export (`exportCfBlocks`): the rules that have a range left where the rows and columns are now (a rule whose lines were all deleted is gone as a deleted range is), each formula rendered to A1 text relative to the CURRENT
-// anchor from its tree (a rule without a tree is written with its text as it came), grouped into blocks of rules that have the same ranges in the order they apply in, the priorities of the sheet written as they are when they
+// anchor from its tree (moved by the difference when the first range that is left is not at the rule's anchor) (a rule without a tree is written with its text as it came), grouped into blocks of rules that have the same ranges in the order they apply in, the priorities of the sheet written as they are when they
 // are all different and numbered 1.. in the order of (priority, id) when two are the same; the writer (`@b32nio/spindle-io`) allocates the differential formats and checks every value again.
 
 import type { ImportLossItem, SpreadsheetCfRule, SpreadsheetCfValue, SpreadsheetConditionalFormat, SpreadsheetDefaultFormat, SpreadsheetMergedRange } from '@b32nio/spindle-shared/export/xlsx';
@@ -18,6 +18,7 @@ import {
   MAX_CF_FORMULA_CHARS,
   MAX_CF_RANGES_SHEET,
   MAX_CF_RULES_PER_SHEET,
+  MAX_CF_RAW_ROOM,
   MAX_CF_RULES_ROOM,
   cfRuleIdAt,
   compareCfRules,
@@ -29,7 +30,7 @@ import {
   type CfValue,
 } from '../conditional-format';
 import { FormulaParser } from '../formula-parser/parser';
-import { renderStableAst, toStableAst, type SheetResolver } from '../formula-parser/stable-ast';
+import { adjustStableAstForCopy, renderStableAst, toStableAst, type SheetResolver, type StableFormulaNode } from '../formula-parser/stable-ast';
 import { sanitizeStableAst } from '../formula-parser/stable-ast-sanitize';
 import type { ParseResult } from '../formula-parser/types';
 import type { MergedRegion, Sheet } from '../types';
@@ -165,7 +166,8 @@ export function importCfBlocks(blocks: readonly SpreadsheetConditionalFormat[], 
         continue;
       }
       rangeRoom -= ranges.length;
-      rules.push(made);
+      // (the anchor cell as ids, taken once: where it is later is read from the order maps, so the formulas keep their meaning when the first range goes or moves)
+      rules.push({ ...made, anchor: { rowId: ranges[0].startRowId, colId: ranges[0].startColId } });
     }
   }
   // (the cuts above are in file order; what is left is then numbered by the order it applies in: the sort is stable on the place in the file, so equal priorities of two blocks keep the file's order)
@@ -231,13 +233,13 @@ export function cfCutItem(count: number, where: readonly string[]): ImportLossIt
 }
 
 /** The import item for the rules a file opened into a shared workbook could not bring to the room: over its cap (`xlsx.package.sizeLimit`, counted; they are not in the shared workbook). */
-export function roomCfItem(left: CfLeftOut, max: number = MAX_CF_RULES_ROOM): ImportLossItem {
+export function roomCfItem(left: CfLeftOut, max: number = MAX_CF_RULES_ROOM, maxRaw: number = MAX_CF_RAW_ROOM): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',
     label: 'conditional format rule(s) left out of the shared workbook because they are over what a room carries',
     count: left.count,
     where: left.where,
-    effect: `lost: a shared workbook carries at most ${max} conditional format rules over all its sheets, whatever the import limits are (the rules of the file are taken in the order of its sheets and rules), so the others are not in the shared workbook and are not written back; open the file in a workbook that is not shared to have all of them`,
+    effect: `lost: a shared workbook carries at most ${max} conditional format rules and ${maxRaw} characters of the original text they keep over all its sheets, whatever the import limits are (the rules of the file are taken in the order of its sheets and rules), so the others are not in the shared workbook and are not written back; open the file in a workbook that is not shared to have all of them`,
     state: 'lost',
   };
 }
@@ -259,9 +261,12 @@ export function exportCfBlocks(sheet: Sheet, resolver: SheetResolver): Spreadshe
   // the priorities as they are when every one is different (the file's own numbers), else 1.. in the order the rules apply in
   const distinct = new Set(resolved.map((r) => r.rule.priority)).size === resolved.length;
   const blocks = new Map<string, SpreadsheetConditionalFormat>();
-  resolved.forEach(({ rule, ranges }, i) => {
+  resolved.forEach(({ rule, ranges, anchor }, i) => {
     const files = ranges.map(refOf);
-    const text = (f: CfFormula): string => (f.ast === undefined ? f.text : renderStableAst(f.ast, resolver, sheet).slice(1));
+    // (the file's formulas are relative to the top left cell of the block's first range, and the rule's are to its anchor: when the first range that is left is not at the anchor, a relative reference is moved by the difference)
+    const [dRow, dCol] = [ranges[0].startRow - anchor.row, ranges[0].startCol - anchor.col];
+    const shifted = (ast: StableFormulaNode): StableFormulaNode => (dRow === 0 && dCol === 0 ? ast : adjustStableAstForCopy(ast, resolver, sheet, anchor.row, anchor.col, ranges[0].startRow, ranges[0].startCol));
+    const text = (f: CfFormula): string => (f.ast === undefined ? f.text : renderStableAst(shifted(f.ast), resolver, sheet).slice(1));
     const out = ruleOut(rule, distinct ? rule.priority : i + 1, text);
     const key = blockKey(files, rule.pivot === true);
     const block = blocks.get(key);
@@ -280,8 +285,8 @@ function valueOut(v: CfValue, text: (f: CfFormula) => string): SpreadsheetCfValu
 
 /** One rule of the model for the file, with the priority it is written with. */
 function ruleOut(rule: CfRule, priority: number, text: (f: CfFormula) => string): SpreadsheetCfRule {
-  // (what is the model's alone is not the file's: the id, the ranges and the pivot mark are the block's; `own` is what is the kind's)
-  const { id: _id, ranges: _ranges, pivot: _pivot, priority: _priority, format, stopIfTrue, raw, ...own } = rule;
+  // (what is the model's alone is not the file's: the id, the ranges, the anchor and the pivot mark are the block's; `own` is what is the kind's)
+  const { id: _id, ranges: _ranges, anchor: _anchor, pivot: _pivot, priority: _priority, format, stopIfTrue, raw, ...own } = rule;
   let kind: Record<string, unknown> = own;
   switch (rule.kind) {
     case 'cellIs':

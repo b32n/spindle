@@ -97,6 +97,46 @@ const SCENARIOS: Record<string, () => Record<string, unknown>> = {
     const rules = Array.from({ length: 100 }, (_, i) => rule(s.wb, s.sheet, i, (f) => ({ kind: 'expression', formula: f(`T${i + 1}!$A$1+Chain19>A1`) }), [[0, 0, 49, 25]]));
     return screen(s, rules, 50, 26, 3);
   },
+  // 20 rules over A1:A200000 on a sheet that stores 200,000 cells: the statistics are walked once for all of them, over many frames (the walk is charged to the frame and resumable), and an edit outside the ranges
+  // does not walk again; an edit inside does, over frames again. `frames` is how many frames the first walk took, `again` those of the walk after an edit inside the ranges, `outside` the cells read after an edit outside
+  'stats-200k': () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const sheet = wb.getSheet() as SheetImpl;
+    for (let i = 0; i < 200_000; i++) wb.setCellValue(undefined, i, 0, (i * 7919) % 1000);
+    const kinds: CfKind[] = [{ kind: 'top10', rank: 3 }, { kind: 'aboveAverage' }, { kind: 'colorScale', stops: [{ value: { type: 'min' }, color: '#000000' }, { value: { type: 'max' }, color: '#ffffff' }] }, { kind: 'duplicateValues' }];
+    const rules = Array.from({ length: 20 }, (_, i) => rule(wb, sheet, i, () => kinds[i % 4], [[0, 0, 199_999, 0]]));
+    wb.setConditionalFormats(sheet.id, rules);
+    const painter = wb.getCfPainter(sheet.id);
+    const settle = (): number => {
+      let frames = 0;
+      for (;;) {
+        painter.begin();
+        const before = painter.status.overBudget;
+        for (let r = 0; r < 50; r++) painter.resolve(r, 0);
+        frames++;
+        if (painter.status.overBudget === before || frames >= 2000) return frames;
+      }
+    };
+    const frames = settle();
+    let reads = 0;
+    const real = sheet.getCell.bind(sheet);
+    sheet.getCell = (row: number, col: number) => (reads++, real(row, col));
+    wb.setCellValue(undefined, 300_000, 3, 5);
+    reads = 0;
+    const outsideFrames = settle();
+    const outside = reads;
+    wb.setCellValue(undefined, 5, 0, 12_345);
+    const again = settle();
+    return { rules: sheet.getConditionalFormats().length, frames, outside, outsideFrames, again, ...painter.status };
+  },
+  // formulas that read whole columns or a hundred thousand cells for every cell they format: not run (counted), and a cheap rule beside them is
+  'costly-formulas': () => {
+    const s = book(100_000);
+    const texts = ['SUM(B:B)>0', 'COUNTIF($A:$A,A1)>1', 'SUM($A$1:$A$100000)>0', 'SUM(Everything)>0'];
+    s.wb.addDefinedName({ name: 'Everything', refersTo: 'Sheet1!$A:$A' });
+    const rules = [...texts.map((t, i) => rule(s.wb, s.sheet, i, (f) => ({ kind: 'expression', formula: f(t) }), [[0, 0, 49, 25]])), rule(s.wb, s.sheet, 9, (f) => ({ kind: 'expression', formula: f('A1>500') }), [[0, 0, 49, 25]])];
+    return screen(s, rules, 50, 26, 3);
+  },
   // a frame after an edit, 300 times: every edit moves the generation and the statistics are made again
   edits: () => {
     const s = book(20_000);

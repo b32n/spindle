@@ -399,7 +399,9 @@ export class CanvasRenderer {
   }
   
   /**
-   * Mark the canvas as needing redraw
+   * Mark the canvas as needing redraw. An invalidate while a frame is painted is not lost and not painted at once: it is queued (`paintAgain`) and the frame ends with one more invalidate, so a callback that is
+   * called from inside a frame (the conditional format painter's `onInvalidate`) may ask for a repaint; a caller must NOT invalidate unconditionally from such a callback (each frame would queue the next one, and the
+   * canvas would paint for ever): the painter asks once for a frame, and only when cells were left out of it.
    */
   invalidate(region?: DirtyRegion): void {
     if (this.painting) {
