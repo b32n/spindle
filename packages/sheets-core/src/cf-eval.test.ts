@@ -176,6 +176,14 @@ describe('aboveAverage', () => {
     expect(rows(one([1, 2, 3, 4, 10], { kind: 'aboveAverage', ...over }), 5)).toEqual(expected);
   });
 
+  it('takes the value on the average line for the average through float noise (the mean of 0.1, 0.2 and 0.3 is 0.20000000000000004)', () => {
+    const values = [0.1, 0.2, 0.3];
+    expect(rows(one(values, { kind: 'aboveAverage' }), 3)).toEqual([2]);
+    expect(rows(one(values, { kind: 'aboveAverage', equalAverage: true }), 3)).toEqual([1, 2]);
+    expect(rows(one(values, { kind: 'aboveAverage', below: true }), 3)).toEqual([0]);
+    expect(rows(one(values, { kind: 'aboveAverage', below: true, equalAverage: true }), 3)).toEqual([0, 1]);
+  });
+
   it('uses the sample standard deviation for stdDev (mean 5, deviation 2.138 for these values)', () => {
     const values = [2, 4, 4, 4, 5, 5, 7, 9];
     expect(rows(one(values, { kind: 'aboveAverage', stdDev: 1 }), 8)).toEqual([7]);

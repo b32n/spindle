@@ -796,8 +796,11 @@ class Painter implements CfPainter {
     if (stats === undefined || stats.sorted.length === 0) return false;
     const edge = (rule.stdDev ?? 0) * stats.sd;
     const equal = rule.equalAverage === true;
-    if (rule.below === true) return equal ? value <= stats.mean - edge : value < stats.mean - edge;
-    return equal ? value >= stats.mean + edge : value > stats.mean + edge;
+    // (the mean of 0.1, 0.2 and 0.3 is 0.20000000000000004: a value within a relative tolerance of the line is on it)
+    const line = rule.below === true ? stats.mean - edge : stats.mean + edge;
+    const on = Math.abs(value - line) <= Math.max(Math.abs(line), Math.abs(value)) * 1e-12;
+    if (on) return equal;
+    return rule.below === true ? value < line : value > line;
   }
 
   private timePeriod(period: string, value: unknown): boolean {
