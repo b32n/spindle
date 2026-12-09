@@ -158,6 +158,12 @@ describe('top10', () => {
     expect(rows(one([1, 'x', null, true, 9, 5], { kind: 'top10', rank: 2 }), 6)).toEqual([4, 5]);
     expect(rows(one(['x', null], { kind: 'top10', rank: 2 }), 2)).toEqual([]);
   });
+
+  it('a percentage of the count that is not whole is rounded down (50 percent of 5 values is 2, not 3)', () => {
+    const five = [10, 20, 30, 40, 50];
+    expect(rows(one(five, { kind: 'top10', rank: 50, percent: true }), 5)).toEqual([3, 4]);
+    expect(rows(one(five, { kind: 'top10', rank: 50, percent: true, bottom: true }), 5)).toEqual([0, 1]);
+  });
 });
 
 describe('aboveAverage', () => {
@@ -175,6 +181,12 @@ describe('aboveAverage', () => {
     expect(rows(one(values, { kind: 'aboveAverage', stdDev: 1 }), 8)).toEqual([7]);
     expect(rows(one(values, { kind: 'aboveAverage', stdDev: 2 }), 8)).toEqual([]);
     expect(rows(one(values, { kind: 'aboveAverage', below: true, stdDev: 1 }), 8)).toEqual([0]);
+  });
+
+  it('the edge is the sample deviation, not the population one (mean + 1 deviation is 7.14 for the sample and 7.0 for the population)', () => {
+    // (7.1 is over the population edge and under the sample edge)
+    const values = [2, 4, 4, 4, 5, 5, 7.1, 9];
+    expect(rows(one(values, { kind: 'aboveAverage', stdDev: 1 }), 8)).toEqual([7]);
   });
 
   it('one value is not above its own average; text and blanks are not counted and are not formatted', () => {
