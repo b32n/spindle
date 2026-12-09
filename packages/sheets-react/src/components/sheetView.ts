@@ -1,5 +1,5 @@
 import { filterHiddenRowsOf, dateStringToExcelSerial, dateTimeStringToExcelSerial, excelDateToJS } from '@b32nio/spindle-sheets-core';
-import type { FilterDisplay, SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import type { CfPainter, FilterDisplay, SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 
 // What the sheet tabs and the grid take from the sheet properties (S7): which sheets have a tab, how a tab is coloured, what the tab menu
 // offers, and how a zoom scales the grid. Pure functions: the components only call them.
@@ -108,11 +108,15 @@ export function fittedPixelRatio(width: number, height: number, ratio: number): 
   return Math.min(ratio, byArea, bySide);
 }
 
-/** The part of the renderer's state that comes from the sheet's and the workbook's properties: grid lines off, and the date system. Only what is not the default is set. */
-export function sheetViewState(sheet: SheetImpl, workbook: Pick<WorkbookImpl, 'date1904'>): { showGridLines?: false; dateSystem?: 1904 } {
+/**
+ * The part of the renderer's state that comes from the sheet's and the workbook's properties: grid lines off, the date system, and the painter of the sheet's conditional formats (S17; none for a sheet without any).
+ * Only what is not the default is set.
+ */
+export function sheetViewState(sheet: SheetImpl, workbook: Pick<WorkbookImpl, 'date1904'>, conditional?: CfPainter): { showGridLines?: false; dateSystem?: 1904; conditional?: CfPainter } {
   return {
     ...(sheet.getShowGridLines() ? {} : { showGridLines: false as const }),
     ...(workbook.date1904 ? { dateSystem: 1904 as const } : {}),
+    ...(conditional === undefined ? {} : { conditional }),
   };
 }
 

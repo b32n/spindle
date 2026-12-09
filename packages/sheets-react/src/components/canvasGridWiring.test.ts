@@ -76,3 +76,27 @@ describe('CanvasGrid draws the objects of the sheet (S16)', () => {
     expect(source.indexOf('<ObjectOverlay')).toBeGreaterThan(source.indexOf('<canvas'));
   });
 });
+
+describe('CanvasGrid hands the painter of the conditional formats to the renderer (S17)', () => {
+  const source = squash(stripComments(readFileSync(join(__dirname, 'CanvasGrid.tsx'), 'utf8')));
+
+  it('imports useCfPainter from ./useCfPainter and calls it with the workbook and the sheet, once, before the effects', () => {
+    expect(source).toMatch(/import \{ useCfPainter \} from '\.\/useCfPainter'/);
+    const calls = source.match(/useCfPainter\(/g) ?? [];
+    // (the import is not a call: one call in the component)
+    expect(calls).toHaveLength(1);
+    expect(source).toContain('const { painter: cfPainter, version: cfVersion } = useCfPainter(workbook, sheet);');
+    expect(source.indexOf('= useCfPainter(')).toBeLessThan(source.indexOf('const [commentVersion'));
+  });
+
+  it('puts the painter in the render state through sheetViewState, and runs the render effect again when the painter or what it does could have changed (its version)', () => {
+    expect(source).toContain('...sheetViewState(sheet, workbook, cfPainter),');
+    const deps = source.match(/sheet\.getFilters\(\), cfPainter, cfVersion, \]\);/);
+    expect(deps).not.toBeNull();
+  });
+
+  it('is not satisfied by a commented-out call', () => {
+    const commented = stripComments('// const cfPainter = useCfPainter(workbook, sheet, () => undefined);');
+    expect(commented).not.toMatch(/useCfPainter/);
+  });
+});
