@@ -702,6 +702,9 @@ describe('the formulas of a rule, and a host that cannot keep some of them (S17)
     expect(cfRuleFate(expr('BAD(A1)'), false, usable)).toBe('kept');
     expect(cfRuleFate(expr('A1&gt;1'), false, usable)).toBe('applied');
     expect(cfRuleFate(expr('BAD(A1)'), false)).toBe('applied');
+    // (a formula over the bound the host gives: the host cuts the rule, whatever the rest says)
+    expect(cfRuleFate(expr('A1&gt;1'), false, usable, undefined, 3)).toBe('tooLong');
+    expect(cfRuleFate(expr('A1&gt;1'), false, usable, undefined, 4)).toBe('applied');
     // (a type the file format does not define cannot be kept, whatever the host says; a pivot block's rule is kept when its element is valid, and is not when it is not)
     expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="futureKind" priority="1"/>`), false, () => true)).toBe('unsupported');
     expect(cfRuleFate(expr('A1&gt;1'), true, () => true)).toBe('kept');

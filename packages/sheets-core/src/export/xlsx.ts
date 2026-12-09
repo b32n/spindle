@@ -34,6 +34,7 @@ import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names'
 import { unfollowedKept } from '../kept-resolve';
 import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult, roomObjectsItem, roomPartsItem } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
+import { MAX_CF_FORMULA_CHARS } from '../conditional-format';
 import { cfCutItem, cfFormulaUsable, exportCfBlocks, importCfBlocks, mapCfBlockFormulas, roomCfItem } from './xlsx-conditional-format';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -552,6 +553,7 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
     isNumberFormatExact,
     isFormulaEvaluable: (formula, usableNames) => isFormulaEvaluable(io.fromFileFormula(formula), usableNames),
     isCfFormulaUsable: (formula) => cfFormulaUsable(io.fromFileFormula(formula)),
+    maxCfFormulaChars: MAX_CF_FORMULA_CHARS,
     isDefinedNameSupported: ({ name, ref }) => definedNameSupport(io.fromFileFormula(ref), isKeptBuiltinName(name)),
   };
 }

@@ -3,7 +3,7 @@ import path from 'node:path';
 import JSZip from 'jszip';
 import { exportXlsx } from '@b32nio/spindle-io/xlsx';
 import type { ImportLossItem, SpreadsheetCfRule, SpreadsheetConditionalFormat } from '@b32nio/spindle-shared/export/xlsx';
-import { cfFormulasOf, mapCfFormulas, type CfRule } from '../conditional-format';
+import { MAX_CF_FORMULA_CHARS, cfFormulasOf, mapCfFormulas, type CfRule } from '../conditional-format';
 import { renderStableAst } from '../formula-parser/stable-ast';
 import type { SheetImpl } from '../sheet';
 import { FORMAT, everyKind, formula, region } from '../test-support/cf-fixtures';
@@ -413,6 +413,41 @@ describe('what the editor’s model cannot hold is cut in file order and counted
     expect(cut?.effect).toContain('5000 rules');
     expect(cfCutItem(1, ['a', 'b', 'c', 'd', 'e', 'f']).where).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(roomCfItem({ count: 1, where: ['x'] }).state).toBe('lost');
+  });
+});
+
+describe('a formula longer than a rule keeps: the detector, the import and the export agree', () => {
+  /** `A1>` and `1` with spaces between, exactly `length` characters, a formula the engine calculates (a long text or a long list of arguments is over what the engine takes in a rule: the formula would be kept as text, not cut). */
+  const long = (length: number): string => `A1>${' '.repeat(length - 4)}1`;
+
+  it('a rule with a formula of 2,049 to 8,192 characters is counted as cut by the detector as by the import, and not written back; one of 2,048 is kept', async () => {
+    const lengths = [2048, 2049, 2102, 3002, 8192];
+    const bytes = await fileWith([block(lengths.map((n, i) => expression(long(n), i + 1)))]);
+    const cutOf = (items: ImportLossItem[]): ImportLossItem | undefined => items.find((i) => i.id === 'xlsx.package.sizeLimit' && i.label.includes('conditional format'));
+    const inspected = await inspectXlsx(bytes);
+    const { wb, loss } = await opened(bytes);
+    expect(cutOf(loss)).toMatchObject({ count: 4, where: ['S'], state: 'lost' });
+    expect(cutOf(inspected.items)).toMatchObject({ count: 4, where: ['S'], state: 'lost' });
+    expect(inspected.items.find((i) => i.id === 'xlsx.conditionalFormatting')).toBeUndefined();
+    expect(sheetOf(wb).getCfRules().map((r) => r.priority)).toEqual([1]);
+    const again = await opened(await exportToXlsx(wb));
+    expect(sheetOf(again.wb).getCfRules()).toHaveLength(1);
+    expect(cutOf(again.loss)).toBeUndefined();
+    expect(cutOf((await inspectXlsx(await exportToXlsx(wb))).items)).toBeUndefined();
+  });
+
+  it('a threshold and an operand over the bound count the same way, and the bound is the one the model holds', async () => {
+    const over = long(MAX_CF_FORMULA_CHARS + 1);
+    const bytes = await fileWith([
+      block([
+        { kind: 'cellIs', operator: 'greaterThan', formulas: [over], priority: 1, format: { style: { bold: true } } },
+        { kind: 'colorScale', stops: [{ type: 'min' }, { type: 'formula', value: over }].map((value, i) => ({ value, color: i === 0 ? '#000000' : '#ffffff' })), priority: 2 } as SpreadsheetCfRule,
+      ]),
+    ]);
+    const { loss } = await opened(bytes);
+    const detected = (await inspectXlsx(bytes)).items.find((i) => i.id === 'xlsx.package.sizeLimit');
+    expect(detected?.count).toBe(2);
+    expect(loss.find((i) => i.id === 'xlsx.package.sizeLimit')?.count).toBe(2);
   });
 });
 

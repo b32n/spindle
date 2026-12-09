@@ -131,6 +131,28 @@ describe('conditional formatting rules with a formula the host cannot keep (S17)
   });
 });
 
+describe('conditional formatting rules with a formula over the length the host keeps', () => {
+  it('are counted in xlsx.package.sizeLimit, once each and not as kept rules, when the host gives maxCfFormulaChars, and are not without it', async () => {
+    const bytes = await build({
+      sheets: [
+        {
+          name: 'Data',
+          tail:
+            '<conditionalFormatting sqref="A1:A5">' +
+            `<cfRule type="expression" priority="1"><formula>A1&gt;${' '.repeat(25)}1</formula></cfRule>` +
+            `<cfRule type="cellIs" operator="between" priority="2"><formula>${'1'.repeat(30)}</formula><formula>${'1'.repeat(31)}</formula></cfRule>` +
+            '<cfRule type="expression" priority="3"><formula>A1&gt;1</formula></cfRule>' +
+            '</conditionalFormatting>',
+        },
+      ],
+    });
+    const report = await detectXlsxLoss(bytes, { maxCfFormulaChars: 25, isCfFormulaUsable: () => false });
+    expect(item(report, 'xlsx.package.sizeLimit')).toMatchObject({ count: 2, where: ['Data'], state: 'lost', label: 'conditional format rule(s) past the limits of the editor' });
+    expect(item(report, 'xlsx.conditionalFormatting')).toMatchObject({ count: 1 });
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.package.sizeLimit')).toBeUndefined();
+  });
+});
+
 describe('summary ids', () => {
   it('counts conditional formatting, validation, filters, protection, outline and sparklines per sheet', async () => {
     const bytes = await build({

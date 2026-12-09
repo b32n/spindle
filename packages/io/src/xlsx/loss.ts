@@ -83,7 +83,7 @@ const TALLY_KEYS = [
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
-  'dataBarExt', 'iconSetExt', 'cfUnsupported',
+  'dataBarExt', 'iconSetExt', 'cfUnsupported', 'cfTooLong',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
   'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded', 'activeX', 'dvCrossSheetExt',
 ] as const;
@@ -445,6 +445,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // (the rules the editor models are not reported: only those it keeps as written and does not apply, S17)
   add('xlsx.conditionalFormatting', 'conditional formatting rule(s) kept as written, not applied', t.cf.total, 'kept: a rule the editor does not apply (a form it does not know, such as one with a formula it cannot calculate, or a kind of its own that it does not model) is stored as written and saved back, but it does not format any cell', t.cf.where, false, 'kept');
   add('xlsx.cf.unsupported', 'conditional formatting rule(s) or block element(s) that cannot be kept', t.cfUnsupported.total, 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid; a block with no range of the sheet loses its rules, and an extension list or a foreign element inside a block is not kept', t.cfUnsupported.where, false, 'lost');
+  add('xlsx.package.sizeLimit', 'conditional format rule(s) past the limits of the editor', t.cfTooLong.total, 'lost: the editor keeps a formula of a rule of at most the length its host gives, so the rule(s) with a longer one are not in the workbook and are not written back', t.cfTooLong.where, false, 'lost');
   add('xlsx.dataValidation', 'data validation rule(s) (dropdowns, limits)', t.dv.total, 'lost: not imported', t.dv.where);
   add(
     'xlsx.autoFilter',
@@ -770,7 +771,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
       scan.richInline += cells.richInline;
       const root = parseXml(outer);
       if (root) {
-        scanWorksheet(root, outer, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable);
+        scanWorksheet(root, outer, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable, options.maxCfFormulaChars);
         scan.backgroundPictures += kids(root, 'picture').length;
         scanLinks(root, rels, name, t);
       }
@@ -816,7 +817,7 @@ function scanRule(rule: XmlElement, name: string, t: Tallies): void {
  * The rules of a `conditionalFormatting` block that the reader keeps as written only, and what of a block it cannot keep at all (S17): a block with no range of the sheet (its rules are left out), and an extension
  * list or a foreign element inside a block (not kept), are `xlsx.cf.unsupported` (one for each rule, one for each element), the reader's own counts of the same; a rule of another namespace is not one.
  */
-function scanBlock(block: XmlElement, name: string, t: Tallies, usable: ((formula: string) => boolean) | undefined, texts: ReadonlyArray<string | undefined>): void {
+function scanBlock(block: XmlElement, name: string, t: Tallies, usable: ((formula: string) => boolean) | undefined, texts: ReadonlyArray<string | undefined>, maxFormulaChars: number | undefined): void {
   const { ranges } = parseSqref(block.attrs.sqref ?? '', MAX_CF_BLOCK_RANGES);
   for (const child of block.children) if (child.name !== 'cfRule' || !isMain(child)) t.cfUnsupported.add(name);
   if (ranges.length === 0) {
@@ -826,13 +827,14 @@ function scanBlock(block: XmlElement, name: string, t: Tallies, usable: ((formul
   const pivot = xsdBoolAttr(block.attrs.pivot) === true;
   kids(block, 'cfRule').forEach((rule, i) => {
     if (!isMain(rule)) return;
-    const fate = cfRuleFate(rule, pivot, usable, { text: texts[i] });
+    const fate = cfRuleFate(rule, pivot, usable, { text: texts[i] }, maxFormulaChars);
     if (fate === 'kept') t.cf.add(name);
     else if (fate === 'unsupported') t.cfUnsupported.add(name);
+    else if (fate === 'tooLong') t.cfTooLong.add(name);
   });
 }
 
-function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean): void {
+function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean, maxCfFormulaChars?: number): void {
   if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
@@ -845,7 +847,7 @@ function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies,
   // (the text of the rules is read from the sheet's XML as the reader does, for the checks of what is kept as written; only a sheet that has blocks is scanned again)
   const blocks = kids(root, 'conditionalFormatting').filter(isMain);
   const texts = blocks.length === 0 ? [] : cfRuleTexts(text);
-  blocks.forEach((cf, i) => scanBlock(cf, name, t, usable, texts[i] as ReadonlyArray<string | undefined>));
+  blocks.forEach((cf, i) => scanBlock(cf, name, t, usable, texts[i] as ReadonlyArray<string | undefined>, maxCfFormulaChars));
   for (const cf of descendants(root, 'conditionalFormatting', 'x14'))
     for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t);
 

@@ -562,8 +562,8 @@ export function cfRuleTexts(xml: string): Array<Array<string | undefined>> {
   return blocks;
 }
 
-/** What the reader does with a rule (`cfRuleFate`): the editor applies it, it keeps it as written and saves it back without applying it, it cannot keep it, or its text is over the bound of a kept rule (`cut`: the reader counts that one in the import limits' own item). */
-export type CfRuleFate = 'applied' | 'kept' | 'unsupported' | 'cut';
+/** What the reader does with a rule (`cfRuleFate`): the editor applies it, it keeps it as written and saves it back without applying it, it cannot keep it, or its text is over the bound of a kept rule (`cut`: the reader counts that one in the import limits' own item), or a formula of it is over the bound the host keeps (`tooLong`: the host leaves the rule out and counts it). */
+export type CfRuleFate = 'applied' | 'kept' | 'unsupported' | 'cut' | 'tooLong';
 
 /**
  * What the reader does with this rule (as the loss detector's tree has it), by the same reading as the reader: a rule in a pivot block, with more elements than a rule is read from, or `opaque` (`parseCfRule`) is kept as written
@@ -571,7 +571,7 @@ export type CfRuleFate = 'applied' | 'kept' | 'unsupported' | 'cut';
  * to be kept as written but whose element could not be written back (`cfTreeProblem`: a `type` the file format does not define, a value out of its enumeration, an element the schema does not allow there) is
  * 'unsupported', not kept (S17, `xlsx.cf.unsupported`; with `source`, the text of the rule as `cfRuleTexts` gives it, the reader's own check of the text). One reading for the reader's host and the detector, so the report says what the import did.
  */
-export function cfRuleFate(rule: XmlElement, pivot: boolean, usable?: (formula: string) => boolean, source?: { text: string | undefined }): CfRuleFate {
+export function cfRuleFate(rule: XmlElement, pivot: boolean, usable?: (formula: string) => boolean, source?: { text: string | undefined }, maxFormulaChars?: number): CfRuleFate {
   const stack = [rule];
   let elements = 0;
   while (stack.length > 0 && elements <= MAX_CF_RULE_ELEMENTS) {
@@ -581,6 +581,8 @@ export function cfRuleFate(rule: XmlElement, pivot: boolean, usable?: (formula: 
   }
   const whole = pivot || elements > MAX_CF_RULE_ELEMENTS;
   const parsed = whole ? undefined : parseCfRule(rule, DEFAULT_CF_COLORS);
+  // (a formula over the host's bound is not kept whatever else the rule is: the host cuts the rule, as the detector says)
+  if (parsed !== undefined && maxFormulaChars !== undefined && cfFormulaTexts(parsed.rule).some((f) => f.length > maxFormulaChars)) return 'tooLong';
   // (a rule the editor models and has no more than it models is not kept as written: its element is not looked at)
   if (parsed !== undefined && !parsed.raw) return usable !== undefined && cfFormulaTexts(parsed.rule).some((f) => !usable(f)) ? 'kept' : 'applied';
   const modelled = parsed !== undefined && parsed.rule.kind !== 'opaque';
