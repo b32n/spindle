@@ -263,7 +263,7 @@ def grid_hostile_svg(path):
 
 
 def grid_svg_budget(path):
-    """The paint budget of an SVG (S16 review 8) and the objects a file hides: a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient, anchored at 1200 x 800 px (over the budget of one picture: a placeholder, told as xlsx.images.svgOverBudget once for the part), the same part again at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least, 28,023 units of 60), and a picture, a chart and a shape that the file hides (hidden on their properties: kept, hidden, told on import and on export)."""
+    """The paint budget of an SVG (S16 review 8) and the objects a file hides: a plain SVG logo (drawn), an SVG of 1,500 shapes that inherit one gradient, anchored at 1200 x 800 px (over the budget of one picture: a placeholder, told as xlsx.images.svgOverBudget once for the part), the same part again at 100 x 100 px (also over: a paint is charged as a quarter of a megapixel at least, 41,148 units of 60), and a picture, a chart and a shape that the file hides (hidden on their properties: kept, hidden, told on import and on export)."""
     b = X.Book(title="SVG paint budget")
     sh = sample(b.sheet("Budget"))
     sh.set(1, 6, "A heavy SVG is a placeholder at a large box and at a small one (a paint is charged as a quarter of a megapixel at least); a plain logo is drawn; a hidden picture, chart and shape are kept")
@@ -287,6 +287,31 @@ def grid_svg_budget(path):
                f'<xdr:oneCellAnchor>{_from(6, 60)}<xdr:ext cx="{24 * px}" cy="{24 * px}"/>{hide(_pic(4, "Hidden picture", ids["image3.png"]))}</xdr:oneCellAnchor>'
                f'<xdr:twoCellAnchor>{_from(8, 60, (10, 63))}{frame}</xdr:twoCellAnchor>'
                f'<xdr:twoCellAnchor>{_from(12, 60, (14, 63))}{hide(_shape(30, "Hidden callout", "Not shown"))}</xdr:twoCellAnchor>')
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
+def grid_svg_gradient(path):
+    """The gradients the paint budget refuses (S-FIO-36 follow-up): a plain SVG logo with a gradient fill of two stops (drawn), a logo with a gradient of three stops, a logo whose stroke is a gradient, and a logo with a gradient fill and a plain stroke (drawn): the two refused ones are placeholders told as xlsx.images.svgOverBudget once for each part on import and on export, saved back as the file had them."""
+    b = X.Book(title="SVG gradients")
+    sh = sample(b.sheet("Gradients"))
+    sh.set(1, 6, "A gradient fill of two stops is drawn; a gradient of three stops or more, and a gradient for a stroke, are placeholders (kept, not drawn)")
+    head = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="96" height="96"><defs><linearGradient id="g">'
+    two = '<stop offset="0" stop-color="#c83c1e"/><stop offset="1" stop-color="#1e5ac8"/>'
+    three = '<stop offset="0" stop-color="#c83c1e"/><stop offset="0.5" stop-color="#f0c81e"/><stop offset="1" stop-color="#1e5ac8"/>'
+    media = {
+        "image1.svg": (head + two + '</linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>').encode(),
+        "image2.svg": (head + three + '</linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>').encode(),
+        "image3.svg": (head + two + '</linearGradient></defs><rect x="5" y="5" width="90" height="90" fill="none" stroke="url(#g)" stroke-width="8"/></svg>').encode(),
+        "image4.svg": (head + two + '</linearGradient></defs><rect x="5" y="5" width="90" height="90" fill="url(#g)" stroke="#000" stroke-width="2"/></svg>').encode(),
+    }
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    px = 9525
+    names = ["Gradient of two stops", "Gradient of three stops", "Gradient stroke", "Gradient fill, plain stroke"]
+    anchors = "".join(f'<xdr:oneCellAnchor>{_from(1 + 3 * i, 8)}<xdr:ext cx="{96 * px}" cy="{96 * px}"/>{_pic(i + 1, names[i], ids[n])}</xdr:oneCellAnchor>' for i, n in enumerate(media))
     _drawing(b, sh, anchors, rels)
     b.write(path)
 

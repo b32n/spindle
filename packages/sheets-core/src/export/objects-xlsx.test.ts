@@ -594,7 +594,7 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
   it('tells on export, with stable ids and the sheet and the object: the heavy part once (not the small box that names it again), and one line for each kind of hidden object; nothing else is told', async () => {
     const { wb } = await opened('grid-svg-budget.xlsx');
     const out = await save(wb);
-    expect(line(out.warnings, BUDGET_ID)).toEqual([`${BUDGET_ID}: sheet "Budget", picture "Heavy chart" at D9 (part xl/media/image2.svg, paint weight 112090) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`]);
+    expect(line(out.warnings, BUDGET_ID)).toEqual([`${BUDGET_ID}: sheet "Budget", picture "Heavy chart" at D9 (part xl/media/image2.svg, paint weight 164590) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.`]);
     expect(line(out.warnings, HIDDEN_ID)).toEqual([
       `${HIDDEN_ID}: sheet "Budget", picture "Hidden picture" at G61 is hidden in the file (\`hidden\` on its properties): it is kept, hidden, and saved back as the file had it (Excel's behaviour is not verified).`,
       expect.stringMatching(/^xlsx\.objects\.hidden: sheet "Budget", chart "Hidden chart" at I61:K64 is hidden in the file/),
@@ -684,5 +684,25 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
     const lines: string[] = [];
     await exportToXlsx(joined, { onWarning: (m) => lines.push(m) }).catch(() => undefined);
     expect(line(lines, BUDGET_ID)).toEqual([]);
+  });
+});
+
+describe('grid-svg-gradient.xlsx: a gradient of three stops and a gradient for a stroke are over the paint budget, told on import and on export, and the drawing is saved unchanged', () => {
+  const BUDGET_ID = 'xlsx.images.svgOverBudget';
+
+  it('tells on import: the two parts that are over the budget as xlsx.images.svgOverBudget (a gradient fill of two stops and one with a plain stroke are drawn, not told)', async () => {
+    const { loss, sheet } = await opened('grid-svg-gradient.xlsx');
+    expect(loss.items.find((i) => i.id === BUDGET_ID)).toMatchObject({ count: 2, state: 'kept', where: ['Gradients'] });
+    expect(sheet.getObjects().map((o) => o.name)).toEqual(['Gradient of two stops', 'Gradient of three stops', 'Gradient stroke', 'Gradient fill, plain stroke']);
+  });
+
+  it('tells on export, with the sheet, the object and the part, once for each of the two parts, and nothing for the two that are drawn; the drawing is the one the file had', async () => {
+    const { wb } = await opened('grid-svg-gradient.xlsx');
+    const out = await save(wb);
+    const told = out.warnings.filter((m) => m.startsWith(`${BUDGET_ID}:`));
+    expect(told).toHaveLength(2);
+    expect(told[0]).toMatch(/^xlsx\.images\.svgOverBudget: sheet "Gradients", picture "Gradient of three stops" at E9 \(part xl\/media\/image2\.svg, paint weight 392\) is an SVG over the paint budget/);
+    expect(told[1]).toMatch(/^xlsx\.images\.svgOverBudget: sheet "Gradients", picture "Gradient stroke" at H9 \(part xl\/media\/image3\.svg, paint weight 390\) is an SVG over the paint budget/);
+    expect(out.drawing).toBe(await original('grid-svg-gradient.xlsx'));
   });
 });

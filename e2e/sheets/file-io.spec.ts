@@ -947,6 +947,9 @@ test.describe('sheets: file open / download round-trips', () => {
     '<linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient>';
   const polylines = (n: number): string =>
     `<svg ${NS} viewBox="0 0 1000 1000"><defs>${GRADIENT}</defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(n)}</g></svg>`;
+  // the shape of a gradient the budget admits at 1000 x 600 (0.4 MP): n rects of two stops (one of them; a polyline with a wide stroke and an opacity layer is over it)
+  const gradientRects = (n: number): string =>
+    `<svg ${NS} viewBox="0 0 1000 1000"><defs>${GRADIENT}</defs><g fill="url(#g)">${'<rect x="0" y="0" width="1000" height="1000"/>'.repeat(n)}</g></svg>`;
   let seed = 1;
   const rnd = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 1000;
   const lpath = (n: number, digits = false): string => {
@@ -976,15 +979,15 @@ test.describe('sheets: file open / download round-trips', () => {
   const r8Path = (): string =>
     `<svg ${NS} viewBox="0 0 1000 1000"><path fill="#369" fill-rule="evenodd" stroke="#000" stroke-width="40" stroke-linejoin="round" opacity=".5" d="${lpath(24000, true)}"/></svg>`;
 
-  test('S-FIO-35 an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (polylines of a gradient, a wide round stroke and an opacity) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shapes of reviews 7 and 8 (1,800 polylines; one path of 99 KB, evenodd and a wide stroke) are labelled placeholders that paint nothing', async ({
+  test('S-FIO-35 an SVG is painted once into a bitmap and the page keeps answering: the worst shape the paint budget admits at a large box (a rect with a gradient of two stops) is drawn within a bound on the gap between two ticks of the page, a scroll shows the same bitmap, and the shapes of reviews 7 and 8 (1,800 polylines; one path of 99 KB, evenodd and a wide stroke) are labelled placeholders that paint nothing', async ({
     page,
   }) => {
     // the heavy part of the fixture becomes the most polylines the budget admits at 1000 x 600 px (it is charged as the bitmap of that box)
-    const worstN = largest((n) => polylines(n), 1000 * 600);
+    const worstN = largest(gradientRects, 1000 * 600);
     expect(worstN).toBeGreaterThan(0);
-    expect(admittedAt(polylines(worstN + 1), 1000 * 600)).toBe(false);
+    expect(admittedAt(gradientRects(worstN + 1), 1000 * 600)).toBe(false);
     const file = await svgBudgetFile(
-      polylines(worstN),
+      gradientRects(worstN),
       [
         { svg: polylines(1800), name: 'Review 7', w: 1200, h: 800, row: 2 },
         { svg: r8Path(), name: 'Review 8', w: 1200, h: 800, row: 3 },
@@ -1094,11 +1097,11 @@ test.describe('sheets: file open / download round-trips', () => {
           { make: (n: number) => text(n, size, letters(n)), box: BIG },
         ])
       ),
-      'rects, linear gradient of a tiny vector, repeat, 16 stops (600 x 400)': {
+      'rects, linear gradient of a tiny vector, repeat, 2 stops (600 x 400)': {
         make: (n) =>
           grads(
             n,
-            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(16)}</linearGradient>`
+            `<linearGradient id="g" x1="0" y1="0" x2=".001" y2=".001" spreadMethod="repeat">${stops(2)}</linearGradient>`
           ),
         box: [600, 400],
       },
@@ -1142,19 +1145,11 @@ test.describe('sheets: file open / download round-trips', () => {
         doc(
           rects(n, 'fill="#369" stroke="#000" stroke-width="1000000000" stroke-linejoin="round"')
         ),
-      'rects, gradient of 16 stops (600 x 400)': {
+      'rects, gradient of 2 stops (600 x 400)': {
         make: (n) =>
           doc(
             `<g fill="url(#g)">${rects(n, '')}</g>`,
-            `<linearGradient id="g">${stops(16)}</linearGradient>`
-          ),
-        box: [600, 400],
-      },
-      'polylines of review 7 (inherited gradient, stroke 900, opacity .6) (600 x 400)': {
-        make: (n) =>
-          doc(
-            `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
-            GRADIENT
+            `<linearGradient id="g">${stops(2)}</linearGradient>`
           ),
         box: [600, 400],
       },
@@ -1294,9 +1289,21 @@ test.describe('sheets: file open / download round-trips', () => {
         '<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">abcde</text></g>'
       ),
       'more than 24 distinct letters at size 12': text(25, 12, letters(25)),
-      'rects, gradient of 40 stops': grads(
-        1,
-        `<linearGradient id="g">${stops(40)}</linearGradient>`
+      // a gradient for a stroke is a placeholder at every box, with one shape (the polyline of review 7 is that shape: a wide round stroke, an opacity layer)
+      'one polyline, gradient fill and stroke 900, opacity .6': doc(
+        `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6"><polyline points="1,1 999,500 1,999 500,3 7,990"/></g>`,
+        GRADIENT
+      ),
+      'one rect, gradient stroke 10': doc(
+        '<rect x="0" y="0" width="1000" height="1000" fill="none" stroke="url(#g)" stroke-width="10"/>',
+        GRADIENT
+      ),
+      // a gradient of more than two stops is a placeholder at every box, whatever its shapes
+      ...Object.fromEntries(
+        [3, 16, 40].map((k) => [
+          `rects, gradient of ${k} stops`,
+          grads(1, `<linearGradient id="g">${stops(k)}</linearGradient>`),
+        ])
       ),
     };
     for (const [name, svg] of Object.entries(refusedShapes))

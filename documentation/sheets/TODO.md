@@ -282,6 +282,7 @@ statistical, date/time, information, financial, reference and array categories
 - [ ] **A sheet's `sheetId` is kept only when the workbook keeps content that names sheets by it** (S15; unowned: no later plan entry covers it). A kept slicer cache (`tabId`) and kept custom workbook views (`activeSheetId`) name sheets by the id the file gave; a sheet whose id is not its place (1 to n) remembers it (`SheetOpaqueData.sheetId`) and the writer gives it back when every sheet can have the id it asks for (ids that repeat fall back to the places, silently). A workbook that keeps nothing is saved with the sheets numbered 1 to n, as before. Not opened in Excel.
 - [ ] **Kept content has not been opened in Excel** (S15; deferred real-app check D8). The files to open are listed in `fixtures/xlsx/real-app-checks.md` (the S15 section): a repair prompt is the failure to look for, in particular for an x14 conditional format or validation kept without its base rule (those are not imported until S17 and S18), a form control whose legacy drawing was renamed, and a table or pivot table after an edit.
 
+- [ ] **TIGHTEN-OPACITY-GROUPS: the SVG family of opacity groups is the next to tighten** (S16 follow-up; owned by this item). Its cold first paint on WebKit in CI has been observed close to the hard bound (250 ms) while the median stays under the 166 ms calibration target. Tighten if a run reaches it: admit fewer layers (`SVG_WEIGHTS.layer` in `packages/shared/src/svg-allowlist.ts`) from the E2E log of that run, with the family's S-FIO-36 box unchanged.
 
 ## Feature parity
 
