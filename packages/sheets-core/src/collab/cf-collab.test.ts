@@ -680,7 +680,7 @@ describe('a sort and a delete move the formulas and the anchor of a rule with th
   });
 });
 
-describe('convergence under random concurrent inserts, deletes, renames and sorts', () => {
+describe('convergence under random concurrent inserts, deletes, renames, sorts, hidden lines and filters', () => {
   // a small generator, so the same operations are made on every run: the order of release and the operations are what the seed chooses
   const lcg = (seed: number): (() => number) => {
     let x = seed;
@@ -693,13 +693,16 @@ describe('convergence under random concurrent inserts, deletes, renames and sort
     const row = Math.floor(rnd() * 20);
     const col = Math.floor(rnd() * 10);
     const size = 1 + Math.floor(rnd() * 3);
-    const kind = Math.floor(rnd() * 8);
+    const kind = Math.floor(rnd() * 11);
     return (s, wb) => {
       if (kind === 0) s.insertRows(row, size);
       else if (kind === 1 || kind === 2) s.deleteRows(row, size);
       else if (kind === 3) s.insertCols(col, size);
       else if (kind === 4) s.deleteCols(col, size);
       else if (kind === 5) wb.renameSheet(s.id, `Sheet ${size}${row}`);
+      else if (kind === 8) s.hideRow(row);
+      else if (kind === 9) s.hideCol(col);
+      else if (kind === 10) wb.setFilter(1, { column: 1, type: 'number', criteria: { type: 'equals', value: size } });
       else {
         wb.setSortOrder([{ column: 1, direction: size % 2 === 0 ? 'asc' : 'desc' }]);
         wb.sortSheet();
@@ -720,7 +723,7 @@ describe('convergence under random concurrent inserts, deletes, renames and sort
     gates.forEach((g) => g.gate());
     const rnd = lcg(seed * 7919);
     for (const peer of [a, b]) {
-      const ops = Array.from({ length: 4 }, () => operation(rnd));
+      const ops = Array.from({ length: 6 }, () => operation(rnd));
       edit(peer, (s) => ops.forEach((op) => op(s, peer)));
     }
     release.forEach((i) => gates[i].release());
@@ -736,6 +739,75 @@ describe('convergence under random concurrent inserts, deletes, renames and sort
     expect(await written(b)).toBe(await written(a));
     expect(await written(late)).toBe(await written(a));
     [ha, hb, hl].forEach((h) => h.detach());
+  });
+
+  // An independent model of where a range goes: plain numbers, no ids. A line inserted at or before a corner pushes it down, one inserted inside grows the range, one deleted shrinks it, and hiding a line or filtering moves nothing.
+  type Box = [number, number, number, number];
+  const shifted = (box: Box, axis: 0 | 1, at: number, count: number, inserted: boolean): Box | undefined => {
+    const [lo, hi] = axis === 0 ? [box[0], box[2]] : [box[1], box[3]];
+    let first = lo;
+    let last = hi;
+    if (inserted) {
+      if (first >= at) first += count;
+      if (last >= at) last += count;
+    } else {
+      const end = at + count;
+      first = lo < at ? lo : lo >= end ? lo - count : at;
+      last = hi < at ? hi : hi >= end ? hi - count : at - 1;
+      if (last < first) return undefined;
+    }
+    return axis === 0 ? [first, box[1], last, box[3]] : [box[0], first, box[2], last];
+  };
+
+  /** Check that every rule the model still holds is where the model says on the peer; how many were compared. */
+  const placed = (peer: WorkbookImpl, model: Map<string, Box[] | undefined>): number => {
+    const seen = new Map((where(peer) as Array<[string, number, Box[]]>).map(([id, , ranges]) => [id, ranges]));
+    let compared = 0;
+    for (const [id, boxes] of model) {
+      if (boxes === undefined) continue;
+      expect(seen.get(id)).toEqual(boxes);
+      compared++;
+    }
+    return compared;
+  };
+
+  it.each(seeds)('seed %i: a sequence of edits from one peer puts every range where an independent model says, on that peer and on the one that reads it from the room', async (seed) => {
+    const a = await opened();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: `cf-model-${seed}` });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: `cf-model-${seed}` });
+    await same([a, b]);
+    // (rules that keep every range through the sequence are compared: a range whose lines are all deleted is a different question, answered by the heirs)
+    const model = new Map<string, Box[] | undefined>((where(a) as Array<[string, number, Box[]]>).map(([id, , ranges]) => [id, ranges]));
+    const rnd = lcg(seed * 104_729);
+    let compared = 0;
+    for (let step = 0; step < 12; step++) {
+      const row = Math.floor(rnd() * 20);
+      const col = Math.floor(rnd() * 10);
+      const size = 1 + Math.floor(rnd() * 3);
+      const kind = Math.floor(rnd() * 7);
+      edit(a, (s) => {
+        if (kind === 0) s.insertRows(row, size);
+        else if (kind === 1) s.deleteRows(row, size);
+        else if (kind === 2) s.insertCols(col, size);
+        else if (kind === 3) s.deleteCols(col, size);
+        else if (kind === 4) s.hideRow(row);
+        else if (kind === 5) s.hideCol(col);
+        else a.setFilter(1, { column: 1, type: 'number', criteria: { type: 'equals', value: size } });
+      });
+      if (kind <= 3) {
+        for (const [id, boxes] of model) {
+          if (boxes === undefined) continue;
+          const moved = boxes.map((box) => shifted(box, kind <= 1 ? 0 : 1, kind <= 1 ? row : col, size, kind % 2 === 0));
+          model.set(id, moved.every((box) => box !== undefined) ? (moved as Box[]) : undefined);
+        }
+      }
+      compared += placed(a, model);
+    }
+    await same([a, b]);
+    placed(b, model);
+    expect(compared).toBeGreaterThan(0);
+    [ha, hb].forEach((h) => h.detach());
   });
 
   /** The rules of a file as a workbook opened from it holds them. */
