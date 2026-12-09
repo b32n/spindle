@@ -887,7 +887,7 @@ describe('hostile rules, in process and small', () => {
       generation: () => 1,
       epoch: () => 1,
       dateSystem: () => 1900 as const,
-      runner: () => ({ compile: () => ({}), run: () => true }),
+      runner: () => ({ compile: () => ({}), run: () => true, overRoom: () => false }),
       isVolatile: () => false,
     };
     const painter = createCfPainter(host as never);
@@ -1142,7 +1142,7 @@ describe('what the painter makes of what a runner gives back', () => {
       generation: () => 1,
       epoch: () => 1,
       dateSystem: () => 1900 as const,
-      runner: () => ({ compile: () => ({}), run: () => give }),
+      runner: () => ({ compile: () => ({}), run: () => give, overRoom: () => false }),
       isVolatile: () => false,
     };
     return createCfPainter(host as never);

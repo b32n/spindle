@@ -22,7 +22,7 @@ function transpose(matrix: unknown[][]): unknown[][] {
 }
 
 export const arrayFunctions: Record<string, EagerFn> = {
-  SEQUENCE: (args, ctx) => {
+  SEQUENCE: (args) => {
     const rows = Math.trunc(toNum(args[0]));
     const cols = args[1] !== undefined ? Math.trunc(toNum(args[1])) : 1;
     const start = args[2] !== undefined ? toNum(args[2]) : 1;
@@ -31,7 +31,6 @@ export const arrayFunctions: Record<string, EagerFn> = {
     // Cap total size so a huge SEQUENCE (used as a function arg, not spilled)
     // can't allocate unboundedly and freeze/OOM the thread.
     if (rows * cols > 1_000_000) throw new Error('#NUM!');
-    ctx.reserveOutput?.(rows * cols);
     const out: unknown[][] = [];
     let value = start;
     for (let r = 0; r < rows; r++) {

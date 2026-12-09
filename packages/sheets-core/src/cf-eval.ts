@@ -51,7 +51,7 @@ export const CF_CLOCK_STRIDE = 32;
 export const MAX_CF_CELL_CACHE = 100_000;
 /** Most numbers and counted values the finished walks of one painter hold in all (32 MB of numbers): a walk that would take it over is treated as one over `MAX_CF_SCAN_CELLS` (its rules are not applied, `status.overScan`). */
 export const MAX_CF_STATS_RETAINED = 4_000_000;
-/** Most characters and array elements the formulas of a rule may make in one run (`REPT`, `SEQUENCE`): the run that asks for more fails as `#NUM!` before anything is allocated. */
+/** Most characters and array elements the formulas of a rule may make in one run beyond the largest of the arguments of each call (every function result and `&` are charged: see `formula-parser/output-bound.ts`): the run that asks for more fails as `#NUM!` before the call allocates, and a rule that did is blocked as one too big. */
 export const MAX_CF_RUN_OUTPUT = 200_000;
 /** Most formulas a painter remembers to have been measured slow (a rebuild of the rules does not give them another run). */
 export const MAX_CF_SLOW_REMEMBERED = 256;
@@ -138,6 +138,8 @@ export interface CfRunner {
   /** The tree to run for the formula of a rule whose anchor is (`anchorRow`, `anchorCol`); `undefined` when a reference of it is to a line that was deleted. */
   compile(ast: StableFormulaNode, anchorRow: number, anchorCol: number): unknown;
   run(compiled: unknown, row: number, col: number): unknown;
+  /** Whether the last `run` asked for more room than a run has (`MAX_CF_RUN_OUTPUT`): it failed as `#NUM!` and the rule that asked is too big to run. */
+  overRoom(): boolean;
 }
 
 export interface CfHost {
@@ -744,8 +746,8 @@ class Painter implements CfPainter {
     if (this.work > this.limits.workPerFrame || this.clock() - this.frameAt > this.limits.frameMs) return undefined;
     const began = this.clock();
     const result = (this.runner as CfRunner).run(compiled.node, row, col);
-    // (the estimate was too low: a run that took more than a frame is not made again, for this cell or any other)
-    if (this.clock() - began > this.limits.frameMs && !p.slow) {
+    // (the estimate was too low: a run that took more than a frame, or asked for more room than a run has, is not made again, for this cell or any other)
+    if ((this.clock() - began > this.limits.frameMs || (this.runner as CfRunner).overRoom()) && !p.slow) {
       p.slow = true;
       p.blocked = true;
       this.slowKeys.add(slowKeyOf(p.rule, { row: p.anchorRow, col: p.anchorCol }));
@@ -985,6 +987,12 @@ class Painter implements CfPainter {
         const compiled = p.formulas.get(v.formula) as Compiled;
         this.work += compiled.cost;
         const result = (this.runner as CfRunner).run(compiled.node, p.anchorRow, p.anchorCol);
+        if ((this.runner as CfRunner).overRoom() && !p.slow) {
+          p.slow = true;
+          p.blocked = true;
+          this.slowKeys.add(slowKeyOf(p.rule, { row: p.anchorRow, col: p.anchorCol }));
+          this.status.tooExpensive++;
+        }
         if (isError(result)) this.status.errors++;
         return isNumber(result) ? result : undefined;
       }

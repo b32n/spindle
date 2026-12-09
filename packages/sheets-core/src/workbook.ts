@@ -525,12 +525,18 @@ export class WorkbookImpl implements Workbook {
     const sheet = this.getSheet(sheetId);
     const resolver = this.buildSheetResolver();
     const cursor = { row: 0, col: 0 };
-    // (a run makes at most `MAX_CF_RUN_OUTPUT` characters and elements, whatever sizes its formulas read from cells: the one that asks for more fails before it allocates)
+    // (the evaluator asks for the room of every text and array a call of any function, `&` and an element-wise operator would make beyond its largest argument, before it makes it: a run has `MAX_CF_RUN_OUTPUT`
+    // units of it, and the one that asks for more fails as #NUM! with nothing allocated for it, and is told to the painter, which stops running the rule. What a function reads from a cell is not charged:
+    // it exists already. A chain pays at every link, so what a link reads is never more than the cells and the room allowed)
     let room = MAX_CF_RUN_OUTPUT;
+    let over = false;
     const context = {
       ...this.makeEvaluationContext(sheetId, cursor, true),
       reserveOutput: (units: number): void => {
-        if (units > room) throw new Error('#NUM!');
+        if (units > room) {
+          over = true;
+          throw new Error('#NUM!');
+        }
         room -= units;
       },
     };
@@ -548,6 +554,7 @@ export class WorkbookImpl implements Workbook {
         cursor.row = row;
         cursor.col = col;
         room = MAX_CF_RUN_OUTPUT;
+        over = false;
         try {
           return this.formulaParser.evaluate(node as ParsedFormulaNode, context, row, col);
         } catch (error) {
@@ -556,6 +563,7 @@ export class WorkbookImpl implements Workbook {
           return CF_ERROR_VALUES.has(token) ? token : '#VALUE!';
         }
       },
+      overRoom: () => over,
     };
   }
 

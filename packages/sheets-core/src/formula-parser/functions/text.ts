@@ -150,11 +150,10 @@ export const textFunctions: Record<string, EagerFn> = {
     return percent ? num / 100 : num;
   },
 
-  REPT: (args, ctx) => {
+  REPT: (args) => {
     const text = toText(args[0]);
     const count = Math.floor(toNum(args[1]));
     if (count < 0) throw new Error('#VALUE!');
-    if (text.length > 0) ctx.reserveOutput?.(text.length * count);
     return text.repeat(count);
   },
 

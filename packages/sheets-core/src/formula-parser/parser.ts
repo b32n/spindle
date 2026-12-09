@@ -10,6 +10,7 @@ import { parseFormulaSyntax } from './syntax';
 import { eagerFunctions, lazyFunctions, refFunctions } from './functions';
 import type { EagerFn, LazyFn, RefFn } from './functions';
 import { compareValues, excelEqual, toText } from './functions/helpers';
+import { broadcastGrowth, callGrowth, joinGrowth, unplannedGrowth, textUnits } from './output-bound';
 import { readReference, resolveReference, type RefEnv } from './functions/reference';
 
 /** An error element of an array constant, tagged in the AST so it stays distinct from text. */
@@ -163,7 +164,7 @@ export class FormulaParser {
    * a per-element failure becomes that element's error value, so one bad cell
    * does not discard the whole array.
    */
-  private broadcastOperator(operator: string, leftVal: unknown, rightVal: unknown): unknown[][] {
+  private broadcastOperator(operator: string, leftVal: unknown, rightVal: unknown, reserve?: (units: number) => void): unknown[][] {
     const toGrid = (v: unknown): unknown[][] =>
       Array.isArray(v) ? (v as unknown[][]).map((row) => (Array.isArray(row) ? row : [row])) : [[v]];
     const l = toGrid(leftVal);
@@ -179,6 +180,21 @@ export class FormulaParser {
       if (row >= g.length || col >= g[row].length) return undefined;
       return g[row][col];
     };
+    if (reserve) {
+      // (the room of the matrix, asked before it is made: for `&` the characters of the texts it joins, counted without making them)
+      reserve(broadcastGrowth(rows * cols, leftVal, rightVal));
+      if (operator === '&') {
+        let joined = 0;
+        for (let i = 0; i < rows; i++) {
+          for (let j = 0; j < cols; j++) {
+            const a = at(l, ld, i, j);
+            const b = at(r, rd, i, j);
+            if (a !== undefined && b !== undefined) joined += textUnits(a) + textUnits(b);
+          }
+        }
+        reserve(broadcastGrowth(joined, leftVal, rightVal));
+      }
+    }
     const out: unknown[][] = [];
     for (let i = 0; i < rows; i++) {
       const outRow: unknown[] = [];
@@ -271,8 +287,9 @@ export class FormulaParser {
         // Operators work element-wise when an operand is an array (a range or
         // an array result), broadcasting a scalar or a single row/column.
         if (Array.isArray(leftVal) || Array.isArray(rightVal)) {
-          return this.broadcastOperator(operator, leftVal, rightVal);
+          return this.broadcastOperator(operator, leftVal, rightVal, ctx.reserveOutput);
         }
+        if (operator === '&') ctx.reserveOutput?.(joinGrowth(leftVal, rightVal));
         return this.applyOperator(operator, leftVal, rightVal);
       }
       case 'function': {
@@ -295,10 +312,14 @@ export class FormulaParser {
         if (!func) {
           throw new Error(`#NAME? Function ${name} not found`);
         }
-        return func(
-          args.map((arg) => this.evaluateArgument(arg, ctx, currentRow, currentCol)),
-          ctx
-        );
+        const values = args.map((arg) => this.evaluateArgument(arg, ctx, currentRow, currentCol));
+        const reserve = ctx.reserveOutput;
+        if (reserve === undefined) return func(values, ctx);
+        // (a rule's run: the room of what the call makes is asked before it is made, whichever function it is)
+        reserve(callGrowth(name, values));
+        const result = func(values, ctx);
+        reserve(unplannedGrowth(name, values, result));
+        return result;
       }
       default:
         return null;

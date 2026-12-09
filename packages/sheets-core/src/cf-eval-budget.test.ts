@@ -462,7 +462,7 @@ describe('what a formula makes is bounded inside the run, whatever size it reads
     return { f, paint: f.paint() };
   };
 
-  it('a REPT that asks for more than a run may fails as #NUM! before it allocates: nothing is repeated, the rule is false, and it is not a slow rule', () => {
+  it('a REPT that asks for more than a run may fails as #NUM! before it allocates: nothing is repeated, the rule is false, and it is blocked and counted as too expensive', () => {
     const repeat = jest.spyOn(String.prototype, 'repeat');
     try {
       const { paint } = sized('LEN(REPT("ab",$B$1))>0', 2.5e8);
@@ -470,7 +470,10 @@ describe('what a formula makes is bounded inside the run, whatever size it reads
       expect(isBold(paint.resolve(0, 0, { value: 0 }))).toBe(false);
       expect(repeat).not.toHaveBeenCalled();
       expect(paint.status.errors).toBe(1);
-      expect(paint.status.tooExpensive).toBe(0);
+      expect(paint.status.tooExpensive).toBe(1);
+      // (blocked: the next cell is not run at all)
+      expect(isBold(paint.resolve(1, 0, { value: 1 }))).toBe(false);
+      expect(paint.status.errors).toBe(1);
     } finally {
       repeat.mockRestore();
     }
@@ -485,8 +488,11 @@ describe('what a formula makes is bounded inside the run, whatever size it reads
     const shared = sized('LEN(CONCAT(REPT("a",$B$1),REPT("a",$B$1)))>0', MAX_CF_RUN_OUTPUT * 0.75);
     shared.paint.begin();
     expect(isBold(shared.paint.resolve(0, 0, { value: 0 }))).toBe(false);
-    // (two of exactly half: the whole room, and the room is given again for each cell)
-    const fits = sized('LEN(CONCAT(REPT("a",$B$1),REPT("a",$B$1)))>0', MAX_CF_RUN_OUTPUT / 2);
+    // (the room is for what each call makes beyond its largest argument: the two REPTs of s and the CONCAT of 2s make 3s - 2; the whole room is given again for each cell)
+    const over = sized('LEN(CONCAT(REPT("a",$B$1),REPT("a",$B$1)))>0', 66_668);
+    over.paint.begin();
+    expect(isBold(over.paint.resolve(0, 0, { value: 0 }))).toBe(false);
+    const fits = sized('LEN(CONCAT(REPT("a",$B$1),REPT("a",$B$1)))>0', 66_667);
     fits.paint.begin();
     expect(isBold(fits.paint.resolve(0, 0, { value: 0 }))).toBe(true);
     expect(isBold(fits.paint.resolve(1, 0, { value: 1 }))).toBe(true);
