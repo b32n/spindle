@@ -12,7 +12,10 @@ type Opened = {
 const lastOpened = (page: Page) =>
   page.evaluate(() => (window as unknown as { __lastOpened?: Opened }).__lastOpened);
 
-/** A copy of the frozen-header fixture with a conditional format and a macro project bolted on (what neither the editor nor the file it saves keeps). */
+/**
+ * A copy of the frozen-header fixture with a conditional format rule of a type the editor does not know (it keeps such a rule as written and reports it, `xlsx.conditionalFormatting`;
+ * the rules it models, a `cellIs` for one, are applied and not reported) and a macro project bolted on (what neither the editor nor the file it saves keeps).
+ */
 async function lossyXlsx(): Promise<{ name: string; mimeType: string; buffer: Buffer }> {
   const zip = await JSZip.loadAsync(
     (await import('node:fs')).readFileSync(fixture('generated-frozen.xlsx'))
@@ -23,7 +26,7 @@ async function lossyXlsx(): Promise<{ name: string; mimeType: string; buffer: Bu
     path,
     xml.replace(
       '</sheetData>',
-      '</sheetData><conditionalFormatting sqref="A1"><cfRule type="cellIs" priority="1" operator="equal"><formula>1</formula></cfRule></conditionalFormatting>'
+      '</sheetData><conditionalFormatting sqref="A1"><cfRule type="futureKind" priority="1"/></conditionalFormatting>'
     )
   );
   zip.file('xl/vbaProject.bin', new Uint8Array([0xd0, 0xcf, 0x11, 0xe0]));

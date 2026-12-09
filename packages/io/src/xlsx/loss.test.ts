@@ -773,13 +773,13 @@ describe('sheet, print and workbook settings', () => {
 });
 
 describe('conditional formatting, validation, comments and links', () => {
-  it('reports formula rules, stop-if-true and the Excel 2010 data bar and icon set extensions', async () => {
+  it('reports the Excel 2010 data bar and icon set extensions as approximated, and no longer the formula rules and the stop-if-true flag (the editor applies them)', async () => {
     const bytes = await build({
       sheets: [
         {
           name: 'C',
           tail:
-            '<conditionalFormatting sqref="A1"><cfRule type="expression" priority="1" stopIfTrue="1"/><cfRule type="cellIs" priority="2" stopIfTrue="0"/><cfRule type="dataBar" priority="3"/></conditionalFormatting>' +
+            '<conditionalFormatting sqref="A1"><cfRule type="expression" priority="1" stopIfTrue="1"><formula>A1&gt;1</formula></cfRule><cfRule type="cellIs" priority="2" stopIfTrue="0" operator="equal"><formula>1</formula></cfRule><cfRule type="dataBar" priority="3"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar></cfRule></conditionalFormatting>' +
             `<extLst><ext uri="u" ${X14}><x14:conditionalFormattings>` +
             '<x14:conditionalFormatting><x14:cfRule type="dataBar" id="a"/><x14:cfRule type="iconSet" id="b" stopIfTrue="true"/><x14:cfRule type="expression" id="c"/><x14:cfRule type="cellIs" id="d"/></x14:conditionalFormatting>' +
             '</x14:conditionalFormattings></ext></extLst>',
@@ -787,12 +787,47 @@ describe('conditional formatting, validation, comments and links', () => {
       ],
     });
     const report = await full(bytes);
-    expect(item(report, 'xlsx.cf.formulaRule')).toMatchObject({ count: 2, where: ['C'] });
-    expect(item(report, 'xlsx.cf.stopIfTrue')).toMatchObject({ count: 2 });
-    expect(item(report, 'xlsx.cf.dataBarExt')).toMatchObject({ count: 1 });
-    expect(item(report, 'xlsx.cf.iconSetExt')).toMatchObject({ count: 1 });
-    // the summary counts the main-namespace rules only, as before
-    expect(item(await detectXlsxLoss(bytes), 'xlsx.conditionalFormatting')?.count).toBe(1);
+    expect(item(report, 'xlsx.cf.formulaRule')).toBeUndefined();
+    expect(item(report, 'xlsx.cf.stopIfTrue')).toBeUndefined();
+    expect(item(report, 'xlsx.cf.dataBarExt')).toMatchObject({ count: 1, state: 'approximated', effect: expect.stringMatching(/^approximated: the data bar is drawn from its main \(Excel 2007\) rule; the Excel 2010 extension .* is stored unchanged and saved back, but it is not drawn$/) });
+    expect(item(report, 'xlsx.cf.iconSetExt')).toMatchObject({ count: 1, state: 'approximated', effect: expect.stringMatching(/^approximated: the icon set is drawn from its main/) });
+    // the summary counts what the editor keeps as written and does not apply: three modelled rules, none
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.conditionalFormatting')).toBeUndefined();
+  });
+
+  it('reports as kept (not applied) the rules the editor does not model: an unknown type, a form that is not valid for its type, a pivot block, too many elements; and not the rules it does, nor a block it cannot keep', async () => {
+    const dataBar = '<dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar>';
+    const stop = (n: number) => `<colorScale>${'<cfvo type="min"/>'.repeat(n)}${'<color rgb="FF000000"/>'.repeat(n)}</colorScale>`;
+    const bytes = await build({
+      sheets: [
+        {
+          name: 'K',
+          tail:
+            // modelled: a comparison, a formula, a top 10, a colour scale of three, a data bar, a text rule whose formula is another one, a time period
+            '<conditionalFormatting sqref="A1:A3 C1"><cfRule type="cellIs" priority="1" operator="between"><formula>1</formula><formula>2</formula></cfRule><cfRule type="expression" priority="2"><formula>A1&gt;1</formula></cfRule><cfRule type="top10" priority="3" rank="3"/>' +
+            `<cfRule type="colorScale" priority="4">${stop(3)}</cfRule><cfRule type="dataBar" priority="5">${dataBar}</cfRule><cfRule type="beginsWith" priority="6" text="a"><formula>LEFT(A1,1)="a"</formula></cfRule><cfRule type="timePeriod" priority="7" timePeriod="today"/></conditionalFormatting>` +
+            // kept as written: an unknown type, a rank of 0, a colour scale of four, a cellIs with no operator, a rule with no priority
+            `<conditionalFormatting sqref="B1"><cfRule type="futureKind" priority="8"/><cfRule type="top10" priority="9" rank="0"/><cfRule type="colorScale" priority="10">${stop(4)}</cfRule><cfRule type="cellIs" priority="11"><formula>1</formula></cfRule><cfRule type="expression"><formula>1</formula></cfRule></conditionalFormatting>` +
+            // a pivot block (every rule is kept as written), a block with no usable range (not kept: not counted), a block of another namespace (not read), and a rule of another namespace inside a block
+            '<conditionalFormatting sqref="D1" pivot="1"><cfRule type="top10" priority="12" rank="1"/></conditionalFormatting>' +
+            '<conditionalFormatting sqref="not a range"><cfRule type="futureKind" priority="13"/></conditionalFormatting>' +
+            '<conditionalFormatting><cfRule type="futureKind" priority="14"/></conditionalFormatting>' +
+            '<z:conditionalFormatting xmlns:z="urn:z" sqref="E1"><z:cfRule type="futureKind" priority="15"/></z:conditionalFormatting>' +
+            '<conditionalFormatting sqref="F1"><z:cfRule xmlns:z="urn:z" type="futureKind" priority="16"/></conditionalFormatting>' +
+            // more than 64 elements: not read as a rule
+            `<conditionalFormatting sqref="G1"><cfRule type="duplicateValues" priority="17"><extLst>${'<ext/>'.repeat(63)}</extLst></cfRule><cfRule type="duplicateValues" priority="18"><extLst>${'<ext/>'.repeat(62)}</extLst></cfRule></conditionalFormatting>`,
+        },
+      ],
+    });
+    const report = await detectXlsxLoss(bytes);
+    expect(item(report, 'xlsx.conditionalFormatting')).toEqual({
+      id: 'xlsx.conditionalFormatting',
+      label: 'conditional formatting rule(s) kept as written, not applied',
+      count: 5 + 1 + 1,
+      where: ['K'],
+      effect: 'kept: a rule the editor does not apply (a type or a form it does not know, or one that is not valid for its type) is stored as written and saved back, but it does not format any cell',
+      state: 'kept',
+    });
   });
 
   it('reports custom-formula validation, messages and references to another sheet (main and x14 markup)', async () => {
@@ -1568,7 +1603,7 @@ describe('full id coverage', () => {
     'xlsx.styles.patternFill', 'xlsx.styles.gradientFill', 'xlsx.styles.diagonalBorder', 'xlsx.styles.namedStyles',
     'xlsx.sheet.rtl', 'xlsx.sheet.customViews',
     'xlsx.print.setup', 'xlsx.print.areas', 'xlsx.print.titles', 'xlsx.print.breaks', 'xlsx.print.headersFooters',
-    'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt', 'xlsx.cf.formulaRule', 'xlsx.cf.stopIfTrue',
+    'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt',
     'xlsx.dv.customFormula', 'xlsx.dv.messages', 'xlsx.dv.crossSheet',
     'xlsx.comments.threaded', 'xlsx.comments.richFormatting', 'xlsx.links.internal', 'xlsx.links.unsafeScheme',
     'xlsx.links.addressEncoded', 'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',

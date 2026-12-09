@@ -1,4 +1,6 @@
 import type { SpreadsheetCfRule, SpreadsheetConditionalFormat, SpreadsheetExportInput, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import { readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import JSZip from 'jszip';
 import { CF_ICON_SETS, CF_TIME_PERIODS, MAX_CF_RAW_CHARS } from '../cf-values';
 import { importXlsx } from '../reader';
@@ -585,4 +587,33 @@ describe('read(write(read(x))) is read(x)', () => {
     expect(first.sheets[0].conditionalFormats?.slice(-1)[0]?.rules.map((r) => r.raw)).toEqual(['<cfRule operator="beginsWith" type="beginsWith" text="a"><formula>LEFT(G1,1)="a"</formula></cfRule>', '<cfRule operator="beginsWith" type="beginsWith" text="a"><formula>LEFT(G1,1)="a"</formula></cfRule>']);
     await sameAgain(first);
   });
+});
+
+describe('every fixture of the corpus and of the e2e files', () => {
+  const roots = [resolve(__dirname, '../../../../../fixtures/xlsx'), resolve(__dirname, '../../../../../e2e/fixtures')];
+  const files = roots.flatMap((root) => readdirSync(root).filter((f) => /\.xlsx$/.test(f)).map((f) => resolve(root, f)));
+
+  it('has the files', () => {
+    expect(files.length).toBeGreaterThan(50);
+  });
+
+  it('is written again as a package that passes the validator, and read again with the same conditional formats (the files that cannot be opened at all are the corpus\'s hostile ones)', async () => {
+    let withFormats = 0;
+    for (const file of files) {
+      let first: Awaited<ReturnType<typeof importXlsx>>;
+      try {
+        first = await importXlsx(new Uint8Array(readFileSync(file)));
+      } catch {
+        continue;
+      }
+      const warnings: string[] = [];
+      const bytes = await exportXlsx({ ...asInput(first), onWarning: (m) => warnings.push(m) });
+      expect([file, await validateXlsxPackage(bytes)]).toEqual([file, []]);
+      expect([file, warnings.filter((w) => w.startsWith('xlsx.cf.'))]).toEqual([file, []]);
+      const second = await importXlsx(bytes);
+      expect([file, second.sheets.map((s) => s.conditionalFormats)]).toEqual([file, first.sheets.map((s) => s.conditionalFormats)]);
+      if (first.sheets.some((s) => s.conditionalFormats !== undefined)) withFormats++;
+    }
+    expect(withFormats).toBeGreaterThanOrEqual(2);
+  }, 240_000);
 });

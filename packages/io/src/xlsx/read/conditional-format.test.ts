@@ -6,7 +6,8 @@ import { DEFAULT_THEME_COLORS } from './colors';
 import { DEFAULT_CF_COLORS, parseCfRule, parseSqref } from './conditional-format';
 import { readBudget, readSheet } from './sheet';
 import { parseStyles } from './styles';
-import { corpus, el, MAIN_NS, REL_NS } from './test-support';
+import { detectXlsxLoss } from '../loss';
+import { corpus, el, MAIN_NS, REL_NS, relsXml, workbookZip } from './test-support';
 
 // The conditional formatting of a sheet, as readSheet gives it (CfReader and parseCfRule): every kind, every attribute enumeration, every invalid value, what is kept as written, the dxf, the budgets.
 
@@ -770,5 +771,34 @@ describe('the fixtures', () => {
       ['iconSet', '{E1B1C2D3-0002-4A00-8000-000000000002}', undefined],
     ]);
     expect(result.sheets[0].details?.extLst).toContain('x14:conditionalFormattings');
+  });
+});
+
+describe('the reader and the loss detector agree on what is kept as written', () => {
+  const kept = (sheets: SpreadsheetSheet[]): number => sheets.reduce((n, s) => n + (s.conditionalFormats ?? []).reduce((m, b) => m + b.rules.filter((r) => r.kind === 'opaque').length, 0), 0);
+  const reported = async (bytes: Uint8Array): Promise<number> => (await detectXlsxLoss(bytes)).items.find((i) => i.id === 'xlsx.conditionalFormatting')?.count ?? 0;
+
+  it.each(['cf-basic.xlsx', 'cf-x14.xlsx'])('%s', async (file) => {
+    const bytes = corpus(file);
+    expect(await reported(bytes)).toBe(kept((await importXlsx(bytes)).sheets));
+  });
+
+  it('a sheet with a rule of every kind of form: unknown, invalid, pivot, over the element cap, modelled, in blocks the reader keeps and in ones it does not', async () => {
+    const bar = '<dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar>';
+    const rules = [
+      '<cfRule type="futureKind" priority="1"/>',
+      '<cfRule type="top10" priority="2" rank="0"/>',
+      '<cfRule type="top10" priority="3" rank="2"/>',
+      `<cfRule type="dataBar" priority="4">${bar}</cfRule>`,
+      `<cfRule type="dataBar" priority="5">${bar}<extLst>${'<ext/>'.repeat(70)}</extLst></cfRule>`,
+      `<cfRule type="iconSet" priority="6"><iconSet iconSet="3Stars"><cfvo type="min"/><cfvo type="max"/><cfvo type="max"/></iconSet></cfRule>`,
+      '<cfRule type="cellIs" operator="equal" priority="7"><formula>1</formula></cfRule>',
+      '<cfRule type="expression" priority="8"/>',
+    ].join('');
+    const sheet = `<worksheet ${MAIN_NS}><sheetData/>${block(rules, 'A1')}${block(rules, 'B1', ' pivot="1"')}${block(rules, 'oops')}${block(rules, '')}</worksheet>`;
+    const bytes = await workbookZip('<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], { 'xl/worksheets/sheet1.xml': sheet, 'xl/worksheets/_rels/sheet1.xml.rels': relsXml([]) });
+    const count = kept((await importXlsx(bytes)).sheets);
+    expect(count).toBe(5 + 8);
+    expect(await reported(bytes)).toBe(count);
   });
 });

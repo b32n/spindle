@@ -4,7 +4,7 @@
 
 /**
  * The children of `worksheet` that are kept as written. The ones the editor models are not in it (`dimension`, `sheetViews`, `sheetFormatPr`, `cols`, `sheetData`, `mergeCells`,
- * `autoFilter`, `sortState`, `hyperlinks`; `conditionalFormatting` and `dataValidations` are still reported as lost until the editor models them) and neither are
+ * `autoFilter`, `sortState`, `hyperlinks`, `conditionalFormatting` (S17: the rules it does not apply are kept inside its own model, as `raw`, and reported as `xlsx.conditionalFormatting`); `dataValidations` is still reported as lost until the editor models it) and neither are
  * the ones kept in a structured form that moves with the rows and columns (`rowBreaks`, `colBreaks`, `ignoredErrors`). `sheetPr` keeps only its `pageSetUpPr`.
  * `legacyDrawing` is kept only when the sheet has no notes (the notes are the writer's own drawing: see `LEGACY_DRAWING_GROUP`).
  */
