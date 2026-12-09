@@ -23,6 +23,10 @@ export {
   sanitizeCfRule,
   sanitizeCfRules,
 } from './conditional-format';
+export type { CfBar, CfIcon, CfLimits, CfPaint, CfPainter, CfPainterOptions, CfPainterStatus } from './cf-eval';
+export { CF_CLOCK_STRIDE, CF_DEFAULT_BAR_MAX, CF_DEFAULT_BAR_MIN, CF_FORMULA_BASE_COST, MAX_CF_CELLS_PER_RESOLVE, MAX_CF_CELL_CACHE, MAX_CF_FRAME_MS, MAX_CF_SCAN_CELLS, MAX_CF_WORK_PER_FRAME } from './cf-eval';
+export type { CfIconContext, CfIconShape, CfIconSpec } from './cf-icons';
+export { CF_ICON_SPECS, cfIconSpec, drawCfIcon } from './cf-icons';
 export type { ObjectAnchor, ObjectBox, ObjectCorner, ObjectImage, ResolvedCorner, ResolvedObject, SheetObject, SheetObjectKind } from './objects';
 export type { NewDefinedName, DefinedNamePatch } from './workbook';
 export { DefinedNameError, sanitizeNameData } from './defined-names';
