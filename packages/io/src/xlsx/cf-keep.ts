@@ -111,14 +111,14 @@ export interface RuleExtras {
  * What the text of a rule the editor MODELS holds beyond what the model holds, to be written beside the structured part (S17): the writer makes the formulas, thresholds, texts, colours and flags again from the model (a
  * structural edit changes a formula, which the old text does not know), so the text is used for these extras only, never for a value the model owns. The text has passed `cfRawProblem`, so it is one element and valid:
  * attributes of the schema that the type does not model (`percent` on an expression rule) and the extensions of the rule's own list. Whatever is inside a colour scale, data bar or icon set beyond the model (an extension of a
- * threshold) is not carried (UNVERIFIED in Excel what it holds; the Excel 2010 form of a bar or set is the sheet's kept extension list, which is not touched). Linear: one scan, positions from the scanner.
+ * threshold) is not carried  (UNVERIFIED in Excel what it holds; the Excel 2010 form of a bar or set is the sheet's kept extension list, which is not touched). Linear: one scan, positions from the scanner. `writtenAs` is the type the writer writes the rule as (the text may say another: a peer's value), whose attributes the writer made itself and the text must not repeat.
  */
-export function ruleExtras(raw: string): RuleExtras {
+export function ruleExtras(raw: string, writtenAs?: string): RuleExtras {
   const none: RuleExtras = { attrs: '', exts: [] };
   const tag = readStartTag(raw);
   const tree = parseRuleXml(raw);
   if (tag === undefined || tree === undefined) return none;
-  const allowed = CF_MODELLED_ATTRIBUTES.get(tree.attrs.type as string) ?? CF_OWN_ATTRIBUTES;
+  const allowed = CF_MODELLED_ATTRIBUTES.get(writtenAs ?? (tree.attrs.type as string)) ?? CF_OWN_ATTRIBUTES;
   const attrs = tag.attrs.filter((a) => (a.name.startsWith('xmlns:') ? true : !allowed.has(a.name) && a.name !== 'xmlns' && a.name !== 'type')).map((a) => ` ${a.text}`).join('');
   // (the spans of the `ext` elements of the first extension list, which is a child of the rule: found with the scanner's offsets, in the order of the tree's)
   const spans: Array<[number, number]> = [];

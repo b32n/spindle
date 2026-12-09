@@ -29,7 +29,7 @@ import { flat } from './capped';
 import { readColor, DEFAULT_THEME_COLORS, type ColorContext } from './colors';
 import type { LookCache } from './cell-style';
 import { parseRangeRef } from './cell-ref';
-import { namespaceOf, type SaxAttrs, type SaxScope } from './sax';
+import { namespaceOf, scanXml, type SaxAttrs, type SaxScope } from './sax';
 import type { ReadBudget } from './sheet';
 import { parseDecimal, xsdBoolAttr } from './values';
 
@@ -460,7 +460,7 @@ export class CfReader {
     }
     if (parsed.raw) {
       const length = end - rule.start;
-      const text = length > MAX_CF_RAW_CHARS || length > env.budget.cfRaw ? undefined : rewriteStartTag(standalone(flat(withoutComments(env.text.slice(rule.start, end))), this.declaredFor(rule.scope)), CF_OWN_ATTRIBUTES, '');
+      const text = length > env.budget.cfRaw ? undefined : cfRuleText(env.text.slice(rule.start, end), this.declaredFor(rule.scope));
       // (text the writer could not write back is not kept: the one check of `cf-keep.ts`; a rule that is only that text has nothing left, one the editor models goes on without it)
       if (text !== undefined && cfRawProblem(text) !== undefined) {
         this.unsupported++;
@@ -532,16 +532,46 @@ export function cfFormulaTexts(rule: SpreadsheetCfRule): string[] {
   return out;
 }
 
-/** What the reader does with a rule (`cfRuleFate`): the editor applies it, it keeps it as written and saves it back without applying it, or it cannot keep it. */
-export type CfRuleFate = 'applied' | 'kept' | 'unsupported';
+/** The original text of a rule the reader keeps: the rule as written, without comments, with the namespaces it needs declared and its own priority, stop flag and format left out; `undefined` when it is over `MAX_CF_RAW_CHARS`. */
+export function cfRuleText(source: string, declared: ReadonlyMap<string, string>): string | undefined {
+  return source.length > MAX_CF_RAW_CHARS ? undefined : rewriteStartTag(standalone(flat(withoutComments(source)), declared), CF_OWN_ATTRIBUTES, '');
+}
+
+/**
+ * The text the reader would keep (`cfRuleText`) of each `cfRule` of each main-namespace `conditionalFormatting` block of a worksheet's XML, in document order: one list per block, one entry per child named `cfRule`. The loss
+ * detector reads a tree, which has no text; this is what it asks to say about a rule what the reader does with the text of it (`cfRawProblem`), not a second reading of it.
+ */
+export function cfRuleTexts(xml: string): Array<Array<string | undefined>> {
+  const blocks: Array<Array<string | undefined>> = [];
+  let depth = 0;
+  let block: Array<string | undefined> | undefined;
+  let rule: { start: number; scope: SaxScope | undefined } | undefined;
+  scanXml(xml, {
+    open(name, _attrs, _selfClosing, start, _end, scope, qname) {
+      depth++;
+      if (depth === 2 && name === 'conditionalFormatting' && namespaceCode(namespaceOf(scope, qname)) === 'main') blocks.push((block = []));
+      else if (depth === 3 && block !== undefined && name === 'cfRule') rule = { start, scope };
+    },
+    close(_name, end) {
+      if (depth === 3 && block !== undefined && rule !== undefined) block.push(cfRuleText(xml.slice(rule.start, end), declaredIn(rule.scope)));
+      if (depth === 3) rule = undefined;
+      if (depth === 2) block = undefined;
+      depth--;
+    },
+  });
+  return blocks;
+}
+
+/** What the reader does with a rule (`cfRuleFate`): the editor applies it, it keeps it as written and saves it back without applying it, it cannot keep it, or its text is over the bound of a kept rule (`cut`: the reader counts that one in the import limits' own item). */
+export type CfRuleFate = 'applied' | 'kept' | 'unsupported' | 'cut';
 
 /**
  * What the reader does with this rule (as the loss detector's tree has it), by the same reading as the reader: a rule in a pivot block, with more elements than a rule is read from, or `opaque` (`parseCfRule`) is kept as written
  * and not applied, and so is one with a formula the host cannot calculate (when the host says which it can keep: `usable`, the text of one as the file has it; the rule is kept with its formula as text); a rule that is
  * to be kept as written but whose element could not be written back (`cfTreeProblem`: a `type` the file format does not define, a value out of its enumeration, an element the schema does not allow there) is
- * 'unsupported', not kept (S17, `xlsx.cf.unsupported`). One reading for the reader's host and the detector, so the report says what the import did.
+ * 'unsupported', not kept (S17, `xlsx.cf.unsupported`; with `source`, the text of the rule as `cfRuleTexts` gives it, the reader's own check of the text). One reading for the reader's host and the detector, so the report says what the import did.
  */
-export function cfRuleFate(rule: XmlElement, pivot: boolean, usable?: (formula: string) => boolean): CfRuleFate {
+export function cfRuleFate(rule: XmlElement, pivot: boolean, usable?: (formula: string) => boolean, source?: { text: string | undefined }): CfRuleFate {
   const stack = [rule];
   let elements = 0;
   while (stack.length > 0 && elements <= MAX_CF_RULE_ELEMENTS) {
@@ -553,7 +583,10 @@ export function cfRuleFate(rule: XmlElement, pivot: boolean, usable?: (formula: 
   const parsed = whole ? undefined : parseCfRule(rule, DEFAULT_CF_COLORS);
   // (a rule the editor models and has no more than it models is not kept as written: its element is not looked at)
   if (parsed !== undefined && !parsed.raw) return usable !== undefined && cfFormulaTexts(parsed.rule).some((f) => !usable(f)) ? 'kept' : 'applied';
-  if (cfTreeProblem(rule) !== undefined) return 'unsupported';
-  const applied = parsed !== undefined && parsed.rule.kind !== 'opaque' && (usable === undefined || cfFormulaTexts(parsed.rule).every(usable));
+  const modelled = parsed !== undefined && parsed.rule.kind !== 'opaque';
+  // (given the rule's text as the file has it, the check is the reader's own: the text is what is kept, so the bounds and the markup it refuses count, not only the tree)
+  if (source === undefined ? cfTreeProblem(rule) !== undefined : source.text !== undefined && cfRawProblem(source.text) !== undefined) return 'unsupported';
+  if (source !== undefined && source.text === undefined && !modelled) return 'cut';
+  const applied = modelled && (usable === undefined || cfFormulaTexts((parsed as ParsedRule).rule).every(usable));
   return applied ? 'applied' : 'kept';
 }

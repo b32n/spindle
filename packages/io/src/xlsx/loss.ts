@@ -24,7 +24,7 @@ import { decodePart } from './read/package';
 import { contentTypeOf, parseContentTypes } from './read/content-types';
 import { checkLinkAddress } from './links';
 import { MAX_CF_BLOCK_RANGES } from './cf-values';
-import { cfRuleFate, parseSqref } from './read/conditional-format';
+import { cfRuleFate, cfRuleTexts, parseSqref } from './read/conditional-format';
 import { xsdBoolAttr } from './read/values';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
@@ -770,7 +770,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
       scan.richInline += cells.richInline;
       const root = parseXml(outer);
       if (root) {
-        scanWorksheet(root, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable);
+        scanWorksheet(root, outer, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable);
         scan.backgroundPictures += kids(root, 'picture').length;
         scanLinks(root, rels, name, t);
       }
@@ -801,18 +801,22 @@ function scanValidation(dv: XmlElement, name: string, t: Tallies, forceCrossShee
   if (forceCrossSheet || refersElsewhere) t.dvCrossSheet.add(name);
 }
 
-/** The rules of the Excel 2010 form (`x14:cfRule`, in the sheet's extension list): the data bars and icon sets that have an extension beside their main rule. */
+/**
+ * The rules of the Excel 2010 form (`x14:cfRule`, in the sheet's extension list): the data bars and icon sets that have an extension beside their main rule; any other kind of rule there (Excel writes a rule whose formula
+ * reads another sheet in this form) is kept with the extension list as written and not applied (S17: `xlsx.conditionalFormatting`, the id of a rule kept as written).
+ */
 function scanRule(rule: XmlElement, name: string, t: Tallies): void {
   const type = rule.attrs.type;
   if (type === 'dataBar') t.dataBarExt.add(name);
-  if (type === 'iconSet') t.iconSetExt.add(name);
+  else if (type === 'iconSet') t.iconSetExt.add(name);
+  else t.cf.add(name);
 }
 
 /**
  * The rules of a `conditionalFormatting` block that the reader keeps as written only, and what of a block it cannot keep at all (S17): a block with no range of the sheet (its rules are left out), and an extension
  * list or a foreign element inside a block (not kept), are `xlsx.cf.unsupported` (one for each rule, one for each element), the reader's own counts of the same; a rule of another namespace is not one.
  */
-function scanBlock(block: XmlElement, name: string, t: Tallies, usable?: (formula: string) => boolean): void {
+function scanBlock(block: XmlElement, name: string, t: Tallies, usable?: (formula: string) => boolean, texts: ReadonlyArray<string | undefined> = []): void {
   const { ranges } = parseSqref(block.attrs.sqref ?? '', MAX_CF_BLOCK_RANGES);
   for (const child of block.children) if (child.name !== 'cfRule' || !isMain(child)) t.cfUnsupported.add(name);
   if (ranges.length === 0) {
@@ -820,15 +824,15 @@ function scanBlock(block: XmlElement, name: string, t: Tallies, usable?: (formul
     return;
   }
   const pivot = xsdBoolAttr(block.attrs.pivot) === true;
-  for (const rule of kids(block, 'cfRule')) {
-    if (!isMain(rule)) continue;
-    const fate = cfRuleFate(rule, pivot, usable);
+  kids(block, 'cfRule').forEach((rule, i) => {
+    if (!isMain(rule)) return;
+    const fate = cfRuleFate(rule, pivot, usable, { text: texts[i] });
     if (fate === 'kept') t.cf.add(name);
     else if (fate === 'unsupported') t.cfUnsupported.add(name);
-  }
+  });
 }
 
-function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean): void {
+function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean): void {
   if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
@@ -838,7 +842,10 @@ function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<st
     if (Number(col.attrs.outlineLevel) >= 1) t.outline.add(name);
   }
 
-  for (const cf of kids(root, 'conditionalFormatting')) if (isMain(cf)) scanBlock(cf, name, t, usable);
+  // (the text of the rules is read from the sheet's XML as the reader does, for the checks of what is kept as written; only a sheet that has blocks is scanned again)
+  const blocks = kids(root, 'conditionalFormatting').filter(isMain);
+  const texts = blocks.length === 0 ? [] : cfRuleTexts(text);
+  blocks.forEach((cf, i) => scanBlock(cf, name, t, usable, texts[i]));
   for (const cf of descendants(root, 'conditionalFormatting', 'x14'))
     for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t);
 

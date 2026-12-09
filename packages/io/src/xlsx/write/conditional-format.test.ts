@@ -343,6 +343,13 @@ describe('rules kept as written', () => {
     expect(ruleXml(scale)).toBe('<cfRule type="colorScale" priority="2"><colorScale><cfvo type="min"/><cfvo type="formula" val="B2"/><color rgb="FF112233"/><color rgb="FF445566"/></colorScale><extLst><ext uri="{b}"><any/></ext></extLst></cfRule>');
   });
 
+  it('does not repeat an attribute the writer made itself when the original text says another type (a peer can set any text)', () => {
+    const cell = { kind: 'cellIs', operator: 'equal', formulas: ['1'], priority: 1, raw: '<cfRule type="expression" priority="1" operator="lessThan"><formula>A1</formula></cfRule>' };
+    expect(ruleXml(cell)).toBe('<cfRule type="cellIs" priority="1" operator="equal"><formula>1</formula></cfRule>');
+    const top = { kind: 'top10', rank: 5, priority: 1, raw: '<cfRule type="expression" priority="1" rank="9" aboveAverage="0"><formula>A1</formula></cfRule>' };
+    expect(ruleXml(top)).toBe('<cfRule type="top10" priority="1" rank="5" aboveAverage="0"/>');
+  });
+
   it('carries the attributes the type does not model and the namespace declarations of the text beside the structured part, and not the attributes the model owns (a text rule\'s own formula is made again)', () => {
     const rule = { kind: 'expression', formula: 'B1>0', priority: 4, raw: '<cfRule xmlns:q="urn:q" type="expression" priority="1" dxfId="9" stopIfTrue="1" percent="1" bottom="0"><formula>A1</formula></cfRule>' };
     expect(ruleXml(rule)).toBe('<cfRule type="expression" priority="4" xmlns:q="urn:q" percent="1" bottom="0"><formula>B1&gt;0</formula></cfRule>');

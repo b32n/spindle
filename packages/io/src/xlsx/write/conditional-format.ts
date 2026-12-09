@@ -239,8 +239,8 @@ function prepare(value: unknown, anchor: string, ctx: CfWriteContext, upper: Sha
     return { priority: rule.priority, raw: text.length, build: (priority) => rewriteStartTag(text, CF_OWN_ATTRIBUTES, ownAttributes(dxfId, priority, stop)) };
   }
   // any other rule is written from its structured part, with the extras of its text beside it
-  const extras: RuleExtras = rawText === undefined ? { attrs: '', exts: [] } : ruleExtras(rawText);
   const { type, extra, inner, link } = core as Core;
+  const extras: RuleExtras = rawText === undefined ? { attrs: '', exts: [] } : ruleExtras(rawText, type);
   const list = link + extras.exts.join('');
   return {
     priority: rule.priority,

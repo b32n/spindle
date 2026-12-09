@@ -185,7 +185,8 @@ describe('summary ids', () => {
     const report = await detectXlsxLoss(await zip.generateAsync({ type: 'uint8array' }));
     expect(item(report, 'xlsx.definedNames')).toMatchObject({ count: 1, where: ['K'] });
     const foreign = await build({ sheets: [{ tail: `<x14:conditionalFormatting ${X14}><x14:cfRule type="expression"/></x14:conditionalFormatting>` }] });
-    expect(ids(await detectXlsxLoss(foreign))).toEqual([]);
+    // (a rule of the Excel 2010 form that is not a data bar or an icon set is kept as written and not applied)
+    expect(ids(await detectXlsxLoss(foreign))).toEqual(['xlsx.conditionalFormatting']);
   });
 
   it('reports nothing for a hidden sheet whose relationship does not resolve (the sheet is kept as it is when it is read)', async () => {
@@ -823,8 +824,28 @@ describe('conditional formatting, validation, comments and links', () => {
     expect(item(report, 'xlsx.cf.stopIfTrue')).toBeUndefined();
     expect(item(report, 'xlsx.cf.dataBarExt')).toMatchObject({ count: 1, state: 'approximated', effect: expect.stringMatching(/^approximated: the data bar is drawn from its main \(Excel 2007\) rule; the Excel 2010 extension .* is stored unchanged and saved back, but it is not drawn$/) });
     expect(item(report, 'xlsx.cf.iconSetExt')).toMatchObject({ count: 1, state: 'approximated', effect: expect.stringMatching(/^approximated: the icon set is drawn from its main/) });
-    // the summary counts what the editor keeps as written and does not apply: three modelled rules, none
-    expect(item(await detectXlsxLoss(bytes), 'xlsx.conditionalFormatting')).toBeUndefined();
+    // the summary counts what the editor keeps as written and does not apply: the three modelled rules of the main form are none, the rules of the Excel 2010 form that are neither a data bar nor an icon set (an expression and a cell value) are two
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.conditionalFormatting')).toMatchObject({ count: 2, where: ['C'], state: 'kept' });
+  });
+
+  it('says of a rule kept as written what the reader does with its text: a text the writer could not write back (too deep, CDATA, a processing instruction, an undeclared prefix) is lost, a text over the bound of a kept rule is the import limits\' to report', async () => {
+    const deep = (n: number) => '<a>'.repeat(n) + '</a>'.repeat(n);
+    const rule = (inner: string, type = 'duplicateValues') => `<cfRule type="${type}" priority="1"><extLst><ext uri="u">${inner}</ext></extLst></cfRule>`;
+    const counts = async (rules: string[]) => {
+      const report = await detectXlsxLoss(await build({ sheets: [{ name: 'T', tail: `<conditionalFormatting sqref="A1">${rules.join('')}</conditionalFormatting>` }] }));
+      return { kept: item(report, 'xlsx.conditionalFormatting')?.count, lost: item(report, 'xlsx.cf.unsupported')?.count };
+    };
+    // fine: a rule the editor models with an extension of its own is applied, its extension kept
+    expect(await counts([rule('<e/>')])).toEqual({ kept: undefined, lost: undefined });
+    // too deep, CDATA, a processing instruction, an undeclared prefix: the text is refused, the rule is lost (one the editor models loses its extension)
+    for (const inner of [deep(40), '<![CDATA[x]]>', '<?pi x?>', '<q:e/>']) expect(await counts([rule(inner)])).toEqual({ kept: undefined, lost: 1 });
+    // a rule that is only its text and is too deep is lost, not kept
+    expect(await counts([rule(deep(40), 'futureKind')])).toEqual({ kept: undefined, lost: 1 });
+    // over the bound of a kept text (16,384 characters): the reader leaves out a rule that is only that text and counts it in the import limits' item; the report does not say it is kept
+    const stops = '<cfvo type="min"/>'.repeat(1000) + '<color rgb="FF000000"/>'.repeat(1000);
+    expect(await counts([`<cfRule type="colorScale" priority="1"><colorScale>${stops}</colorScale></cfRule>`])).toEqual({ kept: undefined, lost: undefined });
+    // a rule the editor models whose text is over the bound is applied without it
+    expect(await counts([`<cfRule type="duplicateValues" priority="1"><extLst><ext uri="u">${'<e/>'.repeat(5000)}</ext></extLst></cfRule>`])).toEqual({ kept: undefined, lost: undefined });
   });
 
   it('reports as kept (not applied) the rules the editor does not model and the file format allows: a form it does not apply, a pivot block, too many elements; not the rules it does, and as lost (xlsx.cf.unsupported) those the file format does not allow', async () => {

@@ -78,6 +78,7 @@ describe('extLink and ruleExtras', () => {
 
   it('gives only the first extension list, nothing for a type it does not know the attributes of but the ones of the model, and nothing for text that is no element', () => {
     expect(ruleExtras(`<cfRule type="x" priority="1" foo="1"><extLst>${other}</extLst><extLst>${other}${other}</extLst></cfRule>`)).toEqual({ attrs: ' foo="1"', exts: [other] });
+    expect(ruleExtras('<cfRule type="expression" priority="1" operator="lessThan" rank="9"/>', 'cellIs')).toEqual({ attrs: ' rank="9"', exts: [] });
     expect(ruleExtras('not xml')).toEqual({ attrs: '', exts: [] });
     expect(ruleExtras('<cfRule type="duplicateValues" priority="1"/>')).toEqual({ attrs: '', exts: [] });
   });

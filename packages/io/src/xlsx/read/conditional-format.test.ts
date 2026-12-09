@@ -4,7 +4,7 @@ import { importXlsx } from '../reader';
 import { withoutComments } from '../cf-keep';
 import { CF_ICON_SETS, CF_TIME_PERIODS, textRuleFormula } from '../cf-values';
 import { DEFAULT_THEME_COLORS } from './colors';
-import { DEFAULT_CF_COLORS, cfFormulaTexts, cfRuleFate, parseCfRule, parseSqref } from './conditional-format';
+import { DEFAULT_CF_COLORS, cfFormulaTexts, cfRuleFate, cfRuleTexts, parseCfRule, parseSqref } from './conditional-format';
 import { readBudget, readSheet } from './sheet';
 import { parseStyles } from './styles';
 import { detectXlsxLoss } from '../loss';
@@ -904,5 +904,19 @@ describe('the reader and the loss detector agree on what is kept as written and 
     // (and the ten rules of each of the two blocks with no range of the sheet, 'oops' and no sqref: not kept either)
     expect(await item(bytes, 'xlsx.cf.unsupported')).toBe(5 + 5 + 10 + 10);
     expect(notKept(result.warnings)).toBe(5 + 5 + 10 + 10);
+  });
+});
+
+describe('cfRuleTexts', () => {
+  const NS = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  it('gives the text the reader keeps of each rule of each block of the main namespace, in order, and nothing for the blocks of the extension list or another namespace', () => {
+    const xml =
+      `<worksheet xmlns="${NS}" xmlns:q="urn:q"><sheetData/>` +
+      '<conditionalFormatting sqref="A1"><!-- c --><cfRule type="top10" priority="3" rank="1"/><other/><cfRule type="x" priority="1"><q:e/></cfRule></conditionalFormatting>' +
+      '<z:conditionalFormatting xmlns:z="urn:z"><z:cfRule/></z:conditionalFormatting>' +
+      `<conditionalFormatting sqref="B1"><cfRule type="duplicateValues" priority="2">${'<e/>'.repeat(5000)}</cfRule></conditionalFormatting>` +
+      '<extLst><ext><conditionalFormatting><cfRule/></conditionalFormatting></ext></extLst></worksheet>';
+    expect(cfRuleTexts(xml)).toEqual([['<cfRule type="top10" rank="1"/>', '<cfRule xmlns:q="urn:q" type="x"><q:e/></cfRule>'], [undefined]]);
+    expect(cfRuleTexts('<worksheet/>')).toEqual([]);
   });
 });
