@@ -23,7 +23,7 @@ import { readDrawingBytes } from './opaque/drawings';
 import { decodePart } from './read/package';
 import { contentTypeOf, parseContentTypes } from './read/content-types';
 import { checkLinkAddress } from './links';
-import { MAX_CF_BLOCK_RANGES, cellName } from './cf-values';
+import { MAX_CF_BLOCK_RANGES } from './cf-values';
 import { cfRuleFate, parseSqref } from './read/conditional-format';
 import { xsdBoolAttr } from './read/values';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
@@ -444,7 +444,7 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // ---- summary ids that exist today (semantics kept, counts fixed) --------
   // (the rules the editor models are not reported: only those it keeps as written and does not apply, S17)
   add('xlsx.conditionalFormatting', 'conditional formatting rule(s) kept as written, not applied', t.cf.total, 'kept: a rule the editor does not apply (a form it does not know, such as one with a formula it cannot calculate, or a kind of its own that it does not model) is stored as written and saved back, but it does not format any cell', t.cf.where, false, 'kept');
-  add('xlsx.cf.unsupported', 'conditional formatting rule(s) the file format does not define', t.cfUnsupported.total, 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid', t.cfUnsupported.where, false, 'lost');
+  add('xlsx.cf.unsupported', 'conditional formatting rule(s) or block element(s) that cannot be kept', t.cfUnsupported.total, 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid; a block with no range of the sheet loses its rules, and an extension list or a foreign element inside a block is not kept', t.cfUnsupported.where, false, 'lost');
   add('xlsx.dataValidation', 'data validation rule(s) (dropdowns, limits)', t.dv.total, 'lost: not imported', t.dv.where);
   add(
     'xlsx.autoFilter',
@@ -808,15 +808,21 @@ function scanRule(rule: XmlElement, name: string, t: Tallies): void {
   if (type === 'iconSet') t.iconSetExt.add(name);
 }
 
-/** The rules of a `conditionalFormatting` block that the reader keeps as written only (S17): the block must have a range of the sheet to be kept at all, and a rule of another namespace is not one. */
+/**
+ * The rules of a `conditionalFormatting` block that the reader keeps as written only, and what of a block it cannot keep at all (S17): a block with no range of the sheet (its rules are left out), and an extension
+ * list or a foreign element inside a block (not kept), are `xlsx.cf.unsupported` (one for each rule, one for each element), the reader's own counts of the same; a rule of another namespace is not one.
+ */
 function scanBlock(block: XmlElement, name: string, t: Tallies, usable?: (formula: string) => boolean): void {
   const { ranges } = parseSqref(block.attrs.sqref ?? '', MAX_CF_BLOCK_RANGES);
-  if (ranges.length === 0) return;
-  const anchor = cellName(ranges[0].startRow, ranges[0].startCol);
+  for (const child of block.children) if (child.name !== 'cfRule' || !isMain(child)) t.cfUnsupported.add(name);
+  if (ranges.length === 0) {
+    for (const rule of kids(block, 'cfRule')) if (isMain(rule)) t.cfUnsupported.add(name);
+    return;
+  }
   const pivot = xsdBoolAttr(block.attrs.pivot) === true;
   for (const rule of kids(block, 'cfRule')) {
     if (!isMain(rule)) continue;
-    const fate = cfRuleFate(rule, pivot, anchor, usable);
+    const fate = cfRuleFate(rule, pivot, usable);
     if (fate === 'kept') t.cf.add(name);
     else if (fate === 'unsupported') t.cfUnsupported.add(name);
   }

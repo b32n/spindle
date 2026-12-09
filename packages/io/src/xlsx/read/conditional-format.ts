@@ -3,9 +3,7 @@ import { isMain, namespaceCode, NOT_XML, type XmlElement } from '../xml';
 import {
   CF_COMPARISONS,
   CF_DEFAULT_ICON_SET,
-  CF_EXT_ID_URI,
   CF_FORMULA_TYPES,
-  CF_GUID,
   CF_ICON_SETS,
   CF_MODELLED_ATTRIBUTES,
   CF_NUMERIC_VALUE_TYPES,
@@ -14,7 +12,6 @@ import {
   CF_TIME_PERIODS,
   CF_TWO_OPERANDS,
   CF_VALUE_TYPES,
-  cellName,
   INT_MAX,
   INT_MIN,
   MAX_CF_BLOCK_RANGES,
@@ -23,11 +20,10 @@ import {
   MAX_CF_RULE_ELEMENTS,
   rewriteStartTag,
   MAX_CF_TEXT,
-  textRuleFormula,
   UINT_MAX,
   xsdInteger,
 } from '../cf-values';
-import { cfElement, cfRawProblem, cfTreeProblem, withoutComments } from '../cf-keep';
+import { cfElement, cfRawProblem, cfTreeProblem, extLink, withoutComments } from '../cf-keep';
 import { declaredIn, standalone } from '../opaque/fragments';
 import { flat } from './capped';
 import { readColor, DEFAULT_THEME_COLORS, type ColorContext } from './colors';
@@ -47,8 +43,8 @@ import { parseDecimal, xsdBoolAttr } from './values';
 //   - a rule the editor models is its `kind` with the fields of that kind, `priority`, `stopIfTrue` and the `format` of its `dxfId` (the `dxfs` entry, read as the editor's flat style and number format);
 //   - a rule the editor does not fully model keeps `raw`, the original `cfRule` element made to stand alone (the namespaces it uses declared on it). A rule with an unknown `type`, or
 //     one whose structure or values are not valid for its type, is `opaque`: only `raw`, not applied. A rule that is modelled but has more than the model holds (an attribute outside the
-//     modelled set, a child other than its formulas and its colour scale, data bar or icon set, an extension other than the link to its Excel 2010 twin, a value out of range, a text rule
-//     whose formula is not the one the editor writes for its text) keeps `raw` too and is applied from its structured part. The link (`extLst/ext[@uri=CF_EXT_ID_URI]/x14:id`) is `extId`, not raw;
+//     modelled set, a child other than its formulas and its colour scale, data bar or icon set, an extension other than the link to its Excel 2010 twin, a value out of range) keeps `raw` too and is applied from its structured part (the formula of a text rule, or of a time period rule, is not a reason: the
+//     writer makes it again). The link (`extLst/ext[@uri=CF_EXT_ID_URI]/x14:id`) is `extId`, not raw;
 //   - the Excel 2010 form of a rule (`x14:conditionalFormatting` in the sheet's `extLst`) is not read here: it stays in the kept extension list.
 //
 // Bounds (hostile files): rules, ranges and the characters of kept raw text draw on the package's budget (`ImportLimits.maxCfRules`, `maxCfRanges`, `maxCfRawChars`; one block keeps at most
@@ -108,20 +104,10 @@ function formulaText(el: XmlElement): string | undefined {
 }
 
 /**
- * The `x14:id` link of a `cfRule`'s own extension list: the GUID when `ext` is the one extension with the uri `CF_EXT_ID_URI` holding only an `x14:id` with a GUID, `undefined` for anything else.
- */
-function extLink(ext: XmlElement): string | undefined {
-  if (!isMain(ext) || ext.attrs.uri?.toUpperCase() !== CF_EXT_ID_URI || Object.keys(ext.attrs).length !== 1 || ext.children.length !== 1) return undefined;
-  const id = ext.children[0];
-  const text = id.text.trim();
-  return id.name === 'id' && id.ns === 'x14' && Object.keys(id.attrs).length === 0 && id.children.length === 0 && CF_GUID.test(text) ? flat(text) : undefined;
-}
-
-/**
- * One `cfRule` as the editor holds it. `anchor` is the A1 name of the top left cell of the first range of the block the rule is in (a text rule's formula is relative to it). Never throws, and
+ * One `cfRule` as the editor holds it. Never throws, and
  * everything it keeps is a copy of its own.
  */
-export function parseCfRule(el: XmlElement, colors: ColorContext, anchor: string): ParsedRule {
+export function parseCfRule(el: XmlElement, colors: ColorContext): ParsedRule {
   const a = el.attrs;
   const priority = xsdInteger(a.priority, INT_MIN, INT_MAX);
   const stopFlag = a.stopIfTrue === undefined ? false : xsdBoolAttr(a.stopIfTrue);
@@ -192,9 +178,8 @@ export function parseCfRule(el: XmlElement, colors: ColorContext, anchor: string
     const spec = CF_TEXT_TYPES.get(type) as { match: 'contains'; operator: string };
     const text = a.text;
     if (text === undefined || text === '' || text.length > MAX_CF_TEXT || NOT_XML.test(text) || (a.operator !== undefined && a.operator !== spec.operator)) return opaque();
-    // the formula the editor writes for the text is the one the file should have; another one is kept as written (the editor applies the text)
-    const found = take('formula');
-    if (found.length !== 1 || found[0].text.trim() !== textRuleFormula(spec.match, text, anchor)) raw = true;
+    // (the formula the file gives beside the text is the writer's to make again, as a time period's is: the editor applies the text, and the formula it writes follows the rows and columns; one formula is what the schema's type has, any other count is not valid and is not kept)
+    if (take('formula').length !== 1) raw = true;
     rule = { kind: 'containsText', match: spec.match, text: flat(text), ...common };
   } else if (type === 'timePeriod') {
     const period = a.timePeriod;
@@ -338,8 +323,6 @@ interface BlockState {
   pivot: boolean;
   /** Entries of the `sqref` that were left out (over the budget or the block's bound). */
   leftOut: number;
-  /** The A1 name of the top left cell of the first range (text rules' formulas are relative to it). */
-  anchor: string;
   /** No usable range: its rules are not read. */
   dead: boolean;
 }
@@ -385,7 +368,7 @@ export class CfReader {
     this.badRanges += invalid;
     const pivot = attrs.pivot === undefined ? false : xsdBoolAttr(attrs.pivot) === true;
     if (ranges.length === 0) this.deadBlocks++;
-    this.block = { ranges, rules: [], pivot, leftOut, anchor: ranges.length === 0 ? 'A1' : cellName(ranges[0].startRow, ranges[0].startCol), dead: ranges.length === 0 };
+    this.block = { ranges, rules: [], pivot, leftOut, dead: ranges.length === 0 };
   }
 
   /** An element inside the block (depth 3 and deeper), start tag at `start`. */
@@ -401,6 +384,9 @@ export class CfReader {
         return;
       }
       if (block.dead) {
+        // (a block whose ranges were all left out by the budget loses its rules to the budget (counted: `xlsx.package.sizeLimit`); one that never had a valid range loses them to the file, which the loss detector reports as not kept, as `unsupported` does)
+        if (block.leftOut > 0) this.rulesCut++;
+        else this.unsupported++;
         this.ignoring = depth;
         return;
       }
@@ -465,7 +451,7 @@ export class CfReader {
     const { env } = this;
     const block = this.block as BlockState;
     // (a rule that is too big to read as a tree, and the rules of a pivot block, whose ranges are pivot areas, not cells: kept as written, not applied)
-    const parsed: ParsedRule = rule.over || block.pivot ? opaqueRule(rule.root) : parseCfRule(rule.root, env.colors, block.anchor);
+    const parsed: ParsedRule = rule.over || block.pivot ? opaqueRule(rule.root) : parseCfRule(rule.root, env.colors);
     const out: SpreadsheetCfRule = parsed.rule;
     if (parsed.dxfId !== undefined) {
       const format = env.formats.dxf(parsed.dxfId);
@@ -499,23 +485,24 @@ export class CfReader {
     const block = this.block as BlockState;
     this.block = undefined;
     this.ignoring = 0;
+    // (the ranges a block leaves out are counted whether or not a rule of it is kept: a block of rules that were all cut still lost its ranges to the budget)
+    this.rangesCut += block.leftOut;
     if (block.rules.length === 0) return;
     this.env.budget.cfRanges -= block.ranges.length;
-    this.rangesCut += block.leftOut;
     this.formats.push({ ranges: block.ranges, rules: block.rules, ...(block.pivot ? { pivot: true as const } : {}) });
   }
 
   /** Tell the warnings and the loss report what this sheet's blocks left out. */
   finish(): void {
     const { budget, label, name, warn } = this.env;
-    if (this.rulesCut > 0 && budget.loss.add('cfRules', name, this.rulesCut)) warn(`${label}: conditional format rules past the import limit maxCfRules (${budget.limits.maxCfRules}, for the workbook) were left out; the other sheets that lose some are counted in the import report.`);
+    if (this.rulesCut > 0 && budget.loss.add('cfRules', name, this.rulesCut)) warn(`${label}: conditional format rules past the import limit maxCfRules (${budget.limits.maxCfRules}, for the workbook), or in blocks whose ranges were all past maxCfRanges, were left out; the other sheets that lose some are counted in the import report.`);
     if (this.rangesCut > 0 && budget.loss.add('cfRanges', name, this.rangesCut)) warn(`${label}: conditional format ranges past the import limit maxCfRanges (${budget.limits.maxCfRanges}, for the workbook) or ${MAX_CF_BLOCK_RANGES} in one block were left out; the rules of those blocks apply to fewer cells than the file says.`);
     if (this.rawCut > 0 && budget.loss.add('cfRaw', name, this.rawCut)) warn(`${label}: the original text of conditional format rules past the import limit maxCfRawChars (${budget.limits.maxCfRawChars}, for the workbook) or over ${MAX_CF_RAW_CHARS} characters was not kept; a rule that only exists as that text was left out.`);
     if (this.deadBlocks > 0) warn(`${label}: ${this.deadBlocks} conditional format block(s) have no usable range (sqref="..."); their rules were left out.`);
     if (this.badRanges > 0) warn(`${label}: ${this.badRanges} conditional format range(s) are not a range of the sheet (sqref); they were left out.`);
-    if (this.blockExtensions > 0) warn(`${label}: ${this.blockExtensions} extension list(s) or foreign element(s) of conditional format blocks were not kept.`);
+    if (this.blockExtensions > 0) warn(`${label}: ${this.blockExtensions} extension list(s) or foreign element(s) of conditional format blocks were not kept (xlsx.cf.unsupported).`);
     if (this.missingFormats > 0) warn(`${label}: ${this.missingFormats} conditional format rule(s) name a differential format (dxfId) the file does not have; they have no format.`);
-    if (this.unsupported > 0) warn(`${label}: ${this.unsupported} conditional format rule(s) are not valid for the file format (a type it does not define, or a value or an element it does not allow); an invalid rule was not kept (xlsx.cf.unsupported), and a rule the editor applies lost the part of it that is not valid.`);
+    if (this.unsupported > 0) warn(`${label}: ${this.unsupported} conditional format rule(s) are not valid for the file format (a type it does not define, or a value or an element it does not allow) or are in a block with no range of the sheet; such a rule was not kept (xlsx.cf.unsupported), and a rule the editor applies lost the part of it that is not valid.`);
     if (this.droppedRules > 0) warn(`${label}: ${this.droppedRules} conditional format rule(s) were left out: kept as written only, and the text is over the bound.`);
   }
 }
@@ -554,7 +541,7 @@ export type CfRuleFate = 'applied' | 'kept' | 'unsupported';
  * to be kept as written but whose element could not be written back (`cfTreeProblem`: a `type` the file format does not define, a value out of its enumeration, an element the schema does not allow there) is
  * 'unsupported', not kept (S17, `xlsx.cf.unsupported`). One reading for the reader's host and the detector, so the report says what the import did.
  */
-export function cfRuleFate(rule: XmlElement, pivot: boolean, anchor: string, usable?: (formula: string) => boolean): CfRuleFate {
+export function cfRuleFate(rule: XmlElement, pivot: boolean, usable?: (formula: string) => boolean): CfRuleFate {
   const stack = [rule];
   let elements = 0;
   while (stack.length > 0 && elements <= MAX_CF_RULE_ELEMENTS) {
@@ -563,7 +550,7 @@ export function cfRuleFate(rule: XmlElement, pivot: boolean, anchor: string, usa
     for (const child of el.children) stack.push(child);
   }
   const whole = pivot || elements > MAX_CF_RULE_ELEMENTS;
-  const parsed = whole ? undefined : parseCfRule(rule, DEFAULT_CF_COLORS, anchor);
+  const parsed = whole ? undefined : parseCfRule(rule, DEFAULT_CF_COLORS);
   // (a rule the editor models and has no more than it models is not kept as written: its element is not looked at)
   if (parsed !== undefined && !parsed.raw) return usable !== undefined && cfFormulaTexts(parsed.rule).some((f) => !usable(f)) ? 'kept' : 'applied';
   if (cfTreeProblem(rule) !== undefined) return 'unsupported';

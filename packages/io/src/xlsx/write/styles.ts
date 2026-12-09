@@ -215,9 +215,9 @@ export class StyleTable {
 
   /**
    * Add a differential format (for a conditional format or a table style) and give its index in `dxfs`. The table is deduplicated: equal formats are one entry. `undefined` when the workbook has `MAX_DXFS` already
-   * (counted in `lost.dxfs`). A border is written with the sides it sets only (a side a differential format does not name is not changed), not with an empty element for each of the others.
+   * (counted in `lost.dxfs`), `null` for a format that writes nothing (an empty `dxf` is not written: the rule has no `dxfId`). A border is written with the sides it sets only (a side a differential format does not name is not changed), not with an empty element for each of the others.
    */
-  addDxf(dxf: DxfStyle): number | undefined {
+  addDxf(dxf: DxfStyle): number | null | undefined {
     const style = dxf.style ?? {};
     const code = dxf.numberFormat?.code;
     const id = this.numberFormatId(dxf.numberFormat);
@@ -231,6 +231,7 @@ export class StyleTable {
     if (fill !== undefined) out += dxfFill(fill);
     if (alignment !== undefined) out += alignment;
     if (border !== undefined) out += border;
+    if (out === '') return null;
     const xml = `<dxf>${out}</dxf>`;
     const known = this.dxfIds.get(xml);
     if (known !== undefined) return known;

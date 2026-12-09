@@ -385,21 +385,21 @@ describe('StyleTable.defaultFormat', () => {
 });
 
 describe('StyleTable.addDxf', () => {
-  it('gives indexes from 0 in the order added, and an empty dxf for nothing', () => {
+  it('gives indexes from 0 in the order added, and null (no dxf is written) for nothing', () => {
     const t = new StyleTable();
-    expect(t.addDxf({})).toBe(0);
-    expect(t.addDxf({ style: { bold: true } })).toBe(1);
+    expect(t.addDxf({})).toBeNull();
+    expect(t.addDxf({ style: {}, numberFormat: { code: 'General' } })).toBeNull();
+    expect(t.addDxf({ style: { bold: true } })).toBe(0);
+    expect(t.addDxf({ style: { italic: true } })).toBe(1);
     const dxfs = list(t, 'dxfs');
     expect(dxfs).toHaveLength(2);
-    expect(dxfs[0].children).toEqual([]);
+    expect(dxfs[0].children).toHaveLength(1);
     expect(child(sheet(t), 'dxfs')[0].attrs.count).toBe('2');
   });
   it('is deduplicated (equal differential formats are one entry), and does not touch fonts, fills, borders or cell formats', () => {
     const t = new StyleTable();
-    expect(t.addDxf({})).toBe(0);
-    expect(t.addDxf({ style: {} })).toBe(0);
-    expect([t.addDxf({ style: { bold: true } }), t.addDxf({ style: { bold: true } }), t.addDxf({ style: { bold: false } })]).toEqual([1, 1, 2]);
-    expect(list(t, 'dxfs')).toHaveLength(3);
+    expect([t.addDxf({ style: { bold: true } }), t.addDxf({ style: { bold: true } }), t.addDxf({ style: { bold: false } })]).toEqual([0, 0, 1]);
+    expect(list(t, 'dxfs')).toHaveLength(2);
     expect(list(t, 'fonts')).toHaveLength(1);
     expect(list(t, 'fills')).toHaveLength(2);
     expect(list(t, 'borders')).toHaveLength(1);
@@ -408,11 +408,11 @@ describe('StyleTable.addDxf', () => {
   it('writes a border with the sides the style sets only', () => {
     const t = new StyleTable();
     t.addDxf({ style: { border: { top: { style: 'thin' }, left: { style: 'dashed', color: '#112233' } } } });
-    t.addDxf({ style: { border: {} } });
+    expect(t.addDxf({ style: { border: {} } })).toBeNull();
     const dxfs = list(t, 'dxfs');
     expect(child(dxfs[0], 'border')[0].children.map((c) => c.name)).toEqual(['left', 'top']);
     expect(child(child(dxfs[0], 'border')[0], 'left')[0].attrs.style).toBe('dashed');
-    expect(dxfs[1].children).toEqual([]);
+    expect(dxfs).toHaveLength(1);
   });
   it('keeps at most MAX_DXFS differential formats: the next one is not written, undefined, and counted; an equal one is still found', () => {
     const t = new StyleTable();
@@ -450,13 +450,13 @@ describe('StyleTable.addDxf', () => {
   it('writes a built-in number format with its id and code, nothing for General, and a custom one with a new id shared with the cells', () => {
     const t = new StyleTable();
     t.addDxf({ numberFormat: { code: '0.00' } });
-    t.addDxf({ numberFormat: { code: 'General' } });
+    expect(t.addDxf({ numberFormat: { code: 'General' } })).toBeNull();
     t.addDxf({ numberFormat: { code: '0.0' } });
     t.format({ bold: true }, { code: '0.0' });
     const dxfs = list(t, 'dxfs');
+    expect(dxfs).toHaveLength(2);
     expect(dxfs[0].children[0].attrs).toEqual({ numFmtId: '2', formatCode: '0.00' });
-    expect(dxfs[1].children).toEqual([]);
-    expect(dxfs[2].children[0].attrs).toEqual({ numFmtId: '164', formatCode: '0.0' });
+    expect(dxfs[1].children[0].attrs).toEqual({ numFmtId: '164', formatCode: '0.0' });
     expect(list(t, 'numFmts')).toHaveLength(1);
   });
   it('writes no number format for a code that cannot be written, or over the 200, and counts the latter', () => {

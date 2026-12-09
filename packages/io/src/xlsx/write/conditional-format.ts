@@ -1,5 +1,5 @@
 import type { SpreadsheetCellStyle, SpreadsheetCfRule, SpreadsheetCfValue, SpreadsheetDefaultFormat, SpreadsheetMergedRange } from '@b32nio/spindle-shared/export/xlsx';
-import { cfRawProblem } from '../cf-keep';
+import { cfRawProblem, ruleExtras, type RuleExtras } from '../cf-keep';
 import {
   CF_COMPARISONS,
   CF_EXT_ID_URI,
@@ -41,14 +41,19 @@ import { hasLoneSurrogate, xmlAttr, xmlText } from './xml';
 // CT_IconSet, CT_Cfvo; sml.xsd is the only text of the standard on hand, its clause numbers are not quoted) and what is not valid is left out and reported, never thrown on: a message that starts with
 // `xlsx.cf.dropped`, naming the sheet and the rule (the first `MAX_MESSAGES` over the workbook, then one that counts the rest).
 //
-//   - A rule is written from its structured part (the kind and its fields): the formula of a text rule is made again from its `text` relative to the top left cell of the block's first range, and so is the formula of a
-//     time period rule (`cf-values.ts`; UNVERIFIED in Excel, the spellings producers use). A rule with `raw` (a rule kept as written) is written from that text instead, after the strict check the reader makes too (`cf-keep.ts`, one predicate for the reader, the writer and the loss detector): one element, `cfRule` in the main
-//     namespace, no document type, entity or processing instruction, within `MAX_CF_RAW_CHARS`, and valid against the schema as the structured part is (`cf-check.ts`); only its start tag is rewritten (the
-//     model's `priority`, stop flag and `dxfId` in place of the file's), what is inside is written as it came. A kept rule that is not valid is written from its structured part when it has one, and left out when it has not.
+//   - A rule is written from its structured part (the kind and its fields: formulas, thresholds, texts, colours, flags, the anchor), always: a structural edit of the sheet changes a formula, and a text kept from the file would
+//     not know. A rule that also has `raw` (a rule the editor models and the file has more of) is written from its structured part plus the extras of that text (`cf-keep.ts` `ruleExtras`: attributes of the schema the type does
+//     not model and the extensions of the rule's own list, but the link to the Excel 2010 twin, which is made again from `extId`), after the strict check the reader makes too (one predicate for the reader, the writer and the loss
+//     detector): one element, `cfRule` in the main namespace, no document type, entity or processing instruction, within `MAX_CF_RAW_CHARS`, and valid against the schema as the structured part is (`cf-check.ts`). A rule kept as
+//     written only (kind `opaque`) is written from that text, only its start tag rewritten (the model's `priority`, stop flag and `dxfId` in place of the file's), what is inside written as it came. The formula of a text rule is made
+//     again from its `text` relative to the top left cell of the block's first range, and so is that of a time period rule (`cf-values.ts`; UNVERIFIED in Excel, the spellings producers use). A kept text that is not valid is
+//     left out of a rule that has a structured part (reported), and a rule with none is left out.
+//   - Normalisations that are not reported (the model has no more than the file format's meaning of it): a differential format that models nothing has no `dxfId` (an empty `dxf` is not written); a threshold's number is
+//     written trimmed; the formula of a text rule is the one the editor makes for its text, not the file's own (the text is what the editor applies, and the formula must follow the anchor); an extension of a threshold, colour scale, data bar or icon set element (inside the structured part) is not carried; a priority that is not 1 or more is renumbered (see below).
 //   - The `dxfId` is made by the style table (`StyleTable.addDxf`, deduplicated, at most 64,000); a format is written as the closed record the editor models (font flags and colour, fill, borders, number format code).
 //   - The link of a data bar or icon set to its Excel 2010 twin (`extId`) is written only when the sheet's kept extension list holds that GUID (a link to a twin that is not there is no link).
-//   - Priorities are written as the model has them when every one is a whole number of 32 bits (the file may repeat a priority across blocks), else the rules are numbered 1.. in the order of their priority (an invalid one
-//     last), ties in the order of the model.
+//   - Priorities are written as the model has them when every one is a whole number of 32 bits that is 1 or more (the file may repeat a priority across blocks; the editor's own reading of a lower one is UNVERIFIED in Excel, so it is
+//     not written), else the rules are numbered 1.. in the order of their priority (an invalid one last), ties in the order of the model.
 // ---------------------------------------------------------------------------
 
 /** The id the export's warnings about conditional formats start with. */
@@ -151,7 +156,7 @@ function dxfOf(format: unknown): { style: SpreadsheetCellStyle; numberFormat?: {
         const s = style.border[side];
         if (typeof s === 'object' && s !== null) border[side] = { style: s.style, ...(typeof s.color === 'string' ? { color: s.color } : {}) };
       }
-      out.border = border;
+      if (Object.keys(border).length > 0) out.border = border;
     }
   }
   const code = typeof numberFormat === 'object' && numberFormat !== null ? numberFormat.code : undefined;
@@ -171,9 +176,13 @@ interface Core {
   type: string;
   extra: string;
   inner: string;
+  /** The `ext` element of the link to the Excel 2010 twin, when the rule has it. */
+  link: string;
 }
 
 const isInt32 = (n: unknown): n is number => typeof n === 'number' && Number.isInteger(n) && n >= INT_MIN && n <= INT_MAX;
+/** A priority the writer keeps: a whole number of 32 bits that is 1 or more. */
+const valid = (n: unknown): n is number => isInt32(n) && n >= 1;
 
 /** What is worked out once for a sheet's conditional formats: the GUIDs its kept extension list holds (one pass over the list, however many rules link to it). */
 interface Shared {
@@ -182,11 +191,11 @@ interface Shared {
 
 const GUID_IN_TEXT = /\{[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}/g;
 
-/** The `x14:id` link of the rule to its Excel 2010 twin, when the GUID is one and the sheet's kept extension list has it. */
+/** The `ext` element of the link of the rule to its Excel 2010 twin, when the GUID is one and the sheet's kept extension list has it. */
 function linkXml(extId: unknown, ctx: CfWriteContext, shared: Shared): string {
   if (typeof extId !== 'string' || !CF_GUID.test(extId) || ctx.extLst === undefined) return '';
   shared.guids ??= new Set((ctx.extLst.match(GUID_IN_TEXT) ?? []).map((g) => g.toUpperCase()));
-  return shared.guids.has(extId.toUpperCase()) ? `<extLst><ext uri="${CF_EXT_ID_URI}" xmlns:x14="${NS_X14}"><x14:id>${extId}</x14:id></ext></extLst>` : '';
+  return shared.guids.has(extId.toUpperCase()) ? `<ext uri="${CF_EXT_ID_URI}" xmlns:x14="${NS_X14}"><x14:id>${extId}</x14:id></ext>` : '';
 }
 
 /** The attributes the model owns on the start tag of a rule. */
@@ -214,30 +223,38 @@ function prepare(value: unknown, anchor: string, ctx: CfWriteContext, upper: Sha
     else ctx.report.drop(ctx.sheetName, `a conditional format rule (${String(rule.kind).slice(0, 20)}): ${problem}; it was written from what the editor models of it.`);
   }
   if (rawText === undefined && typeof core === 'string') return core;
-  // the format: a rule with one has a differential format of the table (deduplicated); an empty one changes nothing
+  // the format: a rule with one has a differential format of the table (deduplicated); one that models nothing has no `dxfId` (the table gives `null`: an empty `dxf` is not written)
   let dxfId: number | undefined;
   if (rule.format !== undefined) {
     const dxf = dxfOf(rule.format);
     if (dxf === undefined) return 'its format is not a format';
-    dxfId = ctx.styles.addDxf(dxf);
-    if (dxfId === undefined) return 'the workbook already has 64,000 differential formats, so its format cannot be written';
+    const id = ctx.styles.addDxf(dxf);
+    if (id === undefined) return 'the workbook already has 64,000 differential formats, so its format cannot be written';
+    if (id !== null) dxfId = id;
   }
   const stop = rule.stopIfTrue === true;
-  if (rawText !== undefined) {
+  // a rule kept as written only (or whose structured part is not valid) is written from its text, the start tag rewritten
+  if (rawText !== undefined && (rule.kind === 'opaque' || typeof core === 'string')) {
     const text = rawText;
     return { priority: rule.priority, raw: text.length, build: (priority) => rewriteStartTag(text, CF_OWN_ATTRIBUTES, ownAttributes(dxfId, priority, stop)) };
   }
-  const { type, extra, inner } = core as Core;
+  // any other rule is written from its structured part, with the extras of its text beside it
+  const extras: RuleExtras = rawText === undefined ? { attrs: '', exts: [] } : ruleExtras(rawText);
+  const { type, extra, inner, link } = core as Core;
+  const list = link + extras.exts.join('');
   return {
     priority: rule.priority,
-    raw: 0,
-    build: (priority) => `<cfRule type="${type}"${ownAttributes(dxfId, priority, stop)}${extra}${inner === '' ? '/>' : `>${inner}</cfRule>`}`,
+    raw: rawText === undefined ? 0 : rawText.length,
+    build: (priority) => {
+      const body = `${inner}${list === '' ? '' : `<extLst>${list}</extLst>`}`;
+      return `<cfRule type="${type}"${ownAttributes(dxfId, priority, stop)}${extra}${extras.attrs}${body === '' ? '/>' : `>${body}</cfRule>`}`;
+    },
   };
 }
 
 /** What a rule is written from when it has no valid original text, or the reason it cannot be written. */
 function prepareStructured(rule: SpreadsheetCfRule & Record<string, unknown>, anchor: string, ctx: CfWriteContext, upper: Shared): Core | string {
-  const made = (type: string, extra: string, inner: string): Core => ({ type, extra, inner });
+  const made = (type: string, extra: string, inner: string, link = ''): Core => ({ type, extra, inner, link });
   switch (rule.kind) {
     case 'cellIs': {
       const operator = rule.operator;
@@ -300,7 +317,7 @@ function prepareStructured(rule: SpreadsheetCfRule & Record<string, unknown>, an
       const maxLength = length(rule.maxLength);
       if (minLength === null || maxLength === null) return 'its minimum or maximum length is not a whole number from 0 to 100';
       const attrs = `${minLength === undefined ? '' : ` minLength="${minLength}"`}${maxLength === undefined ? '' : ` maxLength="${maxLength}"`}${rule.showValue === false ? ' showValue="0"' : ''}`;
-      return made('dataBar', '', `<dataBar${attrs}>${min}${max}${color}</dataBar>${linkXml(rule.extId, ctx, upper)}`);
+      return made('dataBar', '', `<dataBar${attrs}>${min}${max}${color}</dataBar>`, linkXml(rule.extId, ctx, upper));
     }
     case 'iconSet': {
       const name = rule.iconSet;
@@ -309,7 +326,7 @@ function prepareStructured(rule: SpreadsheetCfRule & Record<string, unknown>, an
       const thresholds = Array.isArray(rule.thresholds) ? (rule.thresholds as unknown[]).map(cfvoXml) : [];
       if (thresholds.length !== count || thresholds.some((t) => t === undefined)) return `an icon set of ${count} icons has ${count} valid thresholds`;
       const attrs = ` iconSet="${name as string}"${rule.showValue === false ? ' showValue="0"' : ''}${rule.percent === false ? ' percent="0"' : ''}${rule.reverse === true ? ' reverse="1"' : ''}`;
-      return made('iconSet', '', `<iconSet${attrs}>${thresholds.join('')}</iconSet>${linkXml(rule.extId, ctx, upper)}`);
+      return made('iconSet', '', `<iconSet${attrs}>${thresholds.join('')}</iconSet>`, linkXml(rule.extId, ctx, upper));
     }
     case 'opaque':
       return 'it is kept as written only, and has no valid original text';
@@ -373,9 +390,9 @@ export function conditionalFormattingXml(blocks: unknown, ctx: CfWriteContext): 
   // the priorities: as the model has them when all are whole numbers of 32 bits, else 1.. in the order of the priority (an invalid one last), ties in the order of the model
   const all = kept.flatMap((b) => b.rules);
   let numbers: number[];
-  if (all.every((r) => isInt32(r.priority))) numbers = all.map((r) => r.priority as number);
+  if (all.every((r) => valid(r.priority))) numbers = all.map((r) => r.priority as number);
   else {
-    const order = all.map((_, i) => i).sort((a, b) => (isInt32(all[a].priority) ? (all[a].priority as number) : Infinity) - (isInt32(all[b].priority) ? (all[b].priority as number) : Infinity) || a - b);
+    const order = all.map((_, i) => i).sort((a, b) => (isInt32(all[a].priority) ? all[a].priority : Infinity) - (isInt32(all[b].priority) ? all[b].priority : Infinity) || a - b);
     numbers = new Array<number>(all.length);
     order.forEach((i, rank) => (numbers[i] = rank + 1));
   }

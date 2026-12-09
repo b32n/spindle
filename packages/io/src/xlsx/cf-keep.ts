@@ -1,9 +1,10 @@
 import { cfRuleProblem } from './cf-check';
-import { CF_OWN_ATTRIBUTES, MAX_CF_RAW_CHARS, readStartTag } from './cf-values';
+import { CF_EXT_ID_URI, CF_GUID, CF_MODELLED_ATTRIBUTES, CF_OWN_ATTRIBUTES, MAX_CF_RAW_CHARS, readStartTag } from './cf-values';
+import { flat } from './read/capped';
 import { unsafeMarkup } from './opaque/closure';
 import { namespaceOf, scanXml, type SaxAttrs } from './read/sax';
 import { strictElementProblem } from './write/strict-xml';
-import { namespaceCode, NOT_XML, type XmlElement } from './xml';
+import { isMain, namespaceCode, NOT_XML, type XmlElement } from './xml';
 
 // ---------------------------------------------------------------------------
 // What a rule kept as written must be to be kept (S17): ONE predicate for the reader (which keeps the text of a rule the editor does not fully model), the writer (which writes it back) and the loss detector (which says
@@ -33,10 +34,10 @@ export function parseRuleXml(xml: string): XmlElement | undefined {
     close() {
       stack.pop();
     },
-    // (only the text of an `ext` matters to the check: the schema allows none there)
+    // (only the text of an `ext` matters to the check: the schema allows none there; the text of an `id` is the GUID of the link to the Excel 2010 twin)
     text(chunk) {
       const top = stack[stack.length - 1];
-      if (top !== undefined && top.name === 'ext' && top.text.length <= MAX_CF_RAW_CHARS) top.text += chunk;
+      if (top !== undefined && (top.name === 'ext' || top.name === 'id') && top.text.length <= MAX_CF_RAW_CHARS) top.text += chunk;
     },
   });
   return root;
@@ -84,4 +85,67 @@ export function withoutComments(xml: string): string {
     at = xml.indexOf('<!--', from);
   }
   return out + xml.slice(from);
+}
+
+
+/**
+ * The `x14:id` link of a `cfRule`'s own extension list: the GUID when `ext` is the one extension with the uri `CF_EXT_ID_URI` holding only an `x14:id` with a GUID, `undefined` for anything else.
+ * (The reader models the link as `extId`, and the writer makes it again from `extId`, so a rule kept as written is not given it twice.)
+ */
+export function extLink(ext: XmlElement): string | undefined {
+  if (!isMain(ext) || ext.attrs.uri?.toUpperCase() !== CF_EXT_ID_URI || Object.keys(ext.attrs).length !== 1 || ext.children.length !== 1) return undefined;
+  const id = ext.children[0];
+  const text = id.text.trim();
+  return id.name === 'id' && id.ns === 'x14' && Object.keys(id.attrs).length === 0 && id.children.length === 0 && CF_GUID.test(text) ? flat(text) : undefined;
+}
+
+/** What a rule kept as written holds that the editor does not model (see `ruleExtras`). */
+export interface RuleExtras {
+  /** Attributes for the start tag (a leading blank each): the namespace declarations of the text and the attributes the rule's type does not model. */
+  attrs: string;
+  /** The `ext` elements of its extension list as written, but the link to the Excel 2010 twin (`extLink`), which the model holds as `extId`. */
+  exts: string[];
+}
+
+/**
+ * What the text of a rule the editor MODELS holds beyond what the model holds, to be written beside the structured part (S17): the writer makes the formulas, thresholds, texts, colours and flags again from the model (a
+ * structural edit changes a formula, which the old text does not know), so the text is used for these extras only, never for a value the model owns. The text has passed `cfRawProblem`, so it is one element and valid:
+ * attributes of the schema that the type does not model (`percent` on an expression rule) and the extensions of the rule's own list. Whatever is inside a colour scale, data bar or icon set beyond the model (an extension of a
+ * threshold) is not carried (UNVERIFIED in Excel what it holds; the Excel 2010 form of a bar or set is the sheet's kept extension list, which is not touched). Linear: one scan, positions from the scanner.
+ */
+export function ruleExtras(raw: string): RuleExtras {
+  const none: RuleExtras = { attrs: '', exts: [] };
+  const tag = readStartTag(raw);
+  const tree = parseRuleXml(raw);
+  if (tag === undefined || tree === undefined) return none;
+  const allowed = CF_MODELLED_ATTRIBUTES.get(tree.attrs.type as string) ?? CF_OWN_ATTRIBUTES;
+  const attrs = tag.attrs.filter((a) => (a.name.startsWith('xmlns:') ? true : !allowed.has(a.name) && a.name !== 'xmlns' && a.name !== 'type')).map((a) => ` ${a.text}`).join('');
+  // (the spans of the `ext` elements of the first extension list, which is a child of the rule: found with the scanner's offsets, in the order of the tree's)
+  const spans: Array<[number, number]> = [];
+  let depth = 0;
+  let list = false;
+  let listDone = false;
+  let open = 0;
+  scanXml(raw, {
+    open(name, _attrs, _selfClosing, start) {
+      depth++;
+      if (depth === 2 && name === 'extLst' && !listDone) list = true;
+      else if (depth === 3 && list) open = start;
+    },
+    close(_name, end) {
+      if (depth === 3 && list) spans.push([open, end]);
+      else if (depth === 2 && list) {
+        list = false;
+        listDone = true;
+      }
+      depth--;
+    },
+  });
+  const extLst = tree.children.find((c) => c.name === 'extLst');
+  const exts: string[] = [];
+  (extLst?.children ?? []).forEach((ext, i) => {
+    // (the tree and the scan see the same elements, so there is a span for each `ext`)
+    if (extLink(ext) === undefined) exts.push(raw.slice(spans[i][0], spans[i][1]));
+  });
+  return { attrs, exts };
 }

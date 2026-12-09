@@ -657,7 +657,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
                 // (any number of blocks; one of another namespace is not one)
                 const ns = namespaceCode(namespaceOf(scope, qname));
                 if (ns === 'main' || ns === '') {
-                  cf ??= new CfReader({ colors: ctx.colors, formats, budget, label, name, warn: ctx.warn, text: text as string });
+                  cf ??= new CfReader({ colors: ctx.colors, formats, budget, label, name, warn: ctx.warnSheet ?? ctx.warn, text: text as string });
                   cf.openBlock(attrs);
                 } else top = '';
               }

@@ -233,12 +233,20 @@ describe('the blocks and the priorities', () => {
     );
   });
 
-  it('writes the priorities as the model has them when every one is a whole number of 32 bits (the same one in two blocks, negative ones too)', () => {
+  it('writes the priorities as the model has them when every one is a whole number of 32 bits that is 1 or more (the same one in two blocks)', () => {
     const { xml } = write([
       { ranges: [A1], rules: [{ kind: 'duplicateValues', priority: 5 }] },
-      { ranges: [A1], rules: [{ kind: 'duplicateValues', priority: 5 }, { kind: 'duplicateValues', priority: -2147483648 }, { kind: 'duplicateValues', priority: 2147483647 }] },
+      { ranges: [A1], rules: [{ kind: 'duplicateValues', priority: 5 }, { kind: 'duplicateValues', priority: 1 }, { kind: 'duplicateValues', priority: 2147483647 }] },
     ]);
-    expect([...(xml as string).matchAll(/priority="(-?\d+)"/g)].map((m) => m[1])).toEqual(['5', '5', '-2147483648', '2147483647']);
+    expect([...(xml as string).matchAll(/priority="(-?\d+)"/g)].map((m) => m[1])).toEqual(['5', '5', '1', '2147483647']);
+  });
+
+  it('numbers the rules 1.. in the order of their priority when one is 0 or less (the editor does not write what it cannot say Excel reads)', () => {
+    const { xml } = write([
+      { ranges: [A1], rules: [{ kind: 'duplicateValues', priority: 5 }, { kind: 'duplicateValues', priority: 0 }] },
+      { ranges: [A1], rules: [{ kind: 'duplicateValues', priority: -2147483648 }, { kind: 'duplicateValues', priority: 2147483647 }] },
+    ]);
+    expect([...(xml as string).matchAll(/priority="(-?\d+)"/g)].map((m) => m[1])).toEqual(['3', '2', '1', '4']);
   });
 
   it('numbers the rules 1.. in the order of their priority when one is not valid (an invalid one last, ties in the order of the model)', () => {
@@ -261,6 +269,7 @@ describe('the differential formats', () => {
           { kind: 'duplicateValues', priority: 4 },
           { kind: 'duplicateValues', priority: 5, format: {} },
           // (what a differential format may not carry is not written: the font face, the size, the alignment, the wrap)
+          { kind: 'duplicateValues', priority: 7, format: { style: { border: {}, fontFamily: undefined } } },
           { kind: 'duplicateValues', priority: 6, format: { style: { fontFamily: 'Arial', fontSize: 20, horizontalAlign: 'center', wrapText: true, italic: true }, numberFormat: 5, extra: 1 } },
         ],
       },
@@ -270,11 +279,13 @@ describe('the differential formats', () => {
       ['uniqueValues', '0', '2'],
       ['duplicateValues', '1', '3'],
       ['duplicateValues', undefined, '4'],
-      ['duplicateValues', '2', '5'],
+      ['duplicateValues', undefined, '5'],
+      ['duplicateValues', undefined, '7'],
       ['duplicateValues', '1', '6'],
     ]);
     const dxfs = dxfsOf(styles);
-    expect(dxfs.map((d) => d.children.map((c) => c.name))).toEqual([['font', 'numFmt', 'fill', 'border'], ['font'], []]);
+    // (no empty dxf: a format that models nothing has no dxfId)
+    expect(dxfs.map((d) => d.children.map((c) => c.name))).toEqual([['font', 'numFmt', 'fill', 'border'], ['font']]);
     expect(dxfs[0].children[3].children.map((c) => c.name)).toEqual(['left', 'bottom']);
   });
 
@@ -319,10 +330,44 @@ describe('the link to the Excel 2010 twin', () => {
 });
 
 describe('rules kept as written', () => {
-  it('writes the text as it came with the start tag rewritten: the model\'s priority and stop flag and dxfId, in place of the file\'s', () => {
+  it('writes a rule the editor models from its structured part, whatever its kept text says (a structural edit changed the formula): the formula, the thresholds, the flags and the start tag are the model\'s', () => {
     const rule = { kind: 'top10', rank: 9, priority: 7, stopIfTrue: true, format: { style: { bold: true } }, raw: '<cfRule type="top10" rank="3" bottom="1" priority="1" dxfId="5"/>' };
-    // (the raw text is the file's: the structured fields say 9, and the raw says 3: the raw is what is written, only its start tag follows the model)
+    expect(ruleXml(rule)).toBe('<cfRule type="top10" dxfId="0" priority="7" stopIfTrue="1" rank="9"/>');
+    // (a range moved by an insert: the formula the editor renders for the anchor A2 is what is written, not the file's A1)
+    const expr = { kind: 'expression', formula: 'A2>1', priority: 1, raw: '<cfRule type="expression" priority="1" xmlns:x14="urn:x14"><formula>A1&gt;1</formula><extLst><ext uri="{a}"><any/></ext></extLst></cfRule>' };
+    const { xml, report } = one(expr, [{ startRow: 1, startCol: 0, endRow: 5, endCol: 0 }]);
+    expect(report.messages()).toEqual([]);
+    expect(xml).toBe('<conditionalFormatting sqref="A2:A6"><cfRule type="expression" priority="1" xmlns:x14="urn:x14"><formula>A2&gt;1</formula><extLst><ext uri="{a}"><any/></ext></extLst></cfRule></conditionalFormatting>');
+    // (thresholds and colours too: the colour scale of the model, with the extension of the text kept)
+    const scale = { kind: 'colorScale', priority: 2, stops: [{ value: value('min'), color: '#112233' }, { value: value('formula', 'B2'), color: '#445566' }], raw: '<cfRule type="colorScale" priority="2"><colorScale><cfvo type="min"/><cfvo type="formula" val="B1"/><color rgb="FF000000"/><color rgb="FF000000"/></colorScale><extLst><ext uri="{b}"><any/></ext></extLst></cfRule>' };
+    expect(ruleXml(scale)).toBe('<cfRule type="colorScale" priority="2"><colorScale><cfvo type="min"/><cfvo type="formula" val="B2"/><color rgb="FF112233"/><color rgb="FF445566"/></colorScale><extLst><ext uri="{b}"><any/></ext></extLst></cfRule>');
+  });
+
+  it('carries the attributes the type does not model and the namespace declarations of the text beside the structured part, and not the attributes the model owns (a text rule\'s own formula is made again)', () => {
+    const rule = { kind: 'expression', formula: 'B1>0', priority: 4, raw: '<cfRule xmlns:q="urn:q" type="expression" priority="1" dxfId="9" stopIfTrue="1" percent="1" bottom="0"><formula>A1</formula></cfRule>' };
+    expect(ruleXml(rule)).toBe('<cfRule type="expression" priority="4" xmlns:q="urn:q" percent="1" bottom="0"><formula>B1&gt;0</formula></cfRule>');
+    const text = { kind: 'containsText', match: 'beginsWith', text: 'a', priority: 1, raw: '<cfRule type="beginsWith" operator="beginsWith" text="b" priority="3"><formula>LEFT(Z9,1)="b"</formula></cfRule>' };
+    expect(ruleXml(text)).toBe('<cfRule type="beginsWith" priority="1" operator="beginsWith" text="a"><formula>LEFT(A1,LEN("a"))="a"</formula></cfRule>');
+  });
+
+  it('writes the link of a data bar once, made again from extId, with the other extensions of the text beside it, and drops the text\'s own link when the sheet\'s list does not hold the GUID', () => {
+    const guid = '{E1B1C2D3-0001-4A00-8000-000000000001}';
+    const own = `<ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${guid}</x14:id></ext>`;
+    const raw = `<cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar><extLst>${own}<ext uri="{c}"><any/></ext></extLst></cfRule>`;
+    const bar = { kind: 'dataBar', min: value('min'), max: value('max'), color: '#638ec6', extId: guid, priority: 1, raw };
+    const bare = '<cfRule type="dataBar" priority="1"><dataBar><cfvo type="min"/><cfvo type="max"/><color rgb="FF638EC6"/></dataBar>';
+    expect(write([{ ranges: [A1], rules: [bar] }], `<extLst>${guid}</extLst>`).xml).toContain(`${bare}<extLst>${own}<ext uri="{c}"><any/></ext></extLst></cfRule>`);
+    expect(write([{ ranges: [A1], rules: [bar] }]).xml).toContain(`${bare}<extLst><ext uri="{c}"><any/></ext></extLst></cfRule>`);
+  });
+
+  it('writes a rule kept as written only (an opaque one) as its text with the start tag rewritten: the model\'s priority and stop flag and dxfId, in place of the file\'s', () => {
+    const rule = { kind: 'opaque', priority: 7, stopIfTrue: true, format: { style: { bold: true } }, raw: '<cfRule type="top10" rank="3" bottom="1" priority="1" dxfId="5"/>' };
     expect(ruleXml(rule)).toBe('<cfRule type="top10" rank="3" bottom="1" dxfId="0" priority="7" stopIfTrue="1"/>');
+  });
+
+  it('writes a modelled rule whose structured part is not valid from its kept text, when that is valid', () => {
+    const rule = { kind: 'top10', rank: 0, priority: 7, raw: '<cfRule type="top10" rank="3" bottom="1" priority="1"/>' };
+    expect(ruleXml(rule)).toBe('<cfRule type="top10" rank="3" bottom="1" priority="7"/>');
   });
 
   it('refuses a rule kept as written that would make the file invalid, falling back to the structured part, and leaves out one that has none', () => {
@@ -557,15 +602,22 @@ describe('through the writer and back through the reader', () => {
   });
 });
 
+/**
+ * The conditional formats of the sheets with the kept text of a rule the editor models reduced to whether there is one (the writer makes such a rule from what it models, with the extras of that text after the attributes it
+ * writes itself, so the order of the attributes in the text may be the writer's: from the second open on it does not change). The text of a rule kept as written only (`opaque`) is compared as it is.
+ */
+const plain = (sheets: SpreadsheetSheet[]) => sheets.map((s) => (s.conditionalFormats ?? []).map((b) => ({ ...b, rules: b.rules.map((r) => (r.kind === 'opaque' || r.raw === undefined ? r : { ...r, raw: 'kept' })) })));
+
 describe('read(write(read(x))) is read(x)', () => {
   const sameAgain = async (first: Awaited<ReturnType<typeof importXlsx>>): Promise<void> => {
     const { bytes, problems } = await exported(asInput(first));
     expect(problems).toEqual([]);
     const second = await importXlsx(bytes);
-    expect(second.sheets.map((s) => s.conditionalFormats)).toEqual(first.sheets.map((s) => s.conditionalFormats));
-    // (and a third time: the text of a rule kept as written does not change)
+    // (the formula of a text rule is the one the editor makes for its text, so the file's own, kept as `raw`, is not written back: the rule is the same without it)
+    expect(plain(second.sheets)).toEqual(plain(first.sheets));
+    // (and a third time: what the writer wrote does not change)
     const third = await importXlsx((await exported(asInput(second))).bytes);
-    expect(third.sheets.map((s) => s.conditionalFormats)).toEqual(first.sheets.map((s) => s.conditionalFormats));
+    expect(third.sheets.map((s) => s.conditionalFormats)).toEqual(second.sheets.map((s) => s.conditionalFormats));
   };
 
   it.each(['cf-basic.xlsx', 'cf-x14.xlsx'])('%s', async (file) => {
@@ -575,7 +627,8 @@ describe('read(write(read(x))) is read(x)', () => {
   });
 
   it('a file written here with every kind, and kept rules with namespaces, odd attribute order and a dxf order that changes', async () => {
-    const odd = (n: number, dxf: number) => `<cfRule dxfId="${dxf}" priority="${n}" operator="beginsWith" type="beginsWith" text="a"><formula>LEFT(G1,1)="a"</formula></cfRule>`;
+    // (a top 10 rule with an attribute of the schema that its type does not model: the rule is applied and keeps its element; the attributes are in an order a producer may use)
+    const odd = (n: number, dxf: number) => `<cfRule dxfId="${dxf}" priority="${n}" rank="3" equalAverage="1" type="top10"/>`;
     const zip = await JSZip.loadAsync(corpus('cf-basic.xlsx'));
     const sheet = (await zip.file('xl/worksheets/sheet1.xml')?.async('string')) as string;
     const styles = (await zip.file('xl/styles.xml')?.async('string')) as string;
@@ -584,8 +637,11 @@ describe('read(write(read(x))) is read(x)', () => {
     zip.file('xl/styles.xml', styles);
     const bytes = await zip.generateAsync({ type: 'uint8array' });
     const first = await importXlsx(bytes);
-    expect(first.sheets[0].conditionalFormats?.slice(-1)[0]?.rules.map((r) => r.raw)).toEqual(['<cfRule operator="beginsWith" type="beginsWith" text="a"><formula>LEFT(G1,1)="a"</formula></cfRule>', '<cfRule operator="beginsWith" type="beginsWith" text="a"><formula>LEFT(G1,1)="a"</formula></cfRule>']);
+    expect(first.sheets[0].conditionalFormats?.slice(-1)[0]?.rules.map((r) => r.raw)).toEqual(['<cfRule rank="3" equalAverage="1" type="top10"/>', '<cfRule rank="3" equalAverage="1" type="top10"/>']);
     await sameAgain(first);
+    // (written from what the editor models, with the extra attribute after the ones it writes: the text of the element is the writer's from then on)
+    const second = await importXlsx((await exported(asInput(first))).bytes);
+    expect(second.sheets[0].conditionalFormats?.slice(-1)[0]?.rules.map((r) => r.raw)).toEqual(['<cfRule type="top10" rank="3" equalAverage="1"/>', '<cfRule type="top10" rank="3" equalAverage="1"/>']);
   });
 });
 
@@ -611,7 +667,7 @@ describe('every fixture of the corpus and of the e2e files', () => {
       expect([file, await validateXlsxPackage(bytes)]).toEqual([file, []]);
       expect([file, warnings.filter((w) => w.startsWith('xlsx.cf.'))]).toEqual([file, []]);
       const second = await importXlsx(bytes);
-      expect([file, second.sheets.map((s) => s.conditionalFormats)]).toEqual([file, first.sheets.map((s) => s.conditionalFormats)]);
+      expect([file, plain(second.sheets)]).toEqual([file, plain(first.sheets)]);
       if (first.sheets.some((s) => s.conditionalFormats !== undefined)) withFormats++;
     }
     expect(withFormats).toBeGreaterThanOrEqual(2);

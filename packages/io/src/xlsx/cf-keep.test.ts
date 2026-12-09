@@ -1,4 +1,4 @@
-import { cfRawProblem, cfTreeProblem, parseRuleXml, withoutComments } from './cf-keep';
+import { cfRawProblem, cfTreeProblem, extLink, parseRuleXml, ruleExtras, withoutComments } from './cf-keep';
 import { MAX_CF_RAW_CHARS } from './cf-values';
 
 // The one predicate of what a rule kept as written must be (the reader, the writer and the loss detector all use it): the tree of the schema's check with the model's own attributes put right, and the text checks the writer makes.
@@ -53,5 +53,32 @@ describe('withoutComments', () => {
     expect(withoutComments('<a/>')).toBe('<a/>');
     expect(withoutComments('<a><!-- never closed')).toBe('<a><!-- never closed');
     expect(withoutComments('<a><!-- 1 --><!-- never closed')).toBe('<a><!-- never closed');
+  });
+});
+
+describe('extLink and ruleExtras', () => {
+  const guid = '{E1B1C2D3-0001-4A00-8000-000000000001}';
+  const link = `<ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${guid}</x14:id></ext>`;
+  const other = '<ext uri="{c}"><any a="1"/></ext>';
+
+  it('extLink is the GUID of the link of a rule to its Excel 2010 twin, and nothing for any other extension', () => {
+    const ext = (xml: string) => parseRuleXml(`<cfRule ${MAIN} type="duplicateValues" priority="1"><extLst>${xml}</extLst></cfRule>`)?.children[0].children[0];
+    expect(extLink(ext(link) as never)).toBe(guid);
+    expect(extLink(ext(other) as never)).toBeUndefined();
+    expect(extLink(ext(link.replace('{B025', '{B026')) as never)).toBeUndefined();
+    expect(extLink(ext(link.replace(guid, 'x')) as never)).toBeUndefined();
+  });
+
+  it('gives the attributes the type does not model and the namespace declarations, and the extensions but the link, as written', () => {
+    const raw = `<cfRule xmlns:q="urn:q" ${MAIN} type="expression" priority="1" dxfId="2" stopIfTrue="1" percent="1"><formula>A1</formula><extLst>${other}${link}<ext uri="{d}"><x/></ext></extLst></cfRule>`;
+    expect(ruleExtras(raw)).toEqual({ attrs: ' xmlns:q="urn:q" percent="1"', exts: [other, '<ext uri="{d}"><x/></ext>'] });
+    // (a type with modelled attributes: they are the model's, not extras)
+    expect(ruleExtras('<cfRule type="top10" priority="1" rank="3" percent="1" bottom="1" aboveAverage="0"/>')).toEqual({ attrs: ' aboveAverage="0"', exts: [] });
+  });
+
+  it('gives only the first extension list, nothing for a type it does not know the attributes of but the ones of the model, and nothing for text that is no element', () => {
+    expect(ruleExtras(`<cfRule type="x" priority="1" foo="1"><extLst>${other}</extLst><extLst>${other}${other}</extLst></cfRule>`)).toEqual({ attrs: ' foo="1"', exts: [other] });
+    expect(ruleExtras('not xml')).toEqual({ attrs: '', exts: [] });
+    expect(ruleExtras('<cfRule type="duplicateValues" priority="1"/>')).toEqual({ attrs: '', exts: [] });
   });
 });

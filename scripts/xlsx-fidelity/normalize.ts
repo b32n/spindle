@@ -323,7 +323,11 @@ export function normalizeWorkbook(data: unknown): JsonObject {
         };
         for (const [key, value] of Object.entries(r)) {
           if (key === 'id' || key === 'ranges') continue;
-          if (key === 'formula') out.formula = formulaJson(value);
+          // (the anchor is the ids of a cell, which are random: the cell it is at)
+          if (key === 'anchor') {
+            const [row, col] = [rowOf(asObj(value).rowId), colOf(asObj(value).colId)];
+            out.anchor = row === undefined || col === undefined ? 'orphaned' : cellAddress(row, col);
+          } else if (key === 'formula') out.formula = formulaJson(value);
           else if (key === 'formulas') out.formulas = asArray(value).map(formulaJson);
           else if (key === 'min' || key === 'max') out[key] = valueJson(value);
           else if (key === 'thresholds') out.thresholds = asArray(value).map(valueJson);

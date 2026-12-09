@@ -25,6 +25,8 @@ const uint: Check = (v) => xsdInteger(v, 0, UINT_MAX) !== undefined;
 const int: Check = (v) => xsdInteger(v, INT_MIN, INT_MAX) !== undefined;
 const num: Check = (v) => parseDecimal(v) !== undefined;
 const text: Check = () => true;
+// (`ST_UnsignedIntHex` of sml.xsd: `xsd:hexBinary` of length 4, that is eight hexadecimal digits, as `AARRGGBB`; the schema gives CT_Color no choice among rgb, theme, indexed and auto, so none is checked)
+const hex8: Check = (v) => /^[0-9A-Fa-f]{8}$/.test(v);
 const oneOf =
   (set: ReadonlySet<string>): Check =>
   (v) =>
@@ -55,7 +57,7 @@ const SPECS: ReadonlyMap<string, Spec> = new Map<string, Spec>([
   ['dataBar', { attrs: new Map<string, Check>([['minLength', uint], ['maxLength', uint], ['showValue', bool]]), children: ['cfvo', 'color'] }],
   ['iconSet', { attrs: new Map<string, Check>([['iconSet', oneOf(new Set(CF_ICON_SETS.keys()))], ['showValue', bool], ['percent', bool], ['reverse', bool]]), children: ['cfvo'] }],
   ['cfvo', { attrs: new Map<string, Check>([['type', oneOf(CF_VALUE_TYPES)], ['val', text], ['gte', bool]]), required: ['type'], children: ['extLst'] }],
-  ['color', { attrs: new Map<string, Check>([['rgb', text], ['theme', uint], ['indexed', uint], ['auto', bool], ['tint', num]]), children: [] }],
+  ['color', { attrs: new Map<string, Check>([['rgb', hex8], ['theme', uint], ['indexed', uint], ['auto', bool], ['tint', num]]), children: [] }],
   ['extLst', { attrs: new Map(), children: ['ext'] }],
 ]);
 

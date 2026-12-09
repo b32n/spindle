@@ -841,7 +841,7 @@ describe('conditional formatting, validation, comments and links', () => {
             `<cfRule type="colorScale" priority="4">${stop(3)}</cfRule><cfRule type="dataBar" priority="5">${dataBar}</cfRule><cfRule type="beginsWith" priority="6" text="a"><formula>LEFT(A1,1)="a"</formula></cfRule><cfRule type="timePeriod" priority="7" timePeriod="today"/></conditionalFormatting>` +
             // kept as written: a rank of 0, a colour scale of four, a rule with no priority; not kept (the file format does not allow them): an unknown type, a cellIs with no operator
             `<conditionalFormatting sqref="B1"><cfRule type="futureKind" priority="8"/><cfRule type="top10" priority="9" rank="0"/><cfRule type="colorScale" priority="10">${stop(4)}</cfRule><cfRule type="cellIs" priority="11"><formula>1</formula></cfRule><cfRule type="expression"><formula>1</formula></cfRule></conditionalFormatting>` +
-            // a pivot block (every rule is kept as written, when its element is valid), a block with no usable range (not kept: not counted), a block of another namespace (not read), and a rule of another namespace inside a block
+            // a pivot block (every rule is kept as written, when its element is valid), a block with no usable range (its rules are not kept: counted as lost), a block of another namespace (not read), and a rule of another namespace inside a block
             '<conditionalFormatting sqref="D1" pivot="1"><cfRule type="top10" priority="12" rank="1"/></conditionalFormatting>' +
             '<conditionalFormatting sqref="not a range"><cfRule type="futureKind" priority="13"/></conditionalFormatting>' +
             '<conditionalFormatting><cfRule type="futureKind" priority="14"/></conditionalFormatting>' +
@@ -863,12 +863,18 @@ describe('conditional formatting, validation, comments and links', () => {
     });
     expect(item(report, 'xlsx.cf.unsupported')).toEqual({
       id: 'xlsx.cf.unsupported',
-      label: 'conditional formatting rule(s) the file format does not define',
-      count: 2,
+      label: 'conditional formatting rule(s) or block element(s) that cannot be kept',
+      // (the unknown type and the cellIs with no operator, the rule of each of the two blocks with no usable range, and the foreign rule inside the block F1)
+      count: 2 + 2 + 1,
       where: ['K'],
-      effect: 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid',
+      effect: 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid; a block with no range of the sheet loses its rules, and an extension list or a foreign element inside a block is not kept',
       state: 'lost',
     });
+  });
+
+  it('reports the extension list of a block as lost (xlsx.cf.unsupported), as the reader does not keep it', async () => {
+    const bytes = await build({ sheets: [{ name: 'E', tail: '<conditionalFormatting sqref="A1"><cfRule type="duplicateValues" priority="1"/><extLst><ext uri="u"><e/></ext></extLst></conditionalFormatting>' }] });
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.cf.unsupported')).toMatchObject({ count: 1, where: ['E'], state: 'lost' });
   });
 
   it('reports custom-formula validation, messages and references to another sheet (main and x14 markup)', async () => {
