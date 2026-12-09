@@ -331,6 +331,13 @@ describe('colorScale', () => {
     expect(scaleColor(0, [{ at: -1e308, color: '#000000' }, { at: 1e308, color: '#ffffff' }])).toBe('#808080');
   });
 
+  it('a percent threshold of +-1e308 over finite data is no threshold: the rule is not applied, no colour is NaN', () => {
+    const percent = (...values: number[]): CfKind => ({ kind: 'colorScale', stops: values.map((value, i) => ({ value: { type: 'percent' as const, value }, color: i === 0 ? '#000000' : '#ffffff' })) });
+    for (const v of [[1e308, 100], [-1e308, 100], [0, 1e308], [0, -1e308], [-1e308, 1e308]]) {
+      expect(fills(one([1, 2, 3], percent(...v)), 3)).toEqual([undefined, undefined, undefined]);
+    }
+  });
+
   it('a stop whose formula asks for more than a run may blocks the rule, as a rule of an expression is', () => {
     const f = one([10, 20, 30], (m) => ({ kind: 'colorScale', stops: [{ value: { type: 'formula', formula: m('LEN(REPT("a",$B$1))') }, color: '#000000' }, { value: { type: 'max' }, color: '#ffffff' }] }), (x) => x.put(1, [1e9]));
     const paint = f.paint();
@@ -383,6 +390,13 @@ describe('dataBar', () => {
   it('takes minLength and maxLength from the rule, and cuts values past the ends', () => {
     expect(lengths(one([0, 50, 100], bar({ minLength: 0, maxLength: 100 })), 3)).toEqual([0, 0.5, 1]);
     expect(lengths(one([-20, 0, 25, 50, 100], bar({ min: { type: 'num', value: 0 }, max: { type: 'num', value: 50 } })), 5)).toEqual([0.1, 0.1, 0.5, 0.9, 0.9]);
+  });
+
+  it('a percent end of +-1e308 over finite data draws no bar (no length is NaN), and num ends of -1e308 and 1e308 put 0 in the middle', () => {
+    for (const [min, max] of [[1e308, 100], [-1e308, 100], [0, 1e308], [0, -1e308], [-1e308, 1e308]]) {
+      expect(lengths(one([1, 2, 3], bar({ min: { type: 'percent', value: min }, max: { type: 'percent', value: max } })), 3)).toEqual([undefined, undefined, undefined]);
+    }
+    expect(lengths(one([0], bar({ min: { type: 'num', value: -1e308 }, max: { type: 'num', value: 1e308 } })), 1)).toEqual([0.5]);
   });
 
   it('draws negative values as any value between the ends (no axis: an approximation), and the longest bar when the ends are the same', () => {

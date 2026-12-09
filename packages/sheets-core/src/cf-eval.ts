@@ -299,6 +299,11 @@ export function mixColors(from: string, to: string, t: number): string {
   return `#${hex(0)}${hex(1)}${hex(2)}`;
 }
 
+/** How far `value` is from `from` towards `to` (`from` below `to`), as a fraction: a span that overflows, 1e308 over -1e308, is Infinity, so the halves of its ends are used (the same fraction). */
+function fractionBetween(value: number, from: number, to: number): number {
+  return Number.isFinite(to - from) ? (value - from) / (to - from) : (value / 2 - from / 2) / (to / 2 - from / 2);
+}
+
 /**
  * The colour of a colour scale at `value`: `stops` are the stops' numbers and colours, lowest first; a value at or below the first has its colour and a value at or above the last has the last's. Stops that
  * are not in order (a threshold the data put under the one before) are made so by taking the highest so far.
@@ -309,8 +314,7 @@ export function scaleColor(value: number, stops: ReadonlyArray<{ at: number; col
   if (value <= prev) return stops[0].color;
   for (let i = 1; i <= last; i++) {
     const at = Math.max(prev, stops[i].at);
-    // (a span that overflows, 1e308 over -1e308, is Infinity: the halves of its ends give the same fraction)
-    if (value < at) return mixColors(stops[i - 1].color, stops[i].color, Number.isFinite(at - prev) ? (value - prev) / (at - prev) : (value / 2 - prev / 2) / (at / 2 - prev / 2));
+    if (value < at) return mixColors(stops[i - 1].color, stops[i].color, fractionBetween(value, prev, at));
     prev = at;
   }
   return stops[last].color;
@@ -858,7 +862,7 @@ class Painter implements CfPainter {
       if ((this.taken & CF_BAR) === 0) {
         const [minLength, maxLength] = [rule.minLength ?? CF_DEFAULT_BAR_MIN, rule.maxLength ?? CF_DEFAULT_BAR_MAX];
         // (between the two ends; a value past one is cut to it; when the ends are the same the bar is the longest)
-        const t = hi <= lo ? 1 : Math.min(1, Math.max(0, (value - lo) / (hi - lo)));
+        const t = hi <= lo ? 1 : Math.min(1, Math.max(0, fractionBetween(value, lo, hi)));
         const paint = this.target();
         paint.bar = { length: (minLength + (maxLength - minLength) * t) / 100, color: rule.color };
         if (rule.showValue === false) paint.hideText = true;
@@ -977,7 +981,11 @@ class Painter implements CfPainter {
     if (values === undefined) return walked;
     if (walked.sorted.length === 0) return undefined;
     const stats: Stats = { ...walked };
-    stats.thresholds = values.map((v) => this.threshold(p, v, stats));
+    // (a number that is not finite, a percent of 1e308 of a span, is no threshold: the rule is not applied, whatever it would have given the colour or the bar)
+    stats.thresholds = values.map((v) => {
+      const n = this.threshold(p, v, stats);
+      return n !== undefined && Number.isFinite(n) ? n : undefined;
+    });
     return stats;
   }
 
