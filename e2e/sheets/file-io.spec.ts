@@ -1188,7 +1188,7 @@ test.describe('sheets: file open / download round-trips', () => {
           Array.from({ length: n }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
         ),
     };
-    // (the five 'cold' paints of a family run in fresh contexts inside ONE browser process, so what only the first paint of a process pays, WebKit's first radial gradient or first fallback glyph (317 to 335 ms for the radial one, `SVG_WEIGHTS.gradientRadialFixed` in `packages/shared/src/svg-allowlist.ts`), shows on the first paint of the process and not on the other four: the gate is on every one of the five, and the median is the calibration)
+    // (the five 'cold' paints of a family run in fresh contexts inside ONE browser process, so what only the first paint of a process pays, WebKit's first radial gradient or first fallback glyph (hundreds of milliseconds), shows on the first paint of the process and not on the other four: the gate is on every one of the five, and the median is the calibration)
     const COLD_RUNS = 5;
     const measured: string[] = [];
     const medians: number[] = [];
