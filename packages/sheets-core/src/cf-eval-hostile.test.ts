@@ -1,4 +1,5 @@
 import { resolve } from 'node:path';
+import { GROWN_FORMULAS } from './export/hostile/cf-grown-formulas';
 import { describeHeavy, runChild } from '../../io/src/xlsx/read/hostile/child';
 
 // The conditional format painter over hostile shapes, in child processes with a limited heap and a time limit (`cf-eval-probe.ts`): thousands of rules, 49,152 overlapping ranges over the whole sheet, expensive and deep
@@ -44,6 +45,17 @@ describeHeavy('the conditional format painter on hostile shapes, in child proces
     expect(survived(r)).toEqual({ status: 0, signal: null });
     expect(r.out).toMatchObject({ rules: 6, tooExpensive: 5, errors: 0, settled: 0 });
     expect(r.out.painted as number).toBeGreaterThan(0);
+  });
+
+  // (the first run of each is printed by the child: `firstRunMs`, `rssGrowthMb`)
+  it.each(Object.keys(GROWN_FORMULAS))('%s: a rule that reads a text of 32,767 characters and asks for a result far over the run is blocked at its first run, nothing like it is allocated and the child does not abort', (name) => {
+    const r = runChild<Record<string, unknown>>(PROBE, ['grown-text', name], { heapMb: 768, timeoutMs: 240_000 });
+    expect(survived(r)).toEqual({ status: 0, signal: null });
+    expect(r.out.error).toBeUndefined();
+    expect(r.out).toMatchObject({ tooExpensive: 1, errors: 1 });
+    expect(r.out.rssGrowthMb as number).toBeLessThan(100);
+    expect(r.out.firstRunMs as number).toBeLessThan(1000);
+    process.stderr.write(`grown-text ${name}: first run ${String(r.out.firstRunMs)} ms, rss +${String(r.out.rssGrowthMb)} MB\n`);
   });
 
   it('5,000 rules: the sheet holds them all and the frames cut what they have no room for (counted, not failed)', () => {

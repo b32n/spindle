@@ -2,6 +2,7 @@ import { WorkbookImpl } from '../../workbook';
 import type { SheetImpl } from '../../sheet';
 import type { CfKind, CfRule } from '../../conditional-format';
 import { formula, region } from '../../test-support/cf-fixtures';
+import { GROWN_FORMULAS } from './cf-grown-formulas';
 
 // Run by `cf-eval-hostile.test.ts` in a child process with a small heap and a time limit: the conditional format painter over the shapes a hostile file or peer can make (thousands of rules, rules over the whole sheet,
 // expensive formulas, volatile functions, other sheets and names), asked for a screenful of cells in many frames. It prints what the painter counted as one JSON line; memory and time are proved by the child
@@ -145,6 +146,22 @@ const SCENARIOS: Record<string, () => Record<string, unknown>> = {
     const texts = ['SUM(A:A)>0', 'SUMPRODUCT((A:A>0)*1)>0', 'SUM(SEQUENCE(1000000))>0', 'COUNTA(UNIQUE(SEQUENCE(1000000)))>0', 'LEN(REPT("x",30000000))>0'];
     const rules = [...texts.map((t, i) => rule(s.wb, s.sheet, i, (f) => ({ kind: 'expression', formula: f(t) }), [[0, 0, 49, 25]])), rule(s.wb, s.sheet, 9, (f) => ({ kind: 'expression', formula: f('A1>500') }), [[0, 0, 49, 25]])];
     return screen(s, rules, 50, 26, 3);
+  },
+  // a text of 32,767 characters in B1 and one rule over A1:A100 (the formula is `GROWN_FORMULAS[argv[3]]`) that asks for a result far larger than a run may make: the first run, the memory it took, and what the painter counted
+  'grown-text': () => {
+    const s = book(100);
+    s.wb.setCellValue(undefined, 0, 1, 'a'.repeat(32_767));
+    s.wb.setCellValue(undefined, 0, 2, 100_000);
+    const rules = [rule(s.wb, s.sheet, 0, (f) => ({ kind: 'expression', formula: f(GROWN_FORMULAS[process.argv[3]]) }), [[0, 0, 99, 0]])];
+    s.wb.setConditionalFormats(s.sheet.id, rules);
+    const painter = s.wb.getCfPainter(s.sheet.id);
+    const rssBefore = process.memoryUsage().rss;
+    const began = Date.now();
+    painter.begin();
+    painter.resolve(0, 0);
+    const firstRunMs = Date.now() - began;
+    for (let r = 0; r < 100; r++) painter.resolve(r, 0);
+    return { ...painter.status, firstRunMs, rssGrowthMb: Math.round((process.memoryUsage().rss - rssBefore) / 1048576) };
   },
   // a frame after an edit, 300 times: every edit moves the generation and the statistics are made again
   edits: () => {
