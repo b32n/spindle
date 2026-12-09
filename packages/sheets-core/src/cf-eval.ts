@@ -309,7 +309,8 @@ export function scaleColor(value: number, stops: ReadonlyArray<{ at: number; col
   if (value <= prev) return stops[0].color;
   for (let i = 1; i <= last; i++) {
     const at = Math.max(prev, stops[i].at);
-    if (value < at) return mixColors(stops[i - 1].color, stops[i].color, (value - prev) / (at - prev));
+    // (a span that overflows, 1e308 over -1e308, is Infinity: the halves of its ends give the same fraction)
+    if (value < at) return mixColors(stops[i - 1].color, stops[i].color, Number.isFinite(at - prev) ? (value - prev) / (at - prev) : (value / 2 - prev / 2) / (at / 2 - prev / 2));
     prev = at;
   }
   return stops[last].color;
@@ -979,7 +980,8 @@ class Painter implements CfPainter {
       case 'num':
         return v.value;
       case 'percent':
-        return min + ((max - min) * v.value) / 100;
+        // (the range of numbers that overflows, 1e308 over -1e308, is Infinity: the point is then taken between the ends, not past them)
+        return Number.isFinite(max - min) ? min + ((max - min) * v.value) / 100 : min * ((100 - v.value) / 100) + max * (v.value / 100);
       case 'percentile':
         return percentile(sorted, v.value / 100);
       default: {

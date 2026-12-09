@@ -324,6 +324,13 @@ describe('colorScale', () => {
     expect(fills(clamped, 3)).toEqual(['#000000', '#808080', '#ffffff']);
   });
 
+  it('a range of numbers whose span overflows (1e308 and -1e308) puts 0 in the middle: the span is not Infinity', () => {
+    expect(fills(one([1e308, -1e308, 0], two('#000000', '#ffffff')), 3)).toEqual(['#ffffff', '#000000', '#808080']);
+    const percent = one([1e308, -1e308, 0], { kind: 'colorScale', stops: [{ value: { type: 'percent', value: 0 }, color: '#000000' }, { value: { type: 'percent', value: 50 }, color: '#ff0000' }, { value: { type: 'percent', value: 100 }, color: '#ffffff' }] });
+    expect(fills(percent, 3)).toEqual(['#ffffff', '#000000', '#ff0000']);
+    expect(scaleColor(0, [{ at: -1e308, color: '#000000' }, { at: 1e308, color: '#ffffff' }])).toBe('#808080');
+  });
+
   it('percent thresholds are a percent of the range, and a formula threshold is a cell’s value', () => {
     const f = one([10, 15, 20], { kind: 'colorScale', stops: [{ value: { type: 'percent', value: 0 }, color: '#000000' }, { value: { type: 'percent', value: 100 }, color: '#ffffff' }] });
     expect(fills(f, 3)).toEqual(['#000000', '#808080', '#ffffff']);
