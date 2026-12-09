@@ -7,6 +7,24 @@ This is the exact reading the editor has of the rules of a sheet's conditional f
 CT_IconSet, CT_Cfvo, ST_CfType, ST_ConditionalFormattingOperator, ST_TimePeriod, ST_CfvoType, ST_IconSetType); it is the only text of the standard on hand, so clause numbers are not quoted and what the standard's prose says
 about the meaning of an attribute is not available. Every sentence below about what a rule DOES is the editor's own reading, UNVERIFIED. Where a table says "decided", the editor chose a reading and Excel may differ.
 
+## What the schema defines, and what the editor makes of it
+
+The text of ECMA-376 is not on hand; `sml.xsd` (transitional) is, and what follows is its definitions, quoted from the element and attribute declarations. Clause numbers are not given (unverified), and the schema says nothing of what a rule MEANS: the rest of this page is the editor's reading, UNVERIFIED in Excel.
+
+| Definition (sml.xsd) | What it says | What the editor does |
+| --- | --- | --- |
+| `CT_ConditionalFormatting` | One or more `cfRule` and an optional `extLst`; attributes `sqref` and `pivot` (default false) | A block is its ranges and its rules; one rule is one `CfRule` with the block's ranges. `pivot="1"`: the rules are kept as written, not applied. |
+| `CT_CfRule` | Children in order: `formula` (0 to 3), `colorScale`, `dataBar`, `iconSet`, `extLst`. Attributes `type` (`ST_CfType`), `dxfId`, `priority` (required, `xsd:int`), `stopIfTrue` (default false), `aboveAverage` (default true), `percent` (default false), `bottom` (default false), `operator`, `text`, `timePeriod`, `rank` (unsigned int), `stdDev` (int), `equalAverage` (default false) | The 18 `type`s become 12 kinds; every attribute is checked against its type; an attribute the editor does not model keeps the rule's element (`raw`), the rule is still applied. |
+| `ST_CfType` and `ST_ConditionalFormattingOperator` | The type names (`expression`, `cellIs`, `colorScale`, `dataBar`, `iconSet`, `top10`, `uniqueValues`, `duplicateValues`, `containsText`, `notContainsText`, `beginsWith`, `endsWith`, `containsBlanks`, `notContainsBlanks`, `containsErrors`, `notContainsErrors`, `timePeriod`, `aboveAverage`) and the eight operators | A `type` or an `operator` outside the lists is a rule the format does not define: not kept (`xlsx.cf.unsupported`). |
+| `ST_TimePeriod` | `today`, `yesterday`, `tomorrow`, `last7Days`, `thisMonth`, `lastMonth`, `nextMonth`, `thisWeek`, `lastWeek`, `nextWeek` | All ten are evaluated (below). |
+| `CT_ColorScale` | `cfvo` two or more, `color` two or more | Two or three stops are applied; four or more are kept as written, not applied (`xlsx.conditionalFormatting`). |
+| `CT_DataBar` | `cfvo` exactly two, `color` one; `minLength` (default 10), `maxLength` (default 90), `showValue` (default true) | As the schema; a data bar whose `cfvo` are not two is not valid (not kept). The lengths are percentages in the editor: a value over 100 keeps the element as written. |
+| `CT_IconSet` | `cfvo` two or more; `iconSet` (`ST_IconSetType`, default `3TrafficLights1`), `showValue` (default true), `percent` (default true), `reverse` (default false) | The 17 names of `ST_IconSetType` are applied. The schema allows any number of `cfvo` from two; the editor requires the number of icons the name gives (3, 4 or 5) and does not keep a set with another (`xlsx.cf.unsupported`): this check is the editor's, not the schema's. |
+| `CT_Cfvo` | `type` (`ST_CfvoType`: `num`, `percent`, `max`, `min`, `formula`, `percentile`), `val`, `gte` (default true), an `extLst` | A `val` of a number type is a finite number; of `formula`, a formula relative to the anchor cell. |
+| `CT_Dxf` (the `dxfs` of `styles.xml`) | font, number format, fill, alignment, border, protection and an `extLst`, in that order, each optional | Read: font flags and colour, number format code, fill, borders. Alignment and protection are not part of what the editor applies. |
+
+The Excel 2010 form of a rule (`x14:conditionalFormatting`, `x14:cfRule`, `x14:dataBar`, `x14:iconSet`, `x14:cfvo`) is not in `sml.xsd` (it is defined by Microsoft's [MS-XLSX], whose text is not on hand either); it is kept as written, never interpreted.
+
 ## What is evaluated, and when
 
 The canvas asks the workbook for a painter of the sheet (`workbook.getCfPainter(sheetId, options?)`) and, for each cell it shows, calls `painter.resolve(row, col, cell?)`. The painter works out what the rules do to THAT cell and
