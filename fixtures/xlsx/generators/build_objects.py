@@ -291,6 +291,31 @@ def grid_svg_budget(path):
     b.write(path)
 
 
+def grid_svg_gradient(path):
+    """The gradients the paint budget refuses (S-FIO-36 follow-up): a plain SVG logo with a gradient fill of two stops (drawn), a logo with a gradient of three stops, a logo whose stroke is a gradient, and a logo with a gradient fill and a plain stroke (drawn): the two refused ones are placeholders told as xlsx.images.svgOverBudget once for each part on import and on export, saved back as the file had them."""
+    b = X.Book(title="SVG gradients")
+    sh = sample(b.sheet("Gradients"))
+    sh.set(1, 6, "A gradient fill of two stops is drawn; a gradient of three stops or more, and a gradient for a stroke, are placeholders (kept, not drawn)")
+    head = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="96" height="96"><defs><linearGradient id="g">'
+    two = '<stop offset="0" stop-color="#c83c1e"/><stop offset="1" stop-color="#1e5ac8"/>'
+    three = '<stop offset="0" stop-color="#c83c1e"/><stop offset="0.5" stop-color="#f0c81e"/><stop offset="1" stop-color="#1e5ac8"/>'
+    media = {
+        "image1.svg": (head + two + '</linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>').encode(),
+        "image2.svg": (head + three + '</linearGradient></defs><rect width="100" height="100" fill="url(#g)"/></svg>').encode(),
+        "image3.svg": (head + two + '</linearGradient></defs><rect x="5" y="5" width="90" height="90" fill="none" stroke="url(#g)" stroke-width="8"/></svg>').encode(),
+        "image4.svg": (head + two + '</linearGradient></defs><rect x="5" y="5" width="90" height="90" fill="url(#g)" stroke="#000" stroke-width="2"/></svg>').encode(),
+    }
+    for n, d in media.items():
+        b.add(f"xl/media/{n}", d)
+    rels = X.Rels()
+    ids = {n: rels.add("image", f"../media/{n}") for n in media}
+    px = 9525
+    names = ["Gradient of two stops", "Gradient of three stops", "Gradient stroke", "Gradient fill, plain stroke"]
+    anchors = "".join(f'<xdr:oneCellAnchor>{_from(1 + 3 * i, 8)}<xdr:ext cx="{96 * px}" cy="{96 * px}"/>{_pic(i + 1, names[i], ids[n])}</xdr:oneCellAnchor>' for i, n in enumerate(media))
+    _drawing(b, sh, anchors, rels)
+    b.write(path)
+
+
 VML = ('<xml xmlns:v="urn:schemas-microsoft-com:vml" xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel"><o:shapelayout v:ext="edit"><o:idmap v:ext="edit" data="1"/></o:shapelayout>'
        '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/><v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>%s</xml>')
 VSHAPE = ('<v:shape id="_x0000_s%d" type="#_x0000_t202" style="position:absolute;margin-left:80pt;margin-top:%dpt;width:108pt;height:60pt;z-index:%d;visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto">'

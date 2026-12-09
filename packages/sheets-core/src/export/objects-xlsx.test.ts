@@ -686,3 +686,23 @@ describe('grid-svg-budget.xlsx: an SVG over the paint budget and the objects the
     expect(line(lines, BUDGET_ID)).toEqual([]);
   });
 });
+
+describe('grid-svg-gradient.xlsx: a gradient of three stops and a gradient for a stroke are over the paint budget, told on import and on export, and the drawing is saved unchanged', () => {
+  const BUDGET_ID = 'xlsx.images.svgOverBudget';
+
+  it('tells on import: the two parts that are over the budget as xlsx.images.svgOverBudget (a gradient fill of two stops and one with a plain stroke are drawn, not told)', async () => {
+    const { loss, sheet } = await opened('grid-svg-gradient.xlsx');
+    expect(loss.items.find((i) => i.id === BUDGET_ID)).toMatchObject({ count: 2, state: 'kept', where: ['Gradients'] });
+    expect(sheet.getObjects().map((o) => o.name)).toEqual(['Gradient of two stops', 'Gradient of three stops', 'Gradient stroke', 'Gradient fill, plain stroke']);
+  });
+
+  it('tells on export, with the sheet, the object and the part, once for each of the two parts, and nothing for the two that are drawn; the drawing is the one the file had', async () => {
+    const { wb } = await opened('grid-svg-gradient.xlsx');
+    const out = await save(wb);
+    const told = out.warnings.filter((m) => m.startsWith(`${BUDGET_ID}:`));
+    expect(told).toHaveLength(2);
+    expect(told[0]).toMatch(/^xlsx\.images\.svgOverBudget: sheet "Gradients", picture "Gradient of three stops" at E9 \(part xl\/media\/image2\.svg, paint weight 392\) is an SVG over the paint budget/);
+    expect(told[1]).toMatch(/^xlsx\.images\.svgOverBudget: sheet "Gradients", picture "Gradient stroke" at H9 \(part xl\/media\/image3\.svg, paint weight 390\) is an SVG over the paint budget/);
+    expect(out.drawing).toBe(await original('grid-svg-gradient.xlsx'));
+  });
+});

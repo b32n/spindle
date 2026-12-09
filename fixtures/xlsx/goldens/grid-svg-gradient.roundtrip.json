@@ -1,0 +1,33 @@
+{
+  "diff": {
+    "added": 0,
+    "after": {
+      "cells": 25,
+      "formats": 0,
+      "formulas": 0,
+      "merges": 0,
+      "sheets": 1,
+      "styles": 0
+    },
+    "before": {
+      "cells": 25,
+      "formats": 0,
+      "formulas": 0,
+      "merges": 0,
+      "sheets": 1,
+      "styles": 0
+    },
+    "byField": {},
+    "changed": 0,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
+    "truncated": false
+  },
+  "exportWarnings": [
+    "xlsx.images.svgOverBudget: sheet \"Gradients\", picture \"Gradient of three stops\" at E9 (part xl/media/image2.svg, paint weight 392) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder.",
+    "xlsx.images.svgOverBudget: sheet \"Gradients\", picture \"Gradient stroke\" at H9 (part xl/media/image3.svg, paint weight 390) is an SVG over the paint budget at the extent the file gives it: it is kept, saved back as the file had it, and shown as a placeholder."
+  ],
+  "reimportWarnings": [],
+  "status": "ok"
+}

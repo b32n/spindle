@@ -588,6 +588,21 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "grid-svg-gradient",
+      "filename": "grid-svg-gradient.xlsx",
+      "title": "SVG gradients over the paint budget",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "images.svg"
+      ],
+      "notes": "One sheet for the gradients the paint budget refuses (S-FIO-36 follow-up): a logo with a gradient fill of two stops (drawn), a logo with a gradient of three stops and a logo whose stroke is a gradient (placeholders: over the budget of one picture, 60 units, told as xlsx.images.svgOverBudget once for each part on import and on export, saved back as the file had them), and a logo with a gradient fill and a plain stroke (drawn). Not checked in Excel (D8).",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "tables",
       "filename": "tables.xlsx",
       "title": "Tables",

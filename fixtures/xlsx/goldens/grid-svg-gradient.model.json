@@ -1,0 +1,266 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "opaque": {
+      "fragments": [],
+      "parts": [
+        {
+          "bytes": 2825,
+          "contentType": "application/vnd.openxmlformats-officedocument.drawing+xml",
+          "name": "xl/drawings/drawing1.xml",
+          "rels": [
+            {
+              "id": "rId1",
+              "kind": "image",
+              "target": "xl/media/image1.svg"
+            },
+            {
+              "id": "rId2",
+              "kind": "image",
+              "target": "xl/media/image2.svg"
+            },
+            {
+              "id": "rId3",
+              "kind": "image",
+              "target": "xl/media/image3.svg"
+            },
+            {
+              "id": "rId4",
+              "kind": "image",
+              "target": "xl/media/image4.svg"
+            }
+          ],
+          "sha256": "1fcbd9265469083c5ce669ff090754dbbd42abf723cb6243f99d85b30ddf7149"
+        },
+        {
+          "bytes": 269,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image1.svg",
+          "sha256": "d6f804eac7e692cbaab2d5d49c9e0330826d04f9af1fcbd8699123d9e25abbeb"
+        },
+        {
+          "bytes": 310,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image2.svg",
+          "sha256": "bb43bd681e675a0117f1e026b9d1b54df8347a19cd03c8a26d9ee1b4d8463a6e"
+        },
+        {
+          "bytes": 310,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image3.svg",
+          "sha256": "927708368357c0259fa9c31745e8f838204dec1bc04f27966e59ee97e946be96"
+        },
+        {
+          "bytes": 310,
+          "contentType": "image/svg+xml",
+          "name": "xl/media/image4.svg",
+          "sha256": "36dfbf9dd6b83a3fdc1c58757bb90aa578701f7777d66154c6dad32b2ea6b92c"
+        }
+      ],
+      "rels": []
+    },
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Region"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "South"
+          },
+          "A4": {
+            "value": "East"
+          },
+          "A5": {
+            "value": "West"
+          },
+          "A6": {
+            "value": "Centre"
+          },
+          "B1": {
+            "value": "Q1"
+          },
+          "B2": {
+            "value": 10
+          },
+          "B3": {
+            "value": 5
+          },
+          "B4": {
+            "value": 7
+          },
+          "B5": {
+            "value": 1
+          },
+          "B6": {
+            "value": 4
+          },
+          "C1": {
+            "value": "Q2"
+          },
+          "C2": {
+            "value": 20
+          },
+          "C3": {
+            "value": 15
+          },
+          "C4": {
+            "value": 8
+          },
+          "C5": {
+            "value": 2
+          },
+          "C6": {
+            "value": 6
+          },
+          "D1": {
+            "value": "Q3"
+          },
+          "D2": {
+            "value": 30
+          },
+          "D3": {
+            "value": 25
+          },
+          "D4": {
+            "value": 9
+          },
+          "D5": {
+            "value": 3
+          },
+          "D6": {
+            "value": 8
+          },
+          "F1": {
+            "value": "A gradient fill of two stops is drawn; a gradient of three stops or more, and a gradient for a stroke, are placeholders (kept, not drawn)"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "objects": [
+            {
+              "alt": "Gradient of two stops",
+              "anchor": "oneCell",
+              "from": {
+                "at": "B9"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Gradient of two stops",
+              "parts": [
+                "xl/media/image1.svg"
+              ],
+              "size": {
+                "cx": 914400,
+                "cy": 914400
+              }
+            },
+            {
+              "alt": "Gradient of three stops",
+              "anchor": "oneCell",
+              "from": {
+                "at": "E9"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Gradient of three stops",
+              "parts": [
+                "xl/media/image2.svg"
+              ],
+              "size": {
+                "cx": 914400,
+                "cy": 914400
+              }
+            },
+            {
+              "alt": "Gradient stroke",
+              "anchor": "oneCell",
+              "from": {
+                "at": "H9"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Gradient stroke",
+              "parts": [
+                "xl/media/image3.svg"
+              ],
+              "size": {
+                "cx": 914400,
+                "cy": 914400
+              }
+            },
+            {
+              "alt": "Gradient fill, plain stroke",
+              "anchor": "oneCell",
+              "from": {
+                "at": "K9"
+              },
+              "image": {
+                "format": "svg",
+                "shown": true
+              },
+              "kind": "image",
+              "name": "Gradient fill, plain stroke",
+              "parts": [
+                "xl/media/image4.svg"
+              ],
+              "size": {
+                "cx": 914400,
+                "cy": 914400
+              }
+            }
+          ],
+          "objectsRest": 0,
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 22,
+                "element": "drawing",
+                "rels": [
+                  {
+                    "id": "rId1",
+                    "kind": "drawing",
+                    "target": "xl/drawings/drawing1.xml"
+                  }
+                ],
+                "sha256": "bbafb0247133a7fa61a10aefbc7e50492a0ae0204cd9909052fcf16d7025c02c",
+                "xml": "<drawing r:id=\"rId1\"/>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Gradients",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}
