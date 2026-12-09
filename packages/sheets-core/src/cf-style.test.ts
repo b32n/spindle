@@ -12,7 +12,8 @@ describe('prepareCfFormat', () => {
   });
 
   it('maps the underline, its kind and the strike-through to the editor decoration, whichever way they are set', () => {
-    expect(prepareCfFormat({ underline: true }).style).toEqual({ textDecoration: 'underline' });
+    expect(prepareCfFormat({ underline: true }).style).toEqual({ textDecoration: 'underline', strikethrough: false });
+    expect(prepareCfFormat({ underline: true, strikethrough: false }).style).toEqual({ textDecoration: 'underline', strikethrough: false });
     expect(prepareCfFormat({ underline: true, underlineKind: 'double', strikethrough: true }).style).toEqual({ textDecoration: 'underline', underlineKind: 'double', strikethrough: true });
     expect(prepareCfFormat({ strikethrough: true }).style).toEqual({ textDecoration: 'line-through' });
     expect(prepareCfFormat({ underline: false, strikethrough: true }).style).toEqual({ textDecoration: 'line-through' });

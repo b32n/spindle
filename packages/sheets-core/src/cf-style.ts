@@ -70,7 +70,8 @@ export function prepareCfFormat(format: CfFormat): PreparedFormat {
     if (format.underline === true) {
       style.textDecoration = 'underline';
       if (format.underlineKind !== undefined) style.underlineKind = format.underlineKind;
-      if (format.strikethrough === true) style.strikethrough = true;
+      // (the rule's strike-through, set or not: the cell's own goes, as its underline does)
+      style.strikethrough = format.strikethrough === true;
     } else if (format.strikethrough === true) style.textDecoration = 'line-through';
     else if (format.underline === false) {
       // (switched off: the cell's own underline goes, and its strike-through with it when the rule says so)

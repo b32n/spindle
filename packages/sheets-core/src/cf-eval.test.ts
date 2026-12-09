@@ -1103,13 +1103,13 @@ describe('the engine’s context for a rule’s formula (a cell’s formula is r
     f.add((m) => ({ kind: 'expression', formula: m('ISFORMULA(B1)') }), { format: BOLD, ranges: [[0, 0, 2, 0]] });
     f.add((m) => ({ kind: 'expression', formula: m('ISFORMULA(Other!A1)') }), { format: { italic: true }, ranges: [[0, 0, 0, 0]] });
     f.add((m) => ({ kind: 'expression', formula: m('INDIRECT("A"&(ROW()))>1') }), { format: { underline: true }, ranges: [[0, 0, 2, 0]] }).apply();
-    expect(f.column(3).map((p) => p?.style)).toEqual([{ bold: true, italic: true }, { textDecoration: 'underline' }, { textDecoration: 'underline' }]);
+    expect(f.column(3).map((p) => p?.style)).toEqual([{ bold: true, italic: true }, { textDecoration: 'underline', strikethrough: false }, { textDecoration: 'underline', strikethrough: false }]);
     // (the sheet is deleted: its references are #REF!, a reference value and a range alike, and the rule is false)
     f.rules = [];
     f.add((m) => ({ kind: 'expression', formula: m('Other!A1>0') }), { format: BOLD, ranges: [[0, 0, 0, 0]] });
     f.add((m) => ({ kind: 'expression', formula: m('SUM(Other!A1:A3)>0') }), { format: { italic: true }, ranges: [[1, 0, 1, 0]] });
     f.add((m) => ({ kind: 'expression', formula: m('ISFORMULA(Other!A1)') }), { format: { underline: true }, ranges: [[2, 0, 2, 0]] }).apply();
-    expect(f.column(3).map((p) => p?.style)).toEqual([{ bold: true }, { italic: true }, { textDecoration: 'underline' }]);
+    expect(f.column(3).map((p) => p?.style)).toEqual([{ bold: true }, { italic: true }, { textDecoration: 'underline', strikethrough: false }]);
     f.wb.deleteSheet(other.id);
     expect(f.column(3).map((p) => p?.style)).toEqual([undefined, undefined, undefined]);
   });

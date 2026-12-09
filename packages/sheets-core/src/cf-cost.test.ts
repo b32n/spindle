@@ -70,7 +70,7 @@ describe('costOf', () => {
     expect(cost({ type: 'function', functionName: 'INDIRECT', args: [] }, 40, 40)).toBe(CF_FORMULA_BASE_COST + 1 + 80 * CF_RANGE_CELL_COST);
   });
 
-  it('is the limit of a rule at about a thousand cells of a range for each cell it formats: a column of a sheet with 3,000 cells is over it, a range of 100 is not', () => {
+  it('is the limit of a rule at about two thousand five hundred cells of a range for each cell it formats: a column of a sheet with 3,000 cells is over it, a range of 100 is not', () => {
     expect(cost(sum(range(abs(0, 0), abs(1_048_575, 0), 'column')), 3000)).toBeGreaterThan(MAX_CF_FORMULA_COST);
     expect(cost(sum(range(abs(0, 0), abs(99, 0))), 200_000)).toBeLessThan(MAX_CF_FORMULA_COST);
   });

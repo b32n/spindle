@@ -113,7 +113,7 @@ describe('the size of what is made is worked out before it is made', () => {
     expect(() => parser.evaluate(ast, ctx)).toThrow('#NUM!');
   });
 
-  it('REPLACE, CONCAT, CONCATENATE, TEXTJOIN, TEXT, REPT, SEQUENCE, TRANSPOSE and FREQUENCY ask for what they make', () => {
+  it('REPLACE, CONCAT, CONCATENATE, TEXTJOIN, TEXT, REPT, SEQUENCE and FREQUENCY ask for what they make', () => {
     expect(callGrowth('REPLACE', [TEXT, 1, 0, TEXT])).toBe(TEXT.length);
     expect(callGrowth('CONCAT', [TEXT, TEXT, TEXT])).toBe(2 * TEXT.length);
     expect(callGrowth('CONCATENATE', [TEXT, TEXT])).toBe(TEXT.length);
@@ -123,6 +123,8 @@ describe('the size of what is made is worked out before it is made', () => {
     expect(callGrowth('REPT', ['ab', -1])).toBe(0);
     expect(callGrowth('SEQUENCE', [1000, 1000])).toBe(999_999);
     expect(callGrowth('TRANSPOSE', [[[1, 2, 3]]])).toBe(0);
+    // (TRANSPOSE has no estimate of its own: the matrix it makes from a ragged one is the grid every function is held to; three rows of the width of the longest hold nine places, the argument five)
+    expect(callGrowth('TRANSPOSE', [[[1, 2, 3], [1], [1]]])).toBeGreaterThan(0);
     expect(callGrowth('FREQUENCY', [[[1]], [[1, 2, 3, 4, 5]]])).toBe(1);
     expect(callGrowth('SUM', [1, 2])).toBe(0);
     // (a function whose arguments the estimate cannot read is left to throw its own error)

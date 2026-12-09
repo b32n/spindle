@@ -16,7 +16,7 @@ export const CF_RANGE_CELL_COST = 2;
 export const CF_FORMULA_BASE_COST = 10;
 /** A range of more cells than this is read by the engine with one pass over the cells the sheet stores, not cell by cell (the engine's own bound, `MAX_RANGE_EVAL_CELLS`). */
 export const CF_OVERSIZED_RANGE_CELLS = 100_000;
-/** The most units of work one run of a formula may cost for the rule to be applied: a formula that costs more is not run (`status.tooExpensive`). About a thousand cells of a range for each cell it formats. */
+/** The most units of work one run of a formula may cost for the rule to be applied: a formula that costs more is not run (`status.tooExpensive`). About two thousand five hundred cells of a range for each cell it formats (a cell of a range costs `CF_RANGE_CELL_COST`). */
 export const MAX_CF_FORMULA_COST = 5000;
 /** The size of an array or a text that a function works on when the formula does not say it (an argument that is not a number written in it). */
 export const CF_UNKNOWN_SIZE = 1000;
