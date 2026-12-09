@@ -331,6 +331,14 @@ describe('colorScale', () => {
     expect(scaleColor(0, [{ at: -1e308, color: '#000000' }, { at: 1e308, color: '#ffffff' }])).toBe('#808080');
   });
 
+  it('a stop whose formula asks for more than a run may blocks the rule, as a rule of an expression is', () => {
+    const f = one([10, 20, 30], (m) => ({ kind: 'colorScale', stops: [{ value: { type: 'formula', formula: m('LEN(REPT("a",$B$1))') }, color: '#000000' }, { value: { type: 'max' }, color: '#ffffff' }] }), (x) => x.put(1, [1e9]));
+    const paint = f.paint();
+    paint.begin();
+    expect(paint.resolve(0, 0, { value: 10 })).toBeUndefined();
+    expect(paint.status.tooExpensive).toBe(1);
+  });
+
   it('percent thresholds are a percent of the range, and a formula threshold is a cell’s value', () => {
     const f = one([10, 15, 20], { kind: 'colorScale', stops: [{ value: { type: 'percent', value: 0 }, color: '#000000' }, { value: { type: 'percent', value: 100 }, color: '#ffffff' }] });
     expect(fills(f, 3)).toEqual(['#000000', '#808080', '#ffffff']);

@@ -129,6 +129,14 @@ describe('the size of what is made is worked out before it is made', () => {
     expect(callGrowth('REPT', [Symbol.iterator, 'x'])).toBe(0);
   });
 
+  it('the size of a matrix is read from a ragged argument and from numbers written as text', () => {
+    // (a row that is not an array counts as one element, a flat array is one row, a text that reads as a number is a number for FIXED)
+    expect(callGrowth('ATAN2', [[[1, 2], 3], [[1], [2], [3]]])).toBe(3);
+    expect(callGrowth('ATAN2', [[1, 2, 3], [[1], [2]]])).toBe(3);
+    expect(callGrowth('FIXED', [[['1000000', 'x']], '127'])).toBe(2 * (7 + 2 + 128 + 4) - 8);
+    expect(callGrowth('FIXED', [[1, 2, 3]])).toBe(3 * (1 + 0 + 3 + 4) - 3);
+  });
+
   it('& pays for the characters beyond the longer, and an element-wise & for the matrix and the characters it makes', () => {
     expect(joinGrowth(TEXT, 'x')).toBe(1);
     expect(joinGrowth(TEXT, TEXT)).toBe(TEXT.length);
