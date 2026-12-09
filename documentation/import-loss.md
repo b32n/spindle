@@ -322,7 +322,7 @@ The hostile shapes of the reviews are imported in a child process with a limited
 The editor reads the rules of a sheet's `conditionalFormatting` blocks, applies them when it draws the grid (read only: there is no manager UI, and the rules are replaced whole when a file is opened) and writes them back. What the editor does
 with each kind is in `documentation/sheets/conditional-formatting.md`; this section is what is told. Every rule the editor models is applied and **not reported**: `cellIs`, `expression` (and the file types `containsBlanks`, `notContainsBlanks`,
 `containsErrors`, `notContainsErrors`), `top10`, `aboveAverage`, `duplicateValues` / `uniqueValues`, the four text rules, `timePeriod`, a colour scale of two or three stops, a data bar and an icon set (all 17 names of `ST_IconSetType`), with `stopIfTrue` and
-priority. Nothing in this section has been seen in Excel (D8): the shapes are those of `sml.xsd` (CT_CfRule, CT_ColorScale, CT_DataBar, CT_IconSet, CT_Cfvo; clause numbers of ECMA-376 are not quoted, the prose is not on hand).
+priority. The text rules compare the text literally (`?` and `*` match themselves, where the `SEARCH` formula Excel writes for them treats them as wildcards), and the text of an error cell such as `#N/A` can match `containsText` and `notContainsText`; neither is reported, and neither is checked in Excel. Nothing in this section has been seen in Excel (D8): the shapes are those of `sml.xsd` (CT_CfRule, CT_ColorScale, CT_DataBar, CT_IconSet, CT_Cfvo; clause numbers of ECMA-376 are not quoted, the prose is not on hand).
 
 | Id | State | What it counts | Fixture, golden |
 |---|---|---|---|

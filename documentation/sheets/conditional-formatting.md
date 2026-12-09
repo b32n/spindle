@@ -115,7 +115,7 @@ is true when the value occurs more than once, `uniqueValues` when it occurs once
 ### containsText, notContainsText, beginsWith, endsWith
 
 The cell's value as text (a number or a boolean as the engine writes it, a blank as the empty text) is compared with the rule's text, without regard to case: `containsText` when it contains it, `notContainsText` when it does
-not (a blank cell does not contain it, so it is true), `beginsWith`, `endsWith`. The characters `?` and `*` are NOT wildcards (decided; the formula the file writes for the rule is `SEARCH`, which treats them as such).
+not (a blank cell does not contain it, so it is true), `beginsWith`, `endsWith`. The characters `?` and `*` are NOT wildcards (decided; the formula the file writes for the rule is `SEARCH`, which treats them as such). The text of an error cell (`#N/A`) is compared like any other text, so it can match `containsText` and `notContainsText` (not checked in Excel).
 
 ### timePeriod
 
