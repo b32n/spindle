@@ -76,7 +76,7 @@ The rules of a sheet are sorted by priority (a lower number first), then by id i
 | --- | --- |
 | `equal` | The engine's equality: numbers by value, text without regard to case, a boolean with a boolean; text never equals a number (`"1"` is not `1`, `""` is not 0). |
 | `notEqual` | Not that. |
-| `lessThan`, `lessThanOrEqual`, `greaterThan`, `greaterThanOrEqual` | The engine's ordering: both numbers (or text that reads as one) by value, otherwise the two as text without regard to case. A blank takes the zero value of the other side (0, `""` or FALSE): decided, a blank cell is less than 1 and equal to 0. |
+| `lessThan`, `lessThanOrEqual`, `greaterThan`, `greaterThanOrEqual` | The engine's ordering, the one `=A1>5` has in a cell: both numbers (or text that reads as one, TRUE and FALSE as 1 and 0) by value, otherwise the two as text without regard to case. A rule and the formula `=A1>5` mark the same cells. This is not Excel's order (numbers, then text, then booleans, no reading of text as a number): Excel marks TRUE for `greaterThan 5` and not the text `'10'`; here it is the other way round, as the engine's own `=A1>5` has it. A blank takes the zero value of the other side (0, `""` or FALSE): decided, a blank cell is less than 1 and equal to 0. |
 | `between` | The value is at or above the first operand and at or below the second (both ends included). |
 | `notBetween` | Not that. |
 

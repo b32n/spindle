@@ -131,3 +131,38 @@ describe('a rule that throws does not abort the frame', () => {
     expect(painter.status.errors).toBe(1);
   });
 });
+
+describe('a cell value rule orders the types as the formula engine does', () => {
+  // (the engine's own ordering, which is not Excel's: text that reads as a number is a number, TRUE and FALSE are 1 and 0, and `""` sorts before any text: `documentation/sheets/conditional-formatting.md`)
+  const VALUES: unknown[] = [2, 10, 5, '2', '10', '5', 'abc', '', 'ABC', true, false, null];
+  const PAIRS: Array<[string, string, string[]]> = [
+    ['equal', '=', ['5']],
+    ['notEqual', '<>', ['5']],
+    ['lessThan', '<', ['5']],
+    ['lessThanOrEqual', '<=', ['5']],
+    ['greaterThan', '>', ['5']],
+    ['greaterThanOrEqual', '>=', ['5']],
+    ['between', 'AND', ['3', '8']],
+    ['notBetween', 'NOT', ['3', '8']],
+  ];
+  const expressionOf = (sign: string, ops: string[]): string => (sign === 'AND' ? `AND(A1>=${ops[0]},A1<=${ops[1]})` : sign === 'NOT' ? `NOT(AND(A1>=${ops[0]},A1<=${ops[1]}))` : `A1${sign}${ops[0]}`);
+
+  it.each(PAIRS)('%s: the rule marks the cells the formula %s says are true, for every pair of types', (operator, sign, ops) => {
+    const marked = (kind: (m: (t: string) => ReturnType<CfFixture['f']>) => CfKind): number[] => {
+      const f = new CfFixture();
+      f.put(0, VALUES);
+      f.add(kind, { format: BOLD }).apply();
+      return f.rowsWhere(VALUES.length, isBold);
+    };
+    const byRule = marked((m) => ({ kind: 'cellIs', operator: operator as never, formulas: ops.map((o) => m(o)) }));
+    const byFormula = marked((m) => ({ kind: 'expression', formula: m(expressionOf(sign, ops)) }));
+    expect(byRule).toEqual(byFormula);
+  });
+
+  it('is the engine ordering: a text that reads as a number is that number, TRUE is 1', () => {
+    const f = new CfFixture();
+    f.put(0, ['10', '2', true, 'abc']);
+    f.add((m) => ({ kind: 'cellIs', operator: 'greaterThan', formulas: [m('5')] }), { format: BOLD }).apply();
+    expect(f.rowsWhere(4, isBold)).toEqual([0, 3]);
+  });
+});
