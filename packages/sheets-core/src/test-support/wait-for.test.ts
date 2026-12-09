@@ -13,9 +13,12 @@ describe('waitFor', () => {
   it('takes a block of expectations as the condition, and an async check', async () => {
     let n = 0;
     const tick = setInterval(() => n++, 3);
-    await waitFor('n reaches 3', () => expect(n).toBeGreaterThanOrEqual(3), { intervalMs: 1 });
-    await waitFor('n reaches 6, async', async () => n >= 6, { intervalMs: 1 });
-    clearInterval(tick);
+    try {
+      await waitFor('n reaches 3', () => expect(n).toBeGreaterThanOrEqual(3), { intervalMs: 1 });
+      await waitFor('n reaches 6, async', async () => n >= 6, { intervalMs: 1 });
+    } finally {
+      clearInterval(tick);
+    }
   });
 
   it('resolves at once for a condition that already holds, with the default options', async () => {
@@ -34,6 +37,10 @@ describe('waitFor', () => {
         throw 'plain string';
       }, { timeoutMs: 20, intervalMs: 2 }),
     ).rejects.toThrow('the last state: plain string');
+  });
+
+  it('with the default deadline fails with its own message, inside the default timeout of a jest test', async () => {
+    await expect(waitFor('never true', () => false)).rejects.toThrow('waitFor: "never true" did not hold within 3000 ms; the last state: the check returned false');
   });
 
   it('polls once even when the deadline is zero', async () => {
@@ -86,5 +93,35 @@ describe('converge', () => {
   it('rejects when the peers agree but never stop changing', async () => {
     let n = 0;
     await expect(converge('moving', [0], () => n++, { timeoutMs: 30, intervalMs: 2 })).rejects.toThrow(/^quiesce: "moving" kept changing for 30 ms/);
+  });
+
+  it('does not return while the peers that agreed differ again, and returns when they agree once more', async () => {
+    let polls = 0;
+    // peer 1 agrees with peer 0 for a few polls, differs for a while, then agrees for good
+    const view = (p: number): number => {
+      if (p === 0) return ++polls && 7;
+      return polls >= 4 && polls < 30 ? 8 : 7;
+    };
+    await converge('flapping', [0, 1], view, { intervalMs: 1 });
+    expect(polls).toBeGreaterThanOrEqual(30 + 12);
+  });
+
+  it('rejects when the peers agreed and then settle on different views', async () => {
+    let polls = 0;
+    const view = (p: number): number => (p === 0 ? ++polls && 7 : polls >= 4 ? 8 : 7);
+    await expect(converge('diverged', [0, 1], view, { timeoutMs: 60, intervalMs: 2 })).rejects.toThrow(/^quiesce: "diverged" kept changing for 60 ms; the last state: "\d+: peer 1 shows 8, peer 0 shows 7"$/);
+  });
+
+  it('spends one deadline on both phases, not one each', async () => {
+    let now = 0;
+    const clock = jest.spyOn(Date, 'now').mockImplementation(() => ++now);
+    try {
+      // the peers agree only after 40 ms of this virtual clock (one tick per read), and never stop changing after that
+      const view = (p: number): number => (now < 40 ? p : now);
+      await expect(converge('late and moving', [0, 1], view, { timeoutMs: 100, intervalMs: 1 })).rejects.toThrow('quiesce: "late and moving" kept changing for 100 ms');
+      expect(now).toBeLessThan(125);
+    } finally {
+      clock.mockRestore();
+    }
   });
 });

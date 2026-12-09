@@ -3,7 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 // Polling waits for tests whose condition arrives from an async path (the hash check of a joiner's kept parts, the provider's delivery): a fixed sleep is a timing flake on a loaded runner, a poll returns as soon as the condition holds and fails with the last state at a generous deadline.
 
 export interface WaitOptions {
-  /** The deadline; generous, because a passing run never waits for it. */
+  /** The deadline; below jest's own 5 s per-test timeout, so a wait that never holds fails with this module's message and not with "Exceeded timeout". */
   timeoutMs?: number;
   intervalMs?: number;
 }
@@ -13,9 +13,10 @@ export interface QuiesceOptions extends WaitOptions {
   stablePolls?: number;
 }
 
-const DEFAULT_TIMEOUT_MS = 5000;
+const DEFAULT_TIMEOUT_MS = 3000;
 const DEFAULT_INTERVAL_MS = 5;
-const DEFAULT_STABLE_POLLS = 8;
+// 12 polls of 5 ms are a window of at least 60 ms, the longest of the fixed sleeps these waits replaced
+const DEFAULT_STABLE_POLLS = 12;
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -48,7 +49,10 @@ export async function waitFor(condition: string, check: () => unknown, { timeout
  * Rejects at the deadline, naming what was observed, if the state never settles.
  */
 export async function quiesce(what: string, observe: () => unknown, { timeoutMs = DEFAULT_TIMEOUT_MS, intervalMs = DEFAULT_INTERVAL_MS, stablePolls = DEFAULT_STABLE_POLLS }: QuiesceOptions = {}): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
+  await quiesceUntil(what, observe, Date.now() + timeoutMs, timeoutMs, intervalMs, stablePolls);
+}
+
+async function quiesceUntil(what: string, observe: () => unknown, deadline: number, timeoutMs: number, intervalMs: number, stablePolls: number): Promise<void> {
   let seen = JSON.stringify(await observe());
   let stable = 0;
   while (stable < stablePolls) {
@@ -61,18 +65,35 @@ export async function quiesce(what: string, observe: () => unknown, { timeoutMs 
 }
 
 /**
- * Waits until every peer shows what the first one shows (`view` reads a peer as plain data, or a promise of it), then until none of them changes any more: the `await settle()` of a test that goes on from "the peers converged".
- * Rejects at the deadline naming the peer that differed and both views.
+ * Waits until every peer shows what the first one shows (`view` reads a peer as plain data, or a promise of it), then until none of them changes any more and they still all agree on every poll of that quiet window: the `await settle()` of a test that goes on from "the peers converged".
+ * Both phases share one deadline. Rejects at it naming the peer that differed and both views.
  */
-export async function converge<T>(what: string, peers: readonly T[], view: (peer: T) => unknown, options: QuiesceOptions = {}): Promise<void> {
+export async function converge<T>(what: string, peers: readonly T[], view: (peer: T) => unknown, { timeoutMs = DEFAULT_TIMEOUT_MS, intervalMs = DEFAULT_INTERVAL_MS, stablePolls = DEFAULT_STABLE_POLLS }: QuiesceOptions = {}): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  const disagreement = async (): Promise<{ views: unknown[]; differs?: string }> => {
+    const [first, ...rest] = await Promise.all(peers.map(view));
+    const at = rest.findIndex((v) => !isDeepStrictEqual(v, first));
+    return { views: [first, ...rest], differs: at >= 0 ? `peer ${at + 1} shows ${JSON.stringify(rest[at])}, peer 0 shows ${JSON.stringify(first)}` : undefined };
+  };
   await waitFor(
     what,
     async () => {
-      const [first, ...rest] = await Promise.all(peers.map(view));
-      const differs = rest.findIndex((v) => !isDeepStrictEqual(v, first));
-      if (differs >= 0) throw new Error(`peer ${differs + 1} shows ${JSON.stringify(rest[differs])}, peer 0 shows ${JSON.stringify(first)}`);
+      const { differs } = await disagreement();
+      if (differs) throw new Error(differs);
     },
-    options,
+    { timeoutMs, intervalMs },
   );
-  await quiesce(what, () => Promise.all(peers.map(view)), options);
+  // a poll on which the peers differ is a state of its own (never equal to the one before), so a quiet window is a window of agreement
+  let disagreed = 0;
+  await quiesceUntil(
+    what,
+    async () => {
+      const { views, differs } = await disagreement();
+      return differs ? `${++disagreed}: ${differs}` : views;
+    },
+    deadline,
+    timeoutMs,
+    intervalMs,
+    stablePolls,
+  );
 }

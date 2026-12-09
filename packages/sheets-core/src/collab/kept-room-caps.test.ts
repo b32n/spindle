@@ -55,7 +55,7 @@ describe('a kept part over what a room carries, opened into a shared workbook wi
     const { file, chart } = await withBigChart(MAX_OPAQUE_PART_BYTES + 1024);
     const { a, b, detach } = await room('caps-part');
     const { loss } = await importFromXlsx(file, a, { limits: { maxOpaquePartBytes: 32 * MIB } });
-    // (b is told of the graph, not of the part: it holds the graph and nothing more arrives)
+    // (b is told of the graph, not of the part: it holds the graph and nothing more arrives, seen over a quiet window of 12 polls, at least the 60 ms this waited before)
     await waitFor('b holds the graph of the kept parts', () => expect(b.opaque).toBeDefined());
     await quiesce('b', () => [b.opaque, b.opaqueParts.size]);
     // (the opener's workbook read it: the host raised the limit)
