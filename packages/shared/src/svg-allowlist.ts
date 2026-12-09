@@ -76,6 +76,8 @@ export const SVG_WEIGHTS = {
   stop: 2.2,
   /** Once, when the richest gradient has more than `SVG_RICH_STOPS` stops: the first paint of a gradient of many stops on WebKit costs far more than that of two (the stops are made once for each new gradient, whatever the shapes), so a gradient of more stops is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh). A logo or a badge with a gradient of two stops is not charged. */
   stopsBeyondFixed: 240,
+  /** Once, when a painted shape has a gradient for its stroke: the first paint of a stroked shape with a gradient costs far more on WebKit than that of a filled one, whatever the stops and the number of shapes, so it is over the budget of any box (240, as `stopsBeyondFixed`) and a gradient stroke is a placeholder. A gradient fill is not charged it. */
+  gradientStrokeFixed: 240,
   /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   layer: 23,
   /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
@@ -268,6 +270,8 @@ interface Frame {
   declared: Map<string, string>;
   /** A gradient is in scope: a fill or stroke of this element or of one above it names one. */
   gradient: boolean;
+  /** A gradient is the stroke of this element or of one above it. */
+  strokeGradient: boolean;
   /** The id of the clip path this element is in or is (`''` when it has none), `undefined` outside any. */
   clip: string | undefined;
   /** The stops of this element, when it is a gradient. */
@@ -315,7 +319,7 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
   let definitions = 0;
   // (what the paint weights count: `clips` by the id of the clip path, the flags are the document's)
   const tally: Tally = {
-    segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false, spread: false, radial: false,
+    segments: 0, elements: 0, gradients: 0, layers: 0, alphas: 0, runs: 0, stops: 0, stroke: false, evenodd: false, clipEvenodd: false, placed: false, spread: false, radial: false, strokeGradient: false,
     extent: DEFAULT_EXTENT, flow: 0, distinct: 0, distinctAscii: 0, glyphs: new Set(), beyond: false, unbounded: false, slice: false,
   };
   const clips = new Map<string, { elements: number; segments: number }>();
@@ -362,7 +366,7 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
     if (open === null || (rooted && stack.length === 0) || ++count > limits.elements || stack.length >= limits.depth) return false;
     i = OPEN.lastIndex;
     const parent = stack[stack.length - 1] as Frame | undefined;
-    const frame: Frame = { name: open[1], local: open[1], declared: new Map(), gradient: parent?.gradient ?? false, clip: parent?.clip, stops: 0, size: parent?.size ?? DEFAULT_FONT_SIZE, scale: parent?.scale ?? 1 };
+    const frame: Frame = { name: open[1], local: open[1], declared: new Map(), gradient: parent?.gradient ?? false, strokeGradient: parent?.strokeGradient ?? false, clip: parent?.clip, stops: 0, size: parent?.size ?? DEFAULT_FONT_SIZE, scale: parent?.scale ?? 1 };
     const attrs: Array<[string, string]> = [];
     const seen = new Set<string>();
     for (;;) {
@@ -432,6 +436,8 @@ interface Tally {
   spread: boolean;
   /** Any gradient is radial. */
   radial: boolean;
+  /** A painted shape has a gradient for its stroke. */
+  strokeGradient: boolean;
   /** The smaller side of the picture in user units (what a font size is a fraction of). */
   extent: number;
   /** The characters of text, each as many as its size (as a fraction of the picture, squared, at least 1) says. */
@@ -528,7 +534,9 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
   const opacity = props.get('opacity');
   if (opacity !== undefined && opacity !== '1') tally.layers++;
   if (props.has('fill-opacity') || props.has('stroke-opacity')) tally.alphas++;
-  if (/url\(/i.test(props.get('fill') ?? '') || /url\(/i.test(props.get('stroke') ?? '')) frame.gradient = true;
+  const strokesGradient = /url\(/i.test(props.get('stroke') ?? '');
+  if (strokesGradient || /url\(/i.test(props.get('fill') ?? '')) frame.gradient = true;
+  if (strokesGradient) frame.strokeGradient = true;
   if (frame.local === 'clipPath') {
     frame.clip = props.get('id') ?? '';
     clips.set(frame.clip, { elements: 0, segments: 0 });
@@ -551,13 +559,14 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
   tally.elements++;
   tally.segments += segments;
   if (frame.gradient) tally.gradients++;
+  if (frame.strokeGradient) tally.strokeGradient = true;
 }
 
 /** The paint weight of a document (`SVG_WEIGHTS`): its geometry as tallied, and each use of a clip path (`refs`) for what the clip holds. */
 function paintWeight(t: Tally, refs: readonly Reference[], clips: ReadonlyMap<string, { elements: number; segments: number }>): number {
   const w = SVG_WEIGHTS;
   if (t.unbounded) return SVG_UNBOUNDED_WEIGHT;
-  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + (t.spread ? w.gradientSpread : 0) + (t.radial ? w.gradientRadial : 0) + w.stop * t.stops) + (t.gradients > 0 ? w.gradientFixed + (t.radial ? w.gradientRadialFixed : 0) + (t.stops > SVG_RICH_STOPS ? w.stopsBeyondFixed : 0) : 0);
+  let weight = t.segments * (w.segment + (t.stroke ? w.stroke : 0) + (t.evenodd ? w.evenodd : 0)) + t.elements * (w.element + (t.stroke ? w.elementStroke : 0)) + t.gradients * (w.gradient + (t.spread ? w.gradientSpread : 0) + (t.radial ? w.gradientRadial : 0) + w.stop * t.stops) + (t.gradients > 0 ? w.gradientFixed + (t.radial ? w.gradientRadialFixed : 0) + (t.stops > SVG_RICH_STOPS ? w.stopsBeyondFixed : 0) + (t.strokeGradient ? w.gradientStrokeFixed : 0) : 0);
   weight += t.layers * w.layer + t.alphas * w.alpha + t.runs * w.run + t.flow * (t.placed ? w.glyphPlaced : w.glyph) + (t.distinct * (w.glyphDistinct + (t.stroke ? w.glyphStroke : 0))) + t.distinctAscii * w.glyphAscii + (t.distinct > 0 ? w.glyphFallbackFixed : 0) + (t.beyond ? w.textBeyondFixed : 0);
   for (const [kind, id] of refs) {
     if (kind !== 'clipPath') continue;

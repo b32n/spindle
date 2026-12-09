@@ -1153,14 +1153,6 @@ test.describe('sheets: file open / download round-trips', () => {
           ),
         box: [600, 400],
       },
-      'polylines of review 7 (inherited gradient, stroke 900, opacity .6) (600 x 400)': {
-        make: (n) =>
-          doc(
-            `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`,
-            GRADIENT
-          ),
-        box: [600, 400],
-      },
       'rects, opacity layers': (n) =>
         doc(
           rects(
@@ -1297,6 +1289,15 @@ test.describe('sheets: file open / download round-trips', () => {
         '<g transform="scale(3)"><text x="0" y="300" font-size="266" fill="#369">abcde</text></g>'
       ),
       'more than 24 distinct letters at size 12': text(25, 12, letters(25)),
+      // a gradient for a stroke is a placeholder at every box, with one shape (the polyline of review 7 is that shape: a wide round stroke, an opacity layer)
+      'one polyline, gradient fill and stroke 900, opacity .6': doc(
+        `<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6"><polyline points="1,1 999,500 1,999 500,3 7,990"/></g>`,
+        GRADIENT
+      ),
+      'one rect, gradient stroke 10': doc(
+        '<rect x="0" y="0" width="1000" height="1000" fill="none" stroke="url(#g)" stroke-width="10"/>',
+        GRADIENT
+      ),
       // a gradient of more than two stops is a placeholder at every box, whatever its shapes
       ...Object.fromEntries(
         [3, 16, 40].map((k) => [

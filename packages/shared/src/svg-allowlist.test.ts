@@ -357,6 +357,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       gradientRadial: 70,
       gradientRadialFixed: 240,
       gradientFixed: 40,
+      gradientStrokeFixed: 240,
       stop: 2.2,
       stopsBeyondFixed: 240,
       layer: 23,
@@ -425,7 +426,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
   it('weighs a gradient in scope for each shape under it: set on the shape or on a group above, with the stops of the richest gradient, and once for the gradient', () => {
     const F = W.gradientFixed;
     near(weightOf(`${GRAD(2)}<rect fill="url(#g)"/>`), W.element + W.gradient + 2 * W.stop + F);
-    near(weightOf(`${GRAD(2)}<rect stroke="url(#g)"/>`), W.element + W.elementStroke + W.gradient + 2 * W.stop + F);
+    near(weightOf(`${GRAD(2)}<rect stroke="url(#g)"/>`), W.element + W.elementStroke + W.gradient + 2 * W.stop + F + W.gradientStrokeFixed);
     near(weightOf(`${GRAD(2)}<g fill="url(#g)"><rect/><circle/></g><rect/>`), 3 * W.element + 2 * (W.gradient + 2 * W.stop) + F);
     near(weightOf(`${GRAD(1)}${GRAD(2).replace('id="g"', 'id="h"')}<rect fill="url(#h)"/>`), W.element + W.gradient + 2 * W.stop + F);
     near(weightOf('<rect fill="red" stroke="blue"/>'), W.element + W.elementStroke);
@@ -496,6 +497,23 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       expect(weightOf(`<text font-size="10">${ch}</text>`, view)).toBeLessThan(W.glyphFallbackFixed);
   });
 
+  it('charges a gradient stroke a fixed 240 once, wherever it is set (the shape, a group above it, a style), however many shapes and stops, and a gradient fill, a plain stroke and a stroke of a clip shape nothing of it', () => {
+    const F = W.gradientStrokeFixed;
+    const base = (body: string): number => weightOf(`${GRAD(2)}${body}`);
+    const fill = W.element + W.gradient + 2 * W.stop + W.gradientFixed;
+    near(base('<rect fill="url(#g)"/>'), fill);
+    near(base('<rect stroke="url(#g)"/>'), fill + W.elementStroke + F);
+    near(base('<rect style="stroke:url(#g)"/>'), fill + W.elementStroke + F);
+    near(base('<g stroke="url(#g)"><rect/></g>'), fill + W.elementStroke + F);
+    // once for the document, not for each shape
+    near(base('<g stroke="url(#g)"><rect/><rect/><circle/></g>'), 3 * (W.element + W.elementStroke + W.gradient + 2 * W.stop) + W.gradientFixed + F);
+    // a plain stroke on a shape with a gradient fill is not a gradient stroke
+    near(base('<rect fill="url(#g)" stroke="#000"/>'), fill + W.elementStroke);
+    // a gradient stroke that no painted shape holds (a group with no shape, a clip path's shape) is not charged (a stroke anywhere still weighs each element)
+    near(base('<g stroke="url(#g)"/><rect fill="url(#g)"/>'), fill + W.elementStroke);
+    near(weightOf(`${GRAD(2)}<clipPath id="c"><rect stroke="url(#g)"/></clipPath><rect clip-path="url(#c)"/>`), W.element + W.elementStroke + W.clipUse + W.clipElement);
+  });
+
   it('charges a gradient of more than SVG_RICH_STOPS stops a fixed 240 once (its first paint on WebKit costs far more than that of two stops), so it is over the budget of any box, and a gradient of SVG_RICH_STOPS or fewer nothing of it', () => {
     const rect = '<rect width="10" height="10" fill="url(#g)"/>';
     const at = (stops: number): number => weightOf(`${GRAD(stops)}${rect}`, ' viewBox="0 0 100 100"');
@@ -508,7 +526,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     near(weightOf(`${GRAD(40)}<rect/>`, ' viewBox="0 0 100 100"'), W.element);
   });
 
-  it('admits one painted shape of a gradient at 600 x 400 (a rect of two stops, a polyline with a wide stroke) and no second one, and no shape of a gradient of three stops (the shapes S-FIO-36 paints)', () => {
+  it('admits one painted shape of a gradient fill at 600 x 400 (a rect of two stops) and no second one, no shape of a gradient of three stops and no shape with a gradient stroke (the shapes S-FIO-36 paints)', () => {
     const rects = (n: number, stops: number): string => `${GRAD(stops)}<g fill="url(#g)">${'<rect width="1000" height="1000"/>'.repeat(n)}</g>`;
     const polylines = (n: number): string => `${GRAD(2)}<g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" stroke-linecap="round" opacity=".6">${'<polyline points="1,1 999,500 1,999 500,3 7,990"/>'.repeat(n)}</g>`;
     const view = ' viewBox="0 0 1000 1000"';
@@ -517,8 +535,8 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     expect(admitted(rects(2, 2), 600 * 400)).toBe(false);
     expect(admitted(rects(1, SVG_RICH_STOPS + 1), 600 * 400)).toBe(false);
     expect(admitted(rects(1, 16), 600 * 400)).toBe(false);
-    expect(admitted(polylines(1), 600 * 400)).toBe(true);
-    expect(admitted(polylines(2), 600 * 400)).toBe(false);
+    // a gradient for a stroke is over the budget at every box, with one shape and at any size
+    for (const px of [600 * 400, 250_000, 1]) expect(admitted(polylines(1), px)).toBe(false);
   });
 
   it('admits clips at the sizes S-FIO-36 paints: a clip of one path to 14 segments, of circles to 4, one circle to 4 uses (three uses, 800 x 500)', () => {

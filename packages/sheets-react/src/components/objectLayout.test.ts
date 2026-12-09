@@ -432,8 +432,8 @@ describe('an SVG is charged by the weight of its geometry and the bitmap it is p
   const polylines = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(1800)}</g></svg>`);
   // 154 KB: 4,800 full-cover rects that inherit one radial gradient
   const rectsOf = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><radialGradient id="g"><stop offset="0" stop-color="#f00"/></radialGradient></defs><g fill="url(#g)">${'<rect x="0" y="0" width="1000" height="1000"/>'.repeat(4800)}</g></svg>`);
-  // one of the polylines: a payload that is within the budget at a small box
-  const fewPolylines = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g stroke="url(#g)" fill="url(#g)" stroke-width="900" stroke-linejoin="round" opacity=".6">${'<polyline points="1,1 999,500 1,999"/>'.repeat(1)}</g></svg>`);
+  // one rect that fills with the gradient (the polylines above stroke with it): a payload that is within the budget at a small box
+  const fewGradientRects = text(`<svg ${NS} viewBox="0 0 1000 1000"><defs><linearGradient id="g"><stop offset="0" stop-color="#f00"/><stop offset="1" stop-color="#00f"/></linearGradient></defs><g fill="url(#g)"><rect x="0" y="0" width="1000" height="1000"/></g></svg>`);
   // the payload of review 8: one path of 99 KB of random segments, evenodd, a stroke of 40, round joins, 50% opacity (7.1 s in a canvas of 1200 x 800)
   const r8 = ((): Uint8Array => {
     let seed = 7;
@@ -450,14 +450,14 @@ describe('an SVG is charged by the weight of its geometry and the bitmap it is p
   const sized = (w: number, h: number, vw = 1200, vh = 800): RasterSize => rasterSize(w, h, vw, vh);
   const over = (d: Drawn): boolean => d.type === 'box' && d.label.includes('xlsx.images.svgOverBudget');
 
-  it('is a placeholder with the loss id for each payload at the box sizes measured: 1,800 polylines at 1200x800 and at the 4,800 rects, the path of review 8 at 1200x800 and at any box; one polyline is drawn at 400x300 and 100x100', () => {
+  it('is a placeholder with the loss id for each payload at the box sizes measured: 1,800 polylines at 1200x800 and at the 4,800 rects, the path of review 8 at 1200x800 and at any box; one gradient rect is drawn at 400x300 and 100x100', () => {
     const cache = new ImageCache();
     expect(over(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(1200, 800)))).toBe(true);
     expect(over(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(2400, 1600)))).toBe(true);
     expect(over(drawnAs(svgPic('2'.repeat(64)), () => rectsOf, cache, drawBudget(), sized(1200, 800)))).toBe(true);
     for (const [w, h] of [[1200, 800], [400, 300], [100, 100], [10, 10]]) expect(over(drawnAs(svgPic('4'.repeat(64)), () => r8, cache, drawBudget(), sized(w, h)))).toBe(true);
-    expect(drawnAs(svgPic('5'.repeat(64)), () => fewPolylines, cache, drawBudget(), sized(400, 300))).toMatchObject({ type: 'svg', hash: '5'.repeat(64), size: { w: 394, h: 296, step: 0 } });
-    expect(drawnAs(svgPic('5'.repeat(64)), () => fewPolylines, cache, drawBudget(), sized(100, 100))).toMatchObject({ type: 'svg' });
+    expect(drawnAs(svgPic('5'.repeat(64)), () => fewGradientRects, cache, drawBudget(), sized(400, 300))).toMatchObject({ type: 'svg', hash: '5'.repeat(64), size: { w: 394, h: 296, step: 0 } });
+    expect(drawnAs(svgPic('5'.repeat(64)), () => fewGradientRects, cache, drawBudget(), sized(100, 100))).toMatchObject({ type: 'svg' });
     // the payload of review 7 is over even at a small box (a quarter of a megapixel is the least a paint is charged for)
     expect(over(drawnAs(svgPic(H1), () => polylines, cache, drawBudget(), sized(100, 100)))).toBe(true);
     // the text of the placeholder, and what is kept: nothing is dropped, the part is the object's still
