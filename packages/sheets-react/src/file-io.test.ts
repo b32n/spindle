@@ -71,7 +71,8 @@ describe('sheets import loss report', () => {
     const xml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
     zip.file(
       'xl/worksheets/sheet1.xml',
-      xml.replace('</sheetData>', '</sheetData><conditionalFormatting sqref="A1"><cfRule type="futureKind" priority="1"/></conditionalFormatting>')
+      xml.replace('</sheetData>', // (a colour scale of four stops: valid for the file format, not one the editor applies, so it is kept as written and reported; a rule of an unknown type is not kept at all, xlsx.cf.unsupported)
+      `</sheetData><conditionalFormatting sqref="A1"><cfRule type="colorScale" priority="1"><colorScale>${'<cfvo type="num" val="1"/>'.repeat(4)}${'<color rgb="FF000000"/>'.repeat(4)}</colorScale></cfRule></conditionalFormatting>`)
     );
     return asFile(await zip.generateAsync({ type: 'uint8array' }), 'cf.xlsx');
   }

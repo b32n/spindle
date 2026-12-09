@@ -35,6 +35,8 @@ async function patchSheet(bytes: Uint8Array, sheetPath: string, fn: (xml: string
 
 const ids = (r: { items: Array<{ id: string }> }) => r.items.map((i) => i.id).sort();
 
+const FOUR_STOPS = `<colorScale>${'<cfvo type="num" val="1"/>'.repeat(4)}${'<color rgb="FF000000"/>'.repeat(4)}</colorScale>`;
+
 describe('detectXlsxLoss', () => {
   it('reports nothing for a file the importer fully understands', async () => {
     const report = await detectXlsxLoss(await plainXlsx());
@@ -48,8 +50,9 @@ describe('detectXlsxLoss', () => {
       xml.replace(
         '</sheetData>',
         '</sheetData><sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' +
-          '<conditionalFormatting sqref="A1"><cfRule type="futureKind" priority="1"/></conditionalFormatting>' +
-          '<conditionalFormatting sqref="B1"><cfRule type="cellIs" priority="2" operator="lessThan"><formula>1</formula></cfRule><cfRule type="futureKind" priority="3"/></conditionalFormatting>' +
+          // (a colour scale of four stops is valid for the file format and not one the editor applies: kept as written)
+          `<conditionalFormatting sqref="A1"><cfRule type="colorScale" priority="1">${FOUR_STOPS}</cfRule></conditionalFormatting>` +
+          `<conditionalFormatting sqref="B1"><cfRule type="cellIs" priority="2" operator="lessThan"><formula>1</formula></cfRule><cfRule type="colorScale" priority="3">${FOUR_STOPS}</cfRule></conditionalFormatting>` +
           '<dataValidations count="1"><dataValidation type="list" sqref="C1"><formula1>"x,y"</formula1></dataValidation></dataValidations>'
       )
     );

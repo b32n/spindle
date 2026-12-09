@@ -1,5 +1,5 @@
 import type { SpreadsheetCellStyle, SpreadsheetCfRule, SpreadsheetCfValue, SpreadsheetDefaultFormat, SpreadsheetMergedRange } from '@b32nio/spindle-shared/export/xlsx';
-import { cfRuleProblem } from '../cf-check';
+import { cfRawProblem } from '../cf-keep';
 import {
   CF_COMPARISONS,
   CF_EXT_ID_URI,
@@ -17,9 +17,7 @@ import {
   INT_MIN,
   MAX_CF_BLOCK_RANGES,
   MAX_CF_FORMULA_CHARS,
-  MAX_CF_RAW_CHARS,
   MAX_CF_TEXT,
-  readStartTag,
   rewriteStartTag,
   textRuleFormula,
   timePeriodFormula,
@@ -28,16 +26,13 @@ import {
 } from '../cf-values';
 import { DEFAULT_IMPORT_LIMITS } from '../../common/safe-zip';
 import { toFileFormula } from '../future-functions';
-import { unsafeMarkup } from '../opaque/closure';
 import { abbreviate } from '../read/capped';
 import { columnLetters } from '../read/cell-ref';
 import { parseDecimal } from '../read/values';
 import { toArgb } from '../style-values';
 import { NOT_XML, NS_X14 } from '../xml';
-import { parseRuleXml } from '../read/conditional-format';
 import { validRange } from './overlap';
 import type { StyleTable } from './styles';
-import { strictElementProblem } from './strict-xml';
 import { hasLoneSurrogate, xmlAttr, xmlText } from './xml';
 
 // ---------------------------------------------------------------------------
@@ -47,7 +42,7 @@ import { hasLoneSurrogate, xmlAttr, xmlText } from './xml';
 // `xlsx.cf.dropped`, naming the sheet and the rule (the first `MAX_MESSAGES` over the workbook, then one that counts the rest).
 //
 //   - A rule is written from its structured part (the kind and its fields): the formula of a text rule is made again from its `text` relative to the top left cell of the block's first range, and so is the formula of a
-//     time period rule (`cf-values.ts`; UNVERIFIED in Excel, the spellings producers use). A rule with `raw` (a rule kept as written) is written from that text instead, after a strict check: one element, `cfRule` in the main
+//     time period rule (`cf-values.ts`; UNVERIFIED in Excel, the spellings producers use). A rule with `raw` (a rule kept as written) is written from that text instead, after the strict check the reader makes too (`cf-keep.ts`, one predicate for the reader, the writer and the loss detector): one element, `cfRule` in the main
 //     namespace, no document type, entity or processing instruction, within `MAX_CF_RAW_CHARS`, and valid against the schema as the structured part is (`cf-check.ts`); only its start tag is rewritten (the
 //     model's `priority`, stop flag and `dxfId` in place of the file's), what is inside is written as it came. A kept rule that is not valid is written from its structured part when it has one, and left out when it has not.
 //   - The `dxfId` is made by the style table (`StyleTable.addDxf`, deduplicated, at most 64,000); a format is written as the closed record the editor models (font flags and colour, fill, borders, number format code).
@@ -194,22 +189,6 @@ function linkXml(extId: unknown, ctx: CfWriteContext, shared: Shared): string {
   return shared.guids.has(extId.toUpperCase()) ? `<extLst><ext uri="${CF_EXT_ID_URI}" xmlns:x14="${NS_X14}"><x14:id>${extId}</x14:id></ext></extLst>` : '';
 }
 
-/** Why a rule kept as written cannot be written, or `undefined` when its text is one element that is valid. */
-function rawProblem(raw: string): string | undefined {
-  if (raw.length > MAX_CF_RAW_CHARS) return `its original text is over ${MAX_CF_RAW_CHARS} characters`;
-  if (NOT_XML.test(raw)) return 'its original text has a character XML cannot hold';
-  const unsafe = unsafeMarkup(raw);
-  if (unsafe !== undefined) return `its original text has ${unsafe}`;
-  const strict = strictElementProblem(raw);
-  if (strict !== undefined) return `its original text is not one element of XML: ${strict}`;
-  // (the start tag is read by `readStartTag`, whose grammar is wider than the tokenizer's, so it reads what the tokenizer accepted; an attribute of another namespace on the rule is not one of CT_CfRule)
-  const tag = readStartTag(raw) as NonNullable<ReturnType<typeof readStartTag>>;
-  if (tag.attrs.some((a) => a.name.includes(':') && !a.name.startsWith('xmlns:'))) return 'its original text has an attribute with a prefix on the rule, which the schema has not';
-  // (the start tag has the model's own attributes put in place of the file's before the check: the check is of what is written)
-  const problem = cfRuleProblem(parseRuleXml(rewriteStartTag(raw, CF_OWN_ATTRIBUTES, ' priority="1"')));
-  return problem === undefined ? undefined : `its original text is not valid: ${problem}`;
-}
-
 /** The attributes the model owns on the start tag of a rule. */
 const ownAttributes = (dxfId: number | undefined, priority: number, stop: boolean): string => `${dxfId === undefined ? '' : ` dxfId="${dxfId}"`} priority="${priority}"${stop ? ' stopIfTrue="1"' : ''}`;
 
@@ -229,7 +208,7 @@ function prepare(value: unknown, anchor: string, ctx: CfWriteContext, upper: Sha
         ? 'its original text is not text'
         : ctx.report.raw + rule.raw.length > MAX_CF_RAW_WRITTEN
           ? `the original text of the rules is past the ${MAX_CF_RAW_WRITTEN} characters a file written here holds (the default import limit maxCfRawChars)`
-          : rawProblem(rule.raw);
+          : cfRawProblem(rule.raw);
     if (problem === undefined) rawText = rule.raw as string;
     else if (typeof core === 'string') return problem;
     else ctx.report.drop(ctx.sheetName, `a conditional format rule (${String(rule.kind).slice(0, 20)}): ${problem}; it was written from what the editor models of it.`);

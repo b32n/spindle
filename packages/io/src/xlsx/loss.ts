@@ -24,7 +24,7 @@ import { decodePart } from './read/package';
 import { contentTypeOf, parseContentTypes } from './read/content-types';
 import { checkLinkAddress } from './links';
 import { MAX_CF_BLOCK_RANGES, cellName } from './cf-values';
-import { isKeptAsWrittenOnly, parseSqref } from './read/conditional-format';
+import { cfRuleFate, parseSqref } from './read/conditional-format';
 import { xsdBoolAttr } from './read/values';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
@@ -83,7 +83,7 @@ const TALLY_KEYS = [
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
-  'dataBarExt', 'iconSetExt',
+  'dataBarExt', 'iconSetExt', 'cfUnsupported',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
   'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded', 'activeX', 'dvCrossSheetExt',
 ] as const;
@@ -443,7 +443,8 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
 
   // ---- summary ids that exist today (semantics kept, counts fixed) --------
   // (the rules the editor models are not reported: only those it keeps as written and does not apply, S17)
-  add('xlsx.conditionalFormatting', 'conditional formatting rule(s) kept as written, not applied', t.cf.total, 'kept: a rule the editor does not apply (a type or a form it does not know, or one that is not valid for its type) is stored as written and saved back, but it does not format any cell', t.cf.where, false, 'kept');
+  add('xlsx.conditionalFormatting', 'conditional formatting rule(s) kept as written, not applied', t.cf.total, 'kept: a rule the editor does not apply (a form it does not know, such as one with a formula it cannot calculate, or a kind of its own that it does not model) is stored as written and saved back, but it does not format any cell', t.cf.where, false, 'kept');
+  add('xlsx.cf.unsupported', 'conditional formatting rule(s) the file format does not define', t.cfUnsupported.total, 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid', t.cfUnsupported.where, false, 'lost');
   add('xlsx.dataValidation', 'data validation rule(s) (dropdowns, limits)', t.dv.total, 'lost: not imported', t.dv.where);
   add(
     'xlsx.autoFilter',
@@ -813,7 +814,12 @@ function scanBlock(block: XmlElement, name: string, t: Tallies, usable?: (formul
   if (ranges.length === 0) return;
   const anchor = cellName(ranges[0].startRow, ranges[0].startCol);
   const pivot = xsdBoolAttr(block.attrs.pivot) === true;
-  for (const rule of kids(block, 'cfRule')) if (isMain(rule) && isKeptAsWrittenOnly(rule, pivot, anchor, usable)) t.cf.add(name);
+  for (const rule of kids(block, 'cfRule')) {
+    if (!isMain(rule)) continue;
+    const fate = cfRuleFate(rule, pivot, anchor, usable);
+    if (fate === 'kept') t.cf.add(name);
+    else if (fate === 'unsupported') t.cfUnsupported.add(name);
+  }
 }
 
 function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean): void {

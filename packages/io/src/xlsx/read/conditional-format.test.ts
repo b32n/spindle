@@ -1,9 +1,10 @@
 import type { SpreadsheetCfRule, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { DEFAULT_IMPORT_LIMITS, type ImportLimits } from '../../common/safe-zip';
 import { importXlsx } from '../reader';
+import { withoutComments } from '../cf-keep';
 import { CF_ICON_SETS, CF_TIME_PERIODS, textRuleFormula } from '../cf-values';
 import { DEFAULT_THEME_COLORS } from './colors';
-import { DEFAULT_CF_COLORS, cfFormulaTexts, isKeptAsWrittenOnly, parseCfRule, parseSqref } from './conditional-format';
+import { DEFAULT_CF_COLORS, cfFormulaTexts, cfRuleFate, parseCfRule, parseSqref } from './conditional-format';
 import { readBudget, readSheet } from './sheet';
 import { parseStyles } from './styles';
 import { detectXlsxLoss } from '../loss';
@@ -51,6 +52,10 @@ const oneRule = (rule: string, options?: ReadOptions): SpreadsheetCfRule => {
   expect(rules).toHaveLength(1);
   return rules[0];
 };
+/** A rule the file format does not allow is not kept (`xlsx.cf.unsupported`): the rules of its block are what is left (none here). */
+const dropped = (rule: string, options?: ReadOptions): void => expect(rulesOf(rule, options)).toEqual([]);
+/** A colour scale of four stops: valid by CT_ColorScale (two or more thresholds), not one the editor applies, so it is kept as written. */
+const FOUR = `<colorScale>${'<cfvo type="num" val="1"/>'.repeat(4)}${'<color rgb="FF000000"/>'.repeat(4)}</colorScale>`;
 const cfvo = (type: string, val?: string) => `<cfvo type="${type}"${val === undefined ? '' : ` val="${val}"`}/>`;
 
 describe('the blocks', () => {
@@ -134,7 +139,7 @@ describe('the blocks', () => {
     expect(bad.pivot).toBeUndefined();
     expect(bad.rules[0].kind).toBe('top10');
     // (what a rule of a pivot block has of its own is kept: its priority, stop flag and format, when they are valid)
-    const own = read(block('<cfRule type="top10" priority="x" rank="3" stopIfTrue="1" dxfId="1"/><cfRule type="top10" priority="8" stopIfTrue="no" dxfId="x"/>', 'A1', ' pivot="1"')).sheet.conditionalFormats?.[0].rules;
+    const own = read(block('<cfRule type="top10" priority="x" rank="3" stopIfTrue="1" dxfId="1"/><cfRule type="top10" priority="8" rank="3" stopIfTrue="no" dxfId="x"/>', 'A1', ' pivot="1"')).sheet.conditionalFormats?.[0].rules;
     expect(own?.map((r) => [r.kind, r.priority, r.stopIfTrue, r.format === undefined ? 'no format' : 'format'])).toEqual([['opaque', 1, true, 'format'], ['opaque', 8, undefined, 'no format']]);
   });
 
@@ -191,9 +196,14 @@ describe('cellIs and expression', () => {
     ['no formula', '<cfRule type="cellIs" priority="1" operator="equal"/>'],
     ['two formulas for one operand', '<cfRule type="cellIs" priority="1" operator="equal"><formula>1</formula><formula>2</formula></cfRule>'],
     ['one formula for between', '<cfRule type="cellIs" priority="1" operator="between"><formula>1</formula></cfRule>'],
+  ])('is not kept (the file format does not allow it) with %s', (_name, rule) => {
+    dropped(rule);
+  });
+
+  it.each([
     ['an empty formula', '<cfRule type="cellIs" priority="1" operator="equal"><formula> </formula></cfRule>'],
     ['a formula over 8192 characters', `<cfRule type="cellIs" priority="1" operator="equal"><formula>${'1+'.repeat(4100)}1</formula></cfRule>`],
-  ])('is kept as written only with %s', (_name, rule) => {
+  ])('is kept as written only with %s (valid for the file format, not one the editor applies)', (_name, rule) => {
     const parsed = oneRule(rule);
     expect(parsed.kind).toBe('opaque');
     expect(parsed.raw).toContain('<cfRule');
@@ -204,8 +214,8 @@ describe('cellIs and expression', () => {
     for (const fileType of ['containsBlanks', 'notContainsBlanks', 'containsErrors', 'notContainsErrors']) {
       expect(oneRule(`<cfRule type="${fileType}" priority="1"><formula>LEN(TRIM(A1))=0</formula></cfRule>`)).toEqual({ kind: 'expression', formula: 'LEN(TRIM(A1))=0', fileType, priority: 1 });
     }
-    expect(oneRule('<cfRule type="expression" priority="1"/>').kind).toBe('opaque');
-    expect(oneRule('<cfRule type="expression" priority="1"><formula>1</formula><formula>2</formula></cfRule>').kind).toBe('opaque');
+    dropped('<cfRule type="expression" priority="1"/>');
+    dropped('<cfRule type="expression" priority="1"><formula>1</formula><formula>2</formula></cfRule>');
   });
 
   it('keeps the formula text with its quotes and entities decoded, as a copy of its own', () => {
@@ -238,8 +248,9 @@ describe('priority, stopIfTrue and dxfId', () => {
   });
 
   it('keeps the stopIfTrue and the priority of a rule that is only kept as written', () => {
-    expect(oneRule('<cfRule type="nonsense" priority="9" stopIfTrue="1" dxfId="1"/>')).toMatchObject({ kind: 'opaque', priority: 9, stopIfTrue: true, format: { style: { bold: false } } });
-    expect(oneRule('<cfRule priority="9"/>')).toMatchObject({ kind: 'opaque', priority: 9 });
+    expect(oneRule(`<cfRule type="colorScale" priority="9" stopIfTrue="1" dxfId="1">${FOUR}</cfRule>`)).toMatchObject({ kind: 'opaque', priority: 9, stopIfTrue: true, format: { style: { bold: false } } });
+    dropped('<cfRule type="nonsense" priority="9" stopIfTrue="1" dxfId="1"/>');
+    dropped('<cfRule priority="9"/>');
     expect(oneRule('<cfRule type="duplicateValues" priority="1" dxfId="-1"/>')).toMatchObject({ kind: 'duplicateValues', raw: '<cfRule type="duplicateValues"/>' });
   });
 
@@ -309,26 +320,31 @@ describe('top10, aboveAverage, duplicateValues', () => {
     expect(oneRule('<cfRule type="top10" priority="1" rank="4294967295"/>')).toMatchObject({ rank: 4294967295 });
   });
 
-  it.each(['', ' rank="0"', ' rank="-1"', ' rank="x"', ' rank="4294967296"', ' rank="2.5"'])('keeps a top10 with %j as written, not applied', (rank) => {
+  it.each([' rank="0"'])('keeps a top10 with %j as written, not applied (valid for the file format: rank is an unsigned int)', (rank) => {
     expect(oneRule(`<cfRule type="top10" priority="1"${rank}/>`).kind).toBe('opaque');
   });
 
-  it('keeps a top10 whose flag is not a boolean as written but applies it', () => {
+  it.each(['', ' rank="-1"', ' rank="x"', ' rank="4294967296"', ' rank="2.5"'])('does not keep a top10 with %j (the file format does not allow it)', (rank) => {
+    dropped(`<cfRule type="top10" priority="1"${rank}/>`);
+  });
+
+  it('applies a top10 whose flag is not a boolean, and does not keep its element (it is not valid for the file format)', () => {
     const rule = oneRule('<cfRule type="top10" priority="1" rank="3" percent="maybe"/>');
     expect(rule).toMatchObject({ kind: 'top10', rank: 3 });
-    expect(rule.raw).toContain('maybe');
+    expect(rule.raw).toBeUndefined();
   });
 
   it('reads aboveAverage (the default is above), equalAverage and stdDev', () => {
     expect(oneRule('<cfRule type="aboveAverage" priority="1"/>')).toEqual({ kind: 'aboveAverage', priority: 1 });
     expect(oneRule('<cfRule type="aboveAverage" priority="1" aboveAverage="0" equalAverage="1" stdDev="2"/>')).toEqual({ kind: 'aboveAverage', below: true, equalAverage: true, stdDev: 2, priority: 1 });
     expect(oneRule('<cfRule type="aboveAverage" priority="1" aboveAverage="1" equalAverage="0"/>')).toEqual({ kind: 'aboveAverage', priority: 1 });
-    for (const stdDev of ['0', '-1', 'x', '2147483648']) {
+    // (the schema's stdDev is an int: 0 and -1 are valid for it and the element is kept; the editor applies a count from 1, so it is not modelled there; the others are not valid and are not kept)
+    for (const [stdDev, valid] of [['0', true], ['-1', true], ['x', false], ['2147483648', false]] as const) {
       const rule = oneRule(`<cfRule type="aboveAverage" priority="1" stdDev="${stdDev}"/>`);
       expect(rule).toMatchObject({ kind: 'aboveAverage' });
-      expect(rule.raw).toContain(`stdDev="${stdDev}"`);
+      expect(rule.raw).toEqual(valid ? `<cfRule type="aboveAverage" stdDev="${stdDev}"/>` : undefined);
     }
-    expect(oneRule('<cfRule type="aboveAverage" priority="1" aboveAverage="x"/>').raw).toBeDefined();
+    expect(oneRule('<cfRule type="aboveAverage" priority="1" aboveAverage="x"/>').raw).toBeUndefined();
   });
 
   it('reads duplicateValues and uniqueValues', () => {
@@ -365,8 +381,10 @@ describe('text rules', () => {
     const other = oneRule('<cfRule type="beginsWith" priority="1" operator="beginsWith" text="a"><formula>LEFT(A1,1)="a"</formula></cfRule>');
     expect(other).toMatchObject({ kind: 'containsText', match: 'beginsWith', text: 'a' });
     expect(other.raw).toContain('LEFT(A1,1)');
-    expect(oneRule('<cfRule type="beginsWith" priority="1" text="a"/>')).toMatchObject({ kind: 'containsText', raw: '<cfRule type="beginsWith" text="a"/>' });
-    expect(oneRule('<cfRule type="beginsWith" priority="1" text="a"><formula>1</formula><formula>2</formula></cfRule>').raw).toBeDefined();
+    // (a text rule with no formula, or two, is not valid for the file format: the text is applied and the element is not kept)
+    expect(oneRule('<cfRule type="beginsWith" priority="1" text="a"/>')).toMatchObject({ kind: 'containsText', match: 'beginsWith' });
+    expect(oneRule('<cfRule type="beginsWith" priority="1" text="a"/>').raw).toBeUndefined();
+    expect(oneRule('<cfRule type="beginsWith" priority="1" text="a"><formula>1</formula><formula>2</formula></cfRule>').raw).toBeUndefined();
   });
 
   it.each([
@@ -375,8 +393,8 @@ describe('text rules', () => {
     ['a text over 255 characters', `<cfRule type="containsText" priority="1" operator="containsText" text="${'x'.repeat(256)}"/>`],
     ['a text XML cannot hold', '<cfRule type="containsText" priority="1" operator="containsText" text="a&#1;b"/>'],
     ['another operator', '<cfRule type="containsText" priority="1" operator="endsWith" text="a"/>'],
-  ])('keeps a text rule with %s as written only', (_name, rule) => {
-    expect(oneRule(rule).kind).toBe('opaque');
+  ])('does not keep a text rule with %s (it has no formula, which the file format needs)', (_name, rule) => {
+    dropped(rule);
   });
 
   it('accepts a text of exactly 255 characters', () => {
@@ -389,9 +407,9 @@ describe('timePeriod', () => {
     expect(oneRule(`<cfRule type="timePeriod" priority="1" timePeriod="${period}"><formula>FLOOR(A1,1)=TODAY()</formula></cfRule>`)).toEqual({ kind: 'timePeriod', period, priority: 1 });
   });
 
-  it('keeps a rule with no period, or one outside ST_TimePeriod, as written only', () => {
-    expect(oneRule('<cfRule type="timePeriod" priority="1"/>').kind).toBe('opaque');
-    expect(oneRule('<cfRule type="timePeriod" priority="1" timePeriod="constructor"/>').kind).toBe('opaque');
+  it('does not keep a rule with no period, or one outside ST_TimePeriod', () => {
+    dropped('<cfRule type="timePeriod" priority="1"/>');
+    dropped('<cfRule type="timePeriod" priority="1" timePeriod="constructor"/>');
   });
 });
 
@@ -418,37 +436,40 @@ describe('colorScale', () => {
   });
 
   it.each([
-    ['one stop', `<colorScale>${cfvo('min')}<color rgb="FF000000"/></colorScale>`],
-    ['four stops', `<colorScale>${cfvo('min')}${cfvo('num', '1')}${cfvo('num', '2')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/><color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['fewer colours than thresholds', `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/></colorScale>`],
-    ['an automatic colour', `<colorScale>${cfvo('min')}${cfvo('max')}<color auto="1"/><color rgb="FF000000"/></colorScale>`],
-    ['a colour that is not one', `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="zz"/><color rgb="FF000000"/></colorScale>`],
-    ['a threshold of an unknown type', `<colorScale>${cfvo('max-ish')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['a number threshold with no number', `<colorScale>${cfvo('num')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['a number threshold that is not a number', `<colorScale>${cfvo('percent', '0x10')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['a formula threshold with no formula', `<colorScale>${cfvo('formula')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['a formula threshold that is blank', `<colorScale>${cfvo('formula', '  ')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['a formula threshold over 8192 characters', `<colorScale>${cfvo('formula', 'A'.repeat(8193))}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['a threshold whose gte is not a boolean', `<colorScale><cfvo type="min" gte="maybe"/>${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`],
-    ['no colorScale element', ''],
-  ])('keeps a colour scale with %s as written only', (_name, scale) => {
-    expect(oneRule(`<cfRule type="colorScale" priority="1">${scale}</cfRule>`).kind).toBe('opaque');
+    ['one stop', `<colorScale>${cfvo('min')}<color rgb="FF000000"/></colorScale>`, false],
+    ['four stops', `<colorScale>${cfvo('min')}${cfvo('num', '1')}${cfvo('num', '2')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/><color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, true],
+    ['fewer colours than thresholds', `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/></colorScale>`, false],
+    ['an automatic colour', `<colorScale>${cfvo('min')}${cfvo('max')}<color auto="1"/><color rgb="FF000000"/></colorScale>`, true],
+    ['a colour that is not one', `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="zz"/><color rgb="FF000000"/></colorScale>`, true],
+    ['a threshold of an unknown type', `<colorScale>${cfvo('max-ish')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, false],
+    ['a number threshold with no number', `<colorScale>${cfvo('num')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, true],
+    ['a number threshold that is not a number', `<colorScale>${cfvo('percent', '0x10')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, true],
+    ['a formula threshold with no formula', `<colorScale>${cfvo('formula')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, true],
+    ['a formula threshold that is blank', `<colorScale>${cfvo('formula', '  ')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, true],
+    ['a formula threshold over 8192 characters', `<colorScale>${cfvo('formula', 'A'.repeat(8193))}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, true],
+    ['a threshold whose gte is not a boolean', `<colorScale><cfvo type="min" gte="maybe"/>${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale>`, false],
+    ['no colorScale element', '', false],
+  ])('a colour scale with %s: kept as written only when it is valid for the file format (%s)', (_name, scale, valid) => {
+    const rule = `<cfRule type="colorScale" priority="1">${scale}</cfRule>`;
+    if (valid) expect(oneRule(rule).kind).toBe('opaque');
+    else dropped(rule);
   });
 
-  it('keeps a second colorScale element, extra attributes and children of the scale, a threshold with a child or an attribute, and a colour with a child as written too, and applies the first', () => {
+  it('keeps a second colorScale element, extra attributes and children of the scale, a threshold with a child or an attribute, and a colour with a child as not valid (the rule is applied from its first, the element is not kept), except a threshold with an extension list', () => {
     const scale = `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/></colorScale>`;
-    expect(oneRule(`<cfRule type="colorScale" priority="1">${scale}${scale}</cfRule>`).kind).toBe('opaque');
-    for (const inner of [
-      `<colorScale foo="1">${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/></colorScale>`,
-      `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/><other/></colorScale>`,
-      `<colorScale><cfvo type="min"><extLst/></cfvo>${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/></colorScale>`,
-      `<colorScale><cfvo type="min" foo="1"/>${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/></colorScale>`,
-      `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000" foo="1"/><color rgb="FF111111"/></colorScale>`,
-      `<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"><x/></color><color rgb="FF111111"/></colorScale>`,
-    ]) {
+    // (two colour scales: more than the schema allows)
+    dropped(`<cfRule type="colorScale" priority="1">${scale}${scale}</cfRule>`);
+    for (const [inner, valid] of [
+      [`<colorScale foo="1">${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/></colorScale>`, false],
+      [`<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/><other/></colorScale>`, false],
+      [`<colorScale><cfvo type="min"><extLst/></cfvo>${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/></colorScale>`, true],
+      [`<colorScale><cfvo type="min" foo="1"/>${cfvo('max')}<color rgb="FF000000"/><color rgb="FF111111"/></colorScale>`, false],
+      [`<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000" foo="1"/><color rgb="FF111111"/></colorScale>`, false],
+      [`<colorScale>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"><x/></color><color rgb="FF111111"/></colorScale>`, false],
+    ] as const) {
       const rule = oneRule(`<cfRule type="colorScale" priority="1">${inner}</cfRule>`);
       expect(rule.kind).toBe('colorScale');
-      expect(rule.raw).toBeDefined();
+      expect(rule.raw !== undefined).toBe(valid);
     }
   });
 
@@ -476,27 +497,29 @@ describe('dataBar', () => {
   });
 
   it.each([
-    ['one threshold', `<dataBar>${cfvo('min')}<color rgb="FF000000"/></dataBar>`],
-    ['three thresholds', `<dataBar>${cfvo('min')}${cfvo('num', '1')}${cfvo('max')}<color rgb="FF000000"/></dataBar>`],
-    ['no colour', `<dataBar>${cfvo('min')}${cfvo('max')}</dataBar>`],
-    ['two colours', `<dataBar>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></dataBar>`],
-    ['an unreadable colour', `<dataBar>${cfvo('min')}${cfvo('max')}<color/></dataBar>`],
-    ['an invalid threshold', `<dataBar>${cfvo('what')}${cfvo('max')}<color rgb="FF000000"/></dataBar>`],
-    ['an invalid second threshold', `<dataBar>${cfvo('min')}${cfvo('what')}<color rgb="FF000000"/></dataBar>`],
-    ['no dataBar', ''],
-  ])('keeps a data bar with %s as written only', (_name, bar) => {
-    expect(oneRule(`<cfRule type="dataBar" priority="1">${bar}</cfRule>`).kind).toBe('opaque');
+    ['one threshold', `<dataBar>${cfvo('min')}<color rgb="FF000000"/></dataBar>`, false],
+    ['three thresholds', `<dataBar>${cfvo('min')}${cfvo('num', '1')}${cfvo('max')}<color rgb="FF000000"/></dataBar>`, false],
+    ['no colour', `<dataBar>${cfvo('min')}${cfvo('max')}</dataBar>`, false],
+    ['two colours', `<dataBar>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></dataBar>`, false],
+    ['an unreadable colour', `<dataBar>${cfvo('min')}${cfvo('max')}<color/></dataBar>`, true],
+    ['an invalid threshold', `<dataBar>${cfvo('what')}${cfvo('max')}<color rgb="FF000000"/></dataBar>`, false],
+    ['an invalid second threshold', `<dataBar>${cfvo('min')}${cfvo('what')}<color rgb="FF000000"/></dataBar>`, false],
+    ['no dataBar', '', false],
+  ])('a data bar with %s: kept as written only when it is valid for the file format (%s)', (_name, bar, valid) => {
+    const rule = `<cfRule type="dataBar" priority="1">${bar}</cfRule>`;
+    if (valid) expect(oneRule(rule).kind).toBe('opaque');
+    else dropped(rule);
   });
 
-  it('applies a data bar whose lengths are over 100 or not numbers, or whose showValue is not a boolean, from the rest, and keeps it as written too', () => {
-    for (const attrs of [' minLength="101"', ' maxLength="x"', ' showValue="maybe"', ' foo="1"']) {
+  it('applies a data bar whose lengths are over 100 or not numbers, or whose showValue is not a boolean, from the rest; the element is kept only when the file format allows it (a length over 100 is an unsigned int)', () => {
+    for (const [attrs, valid] of [[' minLength="101"', true], [' maxLength="x"', false], [' showValue="maybe"', false], [' foo="1"', false]] as const) {
       const rule = oneRule(`<cfRule type="dataBar" priority="1"><dataBar${attrs}>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/></dataBar></cfRule>`);
       expect(rule).toMatchObject({ kind: 'dataBar', min: { type: 'min' } });
       expect((rule as { minLength?: number }).minLength).toBeUndefined();
-      expect(rule.raw).toBeDefined();
+      expect(rule.raw !== undefined).toBe(valid);
     }
     const extra = oneRule(`<cfRule type="dataBar" priority="1"><dataBar>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/><extra/></dataBar></cfRule>`);
-    expect(extra.raw).toBeDefined();
+    expect(extra.raw).toBeUndefined();
   });
 });
 
@@ -531,48 +554,51 @@ describe('iconSet', () => {
     ['too many thresholds for the set', `<iconSet iconSet="3Arrows">${cfvo('min')}${cfvo('num', '1')}${cfvo('num', '2')}${cfvo('max')}</iconSet>`],
     ['an invalid threshold', `<iconSet iconSet="3Arrows">${cfvo('min')}${cfvo('nope')}${cfvo('max')}</iconSet>`],
     ['no iconSet element', ''],
-  ])('keeps an icon set with %s as written only', (_name, set) => {
-    expect(oneRule(`<cfRule type="iconSet" priority="1">${set}</cfRule>`).kind).toBe('opaque');
+  ])('does not keep an icon set with %s (the file format does not allow it)', (_name, set) => {
+    dropped(`<cfRule type="iconSet" priority="1">${set}</cfRule>`);
   });
 
-  it('keeps an icon set with a flag that is not a boolean, an extra attribute or an extra child as written too, and applies it', () => {
+  it('applies an icon set with a flag that is not a boolean, an extra attribute or an extra child, and does not keep its element (not valid for the file format)', () => {
     const three = `${cfvo('min')}${cfvo('num', '1')}${cfvo('max')}`;
     for (const [attrs, inner] of [[' showValue="maybe"', ''], [' percent="maybe"', ''], [' reverse="maybe"', ''], [' foo="1"', ''], ['', '<extra/>']]) {
       const rule = oneRule(`<cfRule type="iconSet" priority="1"><iconSet iconSet="3Arrows"${attrs}>${three}${inner}</iconSet></cfRule>`);
       expect(rule.kind).toBe('iconSet');
-      expect(rule.raw).toBeDefined();
+      expect(rule.raw).toBeUndefined();
     }
   });
 });
 
 describe('what is kept as written', () => {
-  it('keeps a rule of an unknown type (or none) as an opaque rule with its own element, a copy standing alone', () => {
-    const rule = oneRule('<cfRule type="somethingNew" priority="2" foo="bar"><formula>1</formula><weird a="1"/></cfRule>');
-    expect(rule).toEqual({ kind: 'opaque', priority: 2, raw: '<cfRule type="somethingNew" foo="bar"><formula>1</formula><weird a="1"/></cfRule>' });
-    expect(oneRule('<cfRule priority="2"/>')).toEqual({ kind: 'opaque', priority: 2, raw: '<cfRule/>' });
-    expect(oneRule('<cfRule type="__proto__" priority="2"/>').kind).toBe('opaque');
-    expect(oneRule('<cfRule type="constructor" priority="2"/>').kind).toBe('opaque');
-    expect(oneRule('<cfRule type="toString" priority="2"/>').kind).toBe('opaque');
+  it('keeps a rule that is valid for the file format and not one the editor models as an opaque rule with its own element, a copy standing alone', () => {
+    const rule = oneRule(`<cfRule type="colorScale" priority="2" operator="equal">${FOUR}</cfRule>`);
+    expect(rule).toEqual({ kind: 'opaque', priority: 2, raw: `<cfRule type="colorScale" operator="equal">${FOUR}</cfRule>` });
   });
 
-  it('keeps a modelled rule with an attribute of another type, an unknown attribute or an unknown child as written too (one that is applied)', () => {
-    for (const rule of [
-      '<cfRule type="duplicateValues" priority="1" rank="3"/>',
-      '<cfRule type="duplicateValues" priority="1" foo="bar"/>',
-      '<cfRule type="duplicateValues" priority="1"><formula>1</formula></cfRule>',
-      '<cfRule type="duplicateValues" priority="1"><x:thing xmlns:x="urn:x"/></cfRule>',
-      '<cfRule type="expression" priority="1"><formula>1</formula><colorScale/></cfRule>',
-    ]) {
+  it('does not keep a rule of an unknown type (or none): a rule the file format does not define cannot be written back (xlsx.cf.unsupported)', () => {
+    const { sheet, warnings } = read(block('<cfRule type="somethingNew" priority="2" foo="bar"><formula>1</formula><weird a="1"/></cfRule><cfRule priority="2"/><cfRule type="duplicateValues" priority="3"/>'));
+    expect(sheet.conditionalFormats?.[0].rules).toEqual([{ kind: 'duplicateValues', priority: 3 }]);
+    expect(warnings).toEqual(['S: 2 conditional format rule(s) are not valid for the file format (a type it does not define, or a value or an element it does not allow); an invalid rule was not kept (xlsx.cf.unsupported), and a rule the editor applies lost the part of it that is not valid.']);
+    for (const name of ['__proto__', 'constructor', 'toString']) dropped(`<cfRule type="${name}" priority="2"/>`);
+  });
+
+  it('keeps a modelled rule with an attribute of another type or an element the schema allows there as written too (one that is applied); an unknown attribute or child is not valid and is not kept', () => {
+    for (const [rule, valid] of [
+      ['<cfRule type="duplicateValues" priority="1" rank="3"/>', true],
+      ['<cfRule type="duplicateValues" priority="1" foo="bar"/>', false],
+      ['<cfRule type="duplicateValues" priority="1"><formula>1</formula></cfRule>', true],
+      ['<cfRule type="duplicateValues" priority="1"><x:thing xmlns:x="urn:x"/></cfRule>', false],
+      ['<cfRule type="expression" priority="1"><formula>1</formula><colorScale/></cfRule>', false],
+    ] as const) {
       const parsed = oneRule(rule);
       expect(parsed.kind).not.toBe('opaque');
       // (the raw text has not the attributes the rule has fields for)
-      expect(parsed.raw).toBe(rule.replace(' priority="1"', ''));
+      expect(parsed.raw).toBe(valid ? rule.replace(' priority="1"', '') : undefined);
     }
   });
 
   it('copies the namespace declarations the rule uses onto it, from the worksheet and from the block, so it stands alone', () => {
-    const { sheet } = read(`<conditionalFormatting xmlns:b="urn:block" sqref="A1"><cfRule type="duplicateValues" priority="1"><b:note xmlns:z="urn:z" z:a="1"/><w:thing/></cfRule></conditionalFormatting>`, { rootAttrs: ' xmlns:w="urn:w" xmlns:unused="urn:unused"' });
-    expect(sheet.conditionalFormats?.[0].rules[0].raw).toBe('<cfRule xmlns:b="urn:block" xmlns:w="urn:w" type="duplicateValues"><b:note xmlns:z="urn:z" z:a="1"/><w:thing/></cfRule>');
+    const { sheet } = read(`<conditionalFormatting xmlns:b="urn:block" sqref="A1"><cfRule type="duplicateValues" priority="1"><extLst><ext uri="{x}"><b:note xmlns:z="urn:z" z:a="1"/></ext><ext uri="{y}"><w:thing/></ext></extLst></cfRule></conditionalFormatting>`, { rootAttrs: ' xmlns:w="urn:w" xmlns:unused="urn:unused"' });
+    expect(sheet.conditionalFormats?.[0].rules[0].raw).toBe('<cfRule xmlns:b="urn:block" xmlns:w="urn:w" type="duplicateValues"><extLst><ext uri="{x}"><b:note xmlns:z="urn:z" z:a="1"/></ext><ext uri="{y}"><w:thing/></ext></extLst></cfRule>');
   });
 
   it('models the link to the Excel 2010 twin of a data bar or icon set as extId, not as raw, and keeps any other extension as written', () => {
@@ -586,21 +612,22 @@ describe('what is kept as written', () => {
     // (any prefix, the uri in lower case, the GUID with blanks around it)
     expect(oneRule(bar(link(` ${guid.toLowerCase()} `, '{b025f937-c7b1-47d3-b67f-a62eff666e3e}', 'q'))).raw).toBeUndefined();
     expect(oneRule(`<cfRule type="iconSet" priority="1"><iconSet iconSet="3Arrows">${cfvo('min')}${cfvo('num', '1')}${cfvo('max')}</iconSet>${link(guid)}</cfRule>`)).toMatchObject({ kind: 'iconSet', extId: guid });
-    for (const ext of [
-      link('{not-a-guid}'),
-      link(`${guid}x`),
-      link(guid, '{00000000-0000-0000-0000-000000000000}'),
-      `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:y="urn:other"><y:id>${guid}</y:id></ext></extLst>`,
-      `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" foo="1" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${guid}</x14:id></ext></extLst>`,
-      `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${guid}</x14:id><x14:more/></ext></extLst>`,
-      `<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id a="1">${guid}</x14:id></ext></extLst>`,
-      `<extLst foo="1"/>`,
-      `<extLst><ext uri="{other}"/></extLst>`,
-    ]) {
+    // (an extension the editor does not model as the link is kept as written when the schema allows it: an `ext` has a `uri`, one element inside, no text)
+    for (const [ext, valid] of [
+      [link('{not-a-guid}'), true],
+      [link(`${guid}x`), true],
+      [link(guid, '{00000000-0000-0000-0000-000000000000}'), true],
+      [`<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:y="urn:other"><y:id>${guid}</y:id></ext></extLst>`, true],
+      [`<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" foo="1" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${guid}</x14:id></ext></extLst>`, false],
+      [`<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${guid}</x14:id><x14:more/></ext></extLst>`, false],
+      [`<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id a="1">${guid}</x14:id></ext></extLst>`, true],
+      [`<extLst foo="1"/>`, false],
+      [`<extLst><ext uri="{other}"/></extLst>`, false],
+    ] as const) {
       const rule = oneRule(bar(ext));
       expect(rule).toMatchObject({ kind: 'dataBar' });
       expect((rule as { extId?: string }).extId).toBeUndefined();
-      expect(rule.raw).toBeDefined();
+      expect(rule.raw !== undefined).toBe(valid);
     }
     // (a link that is not alone, a second link, a link on another kind of rule)
     const both = oneRule(bar(`<extLst><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>${guid}</x14:id></ext><ext uri="{B025F937-C7B1-47D3-B67F-A62EFF666E3E}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:id>{E1B1C2D3-0001-4A00-8000-000000000002}</x14:id></ext></extLst>`));
@@ -616,20 +643,25 @@ describe('what is kept as written', () => {
     const rule = oneRule(`<cfRule type="dataBar" priority="1"><dataBar>${cfvo('min')}${cfvo('max')}<color rgb="FF000000"/></dataBar>${many}</cfRule>`);
     expect(rule.kind).toBe('opaque');
     expect(rule.raw).toContain('<ext uri="{a}"><e/></ext>');
-    // (a rule of exactly the cap is read)
-    const exact = oneRule(`<cfRule type="duplicateValues" priority="1"><extLst>${'<ext/>'.repeat(62)}</extLst></cfRule>`);
+    // (a rule of exactly the cap is read: the rule, the list and 31 extensions of two elements are 64)
+    const ext = (n: number): string => `<extLst>${'<ext uri="{a}"><e/></ext>'.repeat(n)}</extLst>`;
+    const exact = oneRule(`<cfRule type="duplicateValues" priority="1">${ext(31)}</cfRule>`);
     expect(exact.kind).toBe('duplicateValues');
-    const over = oneRule(`<cfRule type="duplicateValues" priority="1"><extLst>${'<ext/>'.repeat(63)}</extLst></cfRule>`);
+    const over = oneRule(`<cfRule type="duplicateValues" priority="1">${ext(32)}</cfRule>`);
     expect(over.kind).toBe('opaque');
+    // (one that is over the cap and not valid for the file format is not kept either)
+    dropped(`<cfRule type="duplicateValues" priority="1"><extLst>${'<ext/>'.repeat(70)}</extLst></cfRule>`);
   });
 
-  it('keeps comments inside a kept rule as they are', () => {
-    const rule = oneRule('<cfRule type="nope" priority="1"><!-- c --><a>t</a></cfRule>');
-    expect(rule.raw).toBe('<cfRule type="nope"><!-- c --><a>t</a></cfRule>');
+  it('does not keep the comments inside a kept rule (they carry nothing, and the element is written back without them)', () => {
+    const rule = oneRule(`<cfRule type="colorScale" priority="1"><!-- c -->${FOUR}<!-- d --></cfRule>`);
+    expect(rule.raw).toBe(`<cfRule type="colorScale">${FOUR}</cfRule>`);
+    expect(withoutComments('<a><!-- never closed')).toBe('<a><!-- never closed');
+    expect(withoutComments('<a/>')).toBe('<a/>');
   });
 
   it('does not hold the part alive through what it keeps (the raw text, the formula and the extId are copies of their own)', () => {
-    const rule = oneRule('<cfRule type="expression" priority="1" foo="bar"><formula>' + 'A1+'.repeat(10) + '1</formula></cfRule>');
+    const rule = oneRule('<cfRule type="expression" priority="1" rank="3"><formula>' + 'A1+'.repeat(10) + '1</formula></cfRule>');
     expect(typeof rule.raw).toBe('string');
     expect(rule).toMatchObject({ kind: 'expression' });
   });
@@ -665,18 +697,23 @@ describe('the formulas of a rule, and a host that cannot keep some of them (S17)
     expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="containsText" operator="containsText" text="a" priority="1"><formula>NOT(ISERROR(SEARCH("a",A1)))</formula></cfRule>`))).toEqual([]);
   });
 
-  it('isKeptAsWrittenOnly: a rule with a formula the host cannot keep is one, a rule whose formulas it keeps is not, and without a host only the rules the reader keeps as written are', () => {
+  it('cfRuleFate: a rule with a formula the host cannot keep is kept (not applied), one whose formulas it keeps is applied, and without a host only the rules the reader keeps as written are kept', () => {
     const expr = (f: string): XmlElementLike => el(`<cfRule ${MAIN_NS} type="expression" priority="1"><formula>${f}</formula></cfRule>`);
     const usable = (f: string): boolean => !f.startsWith('BAD');
-    expect(isKeptAsWrittenOnly(expr('BAD(A1)'), false, 'A1', usable)).toBe(true);
-    expect(isKeptAsWrittenOnly(expr('A1&gt;1'), false, 'A1', usable)).toBe(false);
-    expect(isKeptAsWrittenOnly(expr('BAD(A1)'), false, 'A1')).toBe(false);
-    // (a rule that is one anyway, and a pivot block, whatever the host says)
-    expect(isKeptAsWrittenOnly(el(`<cfRule ${MAIN_NS} type="futureKind" priority="1"/>`), false, 'A1', () => true)).toBe(true);
-    expect(isKeptAsWrittenOnly(expr('A1&gt;1'), true, 'A1', () => true)).toBe(true);
+    expect(cfRuleFate(expr('BAD(A1)'), false, 'A1', usable)).toBe('kept');
+    expect(cfRuleFate(expr('A1&gt;1'), false, 'A1', usable)).toBe('applied');
+    expect(cfRuleFate(expr('BAD(A1)'), false, 'A1')).toBe('applied');
+    // (a type the file format does not define cannot be kept, whatever the host says; a pivot block's rule is kept when its element is valid, and is not when it is not)
+    expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="futureKind" priority="1"/>`), false, 'A1', () => true)).toBe('unsupported');
+    expect(cfRuleFate(expr('A1&gt;1'), true, 'A1', () => true)).toBe('kept');
+    expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="futureKind" priority="1"/>`), true, 'A1', () => true)).toBe('unsupported');
+    // (a rule with more than the editor models: kept when the element is valid, lost when it is not; one that is modelled whole is applied)
+    expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="colorScale" priority="1">${FOUR}</cfRule>`), false, 'A1')).toBe('kept');
+    expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="top10" priority="1" rank="3" foo="1"/>`), false, 'A1')).toBe('unsupported');
+    expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="top10" priority="1" rank="3"/>`), false, 'A1')).toBe('applied');
     // the formula of a threshold counts
-    expect(isKeptAsWrittenOnly(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="formula" val="BAD(1)"/>')}</cfRule>`), false, 'A1', usable)).toBe(true);
-    expect(isKeptAsWrittenOnly(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="max"/>')}</cfRule>`), false, 'A1', usable)).toBe(false);
+    expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="formula" val="BAD(1)"/>')}</cfRule>`), false, 'A1', usable)).toBe('kept');
+    expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="max"/>')}</cfRule>`), false, 'A1', usable)).toBe('applied');
   });
 });
 
@@ -707,8 +744,8 @@ describe('the budgets', () => {
   });
 
   it('keeps raw text up to maxCfRawChars over the package: a modelled rule loses its raw text, a rule that is only raw text is left out, both counted', () => {
-    const rawRule = (n: number) => `<cfRule type="top10" priority="${n}" rank="3" foo="bar"/>`;
-    const opaque = (n: number) => `<cfRule type="nope" priority="${n}"/>`;
+    const rawRule = (n: number) => `<cfRule type="top10" priority="${n}" rank="3" operator="equal"/>`;
+    const opaque = (n: number) => `<cfRule type="colorScale" priority="${n}">${FOUR}</cfRule>`;
     const length = rawRule(1).length;
     const { sheet, warnings, loss } = read(block(rawRule(1) + rawRule(2) + opaque(3) + dup(1, 4)), { limits: { maxCfRawChars: length + 5 } });
     const rules = sheet.conditionalFormats?.[0].rules ?? [];
@@ -721,11 +758,11 @@ describe('the budgets', () => {
   });
 
   it('keeps one rule\'s raw text up to 16,384 characters, and not more (also when the budget would hold it)', () => {
-    const fits = `<cfRule type="nope" priority="1"><a>${'x'.repeat(16_384 - 60)}</a></cfRule>`;
+    const fits = `<cfRule type="colorScale" priority="1">${FOUR}<extLst><ext uri="{u}"><a>${'x'.repeat(16_384 - 460)}</a></ext></extLst></cfRule>`;
     expect(fits.length).toBeLessThanOrEqual(16_384);
     expect(oneRule(fits).raw).toBe(fits.replace(' priority="1"', ''));
-    const tooBig = `<cfRule type="nope" priority="1"><a>${'x'.repeat(16_400)}</a></cfRule>`;
-    const { sheet, loss } = read(block(tooBig + '<cfRule type="top10" priority="2" rank="3" foo="1"/>'));
+    const tooBig = `<cfRule type="colorScale" priority="1">${FOUR}<extLst><ext uri="{u}"><a>${'x'.repeat(16_400)}</a></ext></extLst></cfRule>`;
+    const { sheet, loss } = read(block(tooBig + '<cfRule type="top10" priority="2" rank="3" operator="equal"/>'));
     expect(sheet.conditionalFormats?.[0].rules.map((r) => r.kind)).toEqual(['top10']);
     expect(loss.has('cfRaw')).toBe(true);
   });
@@ -752,15 +789,17 @@ describe('hostile names', () => {
   it('reads attribute names and values that are names of the prototype as what they are', () => {
     const rule = oneRule('<cfRule type="expression" priority="1" __proto__="x" constructor="y" toString="z"><formula>1</formula></cfRule>');
     expect(rule).toMatchObject({ kind: 'expression', formula: '1' });
-    expect(rule.raw).toContain('__proto__="x"');
+    // (names the schema does not have are not valid attributes: the rule is applied and its element is not kept)
+    expect(rule.raw).toBeUndefined();
     expect(Object.getPrototypeOf(rule)).toBe(Object.prototype);
     expect(({} as Record<string, unknown>).x).toBeUndefined();
     for (const name of ['__proto__', 'constructor', 'toString', 'hasOwnProperty']) {
-      expect(oneRule(`<cfRule type="cellIs" priority="1" operator="${name}"><formula>1</formula></cfRule>`).kind).toBe('opaque');
-      expect(oneRule(`<cfRule type="timePeriod" priority="1" timePeriod="${name}"/>`).kind).toBe('opaque');
-      expect(oneRule(`<cfRule type="iconSet" priority="1"><iconSet iconSet="${name}">${cfvo('min')}${cfvo('max')}</iconSet></cfRule>`).kind).toBe('opaque');
-      expect(oneRule(`<cfRule type="top10" priority="1" rank="3" ${name}="1"/>`).raw).toBeDefined();
-      expect(oneRule(`<cfRule type="colorScale" priority="1"><colorScale>${cfvo(name)}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale></cfRule>`).kind).toBe('opaque');
+      dropped(`<cfRule type="cellIs" priority="1" operator="${name}"><formula>1</formula></cfRule>`);
+      dropped(`<cfRule type="timePeriod" priority="1" timePeriod="${name}"/>`);
+      dropped(`<cfRule type="iconSet" priority="1"><iconSet iconSet="${name}">${cfvo('min')}${cfvo('max')}</iconSet></cfRule>`);
+      expect(oneRule(`<cfRule type="top10" priority="1" rank="3" ${name}="1"/>`)).toMatchObject({ kind: 'top10' });
+      expect(oneRule(`<cfRule type="top10" priority="1" rank="3" ${name}="1"/>`).raw).toBeUndefined();
+      dropped(`<cfRule type="colorScale" priority="1"><colorScale>${cfvo(name)}${cfvo('max')}<color rgb="FF000000"/><color rgb="FF000000"/></colorScale></cfRule>`);
     }
     // the sheet's own name, and a name that is the text of a formula
     const { sheet } = read(block(`<cfRule type="expression" priority="1"><formula>__proto__</formula></cfRule>`));
@@ -805,9 +844,12 @@ describe('the fixtures', () => {
   });
 });
 
-describe('the reader and the loss detector agree on what is kept as written', () => {
+describe('the reader and the loss detector agree on what is kept as written and what is not kept', () => {
   const kept = (sheets: SpreadsheetSheet[]): number => sheets.reduce((n, s) => n + (s.conditionalFormats ?? []).reduce((m, b) => m + b.rules.filter((r) => r.kind === 'opaque').length, 0), 0);
-  const reported = async (bytes: Uint8Array): Promise<number> => (await detectXlsxLoss(bytes)).items.find((i) => i.id === 'xlsx.conditionalFormatting')?.count ?? 0;
+  const item = async (bytes: Uint8Array, id: string): Promise<number> => (await detectXlsxLoss(bytes, { detail: 'full' })).items.find((i) => i.id === id)?.count ?? 0;
+  const reported = (bytes: Uint8Array): Promise<number> => item(bytes, 'xlsx.conditionalFormatting');
+  /** What the reader says it did not keep (the count in its warning). */
+  const notKept = (warnings: readonly string[]): number => Number(/^S: (\d+) conditional format rule\(s\) are not valid/.exec(warnings.find((w) => /are not valid for the file format/.test(w)) ?? '')?.[1] ?? 0);
 
   it.each(['cf-basic.xlsx', 'cf-x14.xlsx'])('%s', async (file) => {
     const bytes = corpus(file);
@@ -822,14 +864,21 @@ describe('the reader and the loss detector agree on what is kept as written', ()
       '<cfRule type="top10" priority="3" rank="2"/>',
       `<cfRule type="dataBar" priority="4">${bar}</cfRule>`,
       `<cfRule type="dataBar" priority="5">${bar}<extLst>${'<ext/>'.repeat(70)}</extLst></cfRule>`,
+      `<cfRule type="dataBar" priority="9">${bar}<extLst>${'<ext uri="{a}"><e/></ext>'.repeat(40)}</extLst></cfRule>`,
       `<cfRule type="iconSet" priority="6"><iconSet iconSet="3Stars"><cfvo type="min"/><cfvo type="max"/><cfvo type="max"/></iconSet></cfRule>`,
       '<cfRule type="cellIs" operator="equal" priority="7"><formula>1</formula></cfRule>',
       '<cfRule type="expression" priority="8"/>',
+      '<cfRule type="top10" priority="10" rank="3" foo="1"/>',
     ].join('');
     const sheet = `<worksheet ${MAIN_NS}><sheetData/>${block(rules, 'A1')}${block(rules, 'B1', ' pivot="1"')}${block(rules, 'oops')}${block(rules, '')}</worksheet>`;
     const bytes = await workbookZip('<sheets><sheet name="S" sheetId="1" r:id="rId1"/></sheets>', [['rId1', 'worksheet', 'worksheets/sheet1.xml']], { 'xl/worksheets/sheet1.xml': sheet, 'xl/worksheets/_rels/sheet1.xml.rels': relsXml([]) });
-    const count = kept((await importXlsx(bytes)).sheets);
-    expect(count).toBe(5 + 8);
+    const result = await importXlsx(bytes);
+    const count = kept(result.sheets);
+    // (block A1: rank 0 and the rule over the cap with a valid extension list are kept; block B1, all kept as written: rank 0, rank 2, the two data bars with valid elements and the cellIs)
+    expect(count).toBe(2 + 5);
     expect(await reported(bytes)).toBe(count);
+    // (not kept: block A1, the unknown type, the over-the-cap one with an invalid list, the unknown set, the expression with no formula, and the top10 with an attribute the schema has not, which is applied and loses it; block B1: the same five, as the pivot block's rules are all kept as written when valid)
+    expect(await item(bytes, 'xlsx.cf.unsupported')).toBe(5 + 5);
+    expect(notKept(result.warnings)).toBe(5 + 5);
   });
 });

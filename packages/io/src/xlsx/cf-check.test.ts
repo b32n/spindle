@@ -2,7 +2,7 @@ import data from './schema/attributes.json';
 import type { SchemaData } from './schema/xsd-attributes';
 import { cfRuleProblem } from './cf-check';
 import { CF_ICON_SETS, CF_TEXT_TYPES, CF_TIME_PERIODS, CF_VALUE_TYPES } from './cf-values';
-import { parseRuleXml } from './read/conditional-format';
+import { parseRuleXml } from './cf-keep';
 
 // The check of one `cfRule` against the schema (CT_CfRule and what it holds): what the writer applies to a rule kept as written and the validator to every rule written. Its attribute lists and enumerations are
 // compared with the allow-list made from the schema.

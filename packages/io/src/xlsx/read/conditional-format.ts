@@ -27,12 +27,13 @@ import {
   UINT_MAX,
   xsdInteger,
 } from '../cf-values';
+import { cfElement, cfRawProblem, cfTreeProblem, withoutComments } from '../cf-keep';
 import { declaredIn, standalone } from '../opaque/fragments';
 import { flat } from './capped';
 import { readColor, DEFAULT_THEME_COLORS, type ColorContext } from './colors';
 import type { LookCache } from './cell-style';
 import { parseRangeRef } from './cell-ref';
-import { namespaceOf, scanXml, type SaxAttrs, type SaxScope } from './sax';
+import { namespaceOf, type SaxAttrs, type SaxScope } from './sax';
 import type { ReadBudget } from './sheet';
 import { parseDecimal, xsdBoolAttr } from './values';
 
@@ -372,6 +373,7 @@ export class CfReader {
   private blockExtensions = 0;
   private missingFormats = 0;
   private droppedRules = 0;
+  private unsupported = 0;
   private declared: { scope: SaxScope | undefined; map: Map<string, string> } | undefined;
 
   constructor(private readonly env: CfEnvironment) {}
@@ -472,8 +474,12 @@ export class CfReader {
     }
     if (parsed.raw) {
       const length = end - rule.start;
-      const text = length > MAX_CF_RAW_CHARS || length > env.budget.cfRaw ? undefined : rewriteStartTag(standalone(flat(env.text.slice(rule.start, end)), this.declaredFor(rule.scope)), CF_OWN_ATTRIBUTES, '');
-      if (text !== undefined && text.length <= env.budget.cfRaw) {
+      const text = length > MAX_CF_RAW_CHARS || length > env.budget.cfRaw ? undefined : rewriteStartTag(standalone(flat(withoutComments(env.text.slice(rule.start, end))), this.declaredFor(rule.scope)), CF_OWN_ATTRIBUTES, '');
+      // (text the writer could not write back is not kept: the one check of `cf-keep.ts`; a rule that is only that text has nothing left, one the editor models goes on without it)
+      if (text !== undefined && cfRawProblem(text) !== undefined) {
+        this.unsupported++;
+        if (out.kind === 'opaque') return;
+      } else if (text !== undefined && text.length <= env.budget.cfRaw) {
         env.budget.cfRaw -= text.length;
         out.raw = text;
       } else {
@@ -509,43 +515,18 @@ export class CfReader {
     if (this.badRanges > 0) warn(`${label}: ${this.badRanges} conditional format range(s) are not a range of the sheet (sqref); they were left out.`);
     if (this.blockExtensions > 0) warn(`${label}: ${this.blockExtensions} extension list(s) or foreign element(s) of conditional format blocks were not kept.`);
     if (this.missingFormats > 0) warn(`${label}: ${this.missingFormats} conditional format rule(s) name a differential format (dxfId) the file does not have; they have no format.`);
+    if (this.unsupported > 0) warn(`${label}: ${this.unsupported} conditional format rule(s) are not valid for the file format (a type it does not define, or a value or an element it does not allow); an invalid rule was not kept (xlsx.cf.unsupported), and a rule the editor applies lost the part of it that is not valid.`);
     if (this.droppedRules > 0) warn(`${label}: ${this.droppedRules} conditional format rule(s) were left out: kept as written only, and the text is over the bound.`);
   }
 }
 
-const element = (name: string, ns: string, attrs: SaxAttrs): XmlElement => ({ name, ns, attrs: attrs as Record<string, string>, text: '', children: [] });
+const element = cfElement;
 
 /** A rule kept as written only: its priority, stop flag and format as the file has them, when they are valid. */
 function opaqueRule(el: XmlElement): ParsedRule {
   const priority = xsdInteger(el.attrs.priority, INT_MIN, INT_MAX);
   const dxfId = el.attrs.dxfId === undefined ? undefined : xsdInteger(el.attrs.dxfId, 0, UINT_MAX);
   return { rule: { kind: 'opaque', priority: priority ?? 1, ...(xsdBoolAttr(el.attrs.stopIfTrue) === true ? { stopIfTrue: true as const } : {}) }, ...(dxfId === undefined ? {} : { dxfId }), raw: true };
-}
-
-/**
- * The element tree of the text of one rule (a rule kept as written, which the writer checks before it writes it back): namespaces as codes, attributes by local name in null-prototype objects (a name of the
- * prototype is a name like any other), no text kept. The text is one element and as long as a rule may be (`MAX_CF_RAW_CHARS`), so the tree is small; `undefined` for text that is not XML or has no element.
- */
-export function parseRuleXml(xml: string): XmlElement | undefined {
-  const stack: XmlElement[] = [];
-  let root: XmlElement | undefined;
-  scanXml(xml, {
-    open(name, attrs, _selfClosing, _start, _end, scope, qname) {
-      const el = element(name, namespaceCode(namespaceOf(scope, qname)), attrs);
-      if (stack.length > 0) stack[stack.length - 1].children.push(el);
-      else root ??= el;
-      stack.push(el);
-    },
-    close() {
-      stack.pop();
-    },
-    // (only the text of an `ext` matters to the check: the schema allows none there)
-    text(chunk) {
-      const top = stack[stack.length - 1];
-      if (top !== undefined && top.name === 'ext' && top.text.length <= MAX_CF_RAW_CHARS) top.text += chunk;
-    },
-  });
-  return root;
 }
 
 /** The texts of the formulas a rule is evaluated from, as the file has them: the operands of a `cellIs`, the formula of an expression, the formulas of the thresholds of a colour scale, data bar or icon set. */
@@ -564,13 +545,16 @@ export function cfFormulaTexts(rule: SpreadsheetCfRule): string[] {
   return out;
 }
 
+/** What the reader does with a rule (`cfRuleFate`): the editor applies it, it keeps it as written and saves it back without applying it, or it cannot keep it. */
+export type CfRuleFate = 'applied' | 'kept' | 'unsupported';
+
 /**
- * Whether the reader keeps this rule (as the loss detector's tree has it) as written only, not applied: it is in a pivot block, it has more elements than a rule is read from, it is an `opaque` rule (`parseCfRule`),
- * or (when the host says which formulas it can keep: `usable`, the text of one as the file has it) a formula of it is one the host cannot calculate (S17: the rule is kept with its formula as text and is not applied).
- * One reading for the reader's host and the detector, so the report says what the import did.
+ * What the reader does with this rule (as the loss detector's tree has it), by the same reading as the reader: a rule in a pivot block, with more elements than a rule is read from, or `opaque` (`parseCfRule`) is kept as written
+ * and not applied, and so is one with a formula the host cannot calculate (when the host says which it can keep: `usable`, the text of one as the file has it; the rule is kept with its formula as text); a rule that is
+ * to be kept as written but whose element could not be written back (`cfTreeProblem`: a `type` the file format does not define, a value out of its enumeration, an element the schema does not allow there) is
+ * 'unsupported', not kept (S17, `xlsx.cf.unsupported`). One reading for the reader's host and the detector, so the report says what the import did.
  */
-export function isKeptAsWrittenOnly(rule: XmlElement, pivot: boolean, anchor: string, usable?: (formula: string) => boolean): boolean {
-  if (pivot) return true;
+export function cfRuleFate(rule: XmlElement, pivot: boolean, anchor: string, usable?: (formula: string) => boolean): CfRuleFate {
   const stack = [rule];
   let elements = 0;
   while (stack.length > 0 && elements <= MAX_CF_RULE_ELEMENTS) {
@@ -578,7 +562,11 @@ export function isKeptAsWrittenOnly(rule: XmlElement, pivot: boolean, anchor: st
     elements++;
     for (const child of el.children) stack.push(child);
   }
-  if (elements > MAX_CF_RULE_ELEMENTS) return true;
-  const parsed = parseCfRule(rule, DEFAULT_CF_COLORS, anchor).rule;
-  return parsed.kind === 'opaque' || (usable !== undefined && cfFormulaTexts(parsed).some((f) => !usable(f)));
+  const whole = pivot || elements > MAX_CF_RULE_ELEMENTS;
+  const parsed = whole ? undefined : parseCfRule(rule, DEFAULT_CF_COLORS, anchor);
+  // (a rule the editor models and has no more than it models is not kept as written: its element is not looked at)
+  if (parsed !== undefined && !parsed.raw) return usable !== undefined && cfFormulaTexts(parsed.rule).some((f) => !usable(f)) ? 'kept' : 'applied';
+  if (cfTreeProblem(rule) !== undefined) return 'unsupported';
+  const applied = parsed !== undefined && parsed.rule.kind !== 'opaque' && (usable === undefined || cfFormulaTexts(parsed.rule).every(usable));
+  return applied ? 'applied' : 'kept';
 }
