@@ -164,7 +164,8 @@ export interface ImportLimits {
  * expanded shared-formula text of 32 Mi characters per worksheet and 64 Mi (128 MB of strings) per package, 5,000,000 cells and
  * 1,000 worksheets and 1,048,576 merged ranges and hyperlinks per package, 2,097,152 rows with settings and 1,000,000 elements
  * per workbook-level part, 1,048,576 column settings, 64 Mi characters of raw extension lists, 1,048,576 relationship entries and
- * 16,777,216 scanned cell and row elements per package. The 100,000 x 10 performance file (1,000,000 cells) is
+ * 16,777,216 scanned cell and row elements per package, 100,000 conditional format rules, 1,000,000 conditional format ranges and 8 Mi characters of conditional
+ * format rules kept as written per package. The 100,000 x 10 performance file (1,000,000 cells) is
  * five times under the cell limit. Memory, as measured for the reader alone (`importXlsx`, Node 24, a 4 GB heap): about 0.17 GB of
  * process memory (RSS) per million cells of plain numbers, and 5,000,000 cells took 0.86 GB (numbers), 1.04 GB (shared strings), 1.22 GB
  * (formulas) and 1.0 GB (with 1,048,576 merges over them: the cells exist before the merged ones are dropped) in the shapes measured
