@@ -3,9 +3,9 @@
   "items": [
     {
       "count": 2,
-      "effect": "lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid",
+      "effect": "lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid; a block with no range of the sheet loses its rules, and an extension list or a foreign element inside a block is not kept",
       "id": "xlsx.cf.unsupported",
-      "label": "conditional formatting rule(s) the file format does not define",
+      "label": "conditional formatting rule(s) or block element(s) that cannot be kept",
       "state": "lost",
       "where": [
         "Kept"

@@ -49,9 +49,10 @@ export interface DumpedSheet {
     sortRange?: string;
     hiddenRows: number[];
   };
-  /** The conditional format rules (S17) where they are now, in the order the sheet holds them: the rule without its id and its stable-id ranges, a formula tree as `true`; absent when the sheet has none, so a dump of a file without is as before. */
+  /** The conditional format rules (S17) where they are now, in the order the sheet holds them: the rule without its id, its stable-id ranges and its stable-id anchor (the cell it is at, as `[row, col]`, is `anchor`), a formula tree as `true`; absent when the sheet has none, so a dump of a file without is as before. */
   conditionalFormats?: Array<{
     ranges: Array<[number, number, number, number]>;
+    anchor: [number, number];
     rule: Record<string, unknown>;
   }>;
   /** The comment threads (S9) in the order the sheet holds them: A1 address of the cell, state, and each comment's author and text. */
@@ -176,8 +177,10 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
                   ({
                     rule,
                     ranges,
+                    anchor,
                   }: {
-                    rule: { id: string; ranges: unknown };
+                    rule: { id: string; ranges: unknown; anchor?: unknown };
+                    anchor: { row: number; col: number };
                     ranges: Array<{
                       startRow: number;
                       startCol: number;
@@ -185,9 +188,11 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
                       endCol: number;
                     }>;
                   }) => {
-                    const { id: _id, ranges: _ranges, ...rest } = rule;
+                    // (the anchor is the ids of a cell, which are not the same after a load: the cell it is at)
+                    const { id: _id, ranges: _ranges, anchor: _anchor, ...rest } = rule;
                     return {
                       ranges: ranges.map((r) => [r.startRow, r.startCol, r.endRow, r.endCol]),
+                      anchor: [anchor.row, anchor.col],
                       // (a tree of stable ids is not the same text after a load: only whether the engine has one)
                       rule: JSON.parse(JSON.stringify(rest, (k, v) => (k === 'ast' ? true : v))),
                     };

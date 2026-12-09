@@ -35,11 +35,14 @@ formatted by the same rule is therefore no cycle.
 | What | Reading |
 | --- | --- |
 | Which cells a rule is about | The cells in its ranges. The ranges follow insert, delete and sort of rows and columns (stable ids, resolved when read); a range whose lines were all deleted is gone and the rule is not applied there. |
-| The anchor of a rule's formulas | The top left cell of the FIRST range of the rule where it is now: a relative reference in a formula is relative to the cell being evaluated as it was relative to the anchor in the file. |
+| The anchor of a rule's formulas | The top left cell of the first range of the rule's block in the file, held as the ids of its row and column (taken once, when the file is opened) and read where those lines are now: a relative reference in a formula is relative to the cell being evaluated as it was relative to the anchor in the file. When the anchor's row or column is deleted it is the line after it (as the top left corner of a range is); a rule from a peer without one uses the top left cell of its first range that is left. So a rule's formulas do not change meaning when the first range is deleted or moves. |
+| A sort | The rules stay over the rows that were sorted: the ids at their corners, at their anchor and inside their formulas are the ids now at those places (a rule is a place on the sheet, its formulas read the places they were written for), in the transaction of the sort. |
+| A delete of the line a relative reference is on | A relative reference to a single cell whose row (or column) is deleted moves to the line that takes its place (the first one after the deleted block, the last before it when none is after), so `$B5>6` over `A5:A10` goes on reading its own row's `B` when row 5 is deleted; an absolute reference to a deleted line is `#REF!`, as in a cell's formula (UNVERIFIED in Excel). The ranges inside a formula shrink as they do in a cell's. |
 | A formula the engine cannot calculate, or over the bounds of a tree | The rule is kept as written and is not applied (`xlsx.conditionalFormatting`). |
 | An error, a `#REF!` or a thrown error in a rule's formula | The value of the formula is the error value; the rule is false for that cell (counted in `status.errors`). |
 | Names and other sheets in a formula | Work as in a cell: names are replaced by what they refer to, `Sheet2!A1` reads that sheet. |
-| A volatile function in a rule's formula or in a name it uses | The rule's results are made again for each frame (never inside the loop over cells of one frame), so `RAND()` gives one value per cell per frame; a frame that goes on where a cut one stopped keeps what it made. |
+| A volatile function in a rule's formula or in a name it uses | The rule's results are made again for each frame (never inside the loop over cells of one frame), so `RAND()` gives one value per cell per frame; a frame that goes on where a cut one stopped keeps what it made. A threshold that is a formula with a volatile function (`TODAY()`, `RAND()`) is made again for each frame too, and when the day changes: the statistics' numbers it gives are never older than the frame. |
+| A formula that costs too much | The cost of one run of a formula is estimated from its tree (below). A rule with a formula over `MAX_CF_FORMULA_COST` is NOT applied (`status.tooExpensive`): it is never run, nothing throws and nothing is painted again for it; the other rules are applied. The estimate is made again when the number of cells the sheet stores doubles or halves, so a rule that was too expensive for a big sheet is applied when the sheet is small again. |
 
 ## Which rule wins
 
@@ -176,24 +179,51 @@ drawing, UNVERIFIED; the order of the icons of a set is from the lowest bucket t
 
 ## What is bounded
 
-The constants are in `cf-eval.ts`. Past a bound a rule or a cell gets no conditional format and the painter counts it in its `status`; none of this is a loss item (the file is kept as it is).
+The constants are in `cf-eval.ts` and `cf-cost.ts`. Past a bound a rule or a cell gets no conditional format and the painter counts it in its `status`; none of this is a loss item (the file is kept as it is).
 
 | Constant | Value | What |
 | --- | --- | --- |
-| `MAX_CF_SCAN_CELLS` | 250,000 | The most stored cells one rule's statistics (top 10, average, repeats, the ends of a scale, a bar or an icon set) visit. A rule over it is not applied: `status.overScan`. |
+| `MAX_CF_SCAN_CELLS` | 250,000 | The most stored cells the walk of one set of ranges (for the statistics of top 10, average, repeats, the ends of a scale, a bar or an icon set) visits. A rule over it is not applied: `status.overScan`. |
+| `MAX_CF_STATS_RETAINED` | 4,000,000 | The most numbers and counted values the finished walks of one painter hold in all (32 MB of numbers). A walk that would take it over is treated as one over `MAX_CF_SCAN_CELLS`. |
 | `MAX_CF_CELLS_PER_RESOLVE` | 30,000 | The most cells a frame gives conditional formatting to. |
-| `MAX_CF_WORK_PER_FRAME` | 500,000 | The most units of work in a frame: one for a rule tried on a cell, `CF_FORMULA_BASE_COST` plus one for each node of the tree for a formula run. |
+| `MAX_CF_WORK_PER_FRAME` | 500,000 | The most units of work in a frame: one for a rule tried on a cell, what the estimate below gives for a formula run, `CF_SCAN_CELL_COST` for a cell walked for statistics. The clock (`MAX_CF_FRAME_MS`) is the bound that works first; the units are a cap of last resort. |
 | `CF_FORMULA_BASE_COST` | 10 | The cost of running a formula, before its nodes. |
-| `MAX_CF_FRAME_MS` | 20 | The most milliseconds a frame spends (by the clock the host gave, looked at every `CF_CLOCK_STRIDE` steps). |
+| `CF_RANGE_CELL_COST` | 2 | The cost of one cell of a range that a formula reads. |
+| `CF_OVERSIZED_RANGE_CELLS` | 100,000 | A range of more cells than this is read by the engine with one pass over the cells the sheet stores (as a whole column is), not cell by cell. |
+| `CF_SPAN_FACTOR` | 4 | How many times a reference over several sheets (`Sheet1:Sheet5!A1`) is costed: the number of sheets it spans is not known to the estimate. |
+| `MAX_CF_FORMULA_COST` | 5,000 | The most units one run of a formula may cost for its rule to be applied: about a thousand cells of a range for each cell the rule formats. |
+| `CF_SCAN_CELL_COST` | 6 | The cost of a cell walked for statistics. |
+| `CF_SCAN_CHUNK` | 256 | The cells walked between two looks at the work done and the clock. A walk always goes on by at least this many cells in a frame it is asked in. |
+| `MAX_CF_FRAME_MS` | 20 | The most milliseconds a frame spends (by the clock the host gave, looked at every `CF_CLOCK_STRIDE` steps, before each formula and every `CF_SCAN_CHUNK` cells of a walk). |
 | `CF_CLOCK_STRIDE` | 32 | The steps between two looks at the clock. |
 | `MAX_CF_CELL_CACHE` | 100,000 | The most cell results kept for one generation of the values; past it the cache is cleared. |
 | `CF_DEFAULT_BAR_MIN` | 10 | A data bar's `minLength` when the rule gives none. |
 | `CF_DEFAULT_BAR_MAX` | 90 | A data bar's `maxLength` when the rule gives none. |
 
-A cell the frame has no room for is painted without conditional formatting in that frame, `status.overBudget` counts it and `onInvalidate` is called once, so the host paints again; what was resolved is kept, so the next frame
-goes on where the last stopped. A frame is what is between two calls of `painter.begin()` (the canvas calls it once for each frame it paints); the counters of `status` (`overScan`, `overBudget`, `errors`) count since the painter was
-made, and `version` changes whenever what `resolve` gives could. The deadline is looked at before each formula is run and every `CF_CLOCK_STRIDE` steps otherwise, so a frame ends within one formula of it: a formula that takes
-longer than the frame still gets one cell for each frame. The results are kept for a "generation" of the values: the workbook's counter of changes of any cell of any sheet, of the sheets and of the names (any edit that could change a rule's result
-moves it: coarse and correct), the structure of the rules (the rules, the order of rows and columns, the heirs of deleted corners) and the day (a rule about time).
+### What the frame bound is, and what it is not
+
+A frame (what is between two calls of `painter.begin()`, which the canvas makes once for each frame it paints) takes at most `MAX_CF_FRAME_MS` by the clock, checked often: every `CF_SCAN_CHUNK` cells of a statistics walk, before each
+formula run and every `CF_CLOCK_STRIDE` steps otherwise. A cell the frame has no room for is painted without conditional formatting in that frame, `status.overBudget` counts it and `onInvalidate` is called once, so the host paints
+again; what was resolved is kept, so the next frame goes on where the last stopped. What a frame can overrun by is ONE uninterruptible step: a single call of the engine (a formula run: it is what the cost estimate keeps short), or the
+sort of the numbers of a finished walk (up to 250,000 of them: a few tens of milliseconds on the machine this was measured on). Nothing else is unbounded.
+
+The statistics of a rule (the numbers of its ranges for top 10, above average, the ends and percentiles of a scale, a bar or an icon set, the counts of repeats) are made by WALKING the cells inside its ranges, which is charged to the frame
+(`CF_SCAN_CELL_COST` units a cell) and RESUMABLE: when the frame has no room left the walk stops where it is and the cells that need it wait (`status.overBudget`, `onInvalidate`); the next frame goes on from there, and the rule is
+applied once the walk is complete and never before. A big range therefore takes some frames to appear (a walk of 200,000 cells takes about twenty frames on the machine this was measured on; the figure is not a guarantee) and the
+canvas stays usable meanwhile. Rules with the same ranges share one walk (the rules about repeats keep their own, as they count values). A walk is kept while the cells inside its ranges are as they were: the sheet keeps a log of
+the last cells that changed (512 of them, `getCellChangesSince`), and an edit of a cell outside the ranges, a change of a name or of the sheets, does not walk again; an edit inside, a change of the rules or of the order of rows and
+columns does, and so does an edit when the log no longer reaches back. A rule whose thresholds are formulas makes its thresholds again whenever anything changed (the formula may read a cell outside the ranges), without walking again.
+
+The COST of a formula is estimated before it is run, from the engine's own tree (`cf-cost.ts`): `CF_FORMULA_BASE_COST` for the run, one unit for each node, and `CF_RANGE_CELL_COST` for each cell of each range it reads. The engine reads
+the cells of an ordinary range one by one (the area), a whole column or row and a range of more than `CF_OVERSIZED_RANGE_CELLS` cells by one pass over the cells the sheet stores (so the estimate is the stored cells), and `INDIRECT` and
+`OFFSET` read a range that is known only when they run (costed as a whole column). A range with one corner relative and one absolute is as big for the first and the last cell of the rule as `$A$1:A1` grows, and the larger counts. The
+units are an estimate of work, NOT a time: they were chosen from measurements of the engine on the machine this was written on (a simple comparison about 4 microseconds; a cell of a range about half a microsecond; a column of a sheet
+that stores 200,000 cells about a tenth of a second), so a unit is about a third of a microsecond there, and a slower machine takes longer for the same units. A formula that costs more than `MAX_CF_FORMULA_COST` is not run and its
+rule is not applied; one that costs less is charged to the frame by its estimate, so a frame holds as much work as it has room for. A single call of the engine cannot be interrupted, which is why a formula that would take a hundred
+milliseconds for each cell is refused rather than run and cut.
+
+The results are kept for a "generation" of the values: the workbook's counter of changes of any cell of any sheet, of the sheets and of the names (any edit that could change a rule's result moves it: coarse and correct), the structure
+of the rules (the rules, the order of rows and columns, the heirs of deleted corners) and the day (a rule about time). The counters of `status` (`overScan`, `overBudget`, `errors`, `tooExpensive`) count since the painter was made, and
+`version` changes whenever what `resolve` gives could. A canvas calls `onInvalidate` from inside a frame: it queues one more paint, and must not invalidate unconditionally from that callback.
 
 Formulas are bounded where they are made (256 nodes, 32 levels, 2,048 characters, see `conditional-format.ts`) and again where they are run.

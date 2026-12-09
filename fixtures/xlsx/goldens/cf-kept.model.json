@@ -1,7 +1,7 @@
 {
   "importError": null,
   "warnings": [
-    "Kept: 2 conditional format rule(s) are not valid for the file format (a type it does not define, or a value or an element it does not allow); an invalid rule was not kept (xlsx.cf.unsupported), and a rule the editor applies lost the part of it that is not valid."
+    "Kept: 2 conditional format rule(s) are not valid for the file format (a type it does not define, or a value or an element it does not allow) or are in a block with no range of the sheet; such a rule was not kept (xlsx.cf.unsupported), and a rule the editor applies lost the part of it that is not valid."
   ],
   "workbook": {
     "activeSheet": 0,
@@ -205,11 +205,11 @@
         "config": {
           "colWidths": {},
           "conditionalFormats": [
-            "{\"ranges\":\"A2:A9\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"7\",\"calculable\":true}],\"priority\":1,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
-            "{\"ranges\":\"B2:B9\",\"kind\":\"opaque\",\"priority\":2,\"raw\":\"<cfRule type=\\\"colorScale\\\"><colorScale><cfvo type=\\\"min\\\"/><cfvo type=\\\"percentile\\\" val=\\\"33\\\"/><cfvo type=\\\"percentile\\\" val=\\\"67\\\"/><cfvo type=\\\"max\\\"/><color rgb=\\\"FFF8696B\\\"/><color rgb=\\\"FFFFEB84\\\"/><color rgb=\\\"FF63BE7B\\\"/><color rgb=\\\"FF5A8AC6\\\"/></colorScale></cfRule>\"}",
-            "{\"ranges\":\"D2:D9\",\"kind\":\"cellIs\",\"operator\":\"lessThan\",\"formulas\":[{\"text\":\"4\",\"calculable\":true}],\"priority\":3,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"raw\":\"<cfRule type=\\\"cellIs\\\" operator=\\\"lessThan\\\"><formula>4</formula><extLst><ext uri=\\\"{11111111-2222-3333-4444-555555555555}\\\" xmlns:z=\\\"urn:example:cf\\\"><z:note value=\\\"kept\\\"/></ext></extLst></cfRule>\"}",
-            "{\"ranges\":\"E2:E9\",\"kind\":\"expression\",\"formula\":{\"text\":\"SPINDLE_NO_SUCH_FUNCTION(E2)>1\",\"calculable\":false},\"priority\":4,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
-            "{\"ranges\":\"F2:F9\",\"kind\":\"opaque\",\"priority\":5,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"pivot\":true,\"raw\":\"<cfRule type=\\\"top10\\\" rank=\\\"2\\\"/>\"}"
+            "{\"ranges\":\"A2:A9\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"7\",\"calculable\":true}],\"priority\":1,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B9\",\"kind\":\"opaque\",\"priority\":2,\"raw\":\"<cfRule type=\\\"colorScale\\\"><colorScale><cfvo type=\\\"min\\\"/><cfvo type=\\\"percentile\\\" val=\\\"33\\\"/><cfvo type=\\\"percentile\\\" val=\\\"67\\\"/><cfvo type=\\\"max\\\"/><color rgb=\\\"FFF8696B\\\"/><color rgb=\\\"FFFFEB84\\\"/><color rgb=\\\"FF63BE7B\\\"/><color rgb=\\\"FF5A8AC6\\\"/></colorScale></cfRule>\",\"anchor\":\"B2\"}",
+            "{\"ranges\":\"D2:D9\",\"kind\":\"cellIs\",\"operator\":\"lessThan\",\"formulas\":[{\"text\":\"4\",\"calculable\":true}],\"priority\":3,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"raw\":\"<cfRule type=\\\"cellIs\\\" operator=\\\"lessThan\\\"><formula>4</formula><extLst><ext uri=\\\"{11111111-2222-3333-4444-555555555555}\\\" xmlns:z=\\\"urn:example:cf\\\"><z:note value=\\\"kept\\\"/></ext></extLst></cfRule>\",\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E9\",\"kind\":\"expression\",\"formula\":{\"text\":\"SPINDLE_NO_SUCH_FUNCTION(E2)>1\",\"calculable\":false},\"priority\":4,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F9\",\"kind\":\"opaque\",\"priority\":5,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"pivot\":true,\"raw\":\"<cfRule type=\\\"top10\\\" rank=\\\"2\\\"/>\",\"anchor\":\"F2\"}"
           ],
           "filters": {},
           "frozenCols": 0,
