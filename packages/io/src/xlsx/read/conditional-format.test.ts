@@ -3,11 +3,13 @@ import { DEFAULT_IMPORT_LIMITS, type ImportLimits } from '../../common/safe-zip'
 import { importXlsx } from '../reader';
 import { CF_ICON_SETS, CF_TIME_PERIODS, textRuleFormula } from '../cf-values';
 import { DEFAULT_THEME_COLORS } from './colors';
-import { DEFAULT_CF_COLORS, parseCfRule, parseSqref } from './conditional-format';
+import { DEFAULT_CF_COLORS, cfFormulaTexts, isKeptAsWrittenOnly, parseCfRule, parseSqref } from './conditional-format';
 import { readBudget, readSheet } from './sheet';
 import { parseStyles } from './styles';
 import { detectXlsxLoss } from '../loss';
 import { corpus, el, MAIN_NS, REL_NS, relsXml, workbookZip } from './test-support';
+
+type XmlElementLike = ReturnType<typeof el>;
 
 // The conditional formatting of a sheet, as readSheet gives it (CfReader and parseCfRule): every kind, every attribute enumeration, every invalid value, what is kept as written, the dxf, the budgets.
 
@@ -646,6 +648,35 @@ describe('parseCfRule (the shared reading, as the loss detector uses it)', () =>
   it('does not take a child of another namespace for one of the rule', () => {
     const parsed = parseCfRule(el(`<cfRule ${MAIN_NS} xmlns:z="urn:z" type="expression" priority="1"><z:formula>1</z:formula><formula>2</formula></cfRule>`), DEFAULT_CF_COLORS, 'A1');
     expect(parsed).toMatchObject({ rule: { kind: 'expression', formula: '2' }, raw: true });
+  });
+});
+
+describe('the formulas of a rule, and a host that cannot keep some of them (S17)', () => {
+  const rule = (xml: string): SpreadsheetCfRule => parseCfRule(el(xml), DEFAULT_CF_COLORS, 'A1').rule;
+  const bar = (max: string): string => `<dataBar><cfvo type="min"/>${max}<color rgb="FF638EC6"/></dataBar>`;
+
+  it('cfFormulaTexts gives the formulas a rule is evaluated from, in order, as the file has them, and none for a kind without', () => {
+    expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="cellIs" operator="between" priority="1"><formula>1</formula><formula>B1+1</formula></cfRule>`))).toEqual(['1', 'B1+1']);
+    expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="expression" priority="1"><formula>A1&gt;1</formula></cfRule>`))).toEqual(['A1>1']);
+    expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="colorScale" priority="1"><colorScale><cfvo type="formula" val="C1"/><cfvo type="num" val="5"/><color rgb="FF000000"/><color rgb="FFFFFFFF"/></colorScale></cfRule>`))).toEqual(['C1']);
+    expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="formula" val="D1"/>')}</cfRule>`))).toEqual(['D1']);
+    expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="iconSet" priority="1"><iconSet iconSet="3Arrows"><cfvo type="percent" val="0"/><cfvo type="formula" val="E1"/><cfvo type="formula" val="F1"/></iconSet></cfRule>`))).toEqual(['E1', 'F1']);
+    expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="top10" priority="1" rank="3"/>`))).toEqual([]);
+    expect(cfFormulaTexts(rule(`<cfRule ${MAIN_NS} type="containsText" operator="containsText" text="a" priority="1"><formula>NOT(ISERROR(SEARCH("a",A1)))</formula></cfRule>`))).toEqual([]);
+  });
+
+  it('isKeptAsWrittenOnly: a rule with a formula the host cannot keep is one, a rule whose formulas it keeps is not, and without a host only the rules the reader keeps as written are', () => {
+    const expr = (f: string): XmlElementLike => el(`<cfRule ${MAIN_NS} type="expression" priority="1"><formula>${f}</formula></cfRule>`);
+    const usable = (f: string): boolean => !f.startsWith('BAD');
+    expect(isKeptAsWrittenOnly(expr('BAD(A1)'), false, 'A1', usable)).toBe(true);
+    expect(isKeptAsWrittenOnly(expr('A1&gt;1'), false, 'A1', usable)).toBe(false);
+    expect(isKeptAsWrittenOnly(expr('BAD(A1)'), false, 'A1')).toBe(false);
+    // (a rule that is one anyway, and a pivot block, whatever the host says)
+    expect(isKeptAsWrittenOnly(el(`<cfRule ${MAIN_NS} type="futureKind" priority="1"/>`), false, 'A1', () => true)).toBe(true);
+    expect(isKeptAsWrittenOnly(expr('A1&gt;1'), true, 'A1', () => true)).toBe(true);
+    // the formula of a threshold counts
+    expect(isKeptAsWrittenOnly(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="formula" val="BAD(1)"/>')}</cfRule>`), false, 'A1', usable)).toBe(true);
+    expect(isKeptAsWrittenOnly(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="max"/>')}</cfRule>`), false, 'A1', usable)).toBe(false);
   });
 });
 

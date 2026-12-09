@@ -71,7 +71,7 @@ describe('sheets import loss report', () => {
     const xml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
     zip.file(
       'xl/worksheets/sheet1.xml',
-      xml.replace('</sheetData>', '</sheetData><conditionalFormatting sqref="A1"><cfRule type="cellIs" priority="1" operator="equal"><formula>1</formula></cfRule></conditionalFormatting>')
+      xml.replace('</sheetData>', '</sheetData><conditionalFormatting sqref="A1"><cfRule type="futureKind" priority="1"/></conditionalFormatting>')
     );
     return asFile(await zip.generateAsync({ type: 'uint8array' }), 'cf.xlsx');
   }

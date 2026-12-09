@@ -3,29 +3,20 @@
   "items": [
     {
       "count": 1,
-      "effect": "kept: the Excel 2010 extension is stored unchanged and saved back; the data bar itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn",
+      "effect": "approximated: the data bar is drawn from its main (Excel 2007) rule; the Excel 2010 extension (negative bars, gradient or solid fill, axis, border, custom colours) is stored unchanged and saved back, but it is not drawn",
       "id": "xlsx.cf.dataBarExt",
       "label": "data bar(s) with Excel 2010 extensions",
-      "state": "kept",
+      "state": "approximated",
       "where": [
         "CFx14"
       ]
     },
     {
       "count": 1,
-      "effect": "kept: the Excel 2010 extension is stored unchanged and saved back; the icon set itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn",
+      "effect": "approximated: the icon set is drawn from its main (Excel 2007) rule; the Excel 2010 extension (custom icons, an icon set the base format lacks) is stored unchanged and saved back, but it is not drawn",
       "id": "xlsx.cf.iconSetExt",
       "label": "icon set(s) with Excel 2010 extensions",
-      "state": "kept",
-      "where": [
-        "CFx14"
-      ]
-    },
-    {
-      "count": 2,
-      "effect": "lost: not imported",
-      "id": "xlsx.conditionalFormatting",
-      "label": "conditional formatting rule(s)",
+      "state": "approximated",
       "where": [
         "CFx14"
       ]

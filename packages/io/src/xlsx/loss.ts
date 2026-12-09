@@ -769,7 +769,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
       scan.richInline += cells.richInline;
       const root = parseXml(outer);
       if (root) {
-        scanWorksheet(root, name, t, owned, scan.usedStyles, rels);
+        scanWorksheet(root, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable);
         scan.backgroundPictures += kids(root, 'picture').length;
         scanLinks(root, rels, name, t);
       }
@@ -808,15 +808,15 @@ function scanRule(rule: XmlElement, name: string, t: Tallies): void {
 }
 
 /** The rules of a `conditionalFormatting` block that the reader keeps as written only (S17): the block must have a range of the sheet to be kept at all, and a rule of another namespace is not one. */
-function scanBlock(block: XmlElement, name: string, t: Tallies): void {
+function scanBlock(block: XmlElement, name: string, t: Tallies, usable?: (formula: string) => boolean): void {
   const { ranges } = parseSqref(block.attrs.sqref ?? '', MAX_CF_BLOCK_RANGES);
   if (ranges.length === 0) return;
   const anchor = cellName(ranges[0].startRow, ranges[0].startCol);
   const pivot = xsdBoolAttr(block.attrs.pivot) === true;
-  for (const rule of kids(block, 'cfRule')) if (isMain(rule) && isKeptAsWrittenOnly(rule, pivot, anchor)) t.cf.add(name);
+  for (const rule of kids(block, 'cfRule')) if (isMain(rule) && isKeptAsWrittenOnly(rule, pivot, anchor, usable)) t.cf.add(name);
 }
 
-function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[]): void {
+function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean): void {
   if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
@@ -826,7 +826,7 @@ function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<st
     if (Number(col.attrs.outlineLevel) >= 1) t.outline.add(name);
   }
 
-  for (const cf of kids(root, 'conditionalFormatting')) if (isMain(cf)) scanBlock(cf, name, t);
+  for (const cf of kids(root, 'conditionalFormatting')) if (isMain(cf)) scanBlock(cf, name, t, usable);
   for (const cf of descendants(root, 'conditionalFormatting', 'x14'))
     for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t);
 

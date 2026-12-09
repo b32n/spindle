@@ -548,11 +548,28 @@ export function parseRuleXml(xml: string): XmlElement | undefined {
   return root;
 }
 
+/** The texts of the formulas a rule is evaluated from, as the file has them: the operands of a `cellIs`, the formula of an expression, the formulas of the thresholds of a colour scale, data bar or icon set. */
+export function cfFormulaTexts(rule: SpreadsheetCfRule): string[] {
+  const out: string[] = [];
+  const value = (v: SpreadsheetCfValue): void => {
+    if (v.type === 'formula') out.push(v.value as string);
+  };
+  if (rule.kind === 'cellIs') out.push(...rule.formulas);
+  else if (rule.kind === 'expression') out.push(rule.formula);
+  else if (rule.kind === 'colorScale') rule.stops.forEach((s) => value(s.value));
+  else if (rule.kind === 'dataBar') {
+    value(rule.min);
+    value(rule.max);
+  } else if (rule.kind === 'iconSet') rule.thresholds.forEach(value);
+  return out;
+}
+
 /**
- * Whether the reader keeps this rule (as the loss detector's tree has it) as written only, not applied: it is in a pivot block, it has more elements than a rule is read from, or `parseCfRule` makes it an
- * `opaque` rule. One reading for the reader and the detector, so the report says what the import did.
+ * Whether the reader keeps this rule (as the loss detector's tree has it) as written only, not applied: it is in a pivot block, it has more elements than a rule is read from, it is an `opaque` rule (`parseCfRule`),
+ * or (when the host says which formulas it can keep: `usable`, the text of one as the file has it) a formula of it is one the host cannot calculate (S17: the rule is kept with its formula as text and is not applied).
+ * One reading for the reader's host and the detector, so the report says what the import did.
  */
-export function isKeptAsWrittenOnly(rule: XmlElement, pivot: boolean, anchor: string): boolean {
+export function isKeptAsWrittenOnly(rule: XmlElement, pivot: boolean, anchor: string, usable?: (formula: string) => boolean): boolean {
   if (pivot) return true;
   const stack = [rule];
   let elements = 0;
@@ -561,5 +578,7 @@ export function isKeptAsWrittenOnly(rule: XmlElement, pivot: boolean, anchor: st
     elements++;
     for (const child of el.children) stack.push(child);
   }
-  return elements > MAX_CF_RULE_ELEMENTS || parseCfRule(rule, DEFAULT_CF_COLORS, anchor).rule.kind === 'opaque';
+  if (elements > MAX_CF_RULE_ELEMENTS) return true;
+  const parsed = parseCfRule(rule, DEFAULT_CF_COLORS, anchor).rule;
+  return parsed.kind === 'opaque' || (usable !== undefined && cfFormulaTexts(parsed).some((f) => !usable(f)));
 }

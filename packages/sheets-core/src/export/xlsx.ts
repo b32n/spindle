@@ -20,6 +20,7 @@ import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedN
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
+import type { SheetImpl } from '../sheet';
 import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT_CHARS, MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
@@ -33,6 +34,7 @@ import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names'
 import { unfollowedKept } from '../kept-resolve';
 import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult, roomObjectsItem, roomPartsItem } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
+import { cfCutItem, cfFormulaUsable, exportCfBlocks, importCfBlocks, mapCfBlockFormulas, roomCfItem } from './xlsx-conditional-format';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
@@ -140,6 +142,8 @@ function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: str
   sheets.forEach((sheet, i) => {
     sheet.name = names[i];
     for (const cell of sheet.cells.values()) if (cell.formula) cell.formula = renameSheetsInFormulaText(cell.formula, renames);
+    // (the formulas of the conditional format rules name the sheets as the file does too)
+    if (sheet.conditionalFormats) mapCfBlockFormulas(sheet.conditionalFormats, (text) => renameSheetsInFormulaText(text, renames));
   });
   renamed.slice(0, MAX_EXPORT_WARNINGS).forEach(({ from, to }) => onWarning?.(`The sheet "${from.slice(0, 64)}" is named "${to}" in the file: a name has at most 31 characters, none of [ ] : * ? / \\, no apostrophe at either end, is not "History" and differs from every other name in upper and lower case.`));
   if (renamed.length > MAX_EXPORT_WARNINGS) onWarning?.(`${renamed.length - MAX_EXPORT_WARNINGS} more sheets were renamed in the file in the same way.`);
@@ -245,6 +249,9 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     else state.orphanThreads++;
   }
 
+  // the conditional formats, by where their ranges are now, their formulas as text relative to the cell their first range starts at
+  const conditionalFormats = exportCfBlocks(sheet, workbook._sheetResolver());
+
   return {
     name: sheet.name,
     cells,
@@ -266,6 +273,7 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     ...(sheet.config.showGridLines === false ? { showGridLines: false } : {}),
     ...(sheet.config.rtl === true ? { rtl: true } : {}),
     mergedRanges,
+    ...(conditionalFormats ? { conditionalFormats } : {}),
     ...(filterOut.autoFilter ? { autoFilter: filterOut.autoFilter } : {}),
     ...(filterOut.sortState ? { sortState: filterOut.sortState } : {}),
     ...(threads.length > 0 ? { threads } : {}),
@@ -472,6 +480,21 @@ export async function importFromXlsx(
   // a filter over more rows than the editor checks (rows times filtered columns, `filterRowLimit`): the rows past the limit are not filtered
   const unfiltered = filtered.reduce((n, f) => n + f.rowsPast, 0);
   if (unfiltered > 0) loss.items.push(filterLimitItem(unfiltered, filtered.filter((f) => f.rowsPast > 0).length));
+  // the conditional formats (rules with their ranges and formulas in stable ids, now that the sheets' rows and columns have ids): no history, as for the merges
+  const cfHost = { parse: (formula: string, row: number, col: number) => workbook._parseFormula(formula, row, col), resolver: workbook._sheetResolver(), fromFile: (text: string) => io.fromFileFormula(text) };
+  let cfCut = 0;
+  const cfWhere: string[] = [];
+  result.sheets.forEach((sheet, i) => {
+    if (sheet.conditionalFormats === undefined) return;
+    const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
+    const imported = importCfBlocks(sheet.conditionalFormats, impl, cfHost);
+    impl.setConditionalFormats(imported.rules);
+    if (imported.cut > 0) {
+      cfCut += imported.cut;
+      cfWhere.push(sheet.name.slice(0, 64));
+    }
+  });
+  if (cfCut > 0) loss.items.push(cfCutItem(cfCut, cfWhere));
   // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
   const shared = workbook.importThreadsOfSheets(
     result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
@@ -482,6 +505,8 @@ export async function importFromXlsx(
   // a shared workbook: the file's sheets, cells and kept content become the room's (one transaction, the room's channel), for every peer
   const objectsLeft = workbook._capObjectsForRoom();
   if (objectsLeft !== undefined) loss.items.push(roomObjectsItem(objectsLeft));
+  const cfLeft = workbook._capCfForRoom();
+  if (cfLeft !== undefined) loss.items.push(roomCfItem(cfLeft));
   const leftOut = workbook._mirrorLoadToRoom();
   if (leftOut !== undefined) loss.items.push(roomPartsItem(leftOut));
   return { warnings, loss };
@@ -526,6 +551,7 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
     knownFunctions: getRegisteredFunctionNames(),
     isNumberFormatExact,
     isFormulaEvaluable: (formula, usableNames) => isFormulaEvaluable(io.fromFileFormula(formula), usableNames),
+    isCfFormulaUsable: (formula) => cfFormulaUsable(io.fromFileFormula(formula)),
     isDefinedNameSupported: ({ name, ref }) => definedNameSupport(io.fromFileFormula(ref), isKeptBuiltinName(name)),
   };
 }

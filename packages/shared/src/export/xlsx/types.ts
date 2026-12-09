@@ -425,6 +425,11 @@ export interface DetectXlsxLossOptions {
    */
   isFormulaEvaluable?: (formula: string, usableNames: ReadonlySet<string>) => boolean;
   /**
+   * True when the host can keep a formula of a conditional format rule (the text as the file has it, no leading `=`) and calculate it (S17). A rule with a formula it cannot keep is counted in
+   * `xlsx.conditionalFormatting` with the rules kept as written and not applied. Without it only the rules the reader keeps as written (`opaque`, pivot, over the size of a rule) are counted.
+   */
+  isCfFormulaUsable?: (formula: string) => boolean;
+  /**
    * Given for a host that keeps defined names: what it does with a name of the file (a valid, unrepeated one; `scope` is the name of the
    * sheet it is local to): `true` it can calculate it, `false` it keeps it as text only, or the names the definition uses (see
    * `DefinedNameSupport`: the formulas that use the name are calculated only when those are). The names it leaves out (invalid, repeated,

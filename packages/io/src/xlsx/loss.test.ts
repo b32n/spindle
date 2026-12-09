@@ -100,6 +100,34 @@ describe('plain content', () => {
 // The summary ids (what the dialog shows): semantics of the old detector, counts fixed
 // ---------------------------------------------------------------------------
 
+describe('conditional formatting rules with a formula the host cannot keep (S17)', () => {
+  it('are counted with the rules kept as written when the host says which formulas it keeps (isCfFormulaUsable), once each, and are not without it', async () => {
+    const bytes = await build({
+      sheets: [
+        {
+          name: 'Data',
+          tail:
+            '<conditionalFormatting sqref="A1:A5">' +
+            '<cfRule type="expression" priority="1"><formula>BAD(A1)</formula></cfRule>' +
+            '<cfRule type="cellIs" operator="between" priority="2"><formula>BAD(1)</formula><formula>BAD(2)</formula></cfRule>' +
+            '<cfRule type="expression" priority="3"><formula>A1&gt;1</formula></cfRule>' +
+            '</conditionalFormatting>',
+        },
+      ],
+    });
+    const seen: string[] = [];
+    const report = await detectXlsxLoss(bytes, {
+      isCfFormulaUsable: (f) => {
+        seen.push(f);
+        return !f.startsWith('BAD');
+      },
+    });
+    expect(item(report, 'xlsx.conditionalFormatting')).toMatchObject({ count: 2, where: ['Data'], state: 'kept' });
+    expect(seen).toEqual(['BAD(A1)', 'BAD(1)', 'A1>1']);
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.conditionalFormatting')).toBeUndefined();
+  });
+});
+
 describe('summary ids', () => {
   it('counts conditional formatting, validation, filters, protection, outline and sparklines per sheet', async () => {
     const bytes = await build({
