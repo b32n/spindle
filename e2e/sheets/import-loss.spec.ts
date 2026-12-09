@@ -54,9 +54,12 @@ test.describe('sheets: import loss report and confirmation', () => {
     await expect(dialog(page)).toBeVisible();
     await expect(dialog(page).getByRole('heading')).toHaveText('Import “features.xlsx”?');
     const items = dialog(page).getByTestId('import-loss-list').locator('li');
-    await expect(items).toHaveCount(2);
-    await expect(items.filter({ hasText: 'conditional formatting' })).toHaveCount(1);
+    // (the macro project is lost; the rule the editor keeps as written and does not apply is kept, not lost)
+    await expect(items).toHaveCount(1);
     await expect(items.filter({ hasText: 'macro' })).toHaveCount(1);
+    const kept = dialog(page).getByTestId('import-loss-kept-list').locator('li');
+    await expect(kept).toHaveCount(1);
+    await expect(kept.filter({ hasText: 'conditional formatting' })).toHaveCount(1);
     // Nothing has been replaced yet.
     await sheet.expectValue(0, 0, 'Product');
   });
@@ -159,11 +162,14 @@ test.describe('sheets: import loss report and confirmation', () => {
       dialog(page).getByText('Kept, not editable (saved back unchanged):')
     ).toBeVisible();
     const lost = dialog(page).getByTestId('import-loss-list').locator('li');
-    await expect(lost).toHaveCount(2);
-    await expect(lost.filter({ hasText: 'conditional formatting' })).toHaveCount(1);
+    await expect(lost).toHaveCount(1);
     await expect(lost.filter({ hasText: 'macro' })).toHaveCount(1);
     const kept = dialog(page).getByTestId('import-loss-kept-list').locator('li');
-    await expect(kept).toHaveText([/3 × chart\(s\) — kept: stored unchanged/]);
+    await expect(kept).toHaveCount(2);
+    await expect(kept.filter({ hasText: 'conditional formatting' })).toHaveCount(1);
+    await expect(kept.filter({ hasText: /3 × chart\(s\) — kept: stored unchanged/ })).toHaveCount(
+      1
+    );
     await dialog(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(dialog(page)).toBeHidden();
     await sheet.expectValue(0, 0, 'Product'); // Cancel kept the open workbook
