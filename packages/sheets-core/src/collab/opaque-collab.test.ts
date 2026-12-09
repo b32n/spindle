@@ -16,13 +16,13 @@ import {
   readSchemaVersion,
   serializeYDocToData,
 } from './y-schema';
+import { quiesce, waitFor } from '../test-support/wait-for';
 
 // Schema 7 (S15): kept content in the Y layout: the bytes of the parts by hash in the top-level `opaqueParts`, the graph in the workbook's `meta` (`opaque`)
 // and each sheet's kept elements in its `meta` (`opaque`). Nothing is a nested map; a peer's parts are verified against their hashes; a peer's values are rebuilt.
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
 
 async function opened(file: string): Promise<WorkbookImpl> {
   const wb = new WorkbookImpl('room', 'WB');
@@ -97,13 +97,13 @@ describe('peers of a room that keeps content', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'kept' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'kept' });
-    await settle();
+    await waitFor('b holds what a holds, the parts verified', () => expect(kept(b)).toEqual(kept(a)));
     expect(kept(b)).toEqual(kept(a));
     expect(b.opaqueParts.size).toBeGreaterThan(0);
     expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     // an edit of a cell does not lose the parts the workbook holds (a room's reload brings none)
     a.setCellValue(undefined, 0, 0, 'edited');
-    await settle();
+    await waitFor('b has the edit of a', () => expect(b.getCell(undefined, 0, 0)?.value).toBe('edited'));
     expect(b.getCell(undefined, 0, 0)?.value).toBe('edited');
     expect(b.opaqueParts.size).toBe(a.opaqueParts.size);
     ha.detach();
@@ -115,7 +115,7 @@ describe('peers of a room that keeps content', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'later' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'later' });
-    await settle();
+    await waitFor('b holds what a holds', () => expect(kept(b)).toEqual(kept(a)));
     const before = b.opaqueParts.size;
     const bytes = new TextEncoder().encode('<later/>');
     const hash = await hashBytes(bytes);
@@ -128,7 +128,9 @@ describe('peers of a room that keeps content', () => {
       t.opaqueParts.set('e'.repeat(64), encodeOpaqueEntry({ hash: 'e'.repeat(64), contentType: 'application/xml', bytes: big }));
       t.opaqueParts.set('not a hash', new Uint8Array([0, 1]));
     }, 'peer');
-    await settle();
+    await waitFor('b has verified the part a peer added later', () => expect(b.opaqueParts.has(hash)).toBe(true));
+    // (the forged part and the one over the size are refused in the same pass: nothing more arrives)
+    await quiesce('the parts of b', () => [...b.opaqueParts.keys()].sort());
     expect(b.opaqueParts.has(hash)).toBe(true);
     expect(b.opaqueParts.size).toBe(before + 1);
     expect(b.opaqueParts.get(hash)?.bytes).toEqual(bytes);
@@ -143,7 +145,8 @@ describe('peers of a room that keeps content', () => {
     jest.spyOn(globalThis.crypto.subtle, 'digest').mockRejectedValue(new Error('no SubtleCrypto'));
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'nocrypto' });
-    await settle();
+    await waitFor('b has the graph of a', () => expect(b.opaque).toEqual(a.opaque));
+    await quiesce('the parts of b', () => b.opaqueParts.size);
     expect(b.opaque).toEqual(a.opaque);
     expect(b.opaqueParts.size).toBe(0);
     jest.restoreAllMocks();
@@ -152,7 +155,7 @@ describe('peers of a room that keeps content', () => {
     const bytes = new TextEncoder().encode('<after/>');
     const hash = await hashBytes(bytes);
     ha.ydoc.transact(() => t.opaqueParts.set(hash, encodeOpaqueEntry({ hash, contentType: 'x', bytes })), 'peer');
-    await settle();
+    await quiesce('the parts of b (detached)', () => [...b.opaqueParts.keys()].sort());
     expect(b.opaqueParts.has(hash)).toBe(false);
     ha.detach();
   });
@@ -165,7 +168,10 @@ describe('peers of a room that keeps content', () => {
     const [first, second] = order === 'B then C' ? peers : [peers[1], peers[0]];
     const hf = await first.attachCollab(new InMemoryProvider(), identity('F'), { roomId: `race-${order}` });
     const hs = await second.attachCollab(new InMemoryProvider(), identity('S'), { roomId: `race-${order}` });
-    await settle();
+    await waitFor('both peers hold what a holds, at the current version', () => {
+      for (const wb of peers) expect(kept(wb)).toEqual(kept(a));
+      for (const h of [ha, hf, hs]) expect(readSchemaVersion(h.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    });
     for (const wb of peers) expect(kept(wb)).toEqual(kept(a));
     for (const h of [ha, hf, hs]) expect(readSchemaVersion(h.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     for (const h of [ha, hf, hs]) h.detach();

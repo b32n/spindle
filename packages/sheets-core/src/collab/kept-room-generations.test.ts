@@ -3,13 +3,13 @@ import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b3
 import { importFromXlsx } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
 import { MAX_ROOM_GENERATIONS, RoomGenerationLimitError, readGeneration, replaceYDocFromData } from './y-schema';
+import { quiesce, waitFor } from '../test-support/wait-for';
 
 // A file opened into a shared workbook replaces the room's content under a new generation (S15). Yjs cannot remove a root type, so every replacement leaves the names of its
 // eight roots in the shared document (the content of the old roots is emptied in the replacing transaction); the number of replacements is bounded, and a room that has
 // been replaced as often as it can be refuses the next open with a clear message before anything of the workbook is changed.
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
 const data = (): ReturnType<WorkbookImpl['getData']> => {
   const wb = new WorkbookImpl('w', 'W');
   wb.setCellValue(undefined, 0, 0, 'x');
@@ -62,9 +62,9 @@ describe('how many times a room’s content can be replaced', () => {
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'gen-limit' });
     const b = new WorkbookImpl('b', 'B');
     const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'gen-limit' });
-    await settle();
+    await waitFor('b holds the cell of a', () => expect(b.getSheet().getCellValue(0, 0)).toBe('mine'));
     ha.ydoc.getMap('meta').set('generation', { n: MAX_ROOM_GENERATIONS, id: 'limit1' });
-    await settle();
+    await quiesce('the room', () => Y.encodeStateAsUpdate(ha.ydoc).length);
     const before = Y.encodeStateAsUpdate(ha.ydoc);
     // (not even a file the importer would refuse is looked at: the room is the reason)
     await expect(importFromXlsx(new Uint8Array([1, 2, 3]), a)).rejects.toMatchObject({ code: 'room-generation-limit' });

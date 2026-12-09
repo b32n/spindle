@@ -8,6 +8,7 @@ import { MAX_OPAQUE_PART_BYTES, ROOM_CAPS, capPartsForRoom } from '../opaque';
 import { roomPartsItem } from '../export/xlsx-opaque';
 import { WorkbookImpl } from '../workbook';
 import { getWorkbookYTypes } from './y-schema';
+import { converge, quiesce, waitFor } from '../test-support/wait-for';
 
 // The caps of the room on kept parts are authoritative when a file is opened into a shared workbook (S15): a host may raise the import limits above them, but every peer
 // refuses a part over them, so the opener does not write one, says so in the report of the open (`xlsx.package.sizeLimit`, counted), and a peer's export says the part was left
@@ -15,7 +16,6 @@ import { getWorkbookYTypes } from './y-schema';
 
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
-const settle = (ms = 60): Promise<void> => new Promise((r) => setTimeout(r, ms));
 const MIB = 1024 * 1024;
 
 // The cap logic (at the cap, one under, one over, the total, the count, the report) is tested with small injected caps in `opaque.test.ts` and below, on tiny fixtures. This file
@@ -44,7 +44,7 @@ async function room(id: string): Promise<{ a: WorkbookImpl; b: WorkbookImpl; det
   const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: id });
   const b = new WorkbookImpl('b', 'B');
   const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: id });
-  await settle();
+  await converge('the two peers joined', [a, b], (w) => w.getData().sheets.map((sh) => sh.id));
   return { a, b, detach: () => (ha.detach(), hb.detach()) };
 }
 
@@ -55,7 +55,9 @@ describe('a kept part over what a room carries, opened into a shared workbook wi
     const { file, chart } = await withBigChart(MAX_OPAQUE_PART_BYTES + 1024);
     const { a, b, detach } = await room('caps-part');
     const { loss } = await importFromXlsx(file, a, { limits: { maxOpaquePartBytes: 32 * MIB } });
-    await settle();
+    // (b is told of the graph, not of the part: it holds the graph and nothing more arrives, seen over a quiet window of 12 polls, at least the 60 ms this waited before)
+    await waitFor('b holds the graph of the kept parts', () => expect(b.opaque).toBeDefined());
+    await quiesce('b', () => [b.opaque, b.opaqueParts.size]);
     // (the opener's workbook read it: the host raised the limit)
     expect([...a.opaqueParts.values()].some((p) => p.bytes.byteLength > MAX_OPAQUE_PART_BYTES)).toBe(true);
     // the room does not hold it, and the report of the open says what was left out of the shared copy
@@ -82,8 +84,7 @@ describe('a kept part over what a room carries, opened into a shared workbook wi
     expect(loss.items.some((i) => /left out of the shared workbook/.test(i.label))).toBe(false);
     // (the peer verifies the part against its hash before it holds it: asynchronous, and slower on a busy machine)
     const has = async (): Promise<boolean> => Object.keys((await JSZip.loadAsync(await exportToXlsx(b))).files).includes(small.chart);
-    for (let i = 0; i < 100 && !(await has()); i++) await settle(50);
-    expect(await has()).toBe(true);
+    await waitFor('the peer has the chart part', async () => expect(await has()).toBe(true));
     detach();
   });
 

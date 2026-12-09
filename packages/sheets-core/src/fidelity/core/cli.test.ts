@@ -7,6 +7,7 @@ import type { HarnessAdapter } from '../../../../../scripts/fidelity-core/harnes
 import type { HarnessReport } from '../../../../../scripts/fidelity-core/harness';
 import type { FidelityReport } from '../../../../../scripts/fidelity-core/report';
 import type { Manifest } from '../../../../../scripts/fidelity-core/types';
+import { waitFor } from '../../test-support/wait-for';
 
 /** A minimal report mapping for the CLI tests (the adapter result is just a size). */
 export function toFidelityReportForTest(run: HarnessReport<{ n: number }>): FidelityReport {
@@ -237,7 +238,7 @@ describe('main', () => {
     const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
     try {
       main(config(), ['--bad']);
-      await new Promise((r) => setTimeout(r, 20));
+      await waitFor('main exited with 2', () => expect(exit).toHaveBeenCalledWith(2));
       expect(exit).toHaveBeenCalledWith(2);
     } finally {
       exit.mockRestore();
@@ -258,7 +259,7 @@ describe('main', () => {
         }),
         ['--update']
       );
-      await new Promise((r) => setTimeout(r, 50));
+      await waitFor('main exited with 2', () => expect(exit).toHaveBeenCalledWith(2));
       expect(error).toHaveBeenCalledWith('plain string');
       expect(exit).toHaveBeenCalledWith(2);
     } finally {
@@ -274,7 +275,7 @@ describe('main', () => {
     try {
       writeFileSync(path.join(dir, 'manifest.json'), '{ not json');
       main(config(), []);
-      await new Promise((r) => setTimeout(r, 20));
+      await waitFor('main exited with 2', () => expect(exit).toHaveBeenCalledWith(2));
       expect(exit).toHaveBeenCalledWith(2);
       expect(String(error.mock.calls[0][0])).toContain('Invalid test manifest');
     } finally {

@@ -6,6 +6,7 @@ import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b3
 import { ROOM_REPLACED_ID, exportToXlsx, importFromXlsx, inspectXlsx, withRoomNote } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
 import { COLLAB_SCHEMA_VERSION, getWorkbookYTypes, readSchemaVersion, replaceYDocFromData, serializeYDocToData } from './y-schema';
+import { converge } from '../test-support/wait-for';
 
 // A file opened into a workbook that is in a room (S15, the ruling that kept content reaches peers). Opening the file REPLACES the room's document with the file's: the
 // sheets (with their ids), cells, names, notes and kept content are written in one transaction through the room's own channel (schema 7, flat keys), so the room holds
@@ -14,7 +15,8 @@ import { COLLAB_SCHEMA_VERSION, getWorkbookYTypes, readSchemaVersion, replaceYDo
 const identity = (name: string): CollabIdentity => ({ userId: name, displayName: name, color: '#123456' });
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
 const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
-const settle = (): Promise<void> => new Promise((r) => setTimeout(r, 40));
+/** What a peer holds of a room's workbook: the kept parts (by hash), whether it has the graph of them, its sheets. */
+const view = (w: WorkbookImpl): unknown => ({ parts: [...w.opaqueParts.keys()].sort(), graph: w.opaque !== undefined, sheets: w.getData().sheets.map((sh) => sh.id) });
 const noted = (items: ReadonlyArray<{ id: string }>): string[] => items.filter((i) => i.id === ROOM_REPLACED_ID).map((i) => i.id);
 const names = async (wb: WorkbookImpl): Promise<string[]> => Object.keys((await JSZip.loadAsync(await exportToXlsx(wb))).files).sort();
 const kept = (files: string[], re: RegExp): string[] => files.filter((n) => re.test(n));
@@ -41,7 +43,7 @@ async function roomOf(room: string, provider = (): InMemoryProvider => new InMem
   const ha = await a.attachCollab(provider(), identity('A'), { roomId: room });
   const b = new WorkbookImpl('b', 'B');
   const hb = await b.attachCollab(provider(), identity('B'), { roomId: room });
-  await settle();
+  await converge('the peers joined', [a, b], (w) => [w.getData().sheets.map((sh) => sh.id), w.getSheet().getCell(0, 0)?.value]);
   return { a, b, detach: () => (ha.detach(), hb.detach()) };
 }
 
@@ -66,7 +68,7 @@ describe('a file with kept content opened into a shared workbook', () => {
     const { a, b, detach } = await roomOf('kept-room');
     const { loss } = await importFromXlsx(bytes, a);
     expect(noted(loss.items)).toEqual([ROOM_REPLACED_ID]);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     const ha = a.getCollabHandle()?.ydoc as Y.Doc;
     const t = getWorkbookYTypes(ha);
     expect(readSchemaVersion(ha)).toBe(COLLAB_SCHEMA_VERSION);
@@ -79,7 +81,7 @@ describe('a file with kept content opened into a shared workbook', () => {
     expect(kept(await names(b), /pivotTable|slicer/i)).toEqual(kept(own, /pivotTable|slicer/i));
     const c = new WorkbookImpl('c', 'C');
     const hc = await c.attachCollab(new InMemoryProvider(), identity('C'), { roomId: 'kept-room' });
-    await settle();
+    await converge('the late joiner holds the same', [a, c], view);
     expect(kept(await names(c), /pivotTable|slicer/i)).toEqual(kept(own, /pivotTable|slicer/i));
     // the room's earlier content is replaced on every peer, and the opener has no history step to undo into it
     expect(b.getSheet().getCell(0, 0)?.value).not.toBe('room');
@@ -92,18 +94,18 @@ describe('a file with kept content opened into a shared workbook', () => {
   it('opened a second time, the first file\'s parts leave the room (the room holds only what the workbook holds), on the peers too, and the parts of a file opened again are the same', async () => {
     const { a, b, detach } = await roomOf('kept-twice');
     await importFromXlsx(load('charts.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     const ydoc = a.getCollabHandle()?.ydoc as Y.Doc;
     const first = [...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort();
     expect(first.length).toBeGreaterThan(0);
     expect([...b.opaqueParts.keys()].sort()).toEqual(first);
     // the same file again: a new generation holds it whole, so its parts are written again (the room never holds the old content's beside them); the same parts after it
     await importFromXlsx(load('charts.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     expect([...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort()).toEqual(first);
     // another file: its parts, and only its parts
     await importFromXlsx(load('pivots-slicers.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     const second = [...a.opaqueParts.keys()].sort();
     expect([...getWorkbookYTypes(ydoc).opaqueParts.keys()].sort()).toEqual(second);
     expect(second.some((h) => first.includes(h))).toBe(false);
@@ -115,10 +117,10 @@ describe('a file with kept content opened into a shared workbook', () => {
   it('a file that keeps nothing replaces the room too (the kept content of the old workbook goes with it), and a workbook with nothing kept writes none of it', async () => {
     const { a, b, detach } = await roomOf('kept-none');
     await importFromXlsx(load('charts.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     expect(b.opaque).toBeDefined();
     await importFromXlsx(load('cell-types.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     const t = getWorkbookYTypes(a.getCollabHandle()?.ydoc as Y.Doc);
     expect(t.opaqueParts.size).toBe(0);
     expect(t.meta.get('opaque')).toBeUndefined();
@@ -140,7 +142,7 @@ describe('a file with kept content opened into a shared workbook', () => {
     await importFromXlsx(load('charts.xlsx'), a);
     await importFromXlsx(load('pivots-slicers.xlsx'), b);
     (order === 'A then B' ? [pa, pb] : [pb, pa]).forEach((p) => p.release());
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     expect([...b.opaqueParts.keys()].sort()).toEqual([...a.opaqueParts.keys()].sort());
     expect(await names(a)).toEqual(await names(b));
     // (a sheet of the file that lost is not in the room: no sheet of one file with the content of the other)
@@ -152,10 +154,10 @@ describe('a file with kept content opened into a shared workbook', () => {
   it('a peer that held the old parts takes the new ones and drops the old ones (its store is started again when parts leave the room, so the caps count what the room holds now)', async () => {
     const { a, b, detach } = await roomOf('kept-caps');
     await importFromXlsx(load('charts.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     expect(b.opaqueParts.size).toBeGreaterThan(0);
     await importFromXlsx(load('pivots-slicers.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     expect([...b.opaqueParts.keys()].sort()).toEqual([...a.opaqueParts.keys()].sort());
     expect(kept(await names(b), /pivotTable/)).not.toEqual([]);
     detach();
@@ -174,7 +176,7 @@ describe('a file with kept content opened into a shared workbook', () => {
     const second = [...a.opaqueParts.keys()].sort();
     // both updates reach the peer in the same turn: the first starts a read (hashing is asynchronous), the second removes what that read is about
     pa.release();
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     expect([...b.opaqueParts.keys()].sort()).toEqual(second);
     expect(first.some((h) => b.opaqueParts.has(h))).toBe(false);
     detach();
@@ -183,10 +185,10 @@ describe('a file with kept content opened into a shared workbook', () => {
   it('hostile content in the room is not trusted when it is read: a part under the wrong key, put there after a replacement, is not loaded', async () => {
     const { a, b, detach } = await roomOf('kept-hostile');
     await importFromXlsx(load('charts.xlsx'), a);
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     const before = [...b.opaqueParts.keys()].sort();
     getWorkbookYTypes(a.getCollabHandle()?.ydoc as Y.Doc).opaqueParts.set('0'.repeat(64), new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]));
-    await settle();
+    await converge('b holds what a holds', [a, b], view);
     expect([...b.opaqueParts.keys()].sort()).toEqual(before);
     detach();
   });
