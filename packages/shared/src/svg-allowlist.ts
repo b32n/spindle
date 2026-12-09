@@ -32,7 +32,7 @@ export const MAX_SVG_GLYPHS = 256;
 /** The weight of an SVG whose text has no bound the model can state (a `font-size` that is not a plain number, a size past `MAX_SVG_FONT_RATIO`, more glyphs than `MAX_SVG_GLYPHS`, text in a nested `svg`, text in a root that slices): over every budget, so it is kept and not drawn (`xlsx.images.svgOverBudget`). */
 export const SVG_UNBOUNDED_WEIGHT = 1e9;
 
-/** The stops of a gradient up to which a stop costs `SVG_WEIGHTS.stop`; each stop past it costs `SVG_WEIGHTS.stopRich`. */
+/** The stops of a gradient up to which a stop costs `SVG_WEIGHTS.stop`; each stop past it is charged `SVG_WEIGHTS.stopsBeyondFixed` once. */
 export const SVG_RICH_STOPS = 2;
 
 /** The largest `font-size` of text the budget admits, as a multiple of the smaller side of its picture (after the scale of the transforms above it). Review 14: WebKit on the CI runner paints ASCII text of that size (n=5 to 23 glyphs) in at most 109 ms cold over every sweep (E2E runs 47863180064 to 47909732524), against 138 ms at 0.5, 232 at 0.75 and 279 at 2.67 (the same content paints in 126 and 279 ms in two runs: the larger the glyph, the more of the box it covers, and the first paint of it is the one that is slow). Text above it is a placeholder (`xlsx.images.svgOverBudget`). */
@@ -72,7 +72,7 @@ export const SVG_WEIGHTS = {
   gradientRadial: 70,
   /** Once, when any gradient is radial and in scope of a shape: the first radial gradient a WebKit process paints costs 317 to 335 ms at 0.24 MP for a single rect of 40 stops, and the same for 7 rects (E2E runs 47853129148 and 47863180064; 120 and 70 ms for the next), whatever the content: nothing the model counts bounds it, so it is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh, and the least this weighs with a shape) and a radial gradient is a placeholder, whatever its stops. Review 12: from 60. */
   gradientRadialFixed: 240,
-  /** More for each stop of the richest gradient, for each element with a gradient in scope (100 stops: 1.9 ms for each rect against 0.7 for two). Only a gradient of `SVG_RICH_STOPS` stops or fewer is admitted, so this is charged for those. */
+  /** More for each stop of the richest gradient, for each element with a gradient in scope Only a gradient of `SVG_RICH_STOPS` stops or fewer is admitted, so this is charged for those. */
   stop: 2.2,
   /** Once, when the richest gradient has more than `SVG_RICH_STOPS` stops: the first paint of a gradient of many stops on WebKit costs far more than that of two (the stops are made once for each new gradient, whatever the shapes), so a gradient of more stops is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh). A logo or a badge with a gradient of two stops is not charged. */
   stopsBeyondFixed: 240,
@@ -272,6 +272,10 @@ interface Frame {
   gradient: boolean;
   /** A gradient is the stroke of this element or of one above it. */
   strokeGradient: boolean;
+  /** The `text` this element is or is in (a `tspan` is painted with it, so a gradient it sets is the cost of that text), `undefined` outside any. */
+  text: Frame | undefined;
+  /** A gradient of this element has been counted for it. */
+  charged: boolean;
   /** The id of the clip path this element is in or is (`''` when it has none), `undefined` outside any. */
   clip: string | undefined;
   /** The stops of this element, when it is a gradient. */
@@ -366,7 +370,7 @@ export function svgIsDrawable(text: string, given: Partial<SvgLimits> = {}, stat
     if (open === null || (rooted && stack.length === 0) || ++count > limits.elements || stack.length >= limits.depth) return false;
     i = OPEN.lastIndex;
     const parent = stack[stack.length - 1] as Frame | undefined;
-    const frame: Frame = { name: open[1], local: open[1], declared: new Map(), gradient: parent?.gradient ?? false, strokeGradient: parent?.strokeGradient ?? false, clip: parent?.clip, stops: 0, size: parent?.size ?? DEFAULT_FONT_SIZE, scale: parent?.scale ?? 1 };
+    const frame: Frame = { name: open[1], local: open[1], declared: new Map(), gradient: parent?.gradient ?? false, strokeGradient: parent?.strokeGradient ?? false, text: parent?.text, charged: false, clip: parent?.clip, stops: 0, size: parent?.size ?? DEFAULT_FONT_SIZE, scale: parent?.scale ?? 1 };
     const attrs: Array<[string, string]> = [];
     const seen = new Set<string>();
     for (;;) {
@@ -543,10 +547,13 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
   }
   // (a stop is never the root, so it has a parent)
   if (frame.local === 'stop') tally.stops = Math.max(tally.stops, ++(parent as Frame).stops);
+  if (frame.local === 'text') frame.text = frame;
   if (frame.local === 'text' || frame.local === 'tspan') {
     tally.runs++;
     if (PLACEMENT.some((name) => /[\s,]/.test((props.get(name) ?? '').trim()))) tally.placed = true;
   }
+  // (a `tspan` is not painted, but its gradient is paid for by the text it is in, once)
+  if (frame.local === 'tspan' && frame.clip === undefined) countGradient(frame, frame.text ?? frame, tally);
   if (!PAINTED.has(frame.local)) return;
   const segments = pathSegments(`${props.get('d') ?? ''} ${props.get('points') ?? ''}`);
   if (frame.clip !== undefined) {
@@ -558,7 +565,15 @@ function countPaint(frame: Frame, props: ReadonlyMap<string, string>, parent: Fr
   }
   tally.elements++;
   tally.segments += segments;
-  if (frame.gradient) tally.gradients++;
+  countGradient(frame, frame, tally);
+}
+
+/** Counts the gradient in scope of `frame` once for the painted element `owner` (the element itself, or the text of a `tspan`), and a gradient stroke for the document. */
+function countGradient(frame: Frame, owner: Frame, tally: Tally): void {
+  if (frame.gradient && !owner.charged) {
+    owner.charged = true;
+    tally.gradients++;
+  }
   if (frame.strokeGradient) tally.strokeGradient = true;
 }
 

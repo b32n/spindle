@@ -511,7 +511,36 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     near(base('<rect fill="url(#g)" stroke="#000"/>'), fill + W.elementStroke);
     // a gradient stroke that no painted shape holds (a group with no shape, a clip path's shape) is not charged (a stroke anywhere still weighs each element)
     near(base('<g stroke="url(#g)"/><rect fill="url(#g)"/>'), fill + W.elementStroke);
-    near(weightOf(`${GRAD(2)}<clipPath id="c"><rect stroke="url(#g)"/></clipPath><rect clip-path="url(#c)"/>`), W.element + W.elementStroke + W.clipUse + W.clipElement);
+    // (next to a painted gradient fill, so that the document does charge a gradient and only the stroke of the clip shape could add the fixed cost)
+    const clip = '<clipPath id="c"><rect stroke="url(#g)"/></clipPath>';
+    near(weightOf(`${GRAD(2)}${clip}<rect fill="url(#g)" clip-path="url(#c)"/>`), fill + W.elementStroke + W.clipUse + W.clipElement);
+  });
+
+  it('charges the gradient a tspan sets to the text it is in, once for the text and not for each tspan, and a gradient stroke of a tspan the fixed 240 (a tspan is not painted, the text is)', () => {
+    const F = W.gradientStrokeFixed;
+    const grad = W.gradient + 2 * W.stop + W.gradientFixed;
+    const view = ' viewBox="0 0 1000 1000"';
+    const text = (inner: string, attrs = ''): number => weightOf(`${GRAD(2)}<text font-size="10"${attrs}>${inner}</text>`, view);
+    const plain = text('<tspan>a</tspan>');
+    near(text('<tspan fill="url(#g)">a</tspan>') - plain, grad);
+    near(text('<tspan fill="url(#g)">a</tspan><tspan fill="url(#g)">b</tspan>') - text('<tspan>a</tspan><tspan>b</tspan>'), grad);
+    near(text('<tspan fill="url(#g)">a<tspan>b</tspan></tspan>') - text('<tspan>a<tspan>b</tspan></tspan>'), grad);
+    near(text('<tspan><tspan fill="url(#g)">a</tspan></tspan>') - text('<tspan><tspan>a</tspan></tspan>'), grad);
+    // a gradient the text has already pays for the tspan under it
+    near(text('<tspan>a</tspan>', ' fill="url(#g)"') - plain, grad);
+    near(text('<tspan fill="url(#g)">a</tspan>', ' fill="url(#g)"') - plain, grad);
+    // a gradient stroke, wherever in the tspans it is set, is charged the fixed cost once
+    const stroked = text('<tspan stroke="#000">a</tspan>');
+    near(text('<tspan stroke="url(#g)">a</tspan>') - stroked, grad + F);
+    near(text('<tspan stroke="url(#g)">a</tspan><tspan stroke="url(#g)">b</tspan>') - text('<tspan stroke="#000">a</tspan><tspan stroke="#000">b</tspan>'), grad + F);
+    near(text('<tspan stroke="url(#g)"><tspan>a</tspan></tspan>') - text('<tspan stroke="#000"><tspan>a</tspan></tspan>'), grad + F);
+    near(text('<tspan>a</tspan>', ' stroke="url(#g)"') - text('<tspan>a</tspan>', ' stroke="#000"'), grad + F);
+    expect(text('<tspan stroke="url(#g)">a</tspan>')).toBeGreaterThan(250);
+    // a tspan under a clip path is part of the clip, not painted: nothing of its gradient is charged
+    const clipped = (inner: string): number => weightOf(`${GRAD(2)}<clipPath id="c"><text font-size="10">${inner}</text></clipPath><rect clip-path="url(#c)"/>`, view);
+    near(clipped('<tspan stroke="url(#g)" fill="url(#g)">a</tspan>'), clipped('<tspan stroke="#000" fill="#000">a</tspan>'));
+    // a tspan outside any text is charged for itself
+    near(weightOf(`${GRAD(2)}<tspan fill="url(#g)">a</tspan>`, view) - weightOf(`${GRAD(2)}<tspan>a</tspan>`, view), grad);
   });
 
   it('charges a gradient of more than SVG_RICH_STOPS stops a fixed 240 once (its first paint on WebKit costs far more than that of two stops), so it is over the budget of any box, and a gradient of SVG_RICH_STOPS or fewer nothing of it', () => {
