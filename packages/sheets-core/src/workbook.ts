@@ -479,7 +479,7 @@ export class WorkbookImpl implements Workbook {
     if (!changed) {
       for (const sheet of this.sheets.values()) {
         const seen = this.cfSeen.get(sheet);
-        if (seen === undefined || seen.content !== (sheet.getContentVersion?.() ?? 0) || seen.rules !== sheet.config.cfRules || seen.heirs !== sheet.config.keptHeirs) {
+        if (seen === undefined || seen.content !== (sheet as SheetImpl).getContentVersion() || seen.rules !== sheet.config.cfRules || seen.heirs !== sheet.config.keptHeirs) {
           changed = true;
           break;
         }
@@ -487,7 +487,7 @@ export class WorkbookImpl implements Workbook {
     }
     if (changed) {
       this.cfSeen.clear();
-      for (const sheet of this.sheets.values()) this.cfSeen.set(sheet, { content: sheet.getContentVersion?.() ?? 0, rules: sheet.config.cfRules, heirs: sheet.config.keptHeirs });
+      for (const sheet of this.sheets.values()) this.cfSeen.set(sheet, { content: (sheet as SheetImpl).getContentVersion(), rules: sheet.config.cfRules, heirs: sheet.config.keptHeirs });
       this.cfSeenEpoch = this.cfEpoch;
       this.cfSeenDate = this.date1904;
       this.cfGeneration++;
@@ -542,10 +542,10 @@ export class WorkbookImpl implements Workbook {
         cursor.row = row;
         cursor.col = col;
         try {
-          const result = this.formulaParser.evaluate(node as ParsedFormulaNode, context, row, col);
-          return result === undefined ? null : result;
+          return this.formulaParser.evaluate(node as ParsedFormulaNode, context, row, col);
         } catch (error) {
-          const token = (error instanceof Error ? error.message : '').split(' ')[0];
+          // (the engine throws its error values as `#NAME? ...`: the first word; anything else it throws is a #VALUE!)
+          const token = String(Object(error).message).split(' ')[0];
           return CF_ERROR_VALUES.has(token) ? token : '#VALUE!';
         }
       },
@@ -1699,7 +1699,7 @@ export class WorkbookImpl implements Workbook {
     maxRow: number,
     minCol: number,
     maxCol: number,
-    readOnly = false
+    readOnly: boolean
   ): unknown[][] {
     const hits: Array<[number, number, Cell]> = [];
     let usedRow = 0; // sheet-wide used extent
@@ -1748,7 +1748,7 @@ export class WorkbookImpl implements Workbook {
     range: RangeReference,
     currentRow: number,
     currentCol: number,
-    readOnly = false
+    readOnly: boolean
   ): unknown[][] {
     const { start, end } = range;
     
@@ -1806,7 +1806,7 @@ export class WorkbookImpl implements Workbook {
    * also read blank as null (EMPTY) via the evaluation context; only the public
    * getCellCalculatedValue still reports 0 for a blank cell.
    */
-  private getRangeCellValue(sheetId: string | undefined, row: number, col: number, readOnly = false): unknown {
+  private getRangeCellValue(sheetId: string | undefined, row: number, col: number, readOnly: boolean): unknown {
     const cell = this.getCell(sheetId, row, col);
     // (a read-only context, S17: a formula cell is the value stored in it)
     if (cell?.formula) return readOnly ? (cell.value ?? null) : this.getCellCalculatedValue(sheetId, row, col);

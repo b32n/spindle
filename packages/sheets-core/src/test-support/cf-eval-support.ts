@@ -15,6 +15,8 @@ export interface RuleOptions {
   format?: CfFormat;
   /** The ranges as `[row1, col1, row2, col2]`, default `A1:A100`. */
   ranges?: Array<[number, number, number, number]>;
+  /** The original `cfRule` element a rule kept as written has (a rule of kind `opaque` needs one). */
+  raw?: string;
 }
 
 export class CfFixture {
@@ -58,6 +60,7 @@ export class CfFixture {
       priority: options.priority ?? n,
       ...(options.stopIfTrue === true ? { stopIfTrue: true as const } : {}),
       ...(options.format === undefined ? {} : { format: options.format }),
+      ...(options.raw === undefined ? {} : { raw: options.raw }),
     } as CfRule);
     return this;
   }

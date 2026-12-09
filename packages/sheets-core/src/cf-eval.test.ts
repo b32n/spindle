@@ -502,7 +502,7 @@ describe('what is not applied', () => {
   it('a rule kept as written (opaque) and a rule with a formula the engine could not keep are not applied', () => {
     const f = new CfFixture();
     f.put(0, [1]);
-    f.add({ kind: 'opaque' }, { format: BOLD, id: 'o' });
+    f.add({ kind: 'opaque' }, { format: BOLD, id: 'o', raw: '<cfRule type="colorScale"/>' });
     f.add({ kind: 'expression', formula: { text: 'NOSUCH(A1)' } }, { format: BOLD, id: 'x' }).apply();
     expect(f.at(0)).toBeUndefined();
   });
@@ -923,5 +923,151 @@ describe('the generation of the values (what the painter’s results depend on)'
     expect(f.at(0, 5)).toBeDefined();
     f.add((m) => ({ kind: 'expression', formula: m('SUM(Z9#)>5') }), { format: BOLD, ranges: [[1, 5, 1, 5]] }).apply();
     expect(f.at(1, 5)).toBeUndefined();
+  });
+});
+
+describe('the corners of the painter', () => {
+  it('a cell inside the box of a rule’s ranges and in none of them has nothing from the rule', () => {
+    const f = new CfFixture();
+    f.put(0, [1, 2, 3, 4, 5, 6]);
+    f.add({ kind: 'expression', formula: f.f('TRUE') }, { format: BOLD, ranges: [[0, 0, 1, 0], [4, 0, 5, 0]] }).apply();
+    expect(rows(f, 6)).toEqual([0, 1, 4, 5]);
+  });
+
+  it('numbers that are not finite are not values to count', () => {
+    const f = new CfFixture();
+    f.put(0, [Infinity, Infinity, Number.NaN, Number.NaN, 4, 4]);
+    f.add({ kind: 'duplicateValues' }, { format: BOLD }).apply();
+    expect(rows(f, 6)).toEqual([4, 5]);
+  });
+
+  it('resolve works from the start of the painter without begin, and a cell given to it is the cell’s content (a cell the sheet does not hold)', () => {
+    const f = new CfFixture();
+    f.add((m) => ({ kind: 'cellIs', operator: 'greaterThan', formulas: [m('1')] }), { format: BOLD }).apply();
+    const painter = f.paint();
+    expect(painter.resolve(0, 0, { value: 5 })?.style).toEqual({ bold: true });
+    expect(painter.resolve(1, 0, { value: 0 })).toBeUndefined();
+    // (the sheet has no number in the rule's ranges: a colour scale has nothing to scale, even for a cell given to it)
+    const scale = new CfFixture();
+    scale.add({ kind: 'colorScale', stops: [{ value: { type: 'min' }, color: '#000000' }, { value: { type: 'max' }, color: '#ffffff' }] }).apply();
+    expect(scale.at(0, 0, { value: 5 })).toBeUndefined();
+  });
+
+  it('with the work or the time gone a rule that has no formula is cut as well as one that has', () => {
+    const f = new CfFixture();
+    f.put(0, [1, 2, 3, 4, 5, 6, 7, 8]);
+    f.add({ kind: 'top10', rank: 8 }, { format: BOLD }).apply();
+    const painter = f.paint({ limits: { workPerFrame: 3 } });
+    painter.begin();
+    const made = Array.from({ length: 8 }, (_, r) => painter.resolve(r, 0) !== undefined);
+    expect(made.filter(Boolean).length).toBeGreaterThan(0);
+    expect(made.filter(Boolean).length).toBeLessThan(8);
+    // (a cell outside every range costs no work: the clock is what cuts those)
+    const idle = new CfFixture();
+    idle.put(0, [1]);
+    idle.add({ kind: 'expression', formula: idle.f('TRUE') }, { format: BOLD, ranges: [[0, 0, 0, 0]] }).apply();
+    let late = false;
+    const clocked = idle.paint({ clock: () => (late ? 100 : 0), limits: { frameMs: 10 } });
+    clocked.begin();
+    late = true;
+    const outside = Array.from({ length: 80 }, (_, r) => clocked.resolve(r + 1, 0));
+    expect(outside.every((p) => p === undefined)).toBe(true);
+    expect(clocked.status.overBudget).toBeGreaterThan(0);
+  });
+
+  it('a formula the frame has no room to run leaves the rule undone for the cell, whichever operand it is', () => {
+    const one = new CfFixture();
+    one.put(0, [1, 2]);
+    one.add((m) => ({ kind: 'cellIs', operator: 'greaterThan', formulas: [m('0')] }), { format: BOLD }).apply();
+    const p1 = one.paint({ limits: { workPerFrame: 5 } });
+    p1.begin();
+    expect(p1.resolve(0, 0)).toBeUndefined();
+    expect(p1.status.overBudget).toBe(1);
+    const two = new CfFixture();
+    two.put(0, [1, 2]);
+    two.add((m) => ({ kind: 'cellIs', operator: 'between', formulas: [m('0'), m('5')] }), { format: BOLD }).apply();
+    const p2 = two.paint({ limits: { workPerFrame: 20 } });
+    p2.begin();
+    expect(p2.resolve(0, 0)).toBeUndefined();
+    expect(p2.status.overBudget).toBe(1);
+    const expr = new CfFixture();
+    expr.put(0, [1]);
+    expr.add((m) => ({ kind: 'expression', formula: m('TRUE') }), { format: BOLD }).apply();
+    const p3 = expr.paint({ limits: { workPerFrame: 5 } });
+    p3.begin();
+    expect(p3.resolve(0, 0)).toBeUndefined();
+  });
+
+  it('a rule over more cells than may be scanned gives nothing for the rules that need its statistics, whichever they are', () => {
+    for (const kind of [{ kind: 'duplicateValues' }, { kind: 'aboveAverage' }, { kind: 'top10', rank: 1 }, { kind: 'colorScale', stops: [{ value: { type: 'min' }, color: '#000000' }, { value: { type: 'max' }, color: '#ffffff' }] }] as CfKind[]) {
+      const f = new CfFixture();
+      f.put(0, [1, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+      f.add(kind, { format: BOLD }).apply();
+      const painter = f.paint({ limits: { scanCells: 3 } });
+      painter.begin();
+      expect(painter.resolve(0, 0)).toBeUndefined();
+      expect(painter.status.overScan).toBe(1);
+    }
+  });
+});
+
+describe('the engine’s context for a rule’s formula (a cell’s formula is run with the same one)', () => {
+  it('reads a formula cell as a formula (ISFORMULA, on this sheet and another), an indirect reference, and a sheet that was deleted as #REF!', () => {
+    const f = new CfFixture();
+    f.put(0, [1, 2, 3]);
+    f.wb.setFormula(undefined, 0, 1, '=A1*2');
+    const other = f.wb.addSheet('Other');
+    f.wb.setFormula(other.id, 0, 0, '=1+1');
+    f.add((m) => ({ kind: 'expression', formula: m('ISFORMULA(B1)') }), { format: BOLD, ranges: [[0, 0, 2, 0]] });
+    f.add((m) => ({ kind: 'expression', formula: m('ISFORMULA(Other!A1)') }), { format: { italic: true }, ranges: [[0, 0, 0, 0]] });
+    f.add((m) => ({ kind: 'expression', formula: m('INDIRECT("A"&(ROW()))>1') }), { format: { underline: true }, ranges: [[0, 0, 2, 0]] }).apply();
+    expect(f.column(3).map((p) => p?.style)).toEqual([{ bold: true, italic: true }, { textDecoration: 'underline' }, { textDecoration: 'underline' }]);
+    // (the sheet is deleted: its references are #REF!, a reference value and a range alike, and the rule is false)
+    f.rules = [];
+    f.add((m) => ({ kind: 'expression', formula: m('Other!A1>0') }), { format: BOLD, ranges: [[0, 0, 0, 0]] });
+    f.add((m) => ({ kind: 'expression', formula: m('SUM(Other!A1:A3)>0') }), { format: { italic: true }, ranges: [[1, 0, 1, 0]] });
+    f.add((m) => ({ kind: 'expression', formula: m('ISFORMULA(Other!A1)') }), { format: { underline: true }, ranges: [[2, 0, 2, 0]] }).apply();
+    expect(f.column(3).map((p) => p?.style)).toEqual([{ bold: true }, { italic: true }, { textDecoration: 'underline' }]);
+    f.wb.deleteSheet(other.id);
+    expect(f.column(3).map((p) => p?.style)).toEqual([undefined, undefined, undefined]);
+  });
+
+  it('anything the engine throws that is not one of its error values is a #VALUE!, and a rule that throws is false', () => {
+    const f = new CfFixture();
+    f.put(0, [1]);
+    f.add((m) => ({ kind: 'expression', formula: m('LEN(REPT("x",1000000000))>0') }), { format: BOLD }).apply();
+    expect(f.at(0)).toBeUndefined();
+    expect((f.painter as NonNullable<typeof f.painter>).status.errors).toBe(1);
+  });
+});
+
+describe('what the painter makes of what a runner gives back', () => {
+  /** A painter over a stub host: one sheet with one rule on A1 and a runner that gives `give`. */
+  function stubbed(rule: object, give: unknown): ReturnType<typeof createCfPainter> {
+    const host = {
+      sheet: {
+        getCfVersion: () => 'v',
+        getConditionalFormats: () => [{ rule, ranges: [{ startRow: 0, startCol: 0, endRow: 0, endCol: 0 }] }],
+        getCell: () => ({ value: 1 }),
+        cells: new Map(),
+        entries: () => [][Symbol.iterator](),
+      },
+      generation: () => 1,
+      epoch: () => 1,
+      dateSystem: () => 1900 as const,
+      runner: () => ({ compile: () => ({}), run: () => give }),
+      isVolatile: () => false,
+    };
+    return createCfPainter(host as never);
+  }
+  const num = { type: 'number', value: 1 };
+  const expression = (): object => ({ kind: 'expression', id: 'a', priority: 1, ranges: [], formula: { text: '1', ast: num }, format: { bold: true } });
+
+  it('nothing at all is a blank (which is false), a flat array stands for its first value, and a nested one for its first', () => {
+    expect(stubbed(expression(), undefined).resolve(0, 0)).toBeUndefined();
+    expect(stubbed(expression(), [1]).resolve(0, 0)?.style).toEqual({ bold: true });
+    expect(stubbed(expression(), [[1]]).resolve(0, 0)?.style).toEqual({ bold: true });
+    expect(stubbed(expression(), [[0]]).resolve(0, 0)).toBeUndefined();
+    expect(stubbed(expression(), []).resolve(0, 0)).toBeUndefined();
   });
 });

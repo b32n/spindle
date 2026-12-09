@@ -21,7 +21,7 @@ import type { Cell, CellFormat, CellStyle, Sheet } from './types';
 import { cfFormulasOf, compareCfRules, MAX_CF_AST_DEPTH, MAX_CF_AST_NODES, type CfCellRange, type CfFormula, type CfRule, type CfValue } from './conditional-format';
 import type { StableFormulaNode } from './formula-parser/stable-ast';
 import { compareValues, excelEqual } from './formula-parser/functions/helpers';
-import { dateToSerial, serialToDate, type DateSystem } from './number-format/dates';
+import { dateToSerial, serialToDate, type CalendarDate, type DateSystem } from './number-format/dates';
 import { CF_BAR, CF_FILL, CF_ICON, CF_NUMBER_FORMAT, prepareCfFormat, takeCfGroups, type PreparedFormat } from './cf-style';
 
 // ---- the bounds ------------------------------------------------------------------------------------------------------------------------------
@@ -174,7 +174,7 @@ const isError = (v: unknown): boolean => typeof v === 'string' && CF_ERROR_VALUE
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** The monotonic clock of the platform (a function of its own, so a test can give another). */
-const defaultClock = (): number => (typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now());
+const defaultClock = (): number => performance.now();
 
 /** Whether the cell is in one of the ranges. */
 function inRanges(ranges: readonly CfCellRange[], row: number, col: number): boolean {
@@ -516,8 +516,8 @@ class Painter implements CfPainter {
         const a = this.run(p, rule.formulas[0], row, col);
         if (a === undefined) return undefined;
         const b = rule.formulas.length > 1 ? this.run(p, rule.formulas[1], row, col) : null;
-        if (b === undefined || isError(a) || isError(b)) return false;
-        return compareWith(rule.operator, value, a, b);
+        if (b === undefined) return undefined;
+        return isError(a) || isError(b) ? false : compareWith(rule.operator, value, a, b);
       }
       case 'expression': {
         const result = this.run(p, rule.formula, row, col);
@@ -603,15 +603,16 @@ class Painter implements CfPainter {
       case 'thisMonth':
       case 'lastMonth':
       case 'nextMonth': {
-        const [a, b] = [serialToDate(day, system), serialToDate(today, system)];
-        if (a === null || b === null) return false;
+        // (today is a date of the system: `todaySerial` made it from one)
+        const a = serialToDate(day, system);
+        const b = serialToDate(today, system) as CalendarDate;
+        if (a === null) return false;
         const shift = period === 'thisMonth' ? 0 : period === 'lastMonth' ? -1 : 1;
         return a.year * 12 + a.month === b.year * 12 + b.month + shift;
       }
       default: {
         // (weeks begin on Sunday)
-        const t = serialToDate(today, system);
-        if (t === null) return false;
+        const t = serialToDate(today, system) as CalendarDate;
         const start = today - t.weekday + (period === 'thisWeek' ? 0 : period === 'lastWeek' ? -7 : 7);
         return day >= start && day <= start + 6;
       }

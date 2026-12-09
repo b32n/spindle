@@ -199,7 +199,7 @@ export function drawCfIcon(ctx: CfIconContext, set: string, index: number, x: nu
     case 'bars': {
       // (four bars, each taller than the one before; the lit ones are the icon's colour, the others light gray)
       for (let i = 0; i < 4; i++) {
-        ctx.fillStyle = i < (spec.level ?? 0) ? spec.color : GRAY_OFF;
+        ctx.fillStyle = i < (spec.level as number) ? spec.color : GRAY_OFF;
         const left = 0.08 + i * 0.23;
         const top = 0.9 - (i + 1) * 0.2;
         polygon(ctx, [left, top, left + 0.17, top, left + 0.17, 0.92, left, 0.92], x, y, s);
@@ -214,7 +214,7 @@ export function drawCfIcon(ctx: CfIconContext, set: string, index: number, x: nu
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.closePath();
       ctx.fill();
-      const level = spec.level ?? 0;
+      const level = spec.level as number;
       if (level > 0) {
         ctx.fillStyle = spec.color;
         ctx.beginPath();
