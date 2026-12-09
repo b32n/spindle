@@ -237,8 +237,14 @@ function sanitizeKind(value: Record<string, unknown>): CfKind | undefined {
       if (typeof operator !== 'string' || !OPERATORS.has(operator) || !Array.isArray(list)) return undefined;
       const wanted = operator === 'between' || operator === 'notBetween' ? 2 : 1;
       if (list.length !== wanted) return undefined;
-      const formulas = list.map(sanitizeCfFormula);
-      return formulas.every((f) => f !== undefined) ? { kind, operator: operator as SpreadsheetCfOperator, formulas: formulas as CfFormula[] } : undefined;
+      // (a loop, not `map` and `every`: those skip the holes of a sparse array)
+      const formulas: CfFormula[] = [];
+      for (let i = 0; i < list.length; i++) {
+        const f = sanitizeCfFormula(list[i]);
+        if (f === undefined) return undefined;
+        formulas.push(f);
+      }
+      return { kind, operator: operator as SpreadsheetCfOperator, formulas };
     }
     case 'expression': {
       const formula = sanitizeCfFormula(get(value, 'formula'));
@@ -303,12 +309,16 @@ function sanitizeKind(value: Record<string, unknown>): CfKind | undefined {
       const list = get(value, 'thresholds');
       const count = typeof name === 'string' ? CF_ICON_SET_SIZES.get(name) : undefined;
       if (count === undefined || !Array.isArray(list) || list.length !== count) return undefined;
-      const thresholds = list.map(sanitizeValue);
-      if (!thresholds.every((t) => t !== undefined)) return undefined;
+      const thresholds: CfValue[] = [];
+      for (let i = 0; i < list.length; i++) {
+        const t = sanitizeValue(list[i]);
+        if (t === undefined) return undefined;
+        thresholds.push(t);
+      }
       return {
         kind,
         iconSet: name as SpreadsheetCfIconSet,
-        thresholds: thresholds as CfValue[],
+        thresholds,
         ...(get(value, 'showValue') === false ? { showValue: false as const } : {}),
         ...(get(value, 'percent') === false ? { percent: false as const } : {}),
         ...flag(value, 'reverse'),

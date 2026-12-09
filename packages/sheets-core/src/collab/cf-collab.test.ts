@@ -288,6 +288,21 @@ describe('what a file opened into a room carries is bounded by the room’s caps
     ha.detach();
   });
 
+  it('rules a host sets on the sheets of a room are cut to what the room carries, so this peer holds what every peer reads (the first of the first sheets)', async () => {
+    const a = new WorkbookImpl('room', 'WB');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'cf-caps-set' });
+    const rule = everyKind(a, sheetOf(a))[4];
+    const ids = [sheetOf(a).id, ...Array.from({ length: 4 }, (_, i) => a.addSheet(`S${i}`).id)];
+    const many = Array.from({ length: MAX_CF_RULES_PER_SHEET }, (_, j) => ({ ...rule, id: `r${String(j).padStart(5, '0')}` }) as CfRule);
+    const counts = ids.map((id) => a.setConditionalFormats(id, many));
+    // (the fifth sheet's rules do not fit: the room holds 20,000 in all)
+    expect(counts).toEqual([5000, 5000, 5000, 5000, 0]);
+    expect(ids.map((id) => (a.getSheet(id) as SheetImpl).getCfRules().length)).toEqual([5000, 5000, 5000, 5000, 0]);
+    const back = serializeYDocToData(ha.ydoc);
+    expect(back.sheets.map((s) => s.config.cfRules?.length)).toEqual([5000, 5000, 5000, 5000, undefined]);
+    ha.detach();
+  });
+
   it('a file opened into a room whose rules are over the cap reports what it left out with the other items of the open', async () => {
     const a = new WorkbookImpl('room', 'WB');
     const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'cf-caps-open' });

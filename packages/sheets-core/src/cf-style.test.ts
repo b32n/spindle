@@ -25,7 +25,8 @@ describe('prepareCfFormat', () => {
   it('maps a pattern with its colour (a pattern needs both colours of the model) and a background alone', () => {
     expect(prepareCfFormat({ fillPattern: 'darkGrid', patternColor: '#010203', backgroundColor: '#040506' }).style).toEqual({ fillPattern: 'darkGrid', patternColor: '#010203', backgroundColor: '#040506' });
     expect(prepareCfFormat({ fillPattern: 'darkGrid' }).style).toEqual({});
-    expect(prepareCfFormat({ fillPattern: 'darkGrid' }).mask).toBe(CF_FILL);
+    expect(prepareCfFormat({ fillPattern: 'darkGrid' }).mask).toBe(0);
+    expect(prepareCfFormat({ fillPattern: 'darkGrid', patternColor: '#010203' }).mask).toBe(CF_FILL);
   });
 
   it('maps the borders to the shorthand of a cell (black when the format has no colour) and keeps the kind a shorthand does not say', () => {

@@ -82,9 +82,11 @@ export function prepareCfFormat(format: CfFormat): PreparedFormat {
     style.fontColor = format.fontColor;
     mask |= CF_FONT_COLOR;
   }
-  if (format.backgroundColor !== undefined || format.fillPattern !== undefined) {
+  // (a pattern with no colour paints nothing: it does not take the fill from a rule of a lower priority)
+  const patterned = format.fillPattern !== undefined && format.patternColor !== undefined;
+  if (format.backgroundColor !== undefined || patterned) {
     if (format.backgroundColor !== undefined) style.backgroundColor = format.backgroundColor;
-    if (format.fillPattern !== undefined && format.patternColor !== undefined) {
+    if (patterned) {
       style.fillPattern = format.fillPattern;
       style.patternColor = format.patternColor;
     }

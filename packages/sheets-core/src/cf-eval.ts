@@ -25,7 +25,7 @@
 
 import type { SpreadsheetCfIconSet } from '@b32nio/spindle-shared/export/xlsx';
 import type { Cell, CellFormat, CellStyle, Sheet } from './types';
-import { CF_FORMULA_BASE_COST, MAX_CF_FORMULA_COST, costOf, shapeOf, type FormulaShape } from './cf-cost';
+import { CF_FORMULA_BASE_COST, CF_OVERSIZED_RANGE_CELLS, MAX_CF_FORMULA_COST, costOf, shapeOf, type FormulaShape, type SheetSize } from './cf-cost';
 import { cfFormulasOf, compareCfRules, MAX_CF_AST_DEPTH, MAX_CF_AST_NODES, type CfCellRange, type CfFormula, type CfRule, type CfValue } from './conditional-format';
 import type { StableFormulaNode } from './formula-parser/stable-ast';
 import { compareValues, excelEqual } from './formula-parser/functions/helpers';
@@ -40,7 +40,7 @@ export const MAX_CF_SCAN_CELLS = 250_000;
 export const MAX_CF_CELLS_PER_RESOLVE = 30_000;
 /** Most units of work a frame does: one for a rule tried on a cell, what `cf-cost.ts` estimates for a formula run (`CF_FORMULA_BASE_COST`, one for each node of the tree and `CF_RANGE_CELL_COST` for each cell of a range it reads), `CF_SCAN_CELL_COST` for a cell walked for statistics. */
 export const MAX_CF_WORK_PER_FRAME = 500_000;
-export { CF_FORMULA_BASE_COST, CF_OVERSIZED_RANGE_CELLS, CF_RANGE_CELL_COST, CF_SPAN_FACTOR, MAX_CF_FORMULA_COST } from './cf-cost';
+export { CF_FORMULA_BASE_COST, CF_OVERSIZED_RANGE_CELLS, CF_RANGE_CELL_COST, CF_SPAN_FACTOR, CF_UNKNOWN_SIZE, MAX_CF_FORMULA_COST } from './cf-cost';
 /** Units of work for a cell walked for the statistics of a rule, and how many cells are walked between two looks at the work done and the clock (a power of two). */
 export const CF_SCAN_CELL_COST = 6;
 export const CF_SCAN_CHUNK = 256;
@@ -202,8 +202,10 @@ interface Prepared {
   format: PreparedFormat | undefined;
   formulas: Map<CfFormula, Compiled>;
   volatile: boolean;
-  /** A formula of it costs more than a run may (`MAX_CF_FORMULA_COST`): the rule is not applied. */
+  /** A formula of it costs more than a run may (`MAX_CF_FORMULA_COST`), or a run of one took longer than a frame may: the rule is not applied. */
   blocked: boolean;
+  /** A run of a formula of it was measured over what a frame may take (the estimate was too low): it stays blocked until the rules are made again. */
+  slow: boolean;
   /** Its thresholds are formulas (the numbers they give are made again when anything changed). */
   formulaThresholds: boolean;
   /** The walk `stats` was made from (a rule over the bound has `scan.over` and no stats), the values generation and the volatile epoch the thresholds are of. */
@@ -225,6 +227,9 @@ const isError = (v: unknown): boolean => typeof v === 'string' && CF_ERROR_VALUE
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
 /** The monotonic clock of the platform (a function of its own, so a test can give another). */
+/** The key that tells when what the formulas cost has to be worked out again: the sizes of the sheet in powers of two. */
+const bucketOf = (size: SheetSize): string => `${Math.ceil(Math.log2(size.stored + 1))}|${Math.ceil(Math.log2(size.rows + 1))}|${Math.ceil(Math.log2(size.cols + 1))}`;
+
 const defaultClock = (): number => performance.now();
 
 /** Whether the cell is in one of the ranges. */
@@ -323,7 +328,9 @@ class Painter implements CfPainter {
   // the walks of the rules' ranges for their statistics, by ranges (kept while the cells inside the ranges are as they were), what they hold in all, and how big the sheet was when the rules were priced
   private scans = new Map<string, Scan>();
   private retained = 0;
-  private bucket = -1;
+  private bucket = '';
+  /** Whether a formula of a rule reads a whole column or row, an oversized range or a range only known when it runs: then its cost depends on the used extent of the sheet, which is looked for (one pass over the cells). */
+  private needsExtent = false;
   /** Counts the frames (and days) after which the thresholds of a rule with a volatile function are made again. */
   private volatileEpoch = 0;
 
@@ -467,22 +474,35 @@ class Painter implements CfPainter {
    * expensive is not applied, and one that has become cheap is.
    */
   private reprice(): void {
-    const bucket = Math.ceil(Math.log2(this.host.sheet.cells.size + 1));
+    const size = this.sizeNow();
+    const bucket = bucketOf(size);
     if (bucket === this.bucket) return;
     this.bucket = bucket;
     for (const p of this.rules) {
       const was = p.blocked;
-      this.price(p);
+      this.price(p, size);
       if (p.blocked && !was) this.status.tooExpensive++;
     }
   }
 
-  /** The cost of each formula of the rule on the sheet as it is, and whether any is over what a run may cost. */
-  private price(p: Prepared): void {
-    const stored = this.host.sheet.cells.size;
-    let blocked = false;
+  /** The size of the sheet the cost of the formulas depends on; the used extent is looked for only when a formula needs it (one pass over the stored cells, as the engine's own read of a whole column makes). */
+  private sizeNow(): SheetSize {
+    const sheet = this.host.sheet;
+    const size: SheetSize = { stored: sheet.cells.size, rows: 0, cols: 0 };
+    if (!this.needsExtent) return size;
+    for (const [row, col, cell] of sheet.entries()) {
+      if (cell.value == null && !cell.formula) continue;
+      if (row + 1 > size.rows) size.rows = row + 1;
+      if (col + 1 > size.cols) size.cols = col + 1;
+    }
+    return size;
+  }
+
+  /** The cost of each formula of the rule on the sheet as it is, and whether any is over what a run may cost (or a run of one was measured over what a frame may take). */
+  private price(p: Prepared, size: SheetSize = this.sizeNow()): void {
+    let blocked = p.slow;
     for (const compiled of p.formulas.values()) {
-      compiled.cost = costOf(compiled.shape, stored);
+      compiled.cost = costOf(compiled.shape, size);
       if (compiled.cost > MAX_CF_FORMULA_COST) blocked = true;
     }
     p.blocked = blocked;
@@ -495,13 +515,20 @@ class Painter implements CfPainter {
     this.hasTime = false;
     this.rules = [];
     const resolved = [...sheet.getConditionalFormats()].sort((a, b) => compareCfRules(a.rule, b.rule));
-    this.bucket = Math.ceil(Math.log2(sheet.cells.size + 1));
+    this.needsExtent = false;
     for (const { rule, ranges, anchor } of resolved) {
       const made = this.prepare(rule, ranges, anchor);
       if (made === undefined) continue;
       this.rules.push(made);
       if (made.volatile) this.hasVolatile = true;
       if (rule.kind === 'timePeriod') this.hasTime = true;
+    }
+    // (what the formulas cost is worked out once for all the rules: the used extent is one pass over the cells)
+    const size = this.sizeNow();
+    this.bucket = bucketOf(size);
+    for (const p of this.rules) {
+      this.price(p, size);
+      if (p.blocked) this.status.tooExpensive++;
     }
   }
 
@@ -525,6 +552,7 @@ class Painter implements CfPainter {
       formulas: new Map(),
       volatile: false,
       blocked: false,
+      slow: false,
       formulaThresholds: (thresholdsOf(rule) ?? []).some((v) => v.type === 'formula'),
       statsScan: undefined,
       statsGen: -1,
@@ -543,10 +571,9 @@ class Painter implements CfPainter {
       // (what the formula reads, for the cost: the cells of its ranges for the first and the last cell of the rule)
       const shape = shapeOf(node, { row: box.startRow, col: box.startCol }, { row: box.endRow, col: box.endCol });
       prepared.formulas.set(f, { node, shape, cost: CF_FORMULA_BASE_COST + nodes });
+      if (shape.unbounded > 0 || shape.ranges.some((r) => r.whole || r.area > CF_OVERSIZED_RANGE_CELLS)) this.needsExtent = true;
       if (this.host.isVolatile(f.ast)) prepared.volatile = true;
     }
-    this.price(prepared);
-    if (prepared.blocked) this.status.tooExpensive++;
     return prepared;
   }
 
@@ -699,7 +726,14 @@ class Painter implements CfPainter {
     // (a formula can take long: the clock is looked at for each one, not every few steps)
     this.work += compiled.cost;
     if (this.work > this.limits.workPerFrame || this.clock() - this.frameAt > this.limits.frameMs) return undefined;
+    const began = this.clock();
     const result = (this.runner as CfRunner).run(compiled.node, row, col);
+    // (the estimate was too low: a run that took more than a frame is not made again, for this cell or any other)
+    if (this.clock() - began > this.limits.frameMs && !p.slow) {
+      p.slow = true;
+      p.blocked = true;
+      this.status.tooExpensive++;
+    }
     if (isError(result)) this.status.errors++;
     return result === undefined ? null : result;
   }

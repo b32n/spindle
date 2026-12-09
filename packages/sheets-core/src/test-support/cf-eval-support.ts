@@ -72,9 +72,9 @@ export class CfFixture {
     return this;
   }
 
-  /** A painter of the sheet (kept: `at` uses it). */
+  /** A painter of the sheet (kept: `at` uses it). Its clock stands still unless one is given: a test of results is not cut by a frame's real deadline on a busy machine. */
   paint(options: CfPainterOptions = {}): CfPainter {
-    this.painter = this.wb.getCfPainter(this.sheet.id, options);
+    this.painter = this.wb.getCfPainter(this.sheet.id, { clock: () => 0, ...options });
     return this.painter;
   }
 

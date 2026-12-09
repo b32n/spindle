@@ -565,9 +565,12 @@ export class WorkbookImpl implements Workbook {
   setConditionalFormats(sheetId: string, rules: readonly CfRule[] | undefined): number {
     const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
     if (!sheet) return 0;
-    const clean = sanitizeCfRules(rules);
+    let clean = sanitizeCfRules(rules);
     sheet.setConditionalFormats(clean);
     if (this.collabHandle && !this.isApplyingRemoteChange) {
+      // (the room carries no more than its caps, and every peer reads no more: what this peer holds is what a peer reads, the sheets in order, so a host that sets more than fits does not diverge from the room)
+      this._capCfForRoom();
+      clean = sheet.config.cfRules === undefined ? undefined : [...sheet.config.cfRules];
       const ydoc = this.collabHandle.ydoc;
       const ySheet = getWorkbookYTypes(ydoc).sheets.get(sheetId);
       if (ySheet) {

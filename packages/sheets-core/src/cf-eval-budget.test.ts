@@ -365,3 +365,84 @@ describe('what a formula costs', () => {
     expect(painter.status.tooExpensive).toBe(1);
   });
 });
+
+describe('what a formula costs: the used extent, the functions that make arrays, and a run that was measured', () => {
+  it('a whole column of a sheet that stores few cells but has one far down costs the grid of its used extent: the rule is not applied, and it is when the sheet grows to have one (the cost is made again when the extent doubles)', () => {
+    const f = many(100);
+    f.add((m) => ({ kind: 'expression', formula: m('SUM(A:A)>0') }), { format: BOLD, ranges: [[0, 0, 9, 0]] }).apply();
+    const painter = f.paint();
+    painter.begin();
+    expect(isBold(painter.resolve(1, 0, { value: 1 }))).toBe(true);
+    // (one more cell, at row 1,000,000: 101 stored cells, a million rows of grid)
+    f.wb.setCellValue(undefined, 1_000_000, 3, 1);
+    painter.begin();
+    expect(isBold(painter.resolve(1, 0, { value: 1 }))).toBe(false);
+    expect(painter.status.tooExpensive).toBe(1);
+    // (and a sheet that was far and is not any more: made again when the rules are)
+    f.wb.setCellValue(undefined, 1_000_000, 3, null);
+    f.sheet.cells.clear();
+    f.put(0, [1, 2, 3]);
+    painter.begin();
+    expect(isBold(painter.resolve(1, 0, { value: 1 }))).toBe(true);
+  });
+
+  it('a whole column over formula cells reads the stored values of the cells (nothing is calculated or written by the rule), and a whole row the same', () => {
+    const f = many(3);
+    f.wb.setFormula(undefined, 0, 1, '=A1+10');
+    f.wb.setFormula(undefined, 1, 1, '=A2+10');
+    const before = f.sheet.getCell(0, 1);
+    f.add((m) => ({ kind: 'expression', formula: m('SUM(B:B)>20') }), { format: BOLD, ranges: [[0, 0, 2, 0]] }).apply();
+    const painter = f.paint();
+    painter.begin();
+    expect(isBold(painter.resolve(0, 0, { value: 0 }))).toBe(true);
+    expect(f.sheet.getCell(0, 1)).toBe(before);
+    const g = many(3);
+    g.wb.setFormula(undefined, 0, 1, '=A1+10');
+    g.add((m) => ({ kind: 'expression', formula: m('SUM(1:1)>5') }), { format: BOLD, ranges: [[0, 0, 2, 0]] }).apply();
+    const painter2 = g.paint();
+    painter2.begin();
+    expect(isBold(painter2.resolve(0, 0, { value: 0 }))).toBe(true);
+  });
+
+  it('a formula that makes an array of a size it is told, or works on one, is costed by that size, and is not applied when it is over a run: SEQUENCE, UNIQUE and REPT', () => {
+    for (const formula of ['SUM(SEQUENCE(1000000))>0', 'COUNTA(UNIQUE(SEQUENCE(1000000)))>0', 'LEN(REPT("x",30000000))>0']) {
+      const f = many(3);
+      f.add((m) => ({ kind: 'expression', formula: m(formula) }), { format: BOLD, ranges: [[0, 0, 9, 0]] }).apply();
+      const painter = f.paint();
+      painter.begin();
+      expect(isBold(painter.resolve(1, 0, { value: 1 }))).toBe(false);
+      expect(painter.status.tooExpensive).toBe(1);
+    }
+    const small = many(3);
+    small.add((m) => ({ kind: 'expression', formula: m('SUM(SEQUENCE(10))>0') }), { format: BOLD, ranges: [[0, 0, 9, 0]] }).apply();
+    const painter = small.paint();
+    painter.begin();
+    expect(isBold(painter.resolve(1, 0, { value: 1 }))).toBe(true);
+  });
+
+  it('a run that takes longer than a frame may, whatever the estimate said, blocks its rule: it is not run for another cell, and it is counted once', () => {
+    const f = many(5);
+    f.add((m) => ({ kind: 'expression', formula: m('A1>=0') }), { format: BOLD, ranges: [[0, 0, 4, 0]] }).apply();
+    f.add((m) => ({ kind: 'expression', formula: m('1=1') }), { format: { italic: true }, ranges: [[0, 0, 4, 0]] }).apply();
+    let now = 0;
+    // (reading a cell takes a hundred milliseconds of the test's clock)
+    const real = f.sheet.getCell.bind(f.sheet);
+    f.sheet.getCell = (row: number, col: number) => ((now += 100), real(row, col));
+    const painter = f.paint({ clock: () => now, limits: { frameMs: 1000 } });
+    painter.begin();
+    // (the run of the first rule read one cell: 100 ms of 1000, in time)
+    expect(painter.resolve(0, 0, { value: 0 })?.style).toEqual({ bold: true, italic: true });
+    expect(painter.status.tooExpensive).toBe(0);
+    now = 0;
+    f.sheet.getCell = (row: number, col: number) => ((now += 5000), real(row, col));
+    painter.begin();
+    // (the run took 5 s of 1 s: the frame is out for the cell, and the rule that took it is blocked)
+    expect(painter.resolve(1, 0, { value: 1 })).toBeUndefined();
+    expect(painter.status.tooExpensive).toBe(1);
+    // (the rule that took long is not run again, and the other one still is)
+    painter.begin();
+    expect(painter.resolve(2, 0, { value: 2 })?.style).toEqual({ italic: true });
+    expect(painter.status.tooExpensive).toBe(1);
+  });
+});
+

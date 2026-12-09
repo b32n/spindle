@@ -114,6 +114,14 @@ describe('sanitizeCfRule refuses what is not a rule', () => {
   const byKind = (k: string, n = 0): CfRule => rules.filter((r) => r.kind === k)[n];
   const lacking = (rule: CfRule, field: string): unknown => ({ ...rule, [field]: undefined });
 
+  it('refuses a list with a hole (a sparse array, which `map` and `every` skip), for the formulas of a cell value rule and the thresholds of an icon set', () => {
+    const cell = byKind('cellIs', 0) as Extract<CfRule, { kind: 'cellIs' }>;
+    expect(sanitizeCfRule({ ...cell, operator: 'between', formulas: new Array(2) }, cell.id)).toBeUndefined();
+    const set = byKind('iconSet', 0) as Extract<CfRule, { kind: 'iconSet' }>;
+    expect(sanitizeCfRule({ ...set, thresholds: new Array(set.thresholds.length) }, set.id)).toBeUndefined();
+    expect(sanitizeCfRule({ ...set }, set.id)).toBeDefined();
+  });
+
   it.each([
     ['null', null],
     ['an array', []],

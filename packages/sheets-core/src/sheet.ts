@@ -167,6 +167,8 @@ export class SheetImpl implements Sheet {
    */
   /** Counts the structural changes (rows and columns inserted, deleted or permuted, the filter, the sort and the sheet's other settings). */
   private structureVersion = 0;
+  /** Moves with every change of the order of the rows or columns (an insert, a delete, the order maps replaced), and not with the settings of the sheet (a width, a height, a freeze): what a rule's ranges are read from. */
+  private orderVersion = 0;
 
   /**
    * A number that is different after any change to the cells, the order of rows and columns, or the settings of the sheet (the filter among them):
@@ -445,6 +447,7 @@ export class SheetImpl implements Sheet {
   // ============================================
 
   insertRows(startRow: number, count: number): void {
+    this.orderVersion++;
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow, count);
     this.rowCount += count;
     this.noteStructuralEdit();
@@ -453,6 +456,7 @@ export class SheetImpl implements Sheet {
 
   deleteRows(startRow: number, count: number): void {
     this.beforeDeleteListener?.({ axis: 'row', kind: 'delete', start: startRow, count });
+    this.orderVersion++;
     this.removeOrderRange(this.rowOrder, this.rowIdToIndex, startRow, count, /*isRow*/ true);
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow + count, -count, startRow);
     this.rowCount = Math.max(0, this.rowCount - count);
@@ -461,6 +465,7 @@ export class SheetImpl implements Sheet {
   }
 
   insertCols(startCol: number, count: number): void {
+    this.orderVersion++;
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol, count);
     this.colCount += count;
     this.noteStructuralEdit();
@@ -469,6 +474,7 @@ export class SheetImpl implements Sheet {
 
   deleteCols(startCol: number, count: number): void {
     this.beforeDeleteListener?.({ axis: 'col', kind: 'delete', start: startCol, count });
+    this.orderVersion++;
     this.removeOrderRange(this.colOrder, this.colIdToIndex, startCol, count, /*isRow*/ false);
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol + count, -count, startCol);
     this.colCount = Math.max(0, this.colCount - count);
@@ -908,9 +914,9 @@ export class SheetImpl implements Sheet {
     return this.config.cfRules ?? [];
   }
 
-  /** A string that is different after any change of the rules, the order of the rows and columns or the heirs of deleted corners (what `getConditionalFormats` is made of). */
+  /** A string that is different after any change of the rules, the order of the rows and columns or the heirs of deleted corners (what `getConditionalFormats` is made of), and not after a width, a height or a freeze. */
   getCfVersion(): string {
-    return `${this.structureVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(this.config.cfRules)}`;
+    return `${this.orderVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(this.config.cfRules)}`;
   }
 
   private resolvedCf: { key: string; list: ResolvedCfRule[] } | undefined;
@@ -1199,6 +1205,7 @@ export class SheetImpl implements Sheet {
     this.colIdToIndex = new Map();
     for (const [idx, id] of this.rowOrder) this.rowIdToIndex.set(id, idx);
     for (const [idx, id] of this.colOrder) this.colIdToIndex.set(id, idx);
+    this.orderVersion++;
     this.notifyStructureChange();
   }
 

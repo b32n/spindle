@@ -137,6 +137,15 @@ const SCENARIOS: Record<string, () => Record<string, unknown>> = {
     const rules = [...texts.map((t, i) => rule(s.wb, s.sheet, i, (f) => ({ kind: 'expression', formula: f(t) }), [[0, 0, 49, 25]])), rule(s.wb, s.sheet, 9, (f) => ({ kind: 'expression', formula: f('A1>500') }), [[0, 0, 49, 25]])];
     return screen(s, rules, 50, 26, 3);
   },
+  // a sheet that stores a hundred cells and one at row 1,000,000 (a whole column is a grid of a million rows), and formulas that make arrays of a million elements or a text of thirty million characters: not run (a run
+  // of each takes tens of milliseconds, and the grid is painted for a screen of cells); the rule beside them is applied
+  'sparse-and-arrays': () => {
+    const s = book(100);
+    s.wb.setCellValue(undefined, 1_000_000, 3, 1);
+    const texts = ['SUM(A:A)>0', 'SUMPRODUCT((A:A>0)*1)>0', 'SUM(SEQUENCE(1000000))>0', 'COUNTA(UNIQUE(SEQUENCE(1000000)))>0', 'LEN(REPT("x",30000000))>0'];
+    const rules = [...texts.map((t, i) => rule(s.wb, s.sheet, i, (f) => ({ kind: 'expression', formula: f(t) }), [[0, 0, 49, 25]])), rule(s.wb, s.sheet, 9, (f) => ({ kind: 'expression', formula: f('A1>500') }), [[0, 0, 49, 25]])];
+    return screen(s, rules, 50, 26, 3);
+  },
   // a frame after an edit, 300 times: every edit moves the generation and the statistics are made again
   edits: () => {
     const s = book(20_000);

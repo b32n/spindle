@@ -190,6 +190,7 @@ The constants are in `cf-eval.ts` and `cf-cost.ts`. Past a bound a rule or a cel
 | `CF_FORMULA_BASE_COST` | 10 | The cost of running a formula, before its nodes. |
 | `CF_RANGE_CELL_COST` | 2 | The cost of one cell of a range that a formula reads. |
 | `CF_OVERSIZED_RANGE_CELLS` | 100,000 | A range of more cells than this is read by the engine with one pass over the cells the sheet stores (as a whole column is), not cell by cell. |
+| `CF_UNKNOWN_SIZE` | 1,000 | The size of an array or text that a function works on when the formula does not write it as a number (`SEQUENCE(A1)`). |
 | `CF_SPAN_FACTOR` | 4 | How many times a reference over several sheets (`Sheet1:Sheet5!A1`) is costed: the number of sheets it spans is not known to the estimate. |
 | `MAX_CF_FORMULA_COST` | 5,000 | The most units one run of a formula may cost for its rule to be applied: about a thousand cells of a range for each cell the rule formats. |
 | `CF_SCAN_CELL_COST` | 6 | The cost of a cell walked for statistics. |
@@ -215,12 +216,15 @@ the last cells that changed (512 of them, `getCellChangesSince`), and an edit of
 columns does, and so does an edit when the log no longer reaches back. A rule whose thresholds are formulas makes its thresholds again whenever anything changed (the formula may read a cell outside the ranges), without walking again.
 
 The COST of a formula is estimated before it is run, from the engine's own tree (`cf-cost.ts`): `CF_FORMULA_BASE_COST` for the run, one unit for each node, and `CF_RANGE_CELL_COST` for each cell of each range it reads. The engine reads
-the cells of an ordinary range one by one (the area), a whole column or row and a range of more than `CF_OVERSIZED_RANGE_CELLS` cells by one pass over the cells the sheet stores (so the estimate is the stored cells), and `INDIRECT` and
-`OFFSET` read a range that is known only when they run (costed as a whole column). A range with one corner relative and one absolute is as big for the first and the last cell of the rule as `$A$1:A1` grows, and the larger counts. The
+the cells of an ordinary range one by one (the area), a whole column or row and a range of more than `CF_OVERSIZED_RANGE_CELLS` cells by one pass over the cells the sheet stores and then a grid of the sheet's used extent (so the estimate is the stored cells and the rows or columns
+of the extent: a sheet that stores a hundred cells and one at row 1,000,000 costs a million for a whole column; the spill regions of formulas are not in the extent), and `INDIRECT` and `OFFSET` read a range that is known only when they run
+(costed as a whole column). The functions that make an array of a size they are given (`SEQUENCE`, `RANDARRAY`, `REPT`) are costed by the size when it is a number written in the formula, and those that work on all of an array
+(`UNIQUE`, `SORT`, `FILTER`, `TEXTJOIN`, `MMULT`...) by the largest array they are given; a size that is not a number written in the formula is `CF_UNKNOWN_SIZE`. A range with one corner relative and one absolute is as big for the first and the last cell of the rule as `$A$1:A1` grows, and the larger counts. The
 units are an estimate of work, NOT a time: they were chosen from measurements of the engine on the machine this was written on (a simple comparison about 4 microseconds; a cell of a range about half a microsecond; a column of a sheet
 that stores 200,000 cells about a tenth of a second), so a unit is about a third of a microsecond there, and a slower machine takes longer for the same units. A formula that costs more than `MAX_CF_FORMULA_COST` is not run and its
 rule is not applied; one that costs less is charged to the frame by its estimate, so a frame holds as much work as it has room for. A single call of the engine cannot be interrupted, which is why a formula that would take a hundred
-milliseconds for each cell is refused rather than run and cut.
+milliseconds for each cell is refused rather than run and cut. The estimate has a backstop: a formula whose run is measured to take longer than a frame (`MAX_CF_FRAME_MS`) blocks its rule from then on (counted in `tooExpensive`), until
+the rules are made again; a formula the estimate cannot see through (a size read from a cell, a function it has no weight for) costs one such run before it is refused.
 
 The results are kept for a "generation" of the values: the workbook's counter of changes of any cell of any sheet, of the sheets and of the names (any edit that could change a rule's result moves it: coarse and correct), the structure
 of the rules (the rules, the order of rows and columns, the heirs of deleted corners) and the day (a rule about time). The counters of `status` (`overScan`, `overBudget`, `errors`, `tooExpensive`) count since the painter was made, and

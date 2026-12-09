@@ -9,7 +9,7 @@ const run = (scenario: string): ReturnType<typeof runChild<Record<string, unknow
 const survived = (r: { status: number | null; signal: string | null }): { status: number | null; signal: string | null } => ({ status: r.status, signal: r.signal });
 
 describeHeavy('the conditional format painter on hostile shapes, in child processes', () => {
-  it.each(['many-rules', 'huge-ranges', 'expensive', 'deep', 'volatile', 'cross-sheet', 'edits', 'costly-formulas'])('%s: the child finishes and reports what the painter counted', (scenario) => {
+  it.each(['many-rules', 'huge-ranges', 'expensive', 'deep', 'volatile', 'cross-sheet', 'edits', 'costly-formulas', 'sparse-and-arrays'])('%s: the child finishes and reports what the painter counted', (scenario) => {
     const r = run(scenario);
     expect(survived(r)).toEqual({ status: 0, signal: null });
     expect(r.out).toMatchObject({ scenario });
@@ -36,6 +36,13 @@ describeHeavy('the conditional format painter on hostile shapes, in child proces
     const r = run('costly-formulas');
     expect(survived(r)).toEqual({ status: 0, signal: null });
     expect(r.out).toMatchObject({ rules: 5, tooExpensive: 4, errors: 0 });
+    expect(r.out.painted as number).toBeGreaterThan(0);
+  });
+
+  it('a sparse sheet with a cell at row 1,000,000 and formulas that make arrays of a million elements are not run (counted, nothing thrown), and the rule beside them is applied', () => {
+    const r = run('sparse-and-arrays');
+    expect(survived(r)).toEqual({ status: 0, signal: null });
+    expect(r.out).toMatchObject({ rules: 6, tooExpensive: 5, errors: 0, settled: 0 });
     expect(r.out.painted as number).toBeGreaterThan(0);
   });
 

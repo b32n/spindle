@@ -1077,8 +1077,9 @@ describe('the engine’s context for a rule’s formula (a cell’s formula is r
 
   it('anything the engine throws that is not one of its error values is a #VALUE!, and a rule that throws is false', () => {
     const f = new CfFixture();
+    // (the count is read from a cell: the cost model does not know it, so the engine is run, and it throws)
     f.put(0, [1]);
-    f.add((m) => ({ kind: 'expression', formula: m('LEN(REPT("x",1000000000))>0') }), { format: BOLD }).apply();
+    f.add((m) => ({ kind: 'expression', formula: m('LEN(REPT("x",A1*1000000000))>0') }), { format: BOLD }).apply();
     expect(f.at(0)).toBeUndefined();
     expect((f.painter as NonNullable<typeof f.painter>).status.errors).toBe(1);
   });

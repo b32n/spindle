@@ -68,12 +68,26 @@ describe('the rules of a sheet', () => {
     wb.setCellValue(undefined, 3, 3, 'x');
     expect(sheet.getCfVersion()).toBe(version1);
     expect(sheet.getConditionalFormats()).toBe(first);
+    // (nor is the look of the sheet: a width, a height, a freeze; what a rule's ranges are read from is the order of the lines)
+    sheet.setColWidth(2, 140);
+    sheet.setRowHeight(2, 40);
+    expect(sheet.getCfVersion()).toBe(version1);
+    expect(sheet.getConditionalFormats()).toBe(first);
     edit(wb, () => sheet.insertRows(0, 1));
     expect(sheet.getCfVersion()).not.toBe(version1);
     expect(sheet.getConditionalFormats()).not.toBe(first);
     expect(sheet.getConditionalFormats()).toHaveLength(3);
     const again = sheet.getConditionalFormats();
-    sheet.setConditionalFormats(sheet.getCfRules().slice(1));
+    const version2 = sheet.getCfVersion();
+    edit(wb, () => sheet.deleteCols(5, 1));
+    expect(sheet.getCfVersion()).not.toBe(version2);
+    const version3 = sheet.getCfVersion();
+    edit(wb, () => sheet.insertCols(5, 1));
+    expect(sheet.getCfVersion()).not.toBe(version3);
+    edit(wb, () => sheet.deleteRows(9, 1));
+    expect(sheet.getCfVersion()).not.toBe(version3);
+    const rules = sheet.getCfRules();
+    sheet.setConditionalFormats(rules.slice(1));
     expect(sheet.getConditionalFormats()).not.toBe(again);
   });
 });
