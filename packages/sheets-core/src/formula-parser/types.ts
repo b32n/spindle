@@ -85,12 +85,12 @@ export interface EvaluationContext {
   resolveName?: (name: string) => ParsedFormulaNode | undefined;
   /** The workbook's date system for the date functions (`1904`: serial 0 is 1904-01-01); absent: 1900. */
   dateSystem?: 1900 | 1904;
-  /** The spill region anchored at a cell (for `A1#`), or undefined when that cell is not a spill anchor. */
   /**
    * Called by a function before it allocates a text or an array of `units` characters or elements (`REPT`, `SEQUENCE`); throws an error value when the evaluation has no room left for them. Absent: no bound
    * (a cell's formula). Conditional format rules give one, so that the size a formula reads from a cell cannot make a run allocate without bound.
    */
   reserveOutput?: (units: number) => void;
+  /** The spill region anchored at a cell (for `A1#`), or undefined when that cell is not a spill anchor. */
   getSpillRegion?: (
     row: number,
     col: number,
