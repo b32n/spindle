@@ -687,6 +687,27 @@ describe('the cache is kept while nothing it depends on changed, and made again 
     expect(rows(f, 3)).toEqual([1, 2]);
   });
 
+  it('the generation is worked out once for a frame, not for each cell (it is one pass over the sheets), and a change between frames is seen', () => {
+    const f = new CfFixture();
+    for (let i = 0; i < 40; i++) f.wb.addSheet(`S${i}`);
+    f.put(0, [1, 2, 3, 4]);
+    f.add({ kind: 'cellIs', operator: 'greaterThan', formulas: [f.f('2')] }, { format: BOLD }).apply();
+    const spy = jest.spyOn(f.wb, '_cfValuesGeneration');
+    const painter = f.paint();
+    painter.begin();
+    expect(spy).toHaveBeenCalledTimes(1);
+    for (let r = 0; r < 100; r++) painter.resolve(r, 0);
+    expect(spy).toHaveBeenCalledTimes(1);
+    painter.begin();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(painter.resolve(0, 0)).toBeUndefined();
+    f.wb.setCellValue(undefined, 0, 0, 9);
+    painter.begin();
+    expect(painter.resolve(0, 0)?.style?.bold).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(3);
+    spy.mockRestore();
+  });
+
   it('the same cell in the same generation gives the very same object (it is built once), and a new generation a new one', () => {
     const f = new CfFixture();
     f.put(0, [1]);

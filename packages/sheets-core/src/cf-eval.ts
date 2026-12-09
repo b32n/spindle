@@ -138,7 +138,7 @@ export interface CfRunner {
 
 export interface CfHost {
   sheet: Sheet;
-  /** A number that is different after any change of a cell, a sheet, a name, the rules of any sheet or the order of its rows and columns (built from counters and identities: it allocates nothing, it is asked for every cell). */
+  /** A number that is different after any change of a cell, a sheet, a name, the rules of any sheet or the order of its rows and columns (built from counters and identities: it allocates nothing, but it is one pass over the sheets: it is asked once for a frame). */
   generation(): number;
   /** A number that is different after a change of the names or the sheets (what a runner is made from). */
   epoch(): number;
@@ -336,6 +336,8 @@ class Painter implements CfPainter {
 
   // the frame
   private started = false;
+  /** Whether the generation was asked for at the start of this frame (`begin()`): a frame is one synchronous paint, so the sheet does not change inside it and its cells are not asked again. */
+  private framed = false;
   private frameAt = 0;
   private cells = 0;
   private work = 0;
@@ -374,6 +376,7 @@ class Painter implements CfPainter {
     const continuing = this.incomplete;
     this.incomplete = false;
     this.validate();
+    this.framed = true;
     // (the day: asked once for a frame, as only a rule about time needs it)
     if (this.hasTime) {
       const today = this.todaySerial();
@@ -392,8 +395,12 @@ class Painter implements CfPainter {
   }
 
   resolve(row: number, col: number, cell?: Cell): CfPaint | undefined {
-    if (!this.started) this.begin();
-    this.validate();
+    if (!this.started) {
+      this.begin();
+      // (without a frame of the host's there is nothing that says when the sheet changed: each cell asks)
+      this.framed = false;
+    }
+    if (!this.framed) this.validate();
     if (this.rules.length === 0) return undefined;
     const key = row * KEY_COLS + col;
     const hit = this.cache.get(key);
@@ -410,7 +417,7 @@ class Painter implements CfPainter {
   // ---- what the results are kept for ----
 
   /**
-   * Bring the rules and the results up to date with the sheet and the workbook. The generation (one number, asked for every cell: it is made of counters and identities, nothing is built) says whether anything moved;
+   * Bring the rules and the results up to date with the sheet and the workbook. The generation (one number, asked once for a frame: it is one pass over the sheets, made of counters and identities, nothing is built) says whether anything moved;
    * when it has, another structure of the sheet's rules or another set of names makes the rules again, and another generation alone forgets the results.
    */
   private validate(): void {

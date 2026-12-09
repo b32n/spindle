@@ -469,8 +469,8 @@ export class WorkbookImpl implements Workbook {
 
   /**
    * @internal A number that is different after any change that could change what a conditional format does (S17): a cell of any sheet (a calculated one too: the engine writes the result it stores), the order of
-   * the rows and columns of any sheet, its rules or the heirs of its deleted corners, the sheets, the names, the date system. Built from counters and identities, nothing is allocated unless something changed: a canvas
-   * asks for it for every cell it paints.
+   * the rows and columns of any sheet, its rules or the heirs of its deleted corners, the sheets, the names, the date system. Built from counters and identities, nothing is allocated unless something changed: a painter
+   * asks for it once for a frame (it is one pass over the sheets).
    */
   _cfValuesGeneration(): number {
     let changed = this.cfSeenEpoch !== this.cfEpoch || this.cfSeenDate !== this.date1904 || this.cfSeen.size !== this.sheets.size;
