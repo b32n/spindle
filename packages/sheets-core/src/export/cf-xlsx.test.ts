@@ -37,10 +37,12 @@ const item = (items: ImportLossItem[], id: string): ImportLossItem | undefined =
 async function fileWith(blocks: SpreadsheetConditionalFormat[], name = 'S'): Promise<Uint8Array> {
   return exportXlsx({ sheets: [{ name, cells: new Map(), conditionalFormats: blocks }] });
 }
-/** A file with a rule of a type the schema does not have added to its first block (the writer would not write one: it is the file of another program). */
+/** A colour scale of four stops: valid for the file format (CT_ColorScale: two or more thresholds), not one the editor applies, so a rule with it is kept as written. */
+const FOUR_STOPS = `<colorScale>${'<cfvo type="num" val="1"/>'.repeat(4)}${'<color rgb="FF000000"/>'.repeat(4)}</colorScale>`;
+/** A file with two rules of another program added to its first block: one the editor keeps as written (a colour scale of four stops, priority 9) and one of a type the schema does not have (priority 10: it is not kept). */
 async function withUnknownRule(bytes: Uint8Array): Promise<Uint8Array> {
   const zip = await JSZip.loadAsync(bytes);
-  zip.file('xl/worksheets/sheet1.xml', (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace('</conditionalFormatting>', '<cfRule type="futureKind" priority="9"/></conditionalFormatting>'));
+  zip.file('xl/worksheets/sheet1.xml', (await zip.file('xl/worksheets/sheet1.xml')!.async('string')).replace('</conditionalFormatting>', `<cfRule type="colorScale" priority="9">${FOUR_STOPS}</cfRule><cfRule type="futureKind" priority="10"/></conditionalFormatting>`));
   return zip.generateAsync({ type: 'uint8array' });
 }
 const block = (rules: SpreadsheetCfRule[], ranges = [{ startRow: 0, startCol: 0, endRow: 9, endCol: 0 }]): SpreadsheetConditionalFormat => ({ ranges, rules });
@@ -77,17 +79,19 @@ describe('opening a file with conditional formats', () => {
     const { wb, loss } = await opened(bytes);
     const rules = sheetOf(wb).getCfRules();
     expect(rules.map((r) => r.kind)).toEqual(['expression', 'expression', 'opaque']);
-    expect(rules[2]).toMatchObject({ priority: 9, raw: expect.stringContaining('futureKind') });
+    expect(rules[2]).toMatchObject({ priority: 3, raw: expect.stringContaining('colorScale') });
     const unusable = rules[0] as Extract<CfRule, { kind: 'expression' }>;
     expect(unusable.formula).toEqual({ text: 'NOSUCHFUNCTION(A1)>1' });
     expect((rules[1] as Extract<CfRule, { kind: 'expression' }>).formula.ast).toBeDefined();
     expect(item(loss, 'xlsx.conditionalFormatting')).toMatchObject({ count: 2, state: 'kept', where: ['S'] });
-    // the rule with a formula the engine cannot calculate is written back as it came (its text), the one the editor applies as well; the rule of an unknown type is not valid in the schema, so the writer leaves it out and says so
+    // (the rule of a type the file format does not define is not kept: the reader leaves it out, and the report says so)
+    expect(item(loss, 'xlsx.cf.unsupported')).toMatchObject({ count: 1, state: 'lost', where: ['S'] });
+    // the rule with a formula the engine cannot calculate is written back as it came (its text), the one the editor applies as well, and the rule kept as written is written back as it was; nothing is left out at the writer
     const warnings: string[] = [];
     const back = await opened(await exportToXlsx(wb, { onWarning: (m) => warnings.push(m) }));
-    expect(warnings).toEqual([expect.stringMatching(/^xlsx\.cf\.dropped: sheet "S": .*futureKind/)]);
-    expect(sheetOf(back.wb).getCfRules().map((r) => r.kind)).toEqual(['expression', 'expression']);
-    expect(plain(back.wb, sheetOf(back.wb))).toEqual(plain(wb, sheetOf(wb)).slice(0, 2));
+    expect(warnings).toEqual([]);
+    expect(sheetOf(back.wb).getCfRules().map((r) => r.kind)).toEqual(['expression', 'expression', 'opaque']);
+    expect(plain(back.wb, sheetOf(back.wb))).toEqual(plain(wb, sheetOf(wb)));
   });
 
   it('a pivot block is kept as written (its rules are opaque) and written back as a pivot block', async () => {
@@ -123,6 +127,31 @@ describe('opening a file with conditional formats', () => {
     // and it all comes back as it went
     const again = await opened(await exportToXlsx(wb));
     expect(plain(again.wb, sheetOf(again.wb))).toEqual(plain(wb, sheetOf(wb)));
+  });
+});
+
+describe('priorities are numbered by the order the rules apply in (round-trip stable)', () => {
+  it('a file that repeats and skips priorities across blocks opens as rules numbered 1..n in (file priority, place in the file) order, with ids in that order, and its own export opens as the same model', async () => {
+    // (three blocks over different ranges: the priorities are 5, 5, 2, 9, 5, 2 in the order of the file)
+    const at = (row: number) => [{ startRow: row, startCol: 0, endRow: row + 1, endCol: 0 }];
+    const bytes = await fileWith(
+      [block([expression('A1>1', 5), expression('A1>2', 5)], at(0)), block([expression('A4>3', 2), expression('A4>4', 9)], at(3)), block([expression('A7>5', 5), expression('A7>6', 2)], at(6))],
+    );
+    const first = await opened(bytes);
+    const rules = sheetOf(first.wb).getCfRules() as Array<Extract<CfRule, { kind: 'expression' }>>;
+    // priority 2: ">3" then ">6"; priority 5: ">1", ">2", ">5"; priority 9: ">4" (the formulas are relative to the first cell of their block, which is A1, A4 and A7: each is "the cell" > n)
+    expect(rules.map((r) => [r.id, r.priority, r.formula.text])).toEqual([
+      ['r00001', 1, 'A4>3'],
+      ['r00002', 2, 'A7>6'],
+      ['r00003', 3, 'A1>1'],
+      ['r00004', 4, 'A1>2'],
+      ['r00005', 5, 'A7>5'],
+      ['r00006', 6, 'A4>4'],
+    ]);
+    const again = await opened(await exportToXlsx(first.wb));
+    // (the same model: the same ids in the same order with the same priorities, the same ranges and formulas where they are)
+    expect(sheetOf(again.wb).getCfRules().map((r) => [r.id, r.priority])).toEqual(sheetOf(first.wb).getCfRules().map((r) => [r.id, r.priority]));
+    expect(plain(again.wb, sheetOf(again.wb))).toEqual(plain(first.wb, sheetOf(first.wb)));
   });
 });
 
@@ -362,7 +391,7 @@ describe('what the editor’s model cannot hold is cut in file order and counted
       { kind: 'dataBar', priority: 1, min: { type: 'min' }, max: { type: 'formula', value: long }, color: '#000000' },
       { kind: 'iconSet', priority: 1, iconSet: '3Arrows', thresholds: [{ type: 'min' }, { type: 'formula', value: long }, { type: 'max' }] },
     ] as SpreadsheetCfRule[]) {
-      expect(importCfBlocks([block([bad, rule(2)])], sheet, host)).toMatchObject({ cut: 1, rules: [{ priority: 2 }] });
+      expect(importCfBlocks([block([bad, rule(2)])], sheet, host)).toMatchObject({ cut: 1, rules: [{ priority: 1 }] });
     }
     // a format that sets nothing the model keeps is no format
     expect(importCfBlocks([block([{ ...rule(1), format: { style: {} } }])], sheet, host).rules[0]).not.toHaveProperty('format');

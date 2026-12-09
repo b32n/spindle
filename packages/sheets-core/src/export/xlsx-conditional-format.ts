@@ -1,8 +1,10 @@
 // Conditional formats between the file's interchange form (`SpreadsheetConditionalFormat`: blocks of ranges with rules, formulas as the file's A1 text relative to the top left cell of the block's first range) and the editor's model
 // (`conditional-format.ts`: rules with ranges in stable ids and formulas as trees in stable ids), for the XLSX import and export (S17).
 //
-// Import (`importCfBlocks`, once the sheets of the file have been made, so that rows and columns have ids): one rule of the model for each rule of the file, in file order, with the id `r00001`, `r00002`... (zero padded: the keys the
-// rules are shared under sort in the order of the file); a formula is parsed relative to the anchor (the top left cell of the block's first range) and made a tree in stable ids; a formula the engine cannot calculate (or one over the
+// Import (`importCfBlocks`, once the sheets of the file have been made, so that rows and columns have ids): one rule of the model for each rule of the file, numbered by the order they apply in: the sheet's rules are sorted by (the file's
+// priority, then their place in the file) and given the priorities 1..n and the ids `r00001`, `r00002`... in that order (zero padded: the keys the rules are shared under sort in the order the rules apply in), whatever the numbers
+// of the file were (it may repeat a priority across blocks, or skip some), so a workbook opened from its own export is the same model: the export writes the priorities as they are and groups the rules into blocks by their ranges, which
+// changes the order of the file and not the order the rules apply in; a formula is parsed relative to the anchor (the top left cell of the block's first range) and made a tree in stable ids; a formula the engine cannot calculate (or one over the
 // bounds of a rule's tree) is kept as its text only, and the rule is not applied: the loss detector counts the rule in `xlsx.conditionalFormatting` (`cfFormulaUsable` is what it asks, so the report and the import agree by
 // construction). What the editor's model cannot hold (over `MAX_CF_RULES_PER_SHEET` rules or `MAX_CF_RANGES_SHEET` ranges on a sheet, a formula over `MAX_CF_FORMULA_CHARS`) is cut in file order and counted (`xlsx.package.sizeLimit`).
 //
@@ -166,7 +168,9 @@ export function importCfBlocks(blocks: readonly SpreadsheetConditionalFormat[], 
       rules.push(made);
     }
   }
-  return { rules, cut };
+  // (the cuts above are in file order; what is left is then numbered by the order it applies in: the sort is stable on the place in the file, so equal priorities of two blocks keep the file's order)
+  const order = rules.map((_, i) => i).sort((a, b) => rules[a].priority - rules[b].priority || a - b);
+  return { rules: order.map((from, rank) => ({ ...rules[from], id: cfRuleIdAt(rank), priority: rank + 1 }) as CfRule), cut };
 }
 
 /** One rule of a file for the model, or `undefined` when a formula of it is longer than a rule keeps. */
