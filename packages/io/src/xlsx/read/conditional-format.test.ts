@@ -711,6 +711,11 @@ describe('the formulas of a rule, and a host that cannot keep some of them (S17)
     expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="colorScale" priority="1">${FOUR}</cfRule>`), false, 'A1')).toBe('kept');
     expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="top10" priority="1" rank="3" foo="1"/>`), false, 'A1')).toBe('unsupported');
     expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="top10" priority="1" rank="3"/>`), false, 'A1')).toBe('applied');
+    // (a rule that is modelled and has more than the editor models, with a host that says which formulas it keeps: applied when it keeps them, kept as written when it does not)
+    const extra = (f: string): XmlElementLike => el(`<cfRule ${MAIN_NS} type="expression" priority="1" rank="3"><formula>${f}</formula></cfRule>`);
+    expect(cfRuleFate(extra('A1&gt;1'), false, 'A1', usable)).toBe('applied');
+    expect(cfRuleFate(extra('BAD(1)'), false, 'A1', usable)).toBe('kept');
+    expect(cfRuleFate(extra('BAD(1)'), false, 'A1')).toBe('applied');
     // the formula of a threshold counts
     expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="formula" val="BAD(1)"/>')}</cfRule>`), false, 'A1', usable)).toBe('kept');
     expect(cfRuleFate(el(`<cfRule ${MAIN_NS} type="dataBar" priority="1">${bar('<cfvo type="max"/>')}</cfRule>`), false, 'A1', usable)).toBe('applied');
