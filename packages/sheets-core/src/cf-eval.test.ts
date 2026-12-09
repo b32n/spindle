@@ -623,6 +623,16 @@ describe('the painter never changes the workbook', () => {
     // (anything else the engine throws is an error value too)
     expect(f.wb.evaluateCfFormula(f.sheet.id, ast('A1+"x"'), 0, 0, 0, 0)).toBe('#VALUE!');
     expect(f.sheet.getCell(0, 1)).toBeUndefined();
+    // (a throw that is not one of the engine's error values, whatever it is made of, is a #VALUE! as well)
+    const parser = (f.wb as unknown as { formulaParser: { evaluate: () => unknown } }).formulaParser;
+    const thrown = jest.spyOn(parser, 'evaluate').mockImplementation(() => {
+      throw new RangeError('Invalid string length');
+    });
+    try {
+      expect(f.wb.evaluateCfFormula(f.sheet.id, ast('A1'), 0, 0, 0, 0)).toBe('#VALUE!');
+    } finally {
+      thrown.mockRestore();
+    }
   });
 });
 
