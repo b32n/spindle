@@ -570,6 +570,21 @@ describe('through the writer and back through the reader', () => {
     expect((await importXlsx(bytes)).sheets[0].conditionalFormats).toEqual(blocks);
   });
 
+  it('a rule the file gives no usable priority is applied on the first reading and stays the same through a round trip (a rule is not unapplied then applied by saving)', async () => {
+    const made = await exported({ sheets: [sheetOf([{ ranges: [A1], rules: [{ kind: 'duplicateValues', priority: 1 }, { kind: 'top10', rank: 3, priority: 2 }] }])] });
+    const zip = await JSZip.loadAsync(made.bytes);
+    const xml = (await zip.file('xl/worksheets/sheet1.xml')?.async('string')) as string;
+    zip.file('xl/worksheets/sheet1.xml', xml.replace(/ priority="2"/, ' priority="x"').replace(/ priority="1"/, ''));
+    const first = await importXlsx(await zip.generateAsync({ type: 'uint8array' }));
+    const rules = first.sheets[0].conditionalFormats?.[0].rules ?? [];
+    expect(rules.map((r) => [r.kind, r.priority])).toEqual([['duplicateValues', 2147483647], ['top10', 2147483647]]);
+    const again = await exported(asInput(first));
+    expect(again.problems).toEqual([]);
+    // (what is kept as written is no more than the rule: the element has valid attributes now)
+    const bare = (rs: SpreadsheetCfRule[] | undefined) => (rs ?? []).map(({ raw: _raw, ...rest }) => rest);
+    expect(bare((await importXlsx(again.bytes)).sheets[0].conditionalFormats?.[0].rules)).toEqual(bare(rules));
+  });
+
   it('writes nothing for a sheet that has none, and the conditionalFormatting elements between mergeCells and the elements after them', async () => {
     const plain = await exported({ sheets: [sheetOf([])] });
     expect(plain.problems).toEqual([]);

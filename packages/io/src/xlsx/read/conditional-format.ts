@@ -113,8 +113,8 @@ export function parseCfRule(el: XmlElement, colors: ColorContext): ParsedRule {
   const stopFlag = a.stopIfTrue === undefined ? false : xsdBoolAttr(a.stopIfTrue);
   const dxfId = a.dxfId === undefined ? undefined : xsdInteger(a.dxfId, 0, UINT_MAX);
   // what is not valid in the common attributes is not modelled: the element is kept as written
-  let raw = (a.stopIfTrue !== undefined && stopFlag === undefined) || (a.dxfId !== undefined && dxfId === undefined);
-  const common = { priority: priority ?? 1, ...(stopFlag === true ? { stopIfTrue: true as const } : {}) };
+  let raw = (a.stopIfTrue !== undefined && stopFlag === undefined) || (a.dxfId !== undefined && dxfId === undefined) || priority === undefined;
+  const common = { priority: priority ?? INT_MAX, ...(stopFlag === true ? { stopIfTrue: true as const } : {}) };
   const done = (rule: SpreadsheetCfRule): ParsedRule => ({ rule, ...(dxfId === undefined ? {} : { dxfId }), raw });
   const opaque = (): ParsedRule => {
     raw = true;
@@ -122,8 +122,8 @@ export function parseCfRule(el: XmlElement, colors: ColorContext): ParsedRule {
   };
   const type = a.type;
   const allowed = type === undefined ? undefined : CF_MODELLED_ATTRIBUTES.get(type);
-  // (the schema requires `priority`: a rule without a usable one is not a rule of the file format, so it is kept as it is and not applied)
-  if (type === undefined || allowed === undefined || priority === undefined) return opaque();
+  // (the schema requires `priority`: a rule without a usable one is read as the last of the rules (the largest priority), as one with an invalid `dxfId` or stop flag is read without it: applied, kept as written, and written back with a priority, so the file the editor writes holds what it applied)
+  if (type === undefined || allowed === undefined) return opaque();
   for (const name of Object.keys(a)) if (!allowed.has(name)) raw = true;
 
   const consumed = new Set<XmlElement>();
@@ -516,7 +516,7 @@ const element = cfElement;
 function opaqueRule(el: XmlElement): ParsedRule {
   const priority = xsdInteger(el.attrs.priority, INT_MIN, INT_MAX);
   const dxfId = el.attrs.dxfId === undefined ? undefined : xsdInteger(el.attrs.dxfId, 0, UINT_MAX);
-  return { rule: { kind: 'opaque', priority: priority ?? 1, ...(xsdBoolAttr(el.attrs.stopIfTrue) === true ? { stopIfTrue: true as const } : {}) }, ...(dxfId === undefined ? {} : { dxfId }), raw: true };
+  return { rule: { kind: 'opaque', priority: priority ?? INT_MAX, ...(xsdBoolAttr(el.attrs.stopIfTrue) === true ? { stopIfTrue: true as const } : {}) }, ...(dxfId === undefined ? {} : { dxfId }), raw: true };
 }
 
 /** The texts of the formulas a rule is evaluated from, as the file has them: the operands of a `cellIs`, the formula of an expression, the formulas of the thresholds of a colour scale, data bar or icon set. */

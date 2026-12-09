@@ -141,7 +141,7 @@ describe('the blocks', () => {
     expect(bad.rules[0].kind).toBe('top10');
     // (what a rule of a pivot block has of its own is kept: its priority, stop flag and format, when they are valid)
     const own = read(block('<cfRule type="top10" priority="x" rank="3" stopIfTrue="1" dxfId="1"/><cfRule type="top10" priority="8" rank="3" stopIfTrue="no" dxfId="x"/>', 'A1', ' pivot="1"')).sheet.conditionalFormats?.[0].rules;
-    expect(own?.map((r) => [r.kind, r.priority, r.stopIfTrue, r.format === undefined ? 'no format' : 'format'])).toEqual([['opaque', 1, true, 'format'], ['opaque', 8, undefined, 'no format']]);
+    expect(own?.map((r) => [r.kind, r.priority, r.stopIfTrue, r.format === undefined ? 'no format' : 'format'])).toEqual([['opaque', 2147483647, true, 'format'], ['opaque', 8, undefined, 'no format']]);
   });
 
   it('ignores the white space between the elements of a block (pretty-printed files)', () => {
@@ -226,15 +226,17 @@ describe('cellIs and expression', () => {
 });
 
 describe('priority, stopIfTrue and dxfId', () => {
-  it('reads priorities as xsd:int (a sign allowed, the range of 32 bits), and keeps a rule without a usable one as written, not applied, with priority 1', () => {
+  it('reads priorities as xsd:int (a sign allowed, the range of 32 bits), and applies a rule without a usable one as the last of the rules, kept as written', () => {
     expect(oneRule('<cfRule type="duplicateValues" priority="-5"/>').priority).toBe(-5);
     expect(oneRule('<cfRule type="duplicateValues" priority="+7"/>').priority).toBe(7);
     expect(oneRule('<cfRule type="duplicateValues" priority="2147483647"/>').priority).toBe(2147483647);
     for (const priority of ['', 'x', '1.0', '2147483648', '1e3', ' 1', '99999999999']) {
       const rule = oneRule(`<cfRule type="duplicateValues" priority="${priority}"/>`);
-      expect(rule).toMatchObject({ kind: 'opaque', priority: 1 });
+      expect(rule).toMatchObject({ kind: 'duplicateValues', priority: 2147483647, raw: '<cfRule type="duplicateValues"/>' });
     }
-    expect(oneRule('<cfRule type="duplicateValues"/>')).toMatchObject({ kind: 'opaque', priority: 1 });
+    expect(oneRule('<cfRule type="duplicateValues"/>')).toMatchObject({ kind: 'duplicateValues', priority: 2147483647 });
+    // (a rule the editor does not model has no more than its text, still: a rank of 0)
+    expect(oneRule('<cfRule type="top10" rank="0"/>')).toMatchObject({ kind: 'opaque', priority: 2147483647 });
   });
 
   it('reads stopIfTrue (1 and true; 0 and false are the default and are not kept) and keeps a value that is not a boolean as written', () => {

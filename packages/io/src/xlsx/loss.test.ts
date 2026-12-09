@@ -882,7 +882,7 @@ describe('conditional formatting, validation, comments and links', () => {
             // modelled: a comparison, a formula, a top 10, a colour scale of three, a data bar, a text rule whose formula is another one, a time period
             '<conditionalFormatting sqref="A1:A3 C1"><cfRule type="cellIs" priority="1" operator="between"><formula>1</formula><formula>2</formula></cfRule><cfRule type="expression" priority="2"><formula>A1&gt;1</formula></cfRule><cfRule type="top10" priority="3" rank="3"/>' +
             `<cfRule type="colorScale" priority="4">${stop(3)}</cfRule><cfRule type="dataBar" priority="5">${dataBar}</cfRule><cfRule type="beginsWith" priority="6" text="a"><formula>LEFT(A1,1)="a"</formula></cfRule><cfRule type="timePeriod" priority="7" timePeriod="today"/></conditionalFormatting>` +
-            // kept as written: a rank of 0, a colour scale of four, a rule with no priority; not kept (the file format does not allow them): an unknown type, a cellIs with no operator
+            // kept as written: a rank of 0, a colour scale of four; not kept (the file format does not allow them): an unknown type, a cellIs with no operator
             `<conditionalFormatting sqref="B1"><cfRule type="futureKind" priority="8"/><cfRule type="top10" priority="9" rank="0"/><cfRule type="colorScale" priority="10">${stop(4)}</cfRule><cfRule type="cellIs" priority="11"><formula>1</formula></cfRule><cfRule type="expression"><formula>1</formula></cfRule></conditionalFormatting>` +
             // a pivot block (every rule is kept as written, when its element is valid), a block with no usable range (its rules are not kept: counted as lost), a block of another namespace (not read), and a rule of another namespace inside a block
             '<conditionalFormatting sqref="D1" pivot="1"><cfRule type="top10" priority="12" rank="1"/></conditionalFormatting>' +
@@ -899,7 +899,7 @@ describe('conditional formatting, validation, comments and links', () => {
     expect(item(report, 'xlsx.conditionalFormatting')).toEqual({
       id: 'xlsx.conditionalFormatting',
       label: 'conditional formatting rule(s) kept as written, not applied',
-      count: 3 + 1 + 1,
+      count: 3 + 1,
       where: ['K'],
       effect: 'kept: a rule the editor does not apply (a form it does not know, such as one with a formula it cannot calculate, or a kind of its own that it does not model) is stored as written and saved back, but it does not format any cell',
       state: 'kept',
