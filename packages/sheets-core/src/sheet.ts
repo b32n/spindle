@@ -15,6 +15,7 @@ import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from
 import { CommentStore } from './comments';
 import type { SheetOpaqueData } from './opaque';
 import { stampOf } from './stamp';
+import { resolveCfRules, type CfRule, type ResolvedCfRule } from './conditional-format';
 import { resolveObjects, type ObjectLines, type ResolvedObject, type SheetObject } from './objects';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
@@ -851,6 +852,40 @@ export class SheetImpl implements Sheet {
       this.resolvedObjects = { key, filtered, list: resolveObjects({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), rows: lines.rows, cols: lines.cols, keptHeirs: this.config.keptHeirs }, objects) };
     }
     return this.resolvedObjects.list;
+  }
+
+  /**
+   * Set the sheet's conditional format rules (S17; `undefined` or an empty list clears them), as they are (the caller has made them valid: `sanitizeCfRules`). Not an edit, and so no history step: the rules are
+   * not editable in the UI, they are replaced whole, when a file is opened (`WorkbookImpl.setConditionalFormats` is the call that also tells a room).
+   */
+  setConditionalFormats(rules: readonly CfRule[] | undefined): void {
+    this.config.cfRules = rules === undefined || rules.length === 0 ? undefined : [...rules];
+  }
+
+  /** The conditional format rules of the sheet, as the file gave them (ranges in stable ids; `getConditionalFormats` has them where they are now). */
+  getCfRules(): readonly CfRule[] {
+    return this.config.cfRules ?? [];
+  }
+
+  /** A string that is different after any change of the rules, the order of the rows and columns or the heirs of deleted corners (what `getConditionalFormats` is made of). */
+  getCfVersion(): string {
+    return `${this.structureVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(this.config.cfRules)}`;
+  }
+
+  private resolvedCf: { key: string; list: ResolvedCfRule[] } | undefined;
+
+  /**
+   * The rules that have a range left, where their ranges are now: read from the order maps and the heirs of deleted corners (so every peer of a room has the same), a rule whose ranges were all deleted is not
+   * in it (an undo of the delete brings it back). Kept while the structure of the sheet, the heirs and the rules are the same (`getCfVersion`), so a canvas that asks on every render pays for it once per change.
+   */
+  getConditionalFormats(): readonly ResolvedCfRule[] {
+    const rules = this.config.cfRules;
+    if (rules === undefined) return [];
+    const key = this.getCfVersion();
+    if (this.resolvedCf?.key !== key) {
+      this.resolvedCf = { key, list: resolveCfRules({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), keptHeirs: this.config.keptHeirs }, rules) };
+    }
+    return this.resolvedCf.list;
   }
 
   /**

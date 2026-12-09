@@ -173,9 +173,9 @@ describe('column and row formats in the Y layout (schema version 3)', () => {
     ydoc.getMap('meta').set('schemaVersion', 2);
     stampSchemaVersion(ydoc);
     expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
-    ydoc.getMap('meta').set('schemaVersion', 9);
+    ydoc.getMap('meta').set('schemaVersion', COLLAB_SCHEMA_VERSION + 1);
     stampSchemaVersion(ydoc);
-    expect(readSchemaVersion(ydoc)).toBe(9);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION + 1);
   });
 
   it('a current client stamps a version 2 room on attach: a version 2 client is then refused, an old state still loads, a newer room is refused', async () => {

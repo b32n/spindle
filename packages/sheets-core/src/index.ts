@@ -7,6 +7,22 @@ export type { Comment, CommentThread, CommentStatus, CellCommentAnchor, SheetCom
 export { WorkbookImpl } from './workbook';
 export type { PreservedContent, PreservedItem, PreservedSheet } from './opaque';
 export { MAX_KEPT_WARNINGS } from './opaque';
+export type { CfBorder, CfBorderStyle, CfCellRange, CfFormat, CfFormula, CfKind, CfRule, CfValue, ResolvedCfRule } from './conditional-format';
+export {
+  MAX_CF_AST_DEPTH,
+  MAX_CF_AST_NODES,
+  MAX_CF_FORMULA_CHARS,
+  MAX_CF_RANGES_PER_RULE,
+  MAX_CF_RANGES_SHEET,
+  MAX_CF_RAW,
+  MAX_CF_RULES_PER_SHEET,
+  MAX_CF_RULES_ROOM,
+  MAX_CF_TEXT,
+  cfRulesOf,
+  compareCfRules,
+  sanitizeCfRule,
+  sanitizeCfRules,
+} from './conditional-format';
 export type { ObjectAnchor, ObjectBox, ObjectCorner, ObjectImage, ResolvedCorner, ResolvedObject, SheetObject, SheetObjectKind } from './objects';
 export type { NewDefinedName, DefinedNamePatch } from './workbook';
 export { DefinedNameError, sanitizeNameData } from './defined-names';

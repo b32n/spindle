@@ -11,7 +11,7 @@ import { FormatPool } from './format-pool';
 import { SortManager } from './features/sort';
 import { getCellKey, getStableCellKey, parseCellKey, parseStableCellKey } from './utils/cell-key';
 import { FormulaParser } from './formula-parser';
-import type { ParsedFormulaNode, RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
+import type { ParseResult, ParsedFormulaNode, RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
 import { getRegisteredFunctionNames } from './formula-parser/functions';
 import {
   DefinedNameError,
@@ -55,7 +55,10 @@ import {
   writeSheetOpaque,
   writeSheetObjects,
   writeKeptHeirs,
+  writeSheetCf,
+  syncSheetCf,
   KEPT_HEIRS_ORIGIN,
+  CF_ORIGIN,
   replaceYDocFromData,
   assertRoomReplaceable,
 } from './collab/y-schema';
@@ -65,6 +68,7 @@ import { keptAnchorLine, resolveKept } from './kept-resolve';
 import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
 import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
 import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type RecordedDrawing, type SheetObject } from './objects';
+import { MAX_CF_RULES_ROOM, capCfForRoom, cfCornerIds, cfFormulasOf, mapCfTrees, moveCfRowIds, sanitizeCfRules, type CfLeftOut, type CfRule } from './conditional-format';
 import { stampOf } from './stamp';
 import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
@@ -164,6 +168,8 @@ interface KeptChanges {
   touched: SheetImpl[];
   graphChanged: boolean;
   movedObjects?: { sheet: SheetImpl; objects: SheetObject[] };
+  /** The rules of the sheet that a sort moved (a rule is a place on the sheet, so its corners are the ids now at those places). */
+  movedRules?: { sheet: SheetImpl; rules: CfRule[] };
 }
 
 export class WorkbookImpl implements Workbook {
@@ -308,6 +314,12 @@ export class WorkbookImpl implements Workbook {
         if (cell.formulaAst) shrinkThreeDSpansForDelete(cell.formulaAst, deletedName, order);
       }
     }
+    // the same for the formulas of the conditional format rules (a copy is edited)
+    this.rewriteCfTrees((tree) => {
+      const copy = cloneStableAst(tree);
+      shrinkThreeDSpansForDelete(copy, deletedName, order);
+      return JSON.stringify(copy) === JSON.stringify(tree) ? undefined : copy;
+    });
     // The names local to the sheet go with it; a name that referred to it now refers to `#REF!` (Excel's rule)
     const namesChanged = this.dropNamesOfDeletedSheet(sheetId, deletedName, order);
     this.sheets.delete(sheetId);
@@ -322,6 +334,7 @@ export class WorkbookImpl implements Workbook {
     }
     this.mirrorSheetDelete(sheetId);
     this.mirrorNames(namesChanged);
+    this.flushPendingCf();
     // Formulas on other sheets that referenced the deleted one must now
     // recompute to #REF!.
     this.recalculateAllFormulas();
@@ -420,6 +433,65 @@ export class WorkbookImpl implements Workbook {
       s.config.objectsRest = capped[i].rest;
     });
     return left;
+  }
+
+  /**
+   * @internal Before a file's content is written to the room: the conditional format rules over the room's cap (`capCfForRoom`, `max` is a parameter so the logic is tested with a small one) are left out
+   * of the sheets' rule lists (the first rules of the workbook stay, in the order of the sheets and the file), so this peer holds what the room will. What was left out, or nothing (also when the workbook is not shared).
+   */
+  _capCfForRoom(max: number = MAX_CF_RULES_ROOM): CfLeftOut | undefined {
+    if (!this.collabHandle) return undefined;
+    const sheets = [...this.sheets.values()] as SheetImpl[];
+    const { rules, left } = capCfForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.cfRules })), max);
+    if (left.count === 0) return undefined;
+    sheets.forEach((s, i) => {
+      s.config.cfRules = rules[i];
+    });
+    return left;
+  }
+
+  /** @internal The parser of the engine, for the formulas of conditional format rules (which are not cells): the formula as the editor reads it, relative to a cell. */
+  _parseFormula(formula: string, row: number, col: number): ParseResult {
+    return this.formulaParser.parse(formula, row, col);
+  }
+
+  /** @internal The resolver of sheet names the stable trees of formulas are made and rendered with. */
+  _sheetResolver(): SheetResolver {
+    return this.buildSheetResolver();
+  }
+
+  /**
+   * Set the conditional format rules of a sheet (S17; `undefined` or an empty list clears them), each rebuilt (`sanitizeCfRules`: what is not a valid rule, a repeated id and what is over the caps of a sheet is left
+   * out). Not an edit of the document: no history step and no undo, as the rules are not editable in the editor, only replaced whole (a file open, a host). In a shared workbook the rules are written to the room
+   * (a key each; the keys of rules that are gone are removed) outside the undo stack, and the schema version is stamped first, in the same transaction. Returns how many rules the sheet holds now.
+   */
+  setConditionalFormats(sheetId: string, rules: readonly CfRule[] | undefined): number {
+    const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
+    if (!sheet) return 0;
+    const clean = sanitizeCfRules(rules);
+    sheet.setConditionalFormats(clean);
+    if (this.collabHandle && !this.isApplyingRemoteChange) {
+      const ydoc = this.collabHandle.ydoc;
+      const ySheet = getWorkbookYTypes(ydoc).sheets.get(sheetId);
+      if (ySheet) {
+        ydoc.transact(() => {
+          stampSchemaVersion(ydoc);
+          const types = getSheetYTypes(ySheet);
+          // (a peer finds the lines of a range, and of a reference in a formula, by their ids in the order maps: a line nobody has written yet gets its id there with the rule)
+          for (const rule of clean ?? []) {
+            for (const r of rule.ranges) {
+              for (const [id, index, order] of [[r.startRowId, sheet.getRowIndex(r.startRowId), types.rowOrder], [r.endRowId, sheet.getRowIndex(r.endRowId), types.rowOrder], [r.startColId, sheet.getColIndex(r.startColId), types.colOrder], [r.endColId, sheet.getColIndex(r.endColId), types.colOrder]] as const) {
+                if (index !== undefined && order.get(id) !== index) order.set(id, index);
+              }
+            }
+            for (const f of cfFormulasOf(rule)) if (f.ast !== undefined) this.mirrorReferencedIds(sheetId, f.ast);
+          }
+          syncSheetCf(types.meta, clean ?? []);
+        }, CF_ORIGIN);
+      }
+    }
+    this.events.emit('workbookChange', { action: 'conditionalFormats', sheetId });
+    return clean?.length ?? 0;
   }
 
   /**
@@ -915,6 +987,7 @@ export class WorkbookImpl implements Workbook {
     // breaking to #REF!, then recompute the affected formulas.
     const namesChanged = this.rewriteSheetNamesInFormulas(renames);
     this.mirrorSheetRename(sheetId, newName, namesChanged);
+    this.flushPendingCf();
     this.recalculateAllFormulas();
     this.events.emit('sheetRename', { sheetId, oldName, newName });
   }
@@ -1815,6 +1888,12 @@ export class WorkbookImpl implements Workbook {
         if (cell.formulaAst) renameSheetsInAst(cell.formulaAst, renames);
       }
     }
+    // the formulas of the conditional format rules follow (a copy is edited: the history keeps the tree it has)
+    this.rewriteCfTrees((tree) => {
+      const copy = cloneStableAst(tree);
+      renameSheetsInAst(copy, renames);
+      return JSON.stringify(copy) === JSON.stringify(tree) ? undefined : copy;
+    });
     // the defined names follow too (a copy is edited: the history keeps the AST it has)
     for (const entry of Array.from(this.names.values())) {
       if (!entry.ast) continue;
@@ -2296,6 +2375,7 @@ export class WorkbookImpl implements Workbook {
         objects: sheet.config.objects,
         objectsRest: sheet.config.objectsRest,
         keptHeirs: sheet.config.keptHeirs ? Array.from(sheet.config.keptHeirs.entries()).map(([k, v]) => [k, { ...v }] as [string, LineHeirs]) : undefined,
+        cfRules: sheet.config.cfRules,
       };
 
       const threads = sheet.comments.toJSON();
@@ -2506,6 +2586,8 @@ export class WorkbookImpl implements Workbook {
       sheet.config.objects = sanitizeSheetObjects(sheetData.config.objects);
       sheet.config.objectsRest = restCount(sheetData.config.objectsRest);
       sheet.config.keptHeirs = sanitizeHeirs(sheetData.config.keptHeirs);
+      // (the rules of a document, a peer or a file are rebuilt: only valid ones come in, within the caps of a sheet)
+      sheet.config.cfRules = sanitizeCfRules(sheetData.config.cfRules);
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
       sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
@@ -3007,6 +3089,15 @@ export class WorkbookImpl implements Workbook {
         changes.movedObjects = { sheet: sorted, objects: moved.filter((o, i) => o !== objects[i]) };
       }
     }
+    // (the rules of the sheet stay at their places too)
+    const rules = sorted?.config.cfRules;
+    if (sorted !== undefined && rules !== undefined) {
+      const moved = moveCfRowIds(rules, rows);
+      if (moved !== rules) {
+        sorted.config.cfRules = moved as CfRule[];
+        changes.movedRules = { sheet: sorted, rules: moved.filter((r, i) => r !== rules[i]) };
+      }
+    }
     if (!this.collabHandle || this.isApplyingRemoteChange) return;
     this.collabHandle.ydoc.transact(() => this.writeKeptAnchors(changes));
   }
@@ -3029,6 +3120,8 @@ export class WorkbookImpl implements Workbook {
       if (sheet === edited) {
         // (the corners of the sheet's drawing objects: an object is as much a range of cells as a sparkline)
         for (const o of edited.config.objects ?? []) for (const c of [o.anchor.from, o.anchor.to]) if (c !== undefined) corners.add(rows ? c.rowId : c.colId);
+        // (and the corners of its conditional format ranges)
+        cfCornerIds(edited.config.cfRules ?? [], axis, corners);
         for (const e of data?.ignoredErrors ?? []) {
           for (const r of e.regions) for (const id of rows ? [r.startRowId, r.endRowId] : [r.startColId, r.endColId]) corners.add(id);
         }
@@ -3091,8 +3184,14 @@ export class WorkbookImpl implements Workbook {
 
   /** Write kept content that changed to the room (inside the caller's transaction). */
   private writeKeptAnchors(changes: KeptChanges): void {
-    if (changes.touched.length === 0 && !changes.graphChanged && changes.movedObjects === undefined) return;
+    if (changes.touched.length === 0 && !changes.graphChanged && changes.movedObjects === undefined && changes.movedRules === undefined) return;
     const types = getWorkbookYTypes(this.collabHandle!.ydoc);
+    if (changes.movedRules !== undefined) {
+      // (the version is stamped before a rule is written again, in the same transaction)
+      stampSchemaVersion(this.collabHandle!.ydoc);
+      const ySheet = types.sheets.get(changes.movedRules.sheet.id);
+      if (ySheet) writeSheetCf(getSheetYTypes(ySheet).meta, changes.movedRules.rules);
+    }
     if (changes.movedObjects !== undefined) {
       // (the version is stamped before an object is written again, in the same transaction)
       stampSchemaVersion(this.collabHandle!.ydoc);
@@ -3131,9 +3230,56 @@ export class WorkbookImpl implements Workbook {
         this.mirrorSheetStructure(sheetId);
         for (const { sheetId: id, row, col } of shifted) this.mirrorCellWrite(id, row, col);
         this.mirrorNames(namesChanged);
+        // (the rules whose formulas had ids in the lines that were deleted: one key each)
+        this.writePendingCf();
       });
     }
     this.pendingHeirsWrite = undefined;
+    this.pendingCf.clear();
+  }
+
+  /** The rules whose formulas an edit of the sheets rewrote, by sheet and id, until they are written to the room (or dropped when the workbook is not shared). */
+  private pendingCf: Map<string, Map<string, CfRule>> = new Map();
+
+  /**
+   * Rewrite the trees of the conditional format rules of every sheet with `fn` (it gets a tree and the sheet its rule is on, and returns the new tree, or `undefined` for no change): the rule becomes a new
+   * object (what an undo restores is the old one), and is noted to be written to the room. A rule is a value, not a cell: nothing recalculates because of it.
+   */
+  private rewriteCfTrees(fn: (ast: import('./formula-parser/stable-ast').StableFormulaNode, owner: SheetImpl) => import('./formula-parser/stable-ast').StableFormulaNode | undefined): void {
+    for (const sheet of this.sheets.values()) {
+      const impl = sheet as SheetImpl;
+      const rules = impl.config.cfRules;
+      if (rules === undefined) continue;
+      let changed = false;
+      const next = rules.map((rule) => {
+        const rewritten = mapCfTrees(rule, (ast) => fn(ast, impl));
+        if (rewritten === rule) return rule;
+        changed = true;
+        let pending = this.pendingCf.get(impl.id);
+        if (pending === undefined) this.pendingCf.set(impl.id, (pending = new Map()));
+        pending.set(rewritten.id, rewritten);
+        return rewritten;
+      });
+      if (changed) impl.config.cfRules = next;
+    }
+  }
+
+  /** Write the rules the pending edits changed (inside the caller's transaction): the schema version first, then one key for each rule. */
+  private writePendingCf(): void {
+    if (this.pendingCf.size === 0) return;
+    const ydoc = (this.collabHandle as CollabHandle).ydoc;
+    const ySheets = getWorkbookYTypes(ydoc).sheets;
+    stampSchemaVersion(ydoc);
+    for (const [sheetId, rules] of this.pendingCf) {
+      const ySheet = ySheets.get(sheetId);
+      if (ySheet) writeSheetCf(getSheetYTypes(ySheet).meta, rules.values());
+    }
+  }
+
+  /** Write the rules that a rename or a delete of a sheet rewrote to the room (one transaction), or forget them when the workbook is not shared. */
+  private flushPendingCf(): void {
+    if (this.collabHandle && !this.isApplyingRemoteChange && this.pendingCf.size > 0) this.collabHandle.ydoc.transact(() => this.writePendingCf());
+    this.pendingCf.clear();
   }
 
   /**
@@ -3149,6 +3295,8 @@ export class WorkbookImpl implements Workbook {
       const ast = entry.ast && retargetRangesForDelete(entry.ast, edited, edit);
       if (ast) this.names.set({ ...entry, ast });
     }
+    // the formulas of the conditional format rules are not cells: their trees follow the same way
+    this.rewriteCfTrees((ast) => retargetRangesForDelete(ast, edited, edit));
     for (const [sheetId, sheet] of this.sheets) {
       const { cells } = sheet as SheetImpl;
       if (!cells.maybeFormulas) continue;

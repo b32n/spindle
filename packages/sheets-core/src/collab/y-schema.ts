@@ -65,6 +65,7 @@ import { encodeOpaqueEntry } from '@b32nio/spindle-shared/opaque';
 import { MAX_HEIR_ENTRIES, sanitizeLineHeirs, type KeptHeirs, type LineHeirs } from '../kept-heirs';
 import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
 import { MAX_SHEET_OBJECTS, capObjectsForRoom, restCount, sanitizeSheetObject, type SheetObject } from '../objects';
+import { MAX_CF_RANGES_SHEET, MAX_CF_RULES_PER_SHEET, capCfForRoom, sanitizeCfRule, type CfRule } from '../conditional-format';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -126,8 +127,18 @@ import { MAX_SHEET_OBJECTS, capObjectsForRoom, restCount, sanitizeSheetObject, t
  * object is written when a file is opened (and again only to follow a sort), never edited in place: where it is now is read from the order maps and the heirs every peer has, so an insert, a delete, a
  * resize or a hidden row needs no write and two peers cannot lose each other's edits. Every key is flat in a map every sheet already has (no lazily created nested map). Each value read from a peer
  * is rebuilt by `sanitizeSheetObject` (nothing is spread, the id must be the key's, at most `MAX_SHEET_OBJECTS` are read, in the order of their keys by code unit).
+ *
+ * 9: S17 conditional formatting. A sheet's `meta` may carry the flat keys `cf:<ruleId>` (one conditional format rule of the sheet, `CfRule`: its kind and the fields of that kind, its ranges in the stable ids of rows and
+ * columns, its priority, its differential format, and its formulas as trees in stable ids with the file's text beside them). A v8 client would not read them: it would draw no conditional format, it would export the sheet
+ * without them (the rules of the file are gone from the file it saves), and a delete of rows by it would leave the ids in the formulas of the rules where they were, so it would show the room differently from its peers;
+ * so it must not join a room that holds them: a v9 client stamps the version when it attaches, in the transaction that seeds or replaces a room, and before it writes a rule again (a delete of rows or columns, or a rename or
+ * delete of a sheet, rewrites the ids and names inside the formulas of the rules that use them: a rule is one value, so two peers editing the formulas of the same rule at once keep the last write, as two peers writing the same cell
+ * do, and two peers editing different rules keep both). A rule is written when a file is opened (and again only to follow an edit of the sheets and lines its formulas name, or a sort, which moves the ids of rows: a rule is a place):
+ * where its ranges are now is read from the order maps and the heirs every peer has, so an insert, a delete or a hidden row needs no write of the ranges. Every key is flat in a map every sheet already has (no lazily created
+ * nested map). Each value read from a peer is rebuilt by `sanitizeCfRule` (nothing is spread, the id must be the key's, at most `MAX_CF_RULES_PER_SHEET` are read per sheet and `MAX_CF_RULES_ROOM` over the room, in the order of
+ * their keys by code unit, every tree bounded in nodes and depth and every function name checked against the catalog).
  */
-export const COLLAB_SCHEMA_VERSION = 8;
+export const COLLAB_SCHEMA_VERSION = 9;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -403,6 +414,50 @@ export function readSheetObjects(meta: Y.Map<unknown>, max: number = MAX_SHEET_O
     if (object !== undefined && OBJECT_KEY_PREFIX + object.id === k) objects.push(object);
   }
   return { objects: objects.length > 0 ? objects : undefined, rest: restCount(meta.get(OBJECTS_REST_KEY)) };
+}
+
+/** The flat keys of a sheet's meta that hold its conditional format rules (S17): `cf:<id>`, one per rule. */
+export const CF_KEY_PREFIX = 'cf:';
+
+/** The origin a host's replacement of a sheet's rules is written under: not an edit of the document, so the room's undo manager does not track it. */
+export const CF_ORIGIN = Symbol('spindle-sheets-conditional-formats');
+
+/** Write rules to a sheet's meta, a key each (the others stay; a rule that is the same as the key holds is not written again). Call inside a transaction. */
+export function writeSheetCf(meta: Y.Map<unknown>, rules: Iterable<CfRule>): void {
+  for (const rule of rules) {
+    const clean = sanitizeCfRule(rule);
+    if (clean === undefined) continue;
+    const key = CF_KEY_PREFIX + clean.id;
+    if (JSON.stringify(meta.get(key)) !== JSON.stringify(clean)) meta.set(key, clean);
+  }
+}
+
+/** Make a sheet's meta hold exactly these rules: the keys of rules that are not in the list are removed, the others written when they differ. Call inside a transaction. */
+export function syncSheetCf(meta: Y.Map<unknown>, rules: readonly CfRule[]): void {
+  const keep = new Set(rules.map((r) => CF_KEY_PREFIX + r.id));
+  for (const k of Array.from(meta.keys())) if (k.startsWith(CF_KEY_PREFIX) && !keep.has(k)) meta.delete(k);
+  writeSheetCf(meta, rules);
+}
+
+/**
+ * A sheet's rules from its meta, rebuilt from whatever a peer wrote: the keys that name a rule, in the order of the keys by code unit (so every peer reads the same ones when there are more than `max` rules or
+ * more than `MAX_CF_RANGES_SHEET` ranges in all: the first rule that does not fit ends the list), each value valid and its id the key's.
+ */
+export function readSheetCf(meta: Y.Map<unknown>, max: number = MAX_CF_RULES_PER_SHEET): CfRule[] | undefined {
+  const keys: string[] = [];
+  for (const k of meta.keys()) if (k.startsWith(CF_KEY_PREFIX)) keys.push(k);
+  keys.sort(byCodeUnit);
+  const rules: CfRule[] = [];
+  let ranges = MAX_CF_RANGES_SHEET;
+  for (const k of keys) {
+    if (rules.length >= max) break;
+    const rule = sanitizeCfRule(meta.get(k), k.slice(CF_KEY_PREFIX.length));
+    if (rule === undefined) continue;
+    if (rule.ranges.length > ranges) break;
+    ranges -= rule.ranges.length;
+    rules.push(rule);
+  }
+  return rules.length > 0 ? rules : undefined;
 }
 
 /** The flat keys of a sheet's meta that hold the heirs of the corners of kept ranges that a delete took away (S15): `keptHeir:r:<id>` / `keptHeir:c:<id>`, one key each so that two peers deleting at once never overwrite each other. */
@@ -695,6 +750,7 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   writeSheetOpaque(t.meta, data.config.opaque);
   writeSheetObjects(t.meta, data.config.objects ?? [], data.config.objectsRest);
   writeKeptHeirs(t.meta, data.config.keptHeirs ?? []);
+  writeSheetCf(t.meta, data.config.cfRules ?? []);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {
@@ -772,6 +828,12 @@ export function serializeYDocToData(
   sheets.forEach((s, i) => {
     s.config.objects = capped.sheets[i].objects;
     s.config.objectsRest = capped.sheets[i].rest;
+  });
+
+  // a room holds at most `MAX_CF_RULES_ROOM` rules over all its sheets (each sheet's read is cut to its own cap): the first ones, in the order of the sheets and of the keys, which every peer has the same
+  const cfCapped = capCfForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.cfRules })));
+  sheets.forEach((s, i) => {
+    s.config.cfRules = cfCapped.rules[i];
   });
 
   // Comment threads live in a flat top-level map keyed "sheetId/threadId";
@@ -965,6 +1027,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       objects: objectsRead.objects,
       objectsRest: objectsRead.rest,
       keptHeirs: readKeptHeirsEntries(t.meta),
+      cfRules: readSheetCf(t.meta),
     },
     rowCount,
     colCount,

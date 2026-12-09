@@ -117,12 +117,12 @@ const sameDrawing = (peers: WorkbookImpl[]): Promise<void> => converge('the peer
 afterEach(() => __resetInMemoryRooms());
 
 describe('schema 8: the objects in the Y layout', () => {
-  it('is version 8; a hydrated room holds each object as a flat key of its sheet’s meta, a version 7 client refuses it, and nothing is a nested map', async () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(8);
+  it('is version 9 (schema 8 added the objects); a hydrated room holds each object as a flat key of its sheet’s meta, a version 7 client refuses it, and nothing is a nested map', async () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(9);
     const wb = await opened();
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, wb.getData());
-    expect(readSchemaVersion(ydoc)).toBe(8);
+    expect(readSchemaVersion(ydoc)).toBe(9);
     expect(() => assertSchemaVersion(ydoc, 7)).toThrow(CollabSchemaVersionError);
     const meta = getSheetYTypes(getWorkbookYTypes(ydoc).sheets.get(wb.getData().sheets[0].id) as Y.Map<unknown>).meta;
     expect(objectKeys(meta)).toEqual(Array.from({ length: 8 }, (_, i) => `object:o0000${i + 1}`));

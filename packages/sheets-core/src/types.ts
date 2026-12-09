@@ -252,6 +252,8 @@ export interface SheetConfig {
   objectsRest?: number;
   /** The lines next to each row and column that a delete took away from a corner of a kept range (S15): where such a corner goes. By `r:<id>` / `c:<id>`. Shared as one key each. */
   keptHeirs?: import('./kept-heirs').KeptHeirs;
+  /** The sheet's conditional format rules, their ranges anchored by stable ids (S17). Shared as one flat key each (`cf:<id>`), replaced whole, never edited in place. */
+  cfRules?: import('./conditional-format').CfRule[];
 }
 
 export interface Sheet {
@@ -330,6 +332,15 @@ export interface Sheet {
    * hide (`filterHiddenRows`), which count for nothing in a distance, as the grid draws them and the file writes them hidden.
    */
   getResolvedObjects(filtered?: ReadonlySet<number>): readonly import('./objects').ResolvedObject[];
+  /** The conditional format rules of the sheet as the editor keeps them (ranges in stable ids; S17). */
+  getCfRules(): readonly import('./conditional-format').CfRule[];
+  /**
+   * The conditional format rules that have a range left, with where their ranges are now (read from the order maps and the heirs of deleted corners, so every peer of a room has the same), in the order of
+   * `getCfRules`. The same array while nothing it is made of has changed (`getCfVersion`).
+   */
+  getConditionalFormats(): readonly import('./conditional-format').ResolvedCfRule[];
+  /** A string that is different after any change of what `getConditionalFormats` is made of (the rules, the order of rows and columns, the heirs of deleted corners): a cache key for what is computed from it. */
+  getCfVersion(): string;
   setSortRegion(range: Range | undefined): void;
   setFilter(column: number, filter: ColumnFilter): void;
   clearFilter(column: number): void;
@@ -489,6 +500,8 @@ export interface SheetData {
     objectsRest?: number;
     /** The heirs of the deleted corners of kept ranges, as entries (S15). */
     keptHeirs?: Array<[string, import('./kept-heirs').LineHeirs]>;
+    /** The sheet's conditional format rules, ranges anchored by stable ids (S17). */
+    cfRules?: import('./conditional-format').CfRule[];
   };
   rowCount: number;
   colCount: number;
