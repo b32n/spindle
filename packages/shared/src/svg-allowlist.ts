@@ -62,7 +62,7 @@ export const SVG_WEIGHTS = {
   element: 0.3,
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
   elementStroke: 0.5,
-  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it). A gradient paints on WebKit at a cost that does not shrink with the number of shapes and varies several-fold between runs of the same content, so the weight leaves room for one painted shape at 600 x 400 and at 1000 x 600 (a rect of two stops, or a polyline of a few points with a wide stroke), and a second one is over the budget. */
+  /** More for each painted element that has a gradient in scope (a gradient fill or stroke, set on it or on a group above it). A gradient paints on WebKit at a cost that does not shrink with the number of shapes and varies several-fold between runs of the same content, so the weight is a design constant: at 600 x 400 it leaves room for one painted shape with a gradient of two stops, and at 0.4 MP (1000 x 600) for a single rect and nothing more (any further element or path segment is over the budget, so a gradient logo of several shapes is a placeholder in a box of 0.4 MP or more), and a second shape is over the budget. */
   gradient: 105,
   /** More for each painted element with a gradient in scope when any gradient spreads (`reflect` or `repeat`) or has a focal point (`fx`, `fy`): 3.5 ms for each full-cover rect at 1500 x 1000 in Chrome, against 0.65 for a plain one, and 90 to 140 ms in WebKit (CI). */
   gradientSpread: 80,
@@ -72,7 +72,7 @@ export const SVG_WEIGHTS = {
   gradientRadial: 70,
   /** Once, when any gradient is radial and in scope of a shape: the first radial gradient a WebKit process paints costs 317 to 335 ms at 0.24 MP for a single rect of 40 stops, and the same for 7 rects (E2E runs 47853129148 and 47863180064; 120 and 70 ms for the next), whatever the content: nothing the model counts bounds it, so it is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh, and the least this weighs with a shape) and a radial gradient is a placeholder, whatever its stops. Review 12: from 60. */
   gradientRadialFixed: 240,
-  /** More for each stop of the richest gradient, for each element with a gradient in scope Only a gradient of `SVG_RICH_STOPS` stops or fewer is admitted, so this is charged for those. */
+  /** More for each stop of the richest gradient, for each element with a gradient in scope. Only a gradient of `SVG_RICH_STOPS` stops or fewer is admitted, so this is charged for those. */
   stop: 2.2,
   /** Once, when the richest gradient has more than `SVG_RICH_STOPS` stops: the first paint of a gradient of many stops on WebKit costs far more than that of two (the stops are made once for each new gradient, whatever the shapes), so a gradient of more stops is over the budget of any box (240 is the most a paint at a quarter of a megapixel may weigh). A logo or a badge with a gradient of two stops is not charged. */
   stopsBeyondFixed: 240,
