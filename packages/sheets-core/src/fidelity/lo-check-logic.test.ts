@@ -160,7 +160,7 @@ describe('fillBigWorkbook', () => {
 
 describe('the D8 files that are a fixture edited and written again (S15)', () => {
   it('are numbered from 22 and named for what is done to them', () => {
-    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx', '39-svg-budget.xlsx', '40-charts-cached.xlsx']);
+    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx', '39-svg-budget.xlsx', '40-charts-cached.xlsx', '41-cf-rules.xlsx', '42-cf-shifted.xlsx', '43-cf-rows-shrunk.xlsx', '44-cf-rows-gone.xlsx', '45-cf-sorted.xlsx', '46-cf-kept.xlsx', '47-cf-hostile.xlsx']);
   });
 
   it('writes a different file for each of the three filter cases (one for each editAs, not one file under three names)', async () => {
@@ -255,8 +255,25 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
         /<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>3<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>10<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>5<\/xdr:col><xdr:colOff>\d+<\/xdr:colOff><xdr:row>13<\/xdr:row>/,
         /<xdr:twoCellAnchor><xdr:from><xdr:col>8<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>8<\/xdr:row><xdr:rowOff>0<\/xdr:rowOff><\/xdr:from><xdr:to><xdr:col>10<\/xdr:col><xdr:colOff>0<\/xdr:colOff><xdr:row>11<\/xdr:row>/,
       ],
+      // (S17: no edit, the blocks as the file had them with the x14 link of the data bar and the extension list; two rows and a column inserted: B4:B15, and the relative formula of the row test follows its cell)
+      'cf-rules': [/<conditionalFormatting sqref="A2:A13">/, /<x14:id>\{C1B1C2D3-0001-4A00-8000-0000000000A1\}<\/x14:id>/, /<cfRule type="iconSet"[^>]*><iconSet iconSet="5Quarters" percent="0">/],
+      'cf-shifted': [/<conditionalFormatting sqref="B4:B15">/, /<formula>AND\(C4&gt;B4,B4&lt;&gt;""\)<\/formula>/],
+      // (rows 4 and 5 deleted: the ranges lose two rows, and the range inside a formula too)
+      'cf-rows-shrunk': [/<conditionalFormatting sqref="A2:A11">/, /<formula>C2&gt;AVERAGE\(\$C\$2:\$C\$11\)<\/formula>/],
+      // (the rules of Cell values have no cell left; on Formats, F2:F13 shrank to F2:F8 and F5:F9 is gone)
+      'cf-rows-gone': [/<conditionalFormatting sqref="F2:F8">/],
+      // (sorted: the first data row holds the largest, and the ranges are where the file had them)
+      'cf-sorted': [/<conditionalFormatting sqref="A2:A13">/, /<c r="A2"[^>]*><v>14<\/v>/],
+      // (what is kept as written is written back as it was: the four-stop scale, the formula the engine cannot calculate and the extension of the rule it applies)
+      'cf-kept': [/<colorScale><cfvo type="min"\/><cfvo type="percentile" val="33"\/><cfvo type="percentile" val="67"\/><cfvo type="max"\/>/, /SPINDLE_NO_SUCH_FUNCTION\(E2\)/, /<z:note value="kept"\/>/],
+      'cf-hostile': [/<definedName name="__proto__">/, /<conditionalFormatting sqref="A1:XFD1048576">/],
     };
     for (const pattern of [expected[entry.name]].flat()) expect(text).toMatch(pattern);
+    if (entry.name === 'cf-rows-gone') {
+      expect(text).not.toMatch(/sqref="F5:F9"/);
+      expect(text).not.toMatch(/<conditionalFormatting sqref="A2:A13"><cfRule type="cellIs"[^>]*operator="greaterThan"><formula>7<\/formula>/);
+    }
+    expect(warnings.filter((w) => w.startsWith('xlsx.cf.'))).toEqual([]);
     expect(warnings.some((w) => w.startsWith('xlsx.images.svgOverBudget'))).toBe(entry.name === 'svg-budget');
     expect(warnings.filter((w) => w.startsWith('xlsx.charts.overBudget'))).toHaveLength(entry.name === 'charts-cached' ? 1 : 0);
     expect(warnings.filter((w) => w.startsWith('xlsx.objects.hidden'))).toHaveLength(entry.name === 'svg-budget' ? 3 : 0);

@@ -20,6 +20,8 @@ export const D8_AFTER = ['filters-icons-x14', 'charts', 'images', 'pivots-slicer
 /** The workbook surface an edit of the D8 files needs (a `WorkbookImpl` of sheets-core has it). */
 export interface EditableWorkbook {
   getSheetIdByName(name: string): string | undefined;
+  setSortOrder(sortOrder: Array<{ column: number; direction: 'asc' | 'desc' }>, sheetId?: string): void;
+  sortSheet(sheetId?: string): void;
   getSheet(sheetId?: string): {
     insertRows(at: number, count: number): void;
     insertCols(at: number, count: number): void;
@@ -66,7 +68,26 @@ export const D8_EDITED: ReadonlyArray<{ name: string; fixture: string; what: str
   { name: 'svg-budget', fixture: 'grid-svg-budget', what: 'written again with no edit: a plain SVG logo, a part of 1,500 shapes at 1200 x 800 px (the editor shows a placeholder and tells it, xlsx.images.svgOverBudget) and at 100 x 100 px (over too: a paint is charged as a quarter of a megapixel at least), and a picture, a chart and a shape that the file hides (hidden="1" on their properties, kept as written, told on export as xlsx.objects.hidden); the drawing is saved unchanged: the editor\'s reading, not Excel-verified', edit: () => undefined },
   // (X11c: charts with cached values, drawn read only by the editor from the cache; the chart parts are written back byte for byte)
   { name: 'charts-cached', fixture: 'grid-charts', what: 'written again with no edit: a column, a bar, a line and a pie chart with cached values (the editor draws them read only from the cache), a column chart whose cells were changed after it was saved (the cells say 120, the cache 12: the editor shows the cache), a column chart whose title and labels are not ASCII, a scatter chart, a stacked column chart and a chart with no cache (placeholders in the editor), and a column chart of 400 points (over the paint budget, xlsx.charts.overBudget); the nine chart parts and the drawing are saved byte for byte; the editor\'s reading of the cache, not Excel-verified', edit: () => undefined },
+  // (S17: conditional formats, as the editor writes them: with no edit, shifted by inserted rows and columns, shrunk and wholly deleted by deleted rows, and moved by a sort; and the file of what it keeps as written and the awkward one)
+  { name: 'cf-rules', fixture: 'cf-rules', what: 'cf-rules.xlsx written again with no edit: nine sheets of rules, one for each theme (cell values, formulas, ranking, text, dates, colour scales, data bars with one Excel 2010 pair, 17 icon sets and their options, formats and priorities); the editor\'s writing of dxfs, priorities and the x14 link, UNVERIFIED in Excel: whether it opens without a repair prompt, shows each format, draws each icon set and keeps the data bar with its Excel 2010 form', edit: () => undefined },
+  { name: 'cf-shifted', fixture: 'cf-rules', what: 'two rows inserted above and a column before the cells of every sheet of cf-rules: every range of every rule is two rows down and a column right (A2:A13 is B4:B15), a relative formula follows its cell (B2 > A2 is C4 > B4), an absolute one does not move with the rule, a reference to another sheet and a name keep their targets; the editor\'s reading, UNVERIFIED in Excel', edit: (wb) => eachSheet(wb, CF_RULES_SHEETS, (s) => { s.insertRows(0, 2); s.insertCols(0, 1); }) },
+  { name: 'cf-rows-shrunk', fixture: 'cf-rules', what: 'rows 4 and 5 deleted on every sheet of cf-rules but Lookup: each range loses the two rows it covered (A2:A13 is A2:A11); an absolute reference to a range that shrinks (AVERAGE($C$2:$C$13)) shrinks with it; the editor\'s reading, UNVERIFIED in Excel', edit: (wb) => eachSheet(wb, CF_RULES_SHEETS.filter((n) => n !== 'Lookup'), (s) => s.deleteRows(3, 2)) },
+  { name: 'cf-rows-gone', fixture: 'cf-rules', what: 'rows 2 to 13 deleted on Cell values (every rule there has no cell left: the rules are not written) and rows 5 to 9 on Formats (F5:F9 and G8:G9 are wholly deleted, so the overlapping rule of F5:F9 is not written; F2:F13 and G2:G5 shrink); what Excel does with a rule whose range is deleted is UNVERIFIED, the editor writes none', edit: (wb) => { eachSheet(wb, ['Cell values'], (s) => s.deleteRows(1, 12)); eachSheet(wb, ['Formats'], (s) => s.deleteRows(4, 5)); } },
+  { name: 'cf-sorted', fixture: 'cf-rules', what: 'the Formulas sheet and the Cell values sheet sorted by column A, descending (the data rows below the header): the cells move and the ranges of the rules, which are stable rectangles, stay on the same rows of the sheet (A2:A13 is A2:A13), a relative formula follows its cell; the editor\'s reading, UNVERIFIED in Excel', edit: (wb) => { for (const name of ['Cell values', 'Formulas']) { const id = wb.getSheetIdByName(name); wb.setSortOrder([{ column: 0, direction: 'desc' }], id); wb.sortSheet(id); } } },
+  { name: 'cf-kept', fixture: 'cf-kept', what: 'cf-kept.xlsx written again with no edit: rules the editor keeps as written and does not apply (a colour scale of four stops, a formula it cannot calculate, a pivot block) beside a rule it applies and one with an extension it keeps; a rule of a type the file format does not define and an icon set whose thresholds are not the icons of its set are not written (xlsx.cf.unsupported on import); UNVERIFIED in Excel: whether the rules kept as written open without a repair prompt', edit: () => undefined },
+  { name: 'cf-hostile', fixture: 'cf-hostile', what: 'cf-hostile.xlsx written again with no edit: two blocks of 1,000 overlapping ranges, 200 rules with a differential format each, a block of 500 cells, a formula nested 28 deep, the names __proto__ and constructor used in rules, and the range A1:XFD1048576; UNVERIFIED in Excel: whether it opens without a repair prompt and how long it takes', edit: () => undefined },
 ];
+
+/** The sheets of cf-rules, in the order of the file (the edits of the D8 files for conditional formats run on each). */
+const CF_RULES_SHEETS = ['Cell values', 'Formulas', 'Lookup', 'Ranking', 'Text', 'Dates', 'Scales', 'Bars', 'Icons', 'Formats'];
+
+/** Run `edit` on each of the named sheets of a workbook (a name it has not got is skipped). */
+function eachSheet(wb: EditableWorkbook, names: readonly string[], edit: (sheet: ReturnType<EditableWorkbook['getSheet']>) => void): void {
+  for (const name of names) {
+    const id = wb.getSheetIdByName(name);
+    if (id !== undefined) edit(wb.getSheet(id));
+  }
+}
 
 /**
  * A filter on column A that shows only "show", for the objects over the grid: the rows in `hidden` (0-based) have another value, the range of the filter begins at row `header` and ends at row 24, and
