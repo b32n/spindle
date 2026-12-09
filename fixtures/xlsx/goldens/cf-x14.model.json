@@ -49,6 +49,10 @@
         "colCount": 100,
         "config": {
           "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A6\",\"kind\":\"dataBar\",\"min\":{\"type\":\"min\"},\"max\":{\"type\":\"max\"},\"color\":\"#638ec6\",\"extId\":\"{E1B1C2D3-0001-4A00-8000-000000000001}\",\"priority\":1}",
+            "{\"ranges\":\"B2:B6\",\"kind\":\"iconSet\",\"iconSet\":\"3Arrows\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"extId\":\"{E1B1C2D3-0002-4A00-8000-000000000002}\",\"priority\":2}"
+          ],
           "filters": {},
           "frozenCols": 0,
           "frozenRows": 0,

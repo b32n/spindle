@@ -211,6 +211,23 @@
         "colCount": 100,
         "config": {
           "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A11\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"7\",\"calculable\":true}],\"priority\":1,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
+            "{\"ranges\":\"A2:A11\",\"kind\":\"expression\",\"formula\":{\"text\":\"MOD(A2,2)=0\",\"calculable\":true},\"priority\":2,\"stopIfTrue\":true,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"}}",
+            "{\"ranges\":\"A2:A11\",\"kind\":\"top10\",\"rank\":3,\"priority\":3,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
+            "{\"ranges\":\"A2:A11\",\"kind\":\"top10\",\"rank\":20,\"percent\":true,\"bottom\":true,\"priority\":4,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"}}",
+            "{\"ranges\":\"A2:A11\",\"kind\":\"aboveAverage\",\"priority\":5,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"}}",
+            "{\"ranges\":\"A2:A11\",\"kind\":\"duplicateValues\",\"priority\":6,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
+            "{\"ranges\":\"A2:A11\",\"kind\":\"duplicateValues\",\"unique\":true,\"priority\":7,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"}}",
+            "{\"ranges\":\"B2:B11\",\"kind\":\"containsText\",\"match\":\"contains\",\"text\":\"an\",\"priority\":8,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
+            "{\"ranges\":\"B2:B11\",\"kind\":\"containsText\",\"match\":\"beginsWith\",\"text\":\"a\",\"priority\":9,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"raw\":\"<cfRule type=\\\"beginsWith\\\" operator=\\\"beginsWith\\\" text=\\\"a\\\"><formula>LEFT(B2,1)=\\\"a\\\"</formula></cfRule>\"}",
+            "{\"ranges\":\"B2:B11\",\"kind\":\"expression\",\"formula\":{\"text\":\"LEN(TRIM(B2))=0\",\"calculable\":true},\"fileType\":\"containsBlanks\",\"priority\":10,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
+            "{\"ranges\":\"B2:B11\",\"kind\":\"expression\",\"formula\":{\"text\":\"ISERROR(B2)\",\"calculable\":true},\"fileType\":\"containsErrors\",\"priority\":11,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"}}",
+            "{\"ranges\":\"C2:C11\",\"kind\":\"timePeriod\",\"period\":\"lastMonth\",\"priority\":12,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"}}",
+            "{\"ranges\":\"D2:D11\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"min\"},\"color\":\"#f8696b\"},{\"value\":{\"type\":\"percentile\",\"value\":50},\"color\":\"#ffeb84\"},{\"value\":{\"type\":\"max\"},\"color\":\"#63be7b\"}],\"priority\":13}",
+            "{\"ranges\":\"E2:E11\",\"kind\":\"dataBar\",\"min\":{\"type\":\"min\"},\"max\":{\"type\":\"max\"},\"color\":\"#638ec6\",\"priority\":14}",
+            "{\"ranges\":\"F2:F11\",\"kind\":\"iconSet\",\"iconSet\":\"3TrafficLights1\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":15}"
+          ],
           "filters": {},
           "frozenCols": 0,
           "frozenRows": 0,

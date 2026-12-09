@@ -115,6 +115,9 @@
           "colWidths": {
             "A": 150
           },
+          "conditionalFormats": [
+            "{\"ranges\":\"B2:B3\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"1\",\"calculable\":true}],\"priority\":1,\"format\":{\"backgroundColor\":\"#ffc7ce\"}}"
+          ],
           "filters": {},
           "frozenCols": 1,
           "frozenRows": 1,
