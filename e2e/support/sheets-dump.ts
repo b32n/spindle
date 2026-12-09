@@ -49,6 +49,11 @@ export interface DumpedSheet {
     sortRange?: string;
     hiddenRows: number[];
   };
+  /** The conditional format rules (S17) where they are now, in the order the sheet holds them: the rule without its id and its stable-id ranges, a formula tree as `true`; absent when the sheet has none, so a dump of a file without is as before. */
+  conditionalFormats?: Array<{
+    ranges: Array<[number, number, number, number]>;
+    rule: Record<string, unknown>;
+  }>;
   /** The comment threads (S9) in the order the sheet holds them: A1 address of the cell, state, and each comment's author and text. */
   threads: Array<{ cell: string; status: string; comments: Array<[string, string]> }>;
 }
@@ -164,6 +169,31 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
                 .map((r) => r + 1),
             };
           })(),
+          ...(sheet.getConditionalFormats().length === 0
+            ? {}
+            : {
+                conditionalFormats: sheet.getConditionalFormats().map(
+                  ({
+                    rule,
+                    ranges,
+                  }: {
+                    rule: { id: string; ranges: unknown };
+                    ranges: Array<{
+                      startRow: number;
+                      startCol: number;
+                      endRow: number;
+                      endCol: number;
+                    }>;
+                  }) => {
+                    const { id: _id, ranges: _ranges, ...rest } = rule;
+                    return {
+                      ranges: ranges.map((r) => [r.startRow, r.startCol, r.endRow, r.endCol]),
+                      // (a tree of stable ids is not the same text after a load: only whether the engine has one)
+                      rule: JSON.parse(JSON.stringify(rest, (k, v) => (k === 'ast' ? true : v))),
+                    };
+                  }
+                ),
+              }),
           threads: sheet.comments
             .getThreads()
             .map(
