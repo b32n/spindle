@@ -80,7 +80,7 @@ The rules of a sheet are sorted by priority (a lower number first), then by id i
 | `between` | The value is at or above the first operand and at or below the second (both ends included). |
 | `notBetween` | Not that. |
 
-The operands are formulas: a constant, a reference (relative to the anchor), anything. An operand that is an error makes the rule false.
+The operands are formulas: a constant, a reference (relative to the anchor), anything. An operand that is an error makes the rule false, and so does a cell whose value is an error (`#N/A`, `#DIV/0!`, ...), for every operator, `notEqual` and `notBetween` too: an error has no place in the order of values. A rule that throws in a frame for any other reason is not applied, not tried again until the rules are made again, and counted once in `status.errors`; the canvas never sees the exception.
 
 ### expression, and the four file types that are only a formula
 
@@ -115,7 +115,7 @@ is true when the value occurs more than once, `uniqueValues` when it occurs once
 ### containsText, notContainsText, beginsWith, endsWith
 
 The cell's value as text (a number or a boolean as the engine writes it, a blank as the empty text) is compared with the rule's text, without regard to case: `containsText` when it contains it, `notContainsText` when it does
-not (a blank cell does not contain it, so it is true), `beginsWith`, `endsWith`. The characters `?` and `*` are NOT wildcards (decided; the formula the file writes for the rule is `SEARCH`, which treats them as such). The text of an error cell (`#N/A`) is compared like any other text, so it can match `containsText` and `notContainsText` (not checked in Excel).
+not (a blank cell does not contain it, so it is true), `beginsWith`, `endsWith`. The characters `?` and `*` are NOT wildcards (decided; the formula the file writes for the rule is `SEARCH`, which treats them as such). An error cell (`#N/A`) holds no text to find: `containsText`, `beginsWith` and `endsWith` are false for it and `notContainsText` is true, as the file's own `ISERROR(SEARCH())` formulas say (not checked in Excel).
 
 ### timePeriod
 

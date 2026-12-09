@@ -646,7 +646,17 @@ class Painter implements CfPainter {
       const { box } = p;
       if (p.blocked || row < box.startRow || row > box.endRow || col < box.startCol || col > box.endCol || !inRanges(p.ranges, row, col)) continue;
       if (!this.spend(1)) return ABORT;
-      const applied = this.apply(p, row, col, value);
+      let applied: boolean | undefined;
+      try {
+        applied = this.apply(p, row, col, value);
+      } catch {
+        // (a rule must never reach the canvas with an exception: one that throws does not apply, is not tried again, and is counted once)
+        if (!p.blocked) {
+          p.blocked = true;
+          this.status.errors++;
+        }
+        continue;
+      }
       if (applied === undefined) return ABORT;
       if (applied && p.rule.stopIfTrue === true) break;
     }
@@ -702,7 +712,8 @@ class Painter implements CfPainter {
         if (a === undefined) return undefined;
         const b = rule.formulas.length > 1 ? this.run(p, rule.formulas[1], row, col) : null;
         if (b === undefined) return undefined;
-        return isError(a) || isError(b) ? false : compareWith(rule.operator, value, a, b);
+        // (an error, the cell's or an operand's, matches no comparison: it has no place in the order of values)
+        return isError(value) || isError(a) || isError(b) ? false : compareWith(rule.operator, value, a, b);
       }
       case 'expression': {
         const result = this.run(p, rule.formula, row, col);
@@ -723,6 +734,8 @@ class Painter implements CfPainter {
       case 'containsText': {
         const text = textOf(value).toLowerCase();
         const needle = rule.text.toLowerCase();
+        // (the file's own formulas are NOT(ISERROR(SEARCH())) and its opposite: an error cell is not text to find anything in, so it does not contain the text, begin or end with it)
+        if (isError(value)) return rule.match === 'notContains';
         switch (rule.match) {
           case 'contains':
             return text.includes(needle);
