@@ -457,6 +457,9 @@ export class CfReader {
       const format = env.formats.dxf(parsed.dxfId);
       if (format !== undefined) out.format = format;
       else if (env.formats.styles.dxfs[parsed.dxfId] === undefined) this.missingFormats++;
+    } else if (rule.root.attrs.dxfId !== undefined) {
+      // (an index that is no unsigned int names no differential format of the file: the rule has none, as for one the file does not have)
+      this.missingFormats++;
     }
     if (parsed.raw) {
       const length = end - rule.start;

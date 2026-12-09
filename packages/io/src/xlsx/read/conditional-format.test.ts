@@ -258,9 +258,16 @@ describe('priority, stopIfTrue and dxfId', () => {
   it('gives the rule the format of its dxfId, and warns once for each sheet of rules that name one the file does not have (or one that changes nothing the editor models: no warning)', () => {
     const { sheet, warnings } = read(block('<cfRule type="duplicateValues" priority="1" dxfId="7"/><cfRule type="duplicateValues" priority="2" dxfId="99999999999"/><cfRule type="duplicateValues" priority="3" dxfId="4"/>'), { styles: '<dxfs count="1"><dxf><alignment horizontal="center"/></dxf></dxfs>' });
     expect(sheet.conditionalFormats?.[0].rules.map((r) => r.format)).toEqual([undefined, undefined, undefined]);
-    // (the second has an invalid dxfId, which is kept as written; the first and the third name entries that are not there)
-    expect(warnings).toEqual(['S: 2 conditional format rule(s) name a differential format (dxfId) the file does not have; they have no format.']);
+    // (the second has an invalid dxfId, which is kept as written and counted too; the first and the third name entries that are not there)
+    expect(warnings).toEqual(['S: 3 conditional format rule(s) name a differential format (dxfId) the file does not have; they have no format.']);
     expect(read(block('<cfRule type="duplicateValues" priority="1" dxfId="0"/>'), { styles: '<dxfs count="1"><dxf><alignment horizontal="center"/></dxf></dxfs>' }).warnings).toEqual([]);
+  });
+
+  it.each(['-1', '4294967296', 'x', '1.5', ''])('counts a dxfId of "%s" in the warning, in a rule the editor models and in one kept as written only (a pivot block)', (id) => {
+    const warned = (xml: string, attrs = ''): string[] => read(block(xml, 'A1', attrs), { styles: '<dxfs count="1"><dxf><font><b/></font></dxf></dxfs>' }).warnings.filter((w) => w.includes('(dxfId)'));
+    const one = ['S: 1 conditional format rule(s) name a differential format (dxfId) the file does not have; they have no format.'];
+    expect(warned(`<cfRule type="duplicateValues" priority="1" dxfId="${id}"/>`)).toEqual(one);
+    expect(warned(`<cfRule type="duplicateValues" priority="1" dxfId="${id}"/>`, ' pivot="1"')).toEqual(one);
   });
 
   it('reads the format of one dxfId once for all the rules that name it (they share it)', () => {
