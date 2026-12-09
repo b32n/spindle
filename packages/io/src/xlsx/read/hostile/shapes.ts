@@ -14,6 +14,8 @@ const rep = (n: number, f: (i: number) => string): string => {
 };
 
 const CT = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>';
+/** A worksheet with one cell and `body` after its data (conditional formatting). */
+const cfSheet = (body: string): string => `<worksheet ${MAIN_NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>${body}</worksheet>`;
 const sheet = (body: string) => `<worksheet ${MAIN_NS}><sheetData>${body}</sheetData></worksheet>`;
 const workbook = (sheets: string, extra = '') => `<workbook ${MAIN_NS} ${REL_NS}><sheets>${sheets}</sheets>${extra}</workbook>`;
 
@@ -297,6 +299,20 @@ export const SHAPES = {
     ),
   }),
   'defined-names-150k': () => ({ 'xl/workbook.xml': workbook('<sheet name="S" sheetId="1" r:id="rId1"/>', `<definedNames>${rep(150_000, (i) => `<definedName name="n_${i}">S!$A$${(i % 1000) + 1}</definedName>`)}</definedNames>`) }),
+  // conditional formats (S17): a million rules, a million blocks, a million and a hundred thousand ranges in one `sqref`, 50 MB of rules kept as written, an extension nested a hundred thousand deep, a root that declares a thousand prefixes over a hundred thousand rules kept as written
+  'cf-1m-rules': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="A1:A10">${rep(1_000_000, (i) => `<cfRule type="duplicateValues" priority="${i + 1}"/>`)}</conditionalFormatting>`) }),
+  'cf-1m-blocks': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(rep(1_000_000, (i) => `<conditionalFormatting sqref="A${i + 1}"><cfRule type="duplicateValues" priority="${i + 1}"/></conditionalFormatting>`)) }),
+  'cf-100k-range-sqref': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="${rep(100_000, (i) => `A${i + 1} `)}"><cfRule type="duplicateValues" priority="1"/></conditionalFormatting>`) }),
+  'cf-1m-range-sqref': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="${rep(1_000_000, (i) => `B${i + 1} `)}"><cfRule type="duplicateValues" priority="1"/></conditionalFormatting>`) }),
+  'cf-raw-50mb': () => ({
+    'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="A1">${rep(3200, (i) => `<cfRule type="future${i}" priority="${i + 1}"><x>${filler(15_800)}</x></cfRule>`)}</conditionalFormatting>`),
+  }),
+  'cf-deep-ext': () => ({
+    'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="A1"><cfRule type="duplicateValues" priority="1"/><cfRule type="dataBar" priority="2"><extLst><ext uri="u">${'<a>'.repeat(100_000)}</ext></extLst></cfRule></conditionalFormatting>`).replace('</worksheet>', ''),
+  }),
+  'cf-1000-prefixes-100k-raw': () => ({
+    'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS}${rep(1000, (i) => ` xmlns:p${i}="urn:p${i}"`)}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><conditionalFormatting sqref="A1">${rep(100_000, (i) => `<cfRule type="n${i}" priority="${i + 1}" p1:a="p${i % 1000}"/>`)}</conditionalFormatting></worksheet>`,
+  }),
 } satisfies Record<string, () => Parts>;
 
 export type ShapeName = keyof typeof SHAPES;

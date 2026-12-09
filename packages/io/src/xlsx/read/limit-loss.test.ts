@@ -55,3 +55,23 @@ describe('LimitLoss', () => {
     expect(items.filter((i) => /limits` option/.test(i.effect))).toHaveLength(ALL.length - 4);
   });
 });
+
+describe('the conditional format kinds', () => {
+  it('name the limit and the option that raises it, count and list the sheets, and say lost', () => {
+    const loss = new LimitLoss({ ...DEFAULT_IMPORT_LIMITS, maxCfRules: 11, maxCfRanges: 22, maxCfRawChars: 33 });
+    loss.add('cfRules', 'A', 3);
+    loss.add('cfRanges', 'A');
+    loss.add('cfRaw', 'B', 2);
+    const items = loss.items();
+    expect(items.map((i) => [i.label, i.count, i.where])).toEqual([
+      ['conditional format rule(s) left out', 3, ['A']],
+      ['conditional format range(s) left out', 1, ['A']],
+      ['conditional format rule(s) not kept as written', 2, ['B']],
+    ]);
+    expect(items.map((i) => i.id)).toEqual(['xlsx.package.sizeLimit', 'xlsx.package.sizeLimit', 'xlsx.package.sizeLimit']);
+    expect(items[0].effect).toMatch(/^lost: .*maxCfRules \(11\).*raise it with the `limits` option of the import$/);
+    expect(items[1].effect).toMatch(/^lost: .*maxCfRanges \(22\).*1,024 in one block.*raise it with the `limits` option of the import$/);
+    expect(items[2].effect).toMatch(/^lost: .*maxCfRawChars \(33\).*16,384.*raise it with the `limits` option of the import$/);
+    expect(items.every((i) => i.state === undefined)).toBe(true);
+  });
+});

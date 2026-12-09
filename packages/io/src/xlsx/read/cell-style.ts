@@ -1,7 +1,9 @@
 import type {
   SpreadsheetBorder,
   SpreadsheetCellStyle,
+  SpreadsheetDefaultFormat,
   SpreadsheetNumberFormat,
+  XlsxDifferentialFormat,
   XlsxBorderSide,
   XlsxCellFormat,
   XlsxColor,
@@ -9,7 +11,7 @@ import type {
   XlsxStyles,
 } from '@b32nio/spindle-shared/export/xlsx';
 import { builtinNumberFormat } from '../styles-scan';
-import { clampIndent, isFontSize, LINE_STYLES, UNDERLINE_KINDS } from '../style-values';
+import { clampIndent, FILL_PATTERNS, isFontSize, LINE_STYLES, UNDERLINE_KINDS } from '../style-values';
 
 // ---------------------------------------------------------------------------
 // A cell format (`cellXfs` entry) as the editor's flat cell style and number format. Colours are the resolved `#rrggbb` (theme,
@@ -97,6 +99,7 @@ function definedCodes(styles: XlsxStyles): Map<number, string> {
 export class LookCache {
   private readonly looks = new Map<number, CellLook | undefined>();
   private readonly formats = new Map<number, NumberFormatLook>();
+  private readonly dxfs = new Map<number, SpreadsheetDefaultFormat | undefined>();
 
   /** `opaque` is told of each number format id whose code is over `MAX_FORMAT_CODE_CHARS`, the first time a format uses it. */
   constructor(
@@ -122,10 +125,74 @@ export class LookCache {
     this.looks.set(index, look);
     return look;
   }
+
+  /** The format of the differential format (`dxfs` entry) at `index`, `undefined` for an index the file has no entry for and for an entry that changes nothing the editor models; made once per index and shared (read-only). */
+  dxf(index: number): SpreadsheetDefaultFormat | undefined {
+    if (this.dxfs.has(index)) return this.dxfs.get(index);
+    const dxf = this.styles.dxfs[index];
+    const format = dxf === undefined ? undefined : dxfFormat(dxf);
+    this.dxfs.set(index, format);
+    return format;
+  }
 }
 
 /** The ink of a pattern fill that names no foreground colour (Excel's automatic colour). */
 const AUTOMATIC_PATTERN_COLOR = '#000000';
+
+/**
+ * The editor's reading of a differential format (what a conditional format changes of a cell): bold, italic, underline (with its variant), strikethrough and the font colour; a fill; the borders it sets; a number format code.
+ * Nothing else is read (a conditional format cannot change the font face or size in Excel's own dialog, and alignment and protection are not part of what the editor applies). A flag a `dxf` sets to off (`<b val="0"/>`) is
+ * kept as `false`: it switches the cell's own bold off. A fill with no pattern, or `none`, and a colour is a solid fill in the colour of `bgColor` (the foreground colour when there is none): the producers' convention for a
+ * `dxf`, UNVERIFIED in Excel (the schema's CT_PatternFill gives no meaning to a `dxf`); a pattern is its two colours as for a cell. `undefined` when nothing is left.
+ */
+export function dxfFormat(dxf: XlsxDifferentialFormat): SpreadsheetDefaultFormat | undefined {
+  const style: SpreadsheetCellStyle = {};
+  const font = dxf.font;
+  if (font !== undefined) {
+    if (font.bold !== undefined) style.bold = font.bold;
+    if (font.italic !== undefined) style.italic = font.italic;
+    if (font.underline) {
+      style.underline = true;
+      if (UNDERLINE_KINDS.has(font.underline)) style.underlineStyle = font.underline as 'double' | 'singleAccounting' | 'doubleAccounting';
+    }
+    if (font.strike !== undefined) style.strikethrough = font.strike;
+    const color = colorOf(font.color);
+    if (color !== undefined) style.fontColor = color;
+  }
+  const fill = dxf.fill;
+  if (fill?.type === 'pattern') {
+    const behind = colorOf(fill.bg);
+    const ink = colorOf(fill.fg);
+    if (fill.pattern === 'none' || fill.pattern === 'solid') {
+      const color = behind ?? ink;
+      if (color !== undefined) style.backgroundColor = color;
+    } else if (FILL_PATTERNS.has(fill.pattern)) {
+      style.fillPattern = fill.pattern;
+      style.patternColor = ink ?? AUTOMATIC_PATTERN_COLOR;
+      if (behind !== undefined) style.backgroundColor = behind;
+    }
+  } else if (fill?.type === 'gradient') {
+    let first: XlsxGradientStop | undefined;
+    for (const stop of fill.stops) if (first === undefined || stop.position < first.position) first = stop;
+    const color = colorOf(first?.color);
+    if (color !== undefined) style.backgroundColor = color;
+  }
+  const border = dxf.border;
+  if (border !== undefined) {
+    const sides: NonNullable<SpreadsheetCellStyle['border']> = {};
+    for (const name of ['top', 'right', 'bottom', 'left'] as const) {
+      const side = border[name];
+      // (`none` is no line: the side is not set)
+      if (side !== undefined && side.style !== 'none') sides[name] = sideOf(side);
+    }
+    if (Object.keys(sides).length > 0) style.border = sides;
+  }
+  const format: SpreadsheetDefaultFormat = {};
+  if (Object.keys(style).length > 0) format.style = style;
+  const code = dxf.numFmt?.code;
+  if (code !== undefined && code !== '' && code.length <= MAX_FORMAT_CODE_CHARS) format.numberFormat = { code: unescapeLiterals(code) };
+  return format.style === undefined && format.numberFormat === undefined ? undefined : format;
+}
 
 export function lookOf(xf: XlsxCellFormat, styles: XlsxStyles, isDefault: boolean, cache: LookCache = new LookCache(styles)): CellLook {
   const style: SpreadsheetCellStyle = {};

@@ -120,6 +120,22 @@ export interface ImportLimits {
    */
   maxFilterItems: number;
   /**
+   * XLSX only. Conditional format rules (`cfRule`) kept over all the worksheets of a package: a rule that is modelled and a rule kept as written each count one. Past it
+   * the rest are left out, with one warning and a loss item. A rule is a few hundred bytes in the editor's model, so the default is about 50 MB at most.
+   */
+  maxCfRules: number;
+  /**
+   * XLSX only. Ranges (`sqref` entries) of conditional formats kept over all the worksheets of a package (a block's ranges are counted once, however many rules it holds; one block keeps at most 1,024). Past it
+   * the rest are left out, with one warning and a loss item. A range object is about 100 bytes, so the default is about 100 MB at most.
+   */
+  maxCfRanges: number;
+  /**
+   * XLSX only. Characters of conditional format rules kept as written (`raw`: the original `cfRule` element of a rule the editor does not fully model) over all the worksheets of a package;
+   * one rule keeps at most 16 KiB of its own besides. Past it the rules that do not fit lose their raw text (a rule the editor cannot model without it is left out), with a loss item.
+   * Characters are 2 bytes at most, so the default is 16 MB at most.
+   */
+  maxCfRawChars: number;
+  /**
    * XLSX only. Uncompressed bytes of one part kept as written (a drawing, a chart, an image, a pivot cache, an embedded workbook...). A kept
    * element whose parts include a larger one is left out whole (never cut), with a loss item. Every kept byte is also in the editor's model
    * and, in a shared workbook, in the shared document.
@@ -184,6 +200,9 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxComments: 100_000,
   maxCommentChars: 16 * 1024 * 1024,
   maxFilterItems: 100_000,
+  maxCfRules: 100_000,
+  maxCfRanges: 1_000_000,
+  maxCfRawChars: 8 * MB,
   maxOpaquePartBytes: 16 * MB,
   maxOpaqueTotalBytes: 64 * MB,
   maxOpaqueParts: 10_000,

@@ -195,6 +195,12 @@ export interface SheetProbe {
   filterColumns: number;
   filterValues: number;
   filterIncomplete: boolean;
+  /** Conditional formats kept (S17): blocks, rules, the rules kept as written only, the ranges, and the characters of raw text. */
+  cfBlocks: number;
+  cfRules: number;
+  cfOpaque: number;
+  cfRanges: number;
+  cfRawChars: number;
 }
 
 export interface Probe {

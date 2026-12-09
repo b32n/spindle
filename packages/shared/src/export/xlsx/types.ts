@@ -243,14 +243,17 @@ export type SpreadsheetCfRule = SpreadsheetCfKind & {
   /** The rule's differential format (`dxf`): what it changes of the cell's own format. */
   format?: SpreadsheetDefaultFormat;
   /**
-   * The original `<cfRule>` element (standalone: the namespaces it uses are declared on it), kept when the rule has more than the editor models. It is written back
-   * with the priority and format of the rule as they are now, the rest as it came; the structured fields above are what the editor applies.
+   * The original `<cfRule>` element (standalone: the namespaces it uses are declared on it), kept when the rule has more than the editor models. It has not the three attributes
+   * the rule has fields for (`priority`, `dxfId`, `stopIfTrue`: the reader takes them out, so the text is the same however many times it is read and written); it is written back
+   * with the priority, stop flag and format of the rule as they are now, the rest as it came; the structured fields above are what the editor applies.
    */
   raw?: string;
 };
 
 /** One `conditionalFormatting` element: the ranges (`sqref`) and the rules that apply to them. */
 export interface SpreadsheetConditionalFormat {
+  /** `pivot="1"` on the block (the ranges are pivot table areas): the reader keeps its rules as `opaque` and writes the attribute back. */
+  pivot?: true;
   ranges: SpreadsheetMergedRange[];
   rules: SpreadsheetCfRule[];
 }

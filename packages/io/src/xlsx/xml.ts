@@ -57,6 +57,9 @@ export function requiresX14(requires: string | undefined, resolve: (prefix: stri
   return prefixes.length > 0 && prefixes.every((r) => resolve(r) === NS_X14);
 }
 
+/** The short code of a namespace (`main`, `x14`...), the URI for one this code does not name, `''` for none: the `ns` of an `XmlElement`. */
+export const namespaceCode = (uri: string | undefined): string => (uri === undefined ? '' : Object.prototype.hasOwnProperty.call(NAMESPACES, uri) ? NAMESPACES[uri] : uri);
+
 const REL_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 // network-allow: XML namespace identifier of the ISO strict variant, never requested
 const REL_NS_STRICT = 'http://purl.oclc.org/ooxml/officeDocument/relationships';
@@ -146,7 +149,7 @@ function convert(raw: RawNode[], scope: Map<string, string>): XmlElement[] {
     for (const kid of kids) if ('#text' in kid) text += String(kid['#text']);
     out.push({
       name: tag.slice(colon + 1),
-      ns: uri === undefined ? '' : (NAMESPACES[uri] ?? uri),
+      ns: namespaceCode(uri),
       attrs,
       ...(rattrs ? { rattrs } : {}),
       ...('Requires' in attrs && requiresX14(attrs.Requires, (r) => inner.get(r)) ? { x14: true as const } : {}),
