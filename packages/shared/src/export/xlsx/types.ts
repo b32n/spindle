@@ -182,6 +182,79 @@ export interface SpreadsheetMergedRange {
   endCol: number;
 }
 
+// ---- conditional formatting (S17) ---------------------------------------------------------------------------------------------------------
+// What `conditionalFormatting` / `cfRule` of a sheet hold, validated against the enumerations of ECMA-376 (CT_CfRule, ST_CfType, ST_ConditionalFormattingOperator, ST_TimePeriod,
+// ST_CfvoType, ST_IconSetType; the clause numbers of the specification text are not available to quote, the schema definitions are). Formula and value texts are the file's own
+// A1 text without a leading `=`, relative to the top left cell of the block's first range.
+
+/** `ST_ConditionalFormattingOperator` of a `cellIs` rule. */
+export type SpreadsheetCfOperator = 'lessThan' | 'lessThanOrEqual' | 'equal' | 'notEqual' | 'greaterThanOrEqual' | 'greaterThan' | 'between' | 'notBetween';
+
+/** `ST_CfvoType`. */
+export type SpreadsheetCfValueType = 'num' | 'percent' | 'max' | 'min' | 'formula' | 'percentile';
+
+/** One `cfvo`: a threshold of a colour scale, data bar or icon set. */
+export interface SpreadsheetCfValue {
+  type: SpreadsheetCfValueType;
+  /** `val`: a number's text for `num`, `percent` and `percentile`, a formula's text for `formula`; absent for `min` and `max`. */
+  value?: string;
+  /** Icon sets: `gte="0"` (the threshold is exclusive: the value must be greater than it). Absent: inclusive (the schema's default). */
+  gte?: false;
+}
+
+/** `ST_IconSetType`. */
+export type SpreadsheetCfIconSet =
+  | '3Arrows' | '3ArrowsGray' | '3Flags' | '3TrafficLights1' | '3TrafficLights2' | '3Signs' | '3Symbols' | '3Symbols2'
+  | '4Arrows' | '4ArrowsGray' | '4RedToBlack' | '4Rating' | '4TrafficLights'
+  | '5Arrows' | '5ArrowsGray' | '5Rating' | '5Quarters';
+
+/** `ST_TimePeriod`. */
+export type SpreadsheetCfTimePeriod = 'today' | 'yesterday' | 'tomorrow' | 'last7Days' | 'thisMonth' | 'lastMonth' | 'nextMonth' | 'thisWeek' | 'lastWeek' | 'nextWeek';
+
+/** What a rule does, by `kind` (the file's `type` with the variants of one idea folded together). */
+export type SpreadsheetCfKind =
+  /** `cellIs`: the cell's value against one formula (two for `between` and `notBetween`). */
+  | { kind: 'cellIs'; operator: SpreadsheetCfOperator; formulas: string[] }
+  /** `expression`: the formula is true. `fileType` is the other file types that are only a formula (`containsBlanks`...), written back as they came. */
+  | { kind: 'expression'; formula: string; fileType?: 'containsBlanks' | 'notContainsBlanks' | 'containsErrors' | 'notContainsErrors' }
+  /** `top10`: the highest (or `bottom`: lowest) `rank` values, or percent of the cells with `percent`. */
+  | { kind: 'top10'; rank: number; percent?: true; bottom?: true }
+  /** `aboveAverage`: above the average (`below`: below it), `equalAverage` includes the average, `stdDev` counts standard deviations from it. */
+  | { kind: 'aboveAverage'; below?: true; equalAverage?: true; stdDev?: number }
+  /** `duplicateValues` (`unique`: `uniqueValues`). */
+  | { kind: 'duplicateValues'; unique?: true }
+  /** `containsText`, `notContainsText`, `beginsWith`, `endsWith`: evaluated from `text`, the written formula is made again. */
+  | { kind: 'containsText'; match: 'contains' | 'notContains' | 'beginsWith' | 'endsWith'; text: string }
+  | { kind: 'timePeriod'; period: SpreadsheetCfTimePeriod }
+  /** `colorScale`: two or three stops, each a threshold and a `#rrggbb` colour. */
+  | { kind: 'colorScale'; stops: Array<{ value: SpreadsheetCfValue; color: string }> }
+  /** `dataBar`: a solid bar between `min` and `max`; `extId` is the `x14:id` of the Excel 2010 extension kept in the sheet's extension list. */
+  | { kind: 'dataBar'; min: SpreadsheetCfValue; max: SpreadsheetCfValue; color: string; minLength?: number; maxLength?: number; showValue?: false; extId?: string }
+  /** `iconSet`: `thresholds` has one threshold for each icon of the set. */
+  | { kind: 'iconSet'; iconSet: SpreadsheetCfIconSet; thresholds: SpreadsheetCfValue[]; showValue?: false; percent?: false; reverse?: true; extId?: string }
+  /** A rule the editor does not apply (an unknown `type`, or what it cannot read): only `raw` is kept. */
+  | { kind: 'opaque' };
+
+/** One `cfRule` read from or written to a file. */
+export type SpreadsheetCfRule = SpreadsheetCfKind & {
+  /** `priority`: lower numbers first. */
+  priority: number;
+  stopIfTrue?: true;
+  /** The rule's differential format (`dxf`): what it changes of the cell's own format. */
+  format?: SpreadsheetDefaultFormat;
+  /**
+   * The original `<cfRule>` element (standalone: the namespaces it uses are declared on it), kept when the rule has more than the editor models. It is written back
+   * with the priority and format of the rule as they are now, the rest as it came; the structured fields above are what the editor applies.
+   */
+  raw?: string;
+};
+
+/** One `conditionalFormatting` element: the ranges (`sqref`) and the rules that apply to them. */
+export interface SpreadsheetConditionalFormat {
+  ranges: SpreadsheetMergedRange[];
+  rules: SpreadsheetCfRule[];
+}
+
 /** One comment of a thread: a note's text, or a threaded comment or a reply. */
 export interface SpreadsheetComment {
   /** The author's display name; empty when the file has none (the editor shows it as unknown). */
@@ -236,6 +309,8 @@ export interface SpreadsheetSheet {
   /** Right-to-left sheet view (`rightToLeft` of the sheet view). */
   rtl?: boolean;
   mergedRanges?: SpreadsheetMergedRange[];
+  /** The sheet's conditional formats, one for each `conditionalFormatting` element in file order (S17). Absent: none. */
+  conditionalFormats?: SpreadsheetConditionalFormat[];
   /** The sheet's filter range and its column criteria (S10). Absent: no filter. */
   autoFilter?: SpreadsheetAutoFilter;
   /** The sort last applied, as the file records it (S10). Absent: none. */
