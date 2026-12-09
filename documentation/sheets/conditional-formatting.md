@@ -191,6 +191,8 @@ The constants are in `cf-eval.ts` and `cf-cost.ts`. Past a bound a rule or a cel
 | `CF_RANGE_CELL_COST` | 2 | The cost of one cell of a range that a formula reads. |
 | `CF_OVERSIZED_RANGE_CELLS` | 100,000 | A range of more cells than this is read by the engine with one pass over the cells the sheet stores (as a whole column is), not cell by cell. |
 | `CF_UNKNOWN_SIZE` | 1,000 | The size of an array or text that a function works on when the formula does not write it as a number (`SEQUENCE(A1)`). |
+| `MAX_CF_RUN_OUTPUT` | 200,000 | The most characters and array elements the formulas of a rule may make in one run (`REPT`, `SEQUENCE`, counted before they are allocated, however the size is read: a cell, a name, a number). The run that asks for more is a `#NUM!` and the rule is false for the cell. A cell's own formula has no such bound. |
+| `MAX_CF_SLOW_REMEMBERED` | 256 | The most formulas a painter remembers to have been measured slow (see below), oldest forgotten first. |
 | `CF_SPAN_FACTOR` | 4 | How many times a reference over several sheets (`Sheet1:Sheet5!A1`) is costed: the number of sheets it spans is not known to the estimate. |
 | `MAX_CF_FORMULA_COST` | 5,000 | The most units one run of a formula may cost for its rule to be applied: about a thousand cells of a range for each cell the rule formats. |
 | `CF_SCAN_CELL_COST` | 6 | The cost of a cell walked for statistics. |
@@ -223,8 +225,11 @@ of the extent: a sheet that stores a hundred cells and one at row 1,000,000 cost
 units are an estimate of work, NOT a time: they were chosen from measurements of the engine on the machine this was written on (a simple comparison about 4 microseconds; a cell of a range about half a microsecond; a column of a sheet
 that stores 200,000 cells about a tenth of a second), so a unit is about a third of a microsecond there, and a slower machine takes longer for the same units. A formula that costs more than `MAX_CF_FORMULA_COST` is not run and its
 rule is not applied; one that costs less is charged to the frame by its estimate, so a frame holds as much work as it has room for. A single call of the engine cannot be interrupted, which is why a formula that would take a hundred
-milliseconds for each cell is refused rather than run and cut. The estimate has a backstop: a formula whose run is measured to take longer than a frame (`MAX_CF_FRAME_MS`) blocks its rule from then on (counted in `tooExpensive`), until
-the rules are made again; a formula the estimate cannot see through (a size read from a cell, a function it has no weight for) costs one such run before it is refused.
+milliseconds for each cell is refused rather than run and cut. The estimate has a backstop: a formula whose run is measured to take longer than a frame (`MAX_CF_FRAME_MS`) blocks its rule from then on (counted in `tooExpensive`) for as long
+as the painter lives, not only until the rules are made again: a painter remembers the formulas (rule id, anchor and text of the trees) it measured slow, at most `MAX_CF_SLOW_REMEMBERED`, and a rebuild of the same rules does not give
+them another run. What a formula makes (`REPT`, `SEQUENCE`) is bounded inside the run by `MAX_CF_RUN_OUTPUT` whatever size it reads from a cell, so the size of a text or an array cannot make a run slow. What stays: a function the
+estimate has no weight for, or a formula that reads a cell holding a very long text many times (each read of a cell is one unit however long its text), costs one slow run before it is refused, and one more each time the painter is made
+again (a new sheet, a new grid).
 
 The results are kept for a "generation" of the values: the workbook's counter of changes of any cell of any sheet, of the sheets and of the names (any edit that could change a rule's result moves it: coarse and correct), the structure
 of the rules (the rules, the order of rows and columns, the heirs of deleted corners) and the day (a rule about time). The counters of `status` (`overScan`, `overBudget`, `errors`, `tooExpensive`) count since the painter was made, and

@@ -51,6 +51,10 @@ export const CF_CLOCK_STRIDE = 32;
 export const MAX_CF_CELL_CACHE = 100_000;
 /** Most numbers and counted values the finished walks of one painter hold in all (32 MB of numbers): a walk that would take it over is treated as one over `MAX_CF_SCAN_CELLS` (its rules are not applied, `status.overScan`). */
 export const MAX_CF_STATS_RETAINED = 4_000_000;
+/** Most characters and array elements the formulas of a rule may make in one run (`REPT`, `SEQUENCE`): the run that asks for more fails as `#NUM!` before anything is allocated. */
+export const MAX_CF_RUN_OUTPUT = 200_000;
+/** Most formulas a painter remembers to have been measured slow (a rebuild of the rules does not give them another run). */
+export const MAX_CF_SLOW_REMEMBERED = 256;
 /** A data bar's length, as a percentage of the cell's width, when the rule gives none (the defaults of CT_DataBar `minLength` and `maxLength` in sml.xsd). */
 export const CF_DEFAULT_BAR_MIN = 10;
 export const CF_DEFAULT_BAR_MAX = 90;
@@ -204,7 +208,7 @@ interface Prepared {
   volatile: boolean;
   /** A formula of it costs more than a run may (`MAX_CF_FORMULA_COST`), or a run of one took longer than a frame may: the rule is not applied. */
   blocked: boolean;
-  /** A run of a formula of it was measured over what a frame may take (the estimate was too low): it stays blocked until the rules are made again. */
+  /** A run of a formula of it was measured over what a frame may take (the estimate was too low): it stays blocked, and a rebuild of the rules finds it again by its text (`slowKeys`). */
   slow: boolean;
   /** Its thresholds are formulas (the numbers they give are made again when anything changed). */
   formulaThresholds: boolean;
@@ -226,11 +230,14 @@ export const CF_ERROR_VALUES: ReadonlySet<string> = new Set(['#REF!', '#VALUE!',
 const isError = (v: unknown): boolean => typeof v === 'string' && CF_ERROR_VALUES.has(v);
 const isNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
-/** The monotonic clock of the platform (a function of its own, so a test can give another). */
 /** The key that tells when what the formulas cost has to be worked out again: the sizes of the sheet in powers of two. */
 const bucketOf = (size: SheetSize): string => `${Math.ceil(Math.log2(size.stored + 1))}|${Math.ceil(Math.log2(size.rows + 1))}|${Math.ceil(Math.log2(size.cols + 1))}`;
 
+/** The monotonic clock of the platform (a function of its own, so a test can give another). */
 const defaultClock = (): number => performance.now();
+
+/** What identifies a rule's formulas across a rebuild of the rules: its id, its anchor and the text of its trees (a rule another formula was given is another one). */
+const slowKeyOf = (rule: CfRule, anchor: { row: number; col: number }): string => `${rule.id}|${anchor.row},${anchor.col}|${JSON.stringify(cfFormulasOf(rule).map((f) => f.ast))}`;
 
 /** Whether the cell is in one of the ranges. */
 function inRanges(ranges: readonly CfCellRange[], row: number, col: number): boolean {
@@ -331,6 +338,8 @@ class Painter implements CfPainter {
   private bucket = '';
   /** Whether a formula of a rule reads a whole column or row, an oversized range or a range only known when it runs: then its cost depends on the used extent of the sheet, which is looked for (one pass over the cells). */
   private needsExtent = false;
+  /** The formulas (rule, anchor and text) a run of which was measured slow, oldest first, at most `MAX_CF_SLOW_REMEMBERED`: they live as long as the painter, not as long as a build of the rules. */
+  private slowKeys = new Set<string>();
   /** Counts the frames (and days) after which the thresholds of a rule with a volatile function are made again. */
   private volatileEpoch = 0;
 
@@ -559,7 +568,7 @@ class Painter implements CfPainter {
       formulas: new Map(),
       volatile: false,
       blocked: false,
-      slow: false,
+      slow: this.slowKeys.size > 0 && this.slowKeys.has(slowKeyOf(rule, anchor)),
       formulaThresholds: (thresholdsOf(rule) ?? []).some((v) => v.type === 'formula'),
       statsScan: undefined,
       statsGen: -1,
@@ -739,6 +748,8 @@ class Painter implements CfPainter {
     if (this.clock() - began > this.limits.frameMs && !p.slow) {
       p.slow = true;
       p.blocked = true;
+      this.slowKeys.add(slowKeyOf(p.rule, { row: p.anchorRow, col: p.anchorCol }));
+      if (this.slowKeys.size > MAX_CF_SLOW_REMEMBERED) this.slowKeys.delete(this.slowKeys.values().next().value as string);
       this.status.tooExpensive++;
     }
     if (isError(result)) this.status.errors++;

@@ -70,7 +70,7 @@ import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
 import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type RecordedDrawing, type SheetObject } from './objects';
 import { MAX_CF_RAW_ROOM, MAX_CF_RULES_ROOM, capCfForRoom, cfCornerIds, cfFormulasOf, mapCfTrees, moveAstRowIds, moveCfRowIds, retargetAstCellsForDelete, sanitizeCfRules, type CfLeftOut, type CfRule } from './conditional-format';
 import { stampOf } from './stamp';
-import { CF_ERROR_VALUES, createCfPainter, type CfHost, type CfPainter, type CfPainterOptions, type CfRunner } from './cf-eval';
+import { CF_ERROR_VALUES, MAX_CF_RUN_OUTPUT, createCfPainter, type CfHost, type CfPainter, type CfPainterOptions, type CfRunner } from './cf-eval';
 import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
@@ -525,7 +525,15 @@ export class WorkbookImpl implements Workbook {
     const sheet = this.getSheet(sheetId);
     const resolver = this.buildSheetResolver();
     const cursor = { row: 0, col: 0 };
-    const context = this.makeEvaluationContext(sheetId, cursor, true);
+    // (a run makes at most `MAX_CF_RUN_OUTPUT` characters and elements, whatever sizes its formulas read from cells: the one that asks for more fails before it allocates)
+    let room = MAX_CF_RUN_OUTPUT;
+    const context = {
+      ...this.makeEvaluationContext(sheetId, cursor, true),
+      reserveOutput: (units: number): void => {
+        if (units > room) throw new Error('#NUM!');
+        room -= units;
+      },
+    };
     return {
       compile: (ast, anchorRow, anchorCol) => {
         try {
@@ -539,6 +547,7 @@ export class WorkbookImpl implements Workbook {
       run: (node, row, col) => {
         cursor.row = row;
         cursor.col = col;
+        room = MAX_CF_RUN_OUTPUT;
         try {
           return this.formulaParser.evaluate(node as ParsedFormulaNode, context, row, col);
         } catch (error) {

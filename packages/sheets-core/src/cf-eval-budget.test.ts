@@ -1,5 +1,5 @@
 import type { CfKind } from './conditional-format';
-import { CF_SCAN_CHUNK, CellWalker, MAX_CF_FORMULA_COST, MAX_CF_STATS_RETAINED, scanCells } from './cf-eval';
+import { CF_SCAN_CHUNK, CellWalker, MAX_CF_FORMULA_COST, MAX_CF_RUN_OUTPUT, MAX_CF_SLOW_REMEMBERED, MAX_CF_STATS_RETAINED, scanCells } from './cf-eval';
 import type { SheetImpl } from './sheet';
 import { BOLD, CfFixture, isBold } from './test-support/cf-eval-support';
 
@@ -452,3 +452,110 @@ describe('what a formula costs: the used extent, the functions that make arrays,
   });
 });
 
+
+describe('what a formula makes is bounded inside the run, whatever size it reads from a cell', () => {
+  /** A rule `formula` over A1:A10 that reads its sizes from B1 (the cost model prices a size read from a cell as an unknown one). */
+  const sized = (formula: string, size: number): { f: CfFixture; paint: ReturnType<CfFixture['paint']> } => {
+    const f = many(3);
+    f.put(1, [size]);
+    f.add((m) => ({ kind: 'expression', formula: m(formula) }), { format: BOLD, ranges: [[0, 0, 9, 0]] }).apply();
+    return { f, paint: f.paint() };
+  };
+
+  it('a REPT that asks for more than a run may fails as #NUM! before it allocates: nothing is repeated, the rule is false, and it is not a slow rule', () => {
+    const repeat = jest.spyOn(String.prototype, 'repeat');
+    try {
+      const { paint } = sized('LEN(REPT("ab",$B$1))>0', 2.5e8);
+      paint.begin();
+      expect(isBold(paint.resolve(0, 0, { value: 0 }))).toBe(false);
+      expect(repeat).not.toHaveBeenCalled();
+      expect(paint.status.errors).toBe(1);
+      expect(paint.status.tooExpensive).toBe(0);
+    } finally {
+      repeat.mockRestore();
+    }
+  });
+
+  it('two REPTs that together ask for more than a run may (a CONCAT of two of 1e8) fail on the first, and a run that stays inside the bound works, at the bound and for every cell', () => {
+    const big = sized('LEN(CONCAT(REPT("ab",$B$1),REPT("ab",$B$1)))>0', 1e8);
+    big.paint.begin();
+    expect(isBold(big.paint.resolve(0, 0, { value: 0 }))).toBe(false);
+    expect(big.paint.status.errors).toBe(1);
+    // (two of 150,000 characters: the second is over the room the first left)
+    const shared = sized('LEN(CONCAT(REPT("a",$B$1),REPT("a",$B$1)))>0', MAX_CF_RUN_OUTPUT * 0.75);
+    shared.paint.begin();
+    expect(isBold(shared.paint.resolve(0, 0, { value: 0 }))).toBe(false);
+    // (two of exactly half: the whole room, and the room is given again for each cell)
+    const fits = sized('LEN(CONCAT(REPT("a",$B$1),REPT("a",$B$1)))>0', MAX_CF_RUN_OUTPUT / 2);
+    fits.paint.begin();
+    expect(isBold(fits.paint.resolve(0, 0, { value: 0 }))).toBe(true);
+    expect(isBold(fits.paint.resolve(1, 0, { value: 1 }))).toBe(true);
+    expect(fits.paint.status.errors).toBe(0);
+    // (an empty text repeated any number of times is empty, as it is in a cell)
+    const empty = sized('LEN(REPT("",$B$1))=0', 1e12);
+    empty.paint.begin();
+    expect(isBold(empty.paint.resolve(0, 0, { value: 0 }))).toBe(true);
+  });
+
+  it('SEQUENCE of a size read from a cell is bounded the same way', () => {
+    const big = sized('SUM(SEQUENCE($B$1))>0', 500_000);
+    big.paint.begin();
+    expect(isBold(big.paint.resolve(0, 0, { value: 0 }))).toBe(false);
+    expect(big.paint.status.errors).toBe(1);
+    const small = sized('SUM(SEQUENCE($B$1))>0', 100);
+    small.paint.begin();
+    expect(isBold(small.paint.resolve(0, 0, { value: 0 }))).toBe(true);
+  });
+});
+
+describe('a formula measured slow stays blocked when the rules are made again', () => {
+  /** A rule that takes 5 s of the test's clock for a cell read, so that its first run is measured slow. */
+  const slowRules = (count: number): { f: CfFixture; paint: ReturnType<CfFixture['paint']>; reads: () => number } => {
+    const f = many(3);
+    for (let i = 0; i < count; i++) f.add((m) => ({ kind: 'expression', formula: m(`A1>=${i}`) }), { format: BOLD, id: `r${i}`, ranges: [[0, 0, 2, 0]] });
+    f.apply();
+    let now = 0;
+    let reads = 0;
+    const real = f.sheet.getCell.bind(f.sheet);
+    f.sheet.getCell = (row: number, col: number) => ((now += 5000), reads++, real(row, col));
+    return { f, paint: f.paint({ clock: () => now, limits: { frameMs: 1000 } }), reads: () => reads };
+  };
+
+  it('a rebuild (the same rule set again: a host sets its rules, a file is opened into the sheet) does not give the formula another run; a rule with another formula is another one', () => {
+    const { f, paint, reads } = slowRules(1);
+    paint.begin();
+    paint.resolve(0, 0, { value: 0 });
+    expect(paint.status.tooExpensive).toBe(1);
+    expect(reads()).toBe(1);
+    // (the rules are made again from the same text)
+    f.apply();
+    paint.begin();
+    expect(paint.resolve(0, 0, { value: 0 })).toBeUndefined();
+    expect(reads()).toBe(1);
+    // (the same id with another formula has not been measured)
+    f.rules = [];
+    f.add((m) => ({ kind: 'expression', formula: m('A1>=-1') }), { format: BOLD, id: 'r0', ranges: [[0, 0, 2, 0]] }).apply();
+    paint.begin();
+    paint.resolve(0, 0, { value: 0 });
+    expect(reads()).toBe(2);
+  });
+
+  it('the memory of them is bounded: past the most remembered the oldest is run again after a rebuild', () => {
+    const count = MAX_CF_SLOW_REMEMBERED + 1;
+    const { f, paint, reads } = slowRules(count);
+    // (each frame runs one slow rule before it is out of time: one begin for each)
+    for (let i = 0; i < count; i++) {
+      paint.begin();
+      paint.resolve(0, 0, { value: 0 });
+    }
+    expect(reads()).toBe(count);
+    f.apply();
+    paint.begin();
+    paint.resolve(0, 0, { value: 0 });
+    // (the first rule was forgotten and runs again; the rest are blocked)
+    expect(reads()).toBe(count + 1);
+    paint.begin();
+    paint.resolve(0, 0, { value: 0 });
+    expect(reads()).toBe(count + 1);
+  });
+});
