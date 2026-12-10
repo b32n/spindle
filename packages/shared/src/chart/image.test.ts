@@ -152,7 +152,7 @@ describe('the slices of a pie a sheet draws', () => {
 
 describe('the exports of @b32nio/spindle-shared/chart', () => {
   it('names the model, the scale, the renderer and its bounds, each a value that is there', () => {
-    const names = ['CHART_LIMITS', 'niceScale', 'formatNumber', 'renderChartSvg', 'renderChartImage', 'CHART_TEXT', 'MAX_CATEGORY_LABELS', 'MAX_LEGEND_ENTRIES', 'chartSvgWeight', 'chartPaintOver', 'MAX_PIE_SLICES', 'pieOver', 'chartLabel', 'escapeXml', 'stripInvalidXmlChars', 'safeColor', 'CHART_PALETTE'];
+    const names = ['CHART_LIMITS', 'niceScale', 'formatNumber', 'renderChartSvg', 'renderChartImage', 'CHART_TEXT', 'MAX_CATEGORY_LABELS', 'MAX_LEGEND_ENTRIES', 'chartSvgWeight', 'chartPaintOver', 'MAX_CHART_PAINT_COST', 'MAX_PIE_SLICES', 'pieOver', 'chartLabel', 'escapeXml', 'stripInvalidXmlChars', 'safeColor', 'CHART_PALETTE'];
     for (const n of names) expect([n, (chartModule as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
     expect(Object.keys(chartModule).sort()).toEqual([...names].sort());
   });

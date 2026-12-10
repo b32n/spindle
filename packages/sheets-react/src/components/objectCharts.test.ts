@@ -1,5 +1,6 @@
 import type { SheetObject } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
+import { MAX_CHART_PAINT_COST, chartPaintOver } from '@b32nio/spindle-sheets-core';
 import { chartLabelStyle, drawnAs, rasterSizeOf, shownAs, type Drawn } from './objectLayout';
 import { MAX_CHART_MEMO, MAX_CHART_PART_BYTES, chartReadStats } from '@b32nio/spindle-sheets-core';
 import { ImageCache, LABEL_CHARS, MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS, chartSourceOf, clearChartReads, drawBudget, readableCharts, ReadableCharts } from './objectImages';
@@ -19,6 +20,7 @@ const chart = (over: Partial<SheetObject> = {}): SheetObject => ({ id: 'c1', kin
 const cache = (): ImageCache => new ImageCache();
 const BOX = { w: 480, h: 320 };
 const SIZE = rasterSize(480, 320, 1000, 600);
+const size0 = (s: { w: number; h: number }): number => s.w * s.h;
 
 beforeEach(() => clearChartReads());
 
@@ -79,8 +81,66 @@ describe('a chart object drawn from its kept part', () => {
     const heavy = part(`<c:barChart><c:barDir val="col"/>${Array.from({ length: 4 }, (_, k) => ser(`S${k}`, cats.map((_, i) => (i * 7 + k) % 23), cats)).join('')}</c:barChart>`);
     for (const size of [rasterSize(1200, 800, 2000, 2000), rasterSize(60, 40, 2000, 2000)]) {
       const d = drawnAs(chart({ partRefs: [{ name: 'a', hash: HEAVY_HASH }] }), () => heavy, cache(), drawBudget(), size, { w: 1200, h: 800 });
-      expect(d).toEqual({ type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)', alt: 'Sales by region' });
+      expect(d).toEqual({ type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the chart paint budget, xlsx.charts.overBudget)', alt: 'Sales by region' });
     }
+  });
+
+  describe('the chart paint budget (the one predicate import, export and the editor ask: chartPaintOver)', () => {
+    const big = { w: 800, h: 500, step: 0 };
+    const small = { w: 500, h: 500, step: 0 };
+    const cats = (n: number): string[] => Array.from({ length: n }, (_, i) => `C${i}`);
+    const column = (k: number, n: number): Uint8Array => part(`<c:barChart><c:barDir val="col"/>${Array.from({ length: k }, (_, j) => ser(`S${j}`, cats(n).map((_, i) => (i * 7 + j) % 23), cats(n))).join('')}</c:barChart>`);
+    const line = (k: number, n: number): Uint8Array => part(`<c:lineChart>${Array.from({ length: k }, (_, j) => ser(`S${j}`, cats(n).map((_, i) => (i * 7 + j) % 23), cats(n))).join('')}</c:lineChart>`);
+    const OVER = { type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the chart paint budget, xlsx.charts.overBudget)', alt: 'Sales by region' };
+    let n = 0;
+    const drawnAt = (bytes: Uint8Array, size: typeof big): Drawn => drawnAs(chart({ partRefs: [{ name: 'a', hash: String(++n).padStart(64, '0') }] }), () => bytes, cache(), drawBudget(), size, { w: 1200, h: 800 });
+    // (the same table is in the export and import test of the package that reads the file, `charts-xlsx.test.ts`: a chart of these weights is over, or is drawn, at the largest bitmap)
+    const TABLE: Array<[string, Uint8Array, boolean]> = [
+      ['column 4 series x 20 (weight 71)', column(4, 20), false],
+      ['column 4 series x 28 (weight 98, cost 39)', column(4, 28), false],
+      ['column 4 series x 29 (weight 101, cost 40.3)', column(4, 29), true],
+      ['column 4 series x 30 (weight 103, cost 41: over one chart, within one picture)', column(4, 30), true],
+      ['column 4 series x 40 (weight 135, cost 54: over one chart, within one picture)', column(4, 40), true],
+      ['column 4 series x 60 (weight 199)', column(4, 60), true],
+      ['column 1 series x 100 (weight 87)', column(1, 100), false],
+      ['line 2 series x 30 (weight 88)', line(2, 30), false],
+      ['line 2 series x 40 (weight 115)', line(2, 40), true],
+      ['line 1 series x 100 (weight 140)', line(1, 100), true],
+    ];
+
+    it.each(TABLE)('at the largest bitmap, %s is a placeholder when over the chart bound (40), and drawn when within it', (_name, bytes, over) => {
+      expect(size0(big)).toBeLessThanOrEqual(400_000);
+      const d = drawnAt(bytes, big);
+      if (over) expect(d).toEqual(OVER);
+      else expect(d).toMatchObject({ type: 'svg' });
+    });
+
+    it('a cost between 40 and 60 is a placeholder for a chart, the same drawing being drawn as a picture of that cost would be', () => {
+      const d = drawnAt(column(4, 30), big);
+      expect(d.type).toBe('box');
+      const src = chartSourceOf('x'.repeat(64), column(4, 30), 1200, 800) as { weight: number };
+      const cost = svgPaintCost(src.weight, size0(big));
+      expect(cost).toBeGreaterThan(MAX_CHART_PAINT_COST);
+      expect(cost).toBeLessThanOrEqual(MAX_SVG_PAINT_COST);
+      expect(chartPaintOver(src.weight, size0(big))).toBe(true);
+    });
+
+    it('is decided at the size the chart is painted at: the weight of 135 is over at the largest bitmap and drawn at a quarter of a megapixel or less', () => {
+      expect(drawnAt(column(4, 40), big)).toEqual(OVER);
+      expect(drawnAt(column(4, 40), small)).toMatchObject({ type: 'svg' });
+      expect(drawnAt(column(4, 60), small)).toEqual(OVER);
+    });
+
+    it('the boundary: a weight of 160 at a quarter of a megapixel costs exactly 40 and is drawn, a weight of 160.8 is over; at the largest bitmap both are over', () => {
+      const w = (bytes: Uint8Array): number => (chartSourceOf(String(++n).padStart(64, '0'), bytes, 1200, 800) as { weight: number }).weight;
+      expect(w(column(1, 190))).toBeCloseTo(160, 6);
+      expect(svgPaintCost(w(column(1, 190)), size0(small))).toBeCloseTo(MAX_CHART_PAINT_COST, 6);
+      expect(chartPaintOver(w(column(1, 190)), 250_000)).toBe(false);
+      expect(chartPaintOver(w(column(1, 191)), 250_000)).toBe(true);
+      expect(drawnAt(column(1, 190), small)).toMatchObject({ type: 'svg' });
+      expect(drawnAt(column(1, 191), small)).toEqual(OVER);
+      expect(drawnAt(column(1, 190), big)).toEqual(OVER);
+    });
   });
 
   it('is charged against the view like an SVG picture: each chart pays its cost, a view that is left less shows the rest as placeholders, in the order of the drawing', () => {

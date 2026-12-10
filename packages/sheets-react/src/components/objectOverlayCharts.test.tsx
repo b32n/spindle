@@ -129,7 +129,24 @@ describe('a chart over the grid', () => {
     const cats = Array.from({ length: 100 }, (_, i) => `C${i}`);
     const heavy = part(`<c:barChart><c:barDir val="col"/>${Array.from({ length: 4 }, (_, k) => ser(`S${k}`, cats.map((_, i) => (i * 7 + k) % 23), cats)).join('')}</c:barChart>`, 'Heavy');
     const p = props([at(1, 1, { id: 'h', partRefs: [{ name: 'xl/charts/chart5.xml', hash: '5'.repeat(64) }] })], { workbook: fakeWorkbook([['5'.repeat(64), heavy]]) });
-    expect(objects(render(p)).map((el) => textOf(el))).toEqual(['Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)']);
+    expect(objects(render(p)).map((el) => textOf(el))).toEqual(['Chart (kept, not drawn: too costly to draw, over the chart paint budget, xlsx.charts.overBudget)']);
+  });
+  it('a chart whose cost is between the bound of one chart (40) and of one picture (60) is a placeholder that says so, at any size, and one within the chart bound is drawn: the overlay asks the predicate import and export ask', async () => {
+    const { rasters } = bitmaps();
+    const columns = (n: number): Uint8Array => {
+      const cats = Array.from({ length: n }, (_, i) => `C${i}`);
+      return part(`<c:barChart><c:barDir val="col"/>${Array.from({ length: 4 }, (_, j) => ser(`S${j}`, cats.map((_, i) => (i * 7 + j) % 23), cats)).join('')}</c:barChart>`, 'Mid');
+    };
+    // (4 series of 28 categories weigh 96.8: 24 at a quarter of a megapixel and 38.7 at 0.4 MP, within 40 at every size; 4 of 48 weigh 160.8: 40.2 at the smallest bitmap the cost counts, over 40 and within the 60 of a picture at every size)
+    const one = (id: string, hash: string): ResolvedObject => at(1, 1, { id, partRefs: [{ name: `xl/charts/${id}.xml`, hash }] });
+    const p = props([one('in', '8'.repeat(64)), one('out', '9'.repeat(64))], { rasters, workbook: fakeWorkbook([['8'.repeat(64), columns(28)], ['9'.repeat(64), columns(48)]]) });
+    render(p);
+    await tick();
+    const tree = render(p);
+    const [inside, outside] = objects(tree);
+    expect(findAll(inside, (el) => el.type === 'img')).toHaveLength(1);
+    expect(textOf(outside)).toBe('Chart (kept, not drawn: too costly to draw, over the chart paint budget, xlsx.charts.overBudget)');
+    expect(findAll(outside, (el) => el.type === 'img')).toEqual([]);
   });
   it('a chart whose part is not typed as a chart (an Excel 2016 chartex part, application/xml) shows the plain placeholder, not "more chart parts than one workbook reads"', async () => {
     const { rasters } = bitmaps();

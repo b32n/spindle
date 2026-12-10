@@ -21,7 +21,7 @@ export const chartPaintOver = (weight: number, px?: number): boolean => svgPaint
 
 /**
  * The most slices of a pie a sheet draws. A slice is a path with an arc, and the first paint of a pie in a process is the slow one, whatever its weight (a pie of 24 slices and one of 12 each came to or past the 250 ms bound on WebKit in CI);
- * the cap makes the admitted pie the one of 5 slices, the most whose worst cold paint over every sweep was within the calibration of 166 ms, which is the shape S-FIO-38 measures. A pie of more slices is a placeholder under
+ * the cap makes the admitted pie the one of 5 slices, a measured safe size (the shape S-FIO-38 measures; pies of 6 to 11 slices were not measured, so 5 is not claimed to be the most that would pass). A pie of more slices is a placeholder under
  * `xlsx.charts.overBudget` (the cap), whatever its weight. The renderer draws any number (slides draw their pies as they did).
  */
 export const MAX_PIE_SLICES = 5;

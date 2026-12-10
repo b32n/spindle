@@ -1653,7 +1653,7 @@ test.describe('sheets: file open / download round-trips', () => {
     ).toBeVisible();
     await expect(
       objects.getByText(
-        'Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget): A chart of 400 points: over the paint budget'
+        'Chart (kept, not drawn: too costly to draw, over the chart paint budget, xlsx.charts.overBudget): A chart of 400 points: over the paint budget'
       )
     ).toBeVisible();
     // nothing in the overlay takes the pointer or the focus

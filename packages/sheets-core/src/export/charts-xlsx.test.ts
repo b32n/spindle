@@ -137,6 +137,37 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
       expect(told(await open(zip))).toHaveLength(1);
     });
 
+    it('the chart paint bound is one answer: import, export and the editor (the same table is in objectCharts.test.ts of the React package) tell a chart of the same weights over, from 40 units at the largest bitmap, and none other', async () => {
+      const { zip } = await frameOf();
+      const cats = (n: number): string => `<c:cat><c:strLit><c:ptCount val="${n}"/>${Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>C${i}</c:v></c:pt>`).join('')}</c:strLit></c:cat>`;
+      const ser = (k: number, n: number): string => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx>${cats(n)}<c:val><c:numLit><c:ptCount val="${n}"/>${Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${(i * 7 + k) % 23}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser>`;
+      const chart = (kind: 'column' | 'line', k: number, n: number): string => {
+        const series = Array.from({ length: k }, (_, j) => ser(j, n)).join('');
+        return `<c:chartSpace ${NS}><c:chart><c:plotArea>${kind === 'column' ? `<c:barChart><c:barDir val="col"/>${series}</c:barChart>` : `<c:lineChart>${series}</c:lineChart>`}</c:plotArea></c:chart></c:chartSpace>`;
+      };
+      const TABLE: Array<[string, 'column' | 'line', number, number, boolean]> = [
+        ['col4x20', 'column', 4, 20, false],
+        ['col4x28', 'column', 4, 28, false],
+        ['col4x30', 'column', 4, 30, true],
+        ['col4x40', 'column', 4, 40, true],
+        ['col4x60', 'column', 4, 60, true],
+        ['col1x100', 'column', 1, 100, false],
+        ['line2x30', 'line', 2, 30, false],
+        ['line2x40', 'line', 2, 40, true],
+        ['line1x100', 'line', 1, 100, true],
+      ];
+      await add(zip, Object.fromEntries(TABLE.map(([name, kind, k, n]) => [name, chart(kind, k, n)])));
+      const bytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
+      const wb = new WorkbookImpl('wb', 'WB');
+      await importFromXlsx(bytes, wb);
+      const toldNames = told(wb).map((l) => /\(part xl\/charts\/(\w+)\.xml\)/.exec(l)?.[1]).filter((n) => n !== 'chart8').sort();
+      const over = TABLE.filter((r) => r[4]).map((r) => r[0]).sort();
+      expect(toldNames).toEqual(over);
+      // (the import's item counts the same charts, and the heavy part of the fixture)
+      const item = (await detectXlsxLoss(bytes)).items.find((i) => i.id === 'xlsx.charts.overBudget');
+      expect(item?.count).toBe(over.length + 1);
+    });
+
     it('a chart in a two-cell anchor (no box of its own in the file) of paint weight between 150 and 240 is told, at the largest bitmap the editor paints, as the import tells it', async () => {
       const { zip } = await frameOf();
       const points = Array.from({ length: 60 }, (_, i) => i);
@@ -277,7 +308,7 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
 
 describe('what this package hands the editor\'s React package to draw a chart part', () => {
   it('is the memoised reader, its budget and the drawer, each a value that is there', () => {
-    const names = ['readChartMemo', 'clearChartMemo', 'admitChartParts', 'chartImageOf', 'chartReadStats', 'MAX_CHART_MEMO', 'MAX_CHART_PART_BYTES', 'pieOver', 'MAX_PIE_SLICES', 'isChartPartType'];
+    const names = ['readChartMemo', 'clearChartMemo', 'admitChartParts', 'chartImageOf', 'chartReadStats', 'MAX_CHART_MEMO', 'MAX_CHART_PART_BYTES', 'pieOver', 'chartPaintOver', 'MAX_PIE_SLICES', 'MAX_CHART_PAINT_COST', 'isChartPartType'];
     for (const n of names) expect([n, (chartExports as Record<string, unknown>)[n] !== undefined]).toEqual([n, true]);
     expect(Object.keys(chartExports).sort()).toEqual([...names].sort());
   });
