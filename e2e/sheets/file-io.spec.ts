@@ -17,6 +17,7 @@ import { buildXlsx, readXlsx } from '../support/xlsx-package';
 import { sniffImage, svgOverBudget } from '../../packages/shared/src/image-sniff';
 import {
   MAX_PIE_SLICES,
+  chartPaintOver,
   pieOver,
   renderChartImage,
   type ChartKind,
@@ -958,19 +959,18 @@ test.describe('sheets: file open / download round-trips', () => {
     return d;
   };
   // whether sniffImage draws an SVG of the text at a bitmap of `px` pixels, and the most of a shape that it does
-  const admittedAt = (svg: string, px: number): boolean => {
+  // (a picture is admitted by the paint bound of a picture, a chart by the tighter one of a chart)
+  const admittedAt = (svg: string, px: number, over = svgOverBudget): boolean => {
     const info = sniffImage(Buffer.from(svg));
-    return (
-      info.refused === undefined && info.weight !== undefined && !svgOverBudget(info.weight, px)
-    );
+    return info.refused === undefined && info.weight !== undefined && !over(info.weight, px);
   };
-  const largest = (make: (n: number) => string, px: number): number => {
+  const largest = (make: (n: number) => string, px: number, over = svgOverBudget): number => {
     let lo = 0;
     let hi = 1;
-    while (hi < 8192 && admittedAt(make(hi), px)) [lo, hi] = [hi, hi * 2];
+    while (hi < 8192 && admittedAt(make(hi), px, over)) [lo, hi] = [hi, hi * 2];
     while (hi - lo > 1) {
       const mid = (lo + hi) >> 1;
-      if (admittedAt(make(mid), px)) lo = mid;
+      if (admittedAt(make(mid), px, over)) lo = mid;
       else hi = mid;
     }
     return lo;
@@ -1477,7 +1477,7 @@ test.describe('sheets: file open / download round-trips', () => {
       // (a pie is also capped at the slices a sheet draws: the paint weight alone admits more, and the first cold paint of a pie is the slow one on WebKit)
       const n = Math.min(
         kind === 'pie' ? MAX_PIE_SLICES : 2000,
-        largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1])
+        largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1], chartPaintOver)
       );
       expect.soft(n, `${kind} x ${series}`).toBeGreaterThan(0);
       families[`${kind}, ${series} series, ${n} categories (the most admitted)`] = {
@@ -1510,7 +1510,7 @@ test.describe('sheets: file open / download round-trips', () => {
     const medians: number[] = [];
     let worstMs = 0;
     for (const [name, { svg, admitted }] of Object.entries(families)) {
-      expect.soft(admittedAt(svg, BOX[0] * BOX[1]), name).toBe(admitted);
+      expect.soft(admittedAt(svg, BOX[0] * BOX[1], chartPaintOver), name).toBe(admitted);
       // the chart's SVG holds no text (the labels are the page's): nothing a font does is in the paint
       expect.soft(svg, name).not.toContain('<text');
       const times: number[] = [];
@@ -1564,8 +1564,11 @@ test.describe('sheets: file open / download round-trips', () => {
       ['line', 3],
       ['pie', 1],
     ] as const) {
-      const n = largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1]);
-      if (n < 2000) expect(admittedAt(chartOf(kind, series, n + 1), BOX[0] * BOX[1])).toBe(false);
+      const n = largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1], chartPaintOver);
+      if (n < 2000)
+        expect(admittedAt(chartOf(kind, series, n + 1), BOX[0] * BOX[1], chartPaintOver)).toBe(
+          false
+        );
     }
     // a pie of one slice more than a sheet draws is over the cap, whatever its weight (the weight alone would admit more)
     expect(
