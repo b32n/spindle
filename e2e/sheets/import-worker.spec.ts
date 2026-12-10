@@ -133,7 +133,11 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
       mimeType: 'application/octet-stream',
       buffer: await bigXlsx(20_000),
     });
-    await page.getByTestId('import-progress-cancel').click({ timeout: 60_000 });
+    // (once cells have been read the notice's button is the one it stays until the read ends: nothing replaces it under the click)
+    await expect(page.getByTestId('import-progress-text')).toHaveText(/cells read$/, {
+      timeout: 60_000,
+    });
+    await page.getByTestId('import-progress-cancel').click();
     await expect(page.getByTestId('import-progress-text')).toHaveText(
       'Opening big.xlsx was cancelled. The workbook is unchanged.'
     );

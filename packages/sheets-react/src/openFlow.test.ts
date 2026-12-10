@@ -45,14 +45,31 @@ describe('openFile', () => {
     expect(opened[0].fileName).toBe('book.xlsx');
     expect(workbook.getSheet().getCell(29, 1)?.value).toBe('text 29');
     expect(told[0]).toEqual({ phase: 'checking', fileName: 'book.xlsx', cells: 0 });
-    expect(told[1]).toBeUndefined();
-    expect(told[2]).toEqual({ phase: 'reading', fileName: 'book.xlsx', cells: 0 });
+    // (nothing to ask: the notice is not taken away between the check and the read)
+    expect(told[1]).toEqual({ phase: 'reading', fileName: 'book.xlsx', cells: 0 });
+    expect(told.filter((s) => s === undefined)).toHaveLength(1);
     const reading = told.filter((s) => s?.phase === 'reading').map((s) => (s as OpeningState).cells);
     expect(reading[reading.length - 1]).toBe(60);
     expect([...reading].sort((a, b) => a - b)).toEqual(reading);
     expect(told[told.length - 2]).toEqual({ phase: 'building', fileName: 'book.xlsx', cells: 60 });
     expect(told[told.length - 1]).toBeUndefined();
     expect(told.every((s) => s === undefined || describeOpening(s) !== '')).toBe(true);
+  });
+
+  it('takes the notice away while the question about what the file loses is asked, and brings the read back after it', async () => {
+    const told: Array<OpeningState | undefined> = [];
+    const asked: unknown[] = [];
+    const { f } = flow(await xlsxFile(2), {
+      inspect: async () => ({ format: 'xlsx', items: [{ id: 'x', label: 'x', state: 'lost' }] }) as never,
+      confirm: async () => {
+        asked.push(told.length);
+        return true;
+      },
+      show: (state) => told.push(state),
+    });
+    expect(await openFile(f)).toBe('opened');
+    expect(told.slice(0, 3)).toEqual([{ phase: 'checking', fileName: 'book.xlsx', cells: 0 }, undefined, { phase: 'reading', fileName: 'book.xlsx', cells: 0 }]);
+    expect(asked).toEqual([2]);
   });
 
   it('opens a file on the calling thread when no worker is given, with the same workbook', async () => {
@@ -64,13 +81,20 @@ describe('openFile', () => {
     for (let r = 0; r < 12; r++) for (const c of [0, 1]) expect(threaded.workbook.getSheet().getCell(r, c)?.value).toBe(overWorker.workbook.getSheet().getCell(r, c)?.value);
   });
 
-  it('is declined when the person says no to what the file would lose: the workbook is left alone and nothing is told but the question', async () => {
-    const { f, told, opened, workbook } = flow(await xlsxFile(3), { confirm: async () => false });
+  it('is declined when the person says no to what the file would lose: the workbook is left alone and the notice is taken away', async () => {
+    const { f, told, opened, workbook } = flow(await xlsxFile(3), { confirm: async () => false, inspect: async () => ({ format: 'xlsx', items: [{ id: 'x', label: 'x', state: 'lost' }] }) as never });
     workbook.getSheet().setCellValue(0, 0, 'mine');
     expect(await openFile(f)).toBe('declined');
     expect(opened).toEqual([]);
     expect(workbook.getSheet().getCell(0, 0)?.value).toBe('mine');
     expect(told[told.length - 1]).toBeUndefined();
+  });
+
+  it('takes the notice away when a host declines a file that loses nothing', async () => {
+    const { f, told, opened } = flow(await xlsxFile(2), { confirm: async () => false });
+    expect(await openFile(f)).toBe('declined');
+    expect(opened).toEqual([]);
+    expect(told).toEqual([{ phase: 'checking', fileName: 'book.xlsx', cells: 0 }, undefined]);
   });
 
   it('is cancelled by the person while the file is read: not an error, the workbook untouched, and the notice says so', async () => {

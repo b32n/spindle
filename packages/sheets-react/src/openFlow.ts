@@ -1,4 +1,4 @@
-import type { ImportLossReport } from '@b32nio/spindle-shared';
+import { hasImportLoss, type ImportLossReport } from '@b32nio/spindle-shared';
 import type { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { importWorkbookFile, inspectWorkbookFile, type SheetsFileImportOptions } from './file-io';
 import { openingFromProgress, type OpeningState } from './importProgress';
@@ -36,10 +36,15 @@ export async function openFile(flow: OpenFlow): Promise<OpenOutcome> {
     const inRoom = workbook.getCollabHandle() !== null;
     show({ phase: 'checking', fileName: file.name, cells: 0 });
     const report = await (flow.inspect ?? inspectWorkbookFile)(file, { inRoom });
-    // (the question has its own dialog: nothing of ours is in the way, and a decline leaves nothing to say)
-    show(undefined);
+    // the question has its own dialog (nothing of ours is in the way while it is shown, and a decline leaves nothing to say); without one the notice stays as it is, so its button
+    // is the same element from the check to the read (a click that lands as it is replaced is lost)
+    if (hasImportLoss(report)) show(undefined);
     if (controller.signal.aborted) throw cancelled();
-    if (!(await flow.confirm(file, report))) return 'declined';
+    if (!(await flow.confirm(file, report))) {
+      // (a host may decline a file that loses nothing: the notice would stay)
+      show(undefined);
+      return 'declined';
+    }
     show({ phase: 'reading', fileName: file.name, cells: 0 });
     const { warnings, loss } = await (flow.load ?? importWorkbookFile)(workbook, file, {
       ...flow.options,
