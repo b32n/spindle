@@ -25,6 +25,10 @@
       "require": "./dist/xlsx/index.js",
       "types": "./dist/xlsx/index.d.ts"
     },
+    "./xlsx/import-worker": {
+      "import": "./dist/xlsx/import-worker.js",
+      "default": "./dist/xlsx/import-worker.js"
+    },
     "./docx": {
       "import": "./dist/docx/index.esm.js",
       "require": "./dist/docx/index.js",

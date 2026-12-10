@@ -42,13 +42,29 @@ export type CutKind =
 interface Kind {
   label: string;
   /** What happens to what was cut; the first word is `lost` or `approximated`, as in the detector's items. */
-  effect: (limits: ImportLimits) => string;
+  effect: (limits: ImportLimits, memoryBytes?: number) => string;
 }
+
+/**
+ * What one cell is taken to cost, in bytes, when the `memoryBudget` option of an import turns a budget of memory into a number of cells (a
+ * design constant, not a measurement of any run: the benchmark of the worker, `scripts/xlsx-fidelity/bench-import.mts`, records what the
+ * reader peaked at for a given number of cells, and `documentation/import-loss.md` says how the constant was chosen). 512 bytes a cell makes
+ * a budget of 600 MiB (the plan's proposal for the worker) 1,228,800 cells.
+ */
+export const BYTES_PER_CELL = 512;
+
+/** The cells a budget of `bytes` of memory allows (`BYTES_PER_CELL` each, rounded down). */
+export const cellsWithin = (bytes: number): number => Math.floor(bytes / BYTES_PER_CELL);
+
+/** The cell limit as an item names it: `maxTotalCells`, or the memory budget that lowered it (the option that raises the limit is then the budget's). */
+const cellLimit = (l: ImportLimits, memoryBytes?: number): string =>
+  memoryBytes === undefined ? `maxTotalCells (${l.maxTotalCells})` : `the memoryBudget option (${memoryBytes} bytes at ${BYTES_PER_CELL} bytes a cell, ${l.maxTotalCells} cells)`;
+const raiseCells = (memoryBytes?: number): string => (memoryBytes === undefined ? RAISE : 'raise the memoryBudget option of the import (or leave it out)');
 
 const RAISE = 'raise it with the `limits` option of the import';
 
 const KINDS: Record<CutKind, Kind> = {
-  cells: { label: 'sheet(s) cut at the cell limit', effect: (l) => `lost: the cells past maxTotalCells (${l.maxTotalCells}) over the workbook were not imported; ${RAISE}` },
+  cells: { label: 'sheet(s) cut at the cell limit', effect: (l, m) => `lost: the cells past ${cellLimit(l, m)} over the workbook were not imported; ${raiseCells(m)}` },
   scan: { label: 'sheet(s) cut at the scan limit', effect: (l) => `lost: the rest of the sheet was not read after maxScannedElements (${l.maxScannedElements}) cell, row and column elements over the workbook; ${RAISE}` },
   sheets: { label: 'worksheet(s) not read', effect: (l) => `lost: the sheets past maxSheets (${l.maxSheets}) were not imported (the workbook's entries are read up to four times that); ${RAISE}` },
   rows: { label: 'row(s) with settings left out', effect: (l) => `approximated: the cells are kept, the height, hidden state and style of the rows past maxRows (${l.maxRows}) are not; ${RAISE}` },
@@ -57,7 +73,7 @@ const KINDS: Record<CutKind, Kind> = {
   extLst: { label: 'extension list(s) not kept', effect: (l) => `lost: the raw extensions (conditional formats, sparklines) past maxExtensionChars (${l.maxExtensionChars}) over the workbook, or over 8 Mi characters on a sheet, are not kept; ${RAISE}` },
   formulas: { label: 'formula(s) not imported', effect: (l) => `approximated: the value is kept, the formula is not (over 8192 characters, or past maxSheetFormulaChars (${l.maxSheetFormulaChars}) or maxFormulaChars (${l.maxFormulaChars}) of expanded shared formulas); ${RAISE}` },
   parts: { label: 'part(s) over the element limit', effect: (l) => `lost: not read, so the reader's defaults are used (more than maxPartElements (${l.maxPartElements}) elements or entries); ${RAISE}` },
-  sharedStrings: { label: 'part(s) of the shared strings not read', effect: (l) => `lost: the strings past maxTotalCells (${l.maxTotalCells}) and the formatting past maxPartElements (${l.maxPartElements}) runs are not kept; ${RAISE}` },
+  sharedStrings: { label: 'part(s) of the shared strings not read', effect: (l, m) => `lost: the strings past ${cellLimit(l, m)} and the formatting past maxPartElements (${l.maxPartElements}) runs are not kept; ${raiseCells(m)}` },
   relationships: { label: 'part(s) with relationships not read', effect: (l) => `lost: the relationships past maxRelationships (${l.maxRelationships}) over the workbook were not read, so links and comment parts through them are not found; ${RAISE}` },
   definedNames: { label: 'defined name(s) not kept', effect: (l) => `lost: the names past maxPartElements (${l.maxPartElements}) were not read; ${RAISE}` },
   sheetNames: { label: 'sheet name(s) cut at 255 characters', effect: () => 'approximated: the name is shortened (Excel allows 31 characters)' },
@@ -89,7 +105,11 @@ interface Tally {
 export class LimitLoss {
   private readonly tallies = new Map<CutKind, Tally>();
 
-  constructor(private readonly limits: ImportLimits) {}
+  /** `memoryBytes`: the memory budget that set `limits.maxTotalCells` (the cell items name it instead of `maxTotalCells`); absent when the limit is the caller's own. */
+  constructor(
+    private readonly limits: ImportLimits,
+    private readonly memoryBytes?: number
+  ) {}
 
   /** Count `n` (default one) cut things of `kind`, in `where` (a sheet or part name, quoted shortened; the first few are listed; none for a cut that has no place). Returns whether this is the first of its kind. */
   add(kind: CutKind, where = '', n = 1): boolean {
@@ -115,7 +135,7 @@ export class LimitLoss {
     for (const [kind, { label, effect }] of Object.entries(KINDS) as Array<[CutKind, Kind]>) {
       const tally = this.tallies.get(kind);
       if (tally === undefined) continue;
-      const text = effect(this.limits);
+      const text = effect(this.limits, this.memoryBytes);
       items.push({
         id: 'xlsx.package.sizeLimit',
         label,

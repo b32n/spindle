@@ -6,8 +6,10 @@
  * - `not-a-package`: not an OOXML package at all (empty, another format, another office suite's file)
  * - `size-limit`: over one of the import limits (package, entries, part, total, compression ratio)
  * - `corrupt`: damaged, truncated, or holding an unsafe part name
+ * - `cancelled`: the caller aborted the import (the `signal` of the worker import, S20)
+ * - `worker-failed`: the import worker died, stopped answering or broke the chunk protocol (the file may be fine: nothing was read to the end)
  */
-export type ImportErrorCode = 'encrypted' | 'legacy-binary' | 'not-a-package' | 'size-limit' | 'corrupt';
+export type ImportErrorCode = 'encrypted' | 'legacy-binary' | 'not-a-package' | 'size-limit' | 'corrupt' | 'cancelled' | 'worker-failed';
 
 export class ImportError extends Error {
   readonly code: ImportErrorCode;

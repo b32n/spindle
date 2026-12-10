@@ -132,7 +132,20 @@ const commentRels = (...kinds: Array<[kind: string, target: string]>): Record<st
 const notesPart = (comments: string): string => `<comments ${MAIN_NS}><authors><author>A</author></authors><commentList>${comments}</commentList></comments>`;
 const threadedPart = (comments: string): string => `<ThreadedComments xmlns="http://schemas.microsoft.com/office/spreadsheetml/2018/threadedcomments">${comments}</ThreadedComments>`;
 
+/** `n` distinct shared strings of 1,030 characters each (a number and 1,023 characters of filler), as the body of a shared strings part. */
+const longDistinctStrings = (n: number): string => {
+  const tail = filler(1_023);
+  return rep(n, (i) => `<si><t>${i.toString().padStart(7, '0')}${tail}</t></si>`);
+};
+
 export const SHAPES = {
+  // shared strings that the worker's string table carries (S20): 130,000 distinct strings of 1,030 characters (about 134 MB of XML in a package of about a megabyte), none of them used by a cell,
+  // and the same strings each used by one cell of a sheet
+  'sst-130k-long-unused': () => strings(longDistinctStrings(130_000)),
+  'sst-130k-long-cells': () => ({
+    ...strings(longDistinctStrings(130_000)),
+    'xl/worksheets/sheet1.xml': sheet(rep(130_000, (i) => `<row r="${i + 1}"><c r="A${i + 1}" t="s"><v>${i}</v></c></row>`)),
+  }),
   // hyperlinks and filters (S10): 100,000 links over 100 external relationships (65,530 kept), 300,000 values in one filter column (past the budget: the column is dropped), 16,384 filter columns
   'links-100k-100rels': () => ({
     'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS} ${REL_NS}><sheetData>${rep(100_000, (i) => `<row r="${i + 1}"><c r="A${i + 1}"><v>${i}</v></c></row>`)}</sheetData><hyperlinks>${rep(100_000, (i) => `<hyperlink ref="A${i + 1}" r:id="x${i % 100}"/>`)}</hyperlinks></worksheet>`,
@@ -332,7 +345,7 @@ export const SHAPES = {
 
 export type ShapeName = keyof typeof SHAPES;
 
-const LEVEL_1: ReadonlySet<ShapeName> = new Set<ShapeName>(['dimension-120mb', 'sheets-500x1mb', 'cols-300x16k', 'extlst-12x8mib', 'rels-4x400k-other', 'rels-3x400k-links', 'cells-4x1500k', 'empty-cells-4x5m']);
+const LEVEL_1: ReadonlySet<ShapeName> = new Set<ShapeName>(['dimension-120mb', 'sheets-500x1mb', 'cols-300x16k', 'extlst-12x8mib', 'rels-4x400k-other', 'rels-3x400k-links', 'cells-4x1500k', 'empty-cells-4x5m', 'sst-130k-long-unused', 'sst-130k-long-cells']);
 
 /** The package of a shape (compressed as a hostile file would be): the base package with the shape's parts in place of its own. */
 export async function buildShape(name: ShapeName): Promise<Uint8Array> {

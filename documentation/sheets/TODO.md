@@ -151,7 +151,7 @@ statistical, date/time, information, financial, reference and array categories
       grid; Enter on "More tools" opens a menu no key reaches.
 
 - [ ] **Loading a formula-heavy file into the editor is slow** (found in the S2b review; engine code, outside the reader, so not fixed there;
-      candidate owner S20, the scale and worker work). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s
+      S20 moved the reader into a worker, which does not change this: the cost is in `setData` on the page's thread). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s
       recalculation takes: 20,000 array formulas, each `<f t="array" ref="A{i}:Z{i+999}">` (a 276 KB zip), 110 s (5,000 took 5.8 s: quadratic;
       the time is in `getCell` and `collectDependencies`); 1,000,000 ordinary formulas (a 7 MB zip) 82 s and 2.1 GB of process memory; 1,000
       sheets each with one formula naming the next sheet's cell 33 s (400 took 4.6 s; `applyOperator` and `getSheetIdByName`). Until then a
@@ -339,6 +339,10 @@ month/weekday name lists and text patterns), **CSV and XLSX import/export** (wit
 229-function formula engine with dynamic arrays, and formula autocomplete with
 parameter help.
 
+## Launch blockers
+
+- [ ] **CHART-PAINT-COST (must be done before the 0.6.0 launch)**: the #300 caps (a pie of at most 5 slices, chart paint cost 40, a clip of one path of 4 segments) are a stopgap. Real workbooks have pies with more than 5 slices and line charts that are now placeholders. Make the chart and clip paint itself cheaper on WebKit (profile the first paint: path batching, no per-slice layers or filters, cache the gradient and clip), then raise the caps back to at least 12 slices and the earlier line-chart set, with every first paint under 250 ms and the WebKit median at or under 166 ms. This belongs to the sheets plan item for chart rendering.
+
 ## Data validation (S18): open items
 
 Each is unowned (no later plan entry covers it) unless it says otherwise.
@@ -351,4 +355,14 @@ Each is unowned (no later plan entry covers it) unless it says otherwise.
 - [ ] **`allowBlank` and `imeMode` have no effect** (S18): both are kept and written back; clearing a cell is never stopped, and the editor has no input method to set.
 - [ ] **A relative list source is read for every cell of the rule** (S18). A dependent list (`C1:C2` relative to the cell) is correct but runs once for each cell of a paste; the work of an operation is bounded (`MAX_DV_WORK_PER_OP`) and an operation over it is told.
 - [ ] **COVER-CANVASGRID: most of `CanvasGrid.tsx` has no jest coverage** (S18). `canvasGridDv.test.tsx` now mounts it with the mini renderer, so it is in lcov and the lines S18 added are hit, but the drawing, pointer, keyboard, fill and resize code that was there before is not exercised under node; a jsdom or browser-level unit test would cover it.
+
+## Import in a worker (S20): open items
+
+No later plan entry covers any of these unless it says otherwise.
+
+- [ ] **L10-IMPORT-MAIN-THREAD: the loss scan and the model build still run on the page's thread, and each is one task** (S20; the plan's launch bar L10, "longest main-thread task <= 200 ms", is not met by the worker alone and must be met before the 0.6.0 launch). Moving the reader into a worker takes the reader's share off the page's thread. What must still move off it, or be cut into slices of at most 200 ms: `detectXlsxLoss` (it takes functions of the formula engine, which a worker does not have, so it cannot be moved as it is; the editor runs it twice, the dialog's pre-check and then the import) and the build of the editor's model (`toWorkbookData`, `setData`). Shapes of a fix: a worker script of sheets-core that carries the engine's callbacks and runs the scan beside the read; the scan reused between the pre-check and the import; the model built in slices.
+- [ ] **A sheet's cells are all in the worker's memory before they are sent** (S20). The worker lets go of a sheet's cells when it has sent them, so it holds one sheet at a time, but a single sheet of a million cells is held whole (the reader builds the sheet's cell map before its shared formulas, links and merges are applied to it), and the page then holds a second copy as the chunks arrive: peak process memory with the worker is not lower than on the calling thread for a one-sheet file. Streaming cells out of the sheet reader needs those later steps to work on a stream.
+- [ ] **The chunk queue on the page is not back-pressured** (S20, a design constant). `serve.ts` posts every chunk without waiting for the page to take the earlier ones, so the page's queue of chunks holds up to the whole result at once; it is bounded only by the import limit (`maxTotalCells`) and the memory budget (`memoryBudget`, `BYTES_PER_CELL` 512), which refuse a file before the worker is started and abort it as the cells arrive. A credit or acknowledgement scheme between the two sides would bound the queue to a few chunks.
+- [ ] **The result is equal in value, not in identity or frozenness** (S20, a documented difference). The reader returns some objects shared between places and frozen (the parsed relationships are frozen); across the worker's messages they arrive as separate, unfrozen copies. The differential tests compare the canonical form (values, key order, map order), which does not see identity or frozenness; nothing in the editor depends on either.
+- [ ] **Node drains a port's queue in one turn** (S20, the benchmark only). In Node a `MessagePort` delivers every message that is queued in one task, so the gap meter of `bench-import.mts` shows the page side's whole share as one block in worker mode; a browser delivers each message as a task of its own. Do not read the Node gap as a browser's longest task.
 

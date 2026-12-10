@@ -1,8 +1,9 @@
-import type { SpreadsheetImportResult, SpreadsheetSheet, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
 import { foldSheetName, withSuffix } from '@b32nio/spindle-shared';
 import { ImportError, toImportError } from '../common/import-error';
 import { resolveLimits, type ImportLimits } from '../common/safe-zip';
 import { abbreviate, CappedWarnings } from './read/capped';
+import { cellsWithin } from './read/limit-loss';
 import { CommentReader } from './read/comments';
 import { OpaqueReader } from './opaque/reader';
 import { XlsxPackage } from './read/package';
@@ -13,6 +14,24 @@ import { findWorkbookPart, isBinaryWorkbook } from './read/workbook';
 export interface ImportXlsxOptions {
   /** Overrides of the import limits (`DEFAULT_IMPORT_LIMITS`). */
   limits?: Partial<ImportLimits>;
+  /**
+   * The most memory, in bytes, the import should spend on cells (S20). It is turned into a cell limit at `BYTES_PER_CELL` (512) bytes a cell
+   * and applied as `maxTotalCells` where that is the lower of the two; what it cuts is reported like `maxTotalCells` (`xlsx.package.sizeLimit`,
+   * naming this option). A design constant, not a promise about the process: the strings, styles and kept parts have limits of their own.
+   * Absent, or not a number from 0 up (`NaN`, negative, infinite): no budget.
+   */
+  memoryBudget?: number;
+}
+
+/**
+ * Where the cells of a sheet go when it is finished (the worker, S20): called with the sheet's place among the sheets read and its cells, which the
+ * reader then lets go (the sheet in `sheets` keeps an empty `cells` map in the same place). The rest of a sheet is only final when the package has been read
+ * (the kept content gives a sheet its `sheetId` last), so the sheets themselves are the result's, without cells, and the reader holds one sheet's cells at a time.
+ */
+export interface SheetSink {
+  /** The most worksheets that will be read (an upper bound: a repeated part is skipped), before the first. */
+  begin(sheetsTotal: number): void;
+  cells(index: number, cells: Map<string, SpreadsheetCell>): void;
 }
 
 /**
@@ -24,20 +43,38 @@ export interface ImportXlsxOptions {
  * Beyond what the editor uses (`sheets`, `activeSheetIndex`, `warnings`) the result carries the workbook, styles, shared strings
  * and theme, and each sheet its `details`.
  */
-export async function importXlsx(bytes: Uint8Array, options: ImportXlsxOptions = {}): Promise<SpreadsheetImportResult> {
+export function importXlsx(bytes: Uint8Array, options: ImportXlsxOptions = {}): Promise<SpreadsheetImportResult> {
+  return importXlsxInto(bytes, options);
+}
+
+/** `importXlsx`, handing each sheet to `sink` instead of keeping it (the worker's reader: same limits, same warnings, same loss). */
+export async function importXlsxInto(bytes: Uint8Array, options: ImportXlsxOptions, sink?: SheetSink): Promise<SpreadsheetImportResult> {
   try {
-    const pkg = await XlsxPackage.open(bytes, { limits: options.limits });
+    const { limits: limitOptions, memoryBytes } = withMemoryBudget(options);
+    const pkg = await XlsxPackage.open(bytes, { limits: limitOptions, memoryBytes });
     const workbookPart = await findWorkbookPart(pkg);
     if (isBinaryWorkbook(pkg, workbookPart)) {
       throw new ImportError('legacy-binary', 'This is a binary Excel workbook (.xlsb), which cannot be opened. In Excel, use Save As and choose Excel Workbook (.xlsx).');
     }
-    return await readPackage(pkg, resolveLimits(options.limits));
+    return await readPackage(pkg, resolveLimits(limitOptions), sink);
   } catch (e) {
     throw toImportError(e);
   }
 }
 
-async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<SpreadsheetImportResult> {
+/**
+ * The limits an import runs with: the caller's, with the cell limit lowered to what `memoryBudget` allows when that is the lower of the two (never raised).
+ * `memoryBytes` is the budget when it is what set the limit (the loss items then name it), else `undefined`.
+ */
+export function withMemoryBudget(options: ImportXlsxOptions): { limits: Partial<ImportLimits> | undefined; memoryBytes: number | undefined } {
+  const budget = options.memoryBudget;
+  if (typeof budget !== 'number' || !Number.isFinite(budget) || budget < 0) return { limits: options.limits, memoryBytes: undefined };
+  const cap = cellsWithin(budget);
+  if (cap >= resolveLimits(options.limits).maxTotalCells) return { limits: options.limits, memoryBytes: undefined };
+  return { limits: { ...options.limits, maxTotalCells: cap }, memoryBytes: budget };
+}
+
+async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetSink): Promise<SpreadsheetImportResult> {
   // a workbook part that is not XML (or has too many elements) leaves nothing to read (any other damaged part is a warning)
   const parts = await readWorkbookParts(pkg, { strict: true });
   const warnings: string[] = [];
@@ -57,6 +94,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
   // where each workbook sheet that has a tab (by its place in the workbook) went in `sheets`, for the active tab: a hidden sheet is never the active one
   const placed = new Map<number, number>();
   const positions: number[] = [];
+  sink?.begin(Math.min(limits.maxSheets, parts.workbook.sheets.filter((r) => r.kind === 'worksheet' && r.part !== undefined).length));
   for (const [position, ref] of parts.workbook.sheets.entries()) {
     // only worksheets are read (a chart sheet has no cells), and one whose part is missing was already reported by the package
     if (ref.kind !== 'worksheet' || ref.part === undefined) continue;
@@ -102,6 +140,10 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits): Promise<Spre
     await opaque.sheet(ref, sheet, ref.commentParts.comments !== undefined || ref.commentParts.threadedComments.length > 0);
     if (sheet.visibility === undefined) placed.set(position, sheets.length);
     positions.push(position);
+    if (sink !== undefined) {
+      sink.cells(sheets.length, sheet.cells);
+      sheet.cells = new Map();
+    }
     sheets.push(sheet);
   }
   sheetWarnings.close();

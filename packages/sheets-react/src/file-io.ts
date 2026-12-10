@@ -85,8 +85,17 @@ function assertCsvSize(file: File): void {
   }
 }
 
+type XlsxImportOptions = NonNullable<Parameters<typeof importFromXlsx>[2]>;
+
+/**
+ * What an .xlsx import can do in a worker (S20; see `documentation/import-worker.md`): `createWorker` makes the worker that reads the file off the page's thread
+ * (without it the file is read on the calling thread), `onProgress` hears how far the read is, `signal` cancels it (an `ImportError` with `code` `cancelled`,
+ * the workbook untouched), `memoryBudget` bounds what the read spends on cells (bytes; what it cuts is in `loss`), and the others tune the chunks and the timeouts.
+ */
+export type SheetsWorkerImportOptions = Pick<XlsxImportOptions, 'createWorker' | 'onProgress' | 'signal' | 'memoryBudget' | 'chunkCells' | 'startTimeoutMs' | 'stallTimeoutMs'>;
+
 /** What `importWorkbookFile` takes besides the file. */
-export interface SheetsFileImportOptions {
+export interface SheetsFileImportOptions extends SheetsWorkerImportOptions {
   /**
    * The XLSX reader's limits (a partial `ImportLimits`: `maxTotalCells`, `maxSheets`, `maxScannedElements`, `maxRanges`...; see the
    * type in `@b32nio/spindle-io` and `documentation/import-loss.md`) over the defaults. What a limit cuts from the file is in the
@@ -118,6 +127,15 @@ export interface SheetsFileImportOptions {
   replaceSharedWorkbook?: boolean;
 }
 
+/** The options of the worker that were given (an absent one stays absent: the reader's own defaults apply). */
+export function workerOptions(options: SheetsWorkerImportOptions): SheetsWorkerImportOptions {
+  const out: SheetsWorkerImportOptions = {};
+  for (const key of ['createWorker', 'onProgress', 'signal', 'memoryBudget', 'chunkCells', 'startTimeoutMs', 'stallTimeoutMs'] as const) {
+    if (options[key] !== undefined) (out as Record<string, unknown>)[key] = options[key];
+  }
+  return out;
+}
+
 /**
  * Replace `workbook`'s contents with the file's contents. Format is chosen by
  * extension: .xlsx and the legacy .xls go to the XLSX reader (which answers .xls
@@ -140,6 +158,7 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
       ...(options.maxArrayCells !== undefined ? { maxArrayCells: options.maxArrayCells } : {}),
       ...(options.maxStyles !== undefined ? { maxStyles: options.maxStyles } : {}),
       ...(options.recalculateOnLoad ? { recalculateOnLoad: true } : {}),
+      ...workerOptions(options),
     });
   }
   if (ext === 'csv') {

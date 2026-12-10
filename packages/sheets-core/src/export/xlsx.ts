@@ -1,5 +1,5 @@
 import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport, SpreadsheetExportMetadata, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
-import type { ImportXlsxOptions } from '@b32nio/spindle-io/xlsx';
+import type { ImportInWorkerOptions } from '@b32nio/spindle-io/xlsx';
 
 // The XLSX reader/writer lives in the separate @b32nio/spindle-io package; load it on first use so
 // hosts that never open or save the format don't pay for its dependencies.
@@ -374,8 +374,12 @@ function toFileValue(value: SpreadsheetCell['value']): SpreadsheetCell['value'] 
 // Import
 // ---------------------------------------------------------------------------
 
-/** What `importFromXlsx` takes: the reader's options, and whether to recalculate every formula the engine can evaluate instead of keeping the results the file saved. */
-export type ImportFromXlsxOptions = ImportXlsxOptions & {
+/**
+ * What `importFromXlsx` takes: the reader's options (`limits`, `memoryBudget`), the worker's (`createWorker`, `onProgress`, `signal`, `chunkCells`, the timeouts: see
+ * `ImportInWorkerOptions`; with no `createWorker` the file is read on the calling thread), and whether to recalculate every formula the engine can evaluate instead of
+ * keeping the results the file saved.
+ */
+export type ImportFromXlsxOptions = ImportInWorkerOptions & {
   /**
    * Recalculate every formula the engine can evaluate on load (default `false`: the file's saved results are shown and a formula
    * is recalculated when a precedent changes or the user edits it). A formula the engine cannot evaluate keeps its saved
@@ -422,8 +426,14 @@ export async function importFromXlsx(
   const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, ...readerOptions } = options;
   const maxStyles = resolveMaxStyles(maxStylesOption);
   // the importer is the one that refuses unsafe files (an `ImportError`), so it goes first: no point scanning what is refused
-  const result = await io.importXlsx(bytes, readerOptions);
+  const result = await io.importXlsxInWorker(bytes, readerOptions);
+  // (the signal is the caller's: past the read it still ends the import, before anything is changed)
+  const cancelled = (): void => {
+    if (readerOptions.signal?.aborted) throw new io.ImportError('cancelled', 'The import was cancelled.');
+  };
+  cancelled();
   const detected = await io.detectXlsxLoss(bytes, lossOptions(io));
+  cancelled();
   // what the import limits cut is only known to the reader, so its items join the detector's: the host gets one report
   const withLimits: ImportLossReport = result.limitLoss?.length ? { ...detected, items: [...detected.items, ...result.limitLoss] } : detected;
   const loss = workbook.getCollabHandle() === null ? withLimits : withRoomNote(withLimits);

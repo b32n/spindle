@@ -22,6 +22,8 @@ module.exports = {
           // resolver handles the runtime require via the same map.
           paths: {
             '@b32nio/spindle-shared/react': ['../shared/src/react/index.ts'],
+            // (types only: what the import options of sheets-core name comes from the io package)
+            '@b32nio/spindle-io/xlsx': ['../io/dist/xlsx/index.d.ts'],
           },
         },
       },

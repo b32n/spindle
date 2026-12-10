@@ -179,6 +179,10 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-21 | importConfirmation 'never' imports without asking | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
 | S-FIO-22 | a host callback decides instead of the dialog (headless API) | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
 | S-FIO-23 | a report with kept parts groups "kept, not editable" apart from "will be lost" | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
+| S-IMP-01 | the 100,000-row file shows its progress and a Cancel button while the worker holds it, the editor takes a click and a key meanwhile, and the data is there when it is done | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-02 | Cancel stops the open: the workbook is as it was, the notice says so and can be dismissed, and a new open works | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-03 | a page that cannot make a worker reads the file on its own thread, with the same data | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-04 | without ?importWorker no worker is made: the file is read on the page's thread as before | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
 | S-KBD-01 | navigate, enter data and a formula, format by shortcut and undo without the mouse | covered |  |  | `e2e/sheets/keyboard.spec.ts` |
 | S-KBD-02 | Tab reaches the toolbar, the formula bar and the grid, each with a visible focus indicator | covered |  |  | `e2e/sheets/keyboard.spec.ts` |
 | S-KBD-03 | the Insert link dialog opens from a focused button, fills and submits with keys, and Escape cancels | covered |  |  | `e2e/sheets/keyboard.spec.ts` |
@@ -564,7 +568,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 500
+- covered: 504
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5
