@@ -22,7 +22,7 @@ describe('CanvasGrid judges a paste of text and mounts the dropdown', () => {
   });
 
   it('writes the cells of a paste from outside the grid that the validation allows, and tells what it left out; a paste of cells copied inside the grid and a fill are not judged', () => {
-    expect(grid).toContain('onNotice?.(pasteTextRows(workbook, rows, pasteTarget, sheet));');
+    expect(grid).toContain('const notice = pasteTextRows(workbook, rows, pasteTarget, sheet); onNotice?.(notice);');
     // (the internal paste and the fill do not go through it)
     const internal = grid.slice(grid.indexOf('const pasteInternalClipboard'), grid.indexOf('const handlePaste'));
     expect(internal).not.toContain('pasteTextRows');

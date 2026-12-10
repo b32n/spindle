@@ -1082,7 +1082,8 @@ export const CanvasGrid = memo(function CanvasGrid({
       const rows = parseTsv(text);
       if (rows.length === 0) return;
       // (S18: a paste from outside the grid is judged by the data validation of the sheet, a paste of cells copied inside it and a fill are not, as in Excel)
-      onNotice?.(pasteTextRows(workbook, rows, pasteTarget, sheet));
+      const notice = pasteTextRows(workbook, rows, pasteTarget, sheet);
+      onNotice?.(notice);
       onContentChange?.();
       return;
     }
