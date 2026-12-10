@@ -14,23 +14,21 @@ const read = (file: string): string => squash(stripComments(readFileSync(join(__
 describe('CanvasGrid judges a paste of text and mounts the dropdown', () => {
   const grid = read('CanvasGrid.tsx');
 
-  it('imports the overlay and judgePasted, and takes the two callbacks', () => {
+  it('imports the overlay and pasteTextRows, and takes the two callbacks', () => {
     expect(grid).toMatch(/import \{ DataValidationOverlay \} from '\.\/DataValidationOverlay'/);
-    expect(grid).toMatch(/import \{ judgePasted \} from '\.\/dvEntry'/);
+    expect(grid).toMatch(/import \{ pasteTextRows \} from '\.\/dvEntry'/);
     expect(grid).toContain('onPickListValue?: (cell: CellPosition, text: string) => void;');
     expect(grid).toContain('onNotice?: (text: string | undefined) => void;');
   });
 
   it('writes the cells of a paste from outside the grid that the validation allows, and tells what it left out; a paste of cells copied inside the grid and a fill are not judged', () => {
-    expect(grid).toContain('const judged = judgePasted(workbook, undefined, wanted);');
-    expect(grid).toContain('for (const { row: targetRow, col: targetCol, raw: value } of judged.allowed) {');
-    expect(grid).toContain('onNotice?.(judged.notice);');
+    expect(grid).toContain('onNotice?.(pasteTextRows(workbook, rows, pasteTarget, sheet));');
     // (the internal paste and the fill do not go through it)
     const internal = grid.slice(grid.indexOf('const pasteInternalClipboard'), grid.indexOf('const handlePaste'));
-    expect(internal).not.toContain('judgePasted');
+    expect(internal).not.toContain('pasteTextRows');
     const from = grid.indexOf('const fillLine');
     expect(from).toBeGreaterThan(0);
-    expect(grid.slice(from, grid.indexOf('setIsFilling(false);', from))).not.toContain('judgePasted');
+    expect(grid.slice(from, grid.indexOf('setIsFilling(false);', from))).not.toContain('pasteTextRows');
   });
 
   it('mounts the overlay over the canvas with the active cell, whether the editor is open, read only, the pick callback and the scroll and the size of the box', () => {

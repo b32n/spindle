@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import type { DvRule, SheetImpl } from '@b32nio/spindle-sheets-core';
-import { MAX_NOTICE_CHARS, dvChoices, dvOutcome, dvToldOf, judgePasted, judgeTyped, timeCellOf, writePicked, type DvStyle } from './dvEntry';
+import { MAX_NOTICE_CHARS, dvChoices, dvOutcome, dvToldOf, judgePasted, judgeTyped, pasteCellsOf, pasteTextRows, timeCellOf, writePicked, type DvStyle } from './dvEntry';
 
 function book(rules: Array<Partial<DvRule> & { type: DvRule['type'] }>, rows = 50): { wb: WorkbookImpl; sheet: SheetImpl } {
   const wb = new WorkbookImpl('b', 'B');
@@ -167,5 +167,50 @@ describe('a typed time', () => {
   it('is nothing for text that is not a time', () => {
     expect(timeCellOf(undefined, undefined, '25:00')).toBeNull();
     expect(timeCellOf(undefined, undefined, 'ten')).toBeNull();
+  });
+});
+
+describe('the cells a paste of text covers', () => {
+  const bounds = { rowCount: 3, colCount: 3 };
+  it('are the cells of the table from the target, in rows, and the table may have rows of different lengths', () => {
+    expect(pasteCellsOf([['a', 'b'], ['c']], { row: 1, col: 1 }, bounds)).toEqual([
+      { row: 1, col: 1, raw: 'a' },
+      { row: 1, col: 2, raw: 'b' },
+      { row: 2, col: 1, raw: 'c' },
+    ]);
+  });
+
+  it('leave out what is below or right of the sheet, and what is above or left of it', () => {
+    expect(pasteCellsOf([['a', 'b'], ['c', 'd']], { row: 2, col: 2 }, bounds)).toEqual([{ row: 2, col: 2, raw: 'a' }]);
+    expect(pasteCellsOf([['a', 'b'], ['c', 'd']], { row: -1, col: -1 }, bounds)).toEqual([{ row: 0, col: 0, raw: 'd' }]);
+    expect(pasteCellsOf([], { row: 0, col: 0 }, bounds)).toEqual([]);
+  });
+});
+
+describe('a paste of text', () => {
+  const bounds = { rowCount: 50, colCount: 5 };
+  it('writes an empty text as a cleared cell, = as a formula, a number as a number and the rest as text, and tells nothing when there is no rule', () => {
+    const { wb } = book([]);
+    wb.setCellValue(undefined, 0, 0, 'old');
+    const told = pasteTextRows(wb, [['', '=1+1', '7', ' ', 'x', '1e999']], { row: 0, col: 0 }, bounds);
+    expect(told).toBeUndefined();
+    expect(wb.getCell(undefined, 0, 0)?.value ?? null).toBeNull();
+    expect(wb.getCell(undefined, 0, 1)?.formula).toBe('=1+1');
+    expect(wb.getCell(undefined, 0, 2)?.value).toBe(7);
+    expect(wb.getCell(undefined, 0, 3)?.value).toBe(' ');
+    expect(wb.getCell(undefined, 0, 4)?.value).toBe('x');
+  });
+
+  it('writes only what the validation allows, in one batch, and tells what it left out; an infinite number stays text', () => {
+    const { wb } = book([whole()]);
+    const told = pasteTextRows(wb, [['5'], ['99'], ['abc'], ['3']], { row: 0, col: 0 }, bounds);
+    expect(told).toMatch(/2 values were not pasted/);
+    expect(wb.getCell(undefined, 0, 0)?.value).toBe(5);
+    expect(wb.getCell(undefined, 1, 0)).toBeUndefined();
+    expect(wb.getCell(undefined, 2, 0)).toBeUndefined();
+    expect(wb.getCell(undefined, 3, 0)?.value).toBe(3);
+    const { wb: plain } = book([]);
+    pasteTextRows(plain, [['1e999']], { row: 0, col: 0 }, bounds);
+    expect(plain.getCell(undefined, 0, 0)?.value).toBe('1e999');
   });
 });

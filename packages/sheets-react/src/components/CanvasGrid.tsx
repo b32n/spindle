@@ -20,7 +20,7 @@ import { ObjectOverlay } from './ObjectOverlay';
 import { useCfPainter } from './useCfPainter';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
 import { DataValidationOverlay } from './DataValidationOverlay';
-import { judgePasted } from './dvEntry';
+import { pasteTextRows } from './dvEntry';
 
 export type ContextMenuType =
   | { type: 'cell'; cell: CellPosition; x: number; y: number }
@@ -1081,31 +1081,8 @@ export const CanvasGrid = memo(function CanvasGrid({
     if (text && text.trim() !== '') {
       const rows = parseTsv(text);
       if (rows.length === 0) return;
-      // the cells the text covers, and what a data validation of the sheet allows of them (S18: a paste from outside the grid is judged, a paste of cells copied inside it and a fill are not, as in Excel)
-      const wanted: Array<{ row: number; col: number; raw: string }> = [];
-      for (let rowOffset = 0; rowOffset < rows.length; rowOffset++) {
-        for (let colOffset = 0; colOffset < rows[rowOffset].length; colOffset++) {
-          const targetRow = pasteTarget.row + rowOffset;
-          const targetCol = pasteTarget.col + colOffset;
-          if (targetRow < 0 || targetRow >= sheet.rowCount || targetCol < 0 || targetCol >= sheet.colCount) continue;
-          wanted.push({ row: targetRow, col: targetCol, raw: rows[rowOffset][colOffset] });
-        }
-      }
-      const judged = judgePasted(workbook, undefined, wanted);
-      workbook.batch(() => {
-        for (const { row: targetRow, col: targetCol, raw: value } of judged.allowed) {
-          if (value === '') {
-            workbook.setCellValue(undefined, targetRow, targetCol, null);
-          } else if (value.startsWith('=')) {
-            workbook.setFormula(undefined, targetRow, targetCol, value);
-          } else {
-            const numValue = Number(value);
-            const valueToStore = value.trim() !== '' && !isNaN(numValue) && isFinite(numValue) ? numValue : value;
-            workbook.setCellValue(undefined, targetRow, targetCol, valueToStore);
-          }
-        }
-      });
-      onNotice?.(judged.notice);
+      // (S18: a paste from outside the grid is judged by the data validation of the sheet, a paste of cells copied inside it and a fill are not, as in Excel)
+      onNotice?.(pasteTextRows(workbook, rows, pasteTarget, sheet));
       onContentChange?.();
       return;
     }

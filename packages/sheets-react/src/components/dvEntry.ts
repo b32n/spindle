@@ -128,3 +128,44 @@ export function timeCellOf(existing: Cell | undefined, shown: CellFormat | undef
   }
   return cell;
 }
+
+/** The room a paste has: the cells of the sheet (`rowCount` rows, `colCount` columns). */
+export interface PasteBounds {
+  rowCount: number;
+  colCount: number;
+}
+
+/** The cells a table of text covers from `target`, row by row, leaving out those outside the sheet. */
+export function pasteCellsOf(rows: readonly (readonly string[])[], target: { row: number; col: number }, bounds: PasteBounds): Array<{ row: number; col: number; raw: string }> {
+  const wanted: Array<{ row: number; col: number; raw: string }> = [];
+  for (let rowOffset = 0; rowOffset < rows.length; rowOffset++) {
+    for (let colOffset = 0; colOffset < rows[rowOffset].length; colOffset++) {
+      const row = target.row + rowOffset;
+      const col = target.col + colOffset;
+      if (row < 0 || row >= bounds.rowCount || col < 0 || col >= bounds.colCount) continue;
+      wanted.push({ row, col, raw: rows[rowOffset][colOffset] });
+    }
+  }
+  return wanted;
+}
+
+/**
+ * Paste a table of text from outside the grid at `target`: the cells the data validation allows are written (an empty text clears the cell, `=` starts a formula, a number is a number, the rest is text), in one batch;
+ * the others are not. Returns what is told of it (`undefined` for nothing).
+ */
+export function pasteTextRows(workbook: WorkbookImpl, rows: readonly (readonly string[])[], target: { row: number; col: number }, bounds: PasteBounds): string | undefined {
+  const judged = judgePasted(workbook, undefined, pasteCellsOf(rows, target, bounds));
+  workbook.batch(() => {
+    for (const { row, col, raw } of judged.allowed) {
+      if (raw === '') {
+        workbook.setCellValue(undefined, row, col, null);
+      } else if (raw.startsWith('=')) {
+        workbook.setFormula(undefined, row, col, raw);
+      } else {
+        const numValue = Number(raw);
+        workbook.setCellValue(undefined, row, col, raw.trim() !== '' && !isNaN(numValue) && isFinite(numValue) ? numValue : raw);
+      }
+    }
+  });
+  return judged.notice;
+}
