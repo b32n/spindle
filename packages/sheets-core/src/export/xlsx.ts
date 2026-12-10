@@ -36,6 +36,8 @@ import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaque
 import { foldSheetName } from '../sheet-names';
 import { MAX_CF_FORMULA_CHARS } from '../conditional-format';
 import { cfCutItem, cfFormulaUsable, exportCfBlocks, importCfBlocks, mapCfBlockFormulas, roomCfItem } from './xlsx-conditional-format';
+import { MAX_DV_FORMULA_CHARS } from '../data-validation';
+import { dvCutItem, exportDvRules, importDvRules, mapDvFormulaTexts, roomDvItem } from './xlsx-data-validation';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
@@ -145,6 +147,8 @@ function nameSheetsForFile(sheets: SpreadsheetSheet[], onWarning?: (message: str
     for (const cell of sheet.cells.values()) if (cell.formula) cell.formula = renameSheetsInFormulaText(cell.formula, renames);
     // (the formulas of the conditional format rules name the sheets as the file does too)
     if (sheet.conditionalFormats) mapCfBlockFormulas(sheet.conditionalFormats, (text) => renameSheetsInFormulaText(text, renames));
+    // (and those of the data validations)
+    if (sheet.dataValidations) mapDvFormulaTexts(sheet.dataValidations, (text) => renameSheetsInFormulaText(text, renames));
   });
   renamed.slice(0, MAX_EXPORT_WARNINGS).forEach(({ from, to }) => onWarning?.(`The sheet "${from.slice(0, 64)}" is named "${to}" in the file: a name has at most 31 characters, none of [ ] : * ? / \\, no apostrophe at either end, is not "History" and differs from every other name in upper and lower case.`));
   if (renamed.length > MAX_EXPORT_WARNINGS) onWarning?.(`${renamed.length - MAX_EXPORT_WARNINGS} more sheets were renamed in the file in the same way.`);
@@ -252,6 +256,8 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
 
   // the conditional formats, by where their ranges are now, their formulas as text relative to the cell their first range starts at
   const conditionalFormats = exportCfBlocks(sheet, workbook._sheetResolver());
+  // the data validations, by where their ranges are now, their formulas as text relative to the cell their first range starts at
+  const dataValidations = exportDvRules(sheet, workbook._sheetResolver());
 
   return {
     name: sheet.name,
@@ -275,6 +281,8 @@ function toSpreadsheetSheet(workbook: WorkbookImpl, sheet: Sheet, state: ExportA
     ...(sheet.config.rtl === true ? { rtl: true } : {}),
     mergedRanges,
     ...(conditionalFormats ? { conditionalFormats } : {}),
+    ...(dataValidations ? { dataValidations } : {}),
+    ...(dataValidations && sheet.getDvSettings() ? { dataValidationSettings: { ...sheet.getDvSettings() } } : {}),
     ...(filterOut.autoFilter ? { autoFilter: filterOut.autoFilter } : {}),
     ...(filterOut.sortState ? { sortState: filterOut.sortState } : {}),
     ...(threads.length > 0 ? { threads } : {}),
@@ -496,6 +504,20 @@ export async function importFromXlsx(
     }
   });
   if (cfCut > 0) loss.items.push(cfCutItem(cfCut, cfWhere));
+  // the data validations (rules with their ranges and formulas in stable ids, and the attributes of their list): no history, as for the conditional formats
+  let dvCut = 0;
+  const dvWhere: string[] = [];
+  result.sheets.forEach((sheet, i) => {
+    if (sheet.dataValidations === undefined) return;
+    const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
+    const imported = importDvRules(sheet.dataValidations, impl, cfHost);
+    impl.setDataValidations(imported.rules, sheet.dataValidationSettings);
+    if (imported.cut > 0) {
+      dvCut += imported.cut;
+      dvWhere.push(sheet.name.slice(0, 64));
+    }
+  });
+  if (dvCut > 0) loss.items.push(dvCutItem(dvCut, dvWhere));
   // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
   const shared = workbook.importThreadsOfSheets(
     result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
@@ -508,6 +530,8 @@ export async function importFromXlsx(
   if (objectsLeft !== undefined) loss.items.push(roomObjectsItem(objectsLeft));
   const cfLeft = workbook._capCfForRoom();
   if (cfLeft !== undefined) loss.items.push(roomCfItem(cfLeft));
+  const dvLeft = workbook._capDvForRoom();
+  if (dvLeft !== undefined) loss.items.push(roomDvItem(dvLeft));
   const leftOut = workbook._mirrorLoadToRoom();
   if (leftOut !== undefined) loss.items.push(roomPartsItem(leftOut));
   return { warnings, loss };
@@ -554,6 +578,7 @@ function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): Dete
     isFormulaEvaluable: (formula, usableNames) => isFormulaEvaluable(io.fromFileFormula(formula), usableNames),
     isCfFormulaUsable: (formula) => cfFormulaUsable(io.fromFileFormula(formula)),
     maxCfFormulaChars: MAX_CF_FORMULA_CHARS,
+    maxDvFormulaChars: MAX_DV_FORMULA_CHARS,
     isDefinedNameSupported: ({ name, ref }) => definedNameSupport(io.fromFileFormula(ref), isKeptBuiltinName(name)),
   };
 }

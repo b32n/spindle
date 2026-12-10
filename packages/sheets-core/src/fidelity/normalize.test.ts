@@ -539,6 +539,30 @@ describe('what the workbook keeps as written', () => {
     expect(Object.keys(plain.sheets[0].config)).not.toContain('conditionalFormats');
   });
 
+  it('shows the data validations of a sheet one line a rule, at the cells they are at, formulas as text with whether the engine can calculate them, a list typed in as its items, the settings of the list, and none for a sheet without', () => {
+    const corner = (r: string, c: string, r2: string, c2: string) => ({ startRowId: r, startColId: c, endRowId: r2, endColId: c2 });
+    const out = normalizeWorkbook(
+      data(
+        {},
+        {
+          dvRules: [
+            { id: 'v1', type: 'whole', operator: 'between', ranges: [corner('r0', 'c0', 'r3', 'c2'), corner('gone', 'c0', 'r3', 'c2')], anchor: { rowId: 'r0', colId: 'c0' }, formula1: { text: '1', ast: { type: 'number' } }, formula2: { text: 'FOO(1)' }, showErrorMessage: true },
+            { id: 'v2', type: 'list', ranges: [corner('r0', 'c0', 'r0', 'c0')], anchor: { rowId: 'gone', colId: 'c0' }, items: ['a', 'b'], hideDropDown: true },
+          ],
+          dvSettings: { disablePrompts: true },
+        }
+      )
+    ) as { sheets: Array<{ config: { dataValidations: string[]; dataValidationSettings: unknown } }> };
+    expect(out.sheets[0].config.dataValidations.map((l) => JSON.parse(l))).toEqual([
+      { ranges: 'A1:C4', type: 'whole', operator: 'between', anchor: 'A1', formula1: { text: '1', calculable: true }, formula2: { text: 'FOO(1)', calculable: false }, showErrorMessage: true },
+      { ranges: 'A1:A1', type: 'list', anchor: 'orphaned', items: ['a', 'b'], hideDropDown: true },
+    ]);
+    expect(out.sheets[0].config.dataValidationSettings).toEqual({ disablePrompts: true });
+    const plain = normalizeWorkbook(data({}, {})) as { sheets: Array<{ config: Record<string, unknown> }> };
+    expect(Object.keys(plain.sheets[0].config)).not.toContain('dataValidations');
+    expect(Object.keys(plain.sheets[0].config)).not.toContain('dataValidationSettings');
+  });
+
   it('names the parts a workbook keeps, and none for data that keeps nothing or is not a workbook', () => {
     expect([...opaquePartNames({ opaque: { parts: [{ name: 'xl/a.xml' }, { name: 'xl/b.xml' }] } })].sort()).toEqual(['xl/a.xml', 'xl/b.xml']);
     expect(opaquePartNames({}).size).toBe(0);

@@ -55,6 +55,13 @@ export interface DumpedSheet {
     anchor: [number, number];
     rule: Record<string, unknown>;
   }>;
+  /** The data validation rules (S18) where they are now, in the order of their ids: the rule without its id, its ranges and the cell its formulas are relative to; and the attributes of the file's list when it has them. */
+  dataValidations?: Array<{
+    ranges: Array<[number, number, number, number]>;
+    anchor: [number, number];
+    rule: Record<string, unknown>;
+  }>;
+  dataValidationSettings?: Record<string, unknown>;
   /** The comment threads (S9) in the order the sheet holds them: A1 address of the cell, state, and each comment's author and text. */
   threads: Array<{ cell: string; status: string; comments: Array<[string, string]> }>;
 }
@@ -199,6 +206,38 @@ export async function dumpWorkbook(page: Page, rows = 12, cols = 8): Promise<Dum
                   }
                 ),
               }),
+          ...(sheet.getDataValidations().length === 0
+            ? {}
+            : {
+                dataValidations: sheet.getDataValidations().map(
+                  ({
+                    rule,
+                    ranges,
+                    anchor,
+                  }: {
+                    rule: { id: string; ranges: unknown; anchor?: unknown };
+                    anchor: { row: number; col: number };
+                    ranges: Array<{
+                      startRow: number;
+                      startCol: number;
+                      endRow: number;
+                      endCol: number;
+                    }>;
+                  }) => {
+                    // (the anchor is the ids of a cell, which are not the same after a load: the cell it is at)
+                    const { id: _id, ranges: _ranges, anchor: _anchor, ...rest } = rule;
+                    return {
+                      ranges: ranges.map((r) => [r.startRow, r.startCol, r.endRow, r.endCol]),
+                      anchor: [anchor.row, anchor.col],
+                      // (a tree of stable ids is not the same text after a load: only whether the engine has one)
+                      rule: JSON.parse(JSON.stringify(rest, (k, v) => (k === 'ast' ? true : v))),
+                    };
+                  }
+                ),
+              }),
+          ...(sheet.getDvSettings() === undefined
+            ? {}
+            : { dataValidationSettings: sheet.getDvSettings() }),
           threads: sheet.comments
             .getThreads()
             .map(

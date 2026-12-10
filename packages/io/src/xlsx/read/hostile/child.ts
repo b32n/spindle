@@ -201,6 +201,10 @@ export interface SheetProbe {
   cfOpaque: number;
   cfRanges: number;
   cfRawChars: number;
+  /** Data validations kept (S18): rules, ranges, and the characters of their messages and formulas. */
+  dvRules: number;
+  dvRanges: number;
+  dvChars: number;
 }
 
 export interface Probe {

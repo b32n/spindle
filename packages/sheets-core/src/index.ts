@@ -24,6 +24,36 @@ export {
   sanitizeCfRule,
   sanitizeCfRules,
 } from './conditional-format';
+export type { DvCaps, DvLeftOut, DvRule, DvSettings, ResolvedDvRule } from './data-validation';
+export {
+  MAX_DV_INLINE_CHARS,
+  MAX_DV_INLINE_ITEMS,
+  MAX_DV_MESSAGE,
+  MAX_DV_RANGES_PER_RULE,
+  MAX_DV_RANGES_SHEET,
+  MAX_DV_RULES_PER_SHEET,
+  MAX_DV_RULES_ROOM,
+  MAX_DV_TITLE,
+  dvRulesOf,
+  inlineListText,
+  parseInlineList,
+  sanitizeDvRule,
+  sanitizeDvRules,
+} from './data-validation';
+export type { DvChecker, DvEntry, DvLimits, DvNote, DvOptions, DvPrompt, DvStatus, DvVerdict } from './dv-check';
+export {
+  DV_DEFAULT_MESSAGE,
+  DV_DEFAULT_TITLE,
+  MAX_DV_DROPDOWN_OPTIONS,
+  MAX_DV_FORMULA_COST,
+  MAX_DV_LIST_ITEMS,
+  MAX_DV_OPTION_CHARS,
+  MAX_DV_PROBES_PER_OP,
+  MAX_DV_WORK_PER_OP,
+  entryOf,
+  parseTimeText,
+  timeEntryOf,
+} from './dv-check';
 export type { CfBar, CfIcon, CfLimits, CfPaint, CfPainter, CfPainterOptions, CfPainterStatus } from './cf-eval';
 export {
   CF_CLOCK_STRIDE,

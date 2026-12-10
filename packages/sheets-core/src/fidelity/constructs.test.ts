@@ -306,6 +306,22 @@ const POSITIVE: Array<[string, OoxmlParts, number]> = [
     1,
   ],
   [
+    'dv.errorStyle',
+    mk(sheet('<dataValidation type="list" errorStyle="warning"/><dataValidation errorStyle="information"/><dataValidation errorStyle="stop"/><dataValidation type="list"/>')),
+    2,
+  ],
+  [
+    'dv.hideDropDown',
+    mk(sheet('<dataValidation type="list" showDropDown="1"/><dataValidation type="list" showDropDown="0"/><dataValidation type="list"/>')),
+    1,
+  ],
+  [
+    'dv.multiRange',
+    mk(sheet('<dataValidation type="list" sqref="A1:A5 C1"/><dataValidation type="list" sqref="A1:A5"/><dataValidation type="list" sqref="B2"/>')),
+    1,
+  ],
+  ['dv.x14', mk(sheet('<x14:dataValidation type="list"/><dataValidation type="list"/>')), 1],
+  [
     'comments.notes',
     mk({
       'xl/comments1.xml': '<comments><comment ref="A1"/></comments>',

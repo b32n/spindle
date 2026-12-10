@@ -27,6 +27,7 @@ import { MAX_COL, MAX_ROW, parseCellRef, parseRangeRef, type RangeBounds } from 
 import { readColor, type ColorContext } from './colors';
 import { namespaceOf, scanXml, type SaxAttrs } from './sax';
 import { CfReader } from './conditional-format';
+import { DvReader } from './data-validation';
 import { parseTree } from './tree';
 import { decodeStringEscapes } from './shared-strings';
 import { LimitLoss } from './limit-loss';
@@ -117,6 +118,9 @@ export interface ReadBudget {
   cfRules: number;
   cfRanges: number;
   cfRaw: number;
+  /** Data validation rules and ranges still to be kept (`maxDvRules`, `maxDvRanges`). */
+  dvRules: number;
+  dvRanges: number;
   /** Sheets so far that a cell or scan limit cut (the reader of a package drops a sheet that is cut before it keeps anything). */
   cuts: number;
   readonly limits: ImportLimits;
@@ -137,6 +141,8 @@ export const readBudget = (limits: ImportLimits, loss: LimitLoss = new LimitLoss
   cfRules: limits.maxCfRules,
   cfRanges: limits.maxCfRanges,
   cfRaw: limits.maxCfRawChars,
+  dvRules: limits.maxDvRules,
+  dvRanges: limits.maxDvRanges,
   cuts: 0,
   limits,
   loss,
@@ -455,6 +461,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   const filters = new FilterReader(budget);
   // (the conditional formatting blocks: read as events by their own reader, made when the first block comes)
   let cf: CfReader | undefined;
+  // (the data validations: the first `dataValidations` list, read as events by its own reader)
+  let dv: DvReader | undefined;
   let columnsLeftOut = 0;
   let truncated = false;
   let scanCut = false;
@@ -661,6 +669,17 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
                   cf.openBlock(attrs);
                 } else top = '';
               }
+              if (tag === 'dataValidations') {
+                // (one list; one of another namespace is not one, and a second is not read)
+                const ns = namespaceCode(namespaceOf(scope, qname));
+                if ((ns === 'main' || ns === '') && dv === undefined) {
+                  dv = new DvReader({ budget, label, name, warn: ctx.warnSheet ?? ctx.warn });
+                  dv.openList(attrs);
+                } else {
+                  top = '';
+                  if (dv !== undefined) ctx.dropped?.({ what: tag, where: label, reason: 'invalid', detail: `the element ${tag} is repeated (the first one is kept)` });
+                }
+              }
               const kept = keptElement(KEPT_SHEET_ELEMENTS, tag, scope, qname);
               // (the margins every sheet has are the writer's: only margins of its own are kept)
               if (kept !== undefined && !(kept === 'pageMargins' && isDefaultMargins(attrs))) {
@@ -685,6 +704,10 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
               // (a rule counts as a scanned element: a million of them end the scan like a million cells)
               if (depth === 3 && budget.scanned-- <= 0) scanCut = true;
               (cf as CfReader).start(depth, tag, attrs, start, scope, qname);
+            } else if (depth > 2 && top === 'dataValidations') {
+              // (a rule counts as a scanned element: a million of them end the scan like a million cells)
+              if (depth === 3 && budget.scanned-- <= 0) scanCut = true;
+              (dv as DvReader).start(depth, tag, attrs, scope, qname);
             } else if (depth === 3 && tag === 'mergeCell' && top === 'mergeCells') {
               const bounds = attrs.ref === undefined ? undefined : parseRangeRef(attrs.ref);
               if (bounds !== undefined) {
@@ -780,6 +803,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
               if (depth === 2) cf.closeBlock();
               else cf.end(depth, end);
             }
+            if (top === 'dataValidations' && depth >= 3 && dv !== undefined) dv.end(depth);
             if (depth === 2 && smallStart >= 0) {
               if (tag !== 'extLst') keepTree(tag, smallStart, end);
               else if (end - smallStart > MAX_EXT_CHARS) {
@@ -816,6 +840,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
             }
             else if (sink === 't') inline += chunk;
             else if (top === 'conditionalFormatting' && cf !== undefined) cf.text(chunk);
+            else if (top === 'dataValidations' && dv !== undefined) dv.text(chunk);
           },
           halted: () => truncated || scanCut,
         });
@@ -827,6 +852,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     if (budget.loss.add('scan', name)) ctx.warn(`${label}: the workbook has more cell, row and column elements than the import limit allows (maxScannedElements, ${budget.limits.maxScannedElements}; raise it with the limits option); the rest of this sheet, and of the sheets after it, was not read (${cells.size} cells kept here).`);
   }
   cf?.finish();
+  dv?.finish();
   const overlapping = overlappingColumnRanges(columns);
   if (overlapping > 0) (ctx.warnSheet ?? ctx.warn)(`${label}: ${overlapping} <col> range(s) overlap an earlier one (a valid file has none); where they overlap, the last range that sets a width, hidden state or format wins.`);
   if (columnsLeftOut > 0 && budget.loss.add('columns', name, columnsLeftOut)) ctx.warn(`${label}: ${columnsLeftOut} column range(s) were left out (the limit is ${MAX_COLS} per sheet and maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
@@ -964,6 +990,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     ...(autoFilter === undefined ? {} : { autoFilter }),
     ...(sortState === undefined ? {} : { sortState }),
     ...(cf === undefined || cf.formats.length === 0 ? {} : { conditionalFormats: cf.formats }),
+    ...(dv === undefined || dv.validations.length === 0 ? {} : { dataValidations: dv.validations }),
+    ...(dv?.settings === undefined || dv.validations.length === 0 ? {} : { dataValidationSettings: dv.settings }),
     ...(keptFragments.length > 0 || opaque.rowBreaks || opaque.colBreaks || opaque.ignoredErrors ? { opaque } : {}),
     details,
   };

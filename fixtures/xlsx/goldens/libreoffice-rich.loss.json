@@ -12,15 +12,6 @@
       ]
     },
     {
-      "count": 1,
-      "effect": "lost: not imported",
-      "id": "xlsx.dataValidation",
-      "label": "data validation rule(s) (dropdowns, limits)",
-      "where": [
-        "Data"
-      ]
-    },
-    {
       "count": 2,
       "effect": "kept: stored unchanged and saved back (and the printer settings with it); the editor has no page setup of its own and does not print with it",
       "id": "xlsx.print.setup",

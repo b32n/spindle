@@ -1,0 +1,32 @@
+{
+  "diff": {
+    "added": 0,
+    "after": {
+      "cells": 7,
+      "formats": 0,
+      "formulas": 0,
+      "merges": 0,
+      "sheets": 2,
+      "styles": 0
+    },
+    "before": {
+      "cells": 7,
+      "formats": 0,
+      "formulas": 0,
+      "merges": 0,
+      "sheets": 2,
+      "styles": 0
+    },
+    "byField": {},
+    "changed": 0,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
+    "truncated": false
+  },
+  "exportWarnings": [
+    "xlsx.dv.crossSheet: sheet \"Kept\": 1 data validation(s) in the Excel 2010 form (x14, the sheet's extension list) are written back as they were; the editor does not enforce them."
+  ],
+  "reimportWarnings": [],
+  "status": "ok"
+}

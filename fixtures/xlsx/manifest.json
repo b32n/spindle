@@ -474,7 +474,7 @@
         "cf.expression",
         "names.defined"
       ],
-      "notes": "Small, valid and awkward (S17): 2,000 overlapping ranges (two blocks of 1,000), 200 rules with a differential format each, one block of 500 single cells, a formula nested 28 deep, defined names that are __proto__ and constructor used in rules, and the range A1:XFD1048576. The heavy shapes (past the limits) run in child processes in the tests. Not checked in Excel (D8).",
+      "notes": "Small, valid and awkward (S17): 2,000 overlapping ranges (two blocks of 1,000), 207 rules with a differential format each (200 of them over a cell of their own), one block of 500 single cells, a formula nested 28 deep, defined names that are __proto__ and constructor used in rules, and the range A1:XFD1048576. The heavy shapes (past the limits) run in child processes in the tests. Not checked in Excel (D8).",
       "generator": "generators/build_cf.py"
     },
     {
@@ -498,6 +498,69 @@
       ],
       "notes": "One rule per type (list inline and from a range, whole, decimal, date, time, text length, custom formula) and a rule with a prompt, an error title and a warning style.",
       "generator": "generators/build_core.py"
+    },
+    {
+      "id": "dv-rules",
+      "filename": "dv-rules.xlsx",
+      "title": "Data validation: every type the editor enforces",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "dv.list",
+        "dv.whole",
+        "dv.decimal",
+        "dv.date",
+        "dv.time",
+        "dv.textLength",
+        "dv.custom",
+        "dv.messages",
+        "dv.errorStyle",
+        "dv.hideDropDown",
+        "dv.multiRange",
+        "names.defined",
+        "sheets.multiple"
+      ],
+      "notes": "Three sheets (S18): fifteen rules on one (a list typed in with a prompt and an error message, lists from a range, from a name and from another sheet, whole, decimal, date, time, text length, two custom formulas, a list whose arrow the file hides, a rule with a prompt only, one over two ranges; the three error styles, an IME mode, allow blank), a list of colours, and a sheet whose prompts are disabled; xWindow and yWindow set.",
+      "generator": "generators/build_dv.py"
+    },
+    {
+      "id": "dv-kept",
+      "filename": "dv-kept.xlsx",
+      "title": "Data validation: kept as written",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "dv.list",
+        "dv.custom",
+        "dv.x14"
+      ],
+      "notes": "What the editor does with the rules it does not enforce, next to one it does (S18): a list and a custom rule whose formula calls a function the engine does not have (kept as written, not enforced), and a validation in the Excel 2010 form in the sheet's extension list (a list from another sheet; kept, written back, not enforced).",
+      "generator": "generators/build_dv.py"
+    },
+    {
+      "id": "dv-hostile",
+      "filename": "dv-hostile.xlsx",
+      "title": "Data validation: awkward",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "dv.list",
+        "dv.whole",
+        "dv.custom",
+        "dv.messages",
+        "names.defined"
+      ],
+      "notes": "Small and awkward (S18): rules the schema does not allow (not kept), a title and a message over Excel's limits (cut), a formula over the editor's bound, lists whose source is a name called `__proto__` or `constructor`, one rule over 500 single cells, one over the whole sheet and 300 rules each over their own cell.",
+      "generator": "generators/build_dv.py"
     },
     {
       "id": "comments",

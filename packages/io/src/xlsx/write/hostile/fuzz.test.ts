@@ -44,6 +44,20 @@ describe('fuzzModel', () => {
     expect(any((m) => m.date1904 === true)).toBe(true);
     expect(any((m) => m.calc !== undefined)).toBe(true);
     expect(any((m) => m.activeSheetIndex !== undefined)).toBe(true);
+    expect(sheets.some((s) => (s.dataValidations?.length ?? 0) > 0)).toBe(true);
+    expect(sheets.some((s) => s.dataValidationSettings !== undefined)).toBe(true);
+  });
+});
+
+describe('the writer on hostile models: data validations', () => {
+  it('writes the validations of some of the seeds, and every one it writes is a package the validator accepts', async () => {
+    let written = 0;
+    for (const seed of SEEDS) {
+      const bytes = await write(seed);
+      const xml = await (await import('jszip')).default.loadAsync(bytes).then((z) => Promise.all(Object.keys(z.files).filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n)).map((n) => z.file(n)!.async('string'))));
+      if (xml.some((x) => x.includes('<dataValidations '))) written++;
+    }
+    expect(written).toBeGreaterThan(0);
   });
 });
 

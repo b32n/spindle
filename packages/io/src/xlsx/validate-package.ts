@@ -4,6 +4,7 @@ import { decodeStringEscapes } from './read/shared-strings';
 import { parseXml, NOT_XML, type XmlElement } from './xml';
 import { checkFiltersAndLinks } from './validate-filter-links';
 import { checkConditionalFormatting } from './validate-conditional-format';
+import { checkDataValidations } from './validate-data-validation';
 import { checkSchema } from './schema/check-schema';
 import { declaredEntrySize, DEFAULT_IMPORT_LIMITS, isUnsafePartName } from '../common/safe-zip';
 import { unsafeBytes } from './opaque/closure';
@@ -633,6 +634,7 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
     const arrays = checkSheetData(part, data, formats, strings, hasMetadata, problems, facts);
     checkWorksheetBody(part, root, problems, facts);
     checkConditionalFormatting(part, root, dxfs, problems);
+    checkDataValidations(part, root, problems);
     const overlap = overlapping(arrays.map((box, i) => ({ ref: `array ${i + 1}`, box })));
     for (const pair of overlap) problems.push(`${part}: array formula ranges ${pair} overlap`);
     stats.stringRefs += facts.stringRefs;

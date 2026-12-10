@@ -19,6 +19,8 @@ import { enterStartsEditing } from './linkActions';
 import { ObjectOverlay } from './ObjectOverlay';
 import { useCfPainter } from './useCfPainter';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
+import { DataValidationOverlay } from './DataValidationOverlay';
+import { pasteTextRows } from './dvEntry';
 
 export type ContextMenuType =
   | { type: 'cell'; cell: CellPosition; x: number; y: number }
@@ -53,6 +55,10 @@ export interface CanvasGridProps {
   onNavigateReady?: (navigate: (cell: CellPosition) => void) => void;
   /** Disables all mutating interactions (editing, paste, cut, fill, resize, context menu). */
   readOnly?: boolean;
+  /** A value chosen from the list of a cell that has a data validation list (S18): the host writes it as it writes a typed entry. */
+  onPickListValue?: (cell: CellPosition, text: string) => void;
+  /** What a data validation tells of a paste (cells that were not written, rules too big to check), or `undefined` for nothing (S18). */
+  onNotice?: (text: string | undefined) => void;
   /** The scale factor the grid is shown at (the sheet's zoom, `1` at 100%): the page scales the grid, the canvas is drawn at that many more pixels. */
   zoom?: number;
 }
@@ -78,6 +84,8 @@ export const CanvasGrid = memo(function CanvasGrid({
   onContextMenu,
   onClipboardReady,
   onNavigateReady,
+  onPickListValue,
+  onNotice,
   readOnly = false,
   zoom = 1,
 }: CanvasGridProps) {
@@ -1073,26 +1081,9 @@ export const CanvasGrid = memo(function CanvasGrid({
     if (text && text.trim() !== '') {
       const rows = parseTsv(text);
       if (rows.length === 0) return;
-      workbook.batch(() => {
-        for (let rowOffset = 0; rowOffset < rows.length; rowOffset++) {
-          const rowData = rows[rowOffset];
-          for (let colOffset = 0; colOffset < rowData.length; colOffset++) {
-            const targetRow = pasteTarget.row + rowOffset;
-            const targetCol = pasteTarget.col + colOffset;
-            if (targetRow < 0 || targetRow >= sheet.rowCount || targetCol < 0 || targetCol >= sheet.colCount) continue;
-            const value = rowData[colOffset];
-            if (value === '') {
-              workbook.setCellValue(undefined, targetRow, targetCol, null);
-            } else if (value.startsWith('=')) {
-              workbook.setFormula(undefined, targetRow, targetCol, value);
-            } else {
-              const numValue = Number(value);
-              const valueToStore = value.trim() !== '' && !isNaN(numValue) && isFinite(numValue) ? numValue : value;
-              workbook.setCellValue(undefined, targetRow, targetCol, valueToStore);
-            }
-          }
-        }
-      });
+      // (S18: a paste from outside the grid is judged by the data validation of the sheet, a paste of cells copied inside it and a fill are not, as in Excel)
+      const notice = pasteTextRows(workbook, rows, pasteTarget, sheet);
+      onNotice?.(notice);
       onContentChange?.();
       return;
     }
@@ -1101,7 +1092,7 @@ export const CanvasGrid = memo(function CanvasGrid({
     if (clipboard && clipboard.cells.length > 0) {
       pasteInternalClipboard(clipboard.cells, pasteTarget);
     }
-  }, [activeCell, sheet, workbook, clipboard, onContentChange, pasteInternalClipboard, readOnly]);
+  }, [activeCell, sheet, workbook, clipboard, onContentChange, onNotice, pasteInternalClipboard, readOnly]);
 
   // Cut selection (copy + delete)
   const handleCut = useCallback(() => {
@@ -1488,6 +1479,20 @@ export const CanvasGrid = memo(function CanvasGrid({
       <ObjectOverlay
         sheet={sheet}
         workbook={workbook}
+        scrollTop={scrollTop}
+        scrollLeft={scrollLeft}
+        headerWidth={colWidth}
+        headerHeight={headerHeight}
+        width={width}
+        height={height}
+      />
+      <DataValidationOverlay
+        workbook={workbook}
+        sheet={sheet}
+        activeCell={activeCell ?? null}
+        editing={externalEditingCell !== undefined && externalEditingCell !== null}
+        readOnly={readOnly}
+        onPick={(cell, text) => onPickListValue?.(cell, text)}
         scrollTop={scrollTop}
         scrollLeft={scrollLeft}
         headerWidth={colWidth}

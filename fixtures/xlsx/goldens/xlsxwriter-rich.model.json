@@ -118,6 +118,9 @@
           "conditionalFormats": [
             "{\"ranges\":\"B2:B3\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"1\",\"calculable\":true}],\"priority\":1,\"format\":{\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"B2\"}"
           ],
+          "dataValidations": [
+            "{\"ranges\":\"D1:D3\",\"anchor\":\"D1\",\"type\":\"list\",\"items\":[\"a\",\"b\"],\"allowBlank\":true,\"showInputMessage\":true,\"showErrorMessage\":true}"
+          ],
           "filters": {},
           "frozenCols": 1,
           "frozenRows": 1,

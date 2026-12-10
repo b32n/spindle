@@ -154,7 +154,7 @@ describe('conditional formatting rules with a formula over the length the host k
 });
 
 describe('summary ids', () => {
-  it('counts conditional formatting, validation, filters, protection, outline and sparklines per sheet', async () => {
+  it('counts conditional formatting, filters, protection, outline and sparklines per sheet, and no validation the editor enforces', async () => {
     const bytes = await build({
       sheets: [
         {
@@ -173,7 +173,7 @@ describe('summary ids', () => {
     });
     const report = await detectXlsxLoss(bytes);
     expect(item(report, 'xlsx.conditionalFormatting')).toMatchObject({ count: 2, where: ['Data'] });
-    expect(item(report, 'xlsx.dataValidation')).toMatchObject({ count: 1, where: ['Data'] });
+    expect(item(report, 'xlsx.dataValidation')).toBeUndefined();
     expect(item(report, 'xlsx.autoFilter')).toMatchObject({ count: 1 });
     expect(item(report, 'xlsx.sheetProtection')).toMatchObject({ count: 1, where: ['Data'] });
     // one column group (the col element) plus one row group; the level-0 ones are not groups
@@ -323,7 +323,7 @@ describe('effect text convention', () => {
   it('starts every effect with its state word', async () => {
     const bytes = await kitchenSink();
     const report = await full(bytes, { knownFunctions: KNOWN, isNumberFormatExact: () => false });
-    expect(report.items.length).toBeGreaterThan(50);
+    expect(report.items.length).toBeGreaterThan(45);
     for (const i of report.items) {
       expect(i.effect).toMatch(/^(lost|approximated|kept): \S/);
       expect(i.id).toMatch(/^xlsx\.[a-zA-Z]+(\.[a-zA-Z0-9]+)?$/);
@@ -342,8 +342,10 @@ const SUMMARY_IDS = [
   'xlsx.cf.unsupported',
   'xlsx.charts',
   'xlsx.conditionalFormatting',
-  'xlsx.dataValidation',
   'xlsx.definedNames',
+  'xlsx.dv.crossSheet',
+  'xlsx.dv.messageCut',
+  'xlsx.dv.unsupported',
   'xlsx.externalLinks',
   'xlsx.formulas.cachedOnly',
   'xlsx.formulas.structuredRefs',
@@ -383,11 +385,11 @@ async function kitchenSink(): Promise<Uint8Array> {
         tail:
           '<sheetProtection sheet="1"/><autoFilter ref="A1:B2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>' +
           `<conditionalFormatting sqref="A1"><cfRule type="colorScale" priority="1" stopIfTrue="1">${FOUR_STOPS}</cfRule><cfRule type="futureKind" priority="2"/></conditionalFormatting>` +
-          '<dataValidations><dataValidation type="custom" sqref="A1" error="no"><formula1>Other!A1</formula1></dataValidation></dataValidations>' +
+          `<dataValidations><dataValidation type="custom" sqref="A1" error="no"><formula1>Other!A1</formula1></dataValidation><dataValidation type="wholeNumber" sqref="A2"/><dataValidation type="none" sqref="A3" error="${'e'.repeat(300)}"/></dataValidations>` +
           '<hyperlinks><hyperlink ref="A1" location="Other!A1"/><hyperlink ref="A2" r:id="rId3"/><hyperlink ref="A3" r:id="rId5"/></hyperlinks>' +
           '<pageSetup orientation="landscape"/><headerFooter><oddHeader>&amp;CHi</oddHeader></headerFooter><rowBreaks count="1"><brk id="3"/></rowBreaks>' +
           '<customSheetViews><customSheetView guid="g"/></customSheetViews>' +
-          `<extLst><ext uri="u" ${X14}><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="dataBar" id="i"/><x14:cfRule type="iconSet" id="j"/></x14:conditionalFormatting></x14:conditionalFormattings><x14:sparklineGroups><x14:sparklineGroup/></x14:sparklineGroups></ext></extLst>`,
+          `<extLst><ext uri="u" ${X14}><x14:conditionalFormattings><x14:conditionalFormatting><x14:cfRule type="dataBar" id="i"/><x14:cfRule type="iconSet" id="j"/></x14:conditionalFormatting></x14:conditionalFormattings><x14:sparklineGroups><x14:sparklineGroup/></x14:sparklineGroups><x14:dataValidations><x14:dataValidation type="list"/></x14:dataValidations></ext></extLst>`,
         rels: [
           rel('rId1', 'drawing', '../drawings/drawing1.xml'),
           rel('rId2', 'comments', '../comments1.xml'),
@@ -432,7 +434,7 @@ describe('summary versus full', () => {
     expect(ids(summary)).toEqual(SUMMARY_IDS);
     const everything = await full(bytes, { knownFunctions: KNOWN, isNumberFormatExact: () => false });
     for (const id of SUMMARY_IDS) expect(ids(everything)).toContain(id);
-    expect(ids(everything).length).toBeGreaterThan(SUMMARY_IDS.length + 30);
+    expect(ids(everything).length).toBeGreaterThan(SUMMARY_IDS.length + 27);
   });
 
   it('keeps the full-only ids out of the summary and reports identical summary items in both', async () => {
@@ -920,27 +922,96 @@ describe('conditional formatting, validation, comments and links', () => {
     expect(item(await detectXlsxLoss(bytes), 'xlsx.cf.unsupported')).toMatchObject({ count: 1, where: ['E'], state: 'lost' });
   });
 
-  it('reports custom-formula validation, messages and references to another sheet (main and x14 markup)', async () => {
+  it('reports the validations that cannot be kept, a rule kept as written and not enforced, the messages that are cut and the Excel 2010 form, and nothing for the rules the editor enforces (S18)', async () => {
+    const long = (n: number): string => 'x'.repeat(n);
+    const bytes = await build({
+      sheets: [
+        {
+          name: 'V',
+          tail:
+            '<dataValidations count="9">' +
+            // enforced: a custom formula and a list from another sheet (main form: the engine reads it), a list typed in, a comparing rule with messages
+            '<dataValidation type="custom" sqref="A1"><formula1>A2&gt;0</formula1></dataValidation>' +
+            '<dataValidation type="list" sqref="A2" error="bad" errorTitle="T"><formula1>Other!$A$1:$A$3</formula1></dataValidation>' +
+            '<dataValidation type="list" sqref="A3" prompt=""><formula1>"a,b"</formula1></dataValidation>' +
+            '<dataValidation type="whole" sqref="A4" promptTitle="P"><formula1>1</formula1><formula2>9</formula2></dataValidation>' +
+            // kept as written, not enforced: a formula the host cannot calculate
+            '<dataValidation type="custom" sqref="A5"><formula1>NOSUCHFUNCTION(A5)</formula1></dataValidation>' +
+            // not kept: a type the file format does not define, no range of the sheet, a list with no source
+            '<dataValidation type="wholeNumber" sqref="A6"/>' +
+            '<dataValidation type="none"/>' +
+            '<dataValidation type="list" sqref="A7"/>' +
+            // cut: a message over Excel\'s limit
+            `<dataValidation type="none" sqref="A8" error="${long(300)}"/>` +
+            '</dataValidations>' +
+            `<extLst><ext uri="u" ${X14}><x14:dataValidations><x14:dataValidation type="list" error="x"><x14:formula1><xm:f>Other!A1:A2</xm:f></x14:formula1><xm:sqref>B1</xm:sqref></x14:dataValidation><x14:dataValidation type="custom"/></x14:dataValidations></ext></extLst>`,
+        },
+      ],
+    });
+    const options = { isCfFormulaUsable: (formula: string) => !formula.includes('NOSUCHFUNCTION') };
+    const report = await full(bytes, options);
+    expect(item(report, 'xlsx.dataValidation')).toMatchObject({ count: 1, where: ['V'], state: 'kept' });
+    expect(item(report, 'xlsx.dv.unsupported')).toMatchObject({ count: 3, where: ['V'], state: 'lost' });
+    expect(item(report, 'xlsx.dv.messageCut')).toMatchObject({ count: 1, state: 'approximated' });
+    expect(item(report, 'xlsx.dv.crossSheet')).toMatchObject({ count: 2, state: 'kept' });
+    expect(item(report, 'xlsx.dv.customFormula')).toBeUndefined();
+    expect(item(report, 'xlsx.dv.messages')).toBeUndefined();
+    // (the summary level has the one summary id, and not the others; without the host's word on formulas nothing is kept as written)
+    expect(item(await detectXlsxLoss(bytes, options), 'xlsx.dataValidation')?.count).toBe(1);
+    expect(item(await detectXlsxLoss(bytes, options), 'xlsx.dv.unsupported')).toMatchObject({ count: 3, state: 'lost' });
+    expect(item(await detectXlsxLoss(bytes, options), 'xlsx.dv.messageCut')).toMatchObject({ count: 1, state: 'approximated' });
+    expect(item(await full(bytes), 'xlsx.dataValidation')).toBeUndefined();
+  });
+
+  it('counts a dataValidation of another namespace in the list as an element that cannot be kept, and does not read it as a rule', async () => {
+    const bytes = await build({
+      sheets: [{ name: 'V', tail: '<dataValidations count="2"><x:dataValidation xmlns:x="urn:other" type="wholeNumber" sqref="A1"/><dataValidation type="none" sqref="A2"/></dataValidations>' }],
+    });
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.dv.unsupported')).toMatchObject({ count: 1, where: ['V'], state: 'lost' });
+  });
+
+  it('counts a validation whose formula is over the host’s bound under xlsx.package.sizeLimit, and a formula over the reader’s own bound too (not kept either way), once for each rule', async () => {
+    const bytes = await build({
+      sheets: [
+        {
+          name: 'V',
+          tail: `<dataValidations count="2"><dataValidation type="custom" sqref="A1"><formula1>${'1+'.repeat(1100)}1</formula1></dataValidation><dataValidation type="custom" sqref="A2"><formula1>${'1+'.repeat(5000)}1</formula1></dataValidation></dataValidations>`,
+        },
+      ],
+    });
+    const none = await detectXlsxLoss(bytes);
+    expect(none.items.filter((i) => i.id === 'xlsx.package.sizeLimit' && /data validation/.test(i.label))).toHaveLength(1);
+    expect(item(none, 'xlsx.package.sizeLimit')?.count).toBe(1);
+    const host = await detectXlsxLoss(bytes, { maxDvFormulaChars: 2048 });
+    expect(host.items.find((i) => /data validation/.test(i.label))?.count).toBe(2);
+  });
+
+  it('keeps a list typed in with a long text as a list, and a text that is not a plain string as a formula the host must calculate', async () => {
     const bytes = await build({
       sheets: [
         {
           name: 'V',
           tail:
             '<dataValidations count="4">' +
-            '<dataValidation type="custom" sqref="A1"><formula1>A2&gt;0</formula1></dataValidation>' +
-            '<dataValidation type="list" sqref="A2" error="bad" errorTitle="T"><formula1>Other!$A$1:$A$3</formula1></dataValidation>' +
-            '<dataValidation type="list" sqref="A3" prompt=""><formula1>"a,b"</formula1></dataValidation>' +
-            '<dataValidation type="whole" sqref="A4" promptTitle="P"><formula1>1</formula1><formula2>9</formula2></dataValidation>' +
-            '</dataValidations>' +
-            `<extLst><ext uri="u" ${X14}><x14:dataValidations><x14:dataValidation type="list" error="x"><x14:formula1><xm:f>Other!A1:A2</xm:f></x14:formula1><xm:sqref>B1</xm:sqref></x14:dataValidation><x14:dataValidation type="custom"/></x14:dataValidations></ext></extLst>`,
+            '<dataValidation type="list" sqref="A1"><formula1>"a,b"</formula1></dataValidation>' +
+            '<dataValidation type="list" sqref="A2"><formula1>"a"&amp;"b"</formula1></dataValidation>' +
+            `<dataValidation type="list" sqref="A3"><formula1>"${'x'.repeat(256)}"</formula1></dataValidation>` +
+            '<dataValidation type="list" sqref="A4"><formula1>"say ""hi"",ok"</formula1></dataValidation>' +
+            '</dataValidations>',
         },
       ],
     });
-    const report = await full(bytes);
-    expect(item(report, 'xlsx.dv.customFormula')).toMatchObject({ count: 2, where: ['V'] });
-    expect(item(report, 'xlsx.dv.messages')).toMatchObject({ count: 3 });
-    expect(item(report, 'xlsx.dv.crossSheet')).toMatchObject({ count: 3 });
-    expect(item(await detectXlsxLoss(bytes), 'xlsx.dataValidation')?.count).toBe(4);
+    // (the host says no formula is usable: the typed lists are not formulas, the other two are)
+    const report = await detectXlsxLoss(bytes, { isCfFormulaUsable: () => false });
+    expect(item(report, 'xlsx.dataValidation')?.count).toBe(2);
+  });
+
+  it('does not count an exclamation mark in a rule as a loss: a rule that names another sheet is enforced, and one in the Excel 2010 form is kept (xlsx.dv.crossSheet)', async () => {
+    const bytes = await build({
+      sheets: [{ tail: '<dataValidations><dataValidation type="custom" sqref="A1"><formula1>A2="Hi!"</formula1></dataValidation><dataValidation type="list" sqref="A2"><formula1>Other!A1:A3</formula1></dataValidation></dataValidations>' }],
+    });
+    expect(item(await full(bytes, { isCfFormulaUsable: () => true }), 'xlsx.dv.crossSheet')).toBeUndefined();
+    expect(item(await full(bytes, { isCfFormulaUsable: () => true }), 'xlsx.dataValidation')).toBeUndefined();
   });
 
   it('reports threaded comments and formatted comment text per sheet', async () => {
@@ -1008,13 +1079,6 @@ describe('conditional formatting, validation, comments and links', () => {
     rels.push(rel('r0', 'hyperlink', 'javascript:y', true));
     const bytes = await build({ sheets: [{ tail: `<hyperlinks>${links}</hyperlinks>`, rels }] });
     expect(item(await full(bytes), 'xlsx.links.unsafeScheme')?.count).toBe(n / 2);
-  });
-
-  it('ignores an exclamation mark inside a string literal when looking for references to another sheet', async () => {
-    const bytes = await build({
-      sheets: [{ tail: '<dataValidations><dataValidation type="custom" sqref="A1"><formula1>A2="Hi!"</formula1></dataValidation><dataValidation type="list" sqref="A2"><formula1>Other!A1:A3</formula1></dataValidation></dataValidations>' }],
-    });
-    expect(item(await full(bytes), 'xlsx.dv.crossSheet')?.count).toBe(1);
   });
 
   it('does not call a note formatted for the author line and plain run properties that every note has', async () => {
@@ -1694,7 +1758,6 @@ describe('full id coverage', () => {
     'xlsx.sheet.rtl', 'xlsx.sheet.customViews',
     'xlsx.print.setup', 'xlsx.print.areas', 'xlsx.print.titles', 'xlsx.print.breaks', 'xlsx.print.headersFooters',
     'xlsx.cf.dataBarExt', 'xlsx.cf.iconSetExt',
-    'xlsx.dv.customFormula', 'xlsx.dv.messages', 'xlsx.dv.crossSheet',
     'xlsx.comments.threaded', 'xlsx.comments.richFormatting', 'xlsx.links.internal', 'xlsx.links.unsafeScheme',
     'xlsx.links.addressEncoded', 'xlsx.objects.shapes', 'xlsx.objects.textBoxes', 'xlsx.objects.formControls', 'xlsx.objects.embeddedObjects',
     'xlsx.workbook.calcSettings', 'xlsx.workbook.externalData',

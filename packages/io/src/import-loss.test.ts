@@ -44,7 +44,7 @@ describe('detectXlsxLoss', () => {
     expect(hasImportLoss(report)).toBe(false);
   });
 
-  it('counts the conditional formatting the editor keeps as written (not the rules it applies), validation, filters and protection per sheet', async () => {
+  it('counts the conditional formatting the editor keeps as written (not the rules it applies), filters and protection per sheet, and says nothing of a validation it enforces', async () => {
     let bytes = await plainXlsx();
     bytes = await patchSheet(bytes, 'xl/worksheets/sheet1.xml', (xml) =>
       xml.replace(
@@ -59,7 +59,8 @@ describe('detectXlsxLoss', () => {
     const report = await detectXlsxLoss(bytes);
     const by = Object.fromEntries(report.items.map((i) => [i.id, i]));
     expect(by['xlsx.conditionalFormatting']).toMatchObject({ count: 2, where: ['Data'] });
-    expect(by['xlsx.dataValidation']).toMatchObject({ count: 1, where: ['Data'] });
+    // (a list typed in is enforced by the editor: not a loss)
+    expect(by['xlsx.dataValidation']).toBeUndefined();
     expect(by['xlsx.autoFilter']).toMatchObject({ count: 1 });
     expect(by['xlsx.sheetProtection']).toMatchObject({ count: 1 });
     expect(hasImportLoss(report)).toBe(true);

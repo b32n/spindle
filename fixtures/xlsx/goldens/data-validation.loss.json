@@ -1,32 +1,4 @@
 {
   "format": "xlsx",
-  "items": [
-    {
-      "count": 9,
-      "effect": "lost: not imported",
-      "id": "xlsx.dataValidation",
-      "label": "data validation rule(s) (dropdowns, limits)",
-      "where": [
-        "Validation"
-      ]
-    },
-    {
-      "count": 1,
-      "effect": "lost: not imported",
-      "id": "xlsx.dv.customFormula",
-      "label": "custom-formula validation rule(s)",
-      "where": [
-        "Validation"
-      ]
-    },
-    {
-      "count": 1,
-      "effect": "lost: not imported",
-      "id": "xlsx.dv.messages",
-      "label": "validation rule(s) with an input or error message",
-      "where": [
-        "Validation"
-      ]
-    }
-  ]
+  "items": []
 }

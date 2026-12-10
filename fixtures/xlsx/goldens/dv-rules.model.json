@@ -1,0 +1,184 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "names": [
+      {
+        "name": "Fruit",
+        "refersTo": "Rules!$Q$2:$Q$6"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Typed list"
+          },
+          "A20": {
+            "value": "taken"
+          },
+          "A21": {
+            "value": "free"
+          },
+          "B1": {
+            "value": "Range list"
+          },
+          "C1": {
+            "value": "Name list"
+          },
+          "D1": {
+            "value": "Other sheet"
+          },
+          "E1": {
+            "value": "Whole"
+          },
+          "F1": {
+            "value": "Decimal"
+          },
+          "G1": {
+            "value": "Date"
+          },
+          "H1": {
+            "value": "Time"
+          },
+          "I1": {
+            "value": "Text length"
+          },
+          "J1": {
+            "value": "Custom"
+          },
+          "K1": {
+            "value": "Unique"
+          },
+          "L1": {
+            "value": "Hidden arrow"
+          },
+          "M1": {
+            "value": "Not between"
+          },
+          "N1": {
+            "value": "Prompt only"
+          },
+          "O1": {
+            "value": "Two ranges"
+          },
+          "Q2": {
+            "value": "Apple"
+          },
+          "Q3": {
+            "value": "Banana"
+          },
+          "Q4": {
+            "value": "Cherry"
+          },
+          "Q5": {
+            "value": "Date"
+          },
+          "Q6": {
+            "value": "Elderberry"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "dataValidationSettings": {
+            "xWindow": 12,
+            "yWindow": 34
+          },
+          "dataValidations": [
+            "{\"ranges\":\"A2:A5\",\"anchor\":\"A2\",\"type\":\"list\",\"items\":[\"Yes\",\"No\",\"Maybe\"],\"allowBlank\":true,\"showInputMessage\":true,\"showErrorMessage\":true,\"errorTitle\":\"Not in the list\",\"error\":\"Pick Yes, No or Maybe.\",\"promptTitle\":\"Answer\",\"prompt\":\"Pick one of the three.\"}",
+            "{\"ranges\":\"B2:B5\",\"anchor\":\"B2\",\"type\":\"list\",\"formula1\":{\"text\":\"$Q$2:$Q$6\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"C2:C5\",\"anchor\":\"C2\",\"type\":\"list\",\"formula1\":{\"text\":\"Fruit\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"D2:D5\",\"anchor\":\"D2\",\"type\":\"list\",\"formula1\":{\"text\":\"Lists!$A$1:$A$3\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"E2:E5\",\"anchor\":\"E2\",\"type\":\"whole\",\"operator\":\"between\",\"formula1\":{\"text\":\"1\",\"calculable\":true},\"formula2\":{\"text\":\"10\",\"calculable\":true},\"allowBlank\":true,\"showErrorMessage\":true,\"errorTitle\":\"Whole number\",\"error\":\"Enter a whole number from 1 to 10.\"}",
+            "{\"ranges\":\"F2:F5\",\"anchor\":\"F2\",\"type\":\"decimal\",\"operator\":\"greaterThanOrEqual\",\"formula1\":{\"text\":\"0.5\",\"calculable\":true},\"showErrorMessage\":true,\"errorStyle\":\"warning\",\"errorTitle\":\"Check\",\"error\":\"Under 0.5: continue?\"}",
+            "{\"ranges\":\"G2:G5\",\"anchor\":\"G2\",\"type\":\"date\",\"operator\":\"greaterThan\",\"formula1\":{\"text\":\"45292\",\"calculable\":true},\"showErrorMessage\":true,\"errorStyle\":\"information\",\"error\":\"Before 2024: fine.\"}",
+            "{\"ranges\":\"H2:H5\",\"anchor\":\"H2\",\"type\":\"time\",\"operator\":\"lessThan\",\"formula1\":{\"text\":\"0.5\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"I2:I5\",\"anchor\":\"I2\",\"type\":\"textLength\",\"operator\":\"lessThanOrEqual\",\"formula1\":{\"text\":\"8\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"J2:J5\",\"anchor\":\"J2\",\"type\":\"custom\",\"formula1\":{\"text\":\"ISNUMBER(J2)\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"K2:K5\",\"anchor\":\"K2\",\"type\":\"custom\",\"formula1\":{\"text\":\"COUNTIF($A$20:$A$22,K2)=0\",\"calculable\":true},\"showErrorMessage\":true,\"error\":\"Already used.\"}",
+            "{\"ranges\":\"L2:L5\",\"anchor\":\"L2\",\"type\":\"list\",\"items\":[\"One\",\"Two\"],\"hideDropDown\":true,\"showErrorMessage\":true}",
+            "{\"ranges\":\"M2:M5\",\"anchor\":\"M2\",\"type\":\"whole\",\"operator\":\"notBetween\",\"formula1\":{\"text\":\"5\",\"calculable\":true},\"formula2\":{\"text\":\"7\",\"calculable\":true},\"showErrorMessage\":true,\"errorStyle\":\"information\",\"imeMode\":\"off\"}",
+            "{\"ranges\":\"N2:N5\",\"anchor\":\"N2\",\"type\":\"none\",\"showInputMessage\":true,\"promptTitle\":\"Note\",\"prompt\":\"Anything goes here.\"}",
+            "{\"ranges\":\"O2:O3 O6:O7\",\"anchor\":\"O2\",\"type\":\"list\",\"items\":[\"x\",\"y\"],\"allowBlank\":true,\"showErrorMessage\":true}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Rules",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Red"
+          },
+          "A2": {
+            "value": "Green"
+          },
+          "A3": {
+            "value": "Blue"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Lists",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Prompts are off"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "dataValidationSettings": {
+            "disablePrompts": true
+          },
+          "dataValidations": [
+            "{\"ranges\":\"A2:A3\",\"anchor\":\"A2\",\"type\":\"whole\",\"operator\":\"equal\",\"formula1\":{\"text\":\"7\",\"calculable\":true},\"showInputMessage\":true,\"showErrorMessage\":true,\"promptTitle\":\"Hidden\",\"prompt\":\"Not shown.\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Quiet",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

@@ -206,7 +206,7 @@ statistical, date/time, information, financial, reference and array categories
       the cells, and a name cannot be made from it (the name manager is the way). Repro: click the name box and type `Total`.
 - [ ] **A cached-only formula that uses a name keeps its text when the name is renamed** (S8; unowned). Cached-only formulas keep no AST, so renaming `Base` in the name manager rewrites
       the formulas the engine evaluates and the names, but not the text of a formula kept as saved. Repro: open a workbook whose cell `=LET(x,Base,x)` is kept as saved, rename `Base`.
-- [ ] **Data validation does not use names yet** (S8 gives the engine the names; S18 consumes them) and the import does not read it. Conditional formatting rules use names since S17 (a name in a rule's formula works as in a cell).
+- [x] **Data validation uses names and is read** (S8 gave the engine the names; S18 consumes them): a list or a bound may be a name or a reference to another sheet, and the import reads, enforces and writes the rules (`documentation/sheets/data-validation.md`).
 - [ ] **Right-to-left sheets are not mirrored** (S7; unowned). `rightToLeft` is stored and written back; the grid, its headers and its scrolling are left to right.
 - [ ] **The cell editor's time picker shows and stores the wrong time** (found in the S7 review, not caused by it; unowned: no later plan entry covers it). `pickerValueOf(text, 'time')`
       reads the serial through `excelDateToJS`, which drops the fraction of the day, and then formats it with `toTimeString()` (local time) while the date and date-time pickers use UTC; and
@@ -299,7 +299,7 @@ Gaps against Excel / Google Sheets in the non-formula feature set.
 
 ### Fully absent (no engine, no UI)
 
-- [ ] **Data validation** — dropdown lists, input restrictions
+- [x] **Data validation** — dropdown lists and input restrictions, read from a file, enforced on edit and on a paste of text, written back (S18). Open items are under "Data validation (S18)" below.
 - [ ] **Named ranges** — and their use in formulas
 - [ ] **Charts** — bar / line / pie, etc.
 - [ ] **Pivot tables**
@@ -311,7 +311,7 @@ Gaps against Excel / Google Sheets in the non-formula feature set.
 - [ ] **XLSX fidelity gaps** — XLSX import/export shipped in 0.4.0 (implementation now lives in
       `@b32nio/spindle-io`, where fidelity work lands)
       (`exportToXlsx` / `importFromXlsx`, plus Open/Download in the toolbar), but
-      charts and data validation are not carried over (charts are drawn read only from their cached values since X11c, conditional formatting is carried since S17). A corpus of test workbooks
+      charts are drawn read only from their cached values since X11c, conditional formatting is carried since S17 and data validation since S18. A corpus of test workbooks
       with a construct manifest (`fixtures/xlsx/`) now defines what "carried over" has to cover, and the full
       loss report (`inspectXlsx(bytes, { detail: 'full' })`, ids in `documentation/import-loss.md`) lists what each
       file holds that is still not carried over (print setup, theme colours, array formulas...; tab colour, zoom, hidden sheets, the date system and calculation settings are carried since S7).
@@ -338,3 +338,17 @@ multiple sheets, undo/redo, find & replace, autofill (numbers, dates,
 month/weekday name lists and text patterns), **CSV and XLSX import/export** (with Open/Download in the toolbar), the
 229-function formula engine with dynamic arrays, and formula autocomplete with
 parameter help.
+
+## Data validation (S18): open items
+
+Each is unowned (no later plan entry covers it) unless it says otherwise.
+
+- [ ] **A fill and a paste of cells copied inside the grid are not judged** (S18, documented: `documentation/sheets/data-validation.md`; the same is understood of Excel, UNVERIFIED). Repro: put a `whole` rule between 1 and 9 on `A1:A10`, type 5 in `A1` and 50 in `B1`, copy `B1` and paste on `A2`: 50 is written; drag the fill handle of `B1` over `B2:B5` for a column with a rule: the values are written.
+- [ ] **No manager UI and no marker for invalid cells** (S18; the plan has "invalid-cell marker optional"). A rule cannot be made, edited or deleted in the editor (a file or a host sets it), and a value that no longer fits (a bound that changed, a paste that was allowed) is not circled. Repro: open `dv-rules.xlsx`, type `Perhaps` in `A2` and answer Yes to a rule with the warning style: nothing marks the cell afterwards.
+- [ ] **The Excel 2010 form of a validation is kept, not read** (S18: `xlsx.dv.crossSheet`). A list that refers to another sheet, in the form it is understood to be written in by Excel versions since 2010, is neither enforced nor offered; the same list in the main form is. Repro: open `dv-kept.xlsx`, select `D2`: no dropdown.
+- [ ] **A list read from cells shows the raw values, not their number format** (S18). A source of dates is offered as serials (`45292`), and a chosen option is written as a number with no date format. Repro: a list rule whose source is a column of dates.
+- [ ] **A formula typed into a cell and a value a formula calculates are not judged** (S18, documented). Repro: `=99` in a cell with a `whole` rule between 1 and 9.
+- [ ] **`allowBlank` and `imeMode` have no effect** (S18): both are kept and written back; clearing a cell is never stopped, and the editor has no input method to set.
+- [ ] **A relative list source is read for every cell of the rule** (S18). A dependent list (`C1:C2` relative to the cell) is correct but runs once for each cell of a paste; the work of an operation is bounded (`MAX_DV_WORK_PER_OP`) and an operation over it is told.
+- [ ] **COVER-CANVASGRID: most of `CanvasGrid.tsx` has no jest coverage** (S18). `canvasGridDv.test.tsx` now mounts it with the mini renderer, so it is in lcov and the lines S18 added are hit, but the drawing, pointer, keyboard, fill and resize code that was there before is not exercised under node; a jsdom or browser-level unit test would cover it.
+

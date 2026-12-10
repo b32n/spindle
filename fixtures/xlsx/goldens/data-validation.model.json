@@ -46,6 +46,17 @@
         "colCount": 100,
         "config": {
           "colWidths": {},
+          "dataValidations": [
+            "{\"ranges\":\"A2:A5\",\"anchor\":\"A2\",\"type\":\"list\",\"items\":[\"Yes\",\"No\",\"Maybe\"],\"allowBlank\":true,\"showInputMessage\":true,\"showErrorMessage\":true}",
+            "{\"ranges\":\"B2:B5\",\"anchor\":\"B2\",\"type\":\"whole\",\"operator\":\"between\",\"formula1\":{\"text\":\"1\",\"calculable\":true},\"formula2\":{\"text\":\"10\",\"calculable\":true},\"allowBlank\":true,\"showErrorMessage\":true}",
+            "{\"ranges\":\"C2:C5\",\"anchor\":\"C2\",\"type\":\"decimal\",\"operator\":\"greaterThanOrEqual\",\"formula1\":{\"text\":\"0.5\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"D2:D5\",\"anchor\":\"D2\",\"type\":\"date\",\"operator\":\"greaterThan\",\"formula1\":{\"text\":\"45292\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"E2:E5\",\"anchor\":\"E2\",\"type\":\"time\",\"operator\":\"lessThan\",\"formula1\":{\"text\":\"0.5\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"F2:F5\",\"anchor\":\"F2\",\"type\":\"textLength\",\"operator\":\"lessThanOrEqual\",\"formula1\":{\"text\":\"8\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"G2:G5\",\"anchor\":\"G2\",\"type\":\"custom\",\"formula1\":{\"text\":\"ISNUMBER(G2)\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"H2:H5\",\"anchor\":\"H2\",\"type\":\"list\",\"formula1\":{\"text\":\"$A$10:$B$10\",\"calculable\":true},\"showErrorMessage\":true}",
+            "{\"ranges\":\"I2:I5\",\"anchor\":\"I2\",\"type\":\"whole\",\"operator\":\"equal\",\"formula1\":{\"text\":\"7\",\"calculable\":true},\"showInputMessage\":true,\"showErrorMessage\":true,\"errorStyle\":\"warning\",\"errorTitle\":\"Heads up\",\"error\":\"Enter 7.\",\"promptTitle\":\"Seven\",\"prompt\":\"Type the number 7.\"}"
+          ],
           "filters": {},
           "frozenCols": 0,
           "frozenRows": 0,

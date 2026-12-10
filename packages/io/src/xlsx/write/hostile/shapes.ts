@@ -20,6 +20,9 @@ export const SHAPES = [
   'cf-raw-3000',
   'cf-dxfs-100k',
   'cf-twins-100k',
+  'dv-rules-1m',
+  'dv-ranges-2m',
+  'dv-x14-100k',
   'empty',
 ] as const;
 export type Shape = (typeof SHAPES)[number];
@@ -139,6 +142,26 @@ const cfDxfs100k = (scale: number): SpreadsheetExportInput =>
   withFormats('Formats', [{ ranges: [A1], rules: Array.from({ length: at(100_000, scale) }, (_, i) => ({ kind: 'duplicateValues' as const, priority: i + 1, format: { style: { fontColor: `#${i.toString(16).padStart(6, '0')}`, bold: i % 2 === 0 } } })) }]);
 
 /** A hundred thousand data bars that each link to a twin in a kept extension list of as many GUIDs (the list is searched once, not for each rule). */
+/** A model with one sheet that has these data validations (and the kept extension list `extLst`, when given). */
+const withValidations = (name: string, dataValidations: NonNullable<SpreadsheetSheet['dataValidations']>, extLst?: string): SpreadsheetExportInput => ({
+  sheets: [sheet(name, new Map([['0:0', { value: 1 }]]), { dataValidations, ...(extLst === undefined ? {} : { opaque: { fragments: [{ element: 'extLst', xml: extLst }] } }) })],
+});
+
+/** A million rules each over a cell of its own (a file written here holds 100,000: the others are counted in the warnings). */
+const dvRules1m = (scale: number): SpreadsheetExportInput =>
+  withValidations('Rules', Array.from({ length: at(1_000_000, scale) }, (_, i) => ({ ranges: [{ startRow: i % 1_000_000, startCol: 0, endRow: i % 1_000_000, endCol: 0 }], type: 'whole' as const, operator: 'between' as const, formula1: '1', formula2: '9', showErrorMessage: true as const })));
+
+/** Two thousand rules of 1,024 ranges each (a rule keeps that many; a file written here holds a million ranges: the rules past them are left out). */
+const dvRanges2m = (scale: number): SpreadsheetExportInput =>
+  withValidations('Ranges', Array.from({ length: at(2_000, scale) }, (_, b) => ({ ranges: Array.from({ length: at(1_024, scale) }, (_, i) => ({ startRow: b * 1_024 + i, startCol: 0, endRow: b * 1_024 + i, endCol: 0 })), type: 'none' as const })));
+
+/** A kept extension list that holds a hundred thousand validations in the Excel 2010 form (they are counted once, for the warning, and the list is written as it is). */
+function dvX14(scale: number): SpreadsheetExportInput {
+  const n = at(100_000, scale);
+  const extLst = `<extLst><ext uri="{u}" xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"><x14:dataValidations count="${n}">${'<x14:dataValidation type="list"/>'.repeat(n)}</x14:dataValidations></ext></extLst>`;
+  return withValidations('Ext', [{ ranges: [A1], type: 'none' as const }], extLst);
+}
+
 function cfTwins100k(scale: number): SpreadsheetExportInput {
   const n = at(100_000, scale);
   const guid = (i: number): string => `{${i.toString(16).padStart(8, '0').toUpperCase()}-0001-4A00-8000-000000000001}`;
@@ -177,6 +200,12 @@ export function build(shape: Shape, scale = 1): SpreadsheetExportInput {
       return cfDxfs100k(scale);
     case 'cf-twins-100k':
       return cfTwins100k(scale);
+    case 'dv-rules-1m':
+      return dvRules1m(scale);
+    case 'dv-ranges-2m':
+      return dvRanges2m(scale);
+    case 'dv-x14-100k':
+      return dvX14(scale);
     case 'empty':
       return { sheets: [] };
   }

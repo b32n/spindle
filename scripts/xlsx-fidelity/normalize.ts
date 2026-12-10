@@ -4,6 +4,7 @@
  * binary payloads become digests, and nothing time- or machine-dependent is kept.
  */
 import { createHash } from 'node:crypto';
+import { normalizeDataValidations } from '../../packages/sheets-core/src/fidelity/normalize-validations';
 import { isObj } from '../fidelity-core/diff';
 import type { Json, JsonObject, ModelCounts } from '../fidelity-core/types';
 
@@ -337,6 +338,9 @@ export function normalizeWorkbook(data: unknown): JsonObject {
         return JSON.stringify(out);
       });
     }
+
+    // the data validations of the sheet (S18): `normalize-validations.ts` of sheets-core (measured by jest), as lines at the cells they are at, and the attributes of the file's list
+    Object.assign(outConfig, normalizeDataValidations(config, rowOf, colOf, cellAddress) as JsonObject);
 
     const threads = asArray(sheet.threads)
       .map(asObj)

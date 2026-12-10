@@ -39,8 +39,8 @@ afterEach(() => {
 });
 
 describe('schema 7: kept content in the Y layout', () => {
-  it('is version 9; a hydrated room holds the parts by hash, the graph and each sheet\'s elements as flat keys, a version 6 client refuses it, and nothing is a nested map', async () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(9);
+  it('is version 10; a hydrated room holds the parts by hash, the graph and each sheet\'s elements as flat keys, a version 6 client refuses it, and nothing is a nested map', async () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(10);
     const wb = await opened('charts.xlsx');
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, wb.getData());
