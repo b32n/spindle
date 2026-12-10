@@ -181,62 +181,112 @@ const V: Record<string, string> = {
 };
 
 type Phases = [number, number, number];
-const paint = async (page: import('@playwright/test').Page, svg: string): Promise<Phases> =>
-  page.evaluate(
-    async ({ svg, w, h }) => {
-      const t0 = performance.now();
-      const img = new Image();
-      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
-      await img.decode();
-      const t1 = performance.now();
-      const canvas = document.createElement('canvas');
-      canvas.width = w;
-      canvas.height = h;
-      (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
-      const t2 = performance.now();
-      canvas.toDataURL('image/png');
-      const t3 = performance.now();
-      return [t1 - t0, t2 - t1, t3 - t2].map(Math.round) as [number, number, number];
-    },
-    { svg, w: BOX[0], h: BOX[1] }
-  );
+type Br = import('@playwright/test').Browser;
+const paint = async (b: Br, svg: string): Promise<Phases> => {
+  const c = await b.newContext();
+  try {
+    return await (
+      await c.newPage()
+    ).evaluate(
+      async ({ svg, w, h }) => {
+        const t0 = performance.now();
+        const img = new Image();
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        await img.decode();
+        const t1 = performance.now();
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+        const t2 = performance.now();
+        canvas.toDataURL('image/png');
+        const t3 = performance.now();
+        return [t1 - t0, t2 - t1, t3 - t2].map(Math.round) as [number, number, number];
+      },
+      { svg, w: BOX[0], h: BOX[1] }
+    );
+  } finally {
+    await c.close();
+  }
+};
+const sum = (p: Phases): number => p[0] + p[1] + p[2];
+const five = async (b: Br, svg: string): Promise<Phases[]> => {
+  const out: Phases[] = [];
+  for (let k = 0; k < 5; k++) out.push(await paint(b, svg));
+  return out;
+};
 
-test('PROFILE the first paint of chart and clip variants (phases decode/draw/encode in ms)', async ({
-  browserName,
+const col178 = chartOf('column', 1, 178);
+const col4 = chartOf('column', 4, 43);
+const bar2 = chartOf('bar', 2, 88);
+const line107 = chartOf('line', 1, 107);
+const line3 = chartOf('line', 3, 34);
+const ORDER: [string, string][] = [
+  ['col178', col178],
+  ['col4x43', col4],
+  ['bar2x88', bar2],
+  ['line107', line107],
+  ['line3x34', line3],
+  ['pie12', pie12],
+];
+
+test('PROFILE A: the gate order on the shared browser, three passes (same, same, reversed), phases of each of five cold paints', async ({
   browser,
+  browserName,
 }) => {
   test.setTimeout(900_000);
-  const FRESH = 3;
-  for (const [name, svg] of Object.entries(V)) {
-    // a fresh browser process each: its first paint of the variant, then a second paint in a new context of the same process
-    const first: Phases[] = [];
-    const second: Phases[] = [];
-    for (let k = 0; k < FRESH; k++) {
-      const b = await browser.browserType().launch();
-      try {
-        const c1 = await b.newContext();
-        first.push(await paint(await c1.newPage(), svg));
-        await c1.close();
-        const c2 = await b.newContext();
-        second.push(await paint(await c2.newPage(), svg));
-        await c2.close();
-      } finally {
-        await b.close();
+  for (const [pass, list] of [
+    ['pass1', ORDER],
+    ['pass2', ORDER],
+    ['pass3 reversed', [...ORDER].reverse()],
+  ] as const)
+    for (const [name, svg] of list) {
+      const r = await five(browser, svg);
+      console.log(
+        `PROFA ${browserName} ${pass} ${name}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`
+      );
+    }
+});
+
+test('PROFILE B: what a new browser process paints before a pie decides the first pie: first five of the pie after a prefix, three processes each', async ({
+  browser,
+  browserName,
+}) => {
+  test.setTimeout(900_000);
+  const prefixes: Record<string, string[]> = {
+    'none (pie first)': [],
+    'blank rect': [V['blank: one rect']],
+    'one circle': [V['one circle (a dot)']],
+    'one arc path': [V['one path with an arc, fill + stroke']],
+    col178: [col178],
+    line107: [line107],
+    'col178, col4, bar2, line107, line3': [col178, col4, bar2, line107, line3],
+  };
+  const pies: Record<string, string> = {
+    'pie12 current': pie12,
+    'pie12 cubics': pieWith(pie12, 'cubic'),
+    'pie12 polygons': pieWith(pie12, 'poly'),
+    'pie12 no stroke': pieWith(pie12, 'nostroke'),
+  };
+  for (const [pn, pie] of Object.entries(pies))
+    for (const [prn, prefix] of Object.entries(prefixes)) {
+      if (
+        pn !== 'pie12 current' &&
+        prn !== 'none (pie first)' &&
+        prn !== 'col178, col4, bar2, line107, line3'
+      )
+        continue;
+      for (let k = 0; k < 3; k++) {
+        const b = await browser.browserType().launch();
+        try {
+          for (const svg of prefix) await five(b, svg);
+          const r = await five(b, pie);
+          console.log(
+            `PROFB ${browserName} ${pn} after [${prn}] proc${k}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`
+          );
+        } finally {
+          await b.close();
+        }
       }
     }
-    // five cold contexts of the shared browser, as the gate does
-    const cold: Phases[] = [];
-    for (let k = 0; k < 5; k++) {
-      const c = await browser.newContext();
-      try {
-        cold.push(await paint(await c.newPage(), svg));
-      } finally {
-        await c.close();
-      }
-    }
-    const sum = (p: Phases): number => p[0] + p[1] + p[2];
-    console.log(
-      `PROFILE ${browserName} ${name}: ${svg.length} bytes; fresh process first ${JSON.stringify(first)} total ${first.map(sum)}; its second ${JSON.stringify(second)} total ${second.map(sum)}; shared browser cold x5 ${JSON.stringify(cold)} total ${cold.map(sum)}`
-    );
-  }
 });
