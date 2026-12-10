@@ -350,4 +350,5 @@ Each is unowned (no later plan entry covers it) unless it says otherwise.
 - [ ] **A formula typed into a cell and a value a formula calculates are not judged** (S18, documented). Repro: `=99` in a cell with a `whole` rule between 1 and 9.
 - [ ] **`allowBlank` and `imeMode` have no effect** (S18): both are kept and written back; clearing a cell is never stopped, and the editor has no input method to set.
 - [ ] **A relative list source is read for every cell of the rule** (S18). A dependent list (`C1:C2` relative to the cell) is correct but runs once for each cell of a paste; the work of an operation is bounded (`MAX_DV_WORK_PER_OP`) and an operation over it is told.
+- [ ] **COVER-CANVASGRID: most of `CanvasGrid.tsx` has no jest coverage** (S18). `canvasGridDv.test.tsx` now mounts it with the mini renderer, so it is in lcov and the lines S18 added are hit, but the drawing, pointer, keyboard, fill and resize code that was there before is not exercised under node; a jsdom or browser-level unit test would cover it.
 
