@@ -3,6 +3,7 @@ import { importXlsxInto } from '../reader';
 import {
   PROTOCOL_VERSION,
   resolveChunkCells,
+  isByteView,
   isTagged,
   type CellsMessage,
   type ErrorMessage,
@@ -28,7 +29,7 @@ export function serveImport(port: WorkerPort): void {
   const post = (message: WorkerMessage): void => port.postMessage(message);
   port.onmessage = (event) => {
     const request = event.data;
-    if (!isTagged(request) || request.type !== 'import' || !(request as Partial<ImportRequest>).bytes || !((request as ImportRequest).bytes instanceof Uint8Array)) {
+    if (!isTagged(request) || request.type !== 'import' || !isByteView((request as Partial<ImportRequest>).bytes)) {
       post(failure('corrupt', 'The import worker was sent something that is not an import request.'));
       return;
     }
@@ -37,7 +38,9 @@ export function serveImport(port: WorkerPort): void {
       return;
     }
     busy = true;
-    void run(request as unknown as ImportRequest, post);
+    // (the bytes as this realm's own `Uint8Array` over the same memory, whichever realm cloned them)
+    const view = (request as unknown as ImportRequest).bytes;
+    void run({ ...(request as unknown as ImportRequest), bytes: new Uint8Array(view.buffer, view.byteOffset, view.byteLength) }, post);
   };
   post({ v: PROTOCOL_VERSION, type: 'ready' });
 }

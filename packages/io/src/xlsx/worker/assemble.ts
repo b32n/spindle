@@ -1,6 +1,6 @@
 import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
-import type { BeginMessage, CellsMessage, DoneMessage, SheetMessage } from './protocol';
+import { isMap, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage } from './protocol';
 
 /** A message that breaks the protocol (out of order, the wrong shape or counts that do not add up): the worker is not to be trusted, so the import fails (`worker-failed`). */
 const broken = (what: string): ImportError => new ImportError('worker-failed', `The import worker sent something unexpected (${what}).`);
@@ -42,7 +42,7 @@ export class ResultAssembler {
 
   sheet(message: SheetMessage): void {
     this.closeSheet();
-    if (message.index !== this.sheets.length || !isCount(message.cellCount) || !isObject(message.sheet) || !(message.sheet.cells instanceof Map) || message.sheet.cells.size !== 0) {
+    if (message.index !== this.sheets.length || !isCount(message.cellCount) || !isObject(message.sheet) || !isMap(message.sheet.cells) || message.sheet.cells.size !== 0) {
       throw broken('sheet');
     }
     if (this.cells + message.cellCount > this.maxCells) throw broken('more cells than the import limit allows');

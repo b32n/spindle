@@ -93,3 +93,9 @@ export function resolveChunkCells(value: unknown): number {
 export function isTagged(value: unknown): value is { v: number; type: string } {
   return typeof value === 'object' && value !== null && (value as { v?: unknown }).v === PROTOCOL_VERSION && typeof (value as { type?: unknown }).type === 'string';
 }
+
+/** A `Map` or `Set` by its tag, not `instanceof`: a message from another realm (a worker, a frame, a test's sandbox) carries its own `Map`. */
+export const isMap = (value: unknown): value is Map<unknown, unknown> => Object.prototype.toString.call(value) === '[object Map]';
+
+/** A typed array or view over bytes, whichever realm made it (`Uint8Array` of another realm is not `instanceof` this one's). */
+export const isByteView = (value: unknown): value is ArrayBufferView => ArrayBuffer.isView(value);
