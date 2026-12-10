@@ -14,6 +14,8 @@ export const MIN_INTERNED_CHARS = 1024;
 export const STRING_KEY = '\u0000s';
 /** The most strings a table holds (the page side refuses a worker that sends more). */
 export const MAX_TABLE_STRINGS = 1_048_576;
+/** The most characters one `strings` message carries (one string longer than that goes alone; a string has `MIN_INTERNED_CHARS` or more, so that is at most 4,096 of them): a message stays a bounded clone however many strings the file holds. */
+export const MAX_CHARS_PER_MESSAGE = 4_194_304;
 
 type Container = unknown[] | Map<unknown, unknown> | Set<unknown> | Record<string, unknown>;
 
@@ -86,6 +88,8 @@ const MAX_DEPTH = 1_000;
 export class StringTable {
   private readonly ids = new Map<string, number>();
   private fresh: string[] = [];
+  /** How many of `fresh` have been taken already. */
+  private taken = 0;
 
   /**
    * `value` with each long string in it replaced by its stand-in. What holds none is returned as it is, and what holds one is copied (the reader's result has frozen objects, and
@@ -139,12 +143,26 @@ export class StringTable {
     return { [STRING_KEY]: id };
   }
 
-  /** The strings met since the last call, with the number of the first (undefined when there are none). */
+  /**
+   * The next strings met and not yet taken, with the number of the first (undefined when there are none): up to `MAX_CHARS_PER_MESSAGE` characters of them
+   * (one string at least), so call it until it returns undefined.
+   */
   take(): { first: number; list: string[] } | undefined {
-    if (this.fresh.length === 0) return undefined;
-    const taken = { first: this.ids.size - this.fresh.length, list: this.fresh };
-    this.fresh = [];
-    return taken;
+    if (this.taken >= this.fresh.length) {
+      this.fresh = [];
+      this.taken = 0;
+      return undefined;
+    }
+    const first = this.ids.size - (this.fresh.length - this.taken);
+    let end = this.taken;
+    let chars = 0;
+    while (end < this.fresh.length && (end === this.taken || chars + this.fresh[end].length <= MAX_CHARS_PER_MESSAGE)) {
+      chars += this.fresh[end].length;
+      end++;
+    }
+    const list = this.fresh.slice(this.taken, end);
+    this.taken = end;
+    return { first, list };
   }
 }
 
@@ -160,7 +178,8 @@ export class StringRestorer {
   add(first: unknown, list: unknown): boolean {
     if (first !== this.table.length || !Array.isArray(list) || list.length === 0 || this.table.length + list.length > MAX_TABLE_STRINGS) return false;
     if (!list.every((s) => typeof s === 'string')) return false;
-    this.table.push(...(list as string[]));
+    // (a loop: a spread of a list this long into a call exhausts the stack)
+    for (const s of list as string[]) this.table.push(s);
     return true;
   }
 

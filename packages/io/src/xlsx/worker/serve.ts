@@ -50,13 +50,12 @@ const failure = (code: ErrorMessage['code'], message: string): ErrorMessage => (
 async function run(request: ImportRequest, post: (message: WorkerMessage) => void): Promise<void> {
   const options = typeof request.options === 'object' && request.options !== null ? request.options : { chunkCells: undefined };
   const chunkCells = resolveChunkCells(options.chunkCells);
-  // the cells sent for each sheet, and the long strings sent so far (each goes once: `intern.ts`)
+  // the cells sent for each sheet, and the long strings sent so far (each goes once, in batches: `intern.ts`)
   const counts: number[] = [];
   const table = new StringTable();
   /** Posts `message` after the strings that it names (its payload is encoded first). */
   const send = (message: WorkerMessage): void => {
-    const fresh = table.take();
-    if (fresh !== undefined) post({ v: PROTOCOL_VERSION, type: 'strings', first: fresh.first, list: fresh.list });
+    for (let fresh = table.take(); fresh !== undefined; fresh = table.take()) post({ v: PROTOCOL_VERSION, type: 'strings', first: fresh.first, list: fresh.list });
     post(message);
   };
   try {

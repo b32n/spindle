@@ -1,5 +1,5 @@
 import { serialize } from 'node:v8';
-import { MAX_TABLE_STRINGS, MIN_INTERNED_CHARS, STRING_KEY, StringRestorer, StringTable } from './intern';
+import { MAX_CHARS_PER_MESSAGE, MAX_TABLE_STRINGS, MIN_INTERNED_CHARS, STRING_KEY, StringRestorer, StringTable } from './intern';
 import { importXlsx } from '../reader';
 import { importXlsxInWorker } from './client';
 import { exportXlsx } from '../writer';
@@ -34,6 +34,26 @@ describe('StringTable', () => {
     expect(next.s).toEqual(standIn(0));
     expect(next.t).toEqual(standIn(2));
     expect(table.take()).toEqual({ first: 2, list: ['w'.repeat(MIN_INTERNED_CHARS * 2)] });
+  });
+
+  it('hands out the strings in batches of at most MAX_CHARS_PER_MESSAGE characters (one string at least), numbered on from each other', () => {
+    const table = new StringTable();
+    const half = MAX_CHARS_PER_MESSAGE / 2;
+    const big = 'b'.repeat(MAX_CHARS_PER_MESSAGE + 1);
+    // two halves fit one message to the character, the next half starts another; a string over the limit goes alone; then a short one
+    table.encode(['a'.repeat(half), 'b'.repeat(half), 'c'.repeat(half), big, LONG]);
+    const taken: Array<{ first: number; chars: number; n: number }> = [];
+    for (let batch = table.take(); batch !== undefined; batch = table.take()) taken.push({ first: batch.first, chars: batch.list.reduce((n, s) => n + s.length, 0), n: batch.list.length });
+    expect(taken).toEqual([
+      { first: 0, chars: MAX_CHARS_PER_MESSAGE, n: 2 },
+      { first: 2, chars: half, n: 1 },
+      { first: 3, chars: MAX_CHARS_PER_MESSAGE + 1, n: 1 },
+      { first: 4, chars: MIN_INTERNED_CHARS, n: 1 },
+    ]);
+    expect(table.take()).toBeUndefined();
+    // strings met between two takes of one drain continue the numbering
+    table.encode(['a'.repeat(MIN_INTERNED_CHARS + 1), 'b'.repeat(MIN_INTERNED_CHARS + 2)]);
+    expect(table.take()?.first).toBe(5);
   });
 
   it('returns what holds no long string as it is, and takes a long string given alone', () => {
@@ -104,6 +124,13 @@ describe('StringRestorer', () => {
     expect(r.add(1, new Array(MAX_TABLE_STRINGS).fill('s'))).toBe(false);
     expect(r.size).toBe(1);
   });
+
+  it('takes a table update of 200,000 strings (a spread of that many into one call exhausts the stack)', () => {
+    const r = new StringRestorer();
+    expect(r.add(0, new Array(200_000).fill('s'))).toBe(true);
+    expect(r.size).toBe(200_000);
+    expect(r.restore({ x: standIn(199_999) })).toEqual({ x: 's' });
+  });
 });
 
 /** A workbook of `n` cells that all hold one string of `chars` characters (the file keeps it once, in its shared strings), as a file. */
@@ -115,6 +142,19 @@ async function sharedStringBook(n: number, chars: number): Promise<Uint8Array> {
 }
 
 describe('long strings on the wire', () => {
+  it('many distinct long strings cross in several bounded strings messages that the page side takes together', async () => {
+    const cells = new Map<string, SpreadsheetCell>();
+    for (let i = 0; i < 9_000; i++) cells.set(`${i}:0`, { value: `${i}`.padStart(MIN_INTERNED_CHARS, 'v') });
+    const bytes = await exportXlsx({ sheets: [{ name: 'S', cells }] });
+    const worker = channelWorker();
+    const result = await importXlsxInWorker(bytes, { createWorker: () => worker, chunkCells: 1_000_000 });
+    expect(digestOf(result)).toBe(digestOf(await importXlsx(bytes)));
+    const lists = worker.received.filter((m) => (m as WorkerMessage).type === 'strings').map((m) => (m as { list: string[] }).list);
+    // 9,000 strings of 1,024 characters are 9.2 million characters: three messages of at most 4,096 strings
+    expect(lists.map((l) => l.length)).toEqual([4_096, 4_096, 808]);
+    for (const list of lists) expect(list.reduce((n, s) => n + s.length, 0)).toBeLessThanOrEqual(MAX_CHARS_PER_MESSAGE);
+  }, 60_000);
+
   it('a string that many cells share crosses once: the messages are a few times its size, not the number of cells times it', async () => {
     const bytes = await sharedStringBook(300, 30_000);
     const posted: WorkerMessage[] = [];

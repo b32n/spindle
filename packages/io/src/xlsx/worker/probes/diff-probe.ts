@@ -13,6 +13,8 @@ Object.assign(globalThis, { __dirname: resolve(process.argv[1], '..', '..', '..'
 // imports it on the calling thread and through a worker (the chunk protocol over a real `MessageChannel`, so every chunk is structured-cloned) and
 // prints, as one JSON line, whether the two outcomes (the whole result as one digest, or the refusal's code and message) are the same.
 const names = JSON.parse(process.argv[2] ?? '[]') as ShapeName[];
+// (argv[3]: the `chunkCells` for the worker, absent for its default)
+const chunkCells = process.argv[3] === undefined ? undefined : Number(process.argv[3]);
 
 const outcome = async (run: () => Promise<unknown>): Promise<string> => {
   try {
@@ -35,7 +37,7 @@ async function main(): Promise<void> {
     const direct = await outcome(() => importXlsx(bytes));
     gc?.();
     const worker = channelWorker();
-    const viaWorker = await outcome(() => importXlsxInWorker(bytes, { createWorker: () => worker }));
+    const viaWorker = await outcome(() => importXlsxInWorker(bytes, { createWorker: () => worker, chunkCells }));
     gc?.();
     results.push({ name, same: direct === viaWorker && worker.terminated === 1, outcome: direct.slice(0, 120), ms: Date.now() - started, peakRssMb: Math.round(process.resourceUsage().maxRSS / 1024) });
   }
