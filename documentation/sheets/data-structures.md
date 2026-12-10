@@ -133,6 +133,40 @@ type FormatType =
 - **date/time**: Date and time representations
 - **custom**: User-defined patterns
 
+### CfRule (conditional formatting, S17)
+
+A sheet's conditional formats are a list of rules in `SheetConfig.cfRules` (read it with `Sheet.getCfRules()`, and where the ranges are now with `Sheet.getConditionalFormats()`). A rule is not edited cell by cell: the list is replaced whole when a file is opened (there is no manager UI), shared in a room as one flat key `cf:<id>` of the sheet's `meta` (collab schema 9) and written back to XLSX. What each kind does is in `documentation/sheets/conditional-formatting.md`.
+
+```typescript
+type CfRule = CfKind & {
+  id: string;                  // unique on the sheet; the key the rule is shared under
+  ranges: MergedRegion[];      // stable row/column ids at the corners, like a merge: they follow insert, delete and sort
+  anchor?: { rowId: string; colId: string };  // the cell the formulas are relative to (the first range's top left, taken at the import); where it is now: the order maps, then the heirs of a deleted line
+  priority: number;            // lower first; ties by id in code-unit order
+  stopIfTrue?: true;
+  format?: CfFormat;           // the differential format: bold, italic, underline, strike, font colour, fill, four borders, number format
+  pivot?: true;                // the block was over a pivot table's areas (kept, not applied)
+  raw?: string;                // the original <cfRule> element, when the rule has more than the editor models
+};
+
+type CfKind =
+  | { kind: 'cellIs'; operator; formulas: CfFormula[] }
+  | { kind: 'expression'; formula: CfFormula; fileType? }       // also containsBlanks / containsErrors and their negations
+  | { kind: 'top10'; rank: number; percent?: true; bottom?: true }
+  | { kind: 'aboveAverage'; below?: true; equalAverage?: true; stdDev?: number }
+  | { kind: 'duplicateValues'; unique?: true }
+  | { kind: 'containsText'; match: 'contains' | 'notContains' | 'beginsWith' | 'endsWith'; text: string }
+  | { kind: 'timePeriod'; period }
+  | { kind: 'colorScale'; stops: Array<{ value: CfValue; color: string }> }   // two or three
+  | { kind: 'dataBar'; min: CfValue; max: CfValue; color: string; minLength?; maxLength?; showValue?: false; extId? }
+  | { kind: 'iconSet'; iconSet; thresholds: CfValue[]; showValue?: false; percent?: false; reverse?: true; extId? }
+  | { kind: 'opaque' };        // kept as written (raw), not applied
+
+interface CfFormula { text: string; ast?: StableFormulaNode }   // the tree is relative to the rule's anchor cell; absent: the engine cannot calculate it
+```
+
+A formula is a tree in stable ids (like a cell's), so a reference in it follows inserted and deleted rows and columns (a sort puts the row ids in it at the places they were written for, as it does for the ranges and the anchor; a relative reference to a deleted single cell moves to the line that takes its place); a value that crosses a boundary (a file, a peer, a saved document) is rebuilt by `sanitizeCfRule`, never spread. The caps (`MAX_CF_RULES_PER_SHEET` 5,000, `MAX_CF_RULES_ROOM` 20,000, `MAX_CF_RANGES_PER_RULE` 1,024, `MAX_CF_RANGES_SHEET` 50,000, `MAX_CF_FORMULA_CHARS` 2,048, `MAX_CF_AST_NODES` 256, `MAX_CF_TEXT` 255, `MAX_CF_RAW` 16 KiB) are in `conditional-format.ts`.
+
 ## Geometric Types
 
 ### Range

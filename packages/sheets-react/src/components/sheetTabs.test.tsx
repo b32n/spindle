@@ -87,7 +87,7 @@ describe('CanvasGrid and WorkbookCanvas use the zoom and sheet properties', () =
 
   it('sets the pixel ratio from the zoom before resizing, and spreads sheetViewState into the render state', () => {
     expect(grid).toMatch(/setPixelRatio\(fittedPixelRatio\(width, height, canvasPixelRatio\(zoom\)\)\);\s*rendererRef\.current\.resize\(width, height\)/);
-    expect(grid).toMatch(/\.\.\.sheetViewState\(sheet, workbook\)/);
+    expect(grid).toMatch(/\.\.\.sheetViewState\(sheet, workbook(, cfPainter)?\)/);
     expect(grid).toMatch(/detectSeries\(sourceValues, \{ isDate, dateSystem: dateSystemOf\(workbook\) \}\)/);
   });
 

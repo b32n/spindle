@@ -14,15 +14,6 @@
     {
       "count": 1,
       "effect": "lost: not imported",
-      "id": "xlsx.conditionalFormatting",
-      "label": "conditional formatting rule(s)",
-      "where": [
-        "Data"
-      ]
-    },
-    {
-      "count": 1,
-      "effect": "lost: not imported",
       "id": "xlsx.dataValidation",
       "label": "data validation rule(s) (dropdowns, limits)",
       "where": [

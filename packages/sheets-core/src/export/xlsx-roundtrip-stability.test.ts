@@ -70,6 +70,15 @@ function dumpWorkbook(wb: WorkbookImpl): unknown {
           hiddenRows: Array.from({ length: DUMP_ROWS }, (_, r) => r).filter((r) => sheet.isRowHidden(r) || hidden.has(r)).map((r) => r + 1),
         };
       })(),
+      // S17: the conditional formats where they are now, as e2e/support/sheets-dump.ts reads them (the rule without its id, ranges and anchor ids, the anchor as the cell it is at, a tree as `true`)
+      ...(sheet.getConditionalFormats().length === 0
+        ? {}
+        : {
+            conditionalFormats: sheet.getConditionalFormats().map(({ rule, ranges, anchor }) => {
+              const { id: _id, ranges: _ranges, anchor: _anchor, ...rest } = rule;
+              return { ranges: ranges.map((r) => [r.startRow, r.startCol, r.endRow, r.endCol]), anchor: [anchor.row, anchor.col], rule: JSON.parse(JSON.stringify(rest, (k, v) => (k === 'ast' ? true : v))) };
+            }),
+          }),
       // S9: the comment threads, as e2e/support/sheets-dump.ts reads them
       threads: sheet.comments.getThreads().map((t) => ({
         cell: `${String.fromCharCode(65 + (sheet.getColIndex(t.anchor.colId) as number))}${(sheet.getRowIndex(t.anchor.rowId) as number) + 1}`,

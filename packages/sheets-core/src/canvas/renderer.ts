@@ -11,6 +11,8 @@ import type {
 } from './types';
 import { DEFAULT_THEME } from './types';
 import type { Cell, CellStyle, CellFormat } from '../types';
+import type { CfPaint } from '../cf-eval';
+import { cfStyleOf } from '../cf-style';
 import { TextRenderer } from './text-renderer';
 import { GridRenderer } from './grid-renderer';
 import { CellRenderer } from './cell-renderer';
@@ -51,6 +53,10 @@ interface PaintItem {
   style: CellStyle | undefined;
   format: CellFormat | undefined;
   editing: boolean;
+  /** What the sheet's conditional formats do to the cell (S17), when anything does. */
+  cf: CfPaint | undefined;
+  /** The style of the cell with its conditional format laid over it, kept for the item to reuse (nothing is allocated for a frame). */
+  scratch: CellStyle | undefined;
 }
 
 /** Inputs for the shared visible-range computation. */
@@ -173,6 +179,11 @@ export class CanvasRenderer {
   private mergedUse: PoolUse = { peak: 0, idle: 0, idlePeak: 0 };
   private frozenRows: number = 0;
   private frozenCols: number = 0;
+  // A frame is being painted (a request to paint again made inside it, by the conditional format painter that ran out of time, is kept for the end of the frame, which clears the dirty flag)
+  private painting = false;
+  private paintAgain = false;
+  // The bounds a cell's text is drawn in when an icon is at its left (reused)
+  private textBounds: Rect = { x: 0, y: 0, width: 0, height: 0 };
   
   constructor(config: CanvasRendererConfig) {
     this.canvas = config.canvas;
@@ -388,9 +399,15 @@ export class CanvasRenderer {
   }
   
   /**
-   * Mark the canvas as needing redraw
+   * Mark the canvas as needing redraw. An invalidate while a frame is painted is not lost and not painted at once: it is queued (`paintAgain`) and the frame ends with one more invalidate, so a callback that is
+   * called from inside a frame (the conditional format painter's `onInvalidate`) may ask for a repaint; a caller must NOT invalidate unconditionally from such a callback (each frame would queue the next one, and the
+   * canvas would paint for ever): the painter asks once for a frame, and only when cells were left out of it.
    */
   invalidate(region?: DirtyRegion): void {
+    if (this.painting) {
+      this.paintAgain = true;
+      return;
+    }
     this.isDirty = true;
     if (region) {
       this.dirtyRegions.push(region);
@@ -434,82 +451,93 @@ export class CanvasRenderer {
     const { frozenWidth, frozenHeight } = this.freezeDimensions;
     const hasFrozenRows = this.frozenRows > 0;
     const hasFrozenCols = this.frozenCols > 0;
+    this.painting = true;
+    try {
+      // (a new frame for the conditional formats: their budgets are filled again)
+      state.conditional?.begin();
 
-    // Calculate visible range
-    this.calculateVisibleRange(state);
+      // Calculate visible range
+      this.calculateVisibleRange(state);
 
-    // Rebuild the covered-cell lookup for this frame, for the cells a region can show only
-    // (the frozen ones and the visible range): a merge of a million rows costs what its visible part costs.
-    this.mergedCellSet.clear();
-    if (state.mergedRegions) {
-      // [from, to) pairs: the frozen indexes, then the visible range
-      const rowSpans = [0, this.frozenRows, this.viewport.startRow, this.viewport.endRow];
-      const colSpans = [0, this.frozenCols, this.viewport.startCol, this.viewport.endCol];
-      for (const region of state.mergedRegions) {
-        for (let i = 0; i < 4; i += 2) {
-          const firstRow = Math.max(region.startRow, rowSpans[i]);
-          const lastRow = Math.min(region.endRow, rowSpans[i + 1] - 1);
-          if (firstRow > lastRow) continue;
-          for (let j = 0; j < 4; j += 2) {
-            const firstCol = Math.max(region.startCol, colSpans[j]);
-            const lastCol = Math.min(region.endCol, colSpans[j + 1] - 1);
-            for (let r = firstRow; r <= lastRow; r++) {
-              for (let c = firstCol; c <= lastCol; c++) this.mergedCellSet.add(`${r}:${c}`);
+      // Rebuild the covered-cell lookup for this frame, for the cells a region can show only
+      // (the frozen ones and the visible range): a merge of a million rows costs what its visible part costs.
+      this.mergedCellSet.clear();
+      if (state.mergedRegions) {
+        // [from, to) pairs: the frozen indexes, then the visible range
+        const rowSpans = [0, this.frozenRows, this.viewport.startRow, this.viewport.endRow];
+        const colSpans = [0, this.frozenCols, this.viewport.startCol, this.viewport.endCol];
+        for (const region of state.mergedRegions) {
+          for (let i = 0; i < 4; i += 2) {
+            const firstRow = Math.max(region.startRow, rowSpans[i]);
+            const lastRow = Math.min(region.endRow, rowSpans[i + 1] - 1);
+            if (firstRow > lastRow) continue;
+            for (let j = 0; j < 4; j += 2) {
+              const firstCol = Math.max(region.startCol, colSpans[j]);
+              const lastCol = Math.min(region.endCol, colSpans[j + 1] - 1);
+              for (let r = firstRow; r <= lastRow; r++) {
+                for (let c = firstCol; c <= lastCol; c++) this.mergedCellSet.add(`${r}:${c}`);
+              }
             }
           }
         }
       }
+    
+      // Clear the canvas
+      this.ctx.clearRect(0, 0, this.viewport.width, this.viewport.height);
+    
+      // Save context state
+      this.ctx.save();
+    
+      // Render in order (back to front):
+      // For freeze panes, we render 4 regions in order:
+      // 1. Main scrollable area (scrolls both ways)
+      // 2. Left frozen column area (scrolls vertically only)
+      // 3. Top frozen row area (scrolls horizontally only)
+      // 4. Top-left corner (never scrolls)
+    
+      // --- MAIN SCROLLABLE AREA ---
+      this.renderRegion(state, 'main');
+    
+      // --- LEFT FROZEN AREA (if frozen cols exist) ---
+      if (hasFrozenCols) {
+        this.renderRegion(state, 'left');
+      }
+    
+      // --- TOP FROZEN AREA (if frozen rows exist) ---
+      if (hasFrozenRows) {
+        this.renderRegion(state, 'top');
+      }
+    
+      // --- TOP-LEFT FROZEN CORNER (if both frozen rows and cols exist) ---
+      if (hasFrozenRows && hasFrozenCols) {
+        this.renderRegion(state, 'top-left');
+      }
+    
+      // --- FREEZE DIVIDER LINES ---
+      if (hasFrozenRows || hasFrozenCols) {
+        this.renderFreezeDividers(frozenWidth, frozenHeight);
+      }
+    
+      // --- HEADERS ---
+      this.renderHeaders(state);
+    
+      // --- CORNER CELL ---
+      this.renderCornerCell();
+    
+      // Restore context state
+      this.ctx.restore();
+    
+      // Reset dirty state
+      this.isDirty = false;
+      this.dirtyRegions = [];
+      this.trimItems();
+    } finally {
+      this.painting = false;
     }
-    
-    // Clear the canvas
-    this.ctx.clearRect(0, 0, this.viewport.width, this.viewport.height);
-    
-    // Save context state
-    this.ctx.save();
-    
-    // Render in order (back to front):
-    // For freeze panes, we render 4 regions in order:
-    // 1. Main scrollable area (scrolls both ways)
-    // 2. Left frozen column area (scrolls vertically only)
-    // 3. Top frozen row area (scrolls horizontally only)
-    // 4. Top-left corner (never scrolls)
-    
-    // --- MAIN SCROLLABLE AREA ---
-    this.renderRegion(state, 'main');
-    
-    // --- LEFT FROZEN AREA (if frozen cols exist) ---
-    if (hasFrozenCols) {
-      this.renderRegion(state, 'left');
+    if (this.paintAgain) {
+      this.paintAgain = false;
+      this.invalidate();
     }
-    
-    // --- TOP FROZEN AREA (if frozen rows exist) ---
-    if (hasFrozenRows) {
-      this.renderRegion(state, 'top');
-    }
-    
-    // --- TOP-LEFT FROZEN CORNER (if both frozen rows and cols exist) ---
-    if (hasFrozenRows && hasFrozenCols) {
-      this.renderRegion(state, 'top-left');
-    }
-    
-    // --- FREEZE DIVIDER LINES ---
-    if (hasFrozenRows || hasFrozenCols) {
-      this.renderFreezeDividers(frozenWidth, frozenHeight);
-    }
-    
-    // --- HEADERS ---
-    this.renderHeaders(state);
-    
-    // --- CORNER CELL ---
-    this.renderCornerCell();
-    
-    // Restore context state
-    this.ctx.restore();
-    
-    // Reset dirty state
-    this.isDirty = false;
-    this.dirtyRegions = [];
-    this.trimItems();
   }
   
   /**
@@ -799,7 +827,7 @@ export class CanvasRenderer {
         const isEditing = state.editingCell?.row === row && state.editingCell?.col === col;
         let item = this.paintItems[count];
         if (!item) {
-          item = { key: cellKey, cell, bounds: { x, y, width: colWidth, height: rowHeight }, style: undefined, format, editing: isEditing };
+          item = { key: cellKey, cell, bounds: { x, y, width: colWidth, height: rowHeight }, style: undefined, format, editing: isEditing, cf: undefined, scratch: undefined };
           this.paintItems.push(item);
         } else {
           item.key = cellKey;
@@ -812,6 +840,9 @@ export class CanvasRenderer {
           item.editing = isEditing;
         }
         item.style = isEditing ? undefined : style;
+        item.cf = undefined;
+        // the conditional formats of the sheet (the editing cell shows none): one undefined check when it has none
+        if (state.conditional !== undefined && !isEditing) this.applyConditional(item, state.conditional.resolve(row, col, cell));
         count++;
 
         x += colWidth;
@@ -822,11 +853,19 @@ export class CanvasRenderer {
     return count;
   }
 
+  /** Lay what the conditional formats do to a cell over the item: its style (the cell's own style under the rule's fields, in the item's own object), its number format and what it has to draw. Nothing when they do nothing. */
+  private applyConditional(item: PaintItem, cf: CfPaint | undefined): void {
+    if (cf === undefined) return;
+    item.cf = cf;
+    if (cf.style !== undefined || cf.fill !== undefined) item.style = cfStyleOf((item.scratch ??= {}), item.style, cf);
+    if (cf.format !== undefined) item.format = cf.format;
+  }
+
   /** One pass over the first `count` collected items (cells or merged regions) of the region. */
   private paintCells(items: PaintItem[], state: RenderState, pass: CellPass, count: number): void {
     for (let i = 0; i < count; i++) {
       const item = items[i];
-      this.paintCell(state, pass, item.key, item.cell, item.bounds, item.style, item.format, item.editing);
+      this.paintCell(state, pass, item.key, item.cell, item.bounds, item.style, item.format, item.editing, item.cf);
     }
   }
   
@@ -872,7 +911,7 @@ export class CanvasRenderer {
 
       let item = this.mergedItems[count];
       if (!item) {
-        item = { key: cellKey, cell, bounds: { x: tl.x, y: tl.y, width, height }, style: undefined, format: undefined, editing: isEditing };
+        item = { key: cellKey, cell, bounds: { x: tl.x, y: tl.y, width, height }, style: undefined, format: undefined, editing: isEditing, cf: undefined, scratch: undefined };
         this.mergedItems.push(item);
       } else {
         item.key = cellKey;
@@ -885,6 +924,9 @@ export class CanvasRenderer {
       }
       item.style = !isEditing && cell?.styleId ? state.styles.get(cell.styleId) : undefined;
       item.format = cell?.formatId ? state.formats.get(cell.formatId) : undefined;
+      item.cf = undefined;
+      // (a merged region has the conditional format of its anchor cell)
+      if (state.conditional !== undefined && !isEditing) this.applyConditional(item, state.conditional.resolve(region.startRow, region.startCol, cell));
       count++;
     }
     return count;
@@ -933,11 +975,11 @@ export class CanvasRenderer {
   private releaseItems(count: number, merged: number): void {
     for (let i = 0; i < count; i++) {
       const item = this.paintItems[i];
-      item.cell = item.style = item.format = undefined;
+      item.cell = item.style = item.format = item.cf = undefined;
     }
     for (let i = 0; i < merged; i++) {
       const item = this.mergedItems[i];
-      item.cell = item.style = item.format = undefined;
+      item.cell = item.style = item.format = item.cf = undefined;
     }
     if (count > this.cellUse.peak) this.cellUse.peak = count;
     if (merged > this.mergedUse.peak) this.mergedUse.peak = merged;
@@ -981,16 +1023,39 @@ export class CanvasRenderer {
     bounds: Rect,
     style: CellStyle | undefined,
     format: CellFormat | undefined,
-    isEditing: boolean
+    isEditing: boolean,
+    cf?: CfPaint
   ): void {
     if (pass === 'fill') {
       this.cellRenderer.renderBackground(this.ctx, bounds, style);
+      if (cf?.bar !== undefined) this.cellRenderer.renderDataBar(this.ctx, bounds, cf.bar);
     } else if (pass === 'content') {
-      if (!isEditing) this.cellRenderer.renderContent(this.ctx, cell, bounds, style, format, state.dateSystem);
+      if (isEditing) return;
+      if (cf === undefined) this.cellRenderer.renderContent(this.ctx, cell, bounds, style, format, state.dateSystem);
+      else this.paintConditionalContent(state, cell, bounds, style, format, cf);
     } else {
       if (style) this.cellRenderer.renderBorders(this.ctx, bounds, style);
       if (state.commentedCells?.has(cellKey)) this.cellRenderer.renderCommentIndicator(this.ctx, bounds);
     }
+  }
+
+  /**
+   * The content of a cell that has conditional formatting: its icon at the left, then its text after the icon (unless the rule hides the text), shown with the number format a rule gave. An icon is not drawn
+   * in a cell that has no room for it, and then the text is not moved.
+   */
+  private paintConditionalContent(state: RenderState, cell: Cell | undefined, bounds: Rect, style: CellStyle | undefined, format: CellFormat | undefined, cf: CfPaint): void {
+    let at = bounds;
+    if (cf.icon !== undefined) {
+      const room = this.cellRenderer.renderIcon(this.ctx, bounds, cf.icon);
+      if (room > 0) {
+        at = this.textBounds;
+        at.x = bounds.x + room;
+        at.y = bounds.y;
+        at.width = bounds.width - room;
+        at.height = bounds.height;
+      }
+    }
+    if (cf.hideText !== true) this.cellRenderer.renderContent(this.ctx, cell, at, style, format, state.dateSystem);
   }
 
   /**

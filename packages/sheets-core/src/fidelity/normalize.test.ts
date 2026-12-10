@@ -508,6 +508,37 @@ describe('what the workbook keeps as written', () => {
     expect(plain.sheets[0].config.opaque).toEqual({ fragments: [] });
   });
 
+  it('shows the conditional formats of a sheet one line a rule, at the cells they are at, formulas as text with whether the engine can calculate them, and none for a sheet without', () => {
+    const corner = (r: string, c: string, r2: string, c2: string) => ({ startRowId: r, startColId: c, endRowId: r2, endColId: c2 });
+    const out = normalizeWorkbook(
+      data(
+        {},
+        {
+          cfRules: [
+            { id: 'a', priority: 1, kind: 'cellIs', operator: 'between', ranges: [corner('r0', 'c0', 'r3', 'c2'), corner('gone', 'c0', 'r3', 'c2'), corner('r0', 'c0', 'r0', 'c0')], formulas: [{ text: '1', ast: { type: 'number' } }, { text: 'FOO(1)' }], format: { bold: true } },
+            { id: 'b', priority: 2, kind: 'expression', ranges: [corner('r0', 'c0', 'r0', 'c0')], formula: { text: 'A1>1', ast: { type: 'binary' } }, stopIfTrue: true },
+            { id: 'c', priority: 3, kind: 'dataBar', ranges: [corner('r0', 'c0', 'r0', 'c0')], min: { type: 'formula', formula: { text: '$A$1', ast: {} } }, max: { type: 'max' }, color: '#638ec6' },
+            { id: 'd', priority: 4, kind: 'iconSet', ranges: [corner('r0', 'c0', 'r0', 'c0')], iconSet: '3Arrows', thresholds: [{ type: 'percent', value: 0 }, { type: 'num', value: 3 }, { type: 'min' }] },
+            { id: 'e', priority: 5, kind: 'colorScale', ranges: [corner('r0', 'c0', 'r0', 'c0')], stops: [{ value: { type: 'min' }, color: '#ffffff' }, { value: { type: 'max' }, color: '#ff0000' }] },
+            { id: 'f', priority: 6, kind: 'opaque', ranges: [corner('r0', 'c0', 'r0', 'c0')], raw: '<cfRule type="x"/>' },
+          ],
+        }
+      )
+    ) as { sheets: Array<{ config: { conditionalFormats: string[] } }> };
+    const lines = out.sheets[0].config.conditionalFormats.map((l) => JSON.parse(l));
+    expect(lines).toEqual([
+      { ranges: 'A1:C4 A1:A1', priority: 1, kind: 'cellIs', operator: 'between', formulas: [{ text: '1', calculable: true }, { text: 'FOO(1)', calculable: false }], format: { bold: true } },
+      { ranges: 'A1:A1', priority: 2, kind: 'expression', formula: { text: 'A1>1', calculable: true }, stopIfTrue: true },
+      { ranges: 'A1:A1', priority: 3, kind: 'dataBar', min: { type: 'formula', formula: { text: '$A$1', calculable: true } }, max: { type: 'max' }, color: '#638ec6' },
+      { ranges: 'A1:A1', priority: 4, kind: 'iconSet', iconSet: '3Arrows', thresholds: [{ type: 'percent', value: 0 }, { type: 'num', value: 3 }, { type: 'min' }] },
+      { ranges: 'A1:A1', priority: 5, kind: 'colorScale', stops: [{ value: { type: 'min' }, color: '#ffffff' }, { value: { type: 'max' }, color: '#ff0000' }] },
+      { ranges: 'A1:A1', priority: 6, kind: 'opaque', raw: '<cfRule type="x"/>' },
+    ]);
+    // a sheet without rules is dumped as before: no key
+    const plain = normalizeWorkbook(data({}, {})) as { sheets: Array<{ config: Record<string, unknown> }> };
+    expect(Object.keys(plain.sheets[0].config)).not.toContain('conditionalFormats');
+  });
+
   it('names the parts a workbook keeps, and none for data that keeps nothing or is not a workbook', () => {
     expect([...opaquePartNames({ opaque: { parts: [{ name: 'xl/a.xml' }, { name: 'xl/b.xml' }] } })].sort()).toEqual(['xl/a.xml', 'xl/b.xml']);
     expect(opaquePartNames({}).size).toBe(0);

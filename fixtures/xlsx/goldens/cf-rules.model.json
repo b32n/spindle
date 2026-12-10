@@ -1,0 +1,3696 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {
+      "f1": {
+        "dateFormat": "YYYY-MM-DD",
+        "type": "date"
+      }
+    },
+    "names": [
+      {
+        "name": "Threshold",
+        "refersTo": "Formulas!$G$2"
+      }
+    ],
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Greater"
+          },
+          "A10": {
+            "value": 14
+          },
+          "A11": {
+            "value": 7
+          },
+          "A12": {
+            "value": 10
+          },
+          "A13": {
+            "value": 6
+          },
+          "A2": {
+            "value": 3
+          },
+          "A3": {
+            "value": 8
+          },
+          "A4": {
+            "value": 1
+          },
+          "A5": {
+            "value": 12
+          },
+          "A6": {
+            "value": 5
+          },
+          "A7": {
+            "value": 9
+          },
+          "A8": {
+            "value": 5
+          },
+          "A9": {
+            "value": 2
+          },
+          "B1": {
+            "value": "Between"
+          },
+          "B10": {
+            "value": 14
+          },
+          "B11": {
+            "value": 7
+          },
+          "B12": {
+            "value": 10
+          },
+          "B13": {
+            "value": 6
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 8
+          },
+          "B4": {
+            "value": 1
+          },
+          "B5": {
+            "value": 12
+          },
+          "B6": {
+            "value": 5
+          },
+          "B7": {
+            "value": 9
+          },
+          "B8": {
+            "value": 5
+          },
+          "B9": {
+            "value": 2
+          },
+          "C1": {
+            "value": "Not between"
+          },
+          "C10": {
+            "value": 14
+          },
+          "C11": {
+            "value": 7
+          },
+          "C12": {
+            "value": 10
+          },
+          "C13": {
+            "value": 6
+          },
+          "C2": {
+            "value": 3
+          },
+          "C3": {
+            "value": 8
+          },
+          "C4": {
+            "value": 1
+          },
+          "C5": {
+            "value": 12
+          },
+          "C6": {
+            "value": 5
+          },
+          "C7": {
+            "value": 9
+          },
+          "C8": {
+            "value": 5
+          },
+          "C9": {
+            "value": 2
+          },
+          "D1": {
+            "value": "Equal"
+          },
+          "D10": {
+            "value": 14
+          },
+          "D11": {
+            "value": 7
+          },
+          "D12": {
+            "value": 10
+          },
+          "D13": {
+            "value": 6
+          },
+          "D2": {
+            "value": 3
+          },
+          "D3": {
+            "value": 8
+          },
+          "D4": {
+            "value": 1
+          },
+          "D5": {
+            "value": 12
+          },
+          "D6": {
+            "value": 5
+          },
+          "D7": {
+            "value": 9
+          },
+          "D8": {
+            "value": 5
+          },
+          "D9": {
+            "value": 2
+          },
+          "E1": {
+            "value": "Not equal"
+          },
+          "E10": {
+            "value": 14
+          },
+          "E11": {
+            "value": 7
+          },
+          "E12": {
+            "value": 10
+          },
+          "E13": {
+            "value": 6
+          },
+          "E2": {
+            "value": 3
+          },
+          "E3": {
+            "value": 8
+          },
+          "E4": {
+            "value": 1
+          },
+          "E5": {
+            "value": 12
+          },
+          "E6": {
+            "value": 5
+          },
+          "E7": {
+            "value": 9
+          },
+          "E8": {
+            "value": 5
+          },
+          "E9": {
+            "value": 2
+          },
+          "F1": {
+            "value": "At most"
+          },
+          "F10": {
+            "value": 14
+          },
+          "F11": {
+            "value": 7
+          },
+          "F12": {
+            "value": 10
+          },
+          "F13": {
+            "value": 6
+          },
+          "F2": {
+            "value": 3
+          },
+          "F3": {
+            "value": 8
+          },
+          "F4": {
+            "value": 1
+          },
+          "F5": {
+            "value": 12
+          },
+          "F6": {
+            "value": 5
+          },
+          "F7": {
+            "value": 9
+          },
+          "F8": {
+            "value": 5
+          },
+          "F9": {
+            "value": 2
+          },
+          "G1": {
+            "value": "Text"
+          },
+          "G10": {
+            "value": "lime"
+          },
+          "G11": {
+            "value": "mango"
+          },
+          "G12": {
+            "value": "nut"
+          },
+          "G13": {
+            "value": "olive"
+          },
+          "G2": {
+            "value": "apple"
+          },
+          "G3": {
+            "value": "banana"
+          },
+          "G4": {
+            "value": "cherry"
+          },
+          "G5": {
+            "value": "apple"
+          },
+          "G6": {
+            "value": "fig"
+          },
+          "G7": {
+            "value": "grape"
+          },
+          "G8": {
+            "value": "apple"
+          },
+          "G9": {
+            "value": "kiwi"
+          },
+          "H1": {
+            "value": "Cell operand"
+          },
+          "H10": {
+            "value": 14
+          },
+          "H11": {
+            "value": 7
+          },
+          "H12": {
+            "value": 10
+          },
+          "H13": {
+            "value": 6
+          },
+          "H2": {
+            "value": 3
+          },
+          "H3": {
+            "value": 8
+          },
+          "H4": {
+            "value": 1
+          },
+          "H5": {
+            "value": 12
+          },
+          "H6": {
+            "value": 5
+          },
+          "H7": {
+            "value": 9
+          },
+          "H8": {
+            "value": 5
+          },
+          "H9": {
+            "value": 2
+          },
+          "I1": {
+            "value": "Limit"
+          },
+          "I2": {
+            "value": 6
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"7\",\"calculable\":true}],\"priority\":1,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"cellIs\",\"operator\":\"between\",\"formulas\":[{\"text\":\"4\",\"calculable\":true},{\"text\":\"9\",\"calculable\":true}],\"priority\":2,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"cellIs\",\"operator\":\"notBetween\",\"formulas\":[{\"text\":\"4\",\"calculable\":true},{\"text\":\"9\",\"calculable\":true}],\"priority\":3,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"cellIs\",\"operator\":\"equal\",\"formulas\":[{\"text\":\"5\",\"calculable\":true}],\"priority\":4,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"cellIs\",\"operator\":\"notEqual\",\"formulas\":[{\"text\":\"5\",\"calculable\":true}],\"priority\":5,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"cellIs\",\"operator\":\"lessThanOrEqual\",\"formulas\":[{\"text\":\"2\",\"calculable\":true}],\"priority\":6,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"F2\"}",
+            "{\"ranges\":\"G2:G13\",\"kind\":\"cellIs\",\"operator\":\"equal\",\"formulas\":[{\"text\":\"\\\"apple\\\"\",\"calculable\":true}],\"priority\":7,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"G2\"}",
+            "{\"ranges\":\"H2:H13\",\"kind\":\"cellIs\",\"operator\":\"greaterThanOrEqual\",\"formulas\":[{\"text\":\"$I$2\",\"calculable\":true}],\"priority\":8,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"H2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Cell values",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Value"
+          },
+          "A10": {
+            "value": 14
+          },
+          "A11": {
+            "value": 7
+          },
+          "A12": {
+            "value": 10
+          },
+          "A13": {
+            "value": 6
+          },
+          "A2": {
+            "value": 3
+          },
+          "A3": {
+            "value": 8
+          },
+          "A4": {
+            "value": 1
+          },
+          "A5": {
+            "value": 12
+          },
+          "A6": {
+            "value": 5
+          },
+          "A7": {
+            "value": 9
+          },
+          "A8": {
+            "value": 5
+          },
+          "A9": {
+            "value": 2
+          },
+          "B1": {
+            "value": "Row test"
+          },
+          "B10": {
+            "value": 14
+          },
+          "B11": {
+            "value": 7
+          },
+          "B12": {
+            "value": 10
+          },
+          "B13": {
+            "value": 6
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 8
+          },
+          "B4": {
+            "value": 1
+          },
+          "B5": {
+            "value": 12
+          },
+          "B6": {
+            "value": 5
+          },
+          "B7": {
+            "value": 9
+          },
+          "B8": {
+            "value": 5
+          },
+          "B9": {
+            "value": 2
+          },
+          "C1": {
+            "value": "Absolute"
+          },
+          "C10": {
+            "value": 14
+          },
+          "C11": {
+            "value": 7
+          },
+          "C12": {
+            "value": 10
+          },
+          "C13": {
+            "value": 6
+          },
+          "C2": {
+            "value": 3
+          },
+          "C3": {
+            "value": 8
+          },
+          "C4": {
+            "value": 1
+          },
+          "C5": {
+            "value": 12
+          },
+          "C6": {
+            "value": 5
+          },
+          "C7": {
+            "value": 9
+          },
+          "C8": {
+            "value": 5
+          },
+          "C9": {
+            "value": 2
+          },
+          "D1": {
+            "value": "Name"
+          },
+          "D10": {
+            "value": 14
+          },
+          "D11": {
+            "value": 7
+          },
+          "D12": {
+            "value": 10
+          },
+          "D13": {
+            "value": 6
+          },
+          "D2": {
+            "value": 3
+          },
+          "D3": {
+            "value": 8
+          },
+          "D4": {
+            "value": 1
+          },
+          "D5": {
+            "value": 12
+          },
+          "D6": {
+            "value": 5
+          },
+          "D7": {
+            "value": 9
+          },
+          "D8": {
+            "value": 5
+          },
+          "D9": {
+            "value": 2
+          },
+          "E1": {
+            "value": "Other sheet"
+          },
+          "E10": {
+            "value": 14
+          },
+          "E11": {
+            "value": 7
+          },
+          "E12": {
+            "value": 10
+          },
+          "E13": {
+            "value": 6
+          },
+          "E2": {
+            "value": 3
+          },
+          "E3": {
+            "value": 8
+          },
+          "E4": {
+            "value": 1
+          },
+          "E5": {
+            "value": 12
+          },
+          "E6": {
+            "value": 5
+          },
+          "E7": {
+            "value": 9
+          },
+          "E8": {
+            "value": 5
+          },
+          "E9": {
+            "value": 2
+          },
+          "F1": {
+            "value": "Fixed"
+          },
+          "F10": {
+            "value": 14
+          },
+          "F11": {
+            "value": 7
+          },
+          "F12": {
+            "value": 10
+          },
+          "F13": {
+            "value": 6
+          },
+          "F2": {
+            "value": 3
+          },
+          "F3": {
+            "value": 8
+          },
+          "F4": {
+            "value": 1
+          },
+          "F5": {
+            "value": 12
+          },
+          "F6": {
+            "value": 5
+          },
+          "F7": {
+            "value": 9
+          },
+          "F8": {
+            "value": 5
+          },
+          "F9": {
+            "value": 2
+          },
+          "G2": {
+            "value": 50
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"expression\",\"formula\":{\"text\":\"MOD(ROW(A2),2)=0\",\"calculable\":true},\"priority\":1,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"expression\",\"formula\":{\"text\":\"AND(B2>A2,A2<>\\\"\\\")\",\"calculable\":true},\"priority\":2,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"expression\",\"formula\":{\"text\":\"C2>AVERAGE($C$2:$C$13)\",\"calculable\":true},\"priority\":3,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"expression\",\"formula\":{\"text\":\"D2*5>Threshold\",\"calculable\":true},\"priority\":4,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"expression\",\"formula\":{\"text\":\"E2>Lookup!$A$2\",\"calculable\":true},\"priority\":5,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"expression\",\"formula\":{\"text\":\"$A2>7\",\"calculable\":true},\"priority\":6,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"F2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Formulas",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Limit"
+          },
+          "A2": {
+            "value": 6
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Lookup",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Top 3"
+          },
+          "A10": {
+            "value": 14
+          },
+          "A11": {
+            "value": 7
+          },
+          "A12": {
+            "value": 10
+          },
+          "A13": {
+            "value": 6
+          },
+          "A2": {
+            "value": 3
+          },
+          "A3": {
+            "value": 8
+          },
+          "A4": {
+            "value": 1
+          },
+          "A5": {
+            "value": 12
+          },
+          "A6": {
+            "value": 5
+          },
+          "A7": {
+            "value": 9
+          },
+          "A8": {
+            "value": 5
+          },
+          "A9": {
+            "value": 2
+          },
+          "B1": {
+            "value": "Bottom 20%"
+          },
+          "B10": {
+            "value": 14
+          },
+          "B11": {
+            "value": 7
+          },
+          "B12": {
+            "value": 10
+          },
+          "B13": {
+            "value": 6
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 8
+          },
+          "B4": {
+            "value": 1
+          },
+          "B5": {
+            "value": 12
+          },
+          "B6": {
+            "value": 5
+          },
+          "B7": {
+            "value": 9
+          },
+          "B8": {
+            "value": 5
+          },
+          "B9": {
+            "value": 2
+          },
+          "C1": {
+            "value": "Above"
+          },
+          "C10": {
+            "value": 14
+          },
+          "C11": {
+            "value": 7
+          },
+          "C12": {
+            "value": 10
+          },
+          "C13": {
+            "value": 6
+          },
+          "C2": {
+            "value": 3
+          },
+          "C3": {
+            "value": 8
+          },
+          "C4": {
+            "value": 1
+          },
+          "C5": {
+            "value": 12
+          },
+          "C6": {
+            "value": 5
+          },
+          "C7": {
+            "value": 9
+          },
+          "C8": {
+            "value": 5
+          },
+          "C9": {
+            "value": 2
+          },
+          "D1": {
+            "value": "Below or equal"
+          },
+          "D10": {
+            "value": 14
+          },
+          "D11": {
+            "value": 7
+          },
+          "D12": {
+            "value": 10
+          },
+          "D13": {
+            "value": 6
+          },
+          "D2": {
+            "value": 3
+          },
+          "D3": {
+            "value": 8
+          },
+          "D4": {
+            "value": 1
+          },
+          "D5": {
+            "value": 12
+          },
+          "D6": {
+            "value": 5
+          },
+          "D7": {
+            "value": 9
+          },
+          "D8": {
+            "value": 5
+          },
+          "D9": {
+            "value": 2
+          },
+          "E1": {
+            "value": "Two sigma"
+          },
+          "E10": {
+            "value": 14
+          },
+          "E11": {
+            "value": 7
+          },
+          "E12": {
+            "value": 10
+          },
+          "E13": {
+            "value": 6
+          },
+          "E2": {
+            "value": 3
+          },
+          "E3": {
+            "value": 8
+          },
+          "E4": {
+            "value": 1
+          },
+          "E5": {
+            "value": 12
+          },
+          "E6": {
+            "value": 5
+          },
+          "E7": {
+            "value": 9
+          },
+          "E8": {
+            "value": 5
+          },
+          "E9": {
+            "value": 2
+          },
+          "F1": {
+            "value": "Top 1"
+          },
+          "F10": {
+            "value": 14
+          },
+          "F11": {
+            "value": 7
+          },
+          "F12": {
+            "value": 10
+          },
+          "F13": {
+            "value": 6
+          },
+          "F2": {
+            "value": 3
+          },
+          "F3": {
+            "value": 8
+          },
+          "F4": {
+            "value": 1
+          },
+          "F5": {
+            "value": 12
+          },
+          "F6": {
+            "value": 5
+          },
+          "F7": {
+            "value": 9
+          },
+          "F8": {
+            "value": 5
+          },
+          "F9": {
+            "value": 2
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"top10\",\"rank\":3,\"priority\":1,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"top10\",\"rank\":20,\"percent\":true,\"bottom\":true,\"priority\":2,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"aboveAverage\",\"priority\":3,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"aboveAverage\",\"below\":true,\"equalAverage\":true,\"priority\":4,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"aboveAverage\",\"stdDev\":1,\"priority\":5,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"aboveAverage\",\"below\":true,\"stdDev\":2,\"priority\":6,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"top10\",\"rank\":1,\"priority\":7,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"F2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Ranking",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Duplicates"
+          },
+          "A10": {
+            "value": "kiwi"
+          },
+          "A11": {
+            "value": "lime"
+          },
+          "A12": {
+            "value": "fig"
+          },
+          "A13": {
+            "value": "olive"
+          },
+          "A2": {
+            "value": "apple"
+          },
+          "A3": {
+            "value": "banana"
+          },
+          "A4": {
+            "value": "apple"
+          },
+          "A5": {
+            "value": "cherry"
+          },
+          "A6": {
+            "value": "fig"
+          },
+          "A7": {
+            "value": "banana"
+          },
+          "A8": {
+            "value": "grape"
+          },
+          "A9": {
+            "value": "apple"
+          },
+          "B1": {
+            "value": "Unique"
+          },
+          "B10": {
+            "value": "kiwi"
+          },
+          "B11": {
+            "value": "lime"
+          },
+          "B12": {
+            "value": "fig"
+          },
+          "B13": {
+            "value": "olive"
+          },
+          "B2": {
+            "value": "apple"
+          },
+          "B3": {
+            "value": "banana"
+          },
+          "B4": {
+            "value": "apple"
+          },
+          "B5": {
+            "value": "cherry"
+          },
+          "B6": {
+            "value": "fig"
+          },
+          "B7": {
+            "value": "banana"
+          },
+          "B8": {
+            "value": "grape"
+          },
+          "B9": {
+            "value": "apple"
+          },
+          "C1": {
+            "value": "Contains"
+          },
+          "C10": {
+            "value": "kiwi"
+          },
+          "C11": {
+            "value": "lime"
+          },
+          "C12": {
+            "value": "fig"
+          },
+          "C13": {
+            "value": "olive"
+          },
+          "C2": {
+            "value": "apple"
+          },
+          "C3": {
+            "value": "banana"
+          },
+          "C4": {
+            "value": "apple"
+          },
+          "C5": {
+            "value": "cherry"
+          },
+          "C6": {
+            "value": "fig"
+          },
+          "C7": {
+            "value": "banana"
+          },
+          "C8": {
+            "value": "grape"
+          },
+          "C9": {
+            "value": "apple"
+          },
+          "D1": {
+            "value": "Not contains"
+          },
+          "D10": {
+            "value": "kiwi"
+          },
+          "D11": {
+            "value": "lime"
+          },
+          "D12": {
+            "value": "fig"
+          },
+          "D13": {
+            "value": "olive"
+          },
+          "D2": {
+            "value": "apple"
+          },
+          "D3": {
+            "value": "banana"
+          },
+          "D4": {
+            "value": "apple"
+          },
+          "D5": {
+            "value": "cherry"
+          },
+          "D6": {
+            "value": "fig"
+          },
+          "D7": {
+            "value": "banana"
+          },
+          "D8": {
+            "value": "grape"
+          },
+          "D9": {
+            "value": "apple"
+          },
+          "E1": {
+            "value": "Begins with"
+          },
+          "E10": {
+            "value": "kiwi"
+          },
+          "E11": {
+            "value": "lime"
+          },
+          "E12": {
+            "value": "fig"
+          },
+          "E13": {
+            "value": "olive"
+          },
+          "E2": {
+            "value": "apple"
+          },
+          "E3": {
+            "value": "banana"
+          },
+          "E4": {
+            "value": "apple"
+          },
+          "E5": {
+            "value": "cherry"
+          },
+          "E6": {
+            "value": "fig"
+          },
+          "E7": {
+            "value": "banana"
+          },
+          "E8": {
+            "value": "grape"
+          },
+          "E9": {
+            "value": "apple"
+          },
+          "F1": {
+            "value": "Ends with"
+          },
+          "F10": {
+            "value": "kiwi"
+          },
+          "F11": {
+            "value": "lime"
+          },
+          "F12": {
+            "value": "fig"
+          },
+          "F13": {
+            "value": "olive"
+          },
+          "F2": {
+            "value": "apple"
+          },
+          "F3": {
+            "value": "banana"
+          },
+          "F4": {
+            "value": "apple"
+          },
+          "F5": {
+            "value": "cherry"
+          },
+          "F6": {
+            "value": "fig"
+          },
+          "F7": {
+            "value": "banana"
+          },
+          "F8": {
+            "value": "grape"
+          },
+          "F9": {
+            "value": "apple"
+          },
+          "G1": {
+            "value": "Blanks"
+          },
+          "G11": {
+            "value": "v"
+          },
+          "G12": {
+            "value": "u"
+          },
+          "G13": {
+            "value": "t"
+          },
+          "G2": {
+            "value": "x"
+          },
+          "G4": {
+            "value": "y"
+          },
+          "G6": {
+            "value": "z"
+          },
+          "G7": {
+            "value": "x"
+          },
+          "G9": {
+            "value": "w"
+          },
+          "H1": {
+            "value": "Errors"
+          },
+          "H10": {
+            "value": 8
+          },
+          "H11": {
+            "value": "#N/A"
+          },
+          "H12": {
+            "value": 10
+          },
+          "H13": {
+            "value": "#DIV/0!"
+          },
+          "H2": {
+            "value": 0
+          },
+          "H3": {
+            "value": "#N/A"
+          },
+          "H4": {
+            "value": 2
+          },
+          "H5": {
+            "value": "#DIV/0!"
+          },
+          "H6": {
+            "value": 4
+          },
+          "H7": {
+            "value": "#N/A"
+          },
+          "H8": {
+            "value": 6
+          },
+          "H9": {
+            "value": "#DIV/0!"
+          },
+          "I1": {
+            "value": "Not blank, no error"
+          },
+          "I10": {
+            "value": 6
+          },
+          "I12": {
+            "value": 7
+          },
+          "I13": {
+            "value": 8
+          },
+          "I2": {
+            "value": 1
+          },
+          "I4": {
+            "value": 2
+          },
+          "I6": {
+            "value": 3
+          },
+          "I7": {
+            "value": 4
+          },
+          "I9": {
+            "value": 5
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"duplicateValues\",\"priority\":1,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"duplicateValues\",\"unique\":true,\"priority\":2,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"containsText\",\"match\":\"contains\",\"text\":\"an\",\"priority\":3,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"containsText\",\"match\":\"notContains\",\"text\":\"an\",\"priority\":4,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"containsText\",\"match\":\"beginsWith\",\"text\":\"b\",\"priority\":5,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"containsText\",\"match\":\"endsWith\",\"text\":\"e\",\"priority\":6,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"F2\"}",
+            "{\"ranges\":\"G2:G13\",\"kind\":\"expression\",\"formula\":{\"text\":\"LEN(TRIM(G2))=0\",\"calculable\":true},\"fileType\":\"containsBlanks\",\"priority\":7,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"G2\"}",
+            "{\"ranges\":\"H2:H13\",\"kind\":\"expression\",\"formula\":{\"text\":\"ISERROR(H2)\",\"calculable\":true},\"fileType\":\"containsErrors\",\"priority\":8,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"H2\"}",
+            "{\"ranges\":\"I2:I13\",\"kind\":\"expression\",\"formula\":{\"text\":\"LEN(TRIM(I2))>0\",\"calculable\":true},\"fileType\":\"notContainsBlanks\",\"priority\":9,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"I2\"}",
+            "{\"ranges\":\"I2:I13\",\"kind\":\"expression\",\"formula\":{\"text\":\"NOT(ISERROR(I2))\",\"calculable\":true},\"fileType\":\"notContainsErrors\",\"priority\":10,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"I2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Text",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "today"
+          },
+          "A10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "A11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "A12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "A13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "A2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "A3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "A4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "A5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "A6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "A7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "A8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "A9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "B1": {
+            "value": "yesterday"
+          },
+          "B10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "B11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "B12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "B13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "B2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "B3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "B4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "B5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "B6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "B7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "B8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "B9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "C1": {
+            "value": "tomorrow"
+          },
+          "C10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "C11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "C12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "C13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "C2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "C3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "C4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "C5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "C6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "C7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "C8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "C9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "D1": {
+            "value": "last7Days"
+          },
+          "D10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "D11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "D12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "D13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "D2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "D3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "D4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "D5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "D6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "D7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "D8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "D9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "E1": {
+            "value": "thisMonth"
+          },
+          "E10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "E11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "E12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "E13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "E2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "E3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "E4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "E5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "E6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "E7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "E8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "E9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "F1": {
+            "value": "lastMonth"
+          },
+          "F10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "F11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "F12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "F13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "F2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "F3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "F4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "F5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "F6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "F7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "F8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "F9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "G1": {
+            "value": "nextMonth"
+          },
+          "G10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "G11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "G12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "G13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "G2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "G3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "G4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "G5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "G6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "G7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "G8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "G9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "H1": {
+            "value": "thisWeek"
+          },
+          "H10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "H11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "H12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "H13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "H2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "H3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "H4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "H5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "H6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "H7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "H8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "H9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "I1": {
+            "value": "lastWeek"
+          },
+          "I10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "I11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "I12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "I13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "I2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "I3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "I4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "I5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "I6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "I7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "I8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "I9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          },
+          "J1": {
+            "value": "nextWeek"
+          },
+          "J10": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46072
+          },
+          "J11": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46081
+          },
+          "J12": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46090
+          },
+          "J13": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46099
+          },
+          "J2": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46000
+          },
+          "J3": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46009
+          },
+          "J4": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46018
+          },
+          "J5": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46027
+          },
+          "J6": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46036
+          },
+          "J7": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46045
+          },
+          "J8": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46054
+          },
+          "J9": {
+            "format": "f1",
+            "style": "s1",
+            "value": 46063
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"timePeriod\",\"period\":\"today\",\"priority\":1,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"timePeriod\",\"period\":\"yesterday\",\"priority\":2,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"timePeriod\",\"period\":\"tomorrow\",\"priority\":3,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"timePeriod\",\"period\":\"last7Days\",\"priority\":4,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"timePeriod\",\"period\":\"thisMonth\",\"priority\":5,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"timePeriod\",\"period\":\"lastMonth\",\"priority\":6,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"F2\"}",
+            "{\"ranges\":\"G2:G13\",\"kind\":\"timePeriod\",\"period\":\"nextMonth\",\"priority\":7,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"G2\"}",
+            "{\"ranges\":\"H2:H13\",\"kind\":\"timePeriod\",\"period\":\"thisWeek\",\"priority\":8,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"H2\"}",
+            "{\"ranges\":\"I2:I13\",\"kind\":\"timePeriod\",\"period\":\"lastWeek\",\"priority\":9,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"I2\"}",
+            "{\"ranges\":\"J2:J13\",\"kind\":\"timePeriod\",\"period\":\"nextWeek\",\"priority\":10,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"J2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Dates",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Min/max 2"
+          },
+          "A10": {
+            "value": 14
+          },
+          "A11": {
+            "value": 7
+          },
+          "A12": {
+            "value": 10
+          },
+          "A13": {
+            "value": 6
+          },
+          "A2": {
+            "value": 3
+          },
+          "A3": {
+            "value": 8
+          },
+          "A4": {
+            "value": 1
+          },
+          "A5": {
+            "value": 12
+          },
+          "A6": {
+            "value": 5
+          },
+          "A7": {
+            "value": 9
+          },
+          "A8": {
+            "value": 5
+          },
+          "A9": {
+            "value": 2
+          },
+          "B1": {
+            "value": "Min/mid/max 3"
+          },
+          "B10": {
+            "value": 14
+          },
+          "B11": {
+            "value": 7
+          },
+          "B12": {
+            "value": 10
+          },
+          "B13": {
+            "value": 6
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 8
+          },
+          "B4": {
+            "value": 1
+          },
+          "B5": {
+            "value": 12
+          },
+          "B6": {
+            "value": 5
+          },
+          "B7": {
+            "value": 9
+          },
+          "B8": {
+            "value": 5
+          },
+          "B9": {
+            "value": 2
+          },
+          "C1": {
+            "value": "Percent"
+          },
+          "C10": {
+            "value": 14
+          },
+          "C11": {
+            "value": 7
+          },
+          "C12": {
+            "value": 10
+          },
+          "C13": {
+            "value": 6
+          },
+          "C2": {
+            "value": 3
+          },
+          "C3": {
+            "value": 8
+          },
+          "C4": {
+            "value": 1
+          },
+          "C5": {
+            "value": 12
+          },
+          "C6": {
+            "value": 5
+          },
+          "C7": {
+            "value": 9
+          },
+          "C8": {
+            "value": 5
+          },
+          "C9": {
+            "value": 2
+          },
+          "D1": {
+            "value": "Percentile"
+          },
+          "D10": {
+            "value": 14
+          },
+          "D11": {
+            "value": 7
+          },
+          "D12": {
+            "value": 10
+          },
+          "D13": {
+            "value": 6
+          },
+          "D2": {
+            "value": 3
+          },
+          "D3": {
+            "value": 8
+          },
+          "D4": {
+            "value": 1
+          },
+          "D5": {
+            "value": 12
+          },
+          "D6": {
+            "value": 5
+          },
+          "D7": {
+            "value": 9
+          },
+          "D8": {
+            "value": 5
+          },
+          "D9": {
+            "value": 2
+          },
+          "E1": {
+            "value": "Number"
+          },
+          "E10": {
+            "value": 14
+          },
+          "E11": {
+            "value": 7
+          },
+          "E12": {
+            "value": 10
+          },
+          "E13": {
+            "value": 6
+          },
+          "E2": {
+            "value": 3
+          },
+          "E3": {
+            "value": 8
+          },
+          "E4": {
+            "value": 1
+          },
+          "E5": {
+            "value": 12
+          },
+          "E6": {
+            "value": 5
+          },
+          "E7": {
+            "value": 9
+          },
+          "E8": {
+            "value": 5
+          },
+          "E9": {
+            "value": 2
+          },
+          "F1": {
+            "value": "Formula"
+          },
+          "F10": {
+            "value": 14
+          },
+          "F11": {
+            "value": 7
+          },
+          "F12": {
+            "value": 10
+          },
+          "F13": {
+            "value": 6
+          },
+          "F2": {
+            "value": 3
+          },
+          "F3": {
+            "value": 8
+          },
+          "F4": {
+            "value": 1
+          },
+          "F5": {
+            "value": 12
+          },
+          "F6": {
+            "value": 5
+          },
+          "F7": {
+            "value": 9
+          },
+          "F8": {
+            "value": 5
+          },
+          "F9": {
+            "value": 2
+          },
+          "G1": {
+            "value": "Mixed"
+          },
+          "G10": {
+            "value": 14
+          },
+          "G11": {
+            "value": 7
+          },
+          "G12": {
+            "value": 10
+          },
+          "G13": {
+            "value": 6
+          },
+          "G14": {
+            "value": 12
+          },
+          "G2": {
+            "value": 3
+          },
+          "G3": {
+            "value": 8
+          },
+          "G4": {
+            "value": 1
+          },
+          "G5": {
+            "value": 12
+          },
+          "G6": {
+            "value": 5
+          },
+          "G7": {
+            "value": 9
+          },
+          "G8": {
+            "value": 5
+          },
+          "G9": {
+            "value": 2
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"min\"},\"color\":\"#ffffff\"},{\"value\":{\"type\":\"max\"},\"color\":\"#f8696b\"}],\"priority\":1,\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"min\"},\"color\":\"#f8696b\"},{\"value\":{\"type\":\"percentile\",\"value\":50},\"color\":\"#ffeb84\"},{\"value\":{\"type\":\"max\"},\"color\":\"#63be7b\"}],\"priority\":2,\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"percent\",\"value\":10},\"color\":\"#ffffff\"},{\"value\":{\"type\":\"percent\",\"value\":90},\"color\":\"#5a8ac6\"}],\"priority\":3,\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"percentile\",\"value\":10},\"color\":\"#f8696b\"},{\"value\":{\"type\":\"percentile\",\"value\":50},\"color\":\"#ffffff\"},{\"value\":{\"type\":\"percentile\",\"value\":90},\"color\":\"#5a8ac6\"}],\"priority\":4,\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"num\",\"value\":3},\"color\":\"#ffffff\"},{\"value\":{\"type\":\"num\",\"value\":10},\"color\":\"#63be7b\"}],\"priority\":5,\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"formula\",\"formula\":{\"text\":\"AVERAGE($F$2:$F$13)\",\"calculable\":true}},\"color\":\"#ffffff\"},{\"value\":{\"type\":\"max\"},\"color\":\"#f8696b\"}],\"priority\":6,\"anchor\":\"F2\"}",
+            "{\"ranges\":\"G2:G13\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"num\",\"value\":0},\"color\":\"#4472c4\"},{\"value\":{\"type\":\"percent\",\"value\":50},\"color\":\"#ffff00\"},{\"value\":{\"type\":\"formula\",\"formula\":{\"text\":\"$G$14\",\"calculable\":true}},\"color\":\"#f4b183\"}],\"priority\":7,\"anchor\":\"G2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Scales",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Min/max"
+          },
+          "A10": {
+            "value": 14
+          },
+          "A11": {
+            "value": 7
+          },
+          "A12": {
+            "value": 10
+          },
+          "A13": {
+            "value": 6
+          },
+          "A2": {
+            "value": 3
+          },
+          "A3": {
+            "value": 8
+          },
+          "A4": {
+            "value": 1
+          },
+          "A5": {
+            "value": 12
+          },
+          "A6": {
+            "value": 5
+          },
+          "A7": {
+            "value": 9
+          },
+          "A8": {
+            "value": 5
+          },
+          "A9": {
+            "value": 2
+          },
+          "B1": {
+            "value": "Number"
+          },
+          "B10": {
+            "value": 14
+          },
+          "B11": {
+            "value": 7
+          },
+          "B12": {
+            "value": 10
+          },
+          "B13": {
+            "value": 6
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 8
+          },
+          "B4": {
+            "value": 1
+          },
+          "B5": {
+            "value": 12
+          },
+          "B6": {
+            "value": 5
+          },
+          "B7": {
+            "value": 9
+          },
+          "B8": {
+            "value": 5
+          },
+          "B9": {
+            "value": 2
+          },
+          "C1": {
+            "value": "Lengths"
+          },
+          "C10": {
+            "value": 14
+          },
+          "C11": {
+            "value": 7
+          },
+          "C12": {
+            "value": 10
+          },
+          "C13": {
+            "value": 6
+          },
+          "C2": {
+            "value": 3
+          },
+          "C3": {
+            "value": 8
+          },
+          "C4": {
+            "value": 1
+          },
+          "C5": {
+            "value": 12
+          },
+          "C6": {
+            "value": 5
+          },
+          "C7": {
+            "value": 9
+          },
+          "C8": {
+            "value": 5
+          },
+          "C9": {
+            "value": 2
+          },
+          "D1": {
+            "value": "Hidden values"
+          },
+          "D10": {
+            "value": 14
+          },
+          "D11": {
+            "value": 7
+          },
+          "D12": {
+            "value": 10
+          },
+          "D13": {
+            "value": 6
+          },
+          "D2": {
+            "value": 3
+          },
+          "D3": {
+            "value": 8
+          },
+          "D4": {
+            "value": 1
+          },
+          "D5": {
+            "value": 12
+          },
+          "D6": {
+            "value": 5
+          },
+          "D7": {
+            "value": 9
+          },
+          "D8": {
+            "value": 5
+          },
+          "D9": {
+            "value": 2
+          },
+          "E1": {
+            "value": "With x14"
+          },
+          "E10": {
+            "value": 14
+          },
+          "E11": {
+            "value": 7
+          },
+          "E12": {
+            "value": 10
+          },
+          "E13": {
+            "value": 6
+          },
+          "E2": {
+            "value": 3
+          },
+          "E3": {
+            "value": 8
+          },
+          "E4": {
+            "value": 1
+          },
+          "E5": {
+            "value": 12
+          },
+          "E6": {
+            "value": 5
+          },
+          "E7": {
+            "value": 9
+          },
+          "E8": {
+            "value": 5
+          },
+          "E9": {
+            "value": 2
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"dataBar\",\"min\":{\"type\":\"min\"},\"max\":{\"type\":\"max\"},\"color\":\"#638ec6\",\"priority\":1,\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"dataBar\",\"min\":{\"type\":\"num\",\"value\":0},\"max\":{\"type\":\"num\",\"value\":20},\"color\":\"#63be7b\",\"priority\":2,\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"dataBar\",\"min\":{\"type\":\"min\"},\"max\":{\"type\":\"max\"},\"color\":\"#f8696b\",\"minLength\":20,\"maxLength\":80,\"priority\":3,\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"dataBar\",\"min\":{\"type\":\"percentile\",\"value\":10},\"max\":{\"type\":\"percentile\",\"value\":90},\"color\":\"#ffb628\",\"showValue\":false,\"priority\":4,\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"dataBar\",\"min\":{\"type\":\"min\"},\"max\":{\"type\":\"max\"},\"color\":\"#638ec6\",\"extId\":\"{C1B1C2D3-0001-4A00-8000-0000000000A1}\",\"priority\":5,\"anchor\":\"E2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 660,
+                "element": "extLst",
+                "sha256": "096fece8787cf4577c01e28379d82330b42aa654ce63897cfd644aac99704584"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Bars",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "3Arrows"
+          },
+          "A10": {
+            "value": 80
+          },
+          "A11": {
+            "value": 90
+          },
+          "A12": {
+            "value": 100
+          },
+          "A13": {
+            "value": 110
+          },
+          "A2": {
+            "value": 0
+          },
+          "A3": {
+            "value": 10
+          },
+          "A4": {
+            "value": 20
+          },
+          "A5": {
+            "value": 30
+          },
+          "A6": {
+            "value": 40
+          },
+          "A7": {
+            "value": 50
+          },
+          "A8": {
+            "value": 60
+          },
+          "A9": {
+            "value": 70
+          },
+          "B1": {
+            "value": "3ArrowsGray"
+          },
+          "B10": {
+            "value": 80
+          },
+          "B11": {
+            "value": 90
+          },
+          "B12": {
+            "value": 100
+          },
+          "B13": {
+            "value": 110
+          },
+          "B2": {
+            "value": 0
+          },
+          "B3": {
+            "value": 10
+          },
+          "B4": {
+            "value": 20
+          },
+          "B5": {
+            "value": 30
+          },
+          "B6": {
+            "value": 40
+          },
+          "B7": {
+            "value": 50
+          },
+          "B8": {
+            "value": 60
+          },
+          "B9": {
+            "value": 70
+          },
+          "C1": {
+            "value": "3Flags"
+          },
+          "C10": {
+            "value": 80
+          },
+          "C11": {
+            "value": 90
+          },
+          "C12": {
+            "value": 100
+          },
+          "C13": {
+            "value": 110
+          },
+          "C2": {
+            "value": 0
+          },
+          "C3": {
+            "value": 10
+          },
+          "C4": {
+            "value": 20
+          },
+          "C5": {
+            "value": 30
+          },
+          "C6": {
+            "value": 40
+          },
+          "C7": {
+            "value": 50
+          },
+          "C8": {
+            "value": 60
+          },
+          "C9": {
+            "value": 70
+          },
+          "D1": {
+            "value": "3TrafficLights1"
+          },
+          "D10": {
+            "value": 80
+          },
+          "D11": {
+            "value": 90
+          },
+          "D12": {
+            "value": 100
+          },
+          "D13": {
+            "value": 110
+          },
+          "D2": {
+            "value": 0
+          },
+          "D3": {
+            "value": 10
+          },
+          "D4": {
+            "value": 20
+          },
+          "D5": {
+            "value": 30
+          },
+          "D6": {
+            "value": 40
+          },
+          "D7": {
+            "value": 50
+          },
+          "D8": {
+            "value": 60
+          },
+          "D9": {
+            "value": 70
+          },
+          "E1": {
+            "value": "3TrafficLights2"
+          },
+          "E10": {
+            "value": 80
+          },
+          "E11": {
+            "value": 90
+          },
+          "E12": {
+            "value": 100
+          },
+          "E13": {
+            "value": 110
+          },
+          "E2": {
+            "value": 0
+          },
+          "E3": {
+            "value": 10
+          },
+          "E4": {
+            "value": 20
+          },
+          "E5": {
+            "value": 30
+          },
+          "E6": {
+            "value": 40
+          },
+          "E7": {
+            "value": 50
+          },
+          "E8": {
+            "value": 60
+          },
+          "E9": {
+            "value": 70
+          },
+          "F1": {
+            "value": "3Signs"
+          },
+          "F10": {
+            "value": 80
+          },
+          "F11": {
+            "value": 90
+          },
+          "F12": {
+            "value": 100
+          },
+          "F13": {
+            "value": 110
+          },
+          "F2": {
+            "value": 0
+          },
+          "F3": {
+            "value": 10
+          },
+          "F4": {
+            "value": 20
+          },
+          "F5": {
+            "value": 30
+          },
+          "F6": {
+            "value": 40
+          },
+          "F7": {
+            "value": 50
+          },
+          "F8": {
+            "value": 60
+          },
+          "F9": {
+            "value": 70
+          },
+          "G1": {
+            "value": "3Symbols"
+          },
+          "G10": {
+            "value": 80
+          },
+          "G11": {
+            "value": 90
+          },
+          "G12": {
+            "value": 100
+          },
+          "G13": {
+            "value": 110
+          },
+          "G2": {
+            "value": 0
+          },
+          "G3": {
+            "value": 10
+          },
+          "G4": {
+            "value": 20
+          },
+          "G5": {
+            "value": 30
+          },
+          "G6": {
+            "value": 40
+          },
+          "G7": {
+            "value": 50
+          },
+          "G8": {
+            "value": 60
+          },
+          "G9": {
+            "value": 70
+          },
+          "H1": {
+            "value": "3Symbols2"
+          },
+          "H10": {
+            "value": 80
+          },
+          "H11": {
+            "value": 90
+          },
+          "H12": {
+            "value": 100
+          },
+          "H13": {
+            "value": 110
+          },
+          "H2": {
+            "value": 0
+          },
+          "H3": {
+            "value": 10
+          },
+          "H4": {
+            "value": 20
+          },
+          "H5": {
+            "value": 30
+          },
+          "H6": {
+            "value": 40
+          },
+          "H7": {
+            "value": 50
+          },
+          "H8": {
+            "value": 60
+          },
+          "H9": {
+            "value": 70
+          },
+          "I1": {
+            "value": "4Arrows"
+          },
+          "I10": {
+            "value": 80
+          },
+          "I11": {
+            "value": 90
+          },
+          "I12": {
+            "value": 100
+          },
+          "I13": {
+            "value": 110
+          },
+          "I2": {
+            "value": 0
+          },
+          "I3": {
+            "value": 10
+          },
+          "I4": {
+            "value": 20
+          },
+          "I5": {
+            "value": 30
+          },
+          "I6": {
+            "value": 40
+          },
+          "I7": {
+            "value": 50
+          },
+          "I8": {
+            "value": 60
+          },
+          "I9": {
+            "value": 70
+          },
+          "J1": {
+            "value": "4ArrowsGray"
+          },
+          "J10": {
+            "value": 80
+          },
+          "J11": {
+            "value": 90
+          },
+          "J12": {
+            "value": 100
+          },
+          "J13": {
+            "value": 110
+          },
+          "J2": {
+            "value": 0
+          },
+          "J3": {
+            "value": 10
+          },
+          "J4": {
+            "value": 20
+          },
+          "J5": {
+            "value": 30
+          },
+          "J6": {
+            "value": 40
+          },
+          "J7": {
+            "value": 50
+          },
+          "J8": {
+            "value": 60
+          },
+          "J9": {
+            "value": 70
+          },
+          "K1": {
+            "value": "4RedToBlack"
+          },
+          "K10": {
+            "value": 80
+          },
+          "K11": {
+            "value": 90
+          },
+          "K12": {
+            "value": 100
+          },
+          "K13": {
+            "value": 110
+          },
+          "K2": {
+            "value": 0
+          },
+          "K3": {
+            "value": 10
+          },
+          "K4": {
+            "value": 20
+          },
+          "K5": {
+            "value": 30
+          },
+          "K6": {
+            "value": 40
+          },
+          "K7": {
+            "value": 50
+          },
+          "K8": {
+            "value": 60
+          },
+          "K9": {
+            "value": 70
+          },
+          "L1": {
+            "value": "4Rating"
+          },
+          "L10": {
+            "value": 80
+          },
+          "L11": {
+            "value": 90
+          },
+          "L12": {
+            "value": 100
+          },
+          "L13": {
+            "value": 110
+          },
+          "L2": {
+            "value": 0
+          },
+          "L3": {
+            "value": 10
+          },
+          "L4": {
+            "value": 20
+          },
+          "L5": {
+            "value": 30
+          },
+          "L6": {
+            "value": 40
+          },
+          "L7": {
+            "value": 50
+          },
+          "L8": {
+            "value": 60
+          },
+          "L9": {
+            "value": 70
+          },
+          "M1": {
+            "value": "4TrafficLights"
+          },
+          "M10": {
+            "value": 80
+          },
+          "M11": {
+            "value": 90
+          },
+          "M12": {
+            "value": 100
+          },
+          "M13": {
+            "value": 110
+          },
+          "M2": {
+            "value": 0
+          },
+          "M3": {
+            "value": 10
+          },
+          "M4": {
+            "value": 20
+          },
+          "M5": {
+            "value": 30
+          },
+          "M6": {
+            "value": 40
+          },
+          "M7": {
+            "value": 50
+          },
+          "M8": {
+            "value": 60
+          },
+          "M9": {
+            "value": 70
+          },
+          "N1": {
+            "value": "5Arrows"
+          },
+          "N10": {
+            "value": 80
+          },
+          "N11": {
+            "value": 90
+          },
+          "N12": {
+            "value": 100
+          },
+          "N13": {
+            "value": 110
+          },
+          "N2": {
+            "value": 0
+          },
+          "N3": {
+            "value": 10
+          },
+          "N4": {
+            "value": 20
+          },
+          "N5": {
+            "value": 30
+          },
+          "N6": {
+            "value": 40
+          },
+          "N7": {
+            "value": 50
+          },
+          "N8": {
+            "value": 60
+          },
+          "N9": {
+            "value": 70
+          },
+          "O1": {
+            "value": "5ArrowsGray"
+          },
+          "O10": {
+            "value": 80
+          },
+          "O11": {
+            "value": 90
+          },
+          "O12": {
+            "value": 100
+          },
+          "O13": {
+            "value": 110
+          },
+          "O2": {
+            "value": 0
+          },
+          "O3": {
+            "value": 10
+          },
+          "O4": {
+            "value": 20
+          },
+          "O5": {
+            "value": 30
+          },
+          "O6": {
+            "value": 40
+          },
+          "O7": {
+            "value": 50
+          },
+          "O8": {
+            "value": 60
+          },
+          "O9": {
+            "value": 70
+          },
+          "P1": {
+            "value": "5Rating"
+          },
+          "P10": {
+            "value": 80
+          },
+          "P11": {
+            "value": 90
+          },
+          "P12": {
+            "value": 100
+          },
+          "P13": {
+            "value": 110
+          },
+          "P2": {
+            "value": 0
+          },
+          "P3": {
+            "value": 10
+          },
+          "P4": {
+            "value": 20
+          },
+          "P5": {
+            "value": 30
+          },
+          "P6": {
+            "value": 40
+          },
+          "P7": {
+            "value": 50
+          },
+          "P8": {
+            "value": 60
+          },
+          "P9": {
+            "value": 70
+          },
+          "Q1": {
+            "value": "5Quarters"
+          },
+          "Q10": {
+            "value": 80
+          },
+          "Q11": {
+            "value": 90
+          },
+          "Q12": {
+            "value": 100
+          },
+          "Q13": {
+            "value": 110
+          },
+          "Q2": {
+            "value": 0
+          },
+          "Q3": {
+            "value": 10
+          },
+          "Q4": {
+            "value": 20
+          },
+          "Q5": {
+            "value": 30
+          },
+          "Q6": {
+            "value": 40
+          },
+          "Q7": {
+            "value": 50
+          },
+          "Q8": {
+            "value": 60
+          },
+          "Q9": {
+            "value": 70
+          },
+          "R1": {
+            "value": "Reverse"
+          },
+          "R10": {
+            "value": 80
+          },
+          "R11": {
+            "value": 90
+          },
+          "R12": {
+            "value": 100
+          },
+          "R13": {
+            "value": 110
+          },
+          "R2": {
+            "value": 0
+          },
+          "R3": {
+            "value": 10
+          },
+          "R4": {
+            "value": 20
+          },
+          "R5": {
+            "value": 30
+          },
+          "R6": {
+            "value": 40
+          },
+          "R7": {
+            "value": 50
+          },
+          "R8": {
+            "value": 60
+          },
+          "R9": {
+            "value": 70
+          },
+          "S1": {
+            "value": "Hidden values"
+          },
+          "S10": {
+            "value": 80
+          },
+          "S11": {
+            "value": 90
+          },
+          "S12": {
+            "value": 100
+          },
+          "S13": {
+            "value": 110
+          },
+          "S2": {
+            "value": 0
+          },
+          "S3": {
+            "value": 10
+          },
+          "S4": {
+            "value": 20
+          },
+          "S5": {
+            "value": 30
+          },
+          "S6": {
+            "value": 40
+          },
+          "S7": {
+            "value": 50
+          },
+          "S8": {
+            "value": 60
+          },
+          "S9": {
+            "value": 70
+          },
+          "T1": {
+            "value": "Greater than"
+          },
+          "T10": {
+            "value": 80
+          },
+          "T11": {
+            "value": 90
+          },
+          "T12": {
+            "value": 100
+          },
+          "T13": {
+            "value": 110
+          },
+          "T2": {
+            "value": 0
+          },
+          "T3": {
+            "value": 10
+          },
+          "T4": {
+            "value": 20
+          },
+          "T5": {
+            "value": 30
+          },
+          "T6": {
+            "value": 40
+          },
+          "T7": {
+            "value": 50
+          },
+          "T8": {
+            "value": 60
+          },
+          "T9": {
+            "value": 70
+          },
+          "U1": {
+            "value": "Percent off"
+          },
+          "U10": {
+            "value": 80
+          },
+          "U11": {
+            "value": 90
+          },
+          "U12": {
+            "value": 100
+          },
+          "U13": {
+            "value": 110
+          },
+          "U2": {
+            "value": 0
+          },
+          "U3": {
+            "value": 10
+          },
+          "U4": {
+            "value": 20
+          },
+          "U5": {
+            "value": 30
+          },
+          "U6": {
+            "value": 40
+          },
+          "U7": {
+            "value": 50
+          },
+          "U8": {
+            "value": 60
+          },
+          "U9": {
+            "value": 70
+          },
+          "V1": {
+            "value": "Num and formula"
+          },
+          "V10": {
+            "value": 80
+          },
+          "V11": {
+            "value": 90
+          },
+          "V12": {
+            "value": 100
+          },
+          "V13": {
+            "value": 110
+          },
+          "V2": {
+            "value": 0
+          },
+          "V3": {
+            "value": 10
+          },
+          "V4": {
+            "value": 20
+          },
+          "V5": {
+            "value": 30
+          },
+          "V6": {
+            "value": 40
+          },
+          "V7": {
+            "value": 50
+          },
+          "V8": {
+            "value": 60
+          },
+          "V9": {
+            "value": 70
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"iconSet\",\"iconSet\":\"3Arrows\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":1,\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"iconSet\",\"iconSet\":\"3ArrowsGray\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":2,\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"iconSet\",\"iconSet\":\"3Flags\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":3,\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"iconSet\",\"iconSet\":\"3TrafficLights1\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":4,\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"iconSet\",\"iconSet\":\"3TrafficLights2\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":5,\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"iconSet\",\"iconSet\":\"3Signs\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":6,\"anchor\":\"F2\"}",
+            "{\"ranges\":\"G2:G13\",\"kind\":\"iconSet\",\"iconSet\":\"3Symbols\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":7,\"anchor\":\"G2\"}",
+            "{\"ranges\":\"H2:H13\",\"kind\":\"iconSet\",\"iconSet\":\"3Symbols2\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"priority\":8,\"anchor\":\"H2\"}",
+            "{\"ranges\":\"I2:I13\",\"kind\":\"iconSet\",\"iconSet\":\"4Arrows\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":25},{\"type\":\"percent\",\"value\":50},{\"type\":\"percent\",\"value\":75}],\"priority\":9,\"anchor\":\"I2\"}",
+            "{\"ranges\":\"J2:J13\",\"kind\":\"iconSet\",\"iconSet\":\"4ArrowsGray\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":25},{\"type\":\"percent\",\"value\":50},{\"type\":\"percent\",\"value\":75}],\"priority\":10,\"anchor\":\"J2\"}",
+            "{\"ranges\":\"K2:K13\",\"kind\":\"iconSet\",\"iconSet\":\"4RedToBlack\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":25},{\"type\":\"percent\",\"value\":50},{\"type\":\"percent\",\"value\":75}],\"priority\":11,\"anchor\":\"K2\"}",
+            "{\"ranges\":\"L2:L13\",\"kind\":\"iconSet\",\"iconSet\":\"4Rating\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":25},{\"type\":\"percent\",\"value\":50},{\"type\":\"percent\",\"value\":75}],\"priority\":12,\"anchor\":\"L2\"}",
+            "{\"ranges\":\"M2:M13\",\"kind\":\"iconSet\",\"iconSet\":\"4TrafficLights\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":25},{\"type\":\"percent\",\"value\":50},{\"type\":\"percent\",\"value\":75}],\"priority\":13,\"anchor\":\"M2\"}",
+            "{\"ranges\":\"N2:N13\",\"kind\":\"iconSet\",\"iconSet\":\"5Arrows\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":20},{\"type\":\"percent\",\"value\":40},{\"type\":\"percent\",\"value\":60},{\"type\":\"percent\",\"value\":80}],\"priority\":14,\"anchor\":\"N2\"}",
+            "{\"ranges\":\"O2:O13\",\"kind\":\"iconSet\",\"iconSet\":\"5ArrowsGray\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":20},{\"type\":\"percent\",\"value\":40},{\"type\":\"percent\",\"value\":60},{\"type\":\"percent\",\"value\":80}],\"priority\":15,\"anchor\":\"O2\"}",
+            "{\"ranges\":\"P2:P13\",\"kind\":\"iconSet\",\"iconSet\":\"5Rating\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":20},{\"type\":\"percent\",\"value\":40},{\"type\":\"percent\",\"value\":60},{\"type\":\"percent\",\"value\":80}],\"priority\":16,\"anchor\":\"P2\"}",
+            "{\"ranges\":\"Q2:Q13\",\"kind\":\"iconSet\",\"iconSet\":\"5Quarters\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":20},{\"type\":\"percent\",\"value\":40},{\"type\":\"percent\",\"value\":60},{\"type\":\"percent\",\"value\":80}],\"priority\":17,\"anchor\":\"Q2\"}",
+            "{\"ranges\":\"R2:R13\",\"kind\":\"iconSet\",\"iconSet\":\"3Arrows\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33},{\"type\":\"percent\",\"value\":67}],\"reverse\":true,\"priority\":18,\"anchor\":\"R2\"}",
+            "{\"ranges\":\"S2:S13\",\"kind\":\"iconSet\",\"iconSet\":\"4Rating\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":25},{\"type\":\"percent\",\"value\":50},{\"type\":\"percent\",\"value\":75}],\"showValue\":false,\"priority\":19,\"anchor\":\"S2\"}",
+            "{\"ranges\":\"T2:T13\",\"kind\":\"iconSet\",\"iconSet\":\"3TrafficLights1\",\"thresholds\":[{\"type\":\"percent\",\"value\":0},{\"type\":\"percent\",\"value\":33,\"gte\":false},{\"type\":\"percent\",\"value\":67,\"gte\":false}],\"priority\":20,\"anchor\":\"T2\"}",
+            "{\"ranges\":\"U2:U13\",\"kind\":\"iconSet\",\"iconSet\":\"5Quarters\",\"thresholds\":[{\"type\":\"num\",\"value\":0},{\"type\":\"num\",\"value\":20},{\"type\":\"num\",\"value\":40},{\"type\":\"num\",\"value\":60},{\"type\":\"num\",\"value\":80}],\"percent\":false,\"priority\":21,\"anchor\":\"U2\"}",
+            "{\"ranges\":\"V2:V13\",\"kind\":\"iconSet\",\"iconSet\":\"3Symbols\",\"thresholds\":[{\"type\":\"min\"},{\"type\":\"formula\",\"formula\":{\"text\":\"AVERAGE($V$2:$V$13)\",\"calculable\":true}},{\"type\":\"percentile\",\"value\":90}],\"priority\":22,\"anchor\":\"V2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Icons",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Fonts"
+          },
+          "A10": {
+            "value": 14
+          },
+          "A11": {
+            "value": 7
+          },
+          "A12": {
+            "value": 10
+          },
+          "A13": {
+            "value": 6
+          },
+          "A2": {
+            "value": 3
+          },
+          "A3": {
+            "value": 8
+          },
+          "A4": {
+            "value": 1
+          },
+          "A5": {
+            "value": 12
+          },
+          "A6": {
+            "value": 5
+          },
+          "A7": {
+            "value": 9
+          },
+          "A8": {
+            "value": 5
+          },
+          "A9": {
+            "value": 2
+          },
+          "B1": {
+            "value": "Fills"
+          },
+          "B10": {
+            "value": 14
+          },
+          "B11": {
+            "value": 7
+          },
+          "B12": {
+            "value": 10
+          },
+          "B13": {
+            "value": 6
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 8
+          },
+          "B4": {
+            "value": 1
+          },
+          "B5": {
+            "value": 12
+          },
+          "B6": {
+            "value": 5
+          },
+          "B7": {
+            "value": 9
+          },
+          "B8": {
+            "value": 5
+          },
+          "B9": {
+            "value": 2
+          },
+          "C1": {
+            "value": "Borders"
+          },
+          "C10": {
+            "value": 14
+          },
+          "C11": {
+            "value": 7
+          },
+          "C12": {
+            "value": 10
+          },
+          "C13": {
+            "value": 6
+          },
+          "C2": {
+            "value": 3
+          },
+          "C3": {
+            "value": 8
+          },
+          "C4": {
+            "value": 1
+          },
+          "C5": {
+            "value": 12
+          },
+          "C6": {
+            "value": 5
+          },
+          "C7": {
+            "value": 9
+          },
+          "C8": {
+            "value": 5
+          },
+          "C9": {
+            "value": 2
+          },
+          "D1": {
+            "value": "Number formats"
+          },
+          "D10": {
+            "value": 14
+          },
+          "D11": {
+            "value": 7
+          },
+          "D12": {
+            "value": 10
+          },
+          "D13": {
+            "value": 6
+          },
+          "D2": {
+            "value": 3
+          },
+          "D3": {
+            "value": 8
+          },
+          "D4": {
+            "value": 1
+          },
+          "D5": {
+            "value": 12
+          },
+          "D6": {
+            "value": 5
+          },
+          "D7": {
+            "value": 9
+          },
+          "D8": {
+            "value": 5
+          },
+          "D9": {
+            "value": 2
+          },
+          "E1": {
+            "value": "Priority"
+          },
+          "E10": {
+            "value": 14
+          },
+          "E11": {
+            "value": 7
+          },
+          "E12": {
+            "value": 10
+          },
+          "E13": {
+            "value": 6
+          },
+          "E2": {
+            "value": 3
+          },
+          "E3": {
+            "value": 8
+          },
+          "E4": {
+            "value": 1
+          },
+          "E5": {
+            "value": 12
+          },
+          "E6": {
+            "value": 5
+          },
+          "E7": {
+            "value": 9
+          },
+          "E8": {
+            "value": 5
+          },
+          "E9": {
+            "value": 2
+          },
+          "F1": {
+            "value": "Overlap"
+          },
+          "F10": {
+            "value": 14
+          },
+          "F11": {
+            "value": 7
+          },
+          "F12": {
+            "value": 10
+          },
+          "F13": {
+            "value": 6
+          },
+          "F2": {
+            "value": 3
+          },
+          "F3": {
+            "value": 8
+          },
+          "F4": {
+            "value": 1
+          },
+          "F5": {
+            "value": 12
+          },
+          "F6": {
+            "value": 5
+          },
+          "F7": {
+            "value": 9
+          },
+          "F8": {
+            "value": 5
+          },
+          "F9": {
+            "value": 2
+          },
+          "G1": {
+            "value": "Multi"
+          },
+          "G10": {
+            "value": 14
+          },
+          "G11": {
+            "value": 7
+          },
+          "G12": {
+            "value": 10
+          },
+          "G13": {
+            "value": 6
+          },
+          "G2": {
+            "value": 3
+          },
+          "G3": {
+            "value": 8
+          },
+          "G4": {
+            "value": 1
+          },
+          "G5": {
+            "value": 12
+          },
+          "G6": {
+            "value": 5
+          },
+          "G7": {
+            "value": 9
+          },
+          "G8": {
+            "value": 5
+          },
+          "G9": {
+            "value": 2
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"7\",\"calculable\":true}],\"priority\":1,\"format\":{\"bold\":true,\"italic\":true,\"underline\":true,\"strikethrough\":true,\"fontColor\":\"#2f5597\",\"backgroundColor\":\"#fbe5d6\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"A2:A13\",\"kind\":\"cellIs\",\"operator\":\"lessThan\",\"formulas\":[{\"text\":\"3\",\"calculable\":true}],\"priority\":2,\"format\":{\"underline\":true,\"underlineKind\":\"double\",\"fontColor\":\"#ff0000\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"6\",\"calculable\":true}],\"priority\":3,\"format\":{\"backgroundColor\":\"#ffff00\"},\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"6\",\"calculable\":true}],\"priority\":4,\"format\":{\"borderTop\":{\"style\":\"dashed\",\"color\":\"#000000\"},\"borderRight\":{\"style\":\"medium\",\"color\":\"#ff0000\"},\"borderBottom\":{\"style\":\"double\",\"color\":\"#0000ff\"},\"borderLeft\":{\"style\":\"thin\",\"color\":\"#000000\"}},\"anchor\":\"C2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"6\",\"calculable\":true}],\"priority\":5,\"format\":{\"numberFormat\":\"#,##0.00 \\\"EUR\\\"\"},\"anchor\":\"D2\"}",
+            "{\"ranges\":\"D2:D13\",\"kind\":\"cellIs\",\"operator\":\"lessThanOrEqual\",\"formulas\":[{\"text\":\"6\",\"calculable\":true}],\"priority\":6,\"format\":{\"numberFormat\":\"0.0%\"},\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"8\",\"calculable\":true}],\"priority\":7,\"stopIfTrue\":true,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"E2:E13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"4\",\"calculable\":true}],\"priority\":8,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F5:F9\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"2\",\"calculable\":true}],\"priority\":9,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"anchor\":\"F5\"}",
+            "{\"ranges\":\"F2:F13\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"4\",\"calculable\":true}],\"priority\":10,\"format\":{\"italic\":true,\"fontColor\":\"#9c5700\",\"backgroundColor\":\"#ffeb9c\"},\"anchor\":\"F2\"}",
+            "{\"ranges\":\"G2:G5 G8:G9 G12:G12\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"5\",\"calculable\":true}],\"priority\":11,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"G2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Formats",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {
+      "s1": {
+        "fontFamily": "Calibri",
+        "fontSize": 11
+      }
+    }
+  }
+}

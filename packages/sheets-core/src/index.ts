@@ -7,6 +7,45 @@ export type { Comment, CommentThread, CommentStatus, CellCommentAnchor, SheetCom
 export { WorkbookImpl } from './workbook';
 export type { PreservedContent, PreservedItem, PreservedSheet } from './opaque';
 export { MAX_KEPT_WARNINGS } from './opaque';
+export type { CfBorder, CfBorderStyle, CfCellRange, CfFormat, CfFormula, CfKind, CfRule, CfValue, ResolvedCfRule } from './conditional-format';
+export {
+  MAX_CF_AST_DEPTH,
+  MAX_CF_AST_NODES,
+  MAX_CF_FORMULA_CHARS,
+  MAX_CF_RANGES_PER_RULE,
+  MAX_CF_RANGES_SHEET,
+  MAX_CF_RAW,
+  MAX_CF_RULES_PER_SHEET,
+  MAX_CF_RAW_ROOM,
+  MAX_CF_RULES_ROOM,
+  MAX_CF_TEXT,
+  cfRulesOf,
+  compareCfRules,
+  sanitizeCfRule,
+  sanitizeCfRules,
+} from './conditional-format';
+export type { CfBar, CfIcon, CfLimits, CfPaint, CfPainter, CfPainterOptions, CfPainterStatus } from './cf-eval';
+export {
+  CF_CLOCK_STRIDE,
+  CF_DEFAULT_BAR_MAX,
+  CF_DEFAULT_BAR_MIN,
+  CF_FORMULA_BASE_COST,
+  CF_OVERSIZED_RANGE_CELLS,
+  CF_RANGE_CELL_COST,
+  CF_SCAN_CELL_COST,
+  CF_SCAN_CHUNK,
+  CF_SPAN_FACTOR,
+  CF_UNKNOWN_SIZE,
+  MAX_CF_CELLS_PER_RESOLVE,
+  MAX_CF_CELL_CACHE,
+  MAX_CF_FORMULA_COST,
+  MAX_CF_FRAME_MS,
+  MAX_CF_SCAN_CELLS,
+  MAX_CF_STATS_RETAINED,
+  MAX_CF_WORK_PER_FRAME,
+} from './cf-eval';
+export type { CfIconContext, CfIconShape, CfIconSpec } from './cf-icons';
+export { CF_ICON_SPECS, cfIconSpec, drawCfIcon } from './cf-icons';
 export type { ObjectAnchor, ObjectBox, ObjectCorner, ObjectImage, ResolvedCorner, ResolvedObject, SheetObject, SheetObjectKind } from './objects';
 export type { NewDefinedName, DefinedNamePatch } from './workbook';
 export { DefinedNameError, sanitizeNameData } from './defined-names';

@@ -305,6 +305,39 @@ export function normalizeWorkbook(data: unknown): JsonObject {
       if (config.objectsRest !== undefined) outConfig.objectsRest = Number(config.objectsRest);
     }
 
+    // the conditional formats of the sheet (S17), in the order the file gave them, at the cells they are at (ids are random): the kind and what it holds, a formula as its text and whether the engine can calculate it,
+    // and only when the sheet has rules, so a sheet without is dumped as before
+    if (asArray(config.cfRules).length > 0) {
+      const formulaJson = (f: unknown): Json => ({ text: String(asObj(f).text), calculable: asObj(f).ast !== undefined });
+      const valueJson = (v: unknown): Json => {
+        const o = asObj(v);
+        return Object.fromEntries(Object.entries(o).map(([k, x]) => [k, k === 'formula' ? formulaJson(x) : (x as Json)])) as Json;
+      };
+      // (one line a rule, its ranges as one text: a file may have thousands, and a golden of a rule a screen tall is not a golden anyone reads)
+      outConfig.conditionalFormats = asArray(config.cfRules).map(asObj).map((r): Json => {
+        const out: JsonObject = {
+          ranges: asArray(r.ranges).map(asObj).flatMap((g) => {
+            const [r1, c1, r2, c2] = [rowOf(g.startRowId), colOf(g.startColId), rowOf(g.endRowId), colOf(g.endColId)];
+            return [r1, c1, r2, c2].some((n) => n === undefined) ? [] : [`${cellAddress(r1 as number, c1 as number)}:${cellAddress(r2 as number, c2 as number)}`];
+          }).join(' '),
+        };
+        for (const [key, value] of Object.entries(r)) {
+          if (key === 'id' || key === 'ranges') continue;
+          // (the anchor is the ids of a cell, which are random: the cell it is at)
+          if (key === 'anchor') {
+            const [row, col] = [rowOf(asObj(value).rowId), colOf(asObj(value).colId)];
+            out.anchor = row === undefined || col === undefined ? 'orphaned' : cellAddress(row, col);
+          } else if (key === 'formula') out.formula = formulaJson(value);
+          else if (key === 'formulas') out.formulas = asArray(value).map(formulaJson);
+          else if (key === 'min' || key === 'max') out[key] = valueJson(value);
+          else if (key === 'thresholds') out.thresholds = asArray(value).map(valueJson);
+          else if (key === 'stops') out.stops = asArray(value).map(asObj).map((s) => ({ value: valueJson(s.value), color: s.color as Json }));
+          else out[key] = value as Json;
+        }
+        return JSON.stringify(out);
+      });
+    }
+
     const threads = asArray(sheet.threads)
       .map(asObj)
       .map((t) => {

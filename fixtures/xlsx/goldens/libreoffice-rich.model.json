@@ -160,6 +160,10 @@
         "colCount": 100,
         "config": {
           "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"B2:B5\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"8\",\"calculable\":true}],\"priority\":1,\"format\":{\"backgroundColor\":\"#ffc7ce\"},\"raw\":\"<cfRule type=\\\"cellIs\\\" operator=\\\"greaterThan\\\" aboveAverage=\\\"0\\\" equalAverage=\\\"0\\\" bottom=\\\"0\\\" percent=\\\"0\\\" rank=\\\"0\\\" text=\\\"\\\"><formula>8</formula></cfRule>\",\"anchor\":\"B2\"}",
+            "{\"ranges\":\"C2:C5\",\"kind\":\"colorScale\",\"stops\":[{\"value\":{\"type\":\"min\"},\"color\":\"#f8696b\"},{\"value\":{\"type\":\"max\"},\"color\":\"#63be7b\"}],\"priority\":2,\"anchor\":\"C2\"}"
+          ],
           "defaultColWidth": 66,
           "filters": {},
           "frozenCols": 1,

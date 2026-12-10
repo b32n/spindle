@@ -1,0 +1,15 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "approximated: the data bar is drawn from its main (Excel 2007) rule; the Excel 2010 extension (negative bars, gradient or solid fill, axis, border, custom colours) is stored unchanged and saved back, but it is not drawn",
+      "id": "xlsx.cf.dataBarExt",
+      "label": "data bar(s) with Excel 2010 extensions",
+      "state": "approximated",
+      "where": [
+        "Bars"
+      ]
+    }
+  ]
+}

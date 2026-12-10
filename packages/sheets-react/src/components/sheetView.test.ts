@@ -102,6 +102,14 @@ describe('sheetViewState', () => {
     wb.setDate1904(true);
     expect(sheetViewState(wb.getSheet(), wb)).toEqual({ showGridLines: false, dateSystem: 1904 });
   });
+
+  it('carries the painter of the sheet’s conditional formats (S17) when there is one, and nothing when there is none', () => {
+    const { wb } = book();
+    const painter = wb.getCfPainter(wb.getSheet().id);
+    expect(sheetViewState(wb.getSheet(), wb, painter)).toEqual({ conditional: painter });
+    expect(sheetViewState(wb.getSheet(), wb, undefined)).toEqual({});
+    expect(Object.keys(sheetViewState(wb.getSheet(), wb))).toEqual([]);
+  });
 });
 
 describe('dateSystemOf', () => {

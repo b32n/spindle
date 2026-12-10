@@ -4,6 +4,7 @@ import { writableLink } from '../links';
 import { columnLetters, MAX_COL, MAX_ROW } from '../read/cell-ref';
 import { validZoom } from '../read/sheet-props';
 import { NOT_XML } from '../xml';
+import { CfReport, conditionalFormattingXml } from './conditional-format';
 import { disjoint, int, validRange } from './overlap';
 import type { StyleTable } from './styles';
 import type { SharedStrings } from './strings';
@@ -108,6 +109,8 @@ export interface SheetContext {
   usesRelationships: boolean;
   /** The kept `pageSetUpPr` (fit to page, automatic breaks), which goes inside `sheetPr` (S15). */
   pageSetUpPr?: string;
+  /** What the writer leaves out of the conditional formats of the workbook (one for all its sheets, told to the caller's `onWarning` by the writer); a sheet written alone makes its own. */
+  cfReport?: CfReport;
 }
 
 /** What a written sheet needs from the rest of the package. */
@@ -467,6 +470,9 @@ export function writeSheet(sheet: SpreadsheetSheet, ctx: SheetContext): WrittenS
   if (cols !== undefined) children.cols = cols;
   const merges = mergeCellsXml(sheet.mergedRanges, report);
   if (merges !== undefined) children.mergeCells = merges;
+  // (the conditional formats: the link of a data bar or icon set to its Excel 2010 twin is written only when the sheet's kept extension list, in `children`, names the twin)
+  const cf = conditionalFormattingXml(sheet.conditionalFormats, { sheetName: ctx.sheetName, styles: ctx.styles, extLst: children.extLst, report: ctx.cfReport ?? new CfReport() });
+  if (cf !== undefined) children.conditionalFormatting = cf;
   // (the sheet's own margins when it keeps them)
   children.pageMargins ??= '<pageMargins left="0.7" right="0.7" top="0.75" bottom="0.75" header="0.3" footer="0.3"/>';
 

@@ -17,7 +17,7 @@ import type {
   XlsxSheetView,
   XlsxStyles,
 } from '@b32nio/spindle-shared/export/xlsx';
-import { isOn, isTrue, kid, kids, type XmlElement } from '../xml';
+import { isOn, isTrue, kid, kids, namespaceCode, type XmlElement } from '../xml';
 import { abbreviate, CappedWarnings, flat } from './capped';
 import { FilterReader } from './autofilter';
 import { readLinkTarget, type LinkRefusal } from '../links';
@@ -25,7 +25,8 @@ import { LookCache, type CellLook } from './cell-style';
 import { countCover, indexCells, lastCover, sweepCover } from './cell-ranges';
 import { MAX_COL, MAX_ROW, parseCellRef, parseRangeRef, type RangeBounds } from './cell-ref';
 import { readColor, type ColorContext } from './colors';
-import { scanXml, type SaxAttrs } from './sax';
+import { namespaceOf, scanXml, type SaxAttrs } from './sax';
+import { CfReader } from './conditional-format';
 import { parseTree } from './tree';
 import { decodeStringEscapes } from './shared-strings';
 import { LimitLoss } from './limit-loss';
@@ -112,6 +113,10 @@ export interface ReadBudget {
   commentChars: number;
   /** Filter values, date groups, comparisons and sort conditions still to be kept (`maxFilterItems`). */
   filterItems: number;
+  /** Conditional format rules, ranges and characters of rules kept as written still to be kept (`maxCfRules`, `maxCfRanges`, `maxCfRawChars`). */
+  cfRules: number;
+  cfRanges: number;
+  cfRaw: number;
   /** Sheets so far that a cell or scan limit cut (the reader of a package drops a sheet that is cut before it keeps anything). */
   cuts: number;
   readonly limits: ImportLimits;
@@ -129,6 +134,9 @@ export const readBudget = (limits: ImportLimits, loss: LimitLoss = new LimitLoss
   comments: limits.maxComments,
   commentChars: limits.maxCommentChars,
   filterItems: limits.maxFilterItems,
+  cfRules: limits.maxCfRules,
+  cfRanges: limits.maxCfRanges,
+  cfRaw: limits.maxCfRawChars,
   cuts: 0,
   limits,
   loss,
@@ -445,6 +453,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   let rowsLeftOut = 0;
   const linkWarnings = new CappedWarnings(ctx.warn, `${label} hyperlink warnings`);
   const filters = new FilterReader(budget);
+  // (the conditional formatting blocks: read as events by their own reader, made when the first block comes)
+  let cf: CfReader | undefined;
   let columnsLeftOut = 0;
   let truncated = false;
   let scanCut = false;
@@ -643,6 +653,14 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
                 if (listsSeen.has(tag)) top = '';
                 listsSeen.add(tag);
               }
+              if (tag === 'conditionalFormatting') {
+                // (any number of blocks; one of another namespace is not one)
+                const ns = namespaceCode(namespaceOf(scope, qname));
+                if (ns === 'main' || ns === '') {
+                  cf ??= new CfReader({ colors: ctx.colors, formats, budget, label, name, warn: ctx.warnSheet ?? ctx.warn, text: text as string });
+                  cf.openBlock(attrs);
+                } else top = '';
+              }
               const kept = keptElement(KEPT_SHEET_ELEMENTS, tag, scope, qname);
               // (the margins every sheet has are the writer's: only margins of its own are kept)
               if (kept !== undefined && !(kept === 'pageMargins' && isDefaultMargins(attrs))) {
@@ -663,6 +681,10 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
               // (the filter's children: each is checked against the file format and counted against the package's budget)
               if (budget.scanned-- <= 0) scanCut = true;
               filters.open(depth, top, tag, attrs, scope, qname);
+            } else if (depth > 2 && top === 'conditionalFormatting') {
+              // (a rule counts as a scanned element: a million of them end the scan like a million cells)
+              if (depth === 3 && budget.scanned-- <= 0) scanCut = true;
+              (cf as CfReader).start(depth, tag, attrs, start, scope, qname);
             } else if (depth === 3 && tag === 'mergeCell' && top === 'mergeCells') {
               const bounds = attrs.ref === undefined ? undefined : parseRangeRef(attrs.ref);
               if (bounds !== undefined) {
@@ -754,6 +776,10 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
             }
           },
           close(tag, end) {
+            if (top === 'conditionalFormatting' && depth >= 2 && cf !== undefined) {
+              if (depth === 2) cf.closeBlock();
+              else cf.end(depth, end);
+            }
             if (depth === 2 && smallStart >= 0) {
               if (tag !== 'extLst') keepTree(tag, smallStart, end);
               else if (end - smallStart > MAX_EXT_CHARS) {
@@ -789,6 +815,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
               }
             }
             else if (sink === 't') inline += chunk;
+            else if (top === 'conditionalFormatting' && cf !== undefined) cf.text(chunk);
           },
           halted: () => truncated || scanCut,
         });
@@ -799,6 +826,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   if (scanCut) {
     if (budget.loss.add('scan', name)) ctx.warn(`${label}: the workbook has more cell, row and column elements than the import limit allows (maxScannedElements, ${budget.limits.maxScannedElements}; raise it with the limits option); the rest of this sheet, and of the sheets after it, was not read (${cells.size} cells kept here).`);
   }
+  cf?.finish();
   const overlapping = overlappingColumnRanges(columns);
   if (overlapping > 0) (ctx.warnSheet ?? ctx.warn)(`${label}: ${overlapping} <col> range(s) overlap an earlier one (a valid file has none); where they overlap, the last range that sets a width, hidden state or format wins.`);
   if (columnsLeftOut > 0 && budget.loss.add('columns', name, columnsLeftOut)) ctx.warn(`${label}: ${columnsLeftOut} column range(s) were left out (the limit is ${MAX_COLS} per sheet and maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
@@ -935,6 +963,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     mergedRanges: merges.length > 0 ? merges : undefined,
     ...(autoFilter === undefined ? {} : { autoFilter }),
     ...(sortState === undefined ? {} : { sortState }),
+    ...(cf === undefined || cf.formats.length === 0 ? {} : { conditionalFormats: cf.formats }),
     ...(keptFragments.length > 0 || opaque.rowBreaks || opaque.colBreaks || opaque.ignoredErrors ? { opaque } : {}),
     details,
   };

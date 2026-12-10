@@ -1,6 +1,7 @@
 // Canvas rendering types for Spindle Sheets
 
 import type { BorderKind, Cell, CellStyle, CellFormat, Selection, ColumnFilter, Range } from '../types';
+import type { CfPainter } from '../cf-eval';
 
 /**
  * Rectangle bounds
@@ -260,6 +261,11 @@ export interface RenderState {
   showGridLines?: boolean;
   /** The workbook's date system for dates and times shown by a number format (`1904`: serial 0 is 1904-01-01); absent: 1900. */
   dateSystem?: 1900 | 1904;
+  /**
+   * What the sheet's conditional formats do to the cells shown (S17): asked once for each visible cell (the anchor cell of a merged region) while the frame's items are collected; absent for a sheet without any (the renderer
+   * then pays one undefined check). Its fill and borders are painted with the cell's own, its data bar after the background, its icon before the text (which starts after it), and its number format shows the value.
+   */
+  conditional?: CfPainter;
 }
 
 /**

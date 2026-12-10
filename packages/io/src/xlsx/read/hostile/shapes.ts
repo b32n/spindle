@@ -14,6 +14,8 @@ const rep = (n: number, f: (i: number) => string): string => {
 };
 
 const CT = '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="xml" ContentType="application/xml"/>';
+/** A worksheet with one cell and `body` after its data (conditional formatting). */
+const cfSheet = (body: string): string => `<worksheet ${MAIN_NS}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>${body}</worksheet>`;
 const sheet = (body: string) => `<worksheet ${MAIN_NS}><sheetData>${body}</sheetData></worksheet>`;
 const workbook = (sheets: string, extra = '') => `<workbook ${MAIN_NS} ${REL_NS}><sheets>${sheets}</sheets>${extra}</workbook>`;
 
@@ -84,6 +86,8 @@ const styledCells = (n: number): string => rep(n, (i) => `<row r="${i + 1}"><c r
  * `chars` characters of filler that compress about 25 to 1, as real text does and unlike a single repeated character (which the compression
  * ratio limit refuses): runs of `x` with a pseudo-random letter every 16th character (a fixed generator, so the file is the same every time).
  */
+const CF_FOUR_STOPS = `<colorScale>${'<cfvo type="num" val="1"/>'.repeat(4)}${'<color rgb="FF000000"/>'.repeat(4)}</colorScale>`;
+
 function filler(chars: number): string {
   let seed = 7;
   const blocks: string[] = new Array(Math.ceil(chars / 16));
@@ -297,6 +301,21 @@ export const SHAPES = {
     ),
   }),
   'defined-names-150k': () => ({ 'xl/workbook.xml': workbook('<sheet name="S" sheetId="1" r:id="rId1"/>', `<definedNames>${rep(150_000, (i) => `<definedName name="n_${i}">S!$A$${(i % 1000) + 1}</definedName>`)}</definedNames>`) }),
+  // (a colour scale of four stops: valid for the file format and not one the editor applies, so a rule with it is kept as written)
+  // conditional formats (S17): a million rules, a million blocks, a million and a hundred thousand ranges in one `sqref`, 50 MB of rules kept as written, an extension nested a hundred thousand deep, a root that declares a thousand prefixes over a hundred thousand rules kept as written
+  'cf-1m-rules': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="A1:A10">${rep(1_000_000, (i) => `<cfRule type="duplicateValues" priority="${i + 1}"/>`)}</conditionalFormatting>`) }),
+  'cf-1m-blocks': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(rep(1_000_000, (i) => `<conditionalFormatting sqref="A${i + 1}"><cfRule type="duplicateValues" priority="${i + 1}"/></conditionalFormatting>`)) }),
+  'cf-100k-range-sqref': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="${rep(100_000, (i) => `A${i + 1} `)}"><cfRule type="duplicateValues" priority="1"/></conditionalFormatting>`) }),
+  'cf-1m-range-sqref': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="${rep(1_000_000, (i) => `B${i + 1} `)}"><cfRule type="duplicateValues" priority="1"/></conditionalFormatting>`) }),
+  'cf-raw-50mb': () => ({
+    'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="A1">${rep(3200, (i) => `<cfRule type="colorScale" priority="${i + 1}">${CF_FOUR_STOPS}<extLst><ext uri="u"><x>${filler(15_300)}</x></ext></extLst></cfRule>`)}</conditionalFormatting>`),
+  }),
+  'cf-deep-ext': () => ({
+    'xl/worksheets/sheet1.xml': cfSheet(`<conditionalFormatting sqref="A1"><cfRule type="duplicateValues" priority="1"/><cfRule type="dataBar" priority="2"><extLst><ext uri="u">${'<a>'.repeat(100_000)}</ext></extLst></cfRule></conditionalFormatting>`).replace('</worksheet>', ''),
+  }),
+  'cf-1000-prefixes-100k-raw': () => ({
+    'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS}${rep(1000, (i) => ` xmlns:p${i}="urn:p${i}"`)}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><conditionalFormatting sqref="A1">${rep(100_000, (i) => `<cfRule type="colorScale" priority="${i + 1}">${CF_FOUR_STOPS}<extLst><ext uri="u"><p${i % 1000}:a/></ext></extLst></cfRule>`)}</conditionalFormatting></worksheet>`,
+  }),
 } satisfies Record<string, () => Parts>;
 
 export type ShapeName = keyof typeof SHAPES;

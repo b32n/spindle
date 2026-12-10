@@ -1,0 +1,25 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 2,
+      "effect": "lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid; a block with no range of the sheet loses its rules, and an extension list or a foreign element inside a block is not kept",
+      "id": "xlsx.cf.unsupported",
+      "label": "conditional formatting rule(s) or block element(s) that cannot be kept",
+      "state": "lost",
+      "where": [
+        "Kept"
+      ]
+    },
+    {
+      "count": 3,
+      "effect": "kept: a rule the editor does not apply (a form it does not know, such as one with a formula it cannot calculate, or a kind of its own that it does not model) is stored as written and saved back, but it does not format any cell",
+      "id": "xlsx.conditionalFormatting",
+      "label": "conditional formatting rule(s) kept as written, not applied",
+      "state": "kept",
+      "where": [
+        "Kept"
+      ]
+    }
+  ]
+}

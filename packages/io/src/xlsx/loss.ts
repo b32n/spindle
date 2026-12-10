@@ -23,6 +23,9 @@ import { readDrawingBytes } from './opaque/drawings';
 import { decodePart } from './read/package';
 import { contentTypeOf, parseContentTypes } from './read/content-types';
 import { checkLinkAddress } from './links';
+import { MAX_CF_BLOCK_RANGES } from './cf-values';
+import { cfRuleFate, cfRuleTexts, parseSqref } from './read/conditional-format';
+import { xsdBoolAttr } from './read/values';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
 import { isCommentsPart, isEncryptedOle, isKnownPart, isOleFile } from './package-kind';
 import { parseStyles } from './styles-scan';
@@ -80,7 +83,7 @@ const TALLY_KEYS = [
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
-  'dataBarExt', 'iconSetExt', 'formulaRule', 'stopIfTrue',
+  'dataBarExt', 'iconSetExt', 'cfUnsupported', 'cfTooLong',
   'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
   'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded', 'activeX', 'dvCrossSheetExt',
 ] as const;
@@ -439,7 +442,10 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   const styles = parseStyles(await pkg.xml('xl/styles.xml'));
 
   // ---- summary ids that exist today (semantics kept, counts fixed) --------
-  add('xlsx.conditionalFormatting', 'conditional formatting rule(s)', t.cf.total, 'lost: not imported', t.cf.where);
+  // (the rules the editor models are not reported: only those it keeps as written and does not apply, S17)
+  add('xlsx.conditionalFormatting', 'conditional formatting rule(s) kept as written, not applied', t.cf.total, 'kept: a rule the editor does not apply (a form it does not know, such as one with a formula it cannot calculate, or a kind of its own that it does not model) is stored as written and saved back, but it does not format any cell', t.cf.where, false, 'kept');
+  add('xlsx.cf.unsupported', 'conditional formatting rule(s) or block element(s) that cannot be kept', t.cfUnsupported.total, 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid; a block with no range of the sheet loses its rules, and an extension list or a foreign element inside a block is not kept', t.cfUnsupported.where, false, 'lost');
+  add('xlsx.package.sizeLimit', 'conditional format rule(s) past the limits of the editor', t.cfTooLong.total, 'lost: the editor keeps a formula of a rule of at most the length its host gives, so the rule(s) with a longer one are not in the workbook and are not written back', t.cfTooLong.where, false, 'lost');
   add('xlsx.dataValidation', 'data validation rule(s) (dropdowns, limits)', t.dv.total, 'lost: not imported', t.dv.where);
   add(
     'xlsx.autoFilter',
@@ -550,10 +556,8 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   addFull('xlsx.print.headersFooters', 'sheet(s) with header or footer text', t.headerFooter.total, 'kept: stored unchanged and saved back; the editor does not show or print it', t.headerFooter.where, 'kept');
 
   // ---- conditional formatting, validation, comments, links ----------------
-  addFull('xlsx.cf.dataBarExt', 'data bar(s) with Excel 2010 extensions', t.dataBarExt.total, 'kept: the Excel 2010 extension is stored unchanged and saved back; the data bar itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn', t.dataBarExt.where, 'kept');
-  addFull('xlsx.cf.iconSetExt', 'icon set(s) with Excel 2010 extensions', t.iconSetExt.total, 'kept: the Excel 2010 extension is stored unchanged and saved back; the icon set itself is a conditional format, which the editor does not import (xlsx.conditionalFormatting), so it is not drawn', t.iconSetExt.where, 'kept');
-  addFull('xlsx.cf.formulaRule', 'formula-based conditional formatting rule(s)', t.formulaRule.total, 'lost: not imported', t.formulaRule.where);
-  addFull('xlsx.cf.stopIfTrue', 'conditional formatting rule(s) with stop-if-true', t.stopIfTrue.total, 'lost: not imported', t.stopIfTrue.where);
+  addFull('xlsx.cf.dataBarExt', 'data bar(s) with Excel 2010 extensions', t.dataBarExt.total, 'approximated: the data bar is drawn from its main (Excel 2007) rule; the Excel 2010 extension (negative bars, gradient or solid fill, axis, border, custom colours) is stored unchanged and saved back, but it is not drawn', t.dataBarExt.where, 'approximated');
+  addFull('xlsx.cf.iconSetExt', 'icon set(s) with Excel 2010 extensions', t.iconSetExt.total, 'approximated: the icon set is drawn from its main (Excel 2007) rule; the Excel 2010 extension (custom icons, an icon set the base format lacks) is stored unchanged and saved back, but it is not drawn', t.iconSetExt.where, 'approximated');
   addFull('xlsx.dv.customFormula', 'custom-formula validation rule(s)', t.dvCustom.total, 'lost: not imported', t.dvCustom.where);
   addFull('xlsx.dv.messages', 'validation rule(s) with an input or error message', t.dvMessages.total, 'lost: not imported', t.dvMessages.where);
   // (the Excel 2010 form, the one that can refer to another sheet, is in the sheet's extensions and is kept; the base form is not imported)
@@ -767,7 +771,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
       scan.richInline += cells.richInline;
       const root = parseXml(outer);
       if (root) {
-        scanWorksheet(root, name, t, owned, scan.usedStyles, rels);
+        scanWorksheet(root, outer, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable, options.maxCfFormulaChars);
         scan.backgroundPictures += kids(root, 'picture').length;
         scanLinks(root, rels, name, t);
       }
@@ -798,15 +802,39 @@ function scanValidation(dv: XmlElement, name: string, t: Tallies, forceCrossShee
   if (forceCrossSheet || refersElsewhere) t.dvCrossSheet.add(name);
 }
 
-function scanRule(rule: XmlElement, name: string, t: Tallies, extension: boolean): void {
+/**
+ * The rules of the Excel 2010 form (`x14:cfRule`, in the sheet's extension list): the data bars and icon sets that have an extension beside their main rule; any other kind of rule there (Excel writes a rule whose formula
+ * reads another sheet in this form) is kept with the extension list as written and not applied (S17: `xlsx.conditionalFormatting`, the id of a rule kept as written).
+ */
+function scanRule(rule: XmlElement, name: string, t: Tallies): void {
   const type = rule.attrs.type;
-  if (type === 'expression') t.formulaRule.add(name);
-  if (isTrue(rule.attrs.stopIfTrue)) t.stopIfTrue.add(name);
-  if (extension && type === 'dataBar') t.dataBarExt.add(name);
-  if (extension && type === 'iconSet') t.iconSetExt.add(name);
+  if (type === 'dataBar') t.dataBarExt.add(name);
+  else if (type === 'iconSet') t.iconSetExt.add(name);
+  else t.cf.add(name);
 }
 
-function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[]): void {
+/**
+ * The rules of a `conditionalFormatting` block that the reader keeps as written only, and what of a block it cannot keep at all (S17): a block with no range of the sheet (its rules are left out), and an extension
+ * list or a foreign element inside a block (not kept), are `xlsx.cf.unsupported` (one for each rule, one for each element), the reader's own counts of the same; a rule of another namespace is not one.
+ */
+function scanBlock(block: XmlElement, name: string, t: Tallies, usable: ((formula: string) => boolean) | undefined, texts: ReadonlyArray<string | undefined>, maxFormulaChars: number | undefined): void {
+  const { ranges } = parseSqref(block.attrs.sqref ?? '', MAX_CF_BLOCK_RANGES);
+  for (const child of block.children) if (child.name !== 'cfRule' || !isMain(child)) t.cfUnsupported.add(name);
+  if (ranges.length === 0) {
+    for (const rule of kids(block, 'cfRule')) if (isMain(rule)) t.cfUnsupported.add(name);
+    return;
+  }
+  const pivot = xsdBoolAttr(block.attrs.pivot) === true;
+  kids(block, 'cfRule').forEach((rule, i) => {
+    if (!isMain(rule)) return;
+    const fate = cfRuleFate(rule, pivot, usable, { text: texts[i] }, maxFormulaChars);
+    if (fate === 'kept') t.cf.add(name);
+    else if (fate === 'unsupported') t.cfUnsupported.add(name);
+    else if (fate === 'tooLong') t.cfTooLong.add(name);
+  });
+}
+
+function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean, maxCfFormulaChars?: number): void {
   if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
@@ -816,13 +844,12 @@ function scanWorksheet(root: XmlElement, name: string, t: Tallies, owned: Set<st
     if (Number(col.attrs.outlineLevel) >= 1) t.outline.add(name);
   }
 
-  for (const cf of kids(root, 'conditionalFormatting')) {
-    if (!isMain(cf)) continue;
-    t.cf.add(name);
-    for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t, false);
-  }
+  // (the text of the rules is read from the sheet's XML as the reader does, for the checks of what is kept as written; only a sheet that has blocks is scanned again)
+  const blocks = kids(root, 'conditionalFormatting').filter(isMain);
+  const texts = blocks.length === 0 ? [] : cfRuleTexts(text);
+  blocks.forEach((cf, i) => scanBlock(cf, name, t, usable, texts[i] as ReadonlyArray<string | undefined>, maxCfFormulaChars));
   for (const cf of descendants(root, 'conditionalFormatting', 'x14'))
-    for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t, true);
+    for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t);
 
   const validations = kid(root, 'dataValidations');
   if (validations && isMain(validations)) {

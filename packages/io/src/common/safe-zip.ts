@@ -120,6 +120,22 @@ export interface ImportLimits {
    */
   maxFilterItems: number;
   /**
+   * XLSX only. Conditional format rules (`cfRule`) kept over all the worksheets of a package: a rule that is modelled and a rule kept as written each count one. Past it
+   * the rest are left out, with one warning and a loss item. A rule is a few hundred bytes in the editor's model, so the default is about 50 MB at most.
+   */
+  maxCfRules: number;
+  /**
+   * XLSX only. Ranges (`sqref` entries) of conditional formats kept over all the worksheets of a package (a block's ranges are counted once, however many rules it holds; one block keeps at most 1,024). Past it
+   * the rest are left out, with one warning and a loss item. A range object is about 100 bytes, so the default is about 100 MB at most.
+   */
+  maxCfRanges: number;
+  /**
+   * XLSX only. Characters of conditional format rules kept as written (`raw`: the original `cfRule` element of a rule the editor does not fully model) over all the worksheets of a package;
+   * one rule keeps at most 16 KiB of its own besides. Past it the rules that do not fit lose their raw text (a rule the editor cannot model without it is left out), with a loss item.
+   * Characters are 2 bytes at most, so the default is 16 MB at most.
+   */
+  maxCfRawChars: number;
+  /**
    * XLSX only. Uncompressed bytes of one part kept as written (a drawing, a chart, an image, a pivot cache, an embedded workbook...). A kept
    * element whose parts include a larger one is left out whole (never cut), with a loss item. Every kept byte is also in the editor's model
    * and, in a shared workbook, in the shared document.
@@ -148,7 +164,8 @@ export interface ImportLimits {
  * expanded shared-formula text of 32 Mi characters per worksheet and 64 Mi (128 MB of strings) per package, 5,000,000 cells and
  * 1,000 worksheets and 1,048,576 merged ranges and hyperlinks per package, 2,097,152 rows with settings and 1,000,000 elements
  * per workbook-level part, 1,048,576 column settings, 64 Mi characters of raw extension lists, 1,048,576 relationship entries and
- * 16,777,216 scanned cell and row elements per package. The 100,000 x 10 performance file (1,000,000 cells) is
+ * 16,777,216 scanned cell and row elements per package, 100,000 conditional format rules, 1,000,000 conditional format ranges and 8 Mi characters of conditional
+ * format rules kept as written per package. The 100,000 x 10 performance file (1,000,000 cells) is
  * five times under the cell limit. Memory, as measured for the reader alone (`importXlsx`, Node 24, a 4 GB heap): about 0.17 GB of
  * process memory (RSS) per million cells of plain numbers, and 5,000,000 cells took 0.86 GB (numbers), 1.04 GB (shared strings), 1.22 GB
  * (formulas) and 1.0 GB (with 1,048,576 merges over them: the cells exist before the merged ones are dropped) in the shapes measured
@@ -184,6 +201,9 @@ export const DEFAULT_IMPORT_LIMITS: ImportLimits = {
   maxComments: 100_000,
   maxCommentChars: 16 * 1024 * 1024,
   maxFilterItems: 100_000,
+  maxCfRules: 100_000,
+  maxCfRanges: 1_000_000,
+  maxCfRawChars: 8 * MB,
   maxOpaquePartBytes: 16 * MB,
   maxOpaqueTotalBytes: 64 * MB,
   maxOpaqueParts: 10_000,

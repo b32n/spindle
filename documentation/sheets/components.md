@@ -92,6 +92,7 @@ export const CanvasGrid = memo(function CanvasGrid(props: CanvasGridProps) {
 - Hit testing for mouse coordinates
 - Formula range highlighting
 - Context menu triggering
+- Conditional formats (S17): `useCfPainter(workbook, sheet)` gives the grid the painter of the sheet's rules (`workbook.getCfPainter`: it resolves the format of the cells in view, read only, bounded per frame) and a version string that changes when what it gives could, so the canvas paints again; a sheet without rules has no painter, costs one undefined check, and does not render the grid again for the events of the workbook and its sheets (the hook renders again only when the sheet's rules appear or go, or the painter's version moves). The renderer lays the format over the cell's own style (fill or colour scale, data bar, icon, borders, number format). There is no toolbar control and no manager: the rules come from an opened file (`documentation/sheets/conditional-formatting.md`)
 
 **Canvas Integration:**
 ```typescript

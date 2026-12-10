@@ -3,6 +3,7 @@ import { scanXml } from './read/sax';
 import { decodeStringEscapes } from './read/shared-strings';
 import { parseXml, NOT_XML, type XmlElement } from './xml';
 import { checkFiltersAndLinks } from './validate-filter-links';
+import { checkConditionalFormatting } from './validate-conditional-format';
 import { checkSchema } from './schema/check-schema';
 import { declaredEntrySize, DEFAULT_IMPORT_LIMITS, isUnsafePartName } from '../common/safe-zip';
 import { unsafeBytes } from './opaque/closure';
@@ -362,13 +363,15 @@ function checkWorkbook(c: Context): BookSheet[] {
 
 interface StyleCounts {
   formats: number;
+  /** The differential formats the styles part has (what a `dxfId` points into). */
+  dxfs: number;
 }
 
 function checkStyles(c: Context): StyleCounts {
   const root = parseXml(c.texts.get('xl/styles.xml') ?? '');
   if (root === null || root.name !== 'styleSheet') {
     c.problems.push('xl/styles.xml is not a styleSheet');
-    return { formats: 1 };
+    return { formats: 1, dxfs: 0 };
   }
   const group = (name: string): XmlElement | undefined => root.children.find((x) => x.name === name);
   for (const name of ['numFmts', 'fonts', 'fills', 'borders', 'cellStyleXfs', 'cellXfs', 'cellStyles', 'dxfs']) {
@@ -396,7 +399,7 @@ function checkStyles(c: Context): StyleCounts {
     const n = int(attr(xf, 'numFmtId'));
     if (!(n < 164 || formatIds.has(n))) c.problems.push(`styles: cell format ${i} has numFmtId "${attr(xf, 'numFmtId')}", which no numFmt defines`);
   });
-  return { formats: xfs.length };
+  return { formats: xfs.length, dxfs: group('dxfs')?.children.length ?? 0 };
 }
 
 function checkStrings(c: Context): number {
@@ -570,7 +573,7 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
   }
   checkRelationships(c);
   const book = checkWorkbook(c);
-  const { formats } = checkStyles(c);
+  const { formats, dxfs } = checkStyles(c);
   const strings = checkStrings(c);
   const parts = c.parts;
   const { texts, rels, overrides, defaults } = c;
@@ -620,7 +623,8 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
       const at = WORKSHEET_ORDER.indexOf(child.name);
       if (at < 0) problems.push(`${part}: <${child.name}> is not a child of worksheet`);
       else if (at < last) problems.push(`${part}: <${child.name}> is out of order (after <${WORKSHEET_ORDER[last]}>)`);
-      else if (at === last) problems.push(`${part}: more than one <${child.name}>`);
+      // (the schema has any number of `conditionalFormatting`: CT_Worksheet gives it maxOccurs unbounded)
+      else if (at === last && child.name !== 'conditionalFormatting') problems.push(`${part}: more than one <${child.name}>`);
       last = Math.max(last, at);
       if (child.name === 'legacyDrawing') legacy = child;
     }
@@ -628,6 +632,7 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
     const facts: SheetFacts = { stringRefs: 0, selected: 0, dynamic: false, autoFilter: undefined };
     const arrays = checkSheetData(part, data, formats, strings, hasMetadata, problems, facts);
     checkWorksheetBody(part, root, problems, facts);
+    checkConditionalFormatting(part, root, dxfs, problems);
     const overlap = overlapping(arrays.map((box, i) => ({ ref: `array ${i + 1}`, box })));
     for (const pair of overlap) problems.push(`${part}: array formula ranges ${pair} overlap`);
     stats.stringRefs += facts.stringRefs;

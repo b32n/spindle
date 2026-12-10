@@ -17,6 +17,7 @@ import { canvasPixelRatio, dateSystemOf, gridHiddenRows, fittedPixelRatio, point
 import { encodeTsv, parseTsv } from './tsv';
 import { enterStartsEditing } from './linkActions';
 import { ObjectOverlay } from './ObjectOverlay';
+import { useCfPainter } from './useCfPainter';
 import { RemoteSelectionOverlay } from './RemoteSelectionOverlay';
 
 export type ContextMenuType =
@@ -123,6 +124,8 @@ export const CanvasGrid = memo(function CanvasGrid({
   const editingCell = externalEditingCell ?? null;
   
   const sheet = workbook.getSheet();
+  // the painter of the sheet's conditional formats (none for a sheet without): the renderer asks it for each cell it shows, and the grid is rendered again when it ran out of time for a frame
+  const { painter: cfPainter, version: cfVersion } = useCfPainter(workbook, sheet);
   
   // Sync internal selection when external active cell changes
   // This ensures the selection rectangle follows the active cell when changed externally
@@ -364,7 +367,7 @@ export const CanvasGrid = memo(function CanvasGrid({
       filters,
       commentedCells,
       mergedRegions: sheet.getMergedRegions(),
-      ...sheetViewState(sheet, workbook),
+      ...sheetViewState(sheet, workbook, cfPainter),
     };
 
     renderer.setState(renderState);
@@ -384,6 +387,9 @@ export const CanvasGrid = memo(function CanvasGrid({
     commentVersion,
     // Re-render when filters change
     sheet.getFilters(),
+    // ... and when what the conditional formats do to the cells could have changed (the rules, the cells they read, the day)
+    cfPainter,
+    cfVersion,
   ]);
   
   // Get cursor based on position

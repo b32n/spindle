@@ -84,8 +84,8 @@ const EXTRA: ColumnFilter = { column: 1, type: 'text', criteria: { type: 'extra'
 describe('schema 6: filters and links in the Y layout', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('is version 8; a workbook with every construct hydrates as flat keys, with arrays, and no nested map', () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(8);
+  it('is version 9; a workbook with every construct hydrates as flat keys, with arrays, and no nested map', () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(9);
     const { wb, s1 } = seeded();
     const sheet = wb.getSheet(s1);
     sheet.setAutoFilter(R(0, 0, 5, 1), true);

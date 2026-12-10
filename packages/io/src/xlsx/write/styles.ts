@@ -15,6 +15,8 @@ import { NS_MAIN, XML_DECLARATION, xmlAttr } from './xml';
 
 /** Excel's limit on cell formats (`cellXfs`) in a workbook. */
 export const MAX_CELL_FORMATS = 64_000;
+/** Differential formats (`dxfs`) a workbook may have: the editor's own bound, the one Excel has for cell formats (`xf`s), 64,000. */
+export const MAX_DXFS = 64_000;
 /** Custom number formats Excel keeps (its documentation says 200 to 250 depending on the language: the low end is used). */
 export const MAX_NUMBER_FORMATS = 200;
 /** First id of a custom number format (the ids below are built in). */
@@ -82,6 +84,14 @@ export function borderXml(style: SpreadsheetCellStyle): string | undefined {
   return `<border>${sideXml('left', b.left)}${sideXml('right', b.right)}${sideXml('top', b.top)}${sideXml('bottom', b.bottom)}<diagonal/></border>`;
 }
 
+/** The border of a differential format: the sides the style sets (in the order of the schema, top and bottom after left and right), `undefined` when it sets none. */
+export function dxfBorderXml(style: SpreadsheetCellStyle): string | undefined {
+  const b = style.border;
+  if (typeof b !== 'object' || b === null) return undefined;
+  const sides = (['left', 'right', 'top', 'bottom'] as const).filter((name) => typeof b[name] === 'object' && b[name] !== null).map((name) => sideXml(name, b[name]));
+  return sides.length === 0 ? undefined : `<border>${sides.join('')}</border>`;
+}
+
 /** The `alignment` element of a style, `undefined` when it sets nothing. A text rotation below zero is written the way the file counts it (91 to 180 turn the text clockwise). */
 export function alignmentXml(style: SpreadsheetCellStyle): string | undefined {
   const rotation = typeof style.textRotation === 'number' ? clampRotation(style.textRotation) : undefined;
@@ -120,7 +130,8 @@ export class StyleTable {
   /** The format of a style object seen before: a million cells that share ten style objects are looked up, not rebuilt. */
   private readonly byStyle = new WeakMap<object, Map<SpreadsheetNumberFormat | undefined, number>>();
   /** Formats the limits kept out: custom number formats past `MAX_NUMBER_FORMATS` and cell formats past `MAX_CELL_FORMATS`. */
-  lost = { numberFormats: 0, cellFormats: 0 };
+  lost = { numberFormats: 0, cellFormats: 0, dxfs: 0 };
+  private readonly dxfIds = new Map<string, number>();
 
   private intern(list: string[], ids: Map<string, number>, xml: string | undefined, first = 0): number {
     if (xml === undefined) return 0;
@@ -202,14 +213,17 @@ export class StyleTable {
     return typeof format === 'object' && format !== null ? this.format(format.style, format.numberFormat) : 0;
   }
 
-  /** Add a differential format (for a conditional format or a table style) and give its index in `dxfs`. */
-  addDxf(dxf: DxfStyle): number {
+  /**
+   * Add a differential format (for a conditional format or a table style) and give its index in `dxfs`. The table is deduplicated: equal formats are one entry. `undefined` when the workbook has `MAX_DXFS` already
+   * (counted in `lost.dxfs`), `null` for a format that writes nothing (an empty `dxf` is not written: the rule has no `dxfId`). A border is written with the sides it sets only (a side a differential format does not name is not changed), not with an empty element for each of the others.
+   */
+  addDxf(dxf: DxfStyle): number | null | undefined {
     const style = dxf.style ?? {};
     const code = dxf.numberFormat?.code;
     const id = this.numberFormatId(dxf.numberFormat);
     const font = fontXml(style);
     const fill = fillXml(style);
-    const border = borderXml(style);
+    const border = dxfBorderXml(style);
     const alignment = alignmentXml(style);
     let out = '';
     if (font !== undefined) out += font;
@@ -217,7 +231,16 @@ export class StyleTable {
     if (fill !== undefined) out += dxfFill(fill);
     if (alignment !== undefined) out += alignment;
     if (border !== undefined) out += border;
-    this.dxfs.push(`<dxf>${out}</dxf>`);
+    if (out === '') return null;
+    const xml = `<dxf>${out}</dxf>`;
+    const known = this.dxfIds.get(xml);
+    if (known !== undefined) return known;
+    if (this.dxfs.length >= MAX_DXFS) {
+      this.lost.dxfs++;
+      return undefined;
+    }
+    this.dxfs.push(xml);
+    this.dxfIds.set(xml, this.dxfs.length - 1);
     return this.dxfs.length - 1;
   }
 

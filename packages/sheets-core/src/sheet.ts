@@ -15,6 +15,7 @@ import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from
 import { CommentStore } from './comments';
 import type { SheetOpaqueData } from './opaque';
 import { stampOf } from './stamp';
+import { resolveCfRules, type CfRule, type ResolvedCfRule } from './conditional-format';
 import { resolveObjects, type ObjectLines, type ResolvedObject, type SheetObject } from './objects';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
@@ -39,6 +40,9 @@ function rangesIntersect(a: Range, b: Range): boolean {
  * order maps: an orphan cell whose ids left the order maps can sit in the store with a clear flag (also before this flag existed);
  * nothing scans such a cell.
  */
+/** How many of the last changed cells a `CellMap` can tell (`changedSince`). */
+export const CELL_LOG_SIZE = 512;
+
 export class CellMap extends Map<string, Cell> {
   maybeFormulas = false;
   maybeCachedOnly = false;
@@ -46,19 +50,40 @@ export class CellMap extends Map<string, Cell> {
   onFirstFormula: (() => void) | undefined;
   /** Counts every change of the store (a cell set, deleted, or all cleared), so what is computed from the cells can tell when it is out of date. */
   version = 0;
+  /**
+   * The keys of the last cells that changed, one for each step of `version` (a key more than once when it changed more than once): what is computed from the cells of a region asks which cells changed since the version it
+   * was made at (`changedSince`), so an edit elsewhere does not make it again. At most `CELL_LOG_SIZE` keys are held (the oldest go first), and a clear empties the log (all the cells changed).
+   */
+  private log: string[] = [];
+
+  /** The keys of the cells that changed since `version` was the store's, oldest first; `undefined` when the log no longer reaches back to it (or the store was cleared since). */
+  changedSince(version: number): string[] | undefined {
+    const n = this.version - version;
+    if (n < 0 || n > this.log.length) return undefined;
+    return n === 0 ? [] : this.log.slice(this.log.length - n);
+  }
+
+  private note(key: string): void {
+    this.log.push(key);
+    // (cut in blocks: the log is a slice of its end, so it is never longer than twice its size, and a push is O(1) on average)
+    if (this.log.length >= 2 * CELL_LOG_SIZE) this.log.splice(0, CELL_LOG_SIZE);
+  }
 
   override delete(key: string): boolean {
     this.version++;
+    this.note(key);
     return super.delete(key);
   }
 
   override clear(): void {
     this.version++;
+    this.log.length = 0;
     super.clear();
   }
 
   override set(key: string, cell: Cell): this {
     this.version++;
+    this.note(key);
     if (cell.formula !== undefined || cell.formulaAst !== undefined) {
       if (!this.maybeFormulas) this.onFirstFormula?.();
       this.maybeFormulas = true;
@@ -142,6 +167,8 @@ export class SheetImpl implements Sheet {
    */
   /** Counts the structural changes (rows and columns inserted, deleted or permuted, the filter, the sort and the sheet's other settings). */
   private structureVersion = 0;
+  /** Moves with every change of the order of the rows or columns (an insert, a delete, the order maps replaced), and not with the settings of the sheet (a width, a height, a freeze): what a rule's ranges are read from. */
+  private orderVersion = 0;
 
   /**
    * A number that is different after any change to the cells, the order of rows and columns, or the settings of the sheet (the filter among them):
@@ -149,6 +176,23 @@ export class SheetImpl implements Sheet {
    */
   getContentVersion(): number {
     return this.cells.version + this.structureVersion;
+  }
+
+  /** The clock of `getCellChangesSince`: it moves with every change of a stored cell. */
+  getCellsVersion(): number {
+    return this.cells.version;
+  }
+
+  /** The cells whose stored content changed since `getCellsVersion()` was `version` (see `Sheet.getCellChangesSince`). */
+  getCellChangesSince(version: number): Array<[number, number]> | undefined {
+    const keys = this.cells.changedSince(version);
+    if (keys === undefined) return undefined;
+    const out: Array<[number, number]> = [];
+    for (const key of keys) {
+      const at = this.stableKeyToIndices(key);
+      if (at !== undefined) out.push([at.row, at.col]);
+    }
+    return out;
   }
 
   /** A number that is different after any change to the order of rows and columns or the settings of the sheet, and not after an edit of a cell (what the kept ranges are resolved from). */
@@ -403,6 +447,7 @@ export class SheetImpl implements Sheet {
   // ============================================
 
   insertRows(startRow: number, count: number): void {
+    this.orderVersion++;
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow, count);
     this.rowCount += count;
     this.noteStructuralEdit();
@@ -411,6 +456,7 @@ export class SheetImpl implements Sheet {
 
   deleteRows(startRow: number, count: number): void {
     this.beforeDeleteListener?.({ axis: 'row', kind: 'delete', start: startRow, count });
+    this.orderVersion++;
     this.removeOrderRange(this.rowOrder, this.rowIdToIndex, startRow, count, /*isRow*/ true);
     this.shiftOrder(this.rowOrder, this.rowIdToIndex, startRow + count, -count, startRow);
     this.rowCount = Math.max(0, this.rowCount - count);
@@ -419,6 +465,7 @@ export class SheetImpl implements Sheet {
   }
 
   insertCols(startCol: number, count: number): void {
+    this.orderVersion++;
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol, count);
     this.colCount += count;
     this.noteStructuralEdit();
@@ -427,6 +474,7 @@ export class SheetImpl implements Sheet {
 
   deleteCols(startCol: number, count: number): void {
     this.beforeDeleteListener?.({ axis: 'col', kind: 'delete', start: startCol, count });
+    this.orderVersion++;
     this.removeOrderRange(this.colOrder, this.colIdToIndex, startCol, count, /*isRow*/ false);
     this.shiftOrder(this.colOrder, this.colIdToIndex, startCol + count, -count, startCol);
     this.colCount = Math.max(0, this.colCount - count);
@@ -854,6 +902,40 @@ export class SheetImpl implements Sheet {
   }
 
   /**
+   * Set the sheet's conditional format rules (S17; `undefined` or an empty list clears them), as they are (the caller has made them valid: `sanitizeCfRules`). Not an edit, and so no history step: the rules are
+   * not editable in the UI, they are replaced whole, when a file is opened (`WorkbookImpl.setConditionalFormats` is the call that also tells a room).
+   */
+  setConditionalFormats(rules: readonly CfRule[] | undefined): void {
+    this.config.cfRules = rules === undefined || rules.length === 0 ? undefined : [...rules];
+  }
+
+  /** The conditional format rules of the sheet, as the file gave them (ranges in stable ids; `getConditionalFormats` has them where they are now). */
+  getCfRules(): readonly CfRule[] {
+    return this.config.cfRules ?? [];
+  }
+
+  /** A string that is different after any change of the rules, the order of the rows and columns or the heirs of deleted corners (what `getConditionalFormats` is made of), and not after a width, a height or a freeze. */
+  getCfVersion(): string {
+    return `${this.orderVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(this.config.cfRules)}`;
+  }
+
+  private resolvedCf: { key: string; list: ResolvedCfRule[] } | undefined;
+
+  /**
+   * The rules that have a range left, where their ranges are now: read from the order maps and the heirs of deleted corners (so every peer of a room has the same), a rule whose ranges were all deleted is not
+   * in it (an undo of the delete brings it back). Kept while the structure of the sheet, the heirs and the rules are the same (`getCfVersion`), so a canvas that asks on every render pays for it once per change.
+   */
+  getConditionalFormats(): readonly ResolvedCfRule[] {
+    const rules = this.config.cfRules;
+    if (rules === undefined) return [];
+    const key = this.getCfVersion();
+    if (this.resolvedCf?.key !== key) {
+      this.resolvedCf = { key, list: resolveCfRules({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), keptHeirs: this.config.keptHeirs }, rules) };
+    }
+    return this.resolvedCf.list;
+  }
+
+  /**
    * Rows or columns were inserted or deleted while the sheet keeps content: counted in the kept content itself (the snapshot an undo restores holds the count it had,
    * and the shared document holds it as a flat key of the sheet's meta), so what the export and the indicator say about kept content that stayed where the file had
    * it comes from state every peer has. A new object each time: the old one may be in a snapshot.
@@ -1123,6 +1205,7 @@ export class SheetImpl implements Sheet {
     this.colIdToIndex = new Map();
     for (const [idx, id] of this.rowOrder) this.rowIdToIndex.set(id, idx);
     for (const [idx, id] of this.colOrder) this.colIdToIndex.set(id, idx);
+    this.orderVersion++;
     this.notifyStructureChange();
   }
 

@@ -1,0 +1,231 @@
+{
+  "importError": null,
+  "warnings": [
+    "Kept: 2 conditional format rule(s) are not valid for the file format (a type it does not define, or a value or an element it does not allow) or are in a block with no range of the sheet; such a rule was not kept (xlsx.cf.unsupported), and a rule the editor applies lost the part of it that is not valid."
+  ],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Applied"
+          },
+          "A2": {
+            "value": 3
+          },
+          "A3": {
+            "value": 8
+          },
+          "A4": {
+            "value": 1
+          },
+          "A5": {
+            "value": 12
+          },
+          "A6": {
+            "value": 5
+          },
+          "A7": {
+            "value": 9
+          },
+          "A8": {
+            "value": 5
+          },
+          "A9": {
+            "value": 2
+          },
+          "B1": {
+            "value": "Four stops"
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 8
+          },
+          "B4": {
+            "value": 1
+          },
+          "B5": {
+            "value": 12
+          },
+          "B6": {
+            "value": 5
+          },
+          "B7": {
+            "value": 9
+          },
+          "B8": {
+            "value": 5
+          },
+          "B9": {
+            "value": 2
+          },
+          "C1": {
+            "value": "Icon count"
+          },
+          "C2": {
+            "value": 3
+          },
+          "C3": {
+            "value": 8
+          },
+          "C4": {
+            "value": 1
+          },
+          "C5": {
+            "value": 12
+          },
+          "C6": {
+            "value": 5
+          },
+          "C7": {
+            "value": 9
+          },
+          "C8": {
+            "value": 5
+          },
+          "C9": {
+            "value": 2
+          },
+          "D1": {
+            "value": "Unknown ext"
+          },
+          "D2": {
+            "value": 3
+          },
+          "D3": {
+            "value": 8
+          },
+          "D4": {
+            "value": 1
+          },
+          "D5": {
+            "value": 12
+          },
+          "D6": {
+            "value": 5
+          },
+          "D7": {
+            "value": 9
+          },
+          "D8": {
+            "value": 5
+          },
+          "D9": {
+            "value": 2
+          },
+          "E1": {
+            "value": "Cannot calculate"
+          },
+          "E2": {
+            "value": 3
+          },
+          "E3": {
+            "value": 8
+          },
+          "E4": {
+            "value": 1
+          },
+          "E5": {
+            "value": 12
+          },
+          "E6": {
+            "value": 5
+          },
+          "E7": {
+            "value": 9
+          },
+          "E8": {
+            "value": 5
+          },
+          "E9": {
+            "value": 2
+          },
+          "F1": {
+            "value": "Pivot"
+          },
+          "F2": {
+            "value": 3
+          },
+          "F3": {
+            "value": 8
+          },
+          "F4": {
+            "value": 1
+          },
+          "F5": {
+            "value": 12
+          },
+          "F6": {
+            "value": 5
+          },
+          "F7": {
+            "value": 9
+          },
+          "F8": {
+            "value": 5
+          },
+          "F9": {
+            "value": 2
+          },
+          "G1": {
+            "value": "Not a type"
+          },
+          "G2": {
+            "value": 3
+          },
+          "G3": {
+            "value": 8
+          },
+          "G4": {
+            "value": 1
+          },
+          "G5": {
+            "value": 12
+          },
+          "G6": {
+            "value": 5
+          },
+          "G7": {
+            "value": 9
+          },
+          "G8": {
+            "value": 5
+          },
+          "G9": {
+            "value": 2
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "conditionalFormats": [
+            "{\"ranges\":\"A2:A9\",\"kind\":\"cellIs\",\"operator\":\"greaterThan\",\"formulas\":[{\"text\":\"7\",\"calculable\":true}],\"priority\":1,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"A2\"}",
+            "{\"ranges\":\"B2:B9\",\"kind\":\"opaque\",\"priority\":2,\"raw\":\"<cfRule type=\\\"colorScale\\\"><colorScale><cfvo type=\\\"min\\\"/><cfvo type=\\\"percentile\\\" val=\\\"33\\\"/><cfvo type=\\\"percentile\\\" val=\\\"67\\\"/><cfvo type=\\\"max\\\"/><color rgb=\\\"FFF8696B\\\"/><color rgb=\\\"FFFFEB84\\\"/><color rgb=\\\"FF63BE7B\\\"/><color rgb=\\\"FF5A8AC6\\\"/></colorScale></cfRule>\",\"anchor\":\"B2\"}",
+            "{\"ranges\":\"D2:D9\",\"kind\":\"cellIs\",\"operator\":\"lessThan\",\"formulas\":[{\"text\":\"4\",\"calculable\":true}],\"priority\":3,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"raw\":\"<cfRule type=\\\"cellIs\\\" operator=\\\"lessThan\\\"><formula>4</formula><extLst><ext uri=\\\"{11111111-2222-3333-4444-555555555555}\\\" xmlns:z=\\\"urn:example:cf\\\"><z:note value=\\\"kept\\\"/></ext></extLst></cfRule>\",\"anchor\":\"D2\"}",
+            "{\"ranges\":\"E2:E9\",\"kind\":\"expression\",\"formula\":{\"text\":\"SPINDLE_NO_SUCH_FUNCTION(E2)>1\",\"calculable\":false},\"priority\":4,\"format\":{\"fontColor\":\"#9c0006\",\"backgroundColor\":\"#ffc7ce\"},\"anchor\":\"E2\"}",
+            "{\"ranges\":\"F2:F9\",\"kind\":\"opaque\",\"priority\":5,\"format\":{\"bold\":true,\"fontColor\":\"#006100\",\"backgroundColor\":\"#c6efce\"},\"pivot\":true,\"raw\":\"<cfRule type=\\\"top10\\\" rank=\\\"2\\\"/>\",\"anchor\":\"F2\"}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Kept",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

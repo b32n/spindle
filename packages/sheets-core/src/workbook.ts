@@ -11,7 +11,7 @@ import { FormatPool } from './format-pool';
 import { SortManager } from './features/sort';
 import { getCellKey, getStableCellKey, parseCellKey, parseStableCellKey } from './utils/cell-key';
 import { FormulaParser } from './formula-parser';
-import type { ParsedFormulaNode, RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
+import type { ParseResult, ParsedFormulaNode, RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
 import { getRegisteredFunctionNames } from './formula-parser/functions';
 import {
   DefinedNameError,
@@ -55,7 +55,10 @@ import {
   writeSheetOpaque,
   writeSheetObjects,
   writeKeptHeirs,
+  writeSheetCf,
+  syncSheetCf,
   KEPT_HEIRS_ORIGIN,
+  CF_ORIGIN,
   replaceYDocFromData,
   assertRoomReplaceable,
 } from './collab/y-schema';
@@ -65,7 +68,9 @@ import { keptAnchorLine, resolveKept } from './kept-resolve';
 import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } from './kept-heirs';
 import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
 import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type RecordedDrawing, type SheetObject } from './objects';
+import { MAX_CF_RAW_ROOM, MAX_CF_RULES_ROOM, capCfForRoom, cfCornerIds, cfFormulasOf, mapCfTrees, moveAstRowIds, moveCfRowIds, retargetAstCellsForDelete, sanitizeCfRules, type CfLeftOut, type CfRule } from './conditional-format';
 import { stampOf } from './stamp';
+import { CF_ERROR_VALUES, MAX_CF_RUN_OUTPUT, createCfPainter, type CfHost, type CfPainter, type CfPainterOptions, type CfRunner } from './cf-eval';
 import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
 import {
@@ -159,7 +164,7 @@ interface SheetSnapshot {
 /** A number for the heirs map a sheet holds now (a new map, which every change of them makes, is a new number): `0` for none. */
 const heirsStamp = stampOf;
 
-/** What an edit of kept anchors changed: the sheets whose kept content did, whether the kept graph did, and the objects of the sheet that a sort moved. */
+/** What an edit of kept anchors changed: the sheets whose kept content did, whether the kept graph did, and the objects of the sheet that a sort moved (the rules that a sort moved are `pendingCf`'s). */
 interface KeptChanges {
   touched: SheetImpl[];
   graphChanged: boolean;
@@ -221,12 +226,20 @@ export class WorkbookImpl implements Workbook {
   private readonly formulaSheetIds = new Set<string>();
   /** The defined names (named ranges, constants, formulas, print areas and titles): see `defined-names.ts`. */
   private readonly names = new DefinedNameTable();
+  /** What `_cfValuesGeneration` counts: changes of the names, the sheets and the document as a whole (the events that say so), and what it has seen of each sheet. */
+  private cfEpoch = 0;
+  private cfGeneration = 0;
+  private cfSeen = new Map<Sheet, { content: number; rules: unknown; heirs: unknown }>();
+  private cfSeenEpoch = -1;
+  private cfSeenDate = false;
 
   constructor(id: string, name: string) {
     this.id = id;
     this.name = name;
     this.defaultRowHeight = 20;
     this.defaultColWidth = 100;
+    // (what a conditional format painter's formulas are made from changes with the names, the sheets and the document as a whole: see `_cfValuesGeneration`)
+    for (const event of ['workbookChange', 'sheetAdd', 'sheetDelete', 'sheetRename'] as const) this.events.on(event, () => void this.cfEpoch++);
 
     // Create default sheet
     const defaultSheet = this.addSheet('Sheet1');
@@ -308,6 +321,12 @@ export class WorkbookImpl implements Workbook {
         if (cell.formulaAst) shrinkThreeDSpansForDelete(cell.formulaAst, deletedName, order);
       }
     }
+    // the same for the formulas of the conditional format rules (a copy is edited)
+    this.rewriteCfTrees((tree) => {
+      const copy = cloneStableAst(tree);
+      shrinkThreeDSpansForDelete(copy, deletedName, order);
+      return JSON.stringify(copy) === JSON.stringify(tree) ? undefined : copy;
+    });
     // The names local to the sheet go with it; a name that referred to it now refers to `#REF!` (Excel's rule)
     const namesChanged = this.dropNamesOfDeletedSheet(sheetId, deletedName, order);
     this.sheets.delete(sheetId);
@@ -322,6 +341,7 @@ export class WorkbookImpl implements Workbook {
     }
     this.mirrorSheetDelete(sheetId);
     this.mirrorNames(namesChanged);
+    this.flushPendingCf();
     // Formulas on other sheets that referenced the deleted one must now
     // recompute to #REF!.
     this.recalculateAllFormulas();
@@ -407,7 +427,7 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
-   * @internal Before a file's content is written to the room: the drawing objects over the room's cap (`capObjectsForRoom`, `max` is a parameter so the logic is tested with a small one)
+   * @internal Before a file's content is written to the room: the drawing objects over the room's cap (`capObjectsForRoom`, `max` and `maxRaw` are parameters so the logic is tested with small ones)
    * are left out of the sheets' object lists and counted in their `objectsRest`, so this peer holds what the room will. What was left out, or nothing (also when the workbook is not shared).
    */
   _capObjectsForRoom(max: number = MAX_ROOM_OBJECTS): ObjectsLeftOut | undefined {
@@ -420,6 +440,175 @@ export class WorkbookImpl implements Workbook {
       s.config.objectsRest = capped[i].rest;
     });
     return left;
+  }
+
+  /**
+   * @internal Before a file's content is written to the room: the conditional format rules over the room's cap (`capCfForRoom`, `max` and `maxRaw` are parameters so the logic is tested with small ones) are left out
+   * of the sheets' rule lists (the first rules of the workbook stay, in the order of the sheets and the file), so this peer holds what the room will. What was left out, or nothing (also when the workbook is not shared).
+   */
+  _capCfForRoom(max: number = MAX_CF_RULES_ROOM, maxRaw: number = MAX_CF_RAW_ROOM): CfLeftOut | undefined {
+    if (!this.collabHandle) return undefined;
+    const sheets = [...this.sheets.values()] as SheetImpl[];
+    const { rules, left } = capCfForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.cfRules })), max, maxRaw);
+    if (left.count === 0) return undefined;
+    sheets.forEach((s, i) => {
+      s.config.cfRules = rules[i];
+    });
+    return left;
+  }
+
+  /** @internal The parser of the engine, for the formulas of conditional format rules (which are not cells): the formula as the editor reads it, relative to a cell. */
+  _parseFormula(formula: string, row: number, col: number): ParseResult {
+    return this.formulaParser.parse(formula, row, col);
+  }
+
+  /** @internal The resolver of sheet names the stable trees of formulas are made and rendered with. */
+  _sheetResolver(): SheetResolver {
+    return this.buildSheetResolver();
+  }
+
+  /**
+   * @internal A number that is different after any change that could change what a conditional format does (S17): a cell of any sheet (a calculated one too: the engine writes the result it stores), the order of
+   * the rows and columns of any sheet, its rules or the heirs of its deleted corners, the sheets, the names, the date system. Built from counters and identities, nothing is allocated unless something changed: a painter
+   * asks for it once for a frame (it is one pass over the sheets).
+   */
+  _cfValuesGeneration(): number {
+    let changed = this.cfSeenEpoch !== this.cfEpoch || this.cfSeenDate !== this.date1904 || this.cfSeen.size !== this.sheets.size;
+    if (!changed) {
+      for (const sheet of this.sheets.values()) {
+        const seen = this.cfSeen.get(sheet);
+        if (seen === undefined || seen.content !== (sheet as SheetImpl).getContentVersion() || seen.rules !== sheet.config.cfRules || seen.heirs !== sheet.config.keptHeirs) {
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (changed) {
+      this.cfSeen.clear();
+      for (const sheet of this.sheets.values()) this.cfSeen.set(sheet, { content: (sheet as SheetImpl).getContentVersion(), rules: sheet.config.cfRules, heirs: sheet.config.keptHeirs });
+      this.cfSeenEpoch = this.cfEpoch;
+      this.cfSeenDate = this.date1904;
+      this.cfGeneration++;
+    }
+    return this.cfGeneration;
+  }
+
+  /**
+   * The painter of the conditional formats of a sheet (S17; see `cf-eval.ts`): asked once for each cell shown, it says what to paint over the cell's own look. It reads the workbook and never changes it: nothing is
+   * written, marked in the graph or emitted.
+   */
+  getCfPainter(sheetId?: string, options: CfPainterOptions = {}): CfPainter {
+    const sheet = this.getSheet(sheetId);
+    const host: CfHost = {
+      sheet,
+      generation: () => this._cfValuesGeneration(),
+      epoch: () => this.cfEpoch,
+      dateSystem: () => (this.date1904 ? 1904 : 1900),
+      runner: () => this.cfRunner(sheet.id),
+      isVolatile: (ast) => this.cfFormulaVolatile(sheet.id, ast),
+    };
+    return createCfPainter(host, options);
+  }
+
+  /**
+   * @internal The value of a conditional format rule's formula (a tree in stable ids, relative to the anchor `anchorRow`, `anchorCol`) for the cell (`row`, `col`) of a sheet: the engine's, with the cell as the
+   * current one. Never writes a cell, marks the graph or emits an event; an error, a `#REF!` (a reference to a line that was deleted) and anything the engine throws are error values.
+   */
+  evaluateCfFormula(sheetId: string, ast: StableFormulaNode, anchorRow: number, anchorCol: number, row: number, col: number): unknown {
+    const runner = this.cfRunner(sheetId);
+    const node = runner.compile(ast, anchorRow, anchorCol);
+    return node === undefined ? '#REF!' : runner.run(node, row, col);
+  }
+
+  /** A runner of the formulas of the rules of a sheet: one context for all the cells (its cursor is moved), made for the names and the sheets as they are now. */
+  private cfRunner(sheetId: string): CfRunner {
+    const sheet = this.getSheet(sheetId);
+    const resolver = this.buildSheetResolver();
+    const cursor = { row: 0, col: 0 };
+    // (the evaluator asks for the room of every text and array a call of any function, `&` and an element-wise operator would make beyond its largest argument, before it makes it: a run has `MAX_CF_RUN_OUTPUT`
+    // units of it, and the one that asks for more fails as #NUM! with nothing allocated for it, and is told to the painter, which stops running the rule. What a function reads from a cell is not charged:
+    // it exists already. A chain pays at every link, so what a link reads is never more than the cells and the room allowed)
+    let room = MAX_CF_RUN_OUTPUT;
+    let over = false;
+    const context = {
+      ...this.makeEvaluationContext(sheetId, cursor, true),
+      reserveOutput: (units: number): void => {
+        if (units > room) {
+          over = true;
+          throw new Error('#NUM!');
+        }
+        room -= units;
+      },
+    };
+    return {
+      compile: (ast, anchorRow, anchorCol) => {
+        try {
+          const numeric = fromStableAst(ast, resolver, sheet, anchorRow, anchorCol);
+          return this.names.size > 0 ? expandNames(numeric, sheet.id, this.nameContext(resolver)) : numeric;
+        } catch {
+          // (a reference to a line that was deleted, or to a name whose reference is: the rule has nothing to read)
+          return undefined;
+        }
+      },
+      run: (node, row, col) => {
+        cursor.row = row;
+        cursor.col = col;
+        room = MAX_CF_RUN_OUTPUT;
+        over = false;
+        try {
+          return this.formulaParser.evaluate(node as ParsedFormulaNode, context, row, col);
+        } catch (error) {
+          // (the engine throws its error values as `#NAME? ...`: the first word; anything else it throws is a #VALUE!)
+          const token = String(Object(error).message).split(' ')[0];
+          return CF_ERROR_VALUES.has(token) ? token : '#VALUE!';
+        }
+      },
+      overRoom: () => over,
+    };
+  }
+
+  /** Whether the formula of a rule (or a name it uses) calls a function whose result differs by nature from one calculation to the next (RAND, NOW, INDIRECT). */
+  private cfFormulaVolatile(sheetId: string, ast: StableFormulaNode): boolean {
+    let volatile = formulaIsValueVolatile(ast);
+    if (!volatile) this.forEachUsedName(ast, this.getSheet(sheetId).id, (inner) => void (volatile = volatile || formulaIsValueVolatile(inner)));
+    return volatile;
+  }
+
+  /**
+   * Set the conditional format rules of a sheet (S17; `undefined` or an empty list clears them), each rebuilt (`sanitizeCfRules`: what is not a valid rule, a repeated id and what is over the caps of a sheet is left
+   * out). Not an edit of the document: no history step and no undo, as the rules are not editable in the editor, only replaced whole (a file open, a host). In a shared workbook the rules are written to the room
+   * (a key each; the keys of rules that are gone are removed) outside the undo stack, and the schema version is stamped first, in the same transaction. Returns how many rules the sheet holds now.
+   */
+  setConditionalFormats(sheetId: string, rules: readonly CfRule[] | undefined): number {
+    const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
+    if (!sheet) return 0;
+    let clean = sanitizeCfRules(rules);
+    sheet.setConditionalFormats(clean);
+    if (this.collabHandle && !this.isApplyingRemoteChange) {
+      // (the room carries no more than its caps, and every peer reads no more: what this peer holds is what a peer reads, the sheets in order, so a host that sets more than fits does not diverge from the room)
+      this._capCfForRoom();
+      clean = sheet.config.cfRules === undefined ? undefined : [...sheet.config.cfRules];
+      const ydoc = this.collabHandle.ydoc;
+      const ySheet = getWorkbookYTypes(ydoc).sheets.get(sheetId);
+      if (ySheet) {
+        ydoc.transact(() => {
+          stampSchemaVersion(ydoc);
+          const types = getSheetYTypes(ySheet);
+          // (a peer finds the lines of a range, and of a reference in a formula, by their ids in the order maps: a line nobody has written yet gets its id there with the rule)
+          for (const rule of clean ?? []) {
+            for (const r of rule.ranges) {
+              for (const [id, index, order] of [[r.startRowId, sheet.getRowIndex(r.startRowId), types.rowOrder], [r.endRowId, sheet.getRowIndex(r.endRowId), types.rowOrder], [r.startColId, sheet.getColIndex(r.startColId), types.colOrder], [r.endColId, sheet.getColIndex(r.endColId), types.colOrder]] as const) {
+                if (index !== undefined && order.get(id) !== index) order.set(id, index);
+              }
+            }
+            for (const f of cfFormulasOf(rule)) if (f.ast !== undefined) this.mirrorReferencedIds(sheetId, f.ast);
+          }
+          syncSheetCf(types.meta, clean ?? []);
+        }, CF_ORIGIN);
+      }
+    }
+    this.events.emit('workbookChange', { action: 'conditionalFormats', sheetId });
+    return clean?.length ?? 0;
   }
 
   /**
@@ -915,6 +1104,7 @@ export class WorkbookImpl implements Workbook {
     // breaking to #REF!, then recompute the affected formulas.
     const namesChanged = this.rewriteSheetNamesInFormulas(renames);
     this.mirrorSheetRename(sheetId, newName, namesChanged);
+    this.flushPendingCf();
     this.recalculateAllFormulas();
     this.events.emit('sheetRename', { sheetId, oldName, newName });
   }
@@ -1314,6 +1504,81 @@ export class WorkbookImpl implements Workbook {
     return region && { rows: region.rows, cols: region.cols, values: region.values };
   }
 
+  /**
+   * What the engine evaluates a formula with, for the cell at `cursor` of the sheet (the cursor is read when a range is resolved: a runner that keeps one context for many cells moves it). `readOnly` is the
+   * context of a conditional format rule (S17): a formula cell is read as the value stored in it, never calculated (so nothing is written, marked in the graph or emitted), and the anchor of a spill is not evaluated.
+   */
+  private makeEvaluationContext(sheetId: string | undefined, cursor: { row: number; col: number }, readOnly: boolean) {
+    const sheet = this.getSheet(sheetId);
+    const resolver = this.buildSheetResolver();
+    // INDIRECT("Total") reads the name as a formula would; a name that uses INDIRECT of itself is cut off after MAX_NAME_EXPANSIONS reads
+    let nameReads = 0;
+    const nameForIndirect = (text: string): ParsedFormulaNode | undefined => {
+      const names = this.nameContext(resolver);
+      const found = lookupName({ value: text }, sheet.id, names);
+      if (found === undefined || found === 'ref' || found.ast === undefined) return undefined;
+      if (++nameReads > MAX_NAME_EXPANSIONS) throw new Error('#REF!');
+      try {
+        return expandNames(names.numeric(found), sheet.id, names);
+      } catch {
+        throw new Error('#REF!'); // (a reference of the name is gone)
+      }
+    };
+    return {
+      getCellValue: (r: number, c: number, sId?: string, sheetName?: string) => {
+        let targetSheetId = sId ?? sheetId;
+        if (sheetName) {
+          const resolvedSheetId = this.getSheetIdByName(sheetName);
+          if (resolvedSheetId) {
+            targetSheetId = resolvedSheetId;
+          } else {
+            return '#REF!';
+          }
+        }
+        // A blank cell is null (EMPTY), not 0: ISBLANK, &, ISNUMBER, comparisons
+        // and COUNT-style functions must tell it apart from a real 0 or "".
+        return this.getRangeCellValue(targetSheetId, r, c, readOnly);
+      },
+      getRangeValues: (range: RangeReference, sId?: string, sheetName?: string) => {
+        let targetSheetId = sId ?? sheetId;
+        if (sheetName) {
+          const resolvedSheetId = this.getSheetIdByName(sheetName);
+          if (resolvedSheetId) {
+            targetSheetId = resolvedSheetId;
+          } else {
+            return [];
+          }
+        }
+        return this.getRangeValues(targetSheetId, range, cursor.row, cursor.col, readOnly);
+      },
+      getSheetIdByName: (sheetName: string) => {
+        return this.getSheetIdByName(sheetName);
+      },
+      isCellFormula: (r: number, c: number, sheetName?: string) => {
+        let targetSheetId: string | undefined = sheetId;
+        if (sheetName) {
+          const resolvedSheetId = this.getSheetIdByName(sheetName);
+          if (!resolvedSheetId) return false;
+          targetSheetId = resolvedSheetId;
+        }
+        const target = this.getCell(targetSheetId, r, c);
+        return !!(target && (target.formula || target.formulaAst));
+      },
+      getSheetNames: () => this.getSheetNames(),
+      ...(this.names.size > 0 ? { resolveName: nameForIndirect } : {}),
+      dateSystem: this.date1904 ? (1904 as const) : (1900 as const),
+      getSpillRegion: (r: number, c: number, sheetName?: string) => {
+        // (A sheet that no longer exists never gets this far: its reference is #REF! already.)
+        const targetSheetId = sheetName ? this.getSheetIdByName(sheetName) : sheetId;
+        // The anchor may not have been evaluated yet in this pass (a full
+        // recalculation runs in sheet order): evaluating it registers its spill.
+        if (!readOnly) this.getCellCalculatedValue(targetSheetId, r, c);
+        const region = this.getSpillIndex(targetSheetId).regionAt(r, c);
+        return region && { rows: region.rows, cols: region.cols, values: region.values };
+      },
+    };
+  }
+
   private evaluateFormulaCell(sheetId: string | undefined, row: number, col: number): unknown {
     const cellKey = this.graphKey(sheetId, row, col);
     const cell = this.getCell(sheetId, row, col);
@@ -1385,72 +1650,7 @@ export class WorkbookImpl implements Workbook {
       const refreshedFormula = renderStableAst(stableAst, resolver, sheet);
       refreshedText = refreshedFormula;
 
-      // INDIRECT("Total") reads the name as a formula would; a name that uses INDIRECT of itself is cut off after MAX_NAME_EXPANSIONS reads
-      let nameReads = 0;
-      const nameForIndirect = (text: string): ParsedFormulaNode | undefined => {
-        const names = this.nameContext(resolver);
-        const found = lookupName({ value: text }, sheet.id, names);
-        if (found === undefined || found === 'ref' || found.ast === undefined) return undefined;
-        if (++nameReads > MAX_NAME_EXPANSIONS) throw new Error('#REF!');
-        try {
-          return expandNames(names.numeric(found), sheet.id, names);
-        } catch {
-          throw new Error('#REF!'); // (a reference of the name is gone)
-        }
-      };
-      const evaluationContext = {
-        getCellValue: (r: number, c: number, sId?: string, sheetName?: string) => {
-          let targetSheetId = sId ?? sheetId;
-          if (sheetName) {
-            const resolvedSheetId = this.getSheetIdByName(sheetName);
-            if (resolvedSheetId) {
-              targetSheetId = resolvedSheetId;
-            } else {
-              return '#REF!';
-            }
-          }
-          // A blank cell is null (EMPTY), not 0: ISBLANK, &, ISNUMBER, comparisons
-          // and COUNT-style functions must tell it apart from a real 0 or "".
-          return this.getRangeCellValue(targetSheetId, r, c);
-        },
-        getRangeValues: (range: RangeReference, sId?: string, sheetName?: string) => {
-          let targetSheetId = sId ?? sheetId;
-          if (sheetName) {
-            const resolvedSheetId = this.getSheetIdByName(sheetName);
-            if (resolvedSheetId) {
-              targetSheetId = resolvedSheetId;
-            } else {
-              return [];
-            }
-          }
-          return this.getRangeValues(targetSheetId, range, row, col);
-        },
-        getSheetIdByName: (sheetName: string) => {
-          return this.getSheetIdByName(sheetName);
-        },
-        isCellFormula: (r: number, c: number, sheetName?: string) => {
-          let targetSheetId: string | undefined = sheetId;
-          if (sheetName) {
-            const resolvedSheetId = this.getSheetIdByName(sheetName);
-            if (!resolvedSheetId) return false;
-            targetSheetId = resolvedSheetId;
-          }
-          const target = this.getCell(targetSheetId, r, c);
-          return !!(target && (target.formula || target.formulaAst));
-        },
-        getSheetNames: () => this.getSheetNames(),
-        ...(this.names.size > 0 ? { resolveName: nameForIndirect } : {}),
-        dateSystem: this.date1904 ? (1904 as const) : (1900 as const),
-        getSpillRegion: (r: number, c: number, sheetName?: string) => {
-          // (A sheet that no longer exists never gets this far: its reference is #REF! already.)
-          const targetSheetId = sheetName ? this.getSheetIdByName(sheetName) : sheetId;
-          // The anchor may not have been evaluated yet in this pass (a full
-          // recalculation runs in sheet order): evaluating it registers its spill.
-          this.getCellCalculatedValue(targetSheetId, r, c);
-          const region = this.getSpillIndex(targetSheetId).regionAt(r, c);
-          return region && { rows: region.rows, cols: region.cols, values: region.values };
-        },
-      };
+      const evaluationContext = this.makeEvaluationContext(sheetId, { row, col }, false);
 
       let result = this.formulaParser.evaluate(numericAst, evaluationContext, row, col);
       // A formula that resolves to a blank cell shows 0, as in Excel (=B1 with B1 empty).
@@ -1516,7 +1716,8 @@ export class WorkbookImpl implements Workbook {
     minRow: number,
     maxRow: number,
     minCol: number,
-    maxCol: number
+    maxCol: number,
+    readOnly: boolean
   ): unknown[][] {
     const hits: Array<[number, number, Cell]> = [];
     let usedRow = 0; // sheet-wide used extent
@@ -1540,7 +1741,7 @@ export class WorkbookImpl implements Workbook {
     const grid: unknown[][] = [];
     for (let r = minRow; r <= lastRow; r++) grid.push(new Array<unknown>(lastCol - minCol + 1).fill(null));
     for (const [r, c, cell] of hits) {
-      grid[r - minRow][c - minCol] = cell.formula ? this.getCellCalculatedValue(sheetId, r, c) : cell.value;
+      grid[r - minRow][c - minCol] = cell.formula && !readOnly ? this.getCellCalculatedValue(sheetId, r, c) : cell.value;
     }
     for (const region of spills) {
       for (let dr = 0; dr < region.rows; dr++) {
@@ -1564,7 +1765,8 @@ export class WorkbookImpl implements Workbook {
     sheetId: string | undefined,
     range: RangeReference,
     currentRow: number,
-    currentCol: number
+    currentCol: number,
+    readOnly: boolean
   ): unknown[][] {
     const { start, end } = range;
     
@@ -1581,7 +1783,7 @@ export class WorkbookImpl implements Workbook {
     const MAX_RANGE_EVAL_CELLS = 100_000;
 
     // A whole-column / whole-row range (`A:A`, `1:1`) is bounded to the used range.
-    if (range.whole) return this.getWholeRangeValues(sheetId, range.whole, minRow, maxRow, minCol, maxCol);
+    if (range.whole) return this.getWholeRangeValues(sheetId, range.whole, minRow, maxRow, minCol, maxCol, readOnly);
 
     let effMaxRow = maxRow;
     let effMaxCol = maxCol;
@@ -1605,7 +1807,7 @@ export class WorkbookImpl implements Workbook {
     for (let row = minRow; row <= effMaxRow; row++) {
       const rowValues: unknown[] = [];
       for (let col = minCol; col <= effMaxCol; col++) {
-        rowValues.push(this.getRangeCellValue(sheetId, row, col));
+        rowValues.push(this.getRangeCellValue(sheetId, row, col, readOnly));
       }
       values.push(rowValues);
     }
@@ -1622,9 +1824,10 @@ export class WorkbookImpl implements Workbook {
    * also read blank as null (EMPTY) via the evaluation context; only the public
    * getCellCalculatedValue still reports 0 for a blank cell.
    */
-  private getRangeCellValue(sheetId: string | undefined, row: number, col: number): unknown {
+  private getRangeCellValue(sheetId: string | undefined, row: number, col: number, readOnly: boolean): unknown {
     const cell = this.getCell(sheetId, row, col);
-    if (cell?.formula) return this.getCellCalculatedValue(sheetId, row, col);
+    // (a read-only context, S17: a formula cell is the value stored in it)
+    if (cell?.formula) return readOnly ? (cell.value ?? null) : this.getCellCalculatedValue(sheetId, row, col);
     const spilled = this.getSpillIndex(sheetId).spilledValueAt(row, col);
     if (spilled !== undefined) return spilled;
     if (!cell || cell.value === null || cell.value === undefined) return null;
@@ -1815,6 +2018,12 @@ export class WorkbookImpl implements Workbook {
         if (cell.formulaAst) renameSheetsInAst(cell.formulaAst, renames);
       }
     }
+    // the formulas of the conditional format rules follow (a copy is edited: the history keeps the tree it has)
+    this.rewriteCfTrees((tree) => {
+      const copy = cloneStableAst(tree);
+      renameSheetsInAst(copy, renames);
+      return JSON.stringify(copy) === JSON.stringify(tree) ? undefined : copy;
+    });
     // the defined names follow too (a copy is edited: the history keeps the AST it has)
     for (const entry of Array.from(this.names.values())) {
       if (!entry.ast) continue;
@@ -2296,6 +2505,7 @@ export class WorkbookImpl implements Workbook {
         objects: sheet.config.objects,
         objectsRest: sheet.config.objectsRest,
         keptHeirs: sheet.config.keptHeirs ? Array.from(sheet.config.keptHeirs.entries()).map(([k, v]) => [k, { ...v }] as [string, LineHeirs]) : undefined,
+        cfRules: sheet.config.cfRules,
       };
 
       const threads = sheet.comments.toJSON();
@@ -2506,6 +2716,8 @@ export class WorkbookImpl implements Workbook {
       sheet.config.objects = sanitizeSheetObjects(sheetData.config.objects);
       sheet.config.objectsRest = restCount(sheetData.config.objectsRest);
       sheet.config.keptHeirs = sanitizeHeirs(sheetData.config.keptHeirs);
+      // (the rules of a document, a peer or a file are rebuilt: only valid ones come in, within the caps of a sheet)
+      sheet.config.cfRules = sanitizeCfRules(sheetData.config.cfRules);
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
       sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
@@ -3007,8 +3219,24 @@ export class WorkbookImpl implements Workbook {
         changes.movedObjects = { sheet: sorted, objects: moved.filter((o, i) => o !== objects[i]) };
       }
     }
-    if (!this.collabHandle || this.isApplyingRemoteChange) return;
-    this.collabHandle.ydoc.transact(() => this.writeKeptAnchors(changes));
+    // (the rules of the sheet stay at their places too: the ids at their corners and their anchor are the ids now at those places, and so are the row ids inside their formulas, of any sheet's rules that read the rows
+    // that were sorted: what a formula reads is the place it was written for, as what a range covers is. All in this transaction, so a peer never has the ranges moved and the formulas not)
+    this.rewriteCfTrees((ast) => moveAstRowIds(ast, rows));
+    const rules = sorted?.config.cfRules;
+    if (sorted !== undefined && rules !== undefined) {
+      const moved = moveCfRowIds(rules, rows);
+      if (moved !== rules) {
+        sorted.config.cfRules = moved as CfRule[];
+        moved.forEach((r, i) => r !== rules[i] && this.notePendingCf(sorted, r));
+      }
+    }
+    if (this.collabHandle && !this.isApplyingRemoteChange) {
+      this.collabHandle.ydoc.transact(() => {
+        this.writeKeptAnchors(changes);
+        this.writePendingCf();
+      });
+    }
+    this.pendingCf.clear();
   }
 
   /**
@@ -3029,6 +3257,8 @@ export class WorkbookImpl implements Workbook {
       if (sheet === edited) {
         // (the corners of the sheet's drawing objects: an object is as much a range of cells as a sparkline)
         for (const o of edited.config.objects ?? []) for (const c of [o.anchor.from, o.anchor.to]) if (c !== undefined) corners.add(rows ? c.rowId : c.colId);
+        // (and the corners of its conditional format ranges)
+        cfCornerIds(edited.config.cfRules ?? [], axis, corners);
         for (const e of data?.ignoredErrors ?? []) {
           for (const r of e.regions) for (const id of rows ? [r.startRowId, r.endRowId] : [r.startColId, r.endColId]) corners.add(id);
         }
@@ -3131,9 +3361,60 @@ export class WorkbookImpl implements Workbook {
         this.mirrorSheetStructure(sheetId);
         for (const { sheetId: id, row, col } of shifted) this.mirrorCellWrite(id, row, col);
         this.mirrorNames(namesChanged);
+        // (the rules whose formulas had ids in the lines that were deleted: one key each)
+        this.writePendingCf();
       });
     }
     this.pendingHeirsWrite = undefined;
+    this.pendingCf.clear();
+  }
+
+  /** The rules whose formulas an edit of the sheets rewrote, by sheet and id, until they are written to the room (or dropped when the workbook is not shared). */
+  private pendingCf: Map<string, Map<string, CfRule>> = new Map();
+
+  /**
+   * Rewrite the trees of the conditional format rules of every sheet with `fn` (it gets a tree and the sheet its rule is on, and returns the new tree, or `undefined` for no change): the rule becomes a new
+   * object (what an undo restores is the old one), and is noted to be written to the room. A rule is a value, not a cell: nothing recalculates because of it.
+   */
+  private rewriteCfTrees(fn: (ast: import('./formula-parser/stable-ast').StableFormulaNode, owner: SheetImpl) => import('./formula-parser/stable-ast').StableFormulaNode | undefined): void {
+    for (const sheet of this.sheets.values()) {
+      const impl = sheet as SheetImpl;
+      const rules = impl.config.cfRules;
+      if (rules === undefined) continue;
+      let changed = false;
+      const next = rules.map((rule) => {
+        const rewritten = mapCfTrees(rule, (ast) => fn(ast, impl));
+        if (rewritten === rule) return rule;
+        changed = true;
+        this.notePendingCf(impl, rewritten);
+        return rewritten;
+      });
+      if (changed) impl.config.cfRules = next;
+    }
+  }
+
+  private notePendingCf(sheet: SheetImpl, rule: CfRule): void {
+    let pending = this.pendingCf.get(sheet.id);
+    if (pending === undefined) this.pendingCf.set(sheet.id, (pending = new Map()));
+    pending.set(rule.id, rule);
+  }
+
+  /** Write the rules the pending edits changed (inside the caller's transaction): the schema version first, then one key for each rule. */
+  private writePendingCf(): void {
+    if (this.pendingCf.size === 0) return;
+    const ydoc = (this.collabHandle as CollabHandle).ydoc;
+    const ySheets = getWorkbookYTypes(ydoc).sheets;
+    stampSchemaVersion(ydoc);
+    for (const [sheetId, rules] of this.pendingCf) {
+      const ySheet = ySheets.get(sheetId);
+      if (ySheet) writeSheetCf(getSheetYTypes(ySheet).meta, rules.values());
+    }
+  }
+
+  /** Write the rules that a rename or a delete of a sheet rewrote to the room (one transaction), or forget them when the workbook is not shared. */
+  private flushPendingCf(): void {
+    if (this.collabHandle && !this.isApplyingRemoteChange && this.pendingCf.size > 0) this.collabHandle.ydoc.transact(() => this.writePendingCf());
+    this.pendingCf.clear();
   }
 
   /**
@@ -3149,6 +3430,12 @@ export class WorkbookImpl implements Workbook {
       const ast = entry.ast && retargetRangesForDelete(entry.ast, edited, edit);
       if (ast) this.names.set({ ...entry, ast });
     }
+    // the formulas of the conditional format rules are not cells: their trees follow the same way
+    // (the ranges inside a tree shrink as a cell's do; a relative reference to a single cell of a deleted line moves to the line that takes its place)
+    this.rewriteCfTrees((ast) => {
+      const ranges = retargetRangesForDelete(ast, edited, edit);
+      return retargetAstCellsForDelete(ranges ?? ast, edited, edit) ?? ranges;
+    });
     for (const [sheetId, sheet] of this.sheets) {
       const { cells } = sheet as SheetImpl;
       if (!cells.maybeFormulas) continue;
