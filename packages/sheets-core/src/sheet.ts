@@ -16,6 +16,7 @@ import { CommentStore } from './comments';
 import type { SheetOpaqueData } from './opaque';
 import { stampOf } from './stamp';
 import { resolveCfRules, type CfRule, type ResolvedCfRule } from './conditional-format';
+import { resolveDvRules, type DvRule, type DvSettings, type ResolvedDvRule } from './data-validation';
 import { resolveObjects, type ObjectLines, type ResolvedObject, type SheetObject } from './objects';
 import { getStableCellKey, parseStableCellKey } from './utils/cell-key';
 import { generateId } from './utils/id';
@@ -933,6 +934,42 @@ export class SheetImpl implements Sheet {
       this.resolvedCf = { key, list: resolveCfRules({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), keptHeirs: this.config.keptHeirs }, rules) };
     }
     return this.resolvedCf.list;
+  }
+
+  /**
+   * Set the sheet's data validation rules and the attributes of its `dataValidations` element (S18; `undefined` or an empty list clears the rules), as they are (the caller has made them valid: `sanitizeDvRules`). Not an
+   * edit, and so no history step: the rules are not editable in the UI, they are replaced whole, when a file is opened (`WorkbookImpl.setDataValidations` is the call that also tells a room).
+   */
+  setDataValidations(rules: readonly DvRule[] | undefined, settings?: DvSettings): void {
+    this.config.dvRules = rules === undefined || rules.length === 0 ? undefined : [...rules];
+    this.config.dvSettings = settings;
+  }
+
+  /** The data validation rules of the sheet, as the file gave them (ranges in stable ids; `getDataValidations` has them where they are now). */
+  getDvRules(): readonly DvRule[] {
+    return this.config.dvRules ?? [];
+  }
+
+  getDvSettings(): DvSettings | undefined {
+    return this.config.dvSettings;
+  }
+
+  /** A string that is different after any change of the rules, the order of the rows and columns or the heirs of deleted corners (what `getDataValidations` is made of), and not after a width, a height or a freeze. */
+  getDvVersion(): string {
+    return `${this.orderVersion}|${stampOf(this.config.keptHeirs)}|${stampOf(this.config.dvRules)}`;
+  }
+
+  private resolvedDv: { key: string; list: ResolvedDvRule[] } | undefined;
+
+  /** The rules that have a range left, where their ranges are now (see `Sheet.getDataValidations`). Kept while the structure of the sheet, the heirs and the rules are the same (`getDvVersion`). */
+  getDataValidations(): readonly ResolvedDvRule[] {
+    const rules = this.config.dvRules;
+    if (rules === undefined) return [];
+    const key = this.getDvVersion();
+    if (this.resolvedDv?.key !== key) {
+      this.resolvedDv = { key, list: resolveDvRules({ getRowIndex: (id) => this.getRowIndex(id), getColIndex: (id) => this.getColIndex(id), keptHeirs: this.config.keptHeirs }, rules) };
+    }
+    return this.resolvedDv.list;
   }
 
   /**

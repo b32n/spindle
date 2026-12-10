@@ -254,6 +254,10 @@ export interface SheetConfig {
   keptHeirs?: import('./kept-heirs').KeptHeirs;
   /** The sheet's conditional format rules, their ranges anchored by stable ids (S17). Shared as one flat key each (`cf:<id>`), replaced whole, never edited in place. */
   cfRules?: import('./conditional-format').CfRule[];
+  /** The sheet's data validation rules, their ranges anchored by stable ids (S18). Shared as one flat key each (`dv:<id>`), replaced whole, never edited in place. */
+  dvRules?: import('./data-validation').DvRule[];
+  /** The attributes of the file's `dataValidations` element beside its list (S18): shared as the flat key `dvSettings`. */
+  dvSettings?: import('./data-validation').DvSettings;
 }
 
 export interface Sheet {
@@ -348,6 +352,17 @@ export interface Sheet {
   getConditionalFormats(): readonly import('./conditional-format').ResolvedCfRule[];
   /** A string that is different after any change of what `getConditionalFormats` is made of (the rules, the order of rows and columns, the heirs of deleted corners): a cache key for what is computed from it. */
   getCfVersion(): string;
+  /** The data validation rules of the sheet as the editor keeps them (ranges in stable ids; S18). */
+  getDvRules(): readonly import('./data-validation').DvRule[];
+  /** The attributes of the file's `dataValidations` element beside its list (S18). */
+  getDvSettings(): import('./data-validation').DvSettings | undefined;
+  /**
+   * The data validation rules that have a range left, with where their ranges are now (read from the order maps and the heirs of deleted corners, so every peer of a room has the same), in the order of their ids.
+   * The same array while nothing it is made of has changed (`getDvVersion`).
+   */
+  getDataValidations(): readonly import('./data-validation').ResolvedDvRule[];
+  /** A string that is different after any change of what `getDataValidations` is made of (the rules, the order of rows and columns, the heirs of deleted corners): a cache key for what is computed from it. */
+  getDvVersion(): string;
   setSortRegion(range: Range | undefined): void;
   setFilter(column: number, filter: ColumnFilter): void;
   clearFilter(column: number): void;
@@ -509,6 +524,10 @@ export interface SheetData {
     keptHeirs?: Array<[string, import('./kept-heirs').LineHeirs]>;
     /** The sheet's conditional format rules, ranges anchored by stable ids (S17). */
     cfRules?: import('./conditional-format').CfRule[];
+    /** The sheet's data validation rules, ranges anchored by stable ids (S18). */
+    dvRules?: import('./data-validation').DvRule[];
+    /** The attributes of the file's `dataValidations` element beside its list (S18). */
+    dvSettings?: import('./data-validation').DvSettings;
   };
   rowCount: number;
   colCount: number;

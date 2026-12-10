@@ -39,8 +39,8 @@ const listed = (wb: WorkbookImpl) => wb.getDefinedNames().map((n) => `${n.scope 
 describe('schema 5: defined names in the Y layout', () => {
   afterEach(() => __resetInMemoryRooms());
 
-  it('is version 9; a hydrated room holds the names as flat keys, a version 4 client refuses it, and nothing is a nested map', () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(9);
+  it('is version 10; a hydrated room holds the names as flat keys, a version 4 client refuses it, and nothing is a nested map', () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(10);
     const wb = new WorkbookImpl('r', 'R');
     const s1 = wb.activeSheetId;
     wb.addDefinedName({ name: 'Total', refersTo: 'Sheet1!$A$1', comment: 'sum' });

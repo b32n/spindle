@@ -57,8 +57,11 @@ import {
   writeKeptHeirs,
   writeSheetCf,
   syncSheetCf,
+  writeSheetDv,
+  syncSheetDv,
   KEPT_HEIRS_ORIGIN,
   CF_ORIGIN,
+  DV_ORIGIN,
   replaceYDocFromData,
   assertRoomReplaceable,
 } from './collab/y-schema';
@@ -69,7 +72,9 @@ import { cornerIds, heirsForDelete, sanitizeHeirs, type Axis, type LineHeirs } f
 import { moveRowIds, type OpaqueAnchorData } from './opaque-refs';
 import { MAX_ROOM_OBJECTS, capObjectsForRoom, moveObjectRowIds, restCount, sanitizeSheetObjects, type ObjectsLeftOut, type RecordedDrawing, type SheetObject } from './objects';
 import { MAX_CF_RAW_ROOM, MAX_CF_RULES_ROOM, capCfForRoom, cfCornerIds, cfFormulasOf, mapCfTrees, moveAstRowIds, moveCfRowIds, retargetAstCellsForDelete, sanitizeCfRules, type CfLeftOut, type CfRule } from './conditional-format';
+import { MAX_DV_RULES_ROOM, capDvForRoom, dvFormulasOf, mapDvTrees, sanitizeDvRules, sanitizeDvSettings, type DvLeftOut, type DvRule, type DvSettings } from './data-validation';
 import { stampOf } from './stamp';
+import { createDvChecker, type DvChecker, type DvLimits, type DvRunner } from './dv-check';
 import { CF_ERROR_VALUES, MAX_CF_RUN_OUTPUT, createCfPainter, type CfHost, type CfPainter, type CfPainterOptions, type CfRunner } from './cf-eval';
 import { capPartsForRoom, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type PartsLeftOut, sheetItems, workbookItems, type OpaquePartAnchors, type PreservedContent, type WorkbookOpaqueData } from './opaque';
 import { SheetNames, foldSheetName } from './sheet-names';
@@ -511,6 +516,33 @@ export class WorkbookImpl implements Workbook {
   }
 
   /**
+   * The checker of the data validations of a sheet (S18; see `dv-check.ts`): it judges what is entered into a cell and says what a list offers. It reads the workbook and never changes it (nothing is written, marked in the
+   * graph or emitted); its formulas run in the read-only rule context of the conditional formats, with the same bounds on what a run may produce.
+   */
+  getDvChecker(sheetId?: string, limits?: Partial<DvLimits>): DvChecker {
+    const sheet = this.getSheet(sheetId);
+    return createDvChecker({ sheet, runner: () => this.dvRunner(sheet.id), dateSystem: () => (this.date1904 ? 1904 : 1900) }, limits);
+  }
+
+  /** The cell a custom formula is run for reads as the entry being judged (set only while that run lasts). */
+  private dvOverride: { sheetId: string; row: number; col: number; value: unknown } | undefined;
+
+  private dvRunner(sheetId: string): DvRunner {
+    const base = this.cfRunner(sheetId);
+    return {
+      ...base,
+      runWith: (node, row, col, value) => {
+        this.dvOverride = { sheetId, row, col, value };
+        try {
+          return base.run(node, row, col);
+        } finally {
+          this.dvOverride = undefined;
+        }
+      },
+    };
+  }
+
+  /**
    * @internal The value of a conditional format rule's formula (a tree in stable ids, relative to the anchor `anchorRow`, `anchorCol`) for the cell (`row`, `col`) of a sheet: the engine's, with the cell as the
    * current one. Never writes a cell, marks the graph or emits an event; an error, a `#REF!` (a reference to a line that was deleted) and anything the engine throws are error values.
    */
@@ -608,6 +640,59 @@ export class WorkbookImpl implements Workbook {
       }
     }
     this.events.emit('workbookChange', { action: 'conditionalFormats', sheetId });
+    return clean?.length ?? 0;
+  }
+
+  /**
+   * @internal Before a file's content is written to the room: the data validation rules over the room's cap (`capDvForRoom`, `max` is a parameter so the logic is tested with a small one) are left out of the sheets' rule
+   * lists (the first rules of the workbook stay, in the order of the sheets and the file), so this peer holds what the room will. What was left out, or nothing (also when the workbook is not shared).
+   */
+  _capDvForRoom(max: number = MAX_DV_RULES_ROOM): DvLeftOut | undefined {
+    if (!this.collabHandle) return undefined;
+    const sheets = [...this.sheets.values()] as SheetImpl[];
+    const { rules, left } = capDvForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.dvRules })), max);
+    if (left.count === 0) return undefined;
+    sheets.forEach((s, i) => {
+      s.config.dvRules = rules[i];
+    });
+    return left;
+  }
+
+  /**
+   * Set the data validation rules of a sheet and the attributes of its `dataValidations` element (S18; `undefined` or an empty list clears the rules), each rule rebuilt (`sanitizeDvRules`: what is not a valid rule, a
+   * repeated id and what is over the caps of a sheet is left out). Not an edit of the document: no history step and no undo, as the rules are not editable in the editor, only replaced whole (a file open, a host). In a shared
+   * workbook the rules are written to the room (a key each; the keys of rules that are gone are removed) outside the undo stack, and the schema version is stamped first, in the same transaction. Returns how many rules the
+   * sheet holds now.
+   */
+  setDataValidations(sheetId: string, rules: readonly DvRule[] | undefined, settings?: DvSettings): number {
+    const sheet = this.sheets.get(sheetId) as SheetImpl | undefined;
+    if (!sheet) return 0;
+    let clean = sanitizeDvRules(rules);
+    sheet.setDataValidations(clean, sanitizeDvSettings(settings));
+    if (this.collabHandle && !this.isApplyingRemoteChange) {
+      // (the room carries no more than its caps, and every peer reads no more: what this peer holds is what a peer reads, the sheets in order, so a host that sets more than fits does not diverge from the room)
+      this._capDvForRoom();
+      clean = sheet.config.dvRules === undefined ? undefined : [...sheet.config.dvRules];
+      const ydoc = this.collabHandle.ydoc;
+      const ySheet = getWorkbookYTypes(ydoc).sheets.get(sheetId);
+      if (ySheet) {
+        ydoc.transact(() => {
+          stampSchemaVersion(ydoc);
+          const types = getSheetYTypes(ySheet);
+          // (a peer finds the lines of a range, and of a reference in a formula, by their ids in the order maps: a line nobody has written yet gets its id there with the rule)
+          for (const rule of clean ?? []) {
+            for (const r of rule.ranges) {
+              for (const [id, index, order] of [[r.startRowId, sheet.getRowIndex(r.startRowId), types.rowOrder], [r.endRowId, sheet.getRowIndex(r.endRowId), types.rowOrder], [r.startColId, sheet.getColIndex(r.startColId), types.colOrder], [r.endColId, sheet.getColIndex(r.endColId), types.colOrder]] as const) {
+                if (index !== undefined && order.get(id) !== index) order.set(id, index);
+              }
+            }
+            for (const f of dvFormulasOf(rule)) if (f.ast !== undefined) this.mirrorReferencedIds(sheetId, f.ast);
+          }
+          syncSheetDv(types.meta, clean ?? [], sheet.config.dvSettings);
+        }, DV_ORIGIN);
+      }
+    }
+    this.events.emit('workbookChange', { action: 'dataValidations', sheetId });
     return clean?.length ?? 0;
   }
 
@@ -1743,6 +1828,9 @@ export class WorkbookImpl implements Workbook {
     for (const [r, c, cell] of hits) {
       grid[r - minRow][c - minCol] = cell.formula && !readOnly ? this.getCellCalculatedValue(sheetId, r, c) : cell.value;
     }
+    // (the entry a data validation judges stands in its cell while its formula runs)
+    const over = this.dvOverride;
+    if (over !== undefined && over.row >= minRow && over.row <= lastRow && over.col >= minCol && over.col <= lastCol && over.sheetId === this.getSheet(sheetId).id) grid[over.row - minRow][over.col - minCol] = over.value;
     for (const region of spills) {
       for (let dr = 0; dr < region.rows; dr++) {
         for (let dc = 0; dc < region.cols; dc++) {
@@ -1825,6 +1913,9 @@ export class WorkbookImpl implements Workbook {
    * getCellCalculatedValue still reports 0 for a blank cell.
    */
   private getRangeCellValue(sheetId: string | undefined, row: number, col: number, readOnly: boolean): unknown {
+    // (the entry a data validation judges stands in its cell while its formula runs)
+    const over = this.dvOverride;
+    if (over !== undefined && over.row === row && over.col === col && over.sheetId === this.getSheet(sheetId).id) return over.value;
     const cell = this.getCell(sheetId, row, col);
     // (a read-only context, S17: a formula cell is the value stored in it)
     if (cell?.formula) return readOnly ? (cell.value ?? null) : this.getCellCalculatedValue(sheetId, row, col);
@@ -2506,6 +2597,8 @@ export class WorkbookImpl implements Workbook {
         objectsRest: sheet.config.objectsRest,
         keptHeirs: sheet.config.keptHeirs ? Array.from(sheet.config.keptHeirs.entries()).map(([k, v]) => [k, { ...v }] as [string, LineHeirs]) : undefined,
         cfRules: sheet.config.cfRules,
+        dvRules: sheet.config.dvRules,
+        dvSettings: sheet.config.dvSettings,
       };
 
       const threads = sheet.comments.toJSON();
@@ -2718,6 +2811,8 @@ export class WorkbookImpl implements Workbook {
       sheet.config.keptHeirs = sanitizeHeirs(sheetData.config.keptHeirs);
       // (the rules of a document, a peer or a file are rebuilt: only valid ones come in, within the caps of a sheet)
       sheet.config.cfRules = sanitizeCfRules(sheetData.config.cfRules);
+      sheet.config.dvRules = sanitizeDvRules(sheetData.config.dvRules);
+      sheet.config.dvSettings = sanitizeDvSettings(sheetData.config.dvSettings);
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
       sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
@@ -3230,13 +3325,22 @@ export class WorkbookImpl implements Workbook {
         moved.forEach((r, i) => r !== rules[i] && this.notePendingCf(sorted, r));
       }
     }
+    // (and the data validation rules of the sheet, the same way)
+    const validations = sorted?.config.dvRules;
+    if (sorted !== undefined && validations !== undefined) {
+      const moved = moveCfRowIds(validations, rows);
+      if (moved !== validations) {
+        sorted.config.dvRules = moved as DvRule[];
+        moved.forEach((r, i) => r !== validations[i] && this.notePendingDv(sorted, r));
+      }
+    }
     if (this.collabHandle && !this.isApplyingRemoteChange) {
       this.collabHandle.ydoc.transact(() => {
         this.writeKeptAnchors(changes);
         this.writePendingCf();
       });
     }
-    this.pendingCf.clear();
+    this.clearPendingRules();
   }
 
   /**
@@ -3259,6 +3363,7 @@ export class WorkbookImpl implements Workbook {
         for (const o of edited.config.objects ?? []) for (const c of [o.anchor.from, o.anchor.to]) if (c !== undefined) corners.add(rows ? c.rowId : c.colId);
         // (and the corners of its conditional format ranges)
         cfCornerIds(edited.config.cfRules ?? [], axis, corners);
+        cfCornerIds(edited.config.dvRules ?? [], axis, corners);
         for (const e of data?.ignoredErrors ?? []) {
           for (const r of e.regions) for (const id of rows ? [r.startRowId, r.endRowId] : [r.startColId, r.endColId]) corners.add(id);
         }
@@ -3366,7 +3471,7 @@ export class WorkbookImpl implements Workbook {
       });
     }
     this.pendingHeirsWrite = undefined;
-    this.pendingCf.clear();
+    this.clearPendingRules();
   }
 
   /** The rules whose formulas an edit of the sheets rewrote, by sheet and id, until they are written to the room (or dropped when the workbook is not shared). */
@@ -3380,17 +3485,44 @@ export class WorkbookImpl implements Workbook {
     for (const sheet of this.sheets.values()) {
       const impl = sheet as SheetImpl;
       const rules = impl.config.cfRules;
-      if (rules === undefined) continue;
-      let changed = false;
-      const next = rules.map((rule) => {
-        const rewritten = mapCfTrees(rule, (ast) => fn(ast, impl));
-        if (rewritten === rule) return rule;
-        changed = true;
-        this.notePendingCf(impl, rewritten);
-        return rewritten;
-      });
-      if (changed) impl.config.cfRules = next;
+      if (rules !== undefined) {
+        let changed = false;
+        const next = rules.map((rule) => {
+          const rewritten = mapCfTrees(rule, (ast) => fn(ast, impl));
+          if (rewritten === rule) return rule;
+          changed = true;
+          this.notePendingCf(impl, rewritten);
+          return rewritten;
+        });
+        if (changed) impl.config.cfRules = next;
+      }
+      const validations = impl.config.dvRules;
+      if (validations !== undefined) {
+        let changed = false;
+        const next = validations.map((rule) => {
+          const rewritten = mapDvTrees(rule, (ast) => fn(ast, impl));
+          if (rewritten === rule) return rule;
+          changed = true;
+          this.notePendingDv(impl, rewritten);
+          return rewritten;
+        });
+        if (changed) impl.config.dvRules = next;
+      }
     }
+  }
+
+  /** The data validation rules whose formulas an edit of the sheets rewrote, by sheet and id (as `pendingCf`). */
+  private pendingDv: Map<string, Map<string, DvRule>> = new Map();
+
+  private notePendingDv(sheet: SheetImpl, rule: DvRule): void {
+    let pending = this.pendingDv.get(sheet.id);
+    if (pending === undefined) this.pendingDv.set(sheet.id, (pending = new Map()));
+    pending.set(rule.id, rule);
+  }
+
+  private clearPendingRules(): void {
+    this.pendingCf.clear();
+    this.pendingDv.clear();
   }
 
   private notePendingCf(sheet: SheetImpl, rule: CfRule): void {
@@ -3401,7 +3533,7 @@ export class WorkbookImpl implements Workbook {
 
   /** Write the rules the pending edits changed (inside the caller's transaction): the schema version first, then one key for each rule. */
   private writePendingCf(): void {
-    if (this.pendingCf.size === 0) return;
+    if (this.pendingCf.size === 0 && this.pendingDv.size === 0) return;
     const ydoc = (this.collabHandle as CollabHandle).ydoc;
     const ySheets = getWorkbookYTypes(ydoc).sheets;
     stampSchemaVersion(ydoc);
@@ -3409,12 +3541,16 @@ export class WorkbookImpl implements Workbook {
       const ySheet = ySheets.get(sheetId);
       if (ySheet) writeSheetCf(getSheetYTypes(ySheet).meta, rules.values());
     }
+    for (const [sheetId, rules] of this.pendingDv) {
+      const ySheet = ySheets.get(sheetId);
+      if (ySheet) writeSheetDv(getSheetYTypes(ySheet).meta, rules.values());
+    }
   }
 
   /** Write the rules that a rename or a delete of a sheet rewrote to the room (one transaction), or forget them when the workbook is not shared. */
   private flushPendingCf(): void {
-    if (this.collabHandle && !this.isApplyingRemoteChange && this.pendingCf.size > 0) this.collabHandle.ydoc.transact(() => this.writePendingCf());
-    this.pendingCf.clear();
+    if (this.collabHandle && !this.isApplyingRemoteChange && (this.pendingCf.size > 0 || this.pendingDv.size > 0)) this.collabHandle.ydoc.transact(() => this.writePendingCf());
+    this.clearPendingRules();
   }
 
   /**

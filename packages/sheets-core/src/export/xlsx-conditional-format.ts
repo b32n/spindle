@@ -62,7 +62,7 @@ export function cfFormulaUsable(text: string): boolean {
 }
 
 /** A formula of a file for the model: the tree relative to the anchor when the editor can keep it (and the editor's text), otherwise the text as the file had it, with no tree. */
-function formulaIn(text: string, host: CfFormulaHost, sheet: Sheet, row: number, col: number): CfFormula {
+export function formulaIn(text: string, host: CfFormulaHost, sheet: Sheet, row: number, col: number): CfFormula {
   const editor = host.fromFile(text);
   const parsed = host.parse(`=${editor}`, row, col);
   const ast = parsed.error ? undefined : sanitizeStableAst(toStableAst(parsed.ast, host.resolver, sheet, row, col), MAX_CF_AST_NODES);

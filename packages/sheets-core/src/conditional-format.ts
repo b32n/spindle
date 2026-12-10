@@ -149,11 +149,11 @@ const GUID = /^\{[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}\}$/;
 
 // ---- sanitizing ------------------------------------------------------------------------------------------------------------------------------
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 /** The value of an own property: a peer's object can have any prototype, and `toString` or `constructor` are not fields. */
-const get = (o: Record<string, unknown>, key: string): unknown => (Object.prototype.hasOwnProperty.call(o, key) ? o[key] : undefined);
-const own = (s: string): string => `\0${s}`.slice(1);
-const whole = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
+export const get = (o: Record<string, unknown>, key: string): unknown => (Object.prototype.hasOwnProperty.call(o, key) ? o[key] : undefined);
+export const own = (s: string): string => `\0${s}`.slice(1);
+export const whole = (v: unknown, lo: number, hi: number): v is number => typeof v === 'number' && Number.isInteger(v) && v >= lo && v <= hi;
 const color = (v: unknown): string | undefined => (typeof v === 'string' && COLOR.test(v) ? v.toLowerCase() : undefined);
 
 function sanitizeBorder(value: unknown): CfBorder | undefined {
@@ -333,8 +333,8 @@ function sanitizeKind(value: Record<string, unknown>): CfKind | undefined {
 }
 
 /** The ranges of a rule: at least one and at most `MAX_CF_RANGES_PER_RULE`, each four valid ids; `undefined` when any is not valid. */
-function sanitizeRanges(value: unknown): MergedRegion[] | undefined {
-  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_CF_RANGES_PER_RULE) return undefined;
+export function sanitizeRanges(value: unknown, max: number = MAX_CF_RANGES_PER_RULE): MergedRegion[] | undefined {
+  if (!Array.isArray(value) || value.length === 0 || value.length > max) return undefined;
   const out: MergedRegion[] = [];
   for (const item of value) {
     if (!isObject(item)) return undefined;
@@ -346,7 +346,7 @@ function sanitizeRanges(value: unknown): MergedRegion[] | undefined {
 }
 
 /** An anchor from anything a peer holds: two valid line ids; `undefined` otherwise (the rule then has none, and its first range stands in). */
-function sanitizeAnchor(value: unknown): CfAnchor | undefined {
+export function sanitizeAnchor(value: unknown): CfAnchor | undefined {
   if (!isObject(value)) return undefined;
   const [rowId, colId] = [get(value, 'rowId'), get(value, 'colId')];
   return isLineId(rowId) && isLineId(colId) ? { rowId: own(rowId), colId: own(colId) } : undefined;
@@ -564,7 +564,7 @@ export function resolveCfRules(places: CfPlaces, rules: readonly CfRule[]): Reso
 // ---- edits of the lines of the sheet ----------------------------------------------------------------------------------------------------------
 
 /** The ids at the corners of the ranges of `rules` on one axis, added to `into` (the corners that need heirs when their lines are deleted). */
-export function cfCornerIds(rules: readonly CfRule[], axis: 'row' | 'col', into: Set<string>): void {
+export function cfCornerIds(rules: ReadonlyArray<Pick<CfRule, 'ranges' | 'anchor'>>, axis: 'row' | 'col', into: Set<string>): void {
   for (const rule of rules) {
     if (rule.anchor !== undefined) into.add(axis === 'row' ? rule.anchor.rowId : rule.anchor.colId);
     for (const r of rule.ranges) {
@@ -575,7 +575,7 @@ export function cfCornerIds(rules: readonly CfRule[], axis: 'row' | 'col', into:
 }
 
 /** `rules` with the row ids of their corners and anchors replaced by `rows` (a sort moves the ids of the rows it sorts, and a rule is a place on the sheet). The same array when nothing changed. */
-export function moveCfRowIds(rules: readonly CfRule[], rows: ReadonlyMap<string, string>): readonly CfRule[] {
+export function moveCfRowIds<R extends Pick<CfRule, 'ranges' | 'anchor'>>(rules: readonly R[], rows: ReadonlyMap<string, string>): readonly R[] {
   let changed = false;
   const next = rules.map((rule) => {
     let touched = false;

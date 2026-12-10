@@ -83,12 +83,12 @@ const same = (peers: WorkbookImpl[]): Promise<void> => converge('the peers hold 
 afterEach(() => __resetInMemoryRooms());
 
 describe('schema 9: the rules in the Y layout', () => {
-  it('is version 9; a hydrated room holds each rule as a flat key of its sheet’s meta, a version 8 client refuses it, and nothing is a nested map', async () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(9);
+  it('is version 10; a hydrated room holds each rule as a flat key of its sheet’s meta, a version 8 client refuses it, and nothing is a nested map', async () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(10);
     const wb = await opened();
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, wb.getData());
-    expect(readSchemaVersion(ydoc)).toBe(9);
+    expect(readSchemaVersion(ydoc)).toBe(10);
     expect(() => assertSchemaVersion(ydoc, 8)).toThrow(CollabSchemaVersionError);
     const meta = metaOf(ydoc, wb);
     expect(cfKeys(meta)).toEqual(Array.from({ length: 15 }, (_, i) => `cf:r${String(i + 1).padStart(5, '0')}`));
@@ -174,7 +174,7 @@ describe('schema 9: the rules in the Y layout', () => {
     expect(a.setConditionalFormats(sheetOf(a).id, rules)).toBe(rules.length);
     await same([a, b]);
     expect(sheetOf(b).getCfRules()).toEqual(rules);
-    expect(readSchemaVersion(ha.ydoc)).toBe(9);
+    expect(readSchemaVersion(ha.ydoc)).toBe(10);
     // (not an edit: nothing to undo)
     expect(ha.undoManager.undoStack).toHaveLength(steps);
     expect(a.setConditionalFormats(sheetOf(a).id, rules.slice(0, 2))).toBe(2);

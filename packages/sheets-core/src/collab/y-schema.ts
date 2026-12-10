@@ -66,6 +66,7 @@ import { MAX_HEIR_ENTRIES, sanitizeLineHeirs, type KeptHeirs, type LineHeirs } f
 import { editCount, sanitizeSheetOpaque, sanitizeWorkbookOpaque, type SheetOpaqueData } from '../opaque';
 import { MAX_SHEET_OBJECTS, capObjectsForRoom, restCount, sanitizeSheetObject, type SheetObject } from '../objects';
 import { MAX_CF_RANGES_SHEET, MAX_CF_RULES_PER_SHEET, capCfForRoom, sanitizeCfRule, type CfRule } from '../conditional-format';
+import { MAX_DV_RANGES_SHEET, MAX_DV_RULES_PER_SHEET, capDvForRoom, sanitizeDvRule, sanitizeDvSettings, type DvRule, type DvSettings } from '../data-validation';
 
 /**
  * The Y layout version this client reads and writes. 1 is the layout described above (rooms written before the key
@@ -137,8 +138,18 @@ import { MAX_CF_RANGES_SHEET, MAX_CF_RULES_PER_SHEET, capCfForRoom, sanitizeCfRu
  * where its ranges are now is read from the order maps and the heirs every peer has, so an insert, a delete or a hidden row needs no write of the ranges. Every key is flat in a map every sheet already has (no lazily created
  * nested map). Each value read from a peer is rebuilt by `sanitizeCfRule` (nothing is spread, the id must be the key's, at most `MAX_CF_RULES_PER_SHEET` are read per sheet and `MAX_CF_RULES_ROOM` over the room, in the order of
  * their keys by code unit, every tree bounded in nodes and depth and every function name checked against the catalog).
+ *
+ * 10: S18 data validation. A sheet's `meta` may carry the flat keys `dv:<ruleId>` (one validation rule of the sheet, `DvRule`: its type and operator, its ranges in the stable ids of rows and columns, its bounds or its source
+ * as formulas in stable ids with the file's text beside them or the items of a list typed in, its messages and flags) and `dvSettings` (the attributes of the file's `dataValidations` element beside its list). A v9 client
+ * would not read them: it would not check an entry or offer a list, it would export the sheet without them (the validations of the file are gone from the file it saves), and a delete of rows by it would leave the ids in the
+ * formulas of the rules where they were, so it would show the room differently from its peers; so it must not join a room that holds them: a v10 client stamps the version when it attaches, in the transaction that seeds or
+ * replaces a room, and before it writes a rule again (a delete of rows or columns, or a rename or delete of a sheet, rewrites the ids and names inside the formulas of the rules that use them, and a sort moves the ids of
+ * rows: a rule is a place). A rule is one value, so two peers editing the formulas of the same rule at once keep the last write, as two peers writing the same cell do, and two peers editing different rules keep both. Where the
+ * ranges of a rule are now is read from the order maps and the heirs every peer has, so an insert, a delete or a hidden row needs no write of them. Every key is flat in a map every sheet already has (no lazily created
+ * nested map). Each value read from a peer is rebuilt by `sanitizeDvRule` and `sanitizeDvSettings` (nothing is spread, the id must be the key's, at most `MAX_DV_RULES_PER_SHEET` are read per sheet and `MAX_DV_RULES_ROOM` over the
+ * room, in the order of their keys by code unit, every tree bounded in nodes and depth and every function name checked against the catalog).
  */
-export const COLLAB_SCHEMA_VERSION = 9;
+export const COLLAB_SCHEMA_VERSION = 10;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -460,6 +471,63 @@ export function readSheetCf(meta: Y.Map<unknown>, max: number = MAX_CF_RULES_PER
   return rules.length > 0 ? rules : undefined;
 }
 
+/** The flat keys of a sheet's meta that hold its data validation rules (S18): `dv:<id>`, one per rule, and the key of the attributes of its `dataValidations` element. */
+export const DV_KEY_PREFIX = 'dv:';
+export const DV_SETTINGS_KEY = 'dvSettings';
+
+/** The origin a host's replacement of a sheet's validations is written under: not an edit of the document, so the room's undo manager does not track it. */
+export const DV_ORIGIN = Symbol('spindle-sheets-data-validations');
+
+/** Write rules to a sheet's meta, a key each (the others stay; a rule that is the same as the key holds is not written again). Call inside a transaction. */
+export function writeSheetDv(meta: Y.Map<unknown>, rules: Iterable<DvRule>): void {
+  for (const rule of rules) {
+    const clean = sanitizeDvRule(rule);
+    if (clean === undefined) continue;
+    const key = DV_KEY_PREFIX + clean.id;
+    if (JSON.stringify(meta.get(key)) !== JSON.stringify(clean)) meta.set(key, clean);
+  }
+}
+
+/** Write the attributes of a sheet's `dataValidations` element (the key is removed when there are none). Call inside a transaction. */
+export function writeSheetDvSettings(meta: Y.Map<unknown>, settings: DvSettings | undefined): void {
+  const clean = sanitizeDvSettings(settings);
+  if (clean === undefined) {
+    if (meta.has(DV_SETTINGS_KEY)) meta.delete(DV_SETTINGS_KEY);
+  } else if (JSON.stringify(meta.get(DV_SETTINGS_KEY)) !== JSON.stringify(clean)) meta.set(DV_SETTINGS_KEY, clean);
+}
+
+/** Make a sheet's meta hold exactly these rules and settings: the keys of rules that are not in the list are removed, the others written when they differ. Call inside a transaction. */
+export function syncSheetDv(meta: Y.Map<unknown>, rules: readonly DvRule[], settings?: DvSettings): void {
+  const keep = new Set(rules.map((r) => DV_KEY_PREFIX + r.id));
+  for (const k of Array.from(meta.keys())) if (k.startsWith(DV_KEY_PREFIX) && !keep.has(k)) meta.delete(k);
+  writeSheetDv(meta, rules);
+  writeSheetDvSettings(meta, settings);
+}
+
+/**
+ * A sheet's validations from its meta, rebuilt from whatever a peer wrote: the keys that name a rule, in the order of the keys by code unit (so every peer reads the same ones when there are more than `max` rules or
+ * more than `MAX_DV_RANGES_SHEET` ranges in all: the first rule that does not fit ends the list), each value valid and its id the key's.
+ */
+export function readSheetDv(meta: Y.Map<unknown>, max: number = MAX_DV_RULES_PER_SHEET): DvRule[] | undefined {
+  const keys: string[] = [];
+  for (const k of meta.keys()) if (k.startsWith(DV_KEY_PREFIX)) keys.push(k);
+  keys.sort(byCodeUnit);
+  const rules: DvRule[] = [];
+  let ranges = MAX_DV_RANGES_SHEET;
+  for (const k of keys) {
+    if (rules.length >= max) break;
+    const rule = sanitizeDvRule(meta.get(k), k.slice(DV_KEY_PREFIX.length));
+    if (rule === undefined) continue;
+    if (rule.ranges.length > ranges) break;
+    ranges -= rule.ranges.length;
+    rules.push(rule);
+  }
+  return rules.length > 0 ? rules : undefined;
+}
+
+/** The attributes of a sheet's `dataValidations` element from its meta, rebuilt. */
+export const readSheetDvSettings = (meta: Y.Map<unknown>): DvSettings | undefined => sanitizeDvSettings(meta.get(DV_SETTINGS_KEY));
+
 /** The flat keys of a sheet's meta that hold the heirs of the corners of kept ranges that a delete took away (S15): `keptHeir:r:<id>` / `keptHeir:c:<id>`, one key each so that two peers deleting at once never overwrite each other. */
 const KEPT_HEIR_PREFIX = 'keptHeir:';
 
@@ -751,6 +819,8 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   writeSheetObjects(t.meta, data.config.objects ?? [], data.config.objectsRest);
   writeKeptHeirs(t.meta, data.config.keptHeirs ?? []);
   writeSheetCf(t.meta, data.config.cfRules ?? []);
+  writeSheetDv(t.meta, data.config.dvRules ?? []);
+  writeSheetDvSettings(t.meta, data.config.dvSettings);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
   if (data.config.colStyles) {
@@ -834,6 +904,12 @@ export function serializeYDocToData(
   const cfCapped = capCfForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.cfRules })));
   sheets.forEach((s, i) => {
     s.config.cfRules = cfCapped.rules[i];
+  });
+
+  // the same for the validations: at most `MAX_DV_RULES_ROOM` over all the sheets, the first ones in the order of the sheets and of the keys
+  const dvCapped = capDvForRoom(sheets.map((s) => ({ name: s.name, rules: s.config.dvRules })));
+  sheets.forEach((s, i) => {
+    s.config.dvRules = dvCapped.rules[i];
   });
 
   // Comment threads live in a flat top-level map keyed "sheetId/threadId";
@@ -1028,6 +1104,8 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       objectsRest: objectsRead.rest,
       keptHeirs: readKeptHeirsEntries(t.meta),
       cfRules: readSheetCf(t.meta),
+      dvRules: readSheetDv(t.meta),
+      dvSettings: readSheetDvSettings(t.meta),
     },
     rowCount,
     colCount,

@@ -258,6 +258,54 @@ export interface SpreadsheetConditionalFormat {
   rules: SpreadsheetCfRule[];
 }
 
+// ---- data validation (S18) ----------------------------------------------------------------------------------------------------------------
+// What `dataValidations` / `dataValidation` of a sheet hold, validated against the enumerations of ECMA-376 (CT_DataValidation, ST_DataValidationType, ST_DataValidationOperator, ST_DataValidationErrorStyle,
+// ST_DataValidationImeMode; the clause numbers of the specification text are not available to quote, the schema definitions are). Formula texts are the file's own A1 text without a leading `=`,
+// relative to the top left cell of the first range of the rule.
+
+/** `ST_DataValidationType`. */
+export type SpreadsheetDvType = 'none' | 'whole' | 'decimal' | 'list' | 'date' | 'time' | 'textLength' | 'custom';
+
+/** `ST_DataValidationOperator`. */
+export type SpreadsheetDvOperator = 'between' | 'notBetween' | 'equal' | 'notEqual' | 'lessThan' | 'lessThanOrEqual' | 'greaterThan' | 'greaterThanOrEqual';
+
+/** `ST_DataValidationErrorStyle` (the default, `stop`, is the absence of the field). */
+export type SpreadsheetDvErrorStyle = 'warning' | 'information';
+
+/** `ST_DataValidationImeMode`. */
+export type SpreadsheetDvImeMode = 'noControl' | 'off' | 'on' | 'disabled' | 'hiragana' | 'fullKatakana' | 'halfKatakana' | 'fullAlpha' | 'halfAlpha' | 'fullHangul' | 'halfHangul';
+
+/** One `dataValidation` read from or written to a file: the cells it covers (`sqref`), its rule and its messages. */
+export interface SpreadsheetDataValidation {
+  ranges: SpreadsheetMergedRange[];
+  type: SpreadsheetDvType;
+  /** Only for the types that compare (whole, decimal, date, time, textLength); the schema's default, `between`, is written as the absence of the attribute and read as `between`. */
+  operator?: SpreadsheetDvOperator;
+  /** `formula1`: the bound, the list source (`"a,b,c"` for a list typed in, else a reference or a name) or the custom formula; absent for `none`. */
+  formula1?: string;
+  /** `formula2`: the upper bound of `between` and `notBetween`. */
+  formula2?: string;
+  /** `allowBlank`. */
+  allowBlank?: true;
+  /** `showDropDown="1"`: the file's flag HIDES the in-cell arrow of a list (the attribute is inverted in the file format). */
+  hideDropDown?: true;
+  showInputMessage?: true;
+  showErrorMessage?: true;
+  errorStyle?: SpreadsheetDvErrorStyle;
+  errorTitle?: string;
+  error?: string;
+  promptTitle?: string;
+  prompt?: string;
+  imeMode?: SpreadsheetDvImeMode;
+}
+
+/** The attributes of the `dataValidations` element beside its list (`disablePrompts`, `xWindow`, `yWindow`). */
+export interface SpreadsheetDataValidationSettings {
+  disablePrompts?: true;
+  xWindow?: number;
+  yWindow?: number;
+}
+
 /** One comment of a thread: a note's text, or a threaded comment or a reply. */
 export interface SpreadsheetComment {
   /** The author's display name; empty when the file has none (the editor shows it as unknown). */
@@ -314,6 +362,10 @@ export interface SpreadsheetSheet {
   mergedRanges?: SpreadsheetMergedRange[];
   /** The sheet's conditional formats, one for each `conditionalFormatting` element in file order (S17). Absent: none. */
   conditionalFormats?: SpreadsheetConditionalFormat[];
+  /** The sheet's data validations, in file order (S18). Absent: none. */
+  dataValidations?: SpreadsheetDataValidation[];
+  /** The attributes of the sheet's `dataValidations` element beside its list (S18). Absent: none set. */
+  dataValidationSettings?: SpreadsheetDataValidationSettings;
   /** The sheet's filter range and its column criteria (S10). Absent: no filter. */
   autoFilter?: SpreadsheetAutoFilter;
   /** The sort last applied, as the file records it (S10). Absent: none. */
