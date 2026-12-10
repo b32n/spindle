@@ -228,3 +228,28 @@ describe('exportDocx', () => {
     expect(result.warnings).toEqual([]);
   });
 });
+
+describe('exportDocx: the zip entries', () => {
+  it('dates every entry 1980-01-01 across a 2-second clock boundary: the parts are the same, only the core properties keep the time the library stamps in them', async () => {
+    jest.useFakeTimers({
+      now: new Date('2022-02-02T02:02:01.900Z'),
+      doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'],
+    });
+    try {
+      const input = section([{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }]);
+      const first = await JSZip.loadAsync((await exportDocx(input)).bytes);
+      jest.setSystemTime(new Date('2022-02-02T02:02:04Z'));
+      const second = await JSZip.loadAsync((await exportDocx(input)).bytes);
+      const names = Object.keys(first.files);
+      expect(names.length).toBeGreaterThan(8);
+      expect(Object.keys(second.files)).toEqual(names);
+      for (const name of names) {
+        expect(first.files[name].date.toISOString()).toBe('1980-01-01T00:00:00.000Z');
+        expect(second.files[name].date.toISOString()).toBe('1980-01-01T00:00:00.000Z');
+        if (name !== 'docProps/core.xml') expect(await first.file(name)!.async('string')).toBe(await second.file(name)!.async('string'));
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+});

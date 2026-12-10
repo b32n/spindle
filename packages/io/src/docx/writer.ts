@@ -63,6 +63,7 @@ import type {
 
 import { addNamedStyles, usableNamedStyles } from './styles-writer';
 import { addNoteParts, type WrittenNotes } from './notes-writer';
+import { withFixedZipDates } from './zip-dates';
 import { addCommentParts, buildCommentParts, planComments, type CommentPlan, type CommentPlanThread } from './comments-writer';
 
 // docx's own unit conventions: twips (1/1440in) for most measurements, but
@@ -965,7 +966,8 @@ function collectWantedRevisionIds(value: unknown, into: Set<number>, depth = 0):
 }
 
 export async function exportDocx(input: DocumentExportInput): Promise<DocumentExportResult> {
-  return exportDocxPart(input, new Set());
+  const result = await exportDocxPart(input, new Set());
+  return { ...result, bytes: await withFixedZipDates(result.bytes) };
 }
 
 /** `reservedRevisionIds`: the `w:id`s of tracked changes already written in other parts, which this part must not reuse (it adds its own). */

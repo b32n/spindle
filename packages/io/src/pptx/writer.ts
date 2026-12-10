@@ -47,6 +47,8 @@ const NS_P14 = 'http://schemas.microsoft.com/office/powerpoint/2010/main';
 const SECTION_EXT = '{521415D9-36F7-43E2-AB2F-B90AF26B5E84}';
 /** DOS time of every entry: the zip format cannot go earlier, and a fixed value keeps the bytes the same from one run to the next. */
 const ZIP_DATE = new Date(Date.UTC(1980, 0, 1));
+/** Options of every entry: the one date, and no folder entries (a folder entry made on the way would carry the time of the machine; OPC needs none). */
+const ENTRY = { date: ZIP_DATE, createFolders: false };
 const MAX_SLIDE_ID = 2147483647;
 const LAYOUT_PART = /^ppt\/slideLayouts\/slideLayout\d+\.xml$/;
 const MASTER_PART = /^ppt\/slideMasters\/slideMaster\d+\.xml$/;
@@ -333,8 +335,8 @@ export async function exportPptx(presentation: PresentationImportResult, options
     '</Types>';
 
   const zip = new JSZip();
-  zip.file('[Content_Types].xml', contentTypes, { date: ZIP_DATE });
-  for (const e of entries) zip.file(e.name, e.data, { date: ZIP_DATE });
+  zip.file('[Content_Types].xml', contentTypes, ENTRY);
+  for (const e of entries) zip.file(e.name, e.data, ENTRY);
   const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE', compressionOptions: { level: 6 } });
   for (const [key, n] of [...lossy].sort(([a], [b]) => a.localeCompare(b))) warnings.push(`Changed on export: ${LOSSY[key]} (${n}).`);
   return { bytes, warnings };

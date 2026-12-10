@@ -12,6 +12,31 @@ import { lintPptxPackage } from './writer-lint';
 const FIXTURES = path.resolve(__dirname, '../../../../fixtures/pptx');
 const fixture = (name: string): Uint8Array => new Uint8Array(readFileSync(path.join(FIXTURES, name)));
 
+/** The (name, DOS time, DOS date) of every central-directory entry, read from the bytes, so a folder entry or a header the zip library added shows. */
+function zipEntries(bytes: Uint8Array): Array<{ name: string; time: number; date: number }> {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  let end = bytes.length - 22;
+  while (view.getUint32(end, true) !== 0x06054b50) end--;
+  const count = view.getUint16(end + 10, true);
+  let at = view.getUint32(end + 16, true);
+  const out: Array<{ name: string; time: number; date: number }> = [];
+  for (let i = 0; i < count; i++) {
+    const nameLength = view.getUint16(at + 28, true);
+    out.push({ name: new TextDecoder().decode(bytes.subarray(at + 46, at + 46 + nameLength)), time: view.getUint16(at + 12, true), date: view.getUint16(at + 14, true) });
+    at += 46 + nameLength + view.getUint16(at + 30, true) + view.getUint16(at + 32, true);
+  }
+  return out;
+}
+const DOS_1980_01_01 = (1 << 5) | 1;
+
+/** Only the clock is faked: the zip library schedules its work with timers and promises, which must keep running. */
+const fakeClock = (iso: string): void => {
+  jest.useFakeTimers({
+    now: new Date(iso),
+    doNotFake: ['nextTick', 'setImmediate', 'clearImmediate', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'queueMicrotask', 'performance', 'hrtime'],
+  });
+};
+
 const level = (extra: Record<string, unknown> = {}) => ({ fontSize: 24, ...extra });
 const placeholder = (over: Partial<PptxPlaceholder> = {}): PptxPlaceholder => ({
   type: 'title',
@@ -67,6 +92,27 @@ describe('exportPptx: the package', () => {
     expect(Object.keys(zip.files)[0]).toBe('[Content_Types].xml');
     // the DOS date of the first entry's local header (offset 12): 1980-01-01
     expect(Buffer.from(a).readUInt16LE(12)).toBe(0x21);
+  });
+
+  it('has the same bytes across a 2-second clock boundary, and no entry (file or folder) carries a wall-clock date', async () => {
+    fakeClock('2022-02-02T02:02:01.900Z');
+    try {
+      const first = (await exportPptx(deck({ slides: [slide({ notes: { props: {}, paragraphs: [] } })] }))).bytes;
+      jest.setSystemTime(new Date('2022-02-02T02:02:04Z'));
+      const second = (await exportPptx(deck({ slides: [slide({ notes: { props: {}, paragraphs: [] } })] }))).bytes;
+      expect(Buffer.from(first).equals(Buffer.from(second))).toBe(true);
+      const entries = zipEntries(first);
+      expect(entries.length).toBeGreaterThan(8);
+      expect(entries[0].name).toBe('[Content_Types].xml');
+      for (const e of entries) {
+        expect(e.date).toBe(DOS_1980_01_01);
+        expect(e.time).toBe(0);
+        expect(e.name.endsWith('/')).toBe(false);
+      }
+      expect(new Set(entries.map((e) => e.name)).size).toBe(entries.length);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('claims no producer it is not: the application is Spindle, and the clock only appears when the host passes one', async () => {
