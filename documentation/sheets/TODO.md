@@ -151,7 +151,7 @@ statistical, date/time, information, financial, reference and array categories
       grid; Enter on "More tools" opens a menu no key reaches.
 
 - [ ] **Loading a formula-heavy file into the editor is slow** (found in the S2b review; engine code, outside the reader, so not fixed there;
-      candidate owner S20, the scale and worker work). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s
+      S20 moved the reader into a worker, which does not change this: the cost is in `setData` on the page's thread). `importFromXlsx` reads a file in 0.1 to 0.2 s in these shapes, then `setData`'s
       recalculation takes: 20,000 array formulas, each `<f t="array" ref="A{i}:Z{i+999}">` (a 276 KB zip), 110 s (5,000 took 5.8 s: quadratic;
       the time is in `getCell` and `collectDependencies`); 1,000,000 ordinary formulas (a 7 MB zip) 82 s and 2.1 GB of process memory; 1,000
       sheets each with one formula naming the next sheet's cell 33 s (400 took 4.6 s; `applyOperator` and `getSheetIdByName`). Until then a
@@ -351,4 +351,17 @@ Each is unowned (no later plan entry covers it) unless it says otherwise.
 - [ ] **`allowBlank` and `imeMode` have no effect** (S18): both are kept and written back; clearing a cell is never stopped, and the editor has no input method to set.
 - [ ] **A relative list source is read for every cell of the rule** (S18). A dependent list (`C1:C2` relative to the cell) is correct but runs once for each cell of a paste; the work of an operation is bounded (`MAX_DV_WORK_PER_OP`) and an operation over it is told.
 - [ ] **COVER-CANVASGRID: most of `CanvasGrid.tsx` has no jest coverage** (S18). `canvasGridDv.test.tsx` now mounts it with the mini renderer, so it is in lcov and the lines S18 added are hit, but the drawing, pointer, keyboard, fill and resize code that was there before is not exercised under node; a jsdom or browser-level unit test would cover it.
+
+## Import in a worker (S20): open items
+
+Each is unowned (no later plan entry covers it). Numbers are one machine's (Node 24 for the first two, system Chrome for the third), at the method named: they are not limits.
+
+- [ ] **The loss scan and the model build still run on the page's thread, and each is one task** (S20; the plan's launch bar L10, "longest main-thread task <= 200 ms", is not met by the worker alone). Moving the reader into a worker takes the reader's share
+      off the page's thread; `detectXlsxLoss` (it takes functions of the formula engine, which a worker does not have, so it cannot be moved as it is) and the build of the editor's model (`toWorkbookData`, `setData`) remain. Repro (Node 24, one process, a `setInterval(1 ms)` gap meter, a file of 1,000,000 cells
+      made with `benchModel`): `detectXlsxLoss` on the bytes is one block of about 5.6 s; `importFromXlsx` into a `WorkbookImpl` has one block of about 6.3 s after the reader. The editor scans twice (the dialog's pre-check, then the import). In system Chrome, a file of 100,000 rows x 3 numeric columns (300,000 cells), long tasks
+      (`PerformanceObserver`): without the worker 1289, 990, 564, 150 and 60 ms; with it 1224, 999, 147 and 61 ms (the 564 ms task is the reader's). Shapes of a fix: a worker script of sheets-core that carries the engine's callbacks and runs the scan beside the read; the scan reused between the pre-check and the import; the model built in slices.
+- [ ] **A sheet's cells are all in the worker's memory before they are sent** (S20). The worker lets go of a sheet's cells when it has sent them, so it holds one sheet at a time, but a single sheet of a million cells is held whole (the reader builds the sheet's cell map before its shared formulas, links and
+      merges are applied to it), and the page then holds a second copy as the chunks arrive: peak process memory with the worker is not lower than on the calling thread for a one-sheet file (see the PR for the measured figures). Streaming cells out of the sheet reader needs those later steps to work on a stream.
+- [ ] **Node drains a port's queue in one turn** (S20, the benchmark only). In Node a `MessagePort` delivers every message that is queued in one task, so the gap meter of `bench-import.mts` shows the page side's whole share as one block in worker mode; a browser delivers each message as a task of its own (about 15 ms of clone and assembly for a chunk of 20,000 cells, measured in Node as `structuredClone`). Do not read the Node
+      gap as a browser's longest task.
 

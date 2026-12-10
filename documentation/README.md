@@ -47,6 +47,7 @@ No image URL is fetched by the library; hosts opt in with `resolveImage` / `uplo
 Find out what an .xlsx / .docx / .csv import cannot preserve before it replaces the open document.
 
 - **[Import Loss Guide](import-loss.md)** — `inspectWorkbookFile`, `inspectDocumentFile`, `ImportLossReport`
+- **[Reading an .xlsx in a Web Worker](import-worker.md)** — `importXlsxInWorker`, `createImportWorker`, the chunk protocol, `memoryBudget`, what stays on the page's thread
 
 ---
 
