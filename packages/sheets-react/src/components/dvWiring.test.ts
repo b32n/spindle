@@ -56,7 +56,9 @@ describe('WorkbookCanvas asks before it writes an entry the validation does not 
   });
 
   it('judges what the formula bar gives, and writes it when it is allowed or the answer is yes', () => {
-    expect(canvas).toContain('if (dvEntry.guard(undefined, activeCell.row, activeCell.col, formula, write, () => undefined, () => undefined)) write();');
+    expect(canvas).toContain('if (dvEntry.guard(undefined, activeCell.row, activeCell.col, formula, () => { write(); showCell(); }, showCell, () => undefined)) write();');
+    // (the bar shows the cell again after a question: a new key for the bar)
+    expect(canvas).toContain('<FormulaBar key={formulaBarEpoch}');
   });
 
   it('writes a value chosen from the list as a typed entry (text that starts with = is the text), hands the grid the notice callback, and shows the question and the notice', () => {
