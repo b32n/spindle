@@ -3,6 +3,8 @@ import { MAX_CHARS_PER_MESSAGE, MAX_TABLE_STRINGS, MIN_INTERNED_CHARS, STRING_KE
 import { importXlsx } from '../reader';
 import { importXlsxInWorker } from './client';
 import { exportXlsx } from '../writer';
+import { MAIN_NS } from '../read/test-support';
+import { SHAPES } from '../read/hostile/shapes';
 import { channelWorker, digestOf } from './test-support';
 import { PROTOCOL_VERSION, type WorkerMessage } from './protocol';
 import { serveImport, type WorkerPort } from './serve';
@@ -140,6 +142,22 @@ async function sharedStringBook(n: number, chars: number): Promise<Uint8Array> {
   for (let i = 0; i < n; i++) cells.set(`${i}:0`, { value: text });
   return exportXlsx({ sheets: [{ name: 'S', cells }] });
 }
+
+describe('the hostile shapes of many long shared strings', () => {
+  it('hold 130,000 distinct strings of 1,030 characters, the second also naming each from one cell', () => {
+    const unused = SHAPES['sst-130k-long-unused']();
+    const text = unused['xl/sharedStrings.xml'] as string;
+    // (each `<si><t>` + 1,030 characters + `</t></si>` is 1,046 characters)
+    expect(text.length).toBe(`<sst ${MAIN_NS}>`.length + 130_000 * 1_046 + '</sst>'.length);
+    expect(text).toContain('<si><t>0129999');
+    expect(text).not.toContain('<si><t>0130000');
+    const used = SHAPES['sst-130k-long-cells']();
+    expect(used['xl/sharedStrings.xml']).toBe(text);
+    const sheet = used['xl/worksheets/sheet1.xml'] as string;
+    expect(sheet).toContain('<c r="A130000" t="s"><v>129999</v></c>');
+    expect(sheet).not.toContain('A130001');
+  });
+});
 
 describe('long strings on the wire', () => {
   it('many distinct long strings cross in several bounded strings messages that the page side takes together', async () => {
