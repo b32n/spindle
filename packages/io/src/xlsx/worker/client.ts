@@ -116,12 +116,10 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
     const startMs = duration(o.startTimeoutMs, DEFAULT_START_TIMEOUT_MS);
     const stallMs = duration(o.stallTimeoutMs, DEFAULT_STALL_TIMEOUT_MS);
     let started = false;
-    let settled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
+    // (the handlers, the timer and the abort listener are all taken away here, so nothing can settle a second time)
     const settle = (end: () => void): void => {
-      if (settled) return;
-      settled = true;
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', onAbort);
       worker.onmessage = null;
@@ -176,7 +174,6 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
     };
 
     worker.onmessage = (event) => {
-      if (settled) return;
       // a message that is not a ready is also proof the script runs (a worker that skips it is not unavailable)
       started = true;
       arm();

@@ -105,6 +105,24 @@ describe('importXlsxInWorker: a worker', () => {
     }
   });
 
+  it('fails with worker-failed on a message that makes the page side throw something that is not an ImportError', async () => {
+    const worker = new FakeWorker();
+    const promise = importXlsxInWorker(new Uint8Array(1), { createWorker: () => worker });
+    worker.say({ v, type: 'ready' });
+    worker.say({ v, type: 'begin', sheetsTotal: 1 });
+    worker.say({
+      v,
+      type: 'cells',
+      index: 0,
+      entries: new Proxy([], {
+        get: () => {
+          throw new TypeError('hostile getter');
+        },
+      }),
+    });
+    await expect(promise).rejects.toMatchObject({ code: 'worker-failed', message: 'The import worker sent something unexpected.' });
+  });
+
   it('fails a worker that errors after it started, with its message cut, and one whose message cannot be read', async () => {
     const worker = new FakeWorker();
     const promise = importXlsxInWorker(new Uint8Array(1), { createWorker: () => worker });

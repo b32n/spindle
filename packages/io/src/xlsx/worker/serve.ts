@@ -73,7 +73,7 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
       }
     );
     // the sheets are final now: each one, without cells (an empty map in the same place, so its keys keep their order)
-    result.sheets.forEach((sheet, index) => post({ v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: counts[index] ?? 0, sheet }));
+    result.sheets.forEach((sheet, index) => post({ v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: counts[index], sheet }));
     const { sheets: kept, ...rest } = result;
     post({ v: PROTOCOL_VERSION, type: 'done', result: rest, sheets: kept.length, cells: counts.reduce((n, c) => n + c, 0) });
   } catch (e) {
