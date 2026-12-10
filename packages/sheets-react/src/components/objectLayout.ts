@@ -1,6 +1,6 @@
 import type { ResolvedObject, SheetObject } from '@b32nio/spindle-sheets-core';
 import type { ChartLabel } from '@b32nio/spindle-sheets-core';
-import { MAX_PIE_SLICES } from '@b32nio/spindle-sheets-core';
+import { MAX_PIE_SLICES, chartPaintOver } from '@b32nio/spindle-sheets-core';
 import { MAX_SVG_PAINT_COST, svgPaintCost } from '@b32nio/spindle-shared';
 import type { DrawBudget, ImageCache } from './objectImages';
 import { chartOverBudget, chartSourceOf, notChartPart, drawBudget } from './objectImages';
@@ -332,7 +332,7 @@ const CHART_PLACEHOLDER = 'Chart (kept, not editable)';
 
 /**
  * A chart drawn read only from the cached values of its kept part (X11c), or its placeholder. The geometry is an SVG (no text) at the box of the object taken to its bucket, held as a picture's SVG is: the same allow-list, byte and pixel bounds, the same paint
- * cost (its weight times the megapixels of the bitmap `size`) against one picture's `MAX_SVG_PAINT_COST` and what the view has left, and the same bitmap cache; the text is `chart`, laid over the bitmap by the overlay. Never recomputed from the cells: the chart is as it was saved.
+ * cost (its weight times the megapixels of the bitmap `size`) against the chart paint budget (`chartPaintOver`, the one predicate import and export use) and what the view has left, and the same bitmap cache; the text is `chart`, laid over the bitmap by the overlay. Never recomputed from the cells: the chart is as it was saved.
  */
 function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | undefined, images: ImageCache, budget: DrawBudget, size: RasterSize, box: { w: number; h: number }, alt: string, panes: number): Drawn {
   const ref = object.partRefs[0];
@@ -351,7 +351,7 @@ function drawnChart(object: SheetObject, bytes: (hash: string) => Uint8Array | u
     return 'why' in source && source.why === 'unsafe' ? { type: 'box', label: 'Chart (kept, not drawn: its drawing is more than the editor paints)', alt } : placeholder;
   }
   const cost = svgPaintCost(source.weight, size.w * size.h);
-  if (cost > MAX_SVG_PAINT_COST) return { type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the paint budget of one picture, xlsx.charts.overBudget)', alt };
+  if (chartPaintOver(source.weight, size.w * size.h)) return { type: 'box', label: 'Chart (kept, not drawn: too costly to draw, over the chart paint budget, xlsx.charts.overBudget)', alt };
   if (cost > budget.svg) return { type: 'box', label: 'Chart (kept, not drawn: more SVG than one view paints)', alt };
   // (an object that spans panes is drawn in each, its picture and its text again: the view is charged for every pane)
   if (source.chart.labels.length * panes > budget.labels) return { type: 'box', label: 'Chart (kept, not drawn: more chart text than one view holds, xlsx.charts.overBudget)', alt };

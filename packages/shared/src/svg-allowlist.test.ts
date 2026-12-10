@@ -372,7 +372,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       glyphStroke: 28,
       clipUse: 30,
       clipElement: 4,
-      clipSegment: 0.9,
+      clipSegment: 2,
       clipEvenodd: 0.3,
     });
   });
@@ -568,13 +568,16 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     for (const px of [600 * 400, 250_000, 1]) expect(admitted(polylines(1), px)).toBe(false);
   });
 
-  it('admits clips at the sizes S-FIO-36 paints: a clip of one path to 14 segments, of circles to 4, one circle to 4 uses (three uses, 800 x 500)', () => {
+  it('admits clips at the sizes S-FIO-36 paints: a clip of one path to 4 segments (a measured size), of one evenodd path to 16 at 600 x 400, of circles to 4, one circle to 4 uses (three uses, 800 x 500)', () => {
     const clipped = (clip: string, uses = 3): string => `<defs><clipPath id="c">${clip}</clipPath></defs>${'<rect clip-path="url(#c)" width="1000" height="1000"/>'.repeat(uses)}`;
     const path = (n: number): string => `<path d="M1 1 L${'5 5 '.repeat(n)}"/>`;
     const circles = (n: number): string => '<circle cx="500" cy="500" r="300"/>'.repeat(n);
     const admitted = (body: string): boolean => !svgOverBudget(weightOf(body, ' viewBox="0 0 1000 1000"'), 800 * 500);
-    expect(admitted(clipped(path(14)))).toBe(true);
-    expect(admitted(clipped(path(15)))).toBe(false);
+    expect(admitted(clipped(path(4)))).toBe(true);
+    expect(admitted(clipped(path(5)))).toBe(false);
+    const evenodd = (n: number): string => `<path clip-rule="evenodd" d="M1 1 L${'5 5 '.repeat(n)}"/>`;
+    const evenoddAdmitted = (n: number): boolean => !svgOverBudget(weightOf(clipped(evenodd(n)), ' viewBox="0 0 1000 1000"'), 600 * 400);
+    expect([evenoddAdmitted(16), evenoddAdmitted(17)]).toEqual([true, false]);
     expect(admitted(clipped(circles(4)))).toBe(true);
     expect(admitted(clipped(circles(5)))).toBe(false);
     expect(admitted(clipped('<circle cx="500" cy="500" r="300"/>', 4))).toBe(true);
