@@ -52,6 +52,7 @@ export {
   MAX_DV_WORK_PER_OP,
   entryOf,
   parseTimeText,
+  timeEntryOf,
 } from './dv-check';
 export type { CfBar, CfIcon, CfLimits, CfPaint, CfPainter, CfPainterOptions, CfPainterStatus } from './cf-eval';
 export {

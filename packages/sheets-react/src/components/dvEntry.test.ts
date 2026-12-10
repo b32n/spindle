@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import type { DvRule, SheetImpl } from '@b32nio/spindle-sheets-core';
-import { MAX_NOTICE_CHARS, dvChoices, dvOutcome, dvToldOf, judgePasted, judgeTyped, writePicked, type DvStyle } from './dvEntry';
+import { MAX_NOTICE_CHARS, dvChoices, dvOutcome, dvToldOf, judgePasted, judgeTyped, timeCellOf, writePicked, type DvStyle } from './dvEntry';
 
 function book(rules: Array<Partial<DvRule> & { type: DvRule['type'] }>, rows = 50): { wb: WorkbookImpl; sheet: SheetImpl } {
   const wb = new WorkbookImpl('b', 'B');
@@ -141,5 +141,31 @@ describe('a value chosen from a list', () => {
     expect(applied).toEqual([[0, 0, 'Apple'], [1, 0, '5'], [3, 0, ' =1+1']]);
     expect(wb.getCell(undefined, 2, 0)?.value).toBe('=1+1');
     expect(wb.getCell(undefined, 2, 0)?.formula).toBeUndefined();
+  });
+});
+
+describe('a typed time', () => {
+  it('makes a cell with the day fraction and the pattern of what was typed', () => {
+    expect(timeCellOf(undefined, undefined, '9:00')).toEqual({ value: 0.375, formula: undefined, formulaAst: undefined, formatId: undefined, format: { type: 'time', timeFormat: 'HH:mm' } });
+    expect(timeCellOf(undefined, undefined, '10:00 PM')?.format).toEqual({ type: 'time', timeFormat: 'h:mm AM/PM' });
+    expect(timeCellOf(undefined, undefined, '10:00:30')?.value).toBe(36_030 / 86_400);
+  });
+
+  it('keeps the other content of the cell and the format of a cell that shows a time already, and drops its formula', () => {
+    const held = { value: 'x', formula: '=1', formatId: 'f1', bold: true } as never;
+    const keep = timeCellOf(held, { type: 'datetime', dateFormat: 'MM/DD/YYYY', timeFormat: 'HH:mm:ss' }, '17:00');
+    expect(keep).toMatchObject({ value: 17 / 24, formula: undefined, formatId: 'f1', bold: true });
+    expect(keep).not.toHaveProperty('format');
+    expect(timeCellOf(held, { type: 'time', timeFormat: 'HH:mm:ss' }, '9:00')).not.toHaveProperty('format');
+  });
+
+  it('replaces the format of a cell that shows no time (and its pooled id, which would be kept over it)', () => {
+    const held = { value: 1, formatId: 'f1' } as never;
+    expect(timeCellOf(held, { type: 'number' }, '9:00')).toMatchObject({ formatId: undefined, format: { type: 'time', timeFormat: 'HH:mm' } });
+  });
+
+  it('is nothing for text that is not a time', () => {
+    expect(timeCellOf(undefined, undefined, '25:00')).toBeNull();
+    expect(timeCellOf(undefined, undefined, 'ten')).toBeNull();
   });
 });

@@ -20,7 +20,7 @@ import { PreservedContentNotice } from './PreservedContentNotice';
 import { DataValidationAlert } from './DataValidationAlert';
 import { DataValidationNotice } from './DataValidationNotice';
 import { useDvEntry } from './useDvEntry';
-import { writePicked } from './dvEntry';
+import { timeCellOf, writePicked } from './dvEntry';
 import { nextLink } from './linkActions';
 import { useLinkFollow } from './useLinkFollow';
 import { ContextMenu } from './ContextMenu';
@@ -346,6 +346,15 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         };
         workbook.batch(() => {
           workbook.setCell(sheetId, row, col, dateCell);
+        });
+        return;
+      }
+      // A typed time (`9:00`, `10:00 PM`) is a day fraction, the way a date is a serial.
+      const held = workbook.getCell(sheetId, row, col);
+      const timeCell = timeCellOf(held, held?.formatId ? workbook.getFormatPool().get(held.formatId) : undefined, raw);
+      if (timeCell !== null) {
+        workbook.batch(() => {
+          workbook.setCell(sheetId, row, col, timeCell);
         });
         return;
       }

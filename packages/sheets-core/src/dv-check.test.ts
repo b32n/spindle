@@ -1,5 +1,5 @@
 import type { SpreadsheetDvOperator } from '@b32nio/spindle-shared/export/xlsx';
-import { DV_DEFAULT_MESSAGE, DV_DEFAULT_TITLE, MAX_DV_DROPDOWN_OPTIONS, MAX_DV_OPTION_CHARS, createDvChecker, entryOf, parseTimeText, type DvChecker, type DvHost, type DvVerdict } from './dv-check';
+import { DV_DEFAULT_MESSAGE, DV_DEFAULT_TITLE, MAX_DV_DROPDOWN_OPTIONS, MAX_DV_OPTION_CHARS, createDvChecker, entryOf, parseTimeText, timeEntryOf, type DvChecker, type DvHost, type DvVerdict } from './dv-check';
 import { DvFixture } from './test-support/dv-fixtures';
 
 const SHOW = { showErrorMessage: true } as const;
@@ -30,7 +30,10 @@ describe('what is entered', () => {
     ['1/15/2024', 45306],
     ['15-01-2024', 45306],
     ['2024-02-30', '2024-02-30'],
-    ['12:30', '12:30'],
+    ['12:30', 12.5 / 24],
+    ['10:00 PM', 22 / 24],
+    ['25:00', '25:00'],
+    ['10:00:30', 36_030 / 86_400],
   ])('%j is %j', (raw, value) => {
     expect(entryOf(raw, 1900)).toEqual({ text: raw, value });
   });
@@ -128,8 +131,27 @@ describe('whole numbers, decimals, dates, times and lengths of text', () => {
     expect(judged('date', '43844', '43844', 'equal', ['2024-01-15'], true)).toEqual([true]);
   });
 
-  it('a time is a day fraction from 0 up to 1, or a time typed in, not a whole day, not text', () => {
+  it('a time is a day fraction from 0 up to 1, or a time typed in (which the editor stores as its day fraction), not a whole day, not text', () => {
     expect(judged('time', '0', '0.99999', undefined, ['0', '0.5', '1', '1.5', '-0.1', 'noon', '25:00', '12:00 PM', '9:15'])).toEqual([true, true, false, false, false, false, false, true, true]);
+  });
+
+  it('a time between 9:00 and 17:00 judges the times typed as the day fractions the editor stores', () => {
+    const rule = (raw: string): boolean => judged('time', '0.375', '0.7083333333333334', 'between', [raw])[0] as boolean;
+    expect([rule('9:00'), rule('17:00'), rule('10:00 PM'), rule('8:59'), rule('17:00:01'), rule('25:00'), rule('10:00:30'), rule('9:00 am'), rule('ten')]).toEqual([true, true, false, false, false, false, true, true, false]);
+  });
+
+  it.each([
+    ['9:00', 0.375, 'HH:mm'],
+    ['17:00', 17 / 24, 'HH:mm'],
+    ['10:00 PM', 22 / 24, 'h:mm AM/PM'],
+    [' 10:00 pm ', 22 / 24, 'h:mm AM/PM'],
+    ['10:00:30', 36_030 / 86_400, 'HH:mm:ss'],
+  ])('the time %j is stored as %j shown as %s', (raw, serial, timeFormat) => {
+    expect(timeEntryOf(raw)).toEqual({ serial, timeFormat });
+  });
+
+  it.each(['25:00', '10', '10:00:', '', 'noon', '10:60', '١٠:٠٠'])('%j is not a time to store', (raw) => {
+    expect(timeEntryOf(raw)).toBeNull();
   });
 
   it('a text length counts the characters of a number as the number reads (007 is 7: one character), and of text as typed', () => {

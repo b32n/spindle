@@ -110,13 +110,21 @@ export interface DvEntry {
   value: number | string | null;
 }
 
-/** An entry as the editor stores a typed one: blank is nothing, a number is a number, a date in one of the forms the editor reads is its serial, anything else is text. */
+/** An entry as the editor stores a typed one: blank is nothing, a number is a number, a date in one of the forms the editor reads is its serial, a time in one of the forms `parseTimeText` reads is its day fraction, anything else is text. */
 export function entryOf(raw: string, system: DateSystem): DvEntry {
   if (raw === '') return { text: raw, value: null };
   const number = Number(raw);
   if (raw.trim() !== '' && Number.isFinite(number)) return { text: raw, value: number };
-  const serial = parseDateString(raw, system);
-  return { text: raw, value: serial === null ? raw : serial };
+  const serial = parseDateString(raw, system) ?? parseTimeText(raw);
+  return { text: raw, value: serial ?? raw };
+}
+
+/** A time typed into a cell as the editor stores it: its day fraction and a display pattern in the style typed (`h:mm AM/PM` for a meridiem, `HH:mm:ss` when seconds are typed, else `HH:mm`); `null` for anything else. */
+export function timeEntryOf(raw: string): { serial: number; timeFormat: string } | null {
+  const serial = parseTimeText(raw);
+  if (serial === undefined) return null;
+  const timeFormat = /[AaPp][Mm]\s*$/.test(raw) ? 'h:mm AM/PM' : /^\s*\d{1,2}:\d{1,2}:/.test(raw) ? 'HH:mm:ss' : 'HH:mm';
+  return { serial, timeFormat };
 }
 
 /** A time typed as `h:mm`, `h:mm:ss`, optionally with `AM` or `PM`, as a fraction of a day; `undefined` for anything else. */
@@ -409,7 +417,6 @@ export function createDvChecker(host: DvHost, limits: Partial<DvLimits> = {}): D
         // (what is compared: the entry's number, or its length)
         let n: number | undefined;
         if (rule.type === 'textLength') n = typeof entry.value === 'number' ? String(entry.value).length : entry.text.length;
-        else if (rule.type === 'time') n = typeof entry.value === 'number' ? entry.value : parseTimeText(entry.text);
         else n = typeof entry.value === 'number' ? entry.value : undefined;
         if (n === undefined || !Number.isFinite(n)) return false;
         if (rule.type === 'whole' && !Number.isInteger(n)) return false;

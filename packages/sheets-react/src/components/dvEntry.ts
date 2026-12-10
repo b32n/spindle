@@ -1,4 +1,4 @@
-import type { WorkbookImpl } from '@b32nio/spindle-sheets-core';
+import { timeEntryOf, type Cell, type CellFormat, type WorkbookImpl } from '@b32nio/spindle-sheets-core';
 
 // What an entry into a cell with a data validation does in the editor (S18), as data: whether it is written, or the editor asks first (and what it asks), which buttons the question has and what each does, what a paste of
 // text may write, and what is told when a rule was not checked. No DOM here (`DataValidationAlert.tsx` and the notice are the elements). Every call is safe: the checker never throws, and a workbook that has none gives `write`.
@@ -112,4 +112,19 @@ export const MAX_NOTICE_CHARS = 600;
 export function writePicked(workbook: Pick<WorkbookImpl, 'setCellValue'>, apply: (row: number, col: number, raw: string) => void, cell: { row: number; col: number }, text: string): void {
   if (text.startsWith('=')) workbook.setCellValue(undefined, cell.row, cell.col, text);
   else apply(cell.row, cell.col, text);
+}
+
+/**
+ * The cell a typed time makes (`9:00`, `10:00 PM`, `10:00:30`): the day fraction as the value, as a typed date is its serial, with the pattern of what was typed unless the cell already shows a time (`shown`: its format); `null`
+ * when the text is not a time. The format is given as `format` for the workbook to pool, as a typed date's is.
+ */
+export function timeCellOf(existing: Cell | undefined, shown: CellFormat | undefined, raw: string): (Partial<Cell> & { format?: CellFormat }) | null {
+  const time = timeEntryOf(raw);
+  if (time === null) return null;
+  const cell: Partial<Cell> & { format?: CellFormat } = { ...existing, value: time.serial, formula: undefined, formulaAst: undefined };
+  if (shown?.type !== 'time' && shown?.type !== 'datetime') {
+    cell.formatId = undefined;
+    cell.format = { type: 'time', timeFormat: time.timeFormat };
+  }
+  return cell;
 }

@@ -59,7 +59,7 @@ These are the editor's readings, UNVERIFIED in Excel.
 | `whole` | It is an integer (a number that is a whole number: `2.0` and `1e2` are). |
 | `decimal` | It is a finite number. |
 | `date` | It is a number from 0 to the last date of the system (a date typed in is its serial). |
-| `time` | It is a number from 0 up to, not including, 1, or a time typed as `h:mm`, `h:mm:ss`, with `AM` or `PM`. |
+| `time` | It is a number from 0 up to, not including, 1 (a day fraction). A time typed as `h:mm`, `h:mm:ss`, with `AM` or `PM` (read the same in every locale, and `25:00` or `10:60` is text) is stored as its day fraction, as a typed date is its serial, with a time number format in the style typed when the cell shows no time yet: so what the rule allows is what the cell holds. Text that is not a time is not allowed. |
 | `textLength` | The number of characters of the entry (of a number, of its text: `007` is the number 7, one character) compares as the operator says. |
 | `list` | It is one of the items. A list typed in is compared exactly after trimming (so `Yes` and `yes` differ); a list read from cells without regard to case, and a number by value. |
 | `custom` | The formula, run with the entry in the cell, is true (a true boolean or a number that is not 0; text and an error are false). |
