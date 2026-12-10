@@ -22,6 +22,9 @@ const outcome = async (run: () => Promise<unknown>): Promise<string> => {
   }
 };
 
+// (`--expose-gc`: each import's result is let go before the next one is made, so the child holds one result at a time, not two)
+const gc = (globalThis as { gc?: () => void }).gc;
+
 async function main(): Promise<void> {
   const { buildShape, SHAPES } = await import('../../read/hostile/shapes');
   const shapes = names.length > 0 ? names : (Object.keys(SHAPES) as ShapeName[]);
@@ -30,8 +33,10 @@ async function main(): Promise<void> {
     const bytes = await buildShape(name);
     const started = Date.now();
     const direct = await outcome(() => importXlsx(bytes));
+    gc?.();
     const worker = channelWorker();
     const viaWorker = await outcome(() => importXlsxInWorker(bytes, { createWorker: () => worker }));
+    gc?.();
     results.push({ name, same: direct === viaWorker && worker.terminated === 1, outcome: direct.slice(0, 120), ms: Date.now() - started });
   }
   console.log(JSON.stringify({ results }));
