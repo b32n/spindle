@@ -341,7 +341,7 @@ parameter help.
 
 ## Launch blockers
 
-- [ ] **CHART-PAINT-COST (must be done before the 0.6.0 launch)**: the #300 caps (a pie of at most 5 slices, chart paint cost 40, a clip of one path of 4 segments) are a stopgap. Real workbooks have pies with more than 5 slices and line charts that are now placeholders. Make the chart and clip paint itself cheaper on WebKit (profile the first paint: path batching, no per-slice layers or filters, cache the gradient and clip), then raise the caps back to at least 12 slices and the earlier line-chart set, with every first paint under 250 ms and the WebKit median at or under 166 ms. Owner: the sheets plan item for chart rendering.
+- [ ] **CHART-PAINT-COST (must be done before the 0.6.0 launch)**: the #300 caps (a pie of at most 5 slices, chart paint cost 40, a clip of one path of 4 segments) are a stopgap. Real workbooks have pies with more than 5 slices and line charts that are now placeholders. Make the chart and clip paint itself cheaper on WebKit (profile the first paint: path batching, no per-slice layers or filters, cache the gradient and clip), then raise the caps back to at least 12 slices and the earlier line-chart set, with every first paint under 250 ms and the WebKit median at or under 166 ms. This belongs to the sheets plan item for chart rendering.
 
 ## Data validation (S18): open items
 
@@ -358,7 +358,7 @@ Each is unowned (no later plan entry covers it) unless it says otherwise.
 
 ## Import in a worker (S20): open items
 
-Each is unowned (no later plan entry covers it) unless it says otherwise.
+No later plan entry covers any of these unless it says otherwise.
 
 - [ ] **L10-IMPORT-MAIN-THREAD: the loss scan and the model build still run on the page's thread, and each is one task** (S20; the plan's launch bar L10, "longest main-thread task <= 200 ms", is not met by the worker alone and must be met before the 0.6.0 launch). Moving the reader into a worker takes the reader's share off the page's thread. What must still move off it, or be cut into slices of at most 200 ms: `detectXlsxLoss` (it takes functions of the formula engine, which a worker does not have, so it cannot be moved as it is; the editor runs it twice, the dialog's pre-check and then the import) and the build of the editor's model (`toWorkbookData`, `setData`). Shapes of a fix: a worker script of sheets-core that carries the engine's callbacks and runs the scan beside the read; the scan reused between the pre-check and the import; the model built in slices.
 - [ ] **A sheet's cells are all in the worker's memory before they are sent** (S20). The worker lets go of a sheet's cells when it has sent them, so it holds one sheet at a time, but a single sheet of a million cells is held whole (the reader builds the sheet's cell map before its shared formulas, links and merges are applied to it), and the page then holds a second copy as the chunks arrive: peak process memory with the worker is not lower than on the calling thread for a one-sheet file. Streaming cells out of the sheet reader needs those later steps to work on a stream.

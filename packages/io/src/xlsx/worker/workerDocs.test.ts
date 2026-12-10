@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BYTES_PER_CELL } from '../read/limit-loss';
 import { DEFAULT_START_TIMEOUT_MS, DEFAULT_STALL_TIMEOUT_MS } from './client';
-import { MIN_INTERNED_CHARS } from './intern';
+import { MAX_CHARS_PER_MESSAGE, MAX_TABLE_STRINGS, MIN_INTERNED_CHARS } from './intern';
 import { DEFAULT_CHUNK_CELLS, MAX_CHUNK_CELLS, MIN_CHUNK_CELLS, PROTOCOL_VERSION } from './protocol';
 
 // The constants the worker's documentation quotes are the code's (a document that quotes a number the code has changed is wrong): pinned here.
@@ -24,6 +24,11 @@ describe('documentation/import-worker.md quotes the code', () => {
 
   it('says from how long a string goes through the table', () => {
     expect(DOC).toContain(`(${group(MIN_INTERNED_CHARS)} characters or more)`);
+  });
+
+  it('says how large one table message is and how many strings the table holds', () => {
+    expect(DOC).toContain(`at most ${group(MAX_CHARS_PER_MESSAGE)} characters each`);
+    expect(DOC).toContain(`up to ${group(MAX_TABLE_STRINGS)} strings`);
   });
 
   it('names every message type of the protocol and every error code the worker adds', () => {
