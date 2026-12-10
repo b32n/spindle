@@ -38,6 +38,12 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-CMT-07 | Escape over an unsent comment keeps it and the panel and says so; the next Escape closes | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-DV-01 | a list validation shows its options in a dropdown, and an entry that is not in the list is stopped with the message of the file | covered | yes |  | `e2e/sheets/data-validation.spec.ts` |
 | S-DV-02 | the list is operated from the keyboard (Alt and the down arrow, type-ahead, Enter, Escape) and the grid keeps the focus; a prompt shows under the cell | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
+| S-DV-03 | a warning rule asks Yes, No or Cancel: No keeps the editor on the entry, Yes writes it | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
+| S-DV-04 | an information rule asks OK or Cancel: OK writes the entry, Cancel gives it up | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
+| S-DV-05 | a stop rule asks Retry or Cancel: Retry keeps the editor on the entry to be changed | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
+| S-DV-06 | a time typed under a time rule is stored as a day fraction, and what is not a time or is out of the rule is stopped | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
+| S-DV-07 | a pasted table is judged cell by cell: what a stop rule does not allow is not pasted and is told, the rest is pasted | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
+| S-DV-08 | an entry from the formula bar is judged: Cancel restores the bar to the cell and Yes writes the entry | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
 | S-FMC-02 | Number category: decimal places apply to the cell and the preview shows them | covered |  |  | `e2e/sheets/depth.spec.ts` |
 | S-FMC-03 | Date/Time category: a date pattern is stored on the cell | covered |  |  | `e2e/sheets/depth.spec.ts` |
 | S-FMC-04 | Custom category: a supported pattern is stored and previewed | covered |  |  | `e2e/sheets/depth.spec.ts` |
@@ -558,7 +564,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 494
+- covered: 500
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

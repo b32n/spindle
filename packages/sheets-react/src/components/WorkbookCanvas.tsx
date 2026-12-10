@@ -187,6 +187,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   // the link of the active cell: the link bar, Alt+Enter, Ctrl/Cmd+click (S10)
   // what a data validation of the sheet says of a typed entry (S18): written as it is, or a question first
   const dvEntry = useDvEntry(workbook);
+  const [formulaBarEpoch, setFormulaBarEpoch] = useState(0);
   const links = useLinkFollow(workbook, activeCell, navigateRef, () => setDimensionVersion((v) => v + 1));
   // (a stable function: the global key handler below is not subscribed again for every render)
   const followLinkKey = links.followFromKey;
@@ -372,7 +373,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           // Trigger re-render to show updated cell value
           setDimensionVersion(v => v + 1);
         };
-        if (dvEntry.guard(undefined, activeCell.row, activeCell.col, formula, write, () => undefined, () => undefined)) write();
+        // (an entry that a data validation asked about is written, or given up, after the bar lost the focus: the bar shows the cell again)
+        const showCell = (): void => setFormulaBarEpoch(v => v + 1);
+        if (dvEntry.guard(undefined, activeCell.row, activeCell.col, formula, () => { write(); showCell(); }, showCell, () => undefined)) write();
       }
     },
     [activeCell, applyCellInput, dvEntry]
@@ -1199,7 +1202,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       />}
 
       {/* Formula Bar */}
-      <FormulaBar activeCell={activeCell} selectionRange={selectionRange} onFormulaChange={handleFormulaChange} readOnly={readOnly} />
+      <FormulaBar key={formulaBarEpoch} activeCell={activeCell} selectionRange={selectionRange} onFormulaChange={handleFormulaChange} readOnly={readOnly} />
 
       {/* Canvas Grid Area */}
       <div
