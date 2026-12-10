@@ -91,6 +91,24 @@ describe('what is shown', () => {
   });
 });
 
+describe('what changes in the workbook', () => {
+  it('asks again when the rules change, and stops listening to a workbook that is replaced', () => {
+    const t = setup([LIST]);
+    expect(byId(t.render(), 'dv-list-button')).toHaveLength(1);
+    // (a change of the rules is an event the overlay listens to; the next render has no list)
+    t.wb.setDataValidations(t.sheet.id, []);
+    expect(byId(t.render(), 'dv-list-button')).toEqual([]);
+    // (a change of the sheet is one too)
+    t.wb.setCellValue(undefined, 0, 5, 'x');
+    expect(byId(t.render(), 'dv-list-button')).toEqual([]);
+    // the workbook is replaced: the listeners of the old one are removed, so its changes no longer reach the overlay
+    const other = setup([LIST]);
+    expect(byId(t.render({ workbook: other.wb, sheet: other.sheet }), 'dv-list-button')).toHaveLength(1);
+    t.wb.setDataValidations(t.sheet.id, []);
+    expect(byId(t.render({ workbook: other.wb, sheet: other.sheet }), 'dv-list-button')).toHaveLength(1);
+  });
+});
+
 describe('the list', () => {
   it('opens on a click of the button as a labelled listbox of options with their positions, the cell’s own value active, every option as text', () => {
     const t = setup([{ type: 'list', items: ['Apple', '<b>bold</b>', 'Cherry'], showErrorMessage: true }], []);
