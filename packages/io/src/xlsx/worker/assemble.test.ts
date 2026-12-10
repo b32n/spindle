@@ -1,7 +1,8 @@
 import type { SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
 import { ResultAssembler } from './assemble';
-import { PROTOCOL_VERSION, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage } from './protocol';
+import { STRING_KEY } from './intern';
+import { PROTOCOL_VERSION, type StringsMessage, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage } from './protocol';
 
 const v = PROTOCOL_VERSION;
 const beginMsg = (sheetsTotal: number): BeginMessage => ({ v, type: 'begin', sheetsTotal });
@@ -137,5 +138,30 @@ describe('ResultAssembler', () => {
     const a = make();
     a.done(doneMsg(1, 1));
     rejects(() => a.done(doneMsg(1, 1)));
+  });
+
+  it('puts the long strings back in the cells, the heads and the rest, from the table the worker sent first', () => {
+    const a = begun(1);
+    const stringsMsg = (first: number, list: unknown): StringsMessage => ({ v, type: 'strings', first, list: list as string[] });
+    a.addStrings(stringsMsg(0, ['LONG-A', 'LONG-B']));
+    a.cellsChunk(cellsMsg(0, [], { entries: [['0:0', { value: { [STRING_KEY]: 0 } }], ['1:0', { value: { [STRING_KEY]: 0 } }]] as never }));
+    a.sheet(sheetMsg(0, 2, { sheet: { name: { [STRING_KEY]: 1 }, cells: new Map() } as never }));
+    const result = a.done(doneMsg(1, 2, { result: { warnings: [{ [STRING_KEY]: 1 }] } as never }));
+    expect([...result.sheets[0].cells.values()].map((c) => c.value)).toEqual(['LONG-A', 'LONG-A']);
+    expect(result.sheets[0].name).toBe('LONG-B');
+    expect(result.warnings).toEqual(['LONG-B']);
+  });
+
+  it('refuses strings before the begin, out of order, or not strings, and a stand-in for a string it was never sent (in cells, heads and the rest)', () => {
+    const msg = (first: number, list: unknown): StringsMessage => ({ v, type: 'strings', first, list: list as string[] });
+    rejects(() => new ResultAssembler(10).addStrings(msg(0, ['a'])));
+    rejects(() => begun().addStrings(msg(1, ['a'])));
+    rejects(() => begun().addStrings(msg(0, [5])));
+    const bad = { [STRING_KEY]: 4 };
+    rejects(() => begun(1).cellsChunk(cellsMsg(0, [], { entries: [['0:0', { value: bad }]] as never })));
+    rejects(() => begun(1).sheet(sheetMsg(0, 0, { sheet: { name: bad, cells: new Map() } as never })));
+    const a = begun(1);
+    a.sheet(sheetMsg(0, 0));
+    rejects(() => a.done(doneMsg(1, 0, { result: { warnings: [], x: bad } as never })));
   });
 });

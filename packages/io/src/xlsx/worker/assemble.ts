@@ -1,6 +1,7 @@
 import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
-import { isMap, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage } from './protocol';
+import { StringRestorer } from './intern';
+import { isMap, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage, type StringsMessage } from './protocol';
 
 /** A message that breaks the protocol (out of order, the wrong shape or counts that do not add up): the worker is not to be trusted, so the import fails (`worker-failed`). */
 const broken = (what: string): ImportError => new ImportError('worker-failed', `The import worker sent something unexpected (${what}).`);
@@ -24,6 +25,8 @@ export class ResultAssembler {
   /** The sheet cells are for now (the index never goes down). */
   private current = 0;
   private finished = false;
+  /** The long strings the worker sent once (`intern.ts`), put back wherever a message names one. */
+  private readonly strings = new StringRestorer();
 
   /** `maxCells`: the most cells the import may deliver over all sheets (the cell limit it ran with). */
   constructor(private readonly maxCells: number) {}
@@ -46,11 +49,16 @@ export class ResultAssembler {
     this.sheetsTotal = message.sheetsTotal;
   }
 
+  addStrings(message: StringsMessage): void {
+    if (this.sheetsTotal === undefined || !this.strings.add(message.first, message.list)) throw broken('strings');
+  }
+
   cellsChunk(message: CellsMessage): void {
     const { index, entries } = message;
     // a sheet's cells come once the zip is open (`begin`), for a sheet the workbook can have, never after a head, and never for an earlier sheet than the last
     if (this.sheetsTotal === undefined || this.sheets.length > 0 || !isCount(index) || index >= this.sheetsTotal || index < this.current || !Array.isArray(entries)) throw broken('cells');
     if (this.received + entries.length > this.maxCells) throw broken('more cells than the import limit allows');
+    if (this.strings.restore(entries) === undefined) throw broken('a string that is not in the table');
     this.current = index;
     let map = this.cells[index];
     if (map === undefined) map = this.cells[index] = new Map();
@@ -65,6 +73,7 @@ export class ResultAssembler {
     if (this.sheetsTotal === undefined || message.index !== this.sheets.length || message.index >= this.sheetsTotal || !isCount(message.cellCount) || !isObject(message.sheet) || !isMap(message.sheet.cells) || message.sheet.cells.size !== 0) {
       throw broken('sheet');
     }
+    if (this.strings.restore(message.sheet) === undefined) throw broken('a string that is not in the table');
     // (a key sent twice would leave the sheet with fewer cells than it declared)
     const map = this.cells[message.index] ?? new Map<string, SpreadsheetCell>();
     if (map.size !== message.cellCount) throw broken('a sheet whose cells are not the number it declared');
@@ -80,6 +89,7 @@ export class ResultAssembler {
     if (this.finished || !isObject(message.result) || message.sheets !== this.sheets.length || message.cells !== this.received || this.claimed !== this.received || !Array.isArray(message.result.warnings)) {
       throw broken('done');
     }
+    if (this.strings.restore(message.result) === undefined) throw broken('a string that is not in the table');
     this.finished = true;
     // the sheets first, as the reader's own result has them
     return { sheets: this.sheets, ...message.result };

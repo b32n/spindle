@@ -1,4 +1,5 @@
 import { toImportError } from '../../common/import-error';
+import { StringTable } from './intern';
 import { importXlsxInto } from '../reader';
 import {
   PROTOCOL_VERSION,
@@ -49,8 +50,15 @@ const failure = (code: ErrorMessage['code'], message: string): ErrorMessage => (
 async function run(request: ImportRequest, post: (message: WorkerMessage) => void): Promise<void> {
   const options = typeof request.options === 'object' && request.options !== null ? request.options : { chunkCells: undefined };
   const chunkCells = resolveChunkCells(options.chunkCells);
-  // the cells sent for each sheet
+  // the cells sent for each sheet, and the long strings sent so far (each goes once: `intern.ts`)
   const counts: number[] = [];
+  const table = new StringTable();
+  /** Posts `message` after the strings that it names (its payload is encoded first). */
+  const send = (message: WorkerMessage): void => {
+    const fresh = table.take();
+    if (fresh !== undefined) post({ v: PROTOCOL_VERSION, type: 'strings', first: fresh.first, list: fresh.list });
+    post(message);
+  };
   try {
     const result = await importXlsxInto(
       request.bytes,
@@ -63,19 +71,19 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
           for (const entry of cells) {
             entries.push(entry);
             if (entries.length >= chunkCells) {
-              post({ v: PROTOCOL_VERSION, type: 'cells', index, entries });
+              send({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
               entries = [];
             }
           }
-          if (entries.length > 0) post({ v: PROTOCOL_VERSION, type: 'cells', index, entries });
+          if (entries.length > 0) send({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
           counts[index] = cells.size;
         },
       }
     );
     // the sheets are final now: each one, without cells (an empty map in the same place, so its keys keep their order)
-    result.sheets.forEach((sheet, index) => post({ v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: counts[index], sheet }));
+    result.sheets.forEach((sheet, index) => send({ v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: counts[index], sheet: table.encode(sheet) }));
     const { sheets: kept, ...rest } = result;
-    post({ v: PROTOCOL_VERSION, type: 'done', result: rest, sheets: kept.length, cells: counts.reduce((n, c) => n + c, 0) });
+    send({ v: PROTOCOL_VERSION, type: 'done', result: table.encode(rest), sheets: kept.length, cells: counts.reduce((n, c) => n + c, 0) });
   } catch (e) {
     const error = toImportError(e);
     post(failure(error.code, error.message));

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { BYTES_PER_CELL } from '../read/limit-loss';
 import { DEFAULT_START_TIMEOUT_MS, DEFAULT_STALL_TIMEOUT_MS } from './client';
+import { MIN_INTERNED_CHARS } from './intern';
 import { DEFAULT_CHUNK_CELLS, MAX_CHUNK_CELLS, MIN_CHUNK_CELLS, PROTOCOL_VERSION } from './protocol';
 
 // The constants the worker's documentation quotes are the code's (a document that quotes a number the code has changed is wrong): pinned here.
@@ -21,8 +22,12 @@ describe('documentation/import-worker.md quotes the code', () => {
     expect(LOSS).toContain(`${BYTES_PER_CELL} bytes a cell`);
   });
 
+  it('says from how long a string goes through the table', () => {
+    expect(DOC).toContain(`(${group(MIN_INTERNED_CHARS)} characters or more)`);
+  });
+
   it('names every message type of the protocol and every error code the worker adds', () => {
-    for (const type of ['import', 'ready', 'begin', 'cells', 'sheet', 'done', 'error']) expect(DOC).toContain(`| \`${type}\``);
+    for (const type of ['import', 'ready', 'begin', 'strings', 'cells', 'sheet', 'done', 'error']) expect(DOC).toContain(`| \`${type}\``);
     for (const code of ['cancelled', 'worker-failed']) {
       expect(DOC).toContain(`\`${code}\``);
       expect(LOSS).toContain(`| \`${code}\``);

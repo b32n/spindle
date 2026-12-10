@@ -9,6 +9,7 @@ import type { ImportLimits } from '../../common/safe-zip';
 //   main -> worker   `import`   the package and its options; one per worker
 //   worker -> main   `ready`    the script has loaded and its handler is installed (before any other message)
 //                    `begin`    the zip is open and the workbook read: the most worksheets that will follow
+//                    `strings`  long strings, each sent once (`intern.ts`): the messages that follow carry `{ "\0s": number }` where one of them stood
 //                    `cells`    the next chunk of one worksheet's cells, at most `chunkCells` of them, as `[key, cell]` pairs in the reader's order; sent as soon as
 //                               the sheet is read, so the worker holds one sheet's cells at a time
 //                    `sheet`    one worksheet without its cells (`sheet.cells` is an empty `Map`) and how many cells it had (`cellCount`); all of them come after
@@ -60,6 +61,14 @@ export interface SheetMessage {
   sheet: SpreadsheetSheet;
 }
 
+export interface StringsMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: 'strings';
+  /** The number of the first string of `list` (the table grows by `list.length` each time, from 0). */
+  first: number;
+  list: string[];
+}
+
 export interface CellsMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'cells';
@@ -83,7 +92,7 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type WorkerMessage = ReadyMessage | BeginMessage | SheetMessage | CellsMessage | DoneMessage | ErrorMessage;
+export type WorkerMessage = ReadyMessage | BeginMessage | StringsMessage | SheetMessage | CellsMessage | DoneMessage | ErrorMessage;
 
 /** `chunkCells` as a whole number from `MIN_CHUNK_CELLS` to `MAX_CHUNK_CELLS`; anything else (absent, `NaN`, not a number) is the default. */
 export function resolveChunkCells(value: unknown): number {

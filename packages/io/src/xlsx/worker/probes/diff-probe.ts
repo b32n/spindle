@@ -28,7 +28,7 @@ const gc = (globalThis as { gc?: () => void }).gc;
 async function main(): Promise<void> {
   const { buildShape, SHAPES } = await import('../../read/hostile/shapes');
   const shapes = names.length > 0 ? names : (Object.keys(SHAPES) as ShapeName[]);
-  const results: Array<{ name: string; same: boolean; outcome: string; ms: number }> = [];
+  const results: Array<{ name: string; same: boolean; outcome: string; ms: number; peakRssMb: number }> = [];
   for (const name of shapes) {
     const bytes = await buildShape(name);
     const started = Date.now();
@@ -37,7 +37,7 @@ async function main(): Promise<void> {
     const worker = channelWorker();
     const viaWorker = await outcome(() => importXlsxInWorker(bytes, { createWorker: () => worker }));
     gc?.();
-    results.push({ name, same: direct === viaWorker && worker.terminated === 1, outcome: direct.slice(0, 120), ms: Date.now() - started });
+    results.push({ name, same: direct === viaWorker && worker.terminated === 1, outcome: direct.slice(0, 120), ms: Date.now() - started, peakRssMb: Math.round(process.resourceUsage().maxRSS / 1024) });
   }
   console.log(JSON.stringify({ results }));
 }

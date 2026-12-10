@@ -62,6 +62,7 @@ walks every message of every fixture and refuses anything else.
 | page to worker | `import` | the package bytes (a view of a larger buffer is copied alone) and `{ limits, memoryBudget, chunkCells }`; one per worker |
 | worker to page | `ready` | the script has loaded (before any other message): an error before it means "no worker", after it means "the import failed" |
 | | `begin` | the zip is open and the workbook is read: the most worksheets that follow |
+| | `strings` | long strings (1,024 characters or more), each sent once: the messages after it carry `{ "\0s": n }` where such a string was, and the page puts the one string back in each place. Without it a string that many places share (a number format code of megabytes that 900 cell formats name; a shared string that a million cells name) costs the page its length times the places, where on the calling thread it costs it once: a hostile file of a few KB made a worker result of several GB |
 | | `cells` | one sheet's next chunk of cells, as `[key, cell]` pairs in the reader's order; sent as soon as the sheet is read, so the worker holds one sheet's cells at a time |
 | | `sheet` | one worksheet without its cells and how many it had; all of them follow the last `cells`, because a sheet is final only when the whole package has been read |
 | | `done` | everything that is not a sheet (workbook, styles, strings, theme, warnings, loss, kept parts) and the totals |

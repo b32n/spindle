@@ -152,6 +152,9 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
         case 'begin':
           assembler.begin(message);
           return;
+        case 'strings':
+          assembler.addStrings(message);
+          return;
         case 'cells':
           assembler.cellsChunk(message);
           o.report({ phase: 'cells', sheetsDone: assembler.sheetsDone, sheetsTotal: assembler.total, cells: assembler.cellsReceived });
