@@ -13,5 +13,6 @@ export async function withFixedZipDates(bytes: Uint8Array): Promise<Uint8Array> 
   zip.forEach((_path, entry) => {
     entry.date = ZIP_DATE;
   });
+  // A loaded entry keeps its own compression method; `compression` only applies to entries that have none.
   return new Uint8Array(await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' }));
 }
