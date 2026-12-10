@@ -37,9 +37,9 @@ const { warnings } = await importFromXlsx(bytes, workbook);
 ```
 
 XLSX carries values, formulas, styles, number formats, merges, column widths,
-row heights, hidden rows/columns, freeze panes, hyperlinks and conditional formatting (the rules and their
-ranges and formulas follow inserts, deletes and sorts, and are written back; `Sheet.getConditionalFormats()` has them where
-they are now); charts and data validation are not carried over. The format-level readers/writers
+row heights, hidden rows/columns, freeze panes, hyperlinks, conditional formatting and data validation (the rules and their
+ranges and formulas follow inserts, deletes and sorts, and are written back; `Sheet.getConditionalFormats()` and
+`Sheet.getDataValidations()` have them where they are now; `Workbook.getDvChecker()` judges an entry and offers a list); charts are drawn read only from their cached values. The format-level readers/writers
 live in `@b32nio/spindle-shared/export/csv` and `@b32nio/spindle-io/xlsx` (a dependency of this package, loaded on first
 Open/Download). Everything runs locally.
 

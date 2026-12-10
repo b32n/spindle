@@ -3,7 +3,7 @@
   "items": [
     {
       "count": 1,
-      "effect": "approximated: a title is cut to 32 characters and a message to 255 (Excel's own limits for its dialog boxes)",
+      "effect": "approximated: a title is cut to 32 characters and a message to 255 (the limits the editor holds, taken from Excel's dialog boxes; not checked against Excel)",
       "id": "xlsx.dv.messageCut",
       "label": "validation title(s) or message(s) over Excel's limits",
       "state": "approximated",

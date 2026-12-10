@@ -8,7 +8,7 @@ import { isMain, NOT_XML, type XmlElement } from './xml';
 // What data validation (`dataValidations`, `dataValidation`) may hold in a file, as the schema of ECMA-376 defines it (CT_DataValidations, CT_DataValidation, ST_DataValidationType, ST_DataValidationOperator,
 // ST_DataValidationErrorStyle, ST_DataValidationImeMode; sml.xsd is the only text of the standard available to check against: the clause numbers of its prose are not quoted, and nothing here says what Excel
 // does with a value, D8). One module for the reader, the writer, the structural validator and the loss detector, so the four agree; `dv-values.test.ts` pins the lists to the allow-list made from the schema
-// (`schema/attributes.json`). The limits of a title (32 characters) and a message (255) are the ones of Excel's own dialog (not in the schema: UNVERIFIED against the standard's text).
+// (`schema/attributes.json`). The limits of a title (32 characters) and a message (255) are the ones Excel's own dialog is understood to have (not in the schema: UNVERIFIED against the standard's text).
 // ---------------------------------------------------------------------------
 
 /** `ST_DataValidationType`. */
@@ -32,7 +32,7 @@ export const DV_IME_MODES: ReadonlySet<string> = new Set<SpreadsheetDvImeMode>([
 /** The attributes of CT_DataValidation (the ones outside it are not modelled, and are not kept). */
 export const DV_ATTRIBUTES: ReadonlySet<string> = new Set(['type', 'errorStyle', 'imeMode', 'operator', 'allowBlank', 'showDropDown', 'showInputMessage', 'showErrorMessage', 'errorTitle', 'error', 'promptTitle', 'prompt', 'sqref']);
 
-/** The most characters of a title and of a message (Excel's own limits for the dialog). */
+/** The most characters of a title and of a message (the limits Excel's dialog is understood to have, UNVERIFIED). */
 export const MAX_DV_TITLE = 32;
 export const MAX_DV_MESSAGE = 255;
 /** The longest formula the reader reads (Excel's limit for a formula), and the most ranges one `dataValidation` keeps (as a conditional format block). */
@@ -125,7 +125,7 @@ export function parseDvSettings(attrs: Record<string, string>): { disablePrompts
   };
 }
 
-/** The most characters (of the text between the quotes) and items a list typed into a rule holds: Excel's limit for the Source box, and what a file's reader of the editor keeps as a list typed in (`sheets-core` `parseInlineList` is the same rule: a test holds them together). */
+/** The most characters (of the text between the quotes) and items a list typed into a rule holds: the limit of Excel's Source box as understood (UNVERIFIED), and what a file's reader of the editor keeps as a list typed in (`sheets-core` `parseInlineList` is the same rule: a test holds them together). */
 export const MAX_DV_TYPED_CHARS = 255;
 export const MAX_DV_TYPED_ITEMS = 128;
 

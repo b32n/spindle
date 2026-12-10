@@ -32,7 +32,7 @@ export const MAX_DV_FORMULA_COST = 40 * MAX_CF_FORMULA_COST;
 export const MAX_DV_WORK_PER_OP = 4_000_000;
 /** The looks at the ranges of rules one operation may make (a rule's range tested for a cell is one). */
 export const MAX_DV_PROBES_PER_OP = 5_000_000;
-/** The most items a list read from cells has (Excel's own limit for a list is 32,767 items). */
+/** The most items a list read from cells has (32,767 is the limit of a list as understood in Excel, UNVERIFIED; the editor reads 32,768). */
 export const MAX_DV_LIST_ITEMS = 32_768;
 /** The most options a dropdown shows, and the longest text of one (the rest is left out and counted). */
 export const MAX_DV_DROPDOWN_OPTIONS = 1000;
@@ -315,6 +315,8 @@ export function createDvChecker(host: DvHost, limits: Partial<DvLimits> = {}): D
     if (r.overRoom()) {
       status.tooExpensive++;
       skipped = 'tooExpensive';
+      // (a formula that asked for more room than a run has is too big to run, whatever the cell: it is not run again until the rules change)
+      compiled.set(formula, null);
       return NO_VALUE;
     }
     if (key !== undefined) results.set(key, value);

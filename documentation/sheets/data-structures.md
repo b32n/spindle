@@ -137,6 +137,8 @@ type FormatType =
 
 A sheet's conditional formats are a list of rules in `SheetConfig.cfRules` (read it with `Sheet.getCfRules()`, and where the ranges are now with `Sheet.getConditionalFormats()`). A rule is not edited cell by cell: the list is replaced whole when a file is opened (there is no manager UI), shared in a room as one flat key `cf:<id>` of the sheet's `meta` (collab schema 9) and written back to XLSX. What each kind does is in `documentation/sheets/conditional-formatting.md`.
 
+A sheet's data validations are a list of rules in `SheetConfig.dvRules` (read it with `Sheet.getDvRules()`, and where the ranges are now with `Sheet.getDataValidations()`), with the attributes of the file's list in `SheetConfig.dvSettings`. A rule (`DvRule`) is its type, operator, bound or list source (formulas in stable ids, or the items of a list typed in), flags and messages; the list is replaced whole when a file is opened (there is no manager UI), shared in a room as one flat key `dv:<id>` of the sheet's `meta` and `dvSettings` (collab schema 10), judged by `Workbook.getDvChecker()` and written back to XLSX. What each type does is in `documentation/sheets/data-validation.md`.
+
 ```typescript
 type CfRule = CfKind & {
   id: string;                  // unique on the sheet; the key the rule is shared under

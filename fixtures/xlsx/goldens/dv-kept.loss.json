@@ -13,7 +13,7 @@
     },
     {
       "count": 1,
-      "effect": "kept: the Excel 2010 rule (Excel writes a list that refers to another sheet in this form) is stored unchanged with the sheet's extensions and saved back; the editor does not enforce it or offer its list",
+      "effect": "kept: the Excel 2010 rule (the form a list that refers to another sheet is understood to be written in; UNVERIFIED) is stored unchanged with the sheet's extensions and saved back; the editor does not enforce it or offer its list",
       "id": "xlsx.dv.crossSheet",
       "label": "validation rule(s) in the Excel 2010 form (x14)",
       "state": "kept",

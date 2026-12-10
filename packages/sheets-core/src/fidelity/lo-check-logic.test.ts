@@ -160,7 +160,7 @@ describe('fillBigWorkbook', () => {
 
 describe('the D8 files that are a fixture edited and written again (S15)', () => {
   it('are numbered from 22 and named for what is done to them', () => {
-    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx', '39-svg-budget.xlsx', '40-charts-cached.xlsx', '41-cf-rules.xlsx', '42-cf-shifted.xlsx', '43-cf-rows-shrunk.xlsx', '44-cf-rows-gone.xlsx', '45-cf-sorted.xlsx', '46-cf-kept.xlsx', '47-cf-hostile.xlsx']);
+    expect(D8_EDITED.map((_, i) => editedArtifactName(i))).toEqual(['22-sparklines-shifted.xlsx', '23-tables-shifted.xlsx', '24-pivots-shifted.xlsx', '25-charts-shifted.xlsx', '26-sparklines-deleted.xlsx', '27-grid-objects.xlsx', '28-objects-shifted.xlsx', '29-objects-deleted.xlsx', '30-objects-partly-deleted.xlsx', '31-objects-keep-size.xlsx', '32-objects-absolute.xlsx', '33-objects-row-taller.xlsx', '34-objects-col-wider.xlsx', '35-objects-filter-twocell.xlsx', '36-objects-filter-onecell.xlsx', '37-objects-filter-absolute.xlsx', '38-objects-onecell-deleted.xlsx', '39-svg-budget.xlsx', '40-charts-cached.xlsx', '41-cf-rules.xlsx', '42-cf-shifted.xlsx', '43-cf-rows-shrunk.xlsx', '44-cf-rows-gone.xlsx', '45-cf-sorted.xlsx', '46-cf-kept.xlsx', '47-cf-hostile.xlsx', '48-dv-rules.xlsx', '49-dv-shifted.xlsx', '50-dv-rows-shrunk.xlsx', '51-dv-rows-gone.xlsx', '52-dv-kept.xlsx', '53-dv-hostile.xlsx']);
   });
 
   it('writes a different file for each of the three filter cases (one for each editAs, not one file under three names)', async () => {
@@ -267,13 +267,30 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
       // (what is kept as written is written back as it was: the four-stop scale, the formula the engine cannot calculate and the extension of the rule it applies)
       'cf-kept': [/<colorScale><cfvo type="min"\/><cfvo type="percentile" val="33"\/><cfvo type="percentile" val="67"\/><cfvo type="max"\/>/, /SPINDLE_NO_SUCH_FUNCTION\(E2\)/, /<z:note value="kept"\/>/],
       'cf-hostile': [/<definedName name="__proto__">/, /<conditionalFormatting sqref="A1:XFD1048576">/],
+      // (S18: no edit, the rules as the file had them with the file's inverted showDropDown, a typed list and the settings of the list; two rows and a column inserted: B4:B7 and the relative formula of the custom rule follows its cell)
+      'dv-rules': [/<dataValidations count="15" xWindow="12" yWindow="34">/, /<dataValidation type="list" showDropDown="1"[^>]*sqref="L2:L5"><formula1>"One,Two"<\/formula1>/, /<formula1>"Yes,No,Maybe"<\/formula1>/],
+      'dv-shifted': [/sqref="B4:B7"/, /<formula1>ISNUMBER\(K4\)<\/formula1>/],
+      // (rows 3 and 4 deleted: the ranges lose two rows)
+      'dv-rows-shrunk': [/sqref="A2:A3"/, /sqref="O2 O4:O5"/],
+      // (rows 2 to 5 deleted: the rules whose range was wholly in them are not written; the rule over two ranges keeps the one that was at O6:O7, now O2:O3)
+      'dv-rows-gone': [/<dataValidation type="list" allowBlank="1" showErrorMessage="1" sqref="O2:O3">/],
+      // (what is kept as written is written back as it was: the formulas the engine cannot calculate and the Excel 2010 validation in the extension list)
+      'dv-kept': [/<formula1>SPINDLE_NO_SUCH_FUNCTION\(\$A\$1\)<\/formula1>/, /<x14:dataValidation type="list"/, /<xm:f>Elsewhere!\$A\$1:\$A\$3<\/xm:f>/],
+      'dv-hostile': [/<definedName name="__proto__">/, /sqref="A1:XFD1048576"/],
     };
     for (const pattern of [expected[entry.name]].flat()) expect(text).toMatch(pattern);
+    if (entry.name === 'dv-rows-gone') {
+      expect(text).not.toMatch(/sqref="A2:A5"/);
+      expect(text).not.toMatch(/sqref="B2:B5"/);
+    }
     if (entry.name === 'cf-rows-gone') {
       expect(text).not.toMatch(/sqref="F5:F9"/);
       expect(text).not.toMatch(/<conditionalFormatting sqref="A2:A13"><cfRule type="cellIs"[^>]*operator="greaterThan"><formula>7<\/formula>/);
     }
     expect(warnings.filter((w) => w.startsWith('xlsx.cf.'))).toEqual([]);
+    // (what the editor leaves out of a validation is told: the hostile file's rules that are not valid are not in the model, so nothing is left out at the writer; the Excel 2010 form of dv-kept is told)
+    expect(warnings.filter((w) => w.startsWith('xlsx.dv.dropped'))).toEqual([]);
+    expect(warnings.filter((w) => w.startsWith('xlsx.dv.crossSheet'))).toHaveLength(entry.name === 'dv-kept' ? 1 : 0);
     expect(warnings.some((w) => w.startsWith('xlsx.images.svgOverBudget'))).toBe(entry.name === 'svg-budget');
     expect(warnings.filter((w) => w.startsWith('xlsx.charts.overBudget'))).toHaveLength(entry.name === 'charts-cached' ? 1 : 0);
     expect(warnings.filter((w) => w.startsWith('xlsx.objects.hidden'))).toHaveLength(entry.name === 'svg-budget' ? 3 : 0);

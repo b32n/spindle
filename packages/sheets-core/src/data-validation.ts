@@ -27,10 +27,10 @@ export const MAX_DV_RANGES_SHEET = 50_000;
 export const MAX_DV_FORMULA_CHARS = MAX_CF_FORMULA_CHARS;
 export const MAX_DV_AST_NODES = MAX_CF_AST_NODES;
 export const MAX_DV_AST_DEPTH = MAX_CF_AST_DEPTH;
-/** Longest list typed into a rule (characters of the text between the quotes as the file has it: Excel's own limit for the Source box), and most items it has. */
+/** Longest list typed into a rule (characters of the text between the quotes as the file has it: the limit of Excel's Source box as understood, UNVERIFIED), and most items it has. */
 export const MAX_DV_INLINE_CHARS = 255;
 export const MAX_DV_INLINE_ITEMS = 128;
-/** Longest title and longest message of a validation (characters: Excel's own limits for its dialog boxes). */
+/** Longest title and longest message of a validation (characters: the limits of Excel's dialog boxes as understood, UNVERIFIED). */
 export const MAX_DV_TITLE = 32;
 export const MAX_DV_MESSAGE = 255;
 

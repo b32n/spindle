@@ -316,6 +316,18 @@ export const SHAPES = {
   'cf-1000-prefixes-100k-raw': () => ({
     'xl/worksheets/sheet1.xml': `<worksheet ${MAIN_NS}${rep(1000, (i) => ` xmlns:p${i}="urn:p${i}"`)}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData><conditionalFormatting sqref="A1">${rep(100_000, (i) => `<cfRule type="colorScale" priority="${i + 1}">${CF_FOUR_STOPS}<extLst><ext uri="u"><p${i % 1000}:a/></ext></extLst></cfRule>`)}</conditionalFormatting></worksheet>`,
   }),
+  // data validations (S18): a million rules, a million and a hundred thousand ranges in one `sqref`, a million rules that are not valid, a rule whose formulas and messages are as long as can be, an extension list inside the list nested a hundred thousand deep
+  'dv-1m-rules': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<dataValidations count="1000000">${rep(1_000_000, (i) => `<dataValidation type="none" sqref="A${i + 1}"/>`)}</dataValidations>`) }),
+  'dv-1m-invalid': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<dataValidations count="1000000">${rep(1_000_000, (i) => `<dataValidation type="bogus" sqref="A${i + 1}"/>`)}</dataValidations>`) }),
+  'dv-100k-range-sqref': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<dataValidations count="1"><dataValidation type="none" sqref="${rep(100_000, (i) => `A${i + 1} `)}"/></dataValidations>`) }),
+  'dv-1m-range-sqref': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<dataValidations count="1"><dataValidation type="none" sqref="${rep(1_000_000, (i) => `B${i + 1} `)}"/></dataValidations>`) }),
+  'dv-long-text': () => ({
+    'xl/worksheets/sheet1.xml': cfSheet(`<dataValidations count="2000">${rep(2_000, (i) => `<dataValidation type="whole" errorTitle="${filler(5000)}" error="${filler(5000)}" promptTitle="${filler(5000)}" prompt="${filler(5000)}" sqref="A${i + 1}"><formula1>${filler(8000)}</formula1><formula2>${filler(8000)}</formula2></dataValidation>`)}</dataValidations>`),
+  }),
+  'dv-deep-ext': () => ({
+    'xl/worksheets/sheet1.xml': cfSheet(`<dataValidations count="2"><dataValidation type="none" sqref="A1"/><extLst><ext uri="u">${'<a>'.repeat(100_000)}</ext></extLst></dataValidations>`),
+  }),
+  'dv-deep-formula': () => ({ 'xl/worksheets/sheet1.xml': cfSheet(`<dataValidations count="1"><dataValidation type="custom" sqref="A1"><formula1>${'<a>'.repeat(100_000)}</formula1></dataValidation></dataValidations>`) }),
 } satisfies Record<string, () => Parts>;
 
 export type ShapeName = keyof typeof SHAPES;

@@ -390,8 +390,11 @@ describe('the bounds of an operation', () => {
   it('a formula that asks for more room than a run has (a text of a million characters) is not run: the entry is allowed and it is counted', () => {
     const fx = new DvFixture().add('custom', { f1: 'LEN(REPT("abcdefghij",90000))>0', flags: SHOW });
     const c = fx.checker();
-    expect(ok(c.check(0, 0, 'x'))).toBe(true);
-    expect(c.status.tooExpensive + c.status.overBudget + c.status.unevaluable).toBeGreaterThan(0);
+    expect(c.check(0, 0, 'x')).toMatchObject({ ok: true, note: 'tooExpensive' });
+    expect(c.status.tooExpensive).toBe(1);
+    // (it is not run again: it asked for more than a run has, for any cell)
+    expect(c.check(1, 0, 'x')).toMatchObject({ ok: true, note: 'unevaluable' });
+    expect(c.status.tooExpensive).toBe(1);
   });
 
   it('follows the rules when they change (a new rule is found without a new checker)', () => {

@@ -402,9 +402,9 @@ const { warnings } = await importFromXlsx(bytes, workbook);
 Carried over: values, formulas, cell styles, number formats, merged cells,
 column widths, row heights, hidden rows/columns, freeze panes, hyperlinks,
 conditional formatting (S17: applied when the grid is drawn, read only, and
-written back; `documentation/sheets/conditional-formatting.md`), and the
+written back; `documentation/sheets/conditional-formatting.md`), the data validations (S18: enforced and written back; `documentation/sheets/data-validation.md`) and the
 active sheet. Not carried over (kept as written where the editor can, see
-`documentation/import-loss.md`): charts, data validation, pivot tables. Anything the importer has to drop is reported in
+`documentation/import-loss.md`): pivot tables. Anything the importer has to drop is reported in
 `warnings`. Number formats are translated to and from Excel format codes
 (`xlsx-number-format.ts`).
 
