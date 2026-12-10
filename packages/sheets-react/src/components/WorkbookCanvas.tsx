@@ -600,27 +600,33 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   const openingStore = useMemo(() => createOpeningStore(), []);
   const openingRef = useRef<AbortController | null>(null);
   const handleCancelOpen = useCallback(() => openingRef.current?.abort(), []);
+  // an open still running when the canvas goes away is stopped: the worker is not left to finish unobserved
+  useEffect(() => () => openingRef.current?.abort(), []);
 
   const handleOpenFile = useCallback(async (file: File) => {
     if (openingRef.current !== null) return;
     const controller = (openingRef.current = new AbortController());
-    await openFile({
-      file,
-      workbook,
-      controller,
-      confirm: confirmImport,
-      options: { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createWorker: createImportWorker, memoryBudget: importMemoryBudget },
-      show: openingStore.set,
-      opened: (info) => {
-        // setData swapped every sheet; drop any state pointing into the old one.
-        setActiveCell(null);
-        setEditingCell(null);
-        setDimensionVersion((v) => v + 1);
-        onFileOpened?.(info);
-      },
-      failed: (err) => onFileError?.(err, 'open'),
-    });
-    openingRef.current = null;
+    // a host callback that throws must not leave Open or Cancel tied to this finished open
+    try {
+      await openFile({
+        file,
+        workbook,
+        controller,
+        confirm: confirmImport,
+        options: { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createWorker: createImportWorker, memoryBudget: importMemoryBudget },
+        show: openingStore.set,
+        opened: (info) => {
+          // setData swapped every sheet; drop any state pointing into the old one.
+          setActiveCell(null);
+          setEditingCell(null);
+          setDimensionVersion((v) => v + 1);
+          onFileOpened?.(info);
+        },
+        failed: (err) => onFileError?.(err, 'open'),
+      });
+    } finally {
+      openingRef.current = null;
+    }
   }, [workbook, onFileOpened, onFileError, confirmImport, importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createImportWorker, importMemoryBudget, openingStore]);
 
   const handleDownload = useCallback(async (format: SheetsExportFormat) => {

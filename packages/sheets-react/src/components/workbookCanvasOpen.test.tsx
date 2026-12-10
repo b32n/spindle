@@ -172,4 +172,66 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
     await open(await xlsxFile(2));
     expect(wb.getSheet().getCell(1, 1)?.value).toBe('text 1');
   });
+
+  it('is ready for the next Open after a host onFileError that throws', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    let calls = 0;
+    const m = mount(wb, {
+      onFileError: () => {
+        calls++;
+        throw new Error('host failed');
+      },
+    });
+    m.render();
+    await expect(open(new File([new Uint8Array([1, 2, 3, 4])], 'bad.xlsx'))).rejects.toThrow('host failed');
+    expect(calls).toBe(1);
+    await expect(open(new File([new Uint8Array([1, 2, 3, 4])], 'bad.xlsx'))).rejects.toThrow('host failed');
+    expect(calls).toBe(2);
+  });
+
+  it('is ready for the next Open after a host onFileOpened that throws: the throw is reported to onFileError, and when that throws too, to the caller', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const errors: Error[] = [];
+    let reporting = false;
+    const m = mount(wb, {
+      onFileOpened: () => {
+        throw new Error('opened failed');
+      },
+      onFileError: (e) => {
+        errors.push(e);
+        if (reporting) throw new Error('error handler failed');
+      },
+    });
+    m.render();
+    await open(await xlsxFile(2));
+    expect(errors.map((e) => e.message)).toEqual(['opened failed']);
+    reporting = true;
+    await expect(open(await xlsxFile(3))).rejects.toThrow('error handler failed');
+    await expect(open(await xlsxFile(4))).rejects.toThrow('error handler failed');
+    expect(errors).toHaveLength(3);
+  });
+
+  it('stops an open that is still running when the canvas goes away', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    wb.getSheet().setCellValue(0, 0, 'mine');
+    const opened: unknown[] = [];
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const m = mount(wb, {
+      onFileOpened: (i) => opened.push(i),
+      createImportWorker: () => {
+        const inner = channelWorker();
+        const post = inner.postMessage;
+        inner.postMessage = (message) => void held.then(() => post(message));
+        return inner;
+      },
+    });
+    const done = open(await xlsxFile(200));
+    await until(() => byId(m.render(), 'import-progress-cancel') !== undefined);
+    reset(); // the canvas unmounts: its effects clean up
+    release();
+    await done;
+    expect(opened).toEqual([]);
+    expect(wb.getSheet().getCell(0, 0)?.value).toBe('mine');
+  });
 });
