@@ -5,10 +5,12 @@ import { buildXlsx } from '../support/xlsx-package';
 
 // ---------------------------------------------------------------------------
 // S20: an .xlsx read in a Web Worker (`?importWorker=1`, the sheets demo's opt-in). The page shows where the open is (a polite status with the words and a Cancel
-// button), keeps answering while the worker has the file, Cancel leaves the workbook as it was, and a worker that cannot start falls back to reading on the page's
+// button), takes a click and a key while the worker has the file, Cancel leaves the workbook as it was, and a worker that cannot start falls back to reading on the page's
 // thread. The 100,000-row file is the size of the plan's scenario; its cells are numbers (the helper that builds the package keeps a list of the distinct texts).
 // Deterministic: a wrapper installed before the page loads holds back the worker's messages after the first chunk until the test lets them go, so "while the worker
-// is reading" is a state the test is in, not a moment it hopes to catch. Nothing here depends on how fast the box is.
+// is reading" is a state the test is in, not a moment it hopes to catch. Nothing here depends on how fast the box is. For the same reason S-IMP-01 does not measure
+// main-thread responsiveness (the page is idle while the messages are held): it proves the progress UI, Cancel and the editor's state. The plan's L10 (longest
+// main-thread task <= 200 ms) is not met by the worker alone: documentation/sheets/TODO.md, L10-IMPORT-MAIN-THREAD.
 // ---------------------------------------------------------------------------
 
 const ROWS = 100_000;
@@ -75,7 +77,7 @@ const made = (page: Page): Promise<number> =>
   page.evaluate(() => (window as unknown as { __gate: { made: number } }).__gate.made);
 
 test.describe('sheets: an .xlsx read in a worker (S20)', () => {
-  test('S-IMP-01 the 100,000-row file shows its progress with Cancel, the page answers meanwhile, and the data is there when it is done', async ({
+  test('S-IMP-01 the 100,000-row file shows its progress and a Cancel button while the worker holds it, the editor takes a click and a key meanwhile, and the data is there when it is done', async ({
     page,
   }) => {
     const errors = collectPageErrors(page);
@@ -101,7 +103,7 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     await expect(page.getByTestId('import-progress-cancel')).toHaveText('Cancel');
     expect(await made(page)).toBe(1);
 
-    // the worker holds the file; the page answers: a click selects a cell, a key moves the selection
+    // the worker holds the file (its messages are held, so the page is idle: this is the editor's state, not a timing): a click selects a cell, a key moves the selection
     await sheet.clickCell(4, 2);
     await expect(sheet.canvas).toHaveAttribute('data-active-cell', 'C5');
     await page.keyboard.press('ArrowDown');

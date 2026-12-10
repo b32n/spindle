@@ -73,6 +73,10 @@ the import ran with, the shape of every pair, the cells each head declares, the 
 supplied is not trusted with the editor's model. The result is the one `importXlsx` gives, key for key and `Map` entry for entry; a differential test over every file of `fixtures/xlsx`,
 `e2e/fixtures` and the oracle files, and over every hostile shape of the reader tests (in child processes), compares one digest of the whole result (loss items and warnings included) for the two paths.
 
+Two differences are by design. The digest is of values, key order and map order: it does not see object identity or frozenness, so an object the reader shares between two places (or freezes, as it does the
+parsed relationships) arrives as separate, unfrozen copies, because a message goes through structured clone; nothing in the editor depends on either. And the chunks are posted without waiting for the page to take the
+earlier ones, so the page's queue can hold the whole result: it is bounded by the cell limit and the memory budget below, not by a credit scheme (an open item in `documentation/sheets/TODO.md`).
+
 ## The memory budget
 
 `memoryBudget` (bytes) is turned into a cell limit at `BYTES_PER_CELL` (512) bytes a cell and applied as `maxTotalCells` when that is the lower of the two (never raised): 600 MiB is 1,228,800 cells.
@@ -83,4 +87,4 @@ It bounds the cells and the shared strings (which the cell limit bounds); the st
 ## What does not move
 
 The reader and the safe zip run in the worker. What the host does with the result runs on the page's thread: in the editor, the loss scan (`detectXlsxLoss`: it takes functions of the formula
-engine, which a worker does not have), building the workbook's model and loading it (`setData`). Their cost grows with the cells, and none of them yields. The longest task of each is in `documentation/sheets/TODO.md` (open items) with a repro.
+engine, which a worker does not have), building the workbook's model and loading it (`setData`). Their cost grows with the cells, and none of them yields, so the launch bar of a longest main-thread task of at most 200 ms (L10) is not met by the worker alone: `documentation/sheets/TODO.md` (L10-IMPORT-MAIN-THREAD) names what must move off the thread.
