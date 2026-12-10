@@ -71,6 +71,21 @@ describe('importXlsxInWorker: a worker', () => {
     await codeOf(second);
   });
 
+  it('sends a Node Buffer of the pool as a copy of just its bytes (a Buffer slice is a view of the pool)', async () => {
+    Buffer.allocUnsafe(8);
+    const pooled = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(pooled.byteOffset).toBeGreaterThan(0);
+    const worker = new FakeWorker();
+    const promise = importXlsxInWorker(pooled, { createWorker: () => worker });
+    const sent = (worker.posted[0] as { bytes: Uint8Array }).bytes;
+    worker.say({ v, type: 'error', code: 'corrupt', message: 'x' });
+    await codeOf(promise);
+    expect(sent.byteOffset).toBe(0);
+    expect(sent.buffer.byteLength).toBe(8);
+    expect(Buffer.isBuffer(sent)).toBe(false);
+    expect([...sent]).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  });
+
   it('passes the limits, the memory budget and the chunk size in the request', async () => {
     const worker = new FakeWorker();
     const promise = importXlsxInWorker(await smallBook(1, 1), { createWorker: () => worker, limits: { maxSheets: 3 }, memoryBudget: 1024, chunkCells: 9 });

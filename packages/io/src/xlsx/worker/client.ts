@@ -195,8 +195,8 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
 
     arm();
     try {
-      // a view of a larger buffer is copied alone (a clone of a view carries its whole buffer)
-      const own = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : bytes.slice();
+      // a view of a larger buffer is copied alone (a clone of a view carries its whole buffer; `slice` of a Node `Buffer` is a view of its pool, a `Uint8Array` copy is not)
+      const own = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : new Uint8Array(bytes);
       const request: ImportRequest = {
         v: PROTOCOL_VERSION,
         type: 'import',
