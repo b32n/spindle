@@ -212,7 +212,7 @@ sort of the numbers of a finished walk (up to 250,000 of them: a few tens of mil
 
 The statistics of a rule (the numbers of its ranges for top 10, above average, the ends and percentiles of a scale, a bar or an icon set, the counts of repeats) are made by WALKING the cells inside its ranges, which is charged to the frame
 (`CF_SCAN_CELL_COST` units a cell) and RESUMABLE: when the frame has no room left the walk stops where it is and the cells that need it wait (`status.overBudget`, `onInvalidate`); the next frame goes on from there, and the rule is
-applied once the walk is complete and never before. A big range therefore takes some frames to appear (a walk of 200,000 cells takes about twenty frames on the machine this was measured on; the figure is not a guarantee) and the
+applied once the walk is complete and never before. A big range therefore takes some frames to appear and the
 canvas stays usable meanwhile. Rules with the same ranges share one walk (the rules about repeats keep their own, as they count values). A walk is kept while the cells inside its ranges are as they were: the sheet keeps a log of
 the last cells that changed (512 of them, `getCellChangesSince`), and an edit of a cell outside the ranges, a change of a name or of the sheets, does not walk again; an edit inside, a change of the rules or of the order of rows and
 columns does, and so does an edit when the log no longer reaches back. A rule whose thresholds are formulas makes its thresholds again whenever anything changed (the formula may read a cell outside the ranges), without walking again.
