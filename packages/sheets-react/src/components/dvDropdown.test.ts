@@ -1,4 +1,4 @@
-import { DV_TYPE_AHEAD_MS, DV_VISIBLE_OPTIONS, cellBox, dropdownKey, dropdownWindow, findByPrefix, focusGrid, focusNextInDialog, listButtonLabel, listenForOpen, nextInDialog, pageDocument, tabInDialog, openDropdown, opensList, rememberFocus, truncatedNote, type DropdownState } from './dvDropdown';
+import { DV_TYPE_AHEAD_MS, DV_VISIBLE_OPTIONS, cellBox, dropdownKey, dropdownWindow, findByPrefix, wheelStart, DV_WHEEL_OPTIONS, focusGrid, focusNextInDialog, listButtonLabel, listenForOpen, nextInDialog, pageDocument, tabInDialog, openDropdown, opensList, rememberFocus, truncatedNote, type DropdownState } from './dvDropdown';
 
 const OPTIONS = ['Apple', 'apricot', 'Banana', 'Blueberry', 'Cherry', 'date', 'Elderberry'];
 const open = (current = '', options: readonly string[] = OPTIONS): DropdownState => openDropdown(options, current);
@@ -266,5 +266,32 @@ describe('the buttons of a dialog and the document of the page', () => {
     expect(pageDocument({ document: doc })).toBe(doc);
     expect(pageDocument({})).toBeUndefined();
     expect(pageDocument()).toBeUndefined();
+  });
+});
+
+describe('the wheel moves the window', () => {
+  it.each([
+    [100, 0, 1, DV_WHEEL_OPTIONS],
+    [100, 10, -1, 10 - DV_WHEEL_OPTIONS],
+    [100, 0, -1, 0],
+    [100, 91, 1, 92],
+    [100, 92, 1, 92],
+    [100, 5, 0, 5],
+    [5, 0, 1, 0],
+    [0, 0, 1, 0],
+    [100, 3.9, 100, 6],
+  ])('over %d options from %d with a delta of %d the window starts at %d', (total, start, delta, expected) => {
+    expect(wheelStart(total, start, delta)).toBe(expected);
+  });
+
+  it('reaches the last option of a thousand in a bounded number of turns', () => {
+    let start = 0;
+    let turns = 0;
+    while (start < 1000 - DV_VISIBLE_OPTIONS) {
+      start = wheelStart(1000, start, 120);
+      turns++;
+    }
+    expect(dropdownWindow(1000, -1, DV_VISIBLE_OPTIONS, start).end).toBe(1000);
+    expect(turns).toBeLessThan(400);
   });
 });

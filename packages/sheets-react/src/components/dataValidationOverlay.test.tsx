@@ -116,6 +116,44 @@ describe('the list', () => {
     expect(byId(t.render(), 'dv-listbox')).toEqual([]);
   });
 
+  it('is scrolled by the wheel to the options past the window, and a click on a late one chooses it; a key brings the active option back', () => {
+    const items = Array.from({ length: 30 }, (_, i) => `Item ${i + 1}`);
+    const t = setup([{ type: 'list', items, showErrorMessage: true }]);
+    (byId(t.render(), 'dv-list-button')[0].props.onClick as () => void)();
+    let tree = t.render();
+    expect(byId(tree, 'dv-option').map((o) => textOf(o))).toEqual(items.slice(0, 8));
+    const wheel = (deltaY: number): void => {
+      (byId(tree, 'dv-listbox')[0].props.onWheel as (e: unknown) => void)({ deltaY });
+      tree = t.render();
+    };
+    wheel(100);
+    expect(byId(tree, 'dv-option').map((o) => textOf(o))).toEqual(items.slice(3, 11));
+    // (the active option, the first, is out of the window: nothing is pointed at that is not there)
+    expect(byId(tree, 'dv-listbox')[0].props['aria-activedescendant']).toBeUndefined();
+    for (let i = 0; i < 12; i++) wheel(100);
+    const late = byId(tree, 'dv-option');
+    expect(late.map((o) => textOf(o))).toEqual(items.slice(22, 30));
+    expect(late[7].props['aria-posinset']).toBe(30);
+    wheel(-100);
+    expect(byId(tree, 'dv-option').map((o) => textOf(o))[0]).toBe('Item 20');
+    (byId(tree, 'dv-option')[2].props.onClick as () => void)();
+    expect(t.picked).toEqual([[{ row: 1, col: 0 }, 'Item 22']]);
+    expect(byId(t.render(), 'dv-listbox')).toEqual([]);
+  });
+
+  it('brings the window back to the active option on a key after the wheel', () => {
+    const items = Array.from({ length: 30 }, (_, i) => `Item ${i + 1}`);
+    const t = setup([{ type: 'list', items, showErrorMessage: true }]);
+    (byId(t.render(), 'dv-list-button')[0].props.onClick as () => void)();
+    let tree = t.render();
+    (byId(tree, 'dv-listbox')[0].props.onWheel as (e: unknown) => void)({ deltaY: 100 });
+    tree = t.render();
+    key(byId(tree, 'dv-listbox')[0], 'ArrowDown');
+    tree = t.render();
+    expect(byId(tree, 'dv-option').map((o) => textOf(o))).toEqual(items.slice(0, 8));
+    expect(byId(tree, 'dv-listbox')[0].props['aria-activedescendant']).toBe('dv-option-1');
+  });
+
   it('moves with the arrows, Home and End, and chooses with Enter: the cell is given the value and the list closes', () => {
     const t = setup([LIST]);
     (byId(t.render(), 'dv-list-button')[0].props.onClick as () => void)();

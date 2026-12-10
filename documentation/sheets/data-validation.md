@@ -91,7 +91,7 @@ event outside the button and the list, and keyboard movement of the grid is as i
 
 The items of a list read from cells are their values as text (a number is its text; the number format of the source cells is not applied: unowned, `TODO.md`), blank cells are no item, in the reading order of the range;
 the dropdown shows a window of eight options (`DV_VISIBLE_OPTIONS`) at a time, at most `MAX_DV_DROPDOWN_OPTIONS` of the list (each cut at `MAX_DV_OPTION_CHARS` characters) and says in a note, as text, how many it shows of how many
-(a list the checker reads only up to `MAX_DV_LIST_ITEMS` says "more than"); every item of the list up to that is still judged, shown or not.
+(a list the checker reads only up to `MAX_DV_LIST_ITEMS` says "more than"); the wheel of the mouse moves the window by three options (`DV_WHEEL_OPTIONS`) so that any option can be reached and clicked, and a key brings the active option back into it; every item of the list up to that is still judged, shown or not.
 
 The prompt of a rule that shows it (`showInputMessage` with a title or a message, and the sheet's `disablePrompts` off) shows under the selected cell as text in a status element.
 

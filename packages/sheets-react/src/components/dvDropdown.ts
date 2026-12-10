@@ -37,6 +37,16 @@ export function dropdownWindow(total: number, active: number, size: number = DV_
   return { start, end: start + len };
 }
 
+/** How many options a notch of the mouse wheel moves the window. */
+export const DV_WHEEL_OPTIONS = 3;
+
+/** The start of the window after a turn of the wheel (`deltaY` positive: down) from `start`, kept inside the list: a window of `size` options of `total`. */
+export function wheelStart(total: number, start: number, deltaY: number, size: number = DV_VISIBLE_OPTIONS): number {
+  const last = Math.max(0, Math.floor(total) - Math.max(1, Math.floor(size)));
+  const step = deltaY > 0 ? DV_WHEEL_OPTIONS : deltaY < 0 ? -DV_WHEEL_OPTIONS : 0;
+  return Math.min(last, Math.max(0, Math.floor(start) + step));
+}
+
 /** The index of the first option from `from` (wrapping) whose text starts with `prefix` without regard to case, or -1. */
 export function findByPrefix(options: readonly string[], prefix: string, from: number): number {
   const p = prefix.toLowerCase();

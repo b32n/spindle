@@ -1,11 +1,11 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { columnIndexToLabel, type SheetImpl, type WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { gridHiddenRows } from './sheetView';
-import { cellBox, dropdownKey, dropdownWindow, focusGrid, listButtonLabel, listenForOpen, openDropdown, truncatedNote, type DropdownState, type GridBox } from './dvDropdown';
+import { DV_VISIBLE_OPTIONS, cellBox, dropdownKey, dropdownWindow, focusGrid, listButtonLabel, listenForOpen, openDropdown, truncatedNote, wheelStart, type DropdownState, type GridBox } from './dvDropdown';
 
 // The list dropdown and the input prompt of the active cell (S18): DOM over the canvas, like the remote selections and the objects. What is shown is `dvDropdown.ts` (as data) and the checker of the workbook; this only turns it
 // into elements. Every text is a text node (an option is the file's, a message is the file's: never markup). The list is an ARIA listbox that has the focus while it is open (arrows, Home, End, Enter, Escape, type-ahead),
-// opened by its button (a click) or by Alt and the down arrow on the grid, and it gives the focus back to the grid when it closes, so moving with the keyboard is what it was. It shows `DV_VISIBLE_OPTIONS` options at a time,
+// opened by its button (a click) or by Alt and the down arrow on the grid, and it gives the focus back to the grid when it closes, so moving with the keyboard is what it was. It shows `DV_VISIBLE_OPTIONS` options at a time (the wheel of the mouse moves the window, a key brings the active option into it),
 // and says when the list has more than the checker holds for a dropdown.
 
 export interface DataValidationOverlayProps {
@@ -34,7 +34,7 @@ export function DataValidationOverlay(props: DataValidationOverlayProps): React.
   const { workbook, sheet, activeCell, editing, readOnly, onPick, now = Date.now } = props;
   const [, setTick] = useState(0);
   // (the list belongs to the cell it was opened on: when the active cell is another, it is closed)
-  const [opened, setOpened] = useState<{ key: string; state: DropdownState | undefined } | undefined>(undefined);
+  const [opened, setOpened] = useState<{ key: string; state: DropdownState | undefined; top?: number } | undefined>(undefined);
   const root = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
 
@@ -105,7 +105,13 @@ export function DataValidationOverlay(props: DataValidationOverlayProps): React.
   if (activeCell === null || place === undefined || (prompt === undefined && !canOpen)) return <div ref={root} data-testid="dv-overlay" style={{ display: 'none' }} />;
   const view = { position: 'absolute' as const, left: props.headerWidth, top: props.headerHeight, width: Math.max(0, props.width - props.headerWidth), height: Math.max(0, props.height - props.headerHeight), overflow: 'hidden' as const, pointerEvents: 'none' as const, zIndex: 6 };
   const local = { x: place.x - props.headerWidth, y: place.y - props.headerHeight };
-  const win = list === undefined ? undefined : dropdownWindow(list.options.length, list.active);
+  // (the window follows the active option; a turn of the wheel moves it off, and the next key brings it back)
+  const top = opened?.key === cellKey ? opened.top : undefined;
+  const win = list === undefined ? undefined : top === undefined ? dropdownWindow(list.options.length, list.active) : dropdownWindow(list.options.length, -1, DV_VISIBLE_OPTIONS, top);
+  const onWheel = (e: React.WheelEvent): void => {
+    const shown = win as { start: number };
+    setOpened({ key: cellKey, state: list, top: wheelStart((list as DropdownState).options.length, shown.start, e.deltaY) });
+  };
   const idOf = (i: number): string => `dv-option-${i}`;
   return (
     <div ref={root} data-testid="dv-overlay" style={view}>
@@ -143,12 +149,13 @@ export function DataValidationOverlay(props: DataValidationOverlayProps): React.
           tabIndex={-1}
           data-testid="dv-listbox"
           aria-label={`Values for ${name}`}
-          aria-activedescendant={idOf(list.active)}
+          aria-activedescendant={list.active >= win.start && list.active < win.end ? idOf(list.active) : undefined}
           onKeyDown={onListKey}
+          onWheel={onWheel}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setList(undefined);
           }}
-          style={{ position: 'absolute', left: local.x, top: local.y + place.h, minWidth: place.w, maxWidth: 320, pointerEvents: 'auto', background: '#fff', border: '1px solid #888', boxShadow: '0 2px 6px rgba(0,0,0,.25)', font: '13px sans-serif', color: '#111', outline: 'none' }}
+          style={{ position: 'absolute', left: local.x, top: local.y + place.h, minWidth: place.w, maxWidth: 320, pointerEvents: 'auto', background: '#fff', border: '1px solid #888', boxShadow: '0 2px 6px rgba(0,0,0,.25)', font: '13px sans-serif', color: '#111', outline: 'none', overscrollBehavior: 'contain' }}
         >
           {list.options.slice(win.start, win.end).map((option, k) => {
             const i = win.start + k;
