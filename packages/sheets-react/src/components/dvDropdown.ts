@@ -168,3 +168,15 @@ export function nextInDialog<T>(nodes: readonly T[], active: unknown, back: bool
   const at = nodes.indexOf(active as T);
   return nodes[at < 0 ? 0 : (at + (back ? nodes.length - 1 : 1)) % nodes.length];
 }
+
+/** Move the focus to the next button of a modal dialog (the one before for `back`); `false` when the dialog has none, and nothing was done. `active` is what has the focus now. */
+export function focusNextInDialog(root: { querySelectorAll(selector: 'button'): ArrayLike<Focusable> } | null | undefined, active: unknown, back: boolean): boolean {
+  const go = nextInDialog(Array.from(root?.querySelectorAll('button') ?? []), active, back);
+  if (go === undefined) return false;
+  go.focus();
+  return true;
+}
+
+/** The document of a page, or nothing for a host that has none (a test under node): what the dialog reads the focus from. */
+export const pageDocument = (host: { document?: { activeElement: unknown } } = globalThis as { document?: { activeElement: unknown } }): { activeElement: Focusable | null } | undefined =>
+  host.document as { activeElement: Focusable | null } | undefined;

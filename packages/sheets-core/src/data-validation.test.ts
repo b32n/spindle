@@ -53,6 +53,10 @@ describe('a list typed into a rule', () => {
     expect(parseInlineList(text)).toBeUndefined();
   });
 
+  it('is a formula when it has 129 items in 255 characters or fewer (128 commas)', () => {
+    expect(parseInlineList(`"${','.repeat(MAX_DV_INLINE_ITEMS)}"`)).toBeUndefined();
+  });
+
   it('is a formula when it is over what a typed list holds: 256 characters, or 129 items', () => {
     expect(parseInlineList('"' + 'x'.repeat(MAX_DV_INLINE_CHARS + 1) + '"')).toBeUndefined();
     expect(parseInlineList(`"${Array.from({ length: MAX_DV_INLINE_ITEMS + 1 }, () => 'a').join(',')}"`)).toBeUndefined();
@@ -238,6 +242,10 @@ describe('the formulas of a rule', () => {
     expect(dvFormulasOf(changed).map((x) => x.text)).toEqual(['1!', '2!']);
     expect(mapDvFormulas({ id: ID(1), ranges: [R], type: 'none' }, () => f('x'))).toMatchObject({ type: 'none' });
     expect(mapDvFormulas({ ...rule, formula2: undefined }, (x) => ({ ...x, text: 'z' })).formula2).toBeUndefined();
+    // (only a second formula: a rule the model does not hold, mapped as it is)
+    const second = mapDvFormulas({ id: ID(1), ranges: [R], type: 'none', formula2: f('2') } as DvRule, (x) => ({ ...x, text: 'z' }));
+    expect(second.formula1).toBeUndefined();
+    expect(second.formula2?.text).toBe('z');
   });
 
   it('maps only the trees (a formula without one is as it is), and a tree it leaves alone is the same rule', () => {

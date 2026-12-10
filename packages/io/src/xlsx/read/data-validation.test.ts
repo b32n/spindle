@@ -131,6 +131,18 @@ describe('what is not a rule', () => {
     expect(warnings.join('\n')).toMatch(/2 extension list\(s\) or foreign element\(s\) of the data validations were not kept/);
   });
 
+  it('does not read a dataValidation of another namespace as a rule, and counts it as an element of the list that is not kept', () => {
+    const { sheet, warnings } = read(list(`<x:dataValidation xmlns:x="urn:o" type="none" sqref="A1"/><dataValidation type="none" sqref="B1"/>`));
+    expect(sheet.dataValidations).toHaveLength(1);
+    expect(warnings.join('\n')).toMatch(/1 extension list\(s\) or foreign element\(s\)/);
+  });
+
+  it('keeps no more of a formula than a formula may have: a text far over it is cut and the rule is too long', () => {
+    const { sheet, warnings } = read(list(`<dataValidation type="custom" sqref="A1">${f1('y'.repeat(30_000))}</dataValidation>`));
+    expect(sheet.dataValidations).toBeUndefined();
+    expect(warnings.join('\n')).toMatch(/formula over 8192 characters/);
+  });
+
   it('reads a list of another namespace as none, and a second list as it is (the first one stays: the sheet reader keeps one)', () => {
     expect(read(`<x:dataValidations xmlns:x="urn:o"><x:dataValidation type="none" sqref="A1"/></x:dataValidations>`).sheet.dataValidations).toBeUndefined();
     const twice = read(list(`<dataValidation type="none" sqref="A1"/>`) + list(`<dataValidation type="none" sqref="B1"/>`));

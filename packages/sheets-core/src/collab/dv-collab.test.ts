@@ -1,6 +1,10 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import * as Y from 'yjs';
 import { InMemoryProvider, __resetInMemoryRooms, type CollabIdentity } from '@b32nio/spindle-shared';
 import { MAX_DV_RANGES_SHEET, MAX_DV_RULES_PER_SHEET, MAX_DV_RULES_ROOM, dvFormulasOf, sanitizeDvRule, type DvRule } from '../data-validation';
+import { importFromXlsx } from '../export/xlsx';
+import { roomDvItem } from '../export/xlsx-data-validation';
 import { renderStableAst, type StableFormulaNode } from '../formula-parser/stable-ast';
 import type { SheetImpl } from '../sheet';
 import { DvFixture } from '../test-support/dv-fixtures';
@@ -213,6 +217,57 @@ describe('schema 10: the rules in the Y layout', () => {
     stampSchemaVersion(ydoc);
     stampSchemaVersion(ydoc);
     expect(readSchemaVersion(ydoc)).toBe(10);
+  });
+});
+
+describe('a file opened into a room replaces the shared rules', () => {
+  const FIXTURES = path.resolve(__dirname, '../../../../fixtures/xlsx');
+  const load = (name: string): Uint8Array => new Uint8Array(fs.readFileSync(path.join(FIXTURES, name)));
+
+  it('the rules of the file are the room’s for every peer, in one transaction, the keys of the rules that were there are gone, and the stamp is 10', async () => {
+    const a = book();
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'dv-replace' });
+    const b = new WorkbookImpl('b', 'B');
+    const hb = await b.attachCollab(new InMemoryProvider(), identity('B'), { roomId: 'dv-replace' });
+    await same([a, b]);
+    expect(dvKeys(metaOf(ha.ydoc, a))).toHaveLength(3);
+    ha.ydoc.getMap('meta').set('schemaVersion', 9);
+    await importFromXlsx(load('dv-rules.xlsx'), a);
+    await same([a, b]);
+    expect(sheetOf(b).getDvRules()).toHaveLength(15);
+    expect(sheetOf(b).getDvRules()).toEqual(sheetOf(a).getDvRules());
+    expect(readSchemaVersion(hb.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
+    // (the old keys are gone with the old generation: what the room holds is the file's rules and nothing else)
+    expect(dvKeys(metaOf(hb.ydoc, b))).toHaveLength(15);
+    expect(sheetOf(b).getDvSettings()).toEqual({ xWindow: 12, yWindow: 34 });
+    expect(b.getDvChecker(sheetOf(b).id).check(1, 0, 'Perhaps').ok).toBe(false);
+    [ha, hb].forEach((h) => h.detach());
+  });
+
+  it('a file opened into a room whose rules are over the room’s cap says what it left out with the other items of the open', async () => {
+    const rule = (n: number) => ({ ranges: [{ startRow: n, startCol: 0, endRow: n, endCol: 0 }], type: 'none' as const });
+    const sheets = Array.from({ length: 5 }, (_, i) => ({ name: `S${i}`, cells: new Map(), dataValidations: Array.from({ length: 4001 }, (_, n) => rule(n)) }));
+    const { exportXlsx } = await import('@b32nio/spindle-io/xlsx');
+    const bytes = await exportXlsx({ sheets });
+    const a = new WorkbookImpl('a', 'A');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'dv-open-over' });
+    const { loss } = await importFromXlsx(bytes, a);
+    expect(loss.items.find((i) => i.id === 'xlsx.package.sizeLimit' && /shared workbook/.test(i.label))).toMatchObject({ count: 5, where: ['S4'], state: 'lost' });
+    expect([...a.sheets.values()].map((s) => (s as SheetImpl).getDvRules().length)).toEqual([4001, 4001, 4001, 4001, 3996]);
+    ha.detach();
+  });
+
+  it('leaves the rules over the cap out of the shared workbook (the first ones of the first sheets stay) and says so under xlsx.package.sizeLimit', async () => {
+    const a = new WorkbookImpl('a', 'A');
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: 'dv-cap-open' });
+    const { loss } = await importFromXlsx(load('dv-rules.xlsx'), a);
+    expect(loss.items.some((i) => i.id === 'xlsx.package.sizeLimit' && /shared workbook/.test(i.label))).toBe(false);
+    // (the cap is the room's: 20,000; a small one is given to the helper that makes the item)
+    const left = a._capDvForRoom(10);
+    expect(left).toEqual({ count: 6, where: ['Rules', 'Quiet'] });
+    expect(roomDvItem(left as { count: number; where: string[] }, 10)).toMatchObject({ id: 'xlsx.package.sizeLimit', count: 6, state: 'lost' });
+    expect(sheetOf(a).getDvRules()).toHaveLength(10);
+    ha.detach();
   });
 });
 

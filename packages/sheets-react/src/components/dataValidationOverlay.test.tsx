@@ -51,9 +51,13 @@ describe('what is shown', () => {
     expect(byId(t.render({ activeCell: { row: 1, col: 0 } }), 'dv-list-button')).toEqual([]);
   });
 
-  it('is nothing for a list the file hides the arrow of, a list with no items, and a list that is an error', () => {
+  it('is nothing for a list the file hides the arrow of, and has a button for a list that is an error that opens nothing (the items are read when it is opened)', () => {
     expect(byId(setup([{ ...LIST, hideDropDown: true }]).render(), 'dv-list-button')).toEqual([]);
-    expect(byId(setup([{ type: 'list', formula1: { text: '$F$1:$F$3', ast: { type: 'range', rangeRef: { start: { rowId: 'x', colId: 'y', rowAbsolute: true, colAbsolute: true }, end: { rowId: 'x', colId: 'y', rowAbsolute: true, colAbsolute: true } } } as never } }]).render(), 'dv-list-button')).toEqual([]);
+    const t = setup([{ type: 'list', formula1: { text: '1/0', ast: { type: 'operator', operator: '/', left: { type: 'number', value: 1 }, right: { type: 'number', value: 0 } } as never } }]);
+    const tree = t.render();
+    expect(byId(tree, 'dv-list-button')).toHaveLength(1);
+    (byId(tree, 'dv-list-button')[0].props.onClick as () => void)();
+    expect(byId(t.render(), 'dv-listbox')).toEqual([]);
   });
 
   it('has a button at the right edge of the cell, named for it, that opens a listbox, and none while the cell is edited', () => {

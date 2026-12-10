@@ -963,6 +963,13 @@ describe('conditional formatting, validation, comments and links', () => {
     expect(item(await full(bytes), 'xlsx.dataValidation')).toBeUndefined();
   });
 
+  it('counts a dataValidation of another namespace in the list as an element that cannot be kept, and does not read it as a rule', async () => {
+    const bytes = await build({
+      sheets: [{ name: 'V', tail: '<dataValidations count="2"><x:dataValidation xmlns:x="urn:other" type="wholeNumber" sqref="A1"/><dataValidation type="none" sqref="A2"/></dataValidations>' }],
+    });
+    expect(item(await detectXlsxLoss(bytes), 'xlsx.dv.unsupported')).toMatchObject({ count: 1, where: ['V'], state: 'lost' });
+  });
+
   it('counts a validation whose formula is over the host’s bound under xlsx.package.sizeLimit, and a formula over the reader’s own bound too (not kept either way), once for each rule', async () => {
     const bytes = await build({
       sheets: [

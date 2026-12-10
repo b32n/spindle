@@ -41,6 +41,8 @@ test.describe('sheets: data validation', () => {
     await page.getByRole('button', { name: 'Show the list of values for A2' }).click();
     const list = page.getByRole('listbox', { name: 'Values for A2' });
     await expect(list.getByRole('option')).toHaveText(['Yes', 'No', 'Maybe']);
+    // (the list has the focus: the keys below are its own)
+    await expect(list).toBeFocused();
     // a value is picked with the keyboard: the cell is given it, and the list closes
     await page.keyboard.press('ArrowDown');
     await page.keyboard.press('Enter');
@@ -74,7 +76,7 @@ test.describe('sheets: data validation', () => {
     await expect(page.getByTestId('dv-prompt')).toContainText('Pick one of the three.');
     await page.keyboard.press('Alt+ArrowDown');
     const list = page.getByRole('listbox', { name: 'Values for A4' });
-    await expect(list).toBeVisible();
+    await expect(list).toBeFocused();
     await page.keyboard.type('m');
     await expect(list.getByRole('option', { selected: true })).toHaveText('Maybe');
     // Escape closes it without choosing, and the grid has the focus again: the arrow keys move the selection
@@ -86,6 +88,7 @@ test.describe('sheets: data validation', () => {
     // opened again and chosen with Enter
     await page.keyboard.press('ArrowUp');
     await page.keyboard.press('Alt+ArrowDown');
+    await expect(list).toBeFocused();
     await page.keyboard.type('y');
     await page.keyboard.press('Enter');
     await sheet.expectValue(3, 0, 'Yes');

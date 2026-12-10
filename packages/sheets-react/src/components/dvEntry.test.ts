@@ -1,6 +1,6 @@
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import type { DvRule, SheetImpl } from '@b32nio/spindle-sheets-core';
-import { MAX_NOTICE_CHARS, dvChoices, dvOutcome, dvToldOf, judgePasted, judgeTyped, type DvStyle } from './dvEntry';
+import { MAX_NOTICE_CHARS, dvChoices, dvOutcome, dvToldOf, judgePasted, judgeTyped, writePicked, type DvStyle } from './dvEntry';
 
 function book(rules: Array<Partial<DvRule> & { type: DvRule['type'] }>, rows = 50): { wb: WorkbookImpl; sheet: SheetImpl } {
   const wb = new WorkbookImpl('b', 'B');
@@ -126,5 +126,20 @@ describe('a paste of text', () => {
     const broken = Object.assign(Object.create(wb), { getDvChecker: () => { throw new Error('x'); } }) as WorkbookImpl;
     expect(judgePasted(broken, undefined, cells(['99', '98'])).allowed).toHaveLength(2);
     expect(judgeTyped(broken, undefined, 0, 0, '99')).toEqual({ action: 'write' });
+  });
+});
+
+describe('a value chosen from a list', () => {
+  it('is entered as a typed entry, except that text starting with = is the text and never a formula', () => {
+    const { wb } = book([]);
+    const applied: Array<[number, number, string]> = [];
+    const apply = (row: number, col: number, raw: string): void => void applied.push([row, col, raw]);
+    writePicked(wb, apply, { row: 0, col: 0 }, 'Apple');
+    writePicked(wb, apply, { row: 1, col: 0 }, '5');
+    writePicked(wb, apply, { row: 2, col: 0 }, '=1+1');
+    writePicked(wb, apply, { row: 3, col: 0 }, ' =1+1');
+    expect(applied).toEqual([[0, 0, 'Apple'], [1, 0, '5'], [3, 0, ' =1+1']]);
+    expect(wb.getCell(undefined, 2, 0)?.value).toBe('=1+1');
+    expect(wb.getCell(undefined, 2, 0)?.formula).toBeUndefined();
   });
 });

@@ -105,8 +105,7 @@ function messageOf(value: unknown, max: number): string | undefined | { why: str
 }
 
 /** One rule as its element, or the reason it cannot be written (a string). */
-function ruleXml(rule: unknown, sqref: string, drop: (what: string) => void): string | { why: string } {
-  if (typeof rule !== 'object' || rule === null) return { why: 'it is not a rule' };
+function ruleXml(rule: object, sqref: string, drop: (what: string) => void): string | { why: string } {
   const r = rule as Partial<SpreadsheetDataValidation>;
   const type = r.type;
   if (typeof type !== 'string' || !DV_TYPES.has(type)) return { why: `its type is not one of the file format's (${String(type).slice(0, 20)})` };
@@ -180,7 +179,7 @@ export function dataValidationsXml(rules: unknown, settings: unknown, ctx: DvWri
       usable = [];
       return;
     }
-    const made = ruleXml(rule, usable.map(ref).join(' '), drop);
+    const made = ruleXml(rule as object, usable.map(ref).join(' '), drop);
     if (typeof made !== 'string') {
       drop(`${made.why}; it was left out.`);
       return;

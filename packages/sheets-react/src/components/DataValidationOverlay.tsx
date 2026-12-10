@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { columnIndexToLabel, type SheetImpl, type WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { gridHiddenRows } from './sheetView';
 import { cellBox, dropdownKey, dropdownWindow, focusGrid, listButtonLabel, listenForOpen, openDropdown, truncatedNote, type DropdownState, type GridBox } from './dvDropdown';
@@ -49,19 +49,27 @@ export function DataValidationOverlay(props: DataValidationOverlayProps): React.
   const setList = useCallback((state: DropdownState | undefined): void => setOpened({ key: cellKey, state }), [cellKey]);
 
   const checker = activeCell === null ? undefined : workbook.getDvChecker(sheet.id);
-  const offered = activeCell === null ? undefined : checker?.options(activeCell.row, activeCell.col);
+  // (what is asked for each frame is cheap: the rule of the cell and its prompt. The items of a list are read when the list is opened, and for the note of an open one)
+  const rule = activeCell === null ? undefined : checker?.ruleAt(activeCell.row, activeCell.col);
+  const hasList = rule?.type === 'list' && rule.hideDropDown !== true;
   const prompt = activeCell === null ? undefined : checker?.prompt(activeCell.row, activeCell.col);
-  const place = activeCell === null || (prompt === undefined && offered === undefined) ? undefined : cellBox(sheet, activeCell, props, gridHiddenRows(sheet, workbook));
+  const place = activeCell === null || (prompt === undefined && !hasList) ? undefined : cellBox(sheet, activeCell, props, gridHiddenRows(sheet, workbook));
+  const offered = list === undefined || activeCell === null ? undefined : checker?.options(activeCell.row, activeCell.col);
   const name = activeCell === null ? '' : `${columnIndexToLabel(activeCell.col)}${activeCell.row + 1}`;
-  const canOpen = readOnly !== true && offered !== undefined && offered.options.length > 0 && place !== undefined;
+  const canOpen = readOnly !== true && hasList && place !== undefined;
 
   const toGrid = useCallback((): void => focusGrid(root.current?.parentElement), []);
 
+  // (`open` is offered only while the active cell has a list to open, and the list only while it is open: `cell` and `list` are there when they are used)
+  const cell = activeCell as { row: number; col: number };
   const open = useCallback((): void => {
-    if (activeCell === null || offered === undefined) return;
-    const current = workbook.getCell(sheet.id, activeCell.row, activeCell.col)?.value;
-    setList(openDropdown(offered.options, current === null || current === undefined ? '' : String(current)));
-  }, [activeCell, offered, workbook, sheet, setList]);
+    const at = activeCell as { row: number; col: number };
+    // (a list that is an error, or is empty, has nothing to open)
+    const items = workbook.getDvChecker(sheet.id).options(at.row, at.col);
+    if (items === undefined || items.options.length === 0) return;
+    const current = workbook.getCell(sheet.id, at.row, at.col)?.value;
+    setList(openDropdown(items.options, current === null || current === undefined ? '' : String(current)));
+  }, [activeCell, workbook, sheet, setList]);
 
   const close = useCallback((): void => {
     setList(undefined);
@@ -72,20 +80,18 @@ export function DataValidationOverlay(props: DataValidationOverlayProps): React.
   useEffect(() => listenForOpen(root.current?.parentElement as GridBox | null | undefined, canOpen, open), [canOpen, open]);
 
   // the list has the focus while it is open
-  useEffect(() => {
-    if (list !== undefined) box.current?.focus({ preventScroll: true });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list === undefined]);
+  const isOpen = list !== undefined;
+  useLayoutEffect(() => {
+    if (isOpen) box.current?.focus({ preventScroll: true });
+  }, [isOpen]);
 
   const choose = (index: number): void => {
-    if (activeCell === null || list === undefined || index < 0 || index >= list.options.length) return;
-    onPick(activeCell, list.options[index]);
+    onPick(cell, (list as DropdownState).options[index]);
     close();
   };
 
   const onListKey = (e: React.KeyboardEvent): void => {
-    if (list === undefined) return;
-    const next = dropdownKey(list, e, now());
+    const next = dropdownKey(list as DropdownState, e, now());
     if (!next.handled && next.action.type === 'none') return;
     if (next.handled) {
       e.preventDefault();
@@ -137,7 +143,7 @@ export function DataValidationOverlay(props: DataValidationOverlayProps): React.
           tabIndex={-1}
           data-testid="dv-listbox"
           aria-label={`Values for ${name}`}
-          aria-activedescendant={list.active >= 0 ? idOf(list.active) : undefined}
+          aria-activedescendant={idOf(list.active)}
           onKeyDown={onListKey}
           onBlur={(e) => {
             if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setList(undefined);

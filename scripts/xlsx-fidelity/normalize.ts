@@ -4,6 +4,7 @@
  * binary payloads become digests, and nothing time- or machine-dependent is kept.
  */
 import { createHash } from 'node:crypto';
+import { normalizeDataValidations } from '../../packages/sheets-core/src/fidelity/normalize-validations';
 import { isObj } from '../fidelity-core/diff';
 import type { Json, JsonObject, ModelCounts } from '../fidelity-core/types';
 
@@ -338,29 +339,8 @@ export function normalizeWorkbook(data: unknown): JsonObject {
       });
     }
 
-    // the data validations of the sheet (S18), as the conditional formats are: in the order the file gave them, at the cells they are at, a formula as its text and whether the engine can calculate it, a list typed in as its
-    // items; and the attributes of the file's list, only when the sheet has them
-    if (asArray(config.dvRules).length > 0) {
-      const formulaJson = (f: unknown): Json => ({ text: String(asObj(f).text), calculable: asObj(f).ast !== undefined });
-      outConfig.dataValidations = asArray(config.dvRules).map(asObj).map((r): Json => {
-        const out: JsonObject = {
-          ranges: asArray(r.ranges).map(asObj).flatMap((g) => {
-            const [r1, c1, r2, c2] = [rowOf(g.startRowId), colOf(g.startColId), rowOf(g.endRowId), colOf(g.endColId)];
-            return [r1, c1, r2, c2].some((n) => n === undefined) ? [] : [`${cellAddress(r1 as number, c1 as number)}:${cellAddress(r2 as number, c2 as number)}`];
-          }).join(' '),
-        };
-        for (const [key, value] of Object.entries(r)) {
-          if (key === 'id' || key === 'ranges') continue;
-          if (key === 'anchor') {
-            const [row, col] = [rowOf(asObj(value).rowId), colOf(asObj(value).colId)];
-            out.anchor = row === undefined || col === undefined ? 'orphaned' : cellAddress(row, col);
-          } else if (key === 'formula1' || key === 'formula2') out[key] = formulaJson(value);
-          else out[key] = value as Json;
-        }
-        return JSON.stringify(out);
-      });
-    }
-    if (config.dvSettings !== undefined) outConfig.dataValidationSettings = config.dvSettings as Json;
+    // the data validations of the sheet (S18): `normalize-validations.ts` of sheets-core (measured by jest), as lines at the cells they are at, and the attributes of the file's list
+    Object.assign(outConfig, normalizeDataValidations(config, rowOf, colOf, cellAddress) as JsonObject);
 
     const threads = asArray(sheet.threads)
       .map(asObj)

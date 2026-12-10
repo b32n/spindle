@@ -248,6 +248,35 @@ describe('importing and exporting the model', () => {
   });
 });
 
+describe('the limits of the model and the names of the file', () => {
+  it('cuts the rules a sheet cannot hold when a file is opened, in file order, and tells it under xlsx.package.sizeLimit', async () => {
+    const list: SpreadsheetDataValidation[] = Array.from({ length: 5003 }, (_, i) => ({ ranges: [R(i, 0, i, 0)], type: 'none' as const }));
+    const { wb, loss } = await opened(await fileWith(list));
+    expect(sheetOf(wb).getDvRules()).toHaveLength(5000);
+    expect(loss.find((i) => i.id === 'xlsx.package.sizeLimit' && /data validation/.test(i.label))).toMatchObject({ count: 3, where: ['S'], state: 'lost' });
+  });
+
+  it('writes the name a sheet has in the file into the formulas of the rules (a name over 31 characters is shortened)', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const long = 'A sheet with a name that is over thirty-one characters long';
+    wb.addSheet(long);
+    wb.setCellValue(wb.getSheetIdByName(long), 0, 0, 'z');
+    const sheet = wb.getSheet() as SheetImpl;
+    const { rules } = importDvRules(
+      [{ ranges: [R(0, 0, 4, 0)], type: 'list', formula1: `'${long}'!$A$1:$A$3` }],
+      sheet,
+      { parse: (f, r, c) => wb._parseFormula(f, r, c), resolver: wb._sheetResolver(), fromFile: (t) => t }
+    );
+    sheet.setDataValidations(rules);
+    const warnings: string[] = [];
+    const bytes = await exportToXlsx(wb, { onWarning: (m: string) => void warnings.push(m) });
+    const xml = await (await JSZip.loadAsync(bytes)).file('xl/worksheets/sheet1.xml')!.async('string');
+    const short = long.slice(0, 31);
+    expect(xml).toContain(`<formula1>'${short}'!$A$1:$A$3</formula1>`);
+    expect(warnings.some((w) => /is named/.test(w))).toBe(true);
+  });
+});
+
 describe('a file written with rules', () => {
   it('a rule with a bad range or type is left out by the writer and told through onWarning with the id', async () => {
     const warnings: string[] = [];

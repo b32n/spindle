@@ -104,3 +104,12 @@ export function judgePasted<T extends { row: number; col: number; raw: string }>
 
 /** The longest notice shown (characters): the message of a rule is the file's, and bounded, but the notice has more in it. */
 export const MAX_NOTICE_CHARS = 600;
+
+/**
+ * Write a value chosen from a list into a cell. It is what the list holds, which a file wrote: it is entered as a typed entry is (a number is a number, a date is its serial), except that text that starts with `=` is
+ * the text, never a formula (a list from a file must not make a cell calculate what the file chose).
+ */
+export function writePicked(workbook: Pick<WorkbookImpl, 'setCellValue'>, apply: (row: number, col: number, raw: string) => void, cell: { row: number; col: number }, text: string): void {
+  if (text.startsWith('=')) workbook.setCellValue(undefined, cell.row, cell.col, text);
+  else apply(cell.row, cell.col, text);
+}

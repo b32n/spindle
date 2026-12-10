@@ -20,6 +20,7 @@ import { PreservedContentNotice } from './PreservedContentNotice';
 import { DataValidationAlert } from './DataValidationAlert';
 import { DataValidationNotice } from './DataValidationNotice';
 import { useDvEntry } from './useDvEntry';
+import { writePicked } from './dvEntry';
 import { nextLink } from './linkActions';
 import { useLinkFollow } from './useLinkFollow';
 import { ContextMenu } from './ContextMenu';
@@ -1236,7 +1237,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           onContextMenu={handleContextMenu}
           onClipboardReady={handleClipboardReady}
           onPickListValue={(cell, text) => {
-            applyCellInput(undefined, cell.row, cell.col, text);
+            writePicked(workbook, (row, col, raw) => applyCellInput(undefined, row, col, raw), cell, text);
             setDimensionVersion((v) => v + 1);
           }}
           onNotice={dvEntry.tell}

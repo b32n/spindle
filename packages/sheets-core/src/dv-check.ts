@@ -210,11 +210,11 @@ function flatten(v: unknown, into: unknown[], max: number): void {
   }
 }
 
-const hasRelative = (n: StableFormulaNode, depth = 0): boolean => {
-  if (depth > 256) return true;
+const hasRelative = (n: StableFormulaNode): boolean => {
+  // (a tree is looked at only after the cost model has accepted it, and it gives a tree deeper than 256 levels an infinite cost)
   const refs = [n.cellRef, n.rangeRef?.start, n.rangeRef?.end];
   if (refs.some((r) => r !== undefined && (r.rowAbsolute !== true || r.colAbsolute !== true))) return true;
-  return [...(n.args ?? []), n.left, n.right].some((c) => c !== undefined && hasRelative(c, depth + 1));
+  return [...(n.args ?? []), n.left, n.right].some((c) => c !== undefined && hasRelative(c));
 };
 
 export interface DvChecker {

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { dvChoices, dvOutcome, type DvAsk, type DvChoice, type DvOutcome } from './dvEntry';
-import { nextInDialog, rememberFocus } from './dvDropdown';
+import { focusNextInDialog, pageDocument, rememberFocus } from './dvDropdown';
 
 // The question an entry that a data validation rule does not allow asks (S18): the rule's own title and message as text, and the buttons of its style (`dvChoices`: Stop asks to retry or cancel, a warning asks yes, no or
 // cancel, information asks OK or Cancel). A modal alert dialog: the focus is on its first button when it opens, Tab stays among its buttons, Escape is Cancel, and the focus goes back to where it was when it closes.
@@ -16,7 +16,7 @@ export function DataValidationAlert({ ask, onOutcome }: DataValidationAlertProps
   const first = useRef<HTMLButtonElement>(null);
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const back = rememberFocus(typeof document === 'undefined' ? undefined : (document as unknown as { activeElement: HTMLElement | null }));
+    const back = rememberFocus(pageDocument());
     first.current?.focus();
     return back;
   }, []);
@@ -28,11 +28,7 @@ export function DataValidationAlert({ ask, onOutcome }: DataValidationAlertProps
       pick('cancel');
     } else if (e.key === 'Tab') {
       // (the dialog is modal: the focus goes round its buttons)
-      const go = nextInDialog(Array.from(root.current?.querySelectorAll('button') ?? []), typeof document === 'undefined' ? null : document.activeElement, e.shiftKey);
-      if (go !== undefined) {
-        e.preventDefault();
-        go.focus();
-      }
+      if (focusNextInDialog(root.current, pageDocument()?.activeElement, e.shiftKey)) e.preventDefault();
     }
   };
   return (

@@ -59,8 +59,8 @@ describe('WorkbookCanvas asks before it writes an entry the validation does not 
     expect(canvas).toContain('if (dvEntry.guard(undefined, activeCell.row, activeCell.col, formula, write, () => undefined, () => undefined)) write();');
   });
 
-  it('writes a value chosen from the list as a typed entry, hands the grid the notice callback, and shows the question and the notice', () => {
-    expect(canvas).toContain('onPickListValue={(cell, text) => { applyCellInput(undefined, cell.row, cell.col, text); setDimensionVersion((v) => v + 1); }}');
+  it('writes a value chosen from the list as a typed entry (text that starts with = is the text), hands the grid the notice callback, and shows the question and the notice', () => {
+    expect(canvas).toContain('onPickListValue={(cell, text) => { writePicked(workbook, (row, col, raw) => applyCellInput(undefined, row, col, raw), cell, text); setDimensionVersion((v) => v + 1); }}');
     expect(canvas).toContain('onNotice={dvEntry.tell}');
     expect(canvas).toContain('<DataValidationNotice text={dvEntry.notice} onDismiss={() => dvEntry.tell(undefined)} />');
     expect(canvas).toContain('{dvEntry.ask !== undefined && <DataValidationAlert ask={dvEntry.ask} onOutcome={dvEntry.answer} />}');

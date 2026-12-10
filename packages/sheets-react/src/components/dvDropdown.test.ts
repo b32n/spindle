@@ -1,4 +1,4 @@
-import { DV_TYPE_AHEAD_MS, DV_VISIBLE_OPTIONS, cellBox, dropdownKey, dropdownWindow, findByPrefix, focusGrid, listButtonLabel, listenForOpen, nextInDialog, openDropdown, opensList, rememberFocus, truncatedNote, type DropdownState } from './dvDropdown';
+import { DV_TYPE_AHEAD_MS, DV_VISIBLE_OPTIONS, cellBox, dropdownKey, dropdownWindow, findByPrefix, focusGrid, focusNextInDialog, listButtonLabel, listenForOpen, nextInDialog, pageDocument, openDropdown, opensList, rememberFocus, truncatedNote, type DropdownState } from './dvDropdown';
 
 const OPTIONS = ['Apple', 'apricot', 'Banana', 'Blueberry', 'Cherry', 'date', 'Elderberry'];
 const open = (current = '', options: readonly string[] = OPTIONS): DropdownState => openDropdown(options, current);
@@ -230,5 +230,26 @@ describe('the focus of a dialog', () => {
     expect(nextInDialog(b, 'outside', false)).toBe('a');
     expect(nextInDialog(b, null, true)).toBe('a');
     expect(nextInDialog([], 'a', false)).toBeUndefined();
+  });
+});
+
+describe('the buttons of a dialog and the document of the page', () => {
+  it('moves the focus to the next button, and says whether it did', () => {
+    const buttons = [{ focus: jest.fn() }, { focus: jest.fn() }, { focus: jest.fn() }];
+    const root = { querySelectorAll: () => buttons };
+    expect(focusNextInDialog(root, buttons[0], false)).toBe(true);
+    expect(buttons[1].focus).toHaveBeenCalled();
+    expect(focusNextInDialog(root, buttons[0], true)).toBe(true);
+    expect(buttons[2].focus).toHaveBeenCalled();
+    expect(focusNextInDialog({ querySelectorAll: () => [] }, null, false)).toBe(false);
+    expect(focusNextInDialog(null, null, false)).toBe(false);
+    expect(focusNextInDialog(undefined, null, false)).toBe(false);
+  });
+
+  it('is the document of the page the host has, or nothing under node', () => {
+    const doc = { activeElement: null };
+    expect(pageDocument({ document: doc })).toBe(doc);
+    expect(pageDocument({})).toBeUndefined();
+    expect(pageDocument()).toBeUndefined();
   });
 });

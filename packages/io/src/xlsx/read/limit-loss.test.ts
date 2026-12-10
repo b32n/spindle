@@ -75,3 +75,20 @@ describe('the conditional format kinds', () => {
     expect(items.every((i) => i.state === undefined)).toBe(true);
   });
 });
+
+describe('the data validation kinds', () => {
+  it('name the limit and the option that raises it, count and list the sheets, and say lost', () => {
+    const loss = new LimitLoss({ ...DEFAULT_IMPORT_LIMITS, maxDvRules: 44, maxDvRanges: 55 });
+    loss.add('dvRules', 'A', 4);
+    loss.add('dvRanges', 'B', 2);
+    const items = loss.items();
+    expect(items.map((i) => [i.label, i.count, i.where])).toEqual([
+      ['data validation rule(s) left out', 4, ['A']],
+      ['data validation range(s) left out', 2, ['B']],
+    ]);
+    expect(items.map((i) => i.id)).toEqual(['xlsx.package.sizeLimit', 'xlsx.package.sizeLimit']);
+    expect(items[0].effect).toMatch(/^lost: .*maxDvRules \(44\).*raise it with the `limits` option of the import$/);
+    expect(items[1].effect).toMatch(/^lost: .*maxDvRanges \(55\).*1,024 in one rule.*raise it with the `limits` option of the import$/);
+    expect(items.every((i) => i.state === undefined)).toBe(true);
+  });
+});
