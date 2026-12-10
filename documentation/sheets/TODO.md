@@ -339,6 +339,10 @@ month/weekday name lists and text patterns), **CSV and XLSX import/export** (wit
 229-function formula engine with dynamic arrays, and formula autocomplete with
 parameter help.
 
+## Launch blockers
+
+- [ ] **CHART-PAINT-COST (launch blocker for 0.6.0, owner ruling)**: the #300 caps (a pie of at most 5 slices, chart paint cost 40, a clip of one path of 4 segments) are a stopgap. Real workbooks have pies with more than 5 slices and line charts that are now placeholders. Make the chart and clip paint itself cheaper on WebKit (profile the first paint: path batching, no per-slice layers or filters, cache the gradient and clip), then raise the caps back to at least 12 slices and the earlier line-chart set, with every first paint under 250 ms and the WebKit median at or under 166 ms. Queued after S20 and ahead of S21.
+
 ## Data validation (S18): open items
 
 Each is unowned (no later plan entry covers it) unless it says otherwise.
