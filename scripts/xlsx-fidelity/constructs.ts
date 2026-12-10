@@ -495,6 +495,10 @@ export const CONSTRUCTS: XlsxConstruct[] = [
     label: 'Validation: input / error messages',
     count: (p) => inSheets(p, /<dataValidation\b[^>]*\b(?:errorTitle|promptTitle|error|prompt)="/g),
   },
+  { id: 'dv.errorStyle', label: 'Validation: warning / information alert', count: (p) => inSheets(p, /<dataValidation\b[^>]*\berrorStyle="(?:warning|information)"/g) },
+  { id: 'dv.hideDropDown', label: 'Validation: list arrow hidden (showDropDown)', count: (p) => inSheets(p, /<dataValidation\b[^>]*\bshowDropDown="(?:1|true)"/g) },
+  { id: 'dv.multiRange', label: 'Validation: more than one range', count: (p) => inSheets(p, /<dataValidation\b[^>]*\bsqref="[^" ]+ [^"]+"/g) },
+  { id: 'dv.x14', label: 'Validation: Excel 2010 form (x14)', count: (p) => inSheets(p, /<x14:dataValidation\b/g) },
   {
     id: 'comments.notes',
     label: 'Comments (notes)',

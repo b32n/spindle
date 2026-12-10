@@ -21,6 +21,7 @@ OUT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 
 import build_cf as CF  # noqa: E402
+import build_dv as DV  # noqa: E402
 import build_core as C  # noqa: E402
 import build_edge as E  # noqa: E402
 import build_objects as O  # noqa: E402
@@ -41,7 +42,7 @@ BUILDERS = {
     "edge-index-out-of-range": E.index_out_of_range, "edge-invalid-xml": E.invalid_xml, "edge-empty-workbook": E.empty_workbook,
     "styles-theme": SF.styles_theme, "number-formats": SF.number_formats, "formulas-modern": SF.formulas_modern, "references": SF.references,
     "images": O.images, "charts": O.charts, "grid-charts": O.grid_charts, "grid-objects": O.grid_objects, "grid-hostile-svg": O.grid_hostile_svg, "grid-svg-budget": O.grid_svg_budget, "grid-svg-gradient": O.grid_svg_gradient, "comments": O.comments, "links": O.links, "tables": O.tables, "filters-sort": O.filters_sort, "filters-icons-x14": O.filters_icons_x14,
-    "pivots-slicers": O.pivots_slicers, "sparklines": O.sparklines, "cf-x14": O.x14_cf, "cf-rules": CF.cf_rules, "cf-kept": CF.cf_kept, "cf-hostile": CF.cf_hostile, "protection": O.protection, "print-setup": O.print_setup,
+    "pivots-slicers": O.pivots_slicers, "sparklines": O.sparklines, "cf-x14": O.x14_cf, "cf-rules": CF.cf_rules, "cf-kept": CF.cf_kept, "dv-rules": DV.dv_rules, "dv-kept": DV.dv_kept, "dv-hostile": DV.dv_hostile, "cf-hostile": CF.cf_hostile, "protection": O.protection, "print-setup": O.print_setup,
     "rich-text": O.rich_text, "macro-enabled": O.macro_enabled, "opaque-extras": OP.opaque_extras, "edge-opaque-hostile": OP.hostile,
 }
 

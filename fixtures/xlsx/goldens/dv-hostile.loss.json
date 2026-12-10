@@ -1,0 +1,35 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 1,
+      "effect": "approximated: a title is cut to 32 characters and a message to 255 (Excel's own limits for its dialog boxes)",
+      "id": "xlsx.dv.messageCut",
+      "label": "validation title(s) or message(s) over Excel's limits",
+      "state": "approximated",
+      "where": [
+        "Hostile"
+      ]
+    },
+    {
+      "count": 7,
+      "effect": "lost: a rule the schema does not allow (a value outside its list, a type without its bound, its source or its formula, no range of the sheet) cannot be kept, and neither can an extension list or a foreign element inside the list of validations",
+      "id": "xlsx.dv.unsupported",
+      "label": "data validation rule(s) or list element(s) that cannot be kept",
+      "state": "lost",
+      "where": [
+        "Hostile"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "lost: the editor keeps a formula of a rule of at most the length its host gives, so the rule(s) with a longer one are not in the workbook and are not written back",
+      "id": "xlsx.package.sizeLimit",
+      "label": "data validation rule(s) past the limits of the editor",
+      "state": "lost",
+      "where": [
+        "Hostile"
+      ]
+    }
+  ]
+}

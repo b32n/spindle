@@ -1,0 +1,25 @@
+{
+  "format": "xlsx",
+  "items": [
+    {
+      "count": 2,
+      "effect": "kept: a rule whose formula the editor cannot calculate (a function it does not have, a form it does not read) is stored as written and saved back, but it does not check any entry or offer a list",
+      "id": "xlsx.dataValidation",
+      "label": "data validation rule(s) kept as written, not enforced",
+      "state": "kept",
+      "where": [
+        "Kept"
+      ]
+    },
+    {
+      "count": 1,
+      "effect": "kept: the Excel 2010 rule (Excel writes a list that refers to another sheet in this form) is stored unchanged with the sheet's extensions and saved back; the editor does not enforce it or offer its list",
+      "id": "xlsx.dv.crossSheet",
+      "label": "validation rule(s) in the Excel 2010 form (x14)",
+      "state": "kept",
+      "where": [
+        "Kept"
+      ]
+    }
+  ]
+}

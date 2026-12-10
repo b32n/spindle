@@ -78,6 +78,8 @@ describe('limits', () => {
       maxFilterItems: 100_000,
       maxCfRules: 100_000,
       maxCfRanges: 1_000_000,
+      maxDvRules: 100_000,
+      maxDvRanges: 1_000_000,
       maxCfRawChars: 8 * MB,
       maxOpaquePartBytes: 16 * MB,
       maxOpaqueTotalBytes: 64 * MB,

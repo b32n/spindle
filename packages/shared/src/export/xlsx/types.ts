@@ -487,6 +487,11 @@ export interface DetectXlsxLossOptions {
    */
   maxCfFormulaChars?: number;
   /**
+   * The longest formula (characters) the host keeps in a data validation rule (S18). A rule with a longer one is not kept by the import and is counted in `xlsx.package.sizeLimit`. Without it only the reader's
+   * own bound (8,192) is applied.
+   */
+  maxDvFormulaChars?: number;
+  /**
    * Given for a host that keeps defined names: what it does with a name of the file (a valid, unrepeated one; `scope` is the name of the
    * sheet it is local to): `true` it can calculate it, `false` it keeps it as text only, or the names the definition uses (see
    * `DefinedNameSupport`: the formulas that use the name are calculated only when those are). The names it leaves out (invalid, repeated,

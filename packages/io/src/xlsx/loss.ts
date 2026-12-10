@@ -14,7 +14,7 @@ import {
   type ImportLossState,
 } from '@b32nio/spindle-shared';
 import type { DetectXlsxLossOptions, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
-import { scanFormula, VOLATILE_FUNCTIONS, withoutStrings, type FormulaFacts } from './formula-scan';
+import { scanFormula, VOLATILE_FUNCTIONS, type FormulaFacts } from './formula-scan';
 import { admitChartParts, chartBoxOf, chartOver, isChartPartType, MAX_CHART_PART_BYTES, MAX_CHART_READ_BYTES, MAX_CHART_READ_PARTS } from '../chart/draw';
 import { CHART_LIMITS, MAX_CATEGORY_LABELS, MAX_LEGEND_ENTRIES, MAX_PIE_SLICES } from '@b32nio/spindle-shared/chart';
 import { hashBytes } from '@b32nio/spindle-shared/opaque';
@@ -24,6 +24,7 @@ import { decodePart } from './read/package';
 import { contentTypeOf, parseContentTypes } from './read/content-types';
 import { checkLinkAddress } from './links';
 import { MAX_CF_BLOCK_RANGES } from './cf-values';
+import { isTypedList, parseDataValidation } from './dv-values';
 import { cfRuleFate, cfRuleTexts, parseSqref } from './read/conditional-format';
 import { xsdBoolAttr } from './read/values';
 import { DEFAULT_IMPORT_LIMITS } from '../common/safe-zip';
@@ -79,13 +80,13 @@ class Tally {
 }
 
 const TALLY_KEYS = [
-  'cf', 'dv', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'svgOverBudget', 'chartOverBudget', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
+  'cf', 'filter', 'protect', 'outline', 'spark', 'charts', 'images', 'imagesDrawn', 'svgOverBudget', 'chartOverBudget', 'hiddenCharts', 'hiddenImages', 'hiddenShapes', 'hiddenTextBoxes',
   'structured', 'unsupported', 'cachedOnly', 'array', 'dynamic', 'external', 'volatile',
   'rtl', 'customViews',
   'printSetup', 'breaks', 'headerFooter',
   'dataBarExt', 'iconSetExt', 'cfUnsupported', 'cfTooLong',
-  'dvCustom', 'dvMessages', 'dvCrossSheet', 'commentsThreaded', 'commentsRich',
-  'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded', 'activeX', 'dvCrossSheetExt',
+  'dvKept', 'dvUnsupported', 'dvTooLong', 'dvMessageCut', 'dvExt', 'commentsThreaded', 'commentsRich',
+  'linksInternal', 'linksUnsafe', 'linksEncoded', 'shapes', 'textBoxes', 'formControls', 'embedded', 'activeX',
 ] as const;
 type Tallies = Record<(typeof TALLY_KEYS)[number], Tally>;
 /**
@@ -446,7 +447,13 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   add('xlsx.conditionalFormatting', 'conditional formatting rule(s) kept as written, not applied', t.cf.total, 'kept: a rule the editor does not apply (a form it does not know, such as one with a formula it cannot calculate, or a kind of its own that it does not model) is stored as written and saved back, but it does not format any cell', t.cf.where, false, 'kept');
   add('xlsx.cf.unsupported', 'conditional formatting rule(s) or block element(s) that cannot be kept', t.cfUnsupported.total, 'lost: a rule whose type the file format does not define cannot be kept (nor can a rule whose element is not valid for its type: a value out of its list, an element the schema does not allow there); a rule the editor applies loses only the part of it that is not valid; a block with no range of the sheet loses its rules, and an extension list or a foreign element inside a block is not kept', t.cfUnsupported.where, false, 'lost');
   add('xlsx.package.sizeLimit', 'conditional format rule(s) past the limits of the editor', t.cfTooLong.total, 'lost: the editor keeps a formula of a rule of at most the length its host gives, so the rule(s) with a longer one are not in the workbook and are not written back', t.cfTooLong.where, false, 'lost');
-  add('xlsx.dataValidation', 'data validation rule(s) (dropdowns, limits)', t.dv.total, 'lost: not imported', t.dv.where);
+  // (the rules the editor models are not reported: only those it keeps as written and does not enforce, S18)
+  add('xlsx.dataValidation', 'data validation rule(s) kept as written, not enforced', t.dvKept.total, 'kept: a rule whose formula the editor cannot calculate (a function it does not have, a form it does not read) is stored as written and saved back, but it does not check any entry or offer a list', t.dvKept.where, false, 'kept');
+  add('xlsx.package.sizeLimit', 'data validation rule(s) past the limits of the editor', t.dvTooLong.total, 'lost: the editor keeps a formula of a rule of at most the length its host gives, so the rule(s) with a longer one are not in the workbook and are not written back', t.dvTooLong.where, false, 'lost');
+  add('xlsx.dv.unsupported', 'data validation rule(s) or list element(s) that cannot be kept', t.dvUnsupported.total, 'lost: a rule the schema does not allow (a value outside its list, a type without its bound, its source or its formula, no range of the sheet) cannot be kept, and neither can an extension list or a foreign element inside the list of validations', t.dvUnsupported.where, false, 'lost');
+  // (the Excel 2010 form, which Excel writes for a list that refers to another sheet, is in the sheet's extensions: it is kept and written back, and the editor does not enforce it)
+  add('xlsx.dv.crossSheet', 'validation rule(s) in the Excel 2010 form (x14)', t.dvExt.total, 'kept: the Excel 2010 rule (Excel writes a list that refers to another sheet in this form) is stored unchanged with the sheet\'s extensions and saved back; the editor does not enforce it or offer its list', t.dvExt.where, false, 'kept');
+  add('xlsx.dv.messageCut', 'validation title(s) or message(s) over Excel\'s limits', t.dvMessageCut.total, 'approximated: a title is cut to 32 characters and a message to 255 (Excel\'s own limits for its dialog boxes)', t.dvMessageCut.where, false, 'approximated');
   add(
     'xlsx.autoFilter',
     'filter column(s) or sort setting(s) the editor cannot apply',
@@ -558,17 +565,6 @@ async function detect(bytes: Uint8Array, options: DetectXlsxLossOptions, items: 
   // ---- conditional formatting, validation, comments, links ----------------
   addFull('xlsx.cf.dataBarExt', 'data bar(s) with Excel 2010 extensions', t.dataBarExt.total, 'approximated: the data bar is drawn from its main (Excel 2007) rule; the Excel 2010 extension (negative bars, gradient or solid fill, axis, border, custom colours) is stored unchanged and saved back, but it is not drawn', t.dataBarExt.where, 'approximated');
   addFull('xlsx.cf.iconSetExt', 'icon set(s) with Excel 2010 extensions', t.iconSetExt.total, 'approximated: the icon set is drawn from its main (Excel 2007) rule; the Excel 2010 extension (custom icons, an icon set the base format lacks) is stored unchanged and saved back, but it is not drawn', t.iconSetExt.where, 'approximated');
-  addFull('xlsx.dv.customFormula', 'custom-formula validation rule(s)', t.dvCustom.total, 'lost: not imported', t.dvCustom.where);
-  addFull('xlsx.dv.messages', 'validation rule(s) with an input or error message', t.dvMessages.total, 'lost: not imported', t.dvMessages.where);
-  // (the Excel 2010 form, the one that can refer to another sheet, is in the sheet's extensions and is kept; the base form is not imported)
-  addFull(
-    'xlsx.dv.crossSheet',
-    'validation rule(s) referring to another sheet',
-    t.dvCrossSheet.total,
-    t.dvCrossSheet.total === t.dvCrossSheetExt.total ? 'kept: the Excel 2010 rule is stored unchanged with the sheet\'s extensions and saved back; the editor does not apply it (data validation is not imported)' : 'lost: not imported (the Excel 2010 form of a rule is kept with the sheet\'s extensions, the base form is dropped)',
-    t.dvCrossSheet.where,
-    t.dvCrossSheet.total === t.dvCrossSheetExt.total ? 'kept' : undefined
-  );
   addFull('xlsx.comments.threaded', 'threaded comment(s)', t.commentsThreaded.total, 'kept: imported as comment threads with their authors, dates, replies and resolved state, and written back as threaded comments (with the note Excel keeps beside each for old versions); the persons are kept by name and id only', t.commentsThreaded.where, 'kept');
   addFull('xlsx.comments.richFormatting', 'comment(s) with formatted text', t.commentsRich.total, 'approximated: the text is imported without its formatting (bold, italics, colours, sizes)', t.commentsRich.where);
   addFull('xlsx.links.internal', 'internal hyperlink(s) (to a cell, a range or a name)', t.linksInternal.total, 'kept: the link jumps to its place in the workbook (a place that is not there is told when the link is followed)', t.linksInternal.where, 'kept');
@@ -771,7 +767,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
       scan.richInline += cells.richInline;
       const root = parseXml(outer);
       if (root) {
-        scanWorksheet(root, outer, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable, options.maxCfFormulaChars);
+        scanWorksheet(root, outer, name, t, owned, scan.usedStyles, rels, options.isCfFormulaUsable, options.maxCfFormulaChars, options.maxDvFormulaChars);
         scan.backgroundPictures += kids(root, 'picture').length;
         scanLinks(root, rels, name, t);
       }
@@ -791,15 +787,33 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
   return scan;
 }
 
-/** Add the findings for one validation rule (main or x14 markup) to the tallies. */
-function scanValidation(dv: XmlElement, name: string, t: Tallies, forceCrossSheet: boolean): void {
-  if (dv.attrs.type === 'custom') t.dvCustom.add(name);
-  if (['error', 'errorTitle', 'prompt', 'promptTitle'].some((a) => dv.attrs[a] !== undefined && dv.attrs[a] !== '')) t.dvMessages.add(name);
-  const refersElsewhere = dv.children
-    .filter((c) => c.name.startsWith('formula'))
-    .some((c) => withoutStrings(c.text + c.children.map((g) => g.text).join('')).includes('!'));
-  if (forceCrossSheet) t.dvCrossSheetExt.add(name);
-  if (forceCrossSheet || refersElsewhere) t.dvCrossSheet.add(name);
+/**
+ * The findings for the rules of the sheet's `dataValidations` (S18), by the same reading as the reader (`parseDataValidation`, `parseSqref`): a rule that is not valid for the file format, or has no range of the sheet, is not
+ * kept (`dvUnsupported`); one with a formula over the host's bound is not kept either (`dvTooLong`); a title or message over Excel's limits is cut (`dvMessageCut`); a rule with a formula the host cannot calculate
+ * (`usable`, the text of one as the file has it; a list typed in has none) is kept as written and not enforced (`dvKept`). The Excel 2010 form is counted by the caller (`dvExt`).
+ */
+function scanValidations(list: XmlElement, name: string, t: Tallies, usable: ((formula: string) => boolean) | undefined, maxFormulaChars: number | undefined): void {
+  for (const child of list.children) if (child.name !== 'dataValidation' || !isMain(child)) t.dvUnsupported.add(name);
+  for (const dv of kids(list, 'dataValidation')) {
+    if (!isMain(dv)) continue;
+    if (parseSqref(dv.attrs.sqref ?? '', MAX_CF_BLOCK_RANGES).ranges.length === 0) {
+      t.dvUnsupported.add(name);
+      continue;
+    }
+    const parsed = parseDataValidation(dv);
+    if (parsed.kind === 'unsupported') t.dvUnsupported.add(name);
+    else if (parsed.kind === 'tooLong') t.dvTooLong.add(name);
+    else {
+      const { formula1, formula2, type } = parsed.rule;
+      const texts = [formula1, formula2].filter((f): f is string => f !== undefined);
+      if (maxFormulaChars !== undefined && texts.some((f) => f.length > maxFormulaChars)) t.dvTooLong.add(name);
+      else {
+        if (parsed.cut) t.dvMessageCut.add(name);
+        const typed = type === 'list' && formula1 !== undefined && isTypedList(formula1);
+        if (usable !== undefined && texts.some((f) => !(typed && f === formula1) && !usable(f))) t.dvKept.add(name);
+      }
+    }
+  }
 }
 
 /**
@@ -834,7 +848,7 @@ function scanBlock(block: XmlElement, name: string, t: Tallies, usable: ((formul
   });
 }
 
-function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean, maxCfFormulaChars?: number): void {
+function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies, owned: Set<string>, usedStyles: Set<number>, rels: readonly Rel[], usable?: (formula: string) => boolean, maxCfFormulaChars?: number, maxDvFormulaChars?: number): void {
   if (isTrue(kid(kid(root, 'sheetViews'), 'sheetView')?.attrs.rightToLeft)) t.rtl.add(name);
   t.customViews.add(name, kids(kid(root, 'customSheetViews'), 'customSheetView').length);
 
@@ -852,13 +866,8 @@ function scanWorksheet(root: XmlElement, text: string, name: string, t: Tallies,
     for (const rule of kids(cf, 'cfRule')) scanRule(rule, name, t);
 
   const validations = kid(root, 'dataValidations');
-  if (validations && isMain(validations)) {
-    for (const dv of kids(validations, 'dataValidation')) {
-      t.dv.add(name);
-      scanValidation(dv, name, t, false);
-    }
-  }
-  for (const dv of descendants(root, 'dataValidation', 'x14')) scanValidation(dv, name, t, true);
+  if (validations && isMain(validations)) scanValidations(validations, name, t, usable, maxDvFormulaChars);
+  for (const _dv of descendants(root, 'dataValidation', 'x14')) t.dvExt.add(name);
 
   scanFilters(root, name, t);
   if (isTrue(kid(root, 'sheetProtection')?.attrs.sheet)) t.protect.add(name);

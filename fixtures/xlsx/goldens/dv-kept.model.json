@@ -1,0 +1,89 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Enforced"
+          },
+          "B1": {
+            "value": "Unknown function"
+          },
+          "C1": {
+            "value": "Custom unknown"
+          },
+          "D1": {
+            "value": "Excel 2010 form"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "dataValidations": [
+            "{\"ranges\":\"A2:A5\",\"anchor\":\"A2\",\"type\":\"list\",\"items\":[\"Yes\",\"No\"],\"showErrorMessage\":true}",
+            "{\"ranges\":\"B2:B5\",\"anchor\":\"B2\",\"type\":\"list\",\"formula1\":{\"text\":\"SPINDLE_NO_SUCH_FUNCTION($A$1)\",\"calculable\":false},\"showErrorMessage\":true}",
+            "{\"ranges\":\"C2:C5\",\"anchor\":\"C2\",\"type\":\"custom\",\"formula1\":{\"text\":\"SPINDLE_NO_SUCH_FUNCTION(C2)>1\",\"calculable\":false},\"showErrorMessage\":true}"
+          ],
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "opaque": {
+            "fragments": [
+              {
+                "chars": 439,
+                "element": "extLst",
+                "sha256": "8e41cbc9b4a963ae8d0323dca403bf413e0c0ab6e97b47e91e0e751ebbade823",
+                "xml": "<extLst><ext uri=\"{CCE6A557-97BC-4b89-ADB6-D9C93CAAB3DF}\" xmlns:x14=\"http://schemas.microsoft.com/office/spreadsheetml/2009/9/main\" xmlns:xm=\"http://schemas.microsoft.com/office/excel/2006/main\"><x14:dataValidations count=\"1\"><x14:dataValidation type=\"list\" allowBlank=\"1\" showErrorMessage=\"1\"><x14:formula1><xm:f>Elsewhere!$A$1:$A$3</xm:f></x14:formula1><xm:sqref>D2:D5</xm:sqref></x14:dataValidation></x14:dataValidations></ext></extLst>"
+              }
+            ]
+          },
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Kept",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "One"
+          },
+          "A2": {
+            "value": "Two"
+          },
+          "A3": {
+            "value": "Three"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortOrder": []
+        },
+        "name": "Elsewhere",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {}
+  }
+}

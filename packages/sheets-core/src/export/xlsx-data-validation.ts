@@ -5,7 +5,7 @@
 // padded: the keys the rules are shared under sort in the order of the file, which is the order that decides when two rules cover a cell); a list typed in (`"Yes,No"`) is its items; any other formula is parsed relative to the anchor
 // (the top left cell of the rule's first range) and made a tree in stable ids; a formula the engine cannot calculate (or one over the bounds of a rule's tree) is kept as its text only, and the rule is not enforced: the loss
 // detector counts the rule in `xlsx.dataValidation` as kept (`cfFormulaUsable` is what it asks, so the report and the import agree by construction). What the editor's model cannot hold (over `MAX_DV_RULES_PER_SHEET` rules
-// or `MAX_DV_RANGES_SHEET` ranges on a sheet, a formula over `MAX_DV_FORMULA_CHARS`) is cut in file order and counted (`xlsx.package.sizeLimit`).
+// or `MAX_DV_RANGES_SHEET` ranges on a sheet) is cut in file order and counted (`xlsx.package.sizeLimit`); a rule with a formula over `MAX_DV_FORMULA_CHARS` is left out and counted by the loss detector (the same bound, `maxDvFormulaChars`).
 //
 // Export (`exportDvRules`): the rules that have a range left where the rows and columns are now (a rule whose lines were all deleted is gone as a deleted range is), each formula rendered to A1 text relative to the CURRENT
 // anchor from its tree (moved by the difference when the first range that is left is not at the rule's anchor) (a rule without a tree is written with its text as it came), a list typed in as `"a,b"` with its quotes doubled;
@@ -33,20 +33,23 @@ import { formulaIn, type CfFormulaHost } from './xlsx-conditional-format';
 /** What the import of one sheet's data validations left out of the model. */
 export interface DvImported {
   rules: DvRule[];
-  /** Rules the model's limits could not hold: over the rules or ranges of a sheet, or with a formula over the length a rule keeps. */
+  /** Rules the model's limits could not hold: over the rules or ranges of a sheet. */
   cut: number;
+  /** Rules left out for a formula over the length a rule keeps: the loss detector counts those (`maxDvFormulaChars`), so the import does not tell them again. */
+  tooLong: number;
 }
 
 /**
  * The rules of a sheet's `dataValidations` for the model, in file order. `sheet` has its rows and columns (ids are made at the corners of the ranges). A rule is cut (and counted) when the sheet already has
- * `MAX_DV_RULES_PER_SHEET` rules or would have over `MAX_DV_RANGES_SHEET` ranges, or a formula of it is over `MAX_DV_FORMULA_CHARS` characters; the rules after the first one that does not fit are cut too (a cut by
- * order). The caps are parameters so the logic is tested with small ones.
+ * `MAX_DV_RULES_PER_SHEET` rules or would have over `MAX_DV_RANGES_SHEET` ranges (the rules after the first one that does not fit are cut too: a cut by order); a rule with a formula over `MAX_DV_FORMULA_CHARS`
+ * characters is left out (`tooLong`). The caps are parameters so the logic is tested with small ones.
  */
 export function importDvRules(list: readonly SpreadsheetDataValidation[], sheet: Sheet, host: CfFormulaHost, limits: { rules?: number; ranges?: number } = {}): DvImported {
   const maxRules = limits.rules ?? MAX_DV_RULES_PER_SHEET;
   let rangeRoom = limits.ranges ?? MAX_DV_RANGES_SHEET;
   const rules: DvRule[] = [];
   let cut = 0;
+  let tooLong = 0;
   let full = false;
   for (const dv of list) {
     if (dv.ranges.length === 0) continue;
@@ -58,7 +61,7 @@ export function importDvRules(list: readonly SpreadsheetDataValidation[], sheet:
     const anchor = dv.ranges[0];
     const texts = [dv.formula1, dv.formula2];
     if (texts.some((t) => t !== undefined && t.length > MAX_DV_FORMULA_CHARS)) {
-      cut++;
+      tooLong++;
       continue;
     }
     const ranges: MergedRegion[] = dv.ranges.map((r) => ({ startRowId: sheet.ensureRowId(r.startRow), startColId: sheet.ensureColId(r.startCol), endRowId: sheet.ensureRowId(r.endRow), endColId: sheet.ensureColId(r.endCol) }));
@@ -87,19 +90,19 @@ export function importDvRules(list: readonly SpreadsheetDataValidation[], sheet:
       ...(dv.imeMode === undefined ? {} : { imeMode: dv.imeMode }),
     });
   }
-  return { rules, cut };
+  return { rules, cut, tooLong };
 }
 
 const lostIn = (list: readonly string[]): string[] => list.slice(0, 5);
 
-/** The import item for the rules the editor's model could not hold: over the rules or ranges a sheet has, or with a formula that is too long (`xlsx.package.sizeLimit`, counted, in file order). */
+/** The import item for the rules the editor's model could not hold: over the rules or ranges a sheet has (`xlsx.package.sizeLimit`, counted, in file order). */
 export function dvCutItem(count: number, where: readonly string[]): ImportLossItem {
   return {
     id: 'xlsx.package.sizeLimit',
     label: 'data validation rule(s) past the limits of the editor',
     count,
     where: lostIn(where),
-    effect: `lost: the editor keeps at most ${MAX_DV_RULES_PER_SHEET} data validation rules and ${MAX_DV_RANGES_SHEET} ranges for a sheet, and a formula of a rule of at most ${MAX_DV_FORMULA_CHARS} characters (the rules of a file are taken in the order of the file), so the ${count} rule(s) that did not fit are not in the workbook and are not written back`,
+    effect: `lost: the editor keeps at most ${MAX_DV_RULES_PER_SHEET} data validation rules and ${MAX_DV_RANGES_SHEET} ranges for a sheet (the rules of a file are taken in the order of the file), so the ${count} rule(s) that did not fit are not in the workbook and are not written back`,
     state: 'lost',
   };
 }

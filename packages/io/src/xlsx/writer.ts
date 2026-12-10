@@ -9,6 +9,7 @@ import { fileSheetNames } from '@b32nio/spindle-shared';
 import { emptySheetReport, writeSheet, type SheetReport, type WorksheetChild } from './write/sheet';
 import { OpaqueWriter } from './write/opaque';
 import { CfReport } from './write/conditional-format';
+import { DvReport } from './write/data-validation';
 import { SharedStrings } from './write/strings';
 import { MAX_CELL_FORMATS, MAX_NUMBER_FORMATS, StyleTable } from './write/styles';
 import { definedNamesXml, DYNAMIC_ARRAY_METADATA, filterDatabaseName, workbookXml, type WorkbookSheet } from './write/workbook';
@@ -90,6 +91,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
   const blocks = new ShapeBlocks();
   const sheetReport = emptySheetReport();
   const cfReport = new CfReport();
+  const dvReport = new DvReport();
   const filterReport: FilterLinkReport = { links: 0, filters: 0 };
   const noteReport: NoteReport = { written: 0, flattened: 0, invalid: 0, overLimit: 0 };
   const workbookRels = pkg.rels('xl/workbook.xml');
@@ -117,7 +119,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
     }
     const comments = addComments(pkg, rels, number, found, blocks, noteReport.written, noteReport);
     if (comments !== undefined) children.legacyDrawing = `<legacyDrawing r:id="${comments.legacyDrawing}"/>`;
-    const written = writeSheet(sheet, { sheetName: named.names[index], styles, strings, report: sheetReport, selected: index === active, children, usesRelationships: rels.list.length > 0, pageSetUpPr: keptSheet.pageSetUpPr, cfReport });
+    const written = writeSheet(sheet, { sheetName: named.names[index], styles, strings, report: sheetReport, selected: index === active, children, usesRelationships: rels.list.length > 0, pageSetUpPr: keptSheet.pageSetUpPr, cfReport, dvReport });
     dynamicArrays ||= written.dynamicArrays;
     cachedOnly ||= written.cachedOnly;
     pkg.add(part, written.bytes, TYPE.worksheet);
@@ -157,6 +159,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
 
   for (const message of sheetWarnings(sheetReport)) warn?.(message);
   for (const message of cfReport.messages()) warn?.(message);
+  for (const message of dvReport.messages()) warn?.(message);
   for (const message of noteWarnings(noteReport)) warn?.(message);
   for (const message of filterLinkWarnings(filterReport)) warn?.(message);
   if (styles.lost.numberFormats > 0) warn?.(`${styles.lost.numberFormats} cell format(s) were written without their number format: a workbook holds at most ${MAX_NUMBER_FORMATS} custom number formats (or the code has a character the file format cannot hold, or is over 255 characters).`);
