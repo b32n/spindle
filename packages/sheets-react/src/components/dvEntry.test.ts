@@ -214,3 +214,15 @@ describe('a paste of text', () => {
     expect(plain.getCell(undefined, 0, 0)?.value).toBe('1e999');
   });
 });
+
+describe('a text length rule on a typed time', () => {
+  const length = (operator: 'equal' | 'lessThan', n: number): Partial<DvRule> & { type: 'textLength' } => ({ type: 'textLength', operator, formula1: { text: String(n), ast: { type: 'number', value: n } }, showErrorMessage: true });
+
+  it('counts the characters of the number the cell will hold (0.4166666666666667, 18), as it does for a typed date, not the five of the text', () => {
+    expect(String(timeCellOf(undefined, undefined, '10:00')?.value)).toBe('0.4166666666666667');
+    expect(judgeTyped(book([length('equal', 18)]).wb, undefined, 0, 0, '10:00')).toEqual({ action: 'write' });
+    expect(judgeTyped(book([length('equal', 5)]).wb, undefined, 0, 0, '10:00').action).toBe('ask');
+    // (a text that is not a time counts its own characters)
+    expect(judgeTyped(book([length('equal', 5)]).wb, undefined, 0, 0, 'abcde')).toEqual({ action: 'write' });
+  });
+});

@@ -13,3 +13,10 @@ describe('the dropdown as the document describes it', () => {
     expect(doc).toContain('a pause of 800 milliseconds (`DV_TYPE_AHEAD_MS`)');
   });
 });
+
+describe('a typed time as the document describes it', () => {
+  it('says every cell takes it, and that a text length rule counts the number stored', () => {
+    expect(doc).toContain('every cell takes a typed time, not only the cells of a rule');
+    expect(doc).toContain('a `textLength` rule counts the characters of the number stored, as it does for a typed date (a typed `10:00` is `0.4166666666666667`, 18 characters, not the five of the text');
+  });
+});
