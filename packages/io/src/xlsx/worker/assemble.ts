@@ -91,7 +91,8 @@ export class ResultAssembler {
     }
     if (this.strings.restore(message.result) === undefined) throw broken('a string that is not in the table');
     this.finished = true;
-    // the sheets first, as the reader's own result has them
-    return { sheets: this.sheets, ...message.result };
+    // the sheets first, as the reader's own result has them; a `sheets` key in what the worker sent is not the validated sheets and is dropped
+    const { sheets: _ignored, ...rest } = message.result as Record<string, unknown>;
+    return { sheets: this.sheets, ...rest } as unknown as SpreadsheetImportResult;
   }
 }

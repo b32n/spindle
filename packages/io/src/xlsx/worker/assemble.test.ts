@@ -50,6 +50,18 @@ describe('ResultAssembler', () => {
     expect(result.warnings).toEqual(['w']);
   });
 
+  it('does not let a worker result replace the validated sheets', () => {
+    const a = begun(1);
+    a.cellsChunk(cellsMsg(0, ['a']));
+    a.sheet(sheetMsg(0, 1));
+    const forged = [{ name: 'forged', cells: new Map() }];
+    const result = a.done(doneMsg(1, 1, { result: { warnings: [], sheets: forged } as never }));
+    expect(result.sheets).not.toBe(forged);
+    expect(result.sheets).toHaveLength(1);
+    expect([...result.sheets[0].cells.keys()]).toEqual(['a']);
+    expect(Object.keys(result)).toEqual(['sheets', 'warnings']);
+  });
+
   it('keeps the key order of a head: its cells map is replaced in its place', () => {
     const a = begun(1);
     a.cellsChunk(cellsMsg(0, ['a']));
