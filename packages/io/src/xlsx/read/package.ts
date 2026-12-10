@@ -24,6 +24,8 @@ const KEPT_KINDS: ReadonlySet<string> = new Set([
 export interface OpenXlsxOptions {
   /** Overrides of the import limits (`DEFAULT_IMPORT_LIMITS`). */
   limits?: Partial<ImportLimits>;
+  /** The memory budget (bytes) that set `limits.maxTotalCells`, so the loss items name it (`importXlsx`'s `memoryBudget`). */
+  memoryBytes?: number;
 }
 
 /** Text of a part (`common/part-text.ts`, where the chart reader reaches it without this package). */
@@ -58,9 +60,10 @@ export class XlsxPackage {
   private constructor(
     private readonly zip: JSZip,
     /** The limits this package was opened with (the defaults where not overridden), for the readers that bound their own work by them. */
-    readonly limits: ImportLimits
+    readonly limits: ImportLimits,
+    memoryBytes?: number
   ) {
-    this.loss = new LimitLoss(limits);
+    this.loss = new LimitLoss(limits, memoryBytes);
     this.relBudget = { left: limits.maxRelationships };
     this.allRelBudget = { left: limits.maxRelationships };
     for (const name of Object.keys(zip.files)) {
@@ -74,7 +77,7 @@ export class XlsxPackage {
   /** Open `bytes`. The only errors are `ImportError`s from `openSafeZip` (not a package, encrypted, too large, corrupt). */
   static async open(bytes: Uint8Array, options: OpenXlsxOptions = {}): Promise<XlsxPackage> {
     const zip = await openSafeZip(bytes, { limits: options.limits, target: 'an Excel workbook (.xlsx)' });
-    const pkg = new XlsxPackage(zip, resolveLimits(options.limits));
+    const pkg = new XlsxPackage(zip, resolveLimits(options.limits), options.memoryBytes);
     const types = await pkg.text('[Content_Types].xml');
     if (types !== undefined) pkg.contentTypes = parseContentTypes(types, pkg.listOptions('[Content_Types].xml'));
     return pkg;
