@@ -263,7 +263,7 @@ def cf_kept(path):
 
 
 def cf_hostile(path):
-    """Small and valid, but awkward: 2,000 overlapping ranges (two blocks of 1,000), 207 rules with a differential format each (200 of them over a cell of their own), a 500-range sqref, a deep formula, names that are `__proto__` and `constructor`, the whole sheet as a range, many dxfs (the heavy shapes run in child processes in the tests)."""
+    """Small and valid, but awkward: 2,000 overlapping ranges (two blocks of 1,000), 207 rules each referencing a differential format (200 distinct formats; 200 of the rules over a cell of their own), a 500-range sqref, a deep formula, names that are `__proto__` and `constructor`, the whole sheet as a range, many dxfs (the heavy shapes run in child processes in the tests)."""
     b = style_book("Conditional formatting: awkward but valid")
     st = b.styles
     sh = b.sheet("Hostile")
