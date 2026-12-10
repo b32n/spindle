@@ -36,6 +36,8 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-CMT-08 | the Comments button of the toolbar is a tab stop (wide window): Enter opens the panel, which lists, resolves a thread and closes by the keyboard alone (Tab, Shift+Tab, Enter, Escape), and the grid has the focus again | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-CMT-06 | Download writes the notes and the threaded comment with its reply, and opening that file again lists them the same | covered |  |  | `e2e/sheets/comments.spec.ts` |
 | S-CMT-07 | Escape over an unsent comment keeps it and the panel and says so; the next Escape closes | covered |  |  | `e2e/sheets/comments.spec.ts` |
+| S-DV-01 | a list validation shows its options in a dropdown, and an entry that is not in the list is stopped with the message of the file | covered | yes |  | `e2e/sheets/data-validation.spec.ts` |
+| S-DV-02 | the list is operated from the keyboard (Alt and the down arrow, type-ahead, Enter, Escape) and the grid keeps the focus; a prompt shows under the cell | covered |  |  | `e2e/sheets/data-validation.spec.ts` |
 | S-FMC-02 | Number category: decimal places apply to the cell and the preview shows them | covered |  |  | `e2e/sheets/depth.spec.ts` |
 | S-FMC-03 | Date/Time category: a date pattern is stored on the cell | covered |  |  | `e2e/sheets/depth.spec.ts` |
 | S-FMC-04 | Custom category: a supported pattern is stored and previewed | covered |  |  | `e2e/sheets/depth.spec.ts` |
@@ -556,7 +558,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 492
+- covered: 494
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

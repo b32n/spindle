@@ -17,6 +17,9 @@ import { COMMENTS_PANEL_SELECTOR, openCommentsFromKey } from './commentsPanelTex
 import { LinkBar } from './LinkBar';
 import { FilterLimitNotice } from './FilterLimitNotice';
 import { PreservedContentNotice } from './PreservedContentNotice';
+import { DataValidationAlert } from './DataValidationAlert';
+import { DataValidationNotice } from './DataValidationNotice';
+import { useDvEntry } from './useDvEntry';
 import { nextLink } from './linkActions';
 import { useLinkFollow } from './useLinkFollow';
 import { ContextMenu } from './ContextMenu';
@@ -181,6 +184,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   const navigateRef = useRef<((cell: CellPosition) => void) | null>(null);
   
   // the link of the active cell: the link bar, Alt+Enter, Ctrl/Cmd+click (S10)
+  // what a data validation of the sheet says of a typed entry (S18): written as it is, or a question first
+  const dvEntry = useDvEntry(workbook);
   const links = useLinkFollow(workbook, activeCell, navigateRef, () => setDimensionVersion((v) => v + 1));
   // (a stable function: the global key handler below is not subscribed again for every render)
   const followLinkKey = links.followFromKey;
@@ -352,19 +357,38 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   const handleFormulaChange = useCallback(
     (formula: string) => {
       if (activeCell) {
-        applyCellInput(undefined, activeCell.row, activeCell.col, formula);
-        // Trigger re-render to show updated cell value
-        setDimensionVersion(v => v + 1);
+        const write = (): void => {
+          applyCellInput(undefined, activeCell.row, activeCell.col, formula);
+          // Trigger re-render to show updated cell value
+          setDimensionVersion(v => v + 1);
+        };
+        if (dvEntry.guard(undefined, activeCell.row, activeCell.col, formula, write, () => undefined, () => undefined)) write();
       }
     },
-    [activeCell, applyCellInput]
+    [activeCell, applyCellInput, dvEntry]
   );
+
+  // Cancel edit
+  const cancelEdit = useCallback(() => {
+    setEditingCell(null);
+    setEditValue('');
+    setEditingCellFormat(undefined);
+    setOriginalEditingSheetId(null);
+    lastInsertRef.current = null;
+    
+    // Refocus the canvas so keyboard navigation continues to work
+    // Use preventScroll to avoid the UI jumping when focus changes
+    requestAnimationFrame(() => {
+      const canvas = canvasGridRef.current?.querySelector('canvas');
+      canvas?.focus({ preventScroll: true });
+    });
+  }, []);
 
   // Commit edit and close editor
   // The value parameter comes from EditOverlay and is the most current value
   // moveToNextCell: after committing, move down (true / 'down', Enter), right
   // ('right', Tab) or left ('left', Shift+Tab).
-  const commitEdit = useCallback((value?: string, moveToNextCell?: boolean | 'down' | 'right' | 'left') => {
+  const commitEdit = useCallback((value?: string, moveToNextCell?: boolean | 'down' | 'right' | 'left', validated?: boolean) => {
     // Use passed value if provided, otherwise fall back to editValue state
     const valueToCommit = value !== undefined ? value : editValue;
     
@@ -380,6 +404,9 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       workbook.isSpilledCell(targetSheetId, currentEditingCell.row, currentEditingCell.col);
 
     if (currentEditingCell && valueToCommit !== undefined && !isSpilled) {
+      // a data validation that does not allow the entry asks first (S18): the editor stays open on the cell until it is answered, and the answer to write it comes back here
+      const retry = (): void => commitEdit(valueToCommit, moveToNextCell, true);
+      if (validated !== true && !dvEntry.guard(targetSheetId, currentEditingCell.row, currentEditingCell.col, valueToCommit, retry, cancelEdit, () => undefined)) return;
       applyCellInput(targetSheetId, currentEditingCell.row, currentEditingCell.col, valueToCommit);
       // Trigger re-render to show updated cell value
       setDimensionVersion(v => v + 1);
@@ -426,7 +453,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       const canvas = canvasGridRef.current?.querySelector('canvas');
       canvas?.focus({ preventScroll: true });
     });
-  }, [editingCell, editValue, workbook, originalEditingSheetId, applyCellInput]);
+  }, [editingCell, editValue, workbook, originalEditingSheetId, applyCellInput, dvEntry, cancelEdit]);
 
   // Handle active cell change from canvas
   const handleActiveCellChange = useCallback((cell: CellPosition | null) => {
@@ -707,22 +734,6 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
     });
     setDimensionVersion((v) => v + 1);
   }, [findReplace, workbook, readOnly]);
-
-  // Cancel edit
-  const cancelEdit = useCallback(() => {
-    setEditingCell(null);
-    setEditValue('');
-    setEditingCellFormat(undefined);
-    setOriginalEditingSheetId(null);
-    lastInsertRef.current = null;
-    
-    // Refocus the canvas so keyboard navigation continues to work
-    // Use preventScroll to avoid the UI jumping when focus changes
-    requestAnimationFrame(() => {
-      const canvas = canvasGridRef.current?.querySelector('canvas');
-      canvas?.focus({ preventScroll: true });
-    });
-  }, []);
 
   // Calculate edit overlay position
   const getEditOverlayPosition = useCallback(() => {
@@ -1224,6 +1235,11 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
           originalEditingSheetId={originalEditingSheetId ?? undefined}
           onContextMenu={handleContextMenu}
           onClipboardReady={handleClipboardReady}
+          onPickListValue={(cell, text) => {
+            applyCellInput(undefined, cell.row, cell.col, text);
+            setDimensionVersion((v) => v + 1);
+          }}
+          onNotice={dvEntry.tell}
           onNavigateReady={handleNavigateReady}
           readOnly={readOnly}
         />
@@ -1389,6 +1405,10 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
 
       {/* The filter has more rows than the editor checks (always in the page, so a screen reader hears it when it appears) */}
       <FilterLimitNotice text={filterLimitNotice(workbook.getSheet())} />
+
+      {/* What a data validation did that was not asked for (cells of a paste that were not written, a rule too big to check), and the question it asks about an entry it does not allow */}
+      <DataValidationNotice text={dvEntry.notice} onDismiss={() => dvEntry.tell(undefined)} />
+      {dvEntry.ask !== undefined && <DataValidationAlert ask={dvEntry.ask} onOutcome={dvEntry.answer} />}
 
       {/* What the workbook keeps as written and the editor does not show (drawings, pivot tables, page setup...): a button that lists it */}
       <PreservedContentNotice content={workbook.getPreservedContent()} activeSheetId={workbook.activeSheetId} />
