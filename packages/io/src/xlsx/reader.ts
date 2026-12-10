@@ -1,4 +1,4 @@
-import type { SpreadsheetImportResult, SpreadsheetSheet, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
 import { foldSheetName, withSuffix } from '@b32nio/spindle-shared';
 import { ImportError, toImportError } from '../common/import-error';
 import { resolveLimits, type ImportLimits } from '../common/safe-zip';
@@ -24,13 +24,14 @@ export interface ImportXlsxOptions {
 }
 
 /**
- * Where a sheet goes when it is finished (the worker, S20): called with the sheet's place among the sheets read and the sheet, once its
- * cells and everything else are read. The sheet is then not kept in the result (`sheets` is empty), so the reader holds at most one sheet's cells.
+ * Where the cells of a sheet go when it is finished (the worker, S20): called with the sheet's place among the sheets read and its cells, which the
+ * reader then lets go (the sheet in `sheets` keeps an empty `cells` map in the same place). The rest of a sheet is only final when the package has been read
+ * (the kept content gives a sheet its `sheetId` last), so the sheets themselves are the result's, without cells, and the reader holds one sheet's cells at a time.
  */
 export interface SheetSink {
   /** The most worksheets that will be read (an upper bound: a repeated part is skipped), before the first. */
   begin(sheetsTotal: number): void;
-  sheet(index: number, sheet: SpreadsheetSheet): void;
+  cells(index: number, cells: Map<string, SpreadsheetCell>): void;
 }
 
 /**
@@ -93,13 +94,11 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetS
   // where each workbook sheet that has a tab (by its place in the workbook) went in `sheets`, for the active tab: a hidden sheet is never the active one
   const placed = new Map<number, number>();
   const positions: number[] = [];
-  // the sheets read so far (`sheets` holds them, unless a sink took them)
-  let read = 0;
   sink?.begin(Math.min(limits.maxSheets, parts.workbook.sheets.filter((r) => r.kind === 'worksheet' && r.part !== undefined).length));
   for (const [position, ref] of parts.workbook.sheets.entries()) {
     // only worksheets are read (a chart sheet has no cells), and one whose part is missing was already reported by the package
     if (ref.kind !== 'worksheet' || ref.part === undefined) continue;
-    if (read >= limits.maxSheets) {
+    if (sheets.length >= limits.maxSheets) {
       warnings.push(`The workbook has more than ${limits.maxSheets} worksheets (the import limit maxSheets); the others were not read. Raise the limit with the limits option.`);
       pkg.loss.add('sheets', '', parts.workbook.sheets.slice(position).filter((r) => r.kind === 'worksheet' && r.part !== undefined).length);
       break;
@@ -139,11 +138,13 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetS
     const threads = await commentReader.read(ref);
     if (threads.length > 0) sheet.threads = threads;
     await opaque.sheet(ref, sheet, ref.commentParts.comments !== undefined || ref.commentParts.threadedComments.length > 0);
-    if (sheet.visibility === undefined) placed.set(position, read);
+    if (sheet.visibility === undefined) placed.set(position, sheets.length);
     positions.push(position);
-    if (sink === undefined) sheets.push(sheet);
-    else sink.sheet(read, sheet);
-    read++;
+    if (sink !== undefined) {
+      sink.cells(sheets.length, sheet.cells);
+      sheet.cells = new Map();
+    }
+    sheets.push(sheet);
   }
   sheetWarnings.close();
   commentReader.close();

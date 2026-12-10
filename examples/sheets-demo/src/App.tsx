@@ -10,7 +10,14 @@ import type { ImportLossReport } from '@b32nio/spindle-sheets-react';
 import type { CommentAuthor, SheetCommentEvent } from '@b32nio/spindle-sheets-core';
 import { InMemoryProvider, type CollabIdentity, type CollabStatus } from '@b32nio/spindle-shared';
 import { WebSocketProvider } from '@b32nio/spindle-transport-websocket';
+import ImportWorker from '@b32nio/spindle-io/xlsx/import-worker?worker';
 import './App.css';
+/**
+ * `?importWorker=1` reads an opened .xlsx in a Web Worker (the opt-in of S20; documentation/import-worker.md), with a progress line and a Cancel button; without it the
+ * file is read on the page's thread as before. The e2e specs of the import dialog and the round trips keep that default; the worker has a spec of its own.
+ */
+const createImportWorker = new URLSearchParams(window.location.search).get('importWorker') === '1' ? () => new ImportWorker() : undefined;
+
 /** e2e hook: `?fontSource=local` or `?fontSource=css:<stylesheet url>` (default: the library's own default). */
 /**
  * e2e hook: `?importConfirmation=never|host-yes|host-no|host-kept` (default: the built-in dialog).
@@ -509,6 +516,7 @@ function App() {
               height={dimensions.height}
               readOnly={readOnly}
               fileActions
+              createImportWorker={createImportWorker}
               onFileOpened={reportFileOpened}
               onFileError={reportFileError}
             />

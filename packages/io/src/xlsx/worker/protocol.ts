@@ -9,13 +9,15 @@ import type { ImportLimits } from '../../common/safe-zip';
 //   main -> worker   `import`   the package and its options; one per worker
 //   worker -> main   `ready`    the script has loaded and its handler is installed (before any other message)
 //                    `begin`    the zip is open and the workbook read: the most worksheets that will follow
-//                    `sheet`    one worksheet without its cells (`sheet.cells` is an empty `Map`) and how many cells follow (`cellCount`)
-//                    `cells`    the next chunk of that worksheet's cells, at most `chunkCells` of them, as `[key, cell]` pairs in the reader's order
+//                    `cells`    the next chunk of one worksheet's cells, at most `chunkCells` of them, as `[key, cell]` pairs in the reader's order; sent as soon as
+//                               the sheet is read, so the worker holds one sheet's cells at a time
+//                    `sheet`    one worksheet without its cells (`sheet.cells` is an empty `Map`) and how many cells it had (`cellCount`); all of them come after
+//                               the last `cells`, because a sheet is final only when the whole package has been read (the kept content gives it its `sheetId` last)
 //                    `done`     everything that is not a sheet (workbook, styles, strings, theme, warnings, loss, kept parts) and the totals
 //                    `error`    the import failed: an `ImportError`'s code and message (the only way a worker reports a failure)
 //
-// A worksheet is its `sheet` message and then ceil(cellCount / chunkCells) `cells` messages, in order, before the next `sheet`; `done` is last.
-// Cells arrive in the reader's order, so the assembled result (`assemble.ts`) is the one `importXlsx` gives: key for key and `Map` entry for entry.
+// `cells` messages carry a sheet index that never goes down; the sheets then follow in order, 0 up; `done` is last. The assembled result (`assemble.ts`)
+// is the one `importXlsx` gives: key for key and `Map` entry for entry (each sheet's `cells` map is the one in its head, filled).
 // ---------------------------------------------------------------------------
 
 export const PROTOCOL_VERSION = 1;

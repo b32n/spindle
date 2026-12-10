@@ -83,6 +83,14 @@ describe('miniReact', () => {
     expect(mockHooks.memo(comp)).toBe(comp);
   });
 
+  it('useSyncExternalStore gives the snapshot as it is at each render', () => {
+    let value = 'a';
+    const view = (): unknown => ({ type: 'p', props: { children: mockHooks.useSyncExternalStore(() => () => undefined, () => value) } });
+    expect(textOf(settle({ type: view, props: {} }))).toBe('a');
+    value = 'b';
+    expect(textOf(settle({ type: view, props: {} }))).toBe('b');
+  });
+
   it('useId gives one id per instance, kept across renders, and another to another component', () => {
     const seen: string[] = [];
     const a = (): unknown => {

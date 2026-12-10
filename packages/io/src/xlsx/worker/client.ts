@@ -5,20 +5,23 @@ import { importXlsx, withMemoryBudget, type ImportXlsxOptions } from '../reader'
 import { ResultAssembler } from './assemble';
 import { PROTOCOL_VERSION, isTagged, resolveChunkCells, type ImportRequest, type WorkerMessage } from './protocol';
 
+/** A handler whose event parameter is compared both ways, so a web `Worker`'s `(ev: MessageEvent) => any` is one (a plain function type would not take it). */
+type Handler<E> = { bivarianceHack(event: E): void }['bivarianceHack'];
+
 /** The part of a `Worker` (the browser's, or an adapter over another kind) the import uses. A web `Worker` satisfies it as it is. */
 export interface ImportWorker {
   postMessage(message: unknown): void;
   terminate(): void;
-  onmessage: ((event: { data: unknown }) => void) | null;
-  onerror: ((event: { message?: string }) => void) | null;
-  onmessageerror: ((event: unknown) => void) | null;
+  onmessage: Handler<{ data: unknown }> | null;
+  onerror: Handler<{ message?: string }> | null;
+  onmessageerror: Handler<unknown> | null;
 }
 
 /** What an import has done so far (`onProgress`). */
 export interface ImportProgress {
-  /** `start` (the file is handed over), `sheet` (a worksheet has been read and its first message has arrived), `cells` (a chunk of cells has arrived), `finish` (the result is whole). */
-  phase: 'start' | 'sheet' | 'cells' | 'finish';
-  /** Worksheets whose cells have all arrived. */
+  /** `start` (the file is handed over), `cells` (a chunk of cells has arrived), `finish` (the result is whole). */
+  phase: 'start' | 'cells' | 'finish';
+  /** Worksheets whose cells have all arrived (the one that is arriving is not counted). */
   sheetsDone: number;
   /** The most worksheets that will be read, once the worker knows it (after the zip is open); an upper bound. */
   sheetsTotal: number | undefined;
@@ -140,8 +143,6 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
       }, started ? stallMs : startMs);
     };
     const onAbort = (): void => fail(cancelled());
-    // (the sheet that is arriving is not done: it is the last of the assembler's)
-    const progress = (phase: 'sheet' | 'cells'): void => o.report({ phase, sheetsDone: assembler.sheetsDone - 1, sheetsTotal: assembler.total, cells: assembler.cellsReceived });
 
     const handle = (data: unknown): void => {
       if (!isTagged(data)) throw new ImportError('worker-failed', 'The import worker sent something that is not a message of the protocol.');
@@ -153,13 +154,12 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
         case 'begin':
           assembler.begin(message);
           return;
-        case 'sheet':
-          assembler.sheet(message);
-          progress('sheet');
-          return;
         case 'cells':
           assembler.cellsChunk(message);
-          progress('cells');
+          o.report({ phase: 'cells', sheetsDone: assembler.sheetsDone, sheetsTotal: assembler.total, cells: assembler.cellsReceived });
+          return;
+        case 'sheet':
+          assembler.sheet(message);
           return;
         case 'done': {
           const result = assembler.done(message);

@@ -42,8 +42,9 @@ describe('importXlsxInWorker: a worker', () => {
     expect(progress[progress.length - 1]).toEqual({ phase: 'finish', sheetsDone: 3, sheetsTotal: 3, cells: 360, mainThread: false });
     // 120 cells a sheet in chunks of 17: 8 chunks (7 of 17 and one of 1)
     expect(progress.filter((p) => p.phase === 'cells')).toHaveLength(24);
-    expect(progress.filter((p) => p.phase === 'sheet').map((p) => p.sheetsDone)).toEqual([0, 1, 2]);
-    expect(progress.find((p) => p.phase === 'sheet')?.sheetsTotal).toBe(3);
+    // the sheet whose cells arrive is not counted done
+    expect([...new Set(progress.filter((p) => p.phase === 'cells').map((p) => p.sheetsDone))]).toEqual([0, 1, 2]);
+    expect(progress.find((p) => p.phase === 'cells')?.sheetsTotal).toBe(3);
     // cells grow, never shrink
     const cells = progress.map((p) => p.cells);
     expect([...cells].sort((a, b) => a - b)).toEqual(cells);
@@ -92,7 +93,7 @@ describe('importXlsxInWorker: a worker', () => {
   });
 
   it('fails a worker that breaks the protocol (not a message, an unknown type, a sheet out of order) with worker-failed', async () => {
-    for (const data of [null, 'x', { v: 9, type: 'ready' }, { v, type: 'nope' }, { v, type: 'sheet', index: 4, cellCount: 0, sheet: {} }, { v, type: 'done', result: {}, sheets: 0, cells: 0 }]) {
+    for (const data of [null, 'x', { v: 9, type: 'ready' }, { v, type: 'nope' }, { v, type: 'sheet', index: 4, cellCount: 0, sheet: {} }, { v, type: 'cells', index: 0, entries: [] }, { v, type: 'done', result: {}, sheets: 0, cells: 0 }]) {
       const worker = new FakeWorker();
       const promise = importXlsxInWorker(new Uint8Array(1), { createWorker: () => worker });
       worker.say({ v, type: 'ready' });

@@ -67,6 +67,10 @@ export const mockHooks = {
       h.cleanup = effect() ?? undefined;
     });
   },
+  /** (the current snapshot: no subscription here, a render reads the store as it is) */
+  useSyncExternalStore<T>(_subscribe: (listener: () => void) => () => void, getSnapshot: () => T): T {
+    return getSnapshot();
+  },
   /** (no layout/paint distinction here: the effects of a render run after it, in order) */
   useLayoutEffect(effect: () => void | (() => void), deps?: unknown[]): void {
     mockHooks.useEffect(effect, deps);

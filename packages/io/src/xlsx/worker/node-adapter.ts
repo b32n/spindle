@@ -9,15 +9,23 @@ import type { ImportWorker } from './client';
  */
 export function fromNodeWorker(bootstrap: string, entry: string, options: Omit<WorkerOptions, 'workerData'> = {}): ImportWorker {
   const worker = new Worker(bootstrap, { ...options, workerData: { entry: pathToFileURL(entry).href } });
+  let stopped = false;
   const adapter: ImportWorker = {
     postMessage: (message) => worker.postMessage(message),
-    terminate: () => void worker.terminate(),
+    terminate: () => {
+      stopped = true;
+      void worker.terminate();
+    },
     onmessage: null,
     onerror: null,
     onmessageerror: null,
   };
   worker.on('message', (data) => adapter.onmessage?.({ data }));
   worker.on('error', (error: Error) => adapter.onerror?.({ message: error.message }));
+  // a thread that ends by itself (a crash, an exit) is an error; one the caller stopped is not
+  worker.on('exit', (code) => {
+    if (!stopped) adapter.onerror?.({ message: `the worker exited with code ${code}` });
+  });
   worker.on('messageerror', (error: unknown) => adapter.onmessageerror?.(error));
   return adapter;
 }

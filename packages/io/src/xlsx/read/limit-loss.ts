@@ -49,7 +49,7 @@ interface Kind {
  * What one cell is taken to cost, in bytes, when the `memoryBudget` option of an import turns a budget of memory into a number of cells (a
  * design constant, not a measurement of any run: the benchmark of the worker, `scripts/xlsx-fidelity/bench-import.mts`, records what the
  * reader peaked at for a given number of cells, and `documentation/import-loss.md` says how the constant was chosen). 512 bytes a cell makes
- * a budget of 600 MB (the plan's proposal for the worker) 1,171,875 cells.
+ * a budget of 600 MiB (the plan's proposal for the worker) 1,228,800 cells.
  */
 export const BYTES_PER_CELL = 512;
 

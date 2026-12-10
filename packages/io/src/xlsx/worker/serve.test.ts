@@ -38,8 +38,8 @@ describe('serveImport', () => {
     const kinds = posted.map((m) => m.type);
     expect(kinds[0]).toBe('ready');
     expect(kinds[1]).toBe('begin');
-    // 12 cells a sheet in chunks of 5: 5, 5, 2
-    expect(kinds.slice(2)).toEqual(['sheet', 'cells', 'cells', 'cells', 'sheet', 'cells', 'cells', 'cells', 'done']);
+    // 12 cells a sheet in chunks of 5: 5, 5, 2; the heads of the sheets come when all is read
+    expect(kinds.slice(2)).toEqual(['cells', 'cells', 'cells', 'cells', 'cells', 'cells', 'sheet', 'sheet', 'done']);
     const sizes = posted.filter((m) => m.type === 'cells').map((m) => (m as { entries: unknown[] }).entries.length);
     expect(sizes).toEqual([5, 5, 2, 5, 5, 2]);
     const done = posted[posted.length - 1];
@@ -47,8 +47,9 @@ describe('serveImport', () => {
     // every message is plain structured-cloneable data
     for (const message of posted) expect(wireProblem(message)).toBeUndefined();
     // the head of a sheet carries no cells
-    expect((posted[2] as { sheet: { cells: Map<string, unknown> } }).sheet.cells.size).toBe(0);
-    expect(posted[2]).toMatchObject({ index: 0, cellCount: 12 });
+    expect((posted[8] as { sheet: { cells: Map<string, unknown> } }).sheet.cells.size).toBe(0);
+    expect(posted[8]).toMatchObject({ index: 0, cellCount: 12 });
+    expect(posted[9]).toMatchObject({ index: 1, cellCount: 12 });
   });
 
   it('delivers exactly what importXlsx returns', async () => {

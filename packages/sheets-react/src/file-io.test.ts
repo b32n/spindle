@@ -4,7 +4,8 @@ import JSZip from 'jszip';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { converge, waitFor } from '../../sheets-core/src/test-support/wait-for';
-import { exportWorkbookFile, importWorkbookFile, inspectWorkbookFile, SHEETS_EXPORT_FORMATS } from './file-io';
+import { channelWorker } from './test-support/channelWorker';
+import { exportWorkbookFile, importWorkbookFile, inspectWorkbookFile, SHEETS_EXPORT_FORMATS, workerOptions } from './file-io';
 
 function makeWorkbook(): WorkbookImpl {
   const wb = new WorkbookImpl('wb1', 'Budget');
@@ -243,5 +244,50 @@ describe('importWorkbookFile limits', () => {
     const wb = new WorkbookImpl('w', 'W');
     await importWorkbookFile(wb, asFile('a,b\n1,2\n', 'd.csv'), { limits: { maxTotalCells: 1 } });
     expect(wb.getSheet().getCell(1, 1)?.value).toBe(2);
+  });
+});
+
+describe('the worker options of importWorkbookFile (S20)', () => {
+  it('workerOptions keeps the options that were given and leaves out the others', () => {
+    expect(workerOptions({})).toEqual({});
+    const signal = new AbortController().signal;
+    const createWorker = (): never => {
+      throw new Error('unused');
+    };
+    expect(workerOptions({ signal, createWorker, memoryBudget: 0, chunkCells: 5, stallTimeoutMs: 1, startTimeoutMs: 2, onProgress: undefined })).toEqual({
+      signal,
+      createWorker,
+      memoryBudget: 0,
+      chunkCells: 5,
+      stallTimeoutMs: 1,
+      startTimeoutMs: 2,
+    });
+  });
+
+  it('reads an .xlsx in the worker it is given (same workbook as without), reports progress, and a memory budget cuts into the loss', async () => {
+    const bytes = (await exportWorkbookFile(makeWorkbook(), 'xlsx')).data as Uint8Array;
+    const plain = new WorkbookImpl('p', 'P');
+    await importWorkbookFile(plain, asFile(bytes, 'b.xlsx'));
+    const phases: string[] = [];
+    const viaWorker = new WorkbookImpl('w', 'W');
+    await importWorkbookFile(viaWorker, asFile(bytes, 'b.xlsx'), { createWorker: () => channelWorker(), onProgress: (p) => phases.push(`${p.phase}:${p.mainThread}`) });
+    expect(phases[0]).toBe('start:false');
+    expect(phases[phases.length - 1]).toBe('finish:false');
+    for (const [r, c] of [[0, 0], [0, 1], [1, 0], [1, 1]]) expect(viaWorker.getSheet().getCell(r, c)?.value).toBe(plain.getSheet().getCell(r, c)?.value);
+    const cut = new WorkbookImpl('c', 'C');
+    const { loss } = await importWorkbookFile(cut, asFile(bytes, 'b.xlsx'), { createWorker: () => channelWorker(), memoryBudget: 512 * 2 });
+    expect(loss.items.find((i) => i.label === 'sheet(s) cut at the cell limit')?.effect).toContain('memoryBudget');
+  });
+
+  it('is cancelled by the signal with the workbook untouched, and a .csv ignores the worker options', async () => {
+    const bytes = (await exportWorkbookFile(makeWorkbook(), 'xlsx')).data as Uint8Array;
+    const wb = makeWorkbook();
+    const controller = new AbortController();
+    controller.abort();
+    await expect(importWorkbookFile(wb, asFile(bytes, 'b.xlsx'), { signal: controller.signal })).rejects.toMatchObject({ name: 'ImportError', code: 'cancelled' });
+    expect(wb.getSheet().getCell(1, 0)?.value).toBe('Pens');
+    const csv = new WorkbookImpl('c', 'C');
+    await importWorkbookFile(csv, asFile('x,y\n1,2\n', 'd.csv'), { createWorker: () => channelWorker(), memoryBudget: 1 });
+    expect(csv.getSheet().getCell(0, 0)?.value).toBe('x');
   });
 });

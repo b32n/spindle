@@ -1,12 +1,19 @@
 import type { SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
 import { ResultAssembler } from './assemble';
-import { PROTOCOL_VERSION, type CellsMessage, type DoneMessage, type SheetMessage } from './protocol';
+import { PROTOCOL_VERSION, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage } from './protocol';
 
 const v = PROTOCOL_VERSION;
+const beginMsg = (sheetsTotal: number): BeginMessage => ({ v, type: 'begin', sheetsTotal });
 const sheetMsg = (index: number, cellCount: number, over: Partial<SheetMessage> = {}): SheetMessage => ({ v, type: 'sheet', index, cellCount, sheet: { name: `S${index}`, cells: new Map() } as SpreadsheetSheet, ...over });
 const cellsMsg = (index: number, keys: string[], over: Partial<CellsMessage> = {}): CellsMessage => ({ v, type: 'cells', index, entries: keys.map((k) => [k, { value: k }]), ...over });
 const doneMsg = (sheets: number, cells: number, over: Partial<DoneMessage> = {}): DoneMessage => ({ v, type: 'done', sheets, cells, result: { warnings: ['w'], activeSheetIndex: 1 }, ...over });
+/** An assembler that has begun with room for `total` sheets and `max` cells. */
+const begun = (total = 3, max = 100): ResultAssembler => {
+  const a = new ResultAssembler(max);
+  a.begin(beginMsg(total));
+  return a;
+};
 
 const rejects = (run: () => unknown): void => {
   try {
@@ -20,91 +27,113 @@ const rejects = (run: () => unknown): void => {
 };
 
 describe('ResultAssembler', () => {
-  it('puts the messages back together: the sheets first, the cells in the order they came, the rest as it was', () => {
-    const a = new ResultAssembler(100);
-    a.begin({ v, type: 'begin', sheetsTotal: 2 });
-    expect(a.total).toBe(2);
-    a.sheet(sheetMsg(0, 3));
+  it('puts the messages back together: the cells first as they come, then the heads, the sheets first in the result, the cells in the order they came', () => {
+    const a = begun(3);
+    expect(a.total).toBe(3);
     a.cellsChunk(cellsMsg(0, ['0:0', '0:1']));
+    expect(a.sheetsDone).toBe(0);
     a.cellsChunk(cellsMsg(0, ['1:0']));
-    a.sheet(sheetMsg(1, 0));
+    // sheet 1 has no cells; sheet 2 has some
+    a.cellsChunk(cellsMsg(2, ['x']));
     expect(a.sheetsDone).toBe(2);
-    expect(a.cellsReceived).toBe(3);
-    const result = a.done(doneMsg(2, 3));
+    expect(a.cellsReceived).toBe(4);
+    a.sheet(sheetMsg(0, 3));
+    a.sheet(sheetMsg(1, 0));
+    a.sheet(sheetMsg(2, 1));
+    expect(a.sheetsDone).toBe(3);
+    const result = a.done(doneMsg(3, 4));
     expect(Object.keys(result)).toEqual(['sheets', 'warnings', 'activeSheetIndex']);
     expect([...result.sheets[0].cells.keys()]).toEqual(['0:0', '0:1', '1:0']);
     expect(result.sheets[1].cells.size).toBe(0);
+    expect([...result.sheets[2].cells.keys()]).toEqual(['x']);
     expect(result.warnings).toEqual(['w']);
   });
 
-  it('refuses a begin that is repeated, late or has no count', () => {
-    const a = new ResultAssembler(10);
-    a.begin({ v, type: 'begin', sheetsTotal: 1 });
-    rejects(() => a.begin({ v, type: 'begin', sheetsTotal: 1 }));
-    const b = new ResultAssembler(10);
-    rejects(() => b.begin({ v, type: 'begin', sheetsTotal: -1 }));
-    rejects(() => b.begin({ v, type: 'begin', sheetsTotal: 1.5 }));
-    rejects(() => b.begin({ v, type: 'begin', sheetsTotal: '1' as unknown as number }));
-    const c = new ResultAssembler(10);
-    c.sheet(sheetMsg(0, 0));
-    rejects(() => c.begin({ v, type: 'begin', sheetsTotal: 1 }));
-  });
-
-  it('refuses a sheet out of order, with a bad count or a bad sheet object, or over the cell limit', () => {
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(1, 0)));
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, -1)));
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, 1.5)));
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, 0, { sheet: null as unknown as SpreadsheetSheet })));
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, 0, { sheet: [] as unknown as SpreadsheetSheet })));
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, 0, { sheet: { name: 'x', cells: {} } as unknown as SpreadsheetSheet })));
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, 0, { sheet: { name: 'x', cells: new Map([['0:0', { value: 1 }]]) } as unknown as SpreadsheetSheet })));
-    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, 11)));
-    const a = new ResultAssembler(5);
-    a.sheet(sheetMsg(0, 3));
-    a.cellsChunk(cellsMsg(0, ['a', 'b', 'c']));
-    rejects(() => a.sheet(sheetMsg(1, 3)));
-  });
-
-  it('refuses cells for another sheet, more cells than declared, and a cell that is not a [key, object] pair', () => {
-    const a = new ResultAssembler(10);
-    a.sheet(sheetMsg(0, 2));
-    rejects(() => a.cellsChunk(cellsMsg(1, ['a'])));
-    rejects(() => a.cellsChunk(cellsMsg(0, ['a', 'b', 'c'])));
-    rejects(() => a.cellsChunk(cellsMsg(0, [], { entries: 'no' as unknown as CellsMessage['entries'] })));
-    rejects(() => a.cellsChunk(cellsMsg(0, [], { entries: [['a']] as unknown as CellsMessage['entries'] })));
-    rejects(() => a.cellsChunk(cellsMsg(0, [], { entries: [[1, { value: 1 }]] as unknown as CellsMessage['entries'] })));
-    rejects(() => a.cellsChunk(cellsMsg(0, [], { entries: [['a', 5]] as unknown as CellsMessage['entries'] })));
-    rejects(() => a.cellsChunk(cellsMsg(0, [], { entries: [['a', [1]]] as unknown as CellsMessage['entries'] })));
-    rejects(() => new ResultAssembler(10).cellsChunk(cellsMsg(0, ['a'])));
-    // earlier sheets are closed
-    const b = new ResultAssembler(10);
-    b.sheet(sheetMsg(0, 0));
-    b.sheet(sheetMsg(1, 1));
-    rejects(() => b.cellsChunk(cellsMsg(0, ['a'])));
-  });
-
-  it('refuses a sheet that ends with fewer cells than it declared, also when a key was sent twice', () => {
-    const a = new ResultAssembler(10);
-    a.sheet(sheetMsg(0, 2));
+  it('keeps the key order of a head: its cells map is replaced in its place', () => {
+    const a = begun(1);
     a.cellsChunk(cellsMsg(0, ['a']));
-    rejects(() => a.sheet(sheetMsg(1, 0)));
-    const b = new ResultAssembler(10);
-    b.sheet(sheetMsg(0, 2));
-    b.cellsChunk(cellsMsg(0, ['a', 'a']));
-    rejects(() => b.done(doneMsg(1, 2)));
+    const head = { name: 'S', cells: new Map(), zoom: 90 } as unknown as SpreadsheetSheet;
+    a.sheet(sheetMsg(0, 1, { sheet: head }));
+    expect(Object.keys(a.done(doneMsg(1, 1)).sheets[0])).toEqual(['name', 'cells', 'zoom']);
   });
 
-  it('refuses a done whose totals or result do not match, and a second done', () => {
+  it('refuses a begin that is repeated or has no count', () => {
+    const a = begun(1);
+    rejects(() => a.begin(beginMsg(1)));
+    const b = new ResultAssembler(10);
+    rejects(() => b.begin(beginMsg(-1)));
+    rejects(() => b.begin(beginMsg(1.5)));
+    rejects(() => b.begin({ v, type: 'begin', sheetsTotal: '1' as unknown as number }));
+  });
+
+  it('refuses cells before the begin, for a sheet the workbook cannot have, for an earlier sheet, or after a head', () => {
+    rejects(() => new ResultAssembler(10).cellsChunk(cellsMsg(0, ['a'])));
+    rejects(() => begun(2).cellsChunk(cellsMsg(2, ['a'])));
+    rejects(() => begun(2).cellsChunk(cellsMsg(-1, ['a'])));
+    rejects(() => begun(2).cellsChunk(cellsMsg(0.5, ['a'])));
+    const a = begun(2);
+    a.cellsChunk(cellsMsg(1, ['a']));
+    rejects(() => a.cellsChunk(cellsMsg(0, ['b'])));
+    const b = begun(2);
+    b.sheet(sheetMsg(0, 0));
+    rejects(() => b.cellsChunk(cellsMsg(1, ['a'])));
+  });
+
+  it('refuses more cells than the import limit allows, over all sheets', () => {
+    const a = begun(2, 3);
+    a.cellsChunk(cellsMsg(0, ['a', 'b']));
+    rejects(() => a.cellsChunk(cellsMsg(1, ['c', 'd'])));
+  });
+
+  it('refuses a cell that is not a [key, object] pair, and entries that are not a list', () => {
+    const bad = (entries: unknown): unknown => begun(1).cellsChunk(cellsMsg(0, [], { entries: entries as CellsMessage['entries'] }));
+    rejects(() => bad('no'));
+    rejects(() => bad([['a']]));
+    rejects(() => bad([[1, { value: 1 }]]));
+    rejects(() => bad([['a', 5]]));
+    rejects(() => bad([['a', [1]]]));
+    rejects(() => bad([['a', null]]));
+  });
+
+  it('refuses a head out of order, before the begin, past the total, with a bad count or a bad sheet object, or whose cells are not as many as it declares', () => {
+    rejects(() => new ResultAssembler(10).sheet(sheetMsg(0, 0)));
+    rejects(() => begun(2).sheet(sheetMsg(1, 0)));
+    rejects(() => begun(0).sheet(sheetMsg(0, 0)));
+    rejects(() => begun().sheet(sheetMsg(0, -1)));
+    rejects(() => begun().sheet(sheetMsg(0, 1.5)));
+    rejects(() => begun().sheet(sheetMsg(0, 0, { sheet: null as unknown as SpreadsheetSheet })));
+    rejects(() => begun().sheet(sheetMsg(0, 0, { sheet: [] as unknown as SpreadsheetSheet })));
+    rejects(() => begun().sheet(sheetMsg(0, 0, { sheet: { name: 'x', cells: {} } as unknown as SpreadsheetSheet })));
+    rejects(() => begun().sheet(sheetMsg(0, 0, { sheet: { name: 'x', cells: new Map([['0:0', { value: 1 }]]) } as unknown as SpreadsheetSheet })));
+    // fewer than declared, more than declared, and a key sent twice
+    const fewer = begun();
+    fewer.cellsChunk(cellsMsg(0, ['a']));
+    rejects(() => fewer.sheet(sheetMsg(0, 2)));
+    const more = begun();
+    more.cellsChunk(cellsMsg(0, ['a', 'b']));
+    rejects(() => more.sheet(sheetMsg(0, 1)));
+    const twice = begun();
+    twice.cellsChunk(cellsMsg(0, ['a', 'a']));
+    rejects(() => twice.sheet(sheetMsg(0, 2)));
+    rejects(() => begun().sheet(sheetMsg(0, 1)));
+  });
+
+  it('refuses a done whose totals or result do not match, with cells no sheet claimed, and a second done', () => {
     const make = (): ResultAssembler => {
-      const a = new ResultAssembler(10);
-      a.sheet(sheetMsg(0, 1));
+      const a = begun(1);
       a.cellsChunk(cellsMsg(0, ['a']));
+      a.sheet(sheetMsg(0, 1));
       return a;
     };
     rejects(() => make().done(doneMsg(2, 1)));
     rejects(() => make().done(doneMsg(1, 2)));
     rejects(() => make().done(doneMsg(1, 1, { result: null as unknown as DoneMessage['result'] })));
     rejects(() => make().done(doneMsg(1, 1, { result: { warnings: 'x' } as unknown as DoneMessage['result'] })));
+    const unclaimed = begun(2);
+    unclaimed.cellsChunk(cellsMsg(0, ['a']));
+    unclaimed.cellsChunk(cellsMsg(1, ['b']));
+    unclaimed.sheet(sheetMsg(0, 1));
+    rejects(() => unclaimed.done(doneMsg(1, 2)));
     const a = make();
     a.done(doneMsg(1, 1));
     rejects(() => a.done(doneMsg(1, 1)));

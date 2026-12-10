@@ -8,7 +8,6 @@ import {
   type CellsMessage,
   type ErrorMessage,
   type ImportRequest,
-  type SheetMessage,
   type WorkerMessage,
 } from './protocol';
 
@@ -50,21 +49,18 @@ const failure = (code: ErrorMessage['code'], message: string): ErrorMessage => (
 async function run(request: ImportRequest, post: (message: WorkerMessage) => void): Promise<void> {
   const options = typeof request.options === 'object' && request.options !== null ? request.options : { chunkCells: undefined };
   const chunkCells = resolveChunkCells(options.chunkCells);
-  let sheets = 0;
-  let cells = 0;
+  // the cells sent for each sheet
+  const counts: number[] = [];
   try {
     const result = await importXlsxInto(
       request.bytes,
       { limits: (options as ImportRequest['options']).limits, memoryBudget: (options as ImportRequest['options']).memoryBudget },
       {
         begin: (sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'begin', sheetsTotal }),
-        sheet: (index, sheet) => {
-          // the sheet goes without its cells (an empty map in the same place, so the keys keep their order), then the cells in chunks;
-          // a post copies what it is given before it returns, so the sheet is let go when this returns
-          const head: SheetMessage = { v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: sheet.cells.size, sheet: { ...sheet, cells: new Map() } };
-          post(head);
+        cells: (index, cells) => {
+          // a post copies what it is given before it returns, so a chunk is let go when the next one is made
           let entries: CellsMessage['entries'] = [];
-          for (const entry of sheet.cells) {
+          for (const entry of cells) {
             entries.push(entry);
             if (entries.length >= chunkCells) {
               post({ v: PROTOCOL_VERSION, type: 'cells', index, entries });
@@ -72,14 +68,14 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
             }
           }
           if (entries.length > 0) post({ v: PROTOCOL_VERSION, type: 'cells', index, entries });
-          sheets++;
-          cells += sheet.cells.size;
+          counts[index] = cells.size;
         },
       }
     );
-    const { sheets: none, ...rest } = result;
-    void none;
-    post({ v: PROTOCOL_VERSION, type: 'done', result: rest, sheets, cells });
+    // the sheets are final now: each one, without cells (an empty map in the same place, so its keys keep their order)
+    result.sheets.forEach((sheet, index) => post({ v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: counts[index] ?? 0, sheet }));
+    const { sheets: kept, ...rest } = result;
+    post({ v: PROTOCOL_VERSION, type: 'done', result: rest, sheets: kept.length, cells: counts.reduce((n, c) => n + c, 0) });
   } catch (e) {
     const error = toImportError(e);
     post(failure(error.code, error.message));

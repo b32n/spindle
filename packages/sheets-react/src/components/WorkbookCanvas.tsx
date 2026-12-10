@@ -39,11 +39,12 @@ import { downloadFile } from '@b32nio/spindle-shared/react';
 import {
   SHEETS_EXPORT_FORMATS,
   exportWorkbookFile,
-  importWorkbookFile,
-  inspectWorkbookFile,
   type SheetsExportFormat,
   type SheetsFileImportOptions,
 } from '../file-io';
+import { openFile } from '../openFlow';
+import { createOpeningStore } from '../importProgress';
+import { ImportProgressPanel } from './ImportProgressPanel';
 
 export interface WorkbookCanvasProps {
   className?: string;
@@ -95,6 +96,14 @@ export interface WorkbookCanvasProps {
    * their saved result either way (the formula bar says so). Not used for `.csv`.
    */
   recalculateOnLoad?: boolean;
+  /**
+   * Makes the worker that reads an .xlsx off the page's thread (S20): with it a large file keeps the page painting and answering while it is read, the editor shows a progress
+   * line with a Cancel button, and a worker that cannot start falls back to reading on the page's thread. Without it the file is read on the page's thread, as before. See
+   * `documentation/import-worker.md` (with a bundler: `() => new Worker(new URL('@b32nio/spindle-io/xlsx/import-worker', import.meta.url), { type: 'module' })`). Pass a stable reference (see `importLimits`).
+   */
+  createImportWorker?: SheetsFileImportOptions['createWorker'];
+  /** The most memory, in bytes, an .xlsx import spends on cells (see `SheetsFileImportOptions`); what it cuts is in the `loss` of `onFileOpened`. Not used for `.csv`. */
+  importMemoryBudget?: SheetsFileImportOptions['memoryBudget'];
   /** Called after a file was opened; `warnings` lists features the importer had to drop, and `loss` what the file holds that the editor cannot take, including what an import limit cut (`xlsx.package.sizeLimit`). */
   onFileOpened?: (info: { fileName: string; warnings: string[]; loss: ImportLossReport }) => void;
   /**
@@ -125,6 +134,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   maxArrayCells,
   maxStyles,
   recalculateOnLoad,
+  createImportWorker,
+  importMemoryBudget,
   onFileOpened,
   onExportWarning,
   onFileError,
@@ -585,21 +596,32 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
 
   const { confirm: confirmImport, dialog: importDialog } = useImportConfirm(importConfirmation);
 
+  // what the person is told while a file opens, and the open that is running (one at a time: Cancel stops it)
+  const openingStore = useMemo(() => createOpeningStore(), []);
+  const openingRef = useRef<AbortController | null>(null);
+  const handleCancelOpen = useCallback(() => openingRef.current?.abort(), []);
+
   const handleOpenFile = useCallback(async (file: File) => {
-    try {
-      // Ask before replacing the workbook if the file has things we can't import.
-      const inRoom = workbook.getCollabHandle() !== null;
-      if (!(await confirmImport(file, await inspectWorkbookFile(file, { inRoom })))) return;
-      const { warnings, loss } = await importWorkbookFile(workbook, file, { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, replaceSharedWorkbook: inRoom });
-      // setData swapped every sheet; drop any state pointing into the old one.
-      setActiveCell(null);
-      setEditingCell(null);
-      setDimensionVersion((v) => v + 1);
-      onFileOpened?.({ fileName: file.name, warnings, loss });
-    } catch (err) {
-      onFileError?.(err instanceof Error ? err : new Error(String(err)), 'open');
-    }
-  }, [workbook, onFileOpened, onFileError, confirmImport, importLimits, maxArrayCells, maxStyles, recalculateOnLoad]);
+    if (openingRef.current !== null) return;
+    const controller = (openingRef.current = new AbortController());
+    await openFile({
+      file,
+      workbook,
+      controller,
+      confirm: confirmImport,
+      options: { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createWorker: createImportWorker, memoryBudget: importMemoryBudget },
+      show: openingStore.set,
+      opened: (info) => {
+        // setData swapped every sheet; drop any state pointing into the old one.
+        setActiveCell(null);
+        setEditingCell(null);
+        setDimensionVersion((v) => v + 1);
+        onFileOpened?.(info);
+      },
+      failed: (err) => onFileError?.(err, 'open'),
+    });
+    openingRef.current = null;
+  }, [workbook, onFileOpened, onFileError, confirmImport, importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createImportWorker, importMemoryBudget, openingStore]);
 
   const handleDownload = useCallback(async (format: SheetsExportFormat) => {
     try {
@@ -1782,6 +1804,8 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
       )}
       {nameManager && <NameManagerModal workbook={workbook} initialReference={nameManager.reference} readOnly={readOnly} onClose={() => { setNameManager(null); setDimensionVersion((v) => v + 1); focusGridCanvas(canvasGridRef.current); }} />}
       {importDialog}
+      {/* While a file opens (always in the page, so a screen reader hears it when it appears) */}
+      <ImportProgressPanel store={openingStore} onCancel={handleCancelOpen} />
     </div>
   );
 });
