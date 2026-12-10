@@ -50,6 +50,17 @@ describeHeavy('the package writer on the biggest models: memory and time stay bo
       expect(w[0]).toMatch(/rule 64001 \(duplicateValues\): the workbook already has 64,000 differential formats/);
     }],
     ['cf-twins-100k', 1024, 120, 12, (w) => expect(w).toEqual([])],
+    // data validations (S18): a million rules (100,000 are written), two million ranges (a million are), a hundred thousand validations in the Excel 2010 form in a kept list (counted once, written as they are)
+    ['dv-rules-1m', 1024, 120, 12, (w) => {
+      expect(w).toHaveLength(21);
+      expect(w[20]).toBe('xlsx.dv.dropped: 899980 more data validation item(s) were left out (the first 20 are named above).');
+      expect(w[0]).toMatch(/^xlsx\.dv\.dropped: sheet "Rules": rule 100001: it is past the 100000 rules a file written here holds/);
+    }],
+    ['dv-ranges-2m', 1024, 120, 20, (w) => {
+      expect(w.every((m) => m.startsWith('xlsx.dv.dropped: '))).toBe(true);
+      expect(w[0]).toMatch(/rule 977: its ranges are past the 1000000 a file written here holds/);
+    }],
+    ['dv-x14-100k', 1024, 120, 20, (w) => expect(w).toEqual(["xlsx.dv.crossSheet: sheet \"Ext\": 100000 data validation(s) in the Excel 2010 form (x14, the sheet's extension list) are written back as they were; the editor does not enforce them."])],
     // 100 texts at the limit, ten of ten million characters, one of control characters: eleven are cut
     ['huge-texts', 1024, 60, 0.1, (w) => expect(w).toEqual(["11 text(s) were cut at Excel's limit of 32,767 characters."])],
   ];

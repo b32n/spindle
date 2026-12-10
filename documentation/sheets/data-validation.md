@@ -120,7 +120,7 @@ is allowed and counted (`DvStatus`), and the editor tells it (`dvToldOf`: "a dat
 | `MAX_DV_MESSAGE` | 255 | The characters of a message. |
 
 An entry is never rejected for an internal reason: the checker catches whatever a rule, a formula or a value does (`status.errors`), and an entry it could not judge is written. The hostile-value matrix (every type against
-errors, `NaN`, `Infinity`, blank, booleans, text, dates, huge numbers, `__proto__`) and the expensive formulas run in child processes (`dv-hostile.test.ts`).
+errors, `NaN`, `Infinity`, blank, booleans, text, dates, huge numbers, `__proto__`) is `dv-matrix.test.ts`; the expensive formulas, the lists over 90,000 and 200,000 cells, a paste under 5,000 rules, a peer's hostile rules and a file's rules by the hundred thousand run in child processes with a limited heap (`dv-hostile.test.ts`, `export/dv-hostile-model.test.ts`, the reader's `read/dv-hostile.test.ts` and the writer's `write/writer-memory.test.ts`).
 
 ## Collaboration (schema 10)
 

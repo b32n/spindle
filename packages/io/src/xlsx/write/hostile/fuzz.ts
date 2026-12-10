@@ -1,4 +1,4 @@
-import type { SpreadsheetCell, SpreadsheetCellStyle, SpreadsheetCfRule, SpreadsheetConditionalFormat, SpreadsheetCommentThread, SpreadsheetExportInput, SpreadsheetFilterCriteria, SpreadsheetMergedRange, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetCell, SpreadsheetCellStyle, SpreadsheetCfRule, SpreadsheetDataValidation, SpreadsheetConditionalFormat, SpreadsheetCommentThread, SpreadsheetExportInput, SpreadsheetFilterCriteria, SpreadsheetMergedRange, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 
 // ---------------------------------------------------------------------------
 // Hostile models for the writer, made from a seed: the same seed is the same model (a small fixed generator, no clock, no `Math.random`).
@@ -32,6 +32,10 @@ const AUTHORS = ['Ann', 'Bob', '', 'A'.repeat(300), 'Ünï', '<&>', '\u0001x'];
 // network-allow: addresses as test data for the writer's link check, never requested
 const URLS = ['https://example.com/a', 'mailto:a@example.com', 'javascript:alert(1)', 'http://a b', '', 'https://example.com/' + 'p'.repeat(2_100), '#Sheet1!A1'];
 
+const DV_TYPES = ['none', 'whole', 'decimal', 'list', 'date', 'time', 'textLength', 'custom', 'whole', 'list', 'custom', 'nope', 5, undefined];
+const DV_OPERATORS = ['between', 'notBetween', 'equal', 'notEqual', 'lessThan', 'lessThanOrEqual', 'greaterThan', 'greaterThanOrEqual', 'near', 5, undefined];
+const DV_FORMULAS = ['1', '=10', '"Yes,No"', '$A$1:$A$9', 'Other!A1:A3', '"say ""hi"""', 'ISNUMBER(A1)', 'IFS(A1=1,2)', '', ' ', 'x'.repeat(8_300), 'A1\u0001', 'SUM(', 5, null, undefined];
+const DV_TEXTS = ['', 'ok', 'x'.repeat(32), 'x'.repeat(33), 'y'.repeat(255), 'y'.repeat(256), '<&>"\'', 'two\nlines', '\u0001control', '\ud800lone', 5, null, undefined];
 const CF_FORMULAS = ['A1>1', '=MOD(A1,2)=0', '$B$1+IFS(A1=1,2)', 'A1>1', '1', 'SUM(A:A)', '', ' ', 'x'.repeat(8_300), 'A1\u0001', '"a""b"', 'SUM('];
 const CF_VALUES = [{ type: 'min' }, { type: 'max' }, { type: 'min' }, { type: 'max' }, { type: 'percent', value: '50' }, { type: 'num', value: '7' }, { type: 'num', value: '5' }, { type: 'num', value: 'x' }, { type: 'percent', value: ' 50 ' }, { type: 'percentile', value: '1e2' }, { type: 'formula', value: '$A$1' }, { type: 'formula' }, { type: 'what' }, { type: 'num', value: '3', gte: false }, null, 5];
 const CF_RAWS = [
@@ -157,6 +161,21 @@ export function fuzzModel(seed: number): SpreadsheetExportInput {
     if (chance(0.3)) s.sortState = { range: range(), ...(chance(0.3) && { columnSort: true as const }), ...(chance(0.3) && { caseSensitive: true as const }), conditions: some(3, (i) => ({ column: i, ...(chance(0.5) && { descending: true as const }), ...(chance(0.2) && { sortBy: pick(['cellColor', 'fontColor', 'icon'] as const) }), ...(chance(0.1) && { customList: true as const }) })) };
     if (chance(0.4)) s.threads = some(6, thread);
     if (chance(0.6)) s.conditionalFormats = some(4, cfBlock);
+    // data validations (S18): every type and operator, values that are valid and values that are not, flags, messages over the limits, odd ranges, the settings of the list
+    if (chance(0.6)) {
+      s.dataValidations = some(5, () => {
+        const dv: Record<string, unknown> = { ranges: some(3, () => pick([range(), range(), { startRow: 5, startCol: 5, endRow: 1, endCol: 1 }, { startRow: 0, startCol: 0, endRow: 1048576, endCol: 0 }, null])), type: pick(DV_TYPES) };
+        if (chance(0.6)) dv.operator = pick(DV_OPERATORS);
+        if (chance(0.8)) dv.formula1 = pick(DV_FORMULAS);
+        if (chance(0.5)) dv.formula2 = pick(DV_FORMULAS);
+        for (const flag of ['allowBlank', 'hideDropDown', 'showInputMessage', 'showErrorMessage']) if (chance(0.4)) dv[flag] = pick([true, false, 'yes']);
+        if (chance(0.3)) dv.errorStyle = pick(['warning', 'information', 'stop', 'loud', 5]);
+        if (chance(0.1)) dv.imeMode = pick(['off', 'hiragana', 'x', 5]);
+        for (const field of ['errorTitle', 'error', 'promptTitle', 'prompt']) if (chance(0.4)) dv[field] = pick(DV_TEXTS);
+        return dv as unknown as SpreadsheetDataValidation;
+      });
+      if (chance(0.5)) s.dataValidationSettings = pick([{ disablePrompts: true, xWindow: 3, yWindow: 4 }, { xWindow: -1 }, { yWindow: 4294967296 }, { disablePrompts: 'x' }, {}, 5, null] as never);
+    }
     if (chance(0.4)) s.opaque = { fragments: [{ element: 'extLst', xml: '<extLst><ext uri="{u}"><y:g xmlns:y="urn:y">{E1B1C2D3-0001-4A00-8000-000000000001}</y:g></ext></extLst>' }] };
     return s;
   };
