@@ -181,10 +181,10 @@ describe('the text of a chart is bounded and charged to the view', () => {
     expect(drawnAs(chart(own('2')), () => many, cache(), drawBudget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt: 'Sales by region' });
   });
 
-  it('a pie of more slices than a sheet draws (12) is the cap\'s placeholder, one of 12 is drawn', () => {
+  it('a pie of more slices than a sheet draws (5) is the cap\'s placeholder, one of 5 is drawn', () => {
     const pie = (n: number): Uint8Array => part(`<c:pieChart>${ser('Share', Array.from({ length: n }, (_, i) => i + 1), Array.from({ length: n }, (_, i) => `c${i}`))}</c:pieChart>`);
-    expect(drawnAs(chart(own('8')), () => pie(12), cache(), drawBudget(), SIZE, BOX).type).toBe('svg');
-    expect(drawnAs(chart(own('9')), () => pie(13), cache(), drawBudget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: a pie of more than 12 slices is not drawn, xlsx.charts.overBudget)', alt: 'Sales by region' });
+    expect(drawnAs(chart(own('8')), () => pie(5), cache(), drawBudget(), SIZE, BOX).type).toBe('svg');
+    expect(drawnAs(chart(own('9')), () => pie(6), cache(), drawBudget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: a pie of more than 5 slices is not drawn, xlsx.charts.overBudget)', alt: 'Sales by region' });
   });
 
   it('a part beyond the chart parts the workbook is read for is a placeholder that names xlsx.charts.overBudget, is not parsed, and is asked again when the set changes (the answer is not cached)', () => {

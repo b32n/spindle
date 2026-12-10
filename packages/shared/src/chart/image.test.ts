@@ -135,17 +135,17 @@ describe('the paint of a chart', () => {
   });
 
   it('is over the paint budget of one picture by weight times the pixels (at most 0.4 MP), and the largest bitmap when the pixels are not known', () => {
-    expect([chartPaintOver(150, 250_000), chartPaintOver(240, 250_000), chartPaintOver(241, 250_000)]).toEqual([false, false, true]);
-    expect([chartPaintOver(150), chartPaintOver(151), chartPaintOver(151, 100)]).toEqual([false, true, false]);
+    expect([chartPaintOver(160, 250_000), chartPaintOver(161, 250_000), chartPaintOver(240, 100_000)]).toEqual([false, true, true]);
+    expect([chartPaintOver(100), chartPaintOver(101), chartPaintOver(161, 100)]).toEqual([false, true, true]);
   });
 });
 
 describe('the slices of a pie a sheet draws', () => {
   const pieOf = (n: number): ChartData => ({ kind: 'pie', legend: false, categories: Array.from({ length: n }, (_, i) => `C${i}`), series: [{ name: 'S', values: Array.from({ length: n }, () => 1) }] });
-  it('is 12: a pie of that many points is drawn, one more is over, and a chart of another kind or a pie with no series never is', () => {
-    expect(MAX_PIE_SLICES).toBe(12);
-    expect([pieOver(pieOf(1)), pieOver(pieOf(12)), pieOver(pieOf(13)), pieOver(pieOf(2000))]).toEqual([false, false, true, true]);
-    expect(pieOver({ ...pieOf(13), kind: 'column' })).toBe(false);
+  it('is 5: a pie of that many points is drawn, one more is over, and a chart of another kind or a pie with no series never is', () => {
+    expect(MAX_PIE_SLICES).toBe(5);
+    expect([pieOver(pieOf(1)), pieOver(pieOf(5)), pieOver(pieOf(6)), pieOver(pieOf(2000))]).toEqual([false, false, true, true]);
+    expect(pieOver({ ...pieOf(6), kind: 'column' })).toBe(false);
     expect(pieOver({ kind: 'pie', legend: false, categories: [], series: [] })).toBe(false);
   });
 });

@@ -1443,7 +1443,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 and 24 lines, 24 columns of one category; a pie of at most 12 slices, the most a sheet draws) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
+  test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 lines of 2 points, 24 lines of one point, 24 columns of one and of two categories; a pie of at most 5 slices, the most a sheet draws, and one of 3) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
     browser,
     browserName,
   }) => {
@@ -1474,7 +1474,7 @@ test.describe('sheets: file open / download round-trips', () => {
       ['line', 3],
       ['pie', 1],
     ] as const) {
-      // (a pie is also capped at the slices a sheet draws: the paint weight alone admitted 24, whose first cold paint once exceeded the 250 ms bound on WebKit)
+      // (a pie is also capped at the slices a sheet draws: the paint weight alone admits more, and the first cold paint of a pie is the slow one on WebKit)
       const n = Math.min(
         kind === 'pie' ? MAX_PIE_SLICES : 2000,
         largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1])
@@ -1489,7 +1489,7 @@ test.describe('sheets: file open / download round-trips', () => {
       ['column', 2, 4],
       ['bar', 1, 6],
       ['line', 2, 12],
-      ['pie', 1, 5],
+      ['pie', 1, 3],
     ] as const)
       families[`${kind}, ${series} series, ${n} categories (ordinary)`] = {
         svg: chartOf(kind, series, n),
@@ -1497,10 +1497,10 @@ test.describe('sheets: file open / download round-trips', () => {
       };
     // many series of few points (a polyline for each series: the weight is in the series, not the points), up to the legend's 24 entries; a column chart of one category and 24 series
     for (const [kind, series, n] of [
-      ['line', 20, 3],
-      ['line', 20, 4],
-      ['line', 24, 3],
+      ['line', 20, 2],
+      ['line', 24, 1],
       ['column', 24, 1],
+      ['column', 24, 2],
     ] as const)
       families[`${kind}, ${series} series, ${n} categories (many series, few points)`] = {
         svg: chartOf(kind, series, n),

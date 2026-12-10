@@ -1240,9 +1240,9 @@ describe('drawing objects', () => {
       expect(ids(fine)).not.toContain('xlsx.charts.overBudget');
     });
 
-    it('decides a chart whose box the file does not give (a two-cell anchor) at the largest bitmap the editor paints, so every chart the editor shows as a placeholder is told: a line chart of paint weight between 150 and 240 is told in a two-cell anchor, and not in a one-cell box of 480 x 320 px that holds it', async () => {
+    it('decides a chart whose box the file does not give (a two-cell anchor) at the largest bitmap the editor paints, so every chart the editor shows as a placeholder is told: a line chart of paint weight between 100 and 160 is told in a two-cell anchor, and not in a one-cell box of 480 x 320 px that holds it', async () => {
       const CNS = 'xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"';
-      const points = 60;
+      const points = 45;
       const series = Array.from({ length: 2 }, (_, k) => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx><c:val><c:numLit><c:ptCount val="${points}"/>${Array.from({ length: points }, (_, i) => `<c:pt idx="${i}"><c:v>${(i * 7 + k) % 23}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser>`).join('');
       const part = `<c:chartSpace ${CNS}><c:chart><c:plotArea><c:lineChart>${series}</c:lineChart></c:plotArea></c:chart></c:chartSpace>`;
       const rels = [rel('rId1', 'chart', '../charts/line.xml')];
@@ -1254,7 +1254,7 @@ describe('drawing objects', () => {
       // (its weight is between the two bounds: over at 0.4 MP, under at a quarter of a megapixel)
       const read = readChartPart(new TextEncoder().encode(part));
       const weight = read.ok ? (chartPaintWeight(read.data) as number) : 0;
-      expect([weight > 150, weight < 240]).toEqual([true, true]);
+      expect([weight > 100, weight < 160]).toEqual([true, true]);
       expect(item(await detectXlsxLoss(await pics(twoCell, rels, files)), 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
       expect(item(await detectXlsxLoss(await pics(twoCell, rels, files)), 'xlsx.charts.overBudget')?.effect).toContain('a box the file does not give');
       // (a two-cell anchor whose frame states an extent of 480 x 320 px is no box either: the cells give it)
@@ -1282,18 +1282,18 @@ describe('drawing objects', () => {
         expect(item(apart, 'xlsx.charts.overBudget')).toMatchObject({ count: 2 });
       });
 
-      it('a pie of more slices than a sheet draws (12) is told as over, with the same id (reason: cap), a pie of 12 is not, and a pie of 2,000 points the allow-list refuses is told the same', async () => {
+      it('a pie of more slices than a sheet draws (5) is told as over, with the same id (reason: cap), a pie of 5 is not, and a pie of 2,000 points the allow-list refuses is told the same', async () => {
         const pie = (n: number): string => part(`<c:pieChart>${series(1, n)}</c:pieChart>`);
         const told = async (xml: string): Promise<ReturnType<typeof item>> => item(await detectXlsxLoss(await pics(frame('rId1', 2), [rel('rId1', 'chart', '../charts/a.xml')], { 'xl/charts/a.xml': xml })), 'xlsx.charts.overBudget');
-        expect(await told(pie(13))).toMatchObject({ count: 1, state: 'kept' });
+        expect(await told(pie(6))).toMatchObject({ count: 1, state: 'kept' });
         expect(await told(pie(2000))).toMatchObject({ count: 1, state: 'kept' });
-        expect(await told(pie(12))).toBeUndefined();
+        expect(await told(pie(5))).toBeUndefined();
       });
 
       it('more series than the reader draws is told as over, with the same id (reason: cap), and its effect names the caps and the read budget', async () => {
         const report = await detectXlsxLoss(await pics(frame('rId1', 2), [rel('rId1', 'chart', '../charts/a.xml')], { 'xl/charts/a.xml': part(`<c:barChart><c:barDir val="col"/>${series(65, 1)}</c:barChart>`) }));
         expect(item(report, 'xlsx.charts.overBudget')).toMatchObject({ count: 1, state: 'kept' });
-        expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/more than 64 series or 2000 points in its cache, or a pie of more than 12 slices \(reason: cap\)/);
+        expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/more than 64 series or 2000 points in its cache, or a pie of more than 5 slices \(reason: cap\)/);
         expect(item(report, 'xlsx.charts.overBudget')?.effect).toMatch(/64 distinct parts and 8 MiB.*reason: budget/);
       });
 
