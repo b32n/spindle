@@ -1,4 +1,4 @@
-import { DV_TYPE_AHEAD_MS, DV_VISIBLE_OPTIONS, cellBox, dropdownKey, dropdownWindow, findByPrefix, focusGrid, focusNextInDialog, listButtonLabel, listenForOpen, nextInDialog, pageDocument, openDropdown, opensList, rememberFocus, truncatedNote, type DropdownState } from './dvDropdown';
+import { DV_TYPE_AHEAD_MS, DV_VISIBLE_OPTIONS, cellBox, dropdownKey, dropdownWindow, findByPrefix, focusGrid, focusNextInDialog, listButtonLabel, listenForOpen, nextInDialog, pageDocument, tabInDialog, openDropdown, opensList, rememberFocus, truncatedNote, type DropdownState } from './dvDropdown';
 
 const OPTIONS = ['Apple', 'apricot', 'Banana', 'Blueberry', 'Cherry', 'date', 'Elderberry'];
 const open = (current = '', options: readonly string[] = OPTIONS): DropdownState => openDropdown(options, current);
@@ -244,6 +244,21 @@ describe('the buttons of a dialog and the document of the page', () => {
     expect(focusNextInDialog({ querySelectorAll: () => [] }, null, false)).toBe(false);
     expect(focusNextInDialog(null, null, false)).toBe(false);
     expect(focusNextInDialog(undefined, null, false)).toBe(false);
+  });
+
+  it('stops the browser’s own move on Tab only when the focus was moved, and goes back on Shift and Tab', () => {
+    const buttons = [{ focus: jest.fn() }, { focus: jest.fn() }];
+    const root = { querySelectorAll: () => buttons };
+    const forward = { preventDefault: jest.fn() };
+    tabInDialog(forward, root, buttons[0]);
+    expect(forward.preventDefault).toHaveBeenCalled();
+    expect(buttons[1].focus).toHaveBeenCalled();
+    const back = { shiftKey: true, preventDefault: jest.fn() };
+    tabInDialog(back, root, buttons[0]);
+    expect(back.preventDefault).toHaveBeenCalled();
+    const none = { preventDefault: jest.fn() };
+    tabInDialog(none, null, null);
+    expect(none.preventDefault).not.toHaveBeenCalled();
   });
 
   it('is the document of the page the host has, or nothing under node', () => {

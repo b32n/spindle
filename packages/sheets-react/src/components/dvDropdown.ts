@@ -177,6 +177,11 @@ export function focusNextInDialog(root: { querySelectorAll(selector: 'button'): 
   return true;
 }
 
+/** Tab (or Shift and Tab) in a modal dialog: the focus goes to the next button round, and the browser's own move is stopped when it did. */
+export function tabInDialog(e: { shiftKey?: boolean; preventDefault(): void }, root: Parameters<typeof focusNextInDialog>[0], active: unknown): void {
+  if (focusNextInDialog(root, active, e.shiftKey === true)) e.preventDefault();
+}
+
 /** The document of a page, or nothing for a host that has none (a test under node): what the dialog reads the focus from. */
 export const pageDocument = (host: { document?: { activeElement: unknown } } = globalThis as { document?: { activeElement: unknown } }): { activeElement: Focusable | null } | undefined =>
   host.document as { activeElement: Focusable | null } | undefined;

@@ -394,7 +394,8 @@ export function createDvChecker(host: DvHost, limits: Partial<DvLimits> = {}): D
       }
       case 'custom': {
         if (rule.formula1 === undefined) return 'notApplied';
-        const got = evaluate(found, rule.formula1, row, col, entry.value ?? entry.text);
+        // (a blank entry was allowed before a rule was asked: the entry has a value here)
+        const got = evaluate(found, rule.formula1, row, col, entry.value as number | string);
         return got === NO_VALUE ? 'unevaluable' : truthy(got);
       }
       default: {
