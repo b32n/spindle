@@ -221,72 +221,129 @@ const col4 = chartOf('column', 4, 43);
 const bar2 = chartOf('bar', 2, 88);
 const line107 = chartOf('line', 1, 107);
 const line3 = chartOf('line', 3, 34);
-const ORDER: [string, string][] = [
-  ['col178', col178],
-  ['col4x43', col4],
-  ['bar2x88', bar2],
-  ['line107', line107],
-  ['line3x34', line3],
-  ['pie12', pie12],
-];
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+// Node-side CPU work, as the gate's `largest` search does between families
+const busy = (ms: number): void => {
+  const t = Date.now();
+  while (Date.now() - t < ms)
+    renderChartImage(
+      {
+        kind: 'column',
+        title: 'x',
+        legend: false,
+        categories: Array.from({ length: 400 }, (_, i) => `C${i}`),
+        series: [{ name: 'S', values: Array.from({ length: 400 }, (_, i) => i % 23) }],
+      },
+      { width: 800, height: 500 }
+    );
+};
+const GAPS: Record<string, () => Promise<void>> = {
+  'no gap': async () => undefined,
+  'idle 3s': () => sleep(3000),
+  'node busy 3s': async () => busy(3000),
+};
 
-test('PROFILE A: the gate order on the shared browser, three passes (same, same, reversed), phases of each of five cold paints', async ({
+test('PROFILE D: the first five paints after a gap (none, idle, node busy) on the shared browser: does the first follow the gap, not the content?', async ({
   browser,
   browserName,
 }) => {
   test.setTimeout(900_000);
-  for (const [pass, list] of [
-    ['pass1', ORDER],
-    ['pass2', ORDER],
-    ['pass3 reversed', [...ORDER].reverse()],
-  ] as const)
-    for (const [name, svg] of list) {
-      const r = await five(browser, svg);
-      console.log(
-        `PROFA ${browserName} ${pass} ${name}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`
-      );
-    }
+  const cases: [string, string][] = [
+    ['pie12 current', pie12],
+    ['pie12 no stroke', pieWith(pie12, 'nostroke')],
+    ['line107 current', line107],
+    ['line107 dots as arcs', dotsBatched(line107, 'arc')],
+    ['col178', col178],
+  ];
+  for (let rep = 0; rep < 4; rep++)
+    for (const [gap, run] of Object.entries(GAPS))
+      for (const [name, svg] of cases) {
+        await run();
+        const r = await five(browser, svg);
+        console.log(
+          `PROFD ${browserName} rep${rep} gap[${gap}] ${name}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`
+        );
+      }
 });
 
-test('PROFILE B: what a new browser process paints before a pie decides the first pie: first five of the pie after a prefix, three processes each', async ({
+test('PROFILE E: raster pipelines on the shared browser, five cold each (decode+draw+encode to a bitmap URL)', async ({
   browser,
   browserName,
 }) => {
   test.setTimeout(900_000);
-  const prefixes: Record<string, string[]> = {
-    'none (pie first)': [],
-    'blank rect': [V['blank: one rect']],
-    'one circle': [V['one circle (a dot)']],
-    'one arc path': [V['one path with an arc, fill + stroke']],
-    col178: [col178],
-    line107: [line107],
-    'col178, col4, bar2, line107, line3': [col178, col4, bar2, line107, line3],
-  };
-  const pies: Record<string, string> = {
-    'pie12 current': pie12,
-    'pie12 cubics': pieWith(pie12, 'cubic'),
-    'pie12 polygons': pieWith(pie12, 'poly'),
-    'pie12 no stroke': pieWith(pie12, 'nostroke'),
-  };
-  for (const [pn, pie] of Object.entries(pies))
-    for (const [prn, prefix] of Object.entries(prefixes)) {
-      if (
-        pn !== 'pie12 current' &&
-        prn !== 'none (pie first)' &&
-        prn !== 'col178, col4, bar2, line107, line3'
-      )
-        continue;
-      for (let k = 0; k < 3; k++) {
-        const b = await browser.browserType().launch();
-        try {
-          for (const svg of prefix) await five(b, svg);
-          const r = await five(b, pie);
-          console.log(
-            `PROFB ${browserName} ${pn} after [${prn}] proc${k}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`
-          );
-        } finally {
-          await b.close();
+  const cases: [string, string][] = [
+    ['blank', V['blank: one rect']],
+    ['pie12', pie12],
+    ['line107', line107],
+    ['col178', col178],
+  ];
+  const pipes = [
+    'dataurl',
+    'toBlob',
+    'bitmap+dataurl',
+    'offscreen blob',
+    'jpeg dataurl',
+    'half size dataurl',
+  ];
+  for (let rep = 0; rep < 3; rep++)
+    for (const pipe of pipes)
+      for (const [name, svg] of cases) {
+        const out: number[] = [];
+        for (let k = 0; k < 5; k++) {
+          const c = await browser.newContext();
+          try {
+            out.push(
+              await (
+                await c.newPage()
+              ).evaluate(
+                async ({ svg, w, h, pipe }) => {
+                  const t0 = performance.now();
+                  const img = new Image();
+                  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+                  await img.decode();
+                  const half = pipe === 'half size dataurl';
+                  const [cw, ch] = half ? [w / 2, h / 2] : [w, h];
+                  try {
+                    if (pipe === 'offscreen blob') {
+                      const oc = new OffscreenCanvas(cw, ch);
+                      (oc.getContext('2d') as OffscreenCanvasRenderingContext2D).drawImage(
+                        img,
+                        0,
+                        0,
+                        cw,
+                        ch
+                      );
+                      await oc.convertToBlob({ type: 'image/png' });
+                    } else {
+                      let src: CanvasImageSource = img;
+                      if (pipe === 'bitmap+dataurl')
+                        src = await createImageBitmap(img, { resizeWidth: cw, resizeHeight: ch });
+                      const canvas = document.createElement('canvas');
+                      canvas.width = cw;
+                      canvas.height = ch;
+                      (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(
+                        src,
+                        0,
+                        0,
+                        cw,
+                        ch
+                      );
+                      if (pipe === 'toBlob')
+                        await new Promise<void>((res) => canvas.toBlob(() => res(), 'image/png'));
+                      else canvas.toDataURL(pipe === 'jpeg dataurl' ? 'image/jpeg' : 'image/png');
+                    }
+                  } catch (e) {
+                    return -1;
+                  }
+                  return Math.round(performance.now() - t0);
+                },
+                { svg, w: BOX[0], h: BOX[1], pipe }
+              )
+            );
+          } finally {
+            await c.close();
+          }
         }
+        console.log(`PROFE ${browserName} rep${rep} ${pipe} ${name}: ${out}`);
       }
-    }
 });
