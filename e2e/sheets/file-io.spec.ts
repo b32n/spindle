@@ -1,3 +1,4 @@
+import { insitu } from './zz-lib';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -1587,6 +1588,11 @@ test.describe('sheets: file open / download round-trips', () => {
         series: [{ name: 'S', values: Array(MAX_PIE_SLICES + 1).fill(1) }],
       })
     ).toBe(true);
+  });
+
+  test('PROFILE I in situ (temporary)', async ({ browser, browserName }) => {
+    test.setTimeout(300_000);
+    await insitu(browser, browserName);
   });
 
   test('S-FIO-39 a workbook with a bar chart and a pie chart (and others): the charts are drawn read only from their cached values as images named by the chart, with their text over them, the charts that are not drawn are labelled placeholders, the keyboard still moves the selection, and the download keeps every chart part byte for byte', async ({
