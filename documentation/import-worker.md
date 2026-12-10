@@ -59,7 +59,7 @@ walks every message of every fixture and refuses anything else.
 
 | Direction | `type` | Carries |
 | --- | --- | --- |
-| page to worker | `import` | the package bytes (a view of a larger buffer is copied alone) and `{ limits, memoryBudget, chunkCells }`; one per worker |
+| page to worker | `import` | the package bytes (a view of a larger buffer is copied alone; the bytes are cloned, not transferred, so the file is held twice for the length of the import: a transfer would detach the caller's buffer) and `{ limits, memoryBudget, chunkCells }`; one per worker |
 | worker to page | `ready` | the script has loaded (before any other message): an error before it means "no worker", after it means "the import failed" |
 | | `begin` | the zip is open and the workbook is read: the most worksheets that follow |
 | | `strings` | long strings (1,024 characters or more), each sent once: the messages after it carry `{ "\0s": n }` where such a string was, and the page puts the one string back in each place. A table of any length crosses in several messages of at most 4,194,304 characters each (one string longer than that goes alone), and the page takes a table of up to 1,048,576 strings. Without it a string that many places share (a number format code of megabytes that 900 cell formats name; a shared string that a million cells name) costs the page its length times the places, where on the calling thread it costs it once: a hostile file of a few KB made a worker result of several GB |
