@@ -587,7 +587,7 @@ describe('an edit that rewrites the ids inside a rule’s formula writes that ru
   });
 });
 
-describe('convergence under random concurrent inserts and deletes', () => {
+describe('convergence under random concurrent structural edits', () => {
   const lcg = (seed: number): (() => number) => {
     let x = seed;
     return () => {
@@ -596,16 +596,20 @@ describe('convergence under random concurrent inserts and deletes', () => {
     };
   };
 
-  it.each([[1], [2], [3], [4], [5], [6]])('seed %i: three peers make inserts and deletes of rows and columns on gated links, and after the release every peer reads the same rules, ranges and formulas', async (seed) => {
+  const seeds = [1, 2, 3, 4, 5, 6];
+  const orders: Array<[number, number]> = [[0, 1], [1, 0]];
+  it.each(seeds.flatMap((seed) => orders.map((order) => [seed, order] as const)))('seed %i, release order %j: three peers make inserts, deletes, sorts, hides and filters on gated links, and after the release every peer reads the same rules, ranges and formulas', async (seed, order) => {
     const rnd = lcg(seed);
     const gates = [new GatedProvider(), new GatedProvider()];
     const fx = new DvFixture();
     for (let i = 0; i < 6; i++) fx.add('whole', { id: `v0000${i + 1}`, f1: `B${(i % 3) + 1}`, f2: `SUM(D1:D${i + 2})`, ranges: [[i * 2, i % 4, i * 2 + 3, (i % 4) + 1]], flags: SHOW });
+    // (values to sort: the sort moves rows under the rules)
+    for (let c = 0; c < 4; c++) fx.put(c, Array.from({ length: 14 }, (_, r) => ((r * 7 + c * 3 + seed) % 11) + 1));
     fx.checker();
     const a = fx.wb;
-    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: `dv-random-${seed}` });
+    const ha = await a.attachCollab(new InMemoryProvider(), identity('A'), { roomId: `dv-random-${seed}-${order.join('')}` });
     const peers = [new WorkbookImpl('b', 'B'), new WorkbookImpl('c', 'C')];
-    const handles = [await peers[0].attachCollab(gates[0], identity('B'), { roomId: `dv-random-${seed}` }), await peers[1].attachCollab(gates[1], identity('C'), { roomId: `dv-random-${seed}` })];
+    const handles = [await peers[0].attachCollab(gates[0], identity('B'), { roomId: `dv-random-${seed}-${order.join('')}` }), await peers[1].attachCollab(gates[1], identity('C'), { roomId: `dv-random-${seed}-${order.join('')}` })];
     await same([a, ...peers]);
     gates.forEach((g) => g.gate());
     for (let n = 0; n < 8; n++) {
@@ -613,11 +617,21 @@ describe('convergence under random concurrent inserts and deletes', () => {
         const row = Math.floor(rnd() * 14);
         const col = Math.floor(rnd() * 6);
         const size = 1 + Math.floor(rnd() * 2);
-        const kind = Math.floor(rnd() * 4);
-        edit(wb, (s) => (kind === 0 ? s.insertRows(row, size) : kind === 1 ? s.deleteRows(row, size) : kind === 2 ? s.insertCols(col, size) : s.deleteCols(col, size)));
+        const kind = Math.floor(rnd() * 9);
+        edit(wb, (s) => {
+          if (kind === 0) s.insertRows(row, size);
+          else if (kind === 1) s.deleteRows(row, size);
+          else if (kind === 2) s.insertCols(col, size);
+          else if (kind === 3) s.deleteCols(col, size);
+          else if (kind === 4 || kind === 5) {
+            wb.setSortOrder([{ column: col % 4, direction: kind === 4 ? 'asc' : 'desc' }]);
+            wb.sortSheet();
+          } else if (kind === 6) s.hideRow(row);
+          else if (kind === 7) s.hideCol(col);
+          else s.setAutoFilter({ startRow: row % 4, startCol: 0, endRow: (row % 4) + 6, endCol: 3 });
+        });
       }
     }
-    const order = rnd() < 0.5 ? [0, 1] : [1, 0];
     order.forEach((i) => gates[i].release());
     await same([a, ...peers]);
     expect(ids(peers[0])).toEqual(ids(a));

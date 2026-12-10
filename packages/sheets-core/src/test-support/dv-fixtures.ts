@@ -39,7 +39,7 @@ export class DvFixture {
     return this;
   }
 
-  f(text: string, row = 0, col = 0): CfFormula {
+  f(text: string, row: number, col: number): CfFormula {
     return formula(this.wb, this.sheet, text, row, col);
   }
 

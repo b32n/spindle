@@ -474,7 +474,7 @@
         "cf.expression",
         "names.defined"
       ],
-      "notes": "Small, valid and awkward (S17): 2,000 overlapping ranges (two blocks of 1,000), 200 rules with a differential format each, one block of 500 single cells, a formula nested 28 deep, defined names that are __proto__ and constructor used in rules, and the range A1:XFD1048576. The heavy shapes (past the limits) run in child processes in the tests. Not checked in Excel (D8).",
+      "notes": "Small, valid and awkward (S17): 2,000 overlapping ranges (two blocks of 1,000), 207 rules with a differential format each (200 of them over a cell of their own), one block of 500 single cells, a formula nested 28 deep, defined names that are __proto__ and constructor used in rules, and the range A1:XFD1048576. The heavy shapes (past the limits) run in child processes in the tests. Not checked in Excel (D8).",
       "generator": "generators/build_cf.py"
     },
     {
