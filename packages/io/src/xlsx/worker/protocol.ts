@@ -51,7 +51,12 @@ export interface WorkerImportOptions {
   hold?: boolean;
   /** Cell chunks in flight (see `DEFAULT_CREDIT`). */
   credit?: number;
+  /** Leave the style tables, the shared strings and the theme out of the result (`SLIM_OMITTED`). */
+  slim?: boolean;
 }
+
+/** What a `slim` result leaves out: the tables of the file that the cells already carry the meaning of (each cell has its own style, number format and text), and that a host which reads the sheets only never looks at. */
+export const SLIM_OMITTED = ['styles', 'sharedStrings', 'theme'] as const;
 
 export interface ImportRequest {
   v: typeof PROTOCOL_VERSION;

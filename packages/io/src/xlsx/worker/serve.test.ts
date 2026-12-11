@@ -245,4 +245,16 @@ describe('serveImport', () => {
     await finished;
     expect(posted[posted.length - 1]).toMatchObject({ type: 'error', code: 'corrupt' });
   });
+
+  it('leaves the style tables, the shared strings and the theme out of `done` when the request says slim, and keeps them otherwise', async () => {
+    for (const slim of [true, undefined]) {
+      const { port, posted, send, finished } = fakePort();
+      serveImport(port);
+      send({ v, type: 'import', bytes: await smallBook(1, 3), options: { chunkCells: 10, slim } });
+      await finished;
+      const result = (posted[posted.length - 1] as { result: Record<string, unknown> }).result;
+      expect(['styles', 'sharedStrings', 'theme'].map((k) => k in result)).toEqual(slim ? [false, false, false] : [true, true, true]);
+      expect(result.workbook).toBeDefined();
+    }
+  });
 });

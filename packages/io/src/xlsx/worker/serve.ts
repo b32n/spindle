@@ -6,6 +6,7 @@ import {
   PROTOCOL_VERSION,
   resolveChunkCells,
   resolveCredit,
+  SLIM_OMITTED,
   isByteView,
   isTagged,
   type AckMessage,
@@ -142,6 +143,8 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
     // the sheets are final now: each one, without cells (an empty map in the same place, so its keys keep their order)
     result.sheets.forEach((sheet, index) => send({ v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: counts[index], sheet: table.encode(sheet) }));
     const { sheets: kept, ...rest } = result;
+    // (a slim result leaves out the tables the host does not read: they are a message of their own size to copy, and a million shared strings held on the page for nothing)
+    if (wanted.slim === true) for (const key of SLIM_OMITTED) delete rest[key];
     send({ v: PROTOCOL_VERSION, type: 'done', result: table.encode(rest), sheets: kept.length, cells: counts.reduce((n, c) => n + c, 0) });
   } catch (e) {
     const error = toImportError(e);

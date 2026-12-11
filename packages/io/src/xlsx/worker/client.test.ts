@@ -671,3 +671,33 @@ describe('importXlsxInWorker: the stall timer while the person is asked', () => 
     expect(((await second) as ImportError).code).toBe('worker-failed');
   });
 });
+
+describe('importXlsxInWorker: a slim result', () => {
+  const without = (result: Record<string, unknown>): Record<string, unknown> => {
+    const copy = { ...result };
+    for (const key of ['styles', 'sharedStrings', 'theme']) delete copy[key];
+    return copy;
+  };
+
+  it('leaves the style tables, the shared strings and the theme out, in a worker and on the calling thread, and is the same result otherwise', async () => {
+    const bytes = await smallBook(2, 6);
+    const full = await importXlsx(bytes);
+    expect(full.sharedStrings).toBeDefined();
+    expect(full.styles).toBeDefined();
+    const viaWorker = await importXlsxInWorker(bytes, { createWorker: () => channelWorker(), slim: true });
+    const here = await importXlsxInWorker(bytes, { slim: true });
+    for (const slim of [viaWorker, here]) {
+      expect(Object.keys(slim)).not.toEqual(expect.arrayContaining(['styles']));
+      expect('styles' in slim || 'sharedStrings' in slim || 'theme' in slim).toBe(false);
+      expect(digestOf(slim)).toBe(digestOf(without(full as unknown as Record<string, unknown>)));
+    }
+    // (the default keeps them)
+    expect(digestOf(await importXlsxInWorker(bytes, { createWorker: () => channelWorker() }))).toBe(digestOf(full));
+    const sent = new FakeWorker();
+    const promise = importXlsxInWorker(bytes, { createWorker: () => sent, slim: true });
+    sent.say({ v, type: 'ready' });
+    expect((sent.posted[0] as { options: { slim?: boolean } }).options.slim).toBe(true);
+    sent.say({ v, type: 'error', code: 'corrupt', message: 'x' });
+    await codeOf(promise);
+  });
+});

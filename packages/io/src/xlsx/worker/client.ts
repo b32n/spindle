@@ -4,7 +4,7 @@ import { ImportError, toImportError, type ImportErrorCode } from '../../common/i
 import { resolveLimits } from '../../common/safe-zip';
 import { importXlsx, withMemoryBudget, type ImportXlsxOptions } from '../reader';
 import { ResultAssembler } from './assemble';
-import { PROTOCOL_VERSION, isCount, isLossReport, isTagged, resolveChunkCells, resolveCredit, type AckMessage, type GoMessage, type ImportRequest, type WorkerMessage } from './protocol';
+import { PROTOCOL_VERSION, SLIM_OMITTED, isCount, isLossReport, isTagged, resolveChunkCells, resolveCredit, type AckMessage, type GoMessage, type ImportRequest, type WorkerMessage } from './protocol';
 
 /** A handler whose event parameter is compared both ways, so a web `Worker`'s `(ev: MessageEvent) => any` is one (a plain function type would not take it). */
 type Handler<E> = { bivarianceHack(event: E): void }['bivarianceHack'];
@@ -66,6 +66,11 @@ export interface ImportInWorkerOptions extends ImportXlsxOptions {
    * worker has said it is ready, so the read cannot fall back to this thread, and a worker that cannot scan has been answered by `scan.local` first). In every other case a copy is sent. Default `false`.
    */
   transferBytes?: boolean;
+  /**
+   * Leave the style tables, the shared strings and the theme (`styles`, `sharedStrings`, `theme`) out of the result: for a host that reads the sheets and the workbook's facts only, as the editor does,
+   * so a file with a million shared strings does not copy them across and hold them. The sheets, the workbook, the warnings and the loss are the same as without it. Default `false`.
+   */
+  slim?: boolean;
   /** Cell chunks the worker may have in flight before the page has taken them (1 to 1,024; default 4): the page's queue holds a few chunks, not the whole result. */
   credit?: number;
   /** How long the worker may take to start before the import falls back to the calling thread (default 10 s). */
@@ -90,7 +95,7 @@ const duration = (value: number | undefined, fallback: number): number => (typeo
  * What it does not move: whatever the caller does with the result (the editor's own model is built on the calling thread).
  */
 export async function importXlsxInWorker(bytes: Uint8Array, options: ImportInWorkerOptions = {}): Promise<SpreadsheetImportResult> {
-  const { createWorker, onProgress, signal, chunkCells, startTimeoutMs, stallTimeoutMs, scan, transferBytes, credit, ...reader } = options;
+  const { createWorker, onProgress, signal, chunkCells, startTimeoutMs, stallTimeoutMs, scan, transferBytes, credit, slim, ...reader } = options;
   const report = (progress: Omit<ImportProgress, 'mainThread'>, mainThread: boolean): void => {
     try {
       onProgress?.({ ...progress, mainThread });
@@ -118,11 +123,12 @@ export async function importXlsxInWorker(bytes: Uint8Array, options: ImportInWor
         state,
         transferBytes: transferBytes === true,
         credit,
+        slim: slim === true,
         report,
       });
       if (outcome !== 'unavailable') return outcome;
     }
-    return await onThisThread(bytes, reader, signal, scan, state, (p) => report(p, true));
+    return await onThisThread(bytes, reader, signal, scan, state, slim === true, (p) => report(p, true));
   } catch (e) {
     throw toImportError(e);
   }
@@ -150,11 +156,13 @@ async function onThisThread(
   signal: AbortSignal | undefined,
   scan: ImportScan | undefined,
   state: ScanState,
+  slim: boolean,
   report: Report
 ): Promise<SpreadsheetImportResult> {
   await scanHere(bytes, scan, state, signal, report);
   report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 });
   const result = await importXlsx(bytes, reader);
+  if (slim) for (const key of SLIM_OMITTED) delete result[key];
   if (signal?.aborted) throw cancelled();
   report({
     phase: 'finish',
@@ -175,6 +183,7 @@ interface ViaWorker {
   state: ScanState;
   transferBytes: boolean;
   credit: number | undefined;
+  slim: boolean;
   report: (progress: Omit<ImportProgress, 'mainThread'>, mainThread: boolean) => void;
 }
 
@@ -264,6 +273,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
           memoryBudget: o.reader.memoryBudget,
           chunkCells: resolveChunkCells(o.chunkCells),
           credit: resolveCredit(o.credit),
+          ...(o.slim ? { slim: true } : {}),
           ...(scanning ? { scan: true, hold: o.scan?.confirm !== undefined } : {}),
         },
       };

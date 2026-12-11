@@ -486,7 +486,8 @@ export async function importFromXlsx(
   // the importer is the one that refuses unsafe files (an `ImportError`): a file it refuses is refused after the question, as it was
   let result: SpreadsheetImportResult;
   try {
-    result = await io.importXlsxInWorker(bytes, { ...readerOptions, scan, onProgress: tell });
+    // (slim: the editor reads the sheets and the workbook's facts, not the file's tables of styles, shared strings and theme, which would be copied across and held for nothing)
+    result = await io.importXlsxInWorker(bytes, { ...readerOptions, scan, onProgress: tell, slim: true });
   } catch (e) {
     if (declined) throw Object.assign(new Error('The import was declined.'), { name: 'ImportError', code: IMPORT_DECLINED });
     throw e;
