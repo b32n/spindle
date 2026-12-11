@@ -11,19 +11,18 @@ import type { BenchReport } from '../../../io/src/xlsx/worker/bench';
 // the open of a file of a million cells in a process of its own (a fresh one each time, because a process's peak size is not undone). The baseline is what the editor did before the worker became the default, kept in the
 // benchmark as the mode `legacy` (the dialog's pre-check scan, then the import with its own scan, each on its own copy of the bytes, all on the calling thread), measured in THIS run on THIS machine, alternated
 // with the worker's open, five of each: no number from another machine or another day is in this file.
-// The memory is read two ways, in children that run with `--expose-gc`, which force a collection before every reading (at the start, at the first event of each phase of the open, at each quarter million cells and of the
-// build, at the end): the heap sampled while the open goes (`peakHeapMb`: the peak of what the calling thread held, the scan's working set and the copies of the bytes included), and the heap kept alive after a collection
-// (`peakRetainedMb`: the model the open leaves, which both ways leave alike). Asserted, on the medians of the five of each:
-//   the calling thread's heap peak with the worker is at most `HEAP_FACTOR` of the legacy open's,
-//   what it keeps after a collection is no more than `RETAINED_FACTOR` of the legacy open's (the same model: the worker does not make the page hold more),
+// The memory is read in children that run with `--expose-gc`, which force a collection before every reading (at the start, at the first event of each phase of the open, at each quarter million cells of the read and
+// each quarter of the build, at the moment the model is whole and the data it was made from is not yet let go, and at the end): the heap the calling thread kept alive after a collection (`peakRetainedMb`, `heapUsed` and
+// `external`, the buffers included: the largest of those readings). The legacy open holds the file's cells and the built data until the model is made, so at that moment it holds both with the model; the worker's open
+// has taken the cells into the model as they came and holds the model. The reading does not depend on when the collector ran, so it is the same in every run of a mode and on every Node version, and it is what is asserted.
+// The heap sampled while the open goes (`peakHeapMb`) moves with the collector, so it is printed and not asserted. On the medians of the five of each:
+//   what the calling thread holds at its peak with the worker is at most `HEAP_FACTOR` of the legacy open's,
 //   the whole process's peak (page and worker thread, as the OS counts it) is at most `RSS_FACTOR` of the legacy open's: the worker thread has a heap of its own, so the process does not fall by what the page's does.
 // The longest task of the calling thread (a timer that asks for 1 ms; the worker's messages reach the page one to a task, as in a browser) is read in runs that do not collect, three of each mode: within the launch bar
-// with the worker, and seconds without. The factors are tightened from the runs, never loosened for a red build.
+// with the worker, and seconds without. The bounds are tightened from the runs, never loosened for a red build.
 
-/** The page's heap peak with the worker, at most this much of the legacy open's (medians of the same run): the worker's is steady, the legacy open's moves with the collector. */
-const HEAP_FACTOR = 0.92;
-/** The calling thread's heap kept alive after a collection, at most this much of the legacy open's: the model both leave is the same. */
-const RETAINED_FACTOR = 1.02;
+/** What the calling thread holds at its peak (after a collection) with the worker, at most this much of the legacy open's: the readings of a mode differ by less than a megabyte, the two modes by about a fifth. */
+const HEAP_FACTOR = 0.9;
 /** The whole process's peak (the worker thread included), at most this much of the legacy open's. */
 const RSS_FACTOR = 1.1;
 /** The most the open of a million cells may take of the whole process (MB): 1.1 KB a cell. */
@@ -46,7 +45,7 @@ function open(file: string, mode: 'main' | 'worker' | 'legacy', settled: boolean
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
 describeHeavy('the open of a file of a million cells, in a worker thread and as the editor did before', () => {
-  it('takes less of the calling thread\'s heap than the legacy open of the same run, no more of what it keeps or of the process, and never keeps the calling thread from its event loop for more than 200 ms', async () => {
+  it('holds less of the calling thread\'s heap at its peak than the legacy open of the same run, takes no more than a tenth over of the process, and never keeps the calling thread from its event loop for more than 200 ms', async () => {
     expect({ built: BUILT.map((p) => existsSync(p)) }).toEqual({ built: [true, true, true] });
     const dir = mkdtempSync(join(tmpdir(), 'spindle-open-'));
     try {
@@ -63,13 +62,12 @@ describeHeavy('the open of a file of a million cells, in a worker thread and as 
       const kept = (mode: 'legacy' | 'worker'): number => median(per(mode, (r) => r.peakRetainedMb as number));
       const rss = (mode: 'legacy' | 'worker'): number => median(per(mode, (r) => r.peakRssMb));
       console.log(
-        `[open-memory] worker vs legacy, medians of ${REPS} alternated runs: page heap peak ${heap('worker')} vs ${heap('legacy')} MB, kept after collection ${kept('worker')} vs ${kept('legacy')} MB, process ${rss('worker')} vs ${rss('legacy')} MB; ` +
-          `per run, heap ${per('worker', (r) => r.peakHeapMb)} vs ${per('legacy', (r) => r.peakHeapMb)}, process ${per('worker', (r) => r.peakRssMb)} vs ${per('legacy', (r) => r.peakRssMb)}`
+        `[open-memory] worker vs legacy, medians of ${REPS} alternated runs: held at the peak after collection ${kept('worker')} vs ${kept('legacy')} MB, process ${rss('worker')} vs ${rss('legacy')} MB, page heap sampled ${heap('worker')} vs ${heap('legacy')} MB; ` +
+          `per run, kept ${per('worker', (r) => r.peakRetainedMb as number)} vs ${per('legacy', (r) => r.peakRetainedMb as number)}, sampled ${per('worker', (r) => r.peakHeapMb)} vs ${per('legacy', (r) => r.peakHeapMb)}, process ${per('worker', (r) => r.peakRssMb)} vs ${per('legacy', (r) => r.peakRssMb)}`
       );
       expect(rss('worker')).toBeLessThanOrEqual(CEILING_MB);
       expect(rss('legacy')).toBeLessThanOrEqual(CEILING_MB);
-      expect(heap('worker')).toBeLessThanOrEqual(HEAP_FACTOR * heap('legacy'));
-      expect(kept('worker')).toBeLessThanOrEqual(RETAINED_FACTOR * kept('legacy'));
+      expect(kept('worker')).toBeLessThanOrEqual(HEAP_FACTOR * kept('legacy'));
       expect(rss('worker')).toBeLessThanOrEqual(RSS_FACTOR * rss('legacy'));
       // the longest task: runs that do not collect, so the collections do not stretch them
       const timed: Record<'main' | 'worker', Run[]> = { main: [], worker: [] };
