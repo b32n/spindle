@@ -68,6 +68,9 @@ export const browserRasterize: Rasterize = async (src, w, h) => {
   }
 };
 
+/** The longest the warm-up holds the queue, in ms (a design constant: a healthy warm-up of a 16 px picture takes a few tens of ms, so it never reaches this; a picture that does not settle must not stop every chart on the page). */
+export const WARM_UP_TIMEOUT_MS = 400;
+
 /** A tiny picture with what a browser pays for the first time it paints it: curved edges (arcs, as a pie's slices) and a clip of one path (as a chart's plot area). */
 export const WARM_UP_SVG =
   'data:image/svg+xml;charset=utf-8,' +
@@ -207,8 +210,9 @@ export class SvgRasters {
 
   /**
    * The first paint of an arc and of a clip in a browser is slower than the ones after it, which a first chart would pay inside its own paint. This paints one tiny picture with both, once for this rasteriser, when
-   * the page is idle (`schedule`), through the queue: it takes a place under the cap like any paint, and a paint asked for while it runs waits for it (that wait is inside the paint's own time), no longer than
-   * the picture takes. Its bitmap is dropped, it is not counted in `painted`, it never throws, and the promise settles when it is done.
+   * the page is idle (`schedule`), through the queue: it starts when a place is free under the cap, and while it runs it excludes every other paint (nothing else is dispatched, it does not take one place among
+   * them), so a paint asked for meanwhile waits for it (that wait is inside the paint's own time), no longer than `WARM_UP_TIMEOUT_MS`: a picture that never settles is given up then and the queue goes on, and
+   * its late settle is ignored. Its bitmap is dropped, it is not counted in `painted`, it never throws, and the promise settles when it is done.
    */
   warmUp(schedule: (fn: () => void) => void = whenIdle): Promise<void> {
     if (this.warmUpAsked) return Promise.resolve();
@@ -227,7 +231,9 @@ export class SvgRasters {
       const done = this.warmUpDone;
       this.warmUpDone = undefined;
       this.warming = true;
+      const timer = setTimeout(() => finish(), WARM_UP_TIMEOUT_MS);
       const finish = (): void => {
+        clearTimeout(timer);
         this.warming = false;
         done();
         this.pump();

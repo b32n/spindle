@@ -1,5 +1,5 @@
 import { MAX_SVG_RASTER_PX } from '@b32nio/spindle-shared';
-import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, whenIdle, WARM_UP_SVG, type RasterSize, type Rasterize, type Want } from './svgRaster';
+import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, whenIdle, WARM_UP_SVG, WARM_UP_TIMEOUT_MS, type RasterSize, type Rasterize, type Want } from './svgRaster';
 
 /** A rasterizer whose results the test releases one at a time (`release`), and that records what it was asked. */
 function manual() {
@@ -480,6 +480,56 @@ describe('SvgRasters.warmUp: one tiny picture with an arc and a clip, painted on
       expect(painted).toEqual(['src-a']);
       expect(rasters.lookup('a', 'src-a', size(40, 30)).state).toBe('ready');
     }
+  });
+
+  describe('a warm-up that never settles is given up after WARM_UP_TIMEOUT_MS', () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+    const flush = async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    };
+    const hung = (settle: { late?: () => void }) =>
+      ((src) =>
+        src === WARM_UP_SVG
+          ? new Promise<string | undefined>((resolve) => (settle.late = () => resolve(undefined)))
+          : Promise.resolve('data:image/png;base64,AA==')) as Rasterize;
+
+    it('real paints wait until the bound and then proceed, and the promise settles', async () => {
+      const settle: { late?: () => void } = {};
+      const rasters = new SvgRasters(hung(settle));
+      const done = rasters.warmUp((fn) => fn());
+      expect(rasters.lookup('a', 'src-a', size(40, 30)).state).toBe('pending');
+      jest.advanceTimersByTime(WARM_UP_TIMEOUT_MS - 1);
+      await flush();
+      expect(rasters.painted).toBe(0);
+      jest.advanceTimersByTime(1);
+      await expect(done).resolves.toBeUndefined();
+      await flush();
+      expect(rasters.painted).toBe(1);
+      expect(rasters.lookup('a', 'src-a', size(40, 30)).state).toBe('ready');
+    });
+
+    it('a late settle after the bound is harmless: it starts nothing and does not hold the queue again', async () => {
+      const settle: { late?: () => void } = {};
+      const rasters = new SvgRasters(hung(settle));
+      void rasters.warmUp((fn) => fn());
+      rasters.lookup('a', 'src-a', size(40, 30));
+      jest.advanceTimersByTime(WARM_UP_TIMEOUT_MS);
+      await flush();
+      expect(rasters.painted).toBe(1);
+      settle.late?.();
+      await flush();
+      rasters.lookup('b', 'src-b', size(40, 30));
+      await flush();
+      expect(rasters.painted).toBe(2);
+      expect(rasters.lookup('b', 'src-b', size(40, 30)).state).toBe('ready');
+    });
+
+    it('the timer is cleared when the warm-up settles first', async () => {
+      const rasters = new SvgRasters(() => Promise.resolve(undefined));
+      await rasters.warmUp((fn) => fn());
+      expect(jest.getTimerCount()).toBe(0);
+    });
   });
 
   it('whenIdle runs the function at an idle callback where the page has one, else after a timer', async () => {
