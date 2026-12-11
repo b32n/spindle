@@ -8,6 +8,7 @@ describe('describeOpening', () => {
     expect(describeOpening(at('reading'))).toBe('Opening big.xlsx…');
     expect(describeOpening(at('reading', 1234567))).toBe('Opening big.xlsx: 1,234,567 cells read');
     expect(describeOpening(at('building'))).toBe('Building the workbook from big.xlsx…');
+    expect(describeOpening({ ...at('building'), percent: 7 })).toBe('Building the workbook from big.xlsx: 7%');
     expect(describeOpening(at('cancelled'))).toBe('Opening big.xlsx was cancelled. The workbook is unchanged.');
   });
 
@@ -21,6 +22,17 @@ describe('openingFromProgress', () => {
     expect(openingFromProgress('a.xlsx', { phase: 'start', cells: 0 })).toEqual({ phase: 'reading', fileName: 'a.xlsx', cells: 0 });
     expect(openingFromProgress('a.xlsx', { phase: 'cells', cells: 40 })).toEqual({ phase: 'reading', fileName: 'a.xlsx', cells: 40 });
     expect(openingFromProgress('a.xlsx', { phase: 'finish', cells: 90 })).toEqual({ phase: 'building', fileName: 'a.xlsx', cells: 90 });
+  });
+
+  it('is checking while the scan runs, and building, with the percent of the two stages of the build together, once the model is made', () => {
+    expect(openingFromProgress('a.xlsx', { phase: 'scan', cells: 0 })).toEqual({ phase: 'checking', fileName: 'a.xlsx', cells: 0 });
+    expect(openingFromProgress('a.xlsx', { phase: 'build', stage: 'model', done: 0, total: 200 })).toEqual({ phase: 'building', fileName: 'a.xlsx', cells: 200, percent: 0 });
+    expect(openingFromProgress('a.xlsx', { phase: 'build', stage: 'model', done: 100, total: 200 })).toMatchObject({ percent: 25 });
+    expect(openingFromProgress('a.xlsx', { phase: 'build', stage: 'load', done: 0, total: 200 })).toMatchObject({ percent: 50 });
+    expect(openingFromProgress('a.xlsx', { phase: 'build', stage: 'load', done: 200, total: 200 })).toMatchObject({ percent: 100 });
+    // (a count that is past the total, or a file with no cells, stays in range)
+    expect(openingFromProgress('a.xlsx', { phase: 'build', stage: 'load', done: 900, total: 200 })).toMatchObject({ percent: 100 });
+    expect(openingFromProgress('a.xlsx', { phase: 'build', stage: 'model', done: 0, total: 0 })).toMatchObject({ percent: 0 });
   });
 });
 

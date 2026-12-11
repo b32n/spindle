@@ -21,7 +21,7 @@ export interface ImportWorker {
 
 /** What an import has done so far (`onProgress`). */
 export interface ImportProgress {
-  /** `start` (the file is handed over), `scan` (the loss scan: `sheetsDone` of `sheetsTotal` sheets scanned, once it knows), `cells` (a chunk of cells has arrived), `finish` (the result is whole). */
+  /** `start` (the read begins), `scan` (the loss scan: `sheetsDone` of `sheetsTotal` sheets scanned, once it knows), `cells` (a chunk of cells has arrived), `finish` (the result is whole). */
   phase: 'start' | 'scan' | 'cells' | 'finish';
   /** Worksheets whose cells have all arrived (the one that is arriving is not counted). */
   sheetsDone: number;
@@ -267,7 +267,8 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
           ...(scanning ? { scan: true, hold: o.scan?.confirm !== undefined } : {}),
         },
       };
-      o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 }, false);
+      // (`start` is where the read begins: when the worker scans first, the person is still being asked what the file loses)
+      o.report(scanning ? { phase: 'scan', sheetsDone: 0, sheetsTotal: undefined, cells: 0 } : { phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 }, false);
       try {
         worker.postMessage(request, move ? [own.buffer] : undefined);
         sent = true;
@@ -302,7 +303,10 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
         case 'loss': {
           if (!scanning || o.state.report !== undefined || !isLossReport(message.report)) throw new ImportError('worker-failed', 'The import worker sent a loss report that is not one.');
           o.state.report = message.report;
-          if (o.scan?.confirm === undefined) return;
+          if (o.scan?.confirm === undefined) {
+            o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 }, false);
+            return;
+          }
           // the worker holds for the answer (the person may take as long as they like)
           wait();
           const confirm = o.scan.confirm.bind(o.scan);
@@ -313,6 +317,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
                 if (over) return;
                 if (!go) return fail(cancelled());
                 worker.postMessage({ v: PROTOCOL_VERSION, type: 'go' } satisfies GoMessage);
+                o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 }, false);
                 resume();
               },
               (e: unknown) => fail(toImportError(e))

@@ -10,13 +10,15 @@ import type { ImportLossReport } from '@b32nio/spindle-sheets-react';
 import type { CommentAuthor, SheetCommentEvent } from '@b32nio/spindle-sheets-core';
 import { InMemoryProvider, type CollabIdentity, type CollabStatus } from '@b32nio/spindle-shared';
 import { WebSocketProvider } from '@b32nio/spindle-transport-websocket';
-import ImportWorker from '@b32nio/spindle-io/xlsx/import-worker?worker';
+import ExplicitImportWorker from '@b32nio/spindle-sheets-core/import-worker?worker';
 import './App.css';
 /**
- * `?importWorker=1` reads an opened .xlsx in a Web Worker (the opt-in of S20; documentation/import-worker.md), with a progress line and a Cancel button; without it the
- * file is read on the page's thread as before. The e2e specs of the import dialog and the round trips keep that default; the worker has a spec of its own.
+ * The editor opens an .xlsx in a Web Worker by default (documentation/import-worker.md): the loss scan and the read run in the worker, the model is built in slices, and a progress line
+ * with a Cancel button shows where the open is. `?importWorker=0` is the opt-out (`createImportWorker={null}`: the file is read on the page's thread, as before); `?importWorker=explicit`
+ * starts the script of `@b32nio/spindle-sheets-core/import-worker` itself with Vite's `?worker`, the way a host that wants to own the worker does; with neither the editor makes its own.
  */
-const createImportWorker = new URLSearchParams(window.location.search).get('importWorker') === '1' ? () => new ImportWorker() : undefined;
+const importWorkerMode = new URLSearchParams(window.location.search).get('importWorker');
+const createImportWorker = importWorkerMode === '0' ? null : importWorkerMode === 'explicit' ? () => new ExplicitImportWorker() : undefined;
 
 /** e2e hook: `?fontSource=local` or `?fontSource=css:<stylesheet url>` (default: the library's own default). */
 /**

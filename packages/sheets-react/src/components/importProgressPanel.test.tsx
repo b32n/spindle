@@ -38,10 +38,11 @@ describe('OpeningView', () => {
     expect(out).not.toContain('clip:rect');
   });
 
-  it('has no button while the workbook is built (the read is over and the model is not to be left half made)', () => {
+  it('keeps Cancel while the workbook is built (the build is cut into slices and stops between two, the workbook as it was), and says how far it is', () => {
     const out = renderToStaticMarkup(<OpeningView state={{ phase: 'building', fileName: 'big.xlsx', cells: 5 }} onCancel={noop} onDismiss={noop} />);
     expect(out).toContain('Building the workbook from big.xlsx…');
-    expect(out).not.toContain('<button');
+    expect(out).toContain('data-testid="import-progress-cancel"');
+    expect(renderToStaticMarkup(<OpeningView state={{ phase: 'building', fileName: 'big.xlsx', cells: 5, percent: 41 }} onCancel={noop} onDismiss={noop} />)).toContain('Building the workbook from big.xlsx: 41%');
   });
 
   it('says it was cancelled, with a Dismiss button, and is no longer busy', () => {

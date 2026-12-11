@@ -1,6 +1,7 @@
 import React from 'react';
 import { WorkbookImpl, exportToXlsx } from '@b32nio/spindle-sheets-core';
 import { channelWorker } from '../test-support/channelWorker';
+import { made } from '../test-support/defaultWorkerGlue';
 import { findAll, flushEffects, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
 
 // WorkbookCanvas mounted with the mini renderer (no DOM under node, as the other canvas tests): Open on a file goes through the progress panel (S20): the
@@ -233,5 +234,33 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
     await done;
     expect(opened).toEqual([]);
     expect(wb.getSheet().getCell(0, 0)?.value).toBe('mine');
+  });
+
+  it('opens in the editor\'s own worker when the host gives none (the default), reads on the calling thread for null (the opt-out) and where there is no Worker', async () => {
+    const globals = globalThis as { Worker?: unknown };
+    try {
+      globals.Worker = class {};
+      const wb = new WorkbookImpl('w', 'W');
+      const before = made.count;
+      mount(wb).render();
+      await open(await xlsxFile(5));
+      expect(made.count).toBe(before + 1);
+      expect(wb.getSheet().getCell(4, 1)?.value).toBe('text 4');
+      // the opt-out: no worker is made though a Worker could be
+      const second = new WorkbookImpl('w2', 'W2');
+      mount(second, { createImportWorker: null }).render();
+      await open(await xlsxFile(5));
+      expect(made.count).toBe(before + 1);
+      expect(second.getSheet().getCell(4, 1)?.value).toBe('text 4');
+      // no Worker (a server, a test): the file is read on the calling thread
+      delete globals.Worker;
+      const third = new WorkbookImpl('w3', 'W3');
+      mount(third).render();
+      await open(await xlsxFile(5));
+      expect(made.count).toBe(before + 1);
+      expect(third.getSheet().getCell(4, 1)?.value).toBe('text 4');
+    } finally {
+      delete globals.Worker;
+    }
   });
 });

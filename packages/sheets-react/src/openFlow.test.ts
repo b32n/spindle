@@ -1,3 +1,4 @@
+import JSZip from 'jszip';
 import { WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { channelWorker } from './test-support/channelWorker';
 import { exportWorkbookFile, type SheetsFileImportResult } from './file-io';
@@ -13,6 +14,14 @@ async function xlsxFile(rows: number): Promise<File> {
     wb.getSheet().setCellValue(r, 1, `text ${r}`);
   }
   return asFile((await exportWorkbookFile(wb, 'xlsx')).data as Uint8Array, 'book.xlsx');
+}
+
+/** A file the editor cannot take everything of (a filter by top 10): its loss report has an item, so the question is asked. */
+async function lossyFile(rows: number): Promise<File> {
+  const zip = await JSZip.loadAsync(await (await xlsxFile(rows)).arrayBuffer());
+  const xml = await zip.file('xl/worksheets/sheet1.xml')!.async('string');
+  zip.file('xl/worksheets/sheet1.xml', xml.replace('</sheetData>', '</sheetData><autoFilter ref="A1:A2"><filterColumn colId="0"><top10 val="3"/></filterColumn></autoFilter>'));
+  return asFile(await zip.generateAsync({ type: 'uint8array' }), 'lossy.xlsx');
 }
 
 /** A flow over `file` that records what the editor is told, in order. */
@@ -45,8 +54,9 @@ describe('openFile', () => {
     expect(opened[0].fileName).toBe('book.xlsx');
     expect(workbook.getSheet().getCell(29, 1)?.value).toBe('text 29');
     expect(told[0]).toEqual({ phase: 'checking', fileName: 'book.xlsx', cells: 0 });
-    // (nothing to ask: the notice is not taken away between the check and the read)
-    expect(told[1]).toEqual({ phase: 'reading', fileName: 'book.xlsx', cells: 0 });
+    // (nothing to ask: the notice is not taken away between the check and the read, it goes from checking to reading)
+    const phases = told.map((s) => s?.phase);
+    expect(phases.indexOf('reading')).toBeGreaterThan(phases.lastIndexOf('checking'));
     expect(told.filter((s) => s === undefined)).toHaveLength(1);
     const reading = told.filter((s) => s?.phase === 'reading').map((s) => (s as OpeningState).cells);
     expect(reading[reading.length - 1]).toBe(60);
@@ -59,17 +69,33 @@ describe('openFile', () => {
   it('takes the notice away while the question about what the file loses is asked, and brings the read back after it', async () => {
     const told: Array<OpeningState | undefined> = [];
     const asked: unknown[] = [];
-    const { f } = flow(await xlsxFile(2), {
-      inspect: async () => ({ format: 'xlsx', items: [{ id: 'x', label: 'x', state: 'lost' }] }) as never,
-      confirm: async () => {
+    const reports: unknown[] = [];
+    const { f } = flow(await lossyFile(2), {
+      confirm: async (_file, report) => {
         asked.push(told.length);
+        reports.push(report);
         return true;
       },
       show: (state) => told.push(state),
     });
     expect(await openFile(f)).toBe('opened');
-    expect(told.slice(0, 3)).toEqual([{ phase: 'checking', fileName: 'book.xlsx', cells: 0 }, undefined, { phase: 'reading', fileName: 'book.xlsx', cells: 0 }]);
-    expect(asked).toEqual([2]);
+    const at = asked[0] as number;
+    // (the scan told its progress, then the report was asked about with the notice taken away; the read follows it)
+    expect(told.slice(0, at - 1).every((s) => s?.phase === 'checking')).toBe(true);
+    expect(told[at - 2]).toEqual({ phase: 'checking', fileName: 'lossy.xlsx', cells: 0 });
+    expect(told[at - 1]).toBeUndefined();
+    expect(told[at]).toEqual({ phase: 'reading', fileName: 'lossy.xlsx', cells: 0 });
+    expect(asked).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ format: 'xlsx', items: [{ id: 'xlsx.autoFilter' }] });
+  });
+
+  it('scans in the worker that carries the scan, once, with the same question asked', async () => {
+    const reports: unknown[] = [];
+    const { f, told } = flow(await lossyFile(2), { options: { createWorker: () => channelWorker(true) }, confirm: async (_file, report) => (reports.push(report), true) });
+    expect(await openFile(f)).toBe('opened');
+    expect(reports).toHaveLength(1);
+    expect(reports[0]).toMatchObject({ items: [{ id: 'xlsx.autoFilter' }] });
+    expect(told.some((s) => s?.phase === 'checking')).toBe(true);
   });
 
   it('opens a file on the calling thread when no worker is given, with the same workbook', async () => {
@@ -82,19 +108,24 @@ describe('openFile', () => {
   });
 
   it('is declined when the person says no to what the file would lose: the workbook is left alone and the notice is taken away', async () => {
-    const { f, told, opened, workbook } = flow(await xlsxFile(3), { confirm: async () => false, inspect: async () => ({ format: 'xlsx', items: [{ id: 'x', label: 'x', state: 'lost' }] }) as never });
+    const { f, told, opened, failures, workbook } = flow(await lossyFile(3), { confirm: async () => false });
     workbook.getSheet().setCellValue(0, 0, 'mine');
     expect(await openFile(f)).toBe('declined');
     expect(opened).toEqual([]);
+    expect(failures).toEqual([]);
     expect(workbook.getSheet().getCell(0, 0)?.value).toBe('mine');
     expect(told[told.length - 1]).toBeUndefined();
+    // (nothing was read: the notice never said so)
+    expect(told.some((s) => s?.phase === 'reading' && s.cells > 0)).toBe(false);
   });
 
   it('takes the notice away when a host declines a file that loses nothing', async () => {
     const { f, told, opened } = flow(await xlsxFile(2), { confirm: async () => false });
     expect(await openFile(f)).toBe('declined');
     expect(opened).toEqual([]);
-    expect(told).toEqual([{ phase: 'checking', fileName: 'book.xlsx', cells: 0 }, undefined]);
+    expect(told[0]).toEqual({ phase: 'checking', fileName: 'book.xlsx', cells: 0 });
+    expect(told[told.length - 1]).toBeUndefined();
+    expect(told.some((s) => s?.phase === 'reading')).toBe(false);
   });
 
   it('is cancelled by the person while the file is read: not an error, the workbook untouched, and the notice says so', async () => {
@@ -115,11 +146,13 @@ describe('openFile', () => {
 
   it('is cancelled by the person while the file is checked, before any question is asked', async () => {
     const asked = jest.fn(async () => true);
-    const { f, controller, told } = flow(await xlsxFile(3), { confirm: asked });
-    f.inspect = async (...args) => {
-      controller.abort();
-      return (await import('./file-io')).inspectWorkbookFile(...args);
-    };
+    const { f, controller, told } = flow(await xlsxFile(3), {
+      confirm: asked,
+      show: (state) => {
+        told.push(state);
+        if (state?.phase === 'checking') controller.abort();
+      },
+    });
     expect(await openFile(f)).toBe('cancelled');
     expect(asked).not.toHaveBeenCalled();
     expect(told[told.length - 1]?.phase).toBe('cancelled');
@@ -148,24 +181,22 @@ describe('openFile', () => {
   });
 
   it('asks the question and imports with inRoom for a shared workbook, and carries what it was given to the importer', async () => {
-    const calls: Array<{ inspect?: unknown; options?: Record<string, unknown> }> = [{}];
+    const calls: Array<{ confirmed?: unknown; options?: Record<string, unknown> }> = [{}];
     const workbook = { getCollabHandle: () => ({}) } as unknown as WorkbookImpl;
     const result: SheetsFileImportResult = { warnings: ['w'], loss: { format: 'xlsx', items: [] } as never };
     const { f, opened } = flow(await xlsxFile(1), {
       workbook,
       options: { limits: { maxTotalCells: 5 }, memoryBudget: 1024, chunkCells: 7 },
-      inspect: async (_file, options) => {
-        calls[0].inspect = options;
-        return { format: 'xlsx', items: [] } as never;
-      },
       load: async (_wb, _file, options) => {
         calls[0].options = options as unknown as Record<string, unknown>;
         options?.onProgress?.({ phase: 'cells', sheetsDone: 0, sheetsTotal: 1, cells: 3, mainThread: false });
+        options?.onProgress?.({ phase: 'build', stage: 'load', done: 1, total: 4 });
+        calls[0].confirmed = await options?.confirmLoss?.({ format: 'xlsx', items: [] });
         return result;
       },
     });
     expect(await openFile(f)).toBe('opened');
-    expect(calls[0].inspect).toEqual({ inRoom: true });
+    expect(calls[0].confirmed).toBe(true);
     expect(calls[0].options).toMatchObject({ limits: { maxTotalCells: 5 }, memoryBudget: 1024, chunkCells: 7, replaceSharedWorkbook: true });
     expect(calls[0].options?.signal).toBe(f.controller.signal);
     expect(opened[0]).toEqual({ fileName: 'book.xlsx', warnings: ['w'], loss: result.loss });

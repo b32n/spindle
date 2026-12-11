@@ -270,8 +270,8 @@ describe('the worker options of importWorkbookFile (S20)', () => {
     await importWorkbookFile(plain, asFile(bytes, 'b.xlsx'));
     const phases: string[] = [];
     const viaWorker = new WorkbookImpl('w', 'W');
-    await importWorkbookFile(viaWorker, asFile(bytes, 'b.xlsx'), { createWorker: () => channelWorker(), onProgress: (p) => phases.push(`${p.phase}:${p.mainThread}`) });
-    expect(phases[0]).toBe('start:false');
+    await importWorkbookFile(viaWorker, asFile(bytes, 'b.xlsx'), { createWorker: () => channelWorker(), onProgress: (p) => p.phase !== 'build' && phases.push(`${p.phase}:${p.mainThread}`) });
+    expect(phases).toContain('start:false');
     expect(phases[phases.length - 1]).toBe('finish:false');
     for (const [r, c] of [[0, 0], [0, 1], [1, 0], [1, 1]]) expect(viaWorker.getSheet().getCell(r, c)?.value).toBe(plain.getSheet().getCell(r, c)?.value);
     const cut = new WorkbookImpl('c', 'C');
@@ -289,5 +289,60 @@ describe('the worker options of importWorkbookFile (S20)', () => {
     const csv = new WorkbookImpl('c', 'C');
     await importWorkbookFile(csv, asFile('x,y\n1,2\n', 'd.csv'), { createWorker: () => channelWorker(), memoryBudget: 1 });
     expect(csv.getSheet().getCell(0, 0)?.value).toBe('x');
+  });
+});
+
+describe('importWorkbookFile: the question before the read', () => {
+  it('asks confirmLoss with the report for an .xlsx before anything is read, and a no is an ImportError with code declined, the workbook untouched', async () => {
+    const bytes = (await exportWorkbookFile(makeWorkbook(), 'xlsx')).data as Uint8Array;
+    const wb = makeWorkbook();
+    const asked: unknown[] = [];
+    const phases: string[] = [];
+    await expect(
+      importWorkbookFile(wb, asFile(bytes, 'b.xlsx'), { createWorker: () => channelWorker(), onProgress: (p) => phases.push(p.phase), confirmLoss: (r) => (asked.push(r), false) })
+    ).rejects.toMatchObject({ name: 'ImportError', code: 'declined' });
+    expect(asked).toEqual([{ format: 'xlsx', items: [] }]);
+    expect(phases).not.toContain('cells');
+    expect(wb.getSheet().getCell(1, 0)?.value).toBe('Pens');
+    const target = new WorkbookImpl('t', 'T');
+    await importWorkbookFile(target, asFile(bytes, 'b.xlsx'), { confirmLoss: () => true });
+    expect(target.getSheet().getCell(1, 0)?.value).toBe('Pens');
+  });
+
+  it('gives the bytes to the worker by transfer (the file is held once) and a worker that scans is asked for the report there', async () => {
+    const bytes = (await exportWorkbookFile(makeWorkbook(), 'xlsx')).data as Uint8Array;
+    const sent: Array<{ bytes?: Uint8Array; transfer?: unknown[] }> = [];
+    const wb = new WorkbookImpl('w', 'W');
+    await importWorkbookFile(wb, asFile(bytes, 'b.xlsx'), {
+      createWorker: () => {
+        const worker = channelWorker(true);
+        const post = worker.postMessage.bind(worker);
+        worker.postMessage = (message, transfer) => {
+          const m = message as { type: string; bytes?: Uint8Array; options?: { scan?: boolean } };
+          if (m.type === 'import') sent.push({ bytes: m.bytes, transfer });
+          post(message, transfer);
+        };
+        return worker;
+      },
+      confirmLoss: () => true,
+    });
+    expect(sent).toHaveLength(1);
+    expect(sent[0].transfer).toHaveLength(1);
+    expect(wb.getSheet().getCell(1, 0)?.value).toBe('Pens');
+  });
+
+  it('asks about a .csv too (the report is the CSV\'s, with the room note in a shared workbook), and a no leaves the workbook as it was', async () => {
+    const wb = makeWorkbook();
+    const asked: unknown[] = [];
+    await expect(importWorkbookFile(wb, asFile('x,y\n1,2\n', 'd.csv'), { confirmLoss: (r) => (asked.push(r), false) })).rejects.toMatchObject({ code: 'declined' });
+    expect(asked).toHaveLength(1);
+    expect(wb.getSheet().getCell(1, 0)?.value).toBe('Pens');
+    const csv = new WorkbookImpl('c', 'C');
+    await importWorkbookFile(csv, asFile('x,y\n1,2\n', 'd.csv'), { confirmLoss: () => true });
+    expect(csv.getSheet().getCell(0, 0)?.value).toBe('x');
+    const room = { getCollabHandle: () => ({}), _assertRoomReplaceable: () => undefined } as unknown as WorkbookImpl;
+    const noted: Array<{ items: Array<{ id: string }> }> = [];
+    await expect(importWorkbookFile(room, asFile('x,y\n', 'd.csv'), { replaceSharedWorkbook: true, confirmLoss: (r) => (noted.push(r), false) })).rejects.toMatchObject({ code: 'declined' });
+    expect(noted[0].items.map((i) => i.id)).toContain('xlsx.package.roomReplaced');
   });
 });

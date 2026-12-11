@@ -43,6 +43,7 @@ import {
   type SheetsFileImportOptions,
 } from '../file-io';
 import { openFile } from '../openFlow';
+import { resolveImportWorker } from '../defaultImportWorker';
 import { createOpeningStore } from '../importProgress';
 import { ImportProgressPanel } from './ImportProgressPanel';
 
@@ -97,11 +98,14 @@ export interface WorkbookCanvasProps {
    */
   recalculateOnLoad?: boolean;
   /**
-   * Makes the worker that reads an .xlsx off the page's thread (S20): with it a large file keeps the page painting and answering while it is read, the editor shows a progress
-   * line with a Cancel button, and a worker that cannot start falls back to reading on the page's thread. Without it the file is read on the page's thread, as before. See
-   * `documentation/import-worker.md` (with a bundler: `() => new Worker(new URL('@b32nio/spindle-io/xlsx/import-worker', import.meta.url), { type: 'module' })`). Pass a stable reference (see `importLimits`).
+   * The worker that opens an .xlsx off the page's thread (S20, L10): the loss scan and the read run in it, and the editor builds its model in slices of a few milliseconds, so a large file keeps the
+   * page painting and answering, with a progress line and a Cancel button. **On by default**: with nothing given the editor makes its own worker (`dist/import-worker.js` of this package, found
+   * by a bundler through `new Worker(new URL(..., import.meta.url))`; where there is no `Worker`, as on a server, the file is read on the page's thread), and a worker that cannot start falls back
+   * to the page's thread by itself, with the same result. Pass your own factory to start the worker yourself (`() => new ImportWorker()` with Vite's `?worker` of
+   * `@b32nio/spindle-sheets-core/import-worker`; it must be that script, or the loss scan stays on the page's thread), or `null` to read on the page's thread as before (the opt-out). See
+   * `documentation/import-worker.md`. Pass a stable reference (see `importLimits`).
    */
-  createImportWorker?: SheetsFileImportOptions['createWorker'];
+  createImportWorker?: SheetsFileImportOptions['createWorker'] | null;
   /** The most memory, in bytes, an .xlsx import spends on cells (see `SheetsFileImportOptions`); what it cuts is in the `loss` of `onFileOpened`. Not used for `.csv`. */
   importMemoryBudget?: SheetsFileImportOptions['memoryBudget'];
   /** Called after a file was opened; `warnings` lists features the importer had to drop, and `loss` what the file holds that the editor cannot take, including what an import limit cut (`xlsx.package.sizeLimit`). */
@@ -613,7 +617,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         workbook,
         controller,
         confirm: confirmImport,
-        options: { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createWorker: createImportWorker, memoryBudget: importMemoryBudget },
+        options: { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createWorker: resolveImportWorker(createImportWorker), memoryBudget: importMemoryBudget },
         show: openingStore.set,
         opened: (info) => {
           // setData swapped every sheet; drop any state pointing into the old one.

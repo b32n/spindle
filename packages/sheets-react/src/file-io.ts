@@ -9,6 +9,7 @@ import {
   inspectCsv,
   inspectXlsx,
   withRoomNote,
+  IMPORT_DECLINED,
 } from '@b32nio/spindle-sheets-core';
 import { fileExtension, sanitizeFileName, stripExtension } from '@b32nio/spindle-shared/react';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
@@ -92,7 +93,7 @@ type XlsxImportOptions = NonNullable<Parameters<typeof importFromXlsx>[2]>;
  * (without it the file is read on the calling thread), `onProgress` hears how far the read is, `signal` cancels it (an `ImportError` with `code` `cancelled`,
  * the workbook untouched), `memoryBudget` bounds what the read spends on cells (bytes; what it cuts is in `loss`), and the others tune the chunks and the timeouts.
  */
-export type SheetsWorkerImportOptions = Pick<XlsxImportOptions, 'createWorker' | 'onProgress' | 'signal' | 'memoryBudget' | 'chunkCells' | 'startTimeoutMs' | 'stallTimeoutMs'>;
+export type SheetsWorkerImportOptions = Pick<XlsxImportOptions, 'createWorker' | 'onProgress' | 'signal' | 'memoryBudget' | 'chunkCells' | 'credit' | 'sliceMs' | 'startTimeoutMs' | 'stallTimeoutMs'>;
 
 /** What `importWorkbookFile` takes besides the file. */
 export interface SheetsFileImportOptions extends SheetsWorkerImportOptions {
@@ -125,12 +126,21 @@ export interface SheetsFileImportOptions extends SheetsWorkerImportOptions {
    * and your confirmation produced. Ignored for a workbook that is not shared.
    */
   replaceSharedWorkbook?: boolean;
+  /**
+   * Asked once the loss scan of the file is done and before anything is read (the editor's "Import anyway / Cancel"): `true` goes on, `false` ends the import with an error whose `code` is
+   * `declined`, the workbook untouched. The report is what `inspectWorkbookFile(file, { inRoom })` gives, so a host that uses this does not call it first: the scan runs once, off the
+   * page's thread when `createWorker` is the worker of `@b32nio/spindle-sheets-core/import-worker`. Absent: the import goes on without asking.
+   */
+  confirmLoss?: (report: ImportLossReport) => boolean | Promise<boolean>;
 }
+
+/** What `importWorkbookFile` throws when `confirmLoss` says no (an `ImportError` by shape, as `importFromXlsx` throws for an .xlsx). */
+const declined = (): Error => Object.assign(new Error('The import was declined.'), { name: 'ImportError', code: IMPORT_DECLINED });
 
 /** The options of the worker that were given (an absent one stays absent: the reader's own defaults apply). */
 export function workerOptions(options: SheetsWorkerImportOptions): SheetsWorkerImportOptions {
   const out: SheetsWorkerImportOptions = {};
-  for (const key of ['createWorker', 'onProgress', 'signal', 'memoryBudget', 'chunkCells', 'startTimeoutMs', 'stallTimeoutMs'] as const) {
+  for (const key of ['createWorker', 'onProgress', 'signal', 'memoryBudget', 'chunkCells', 'credit', 'sliceMs', 'startTimeoutMs', 'stallTimeoutMs'] as const) {
     if (options[key] !== undefined) (out as Record<string, unknown>)[key] = options[key];
   }
   return out;
@@ -153,7 +163,10 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
   }
   const ext = fileExtension(file.name);
   if (XLSX_READER_EXTENSIONS.includes(ext)) {
+    // (the bytes are this function's own, read from the file and used by nothing else: they go to the worker by transfer, so the file is held once)
     return importFromXlsx(new Uint8Array(await file.arrayBuffer()), workbook, {
+      transferBytes: true,
+      ...(options.confirmLoss ? { confirmLoss: options.confirmLoss } : {}),
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.maxArrayCells !== undefined ? { maxArrayCells: options.maxArrayCells } : {}),
       ...(options.maxStyles !== undefined ? { maxStyles: options.maxStyles } : {}),
@@ -168,12 +181,13 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
     workbook._assertRoomReplaceable();
     const scratch = new WorkbookImpl(workbook.id, stripExtension(file.name) || workbook.name);
     const text = await file.text();
-    const loss = inspectCsv(text);
+    const loss = workbook.getCollabHandle() === null ? inspectCsv(text) : withRoomNote(inspectCsv(text));
+    if (options.confirmLoss && !(await options.confirmLoss(loss))) throw declined();
     importFromCSV(text, scratch.getSheet());
     workbook.setData(scratch.getData());
     // (a shared workbook: the file becomes the room's content for everyone, as an .xlsx does)
     workbook._mirrorLoadToRoom();
-    return { warnings: [], loss: workbook.getCollabHandle() === null ? loss : withRoomNote(loss) };
+    return { warnings: [], loss };
   }
   throw new Error(`Unsupported file type: ".${ext || '?'}". Open an .xlsx or .csv file.`);
 }

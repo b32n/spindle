@@ -424,12 +424,16 @@ describe('importXlsxInWorker: the loss scan', () => {
     // nothing was read while the question was open
     expect(progress.filter((p) => p.phase === 'cells')).toEqual([]);
     expect(progress.filter((p) => p.phase === 'scan')).toEqual([
+      { phase: 'scan', sheetsDone: 0, sheetsTotal: undefined, cells: 0, mainThread: false },
       { phase: 'scan', sheetsDone: 1, sheetsTotal: 2, cells: 0, mainThread: false },
       { phase: 'scan', sheetsDone: 2, sheetsTotal: 2, cells: 0, mainThread: false },
     ]);
+    // (the read has not begun while the person is asked)
+    expect(progress.some((p) => p.phase === 'start')).toBe(false);
     answer(true);
     expect(digestOf(await promise)).toBe(digestOf(await importXlsx(bytes)));
     expect(worker.terminated).toBe(1);
+    expect(progress.map((p) => p.phase).indexOf('start')).toBeGreaterThan(progress.map((p) => p.phase).lastIndexOf('scan'));
   });
 
   it('ends the import without reading when the answer is no, and when the answer throws', async () => {
@@ -454,7 +458,10 @@ describe('importXlsxInWorker: the loss scan', () => {
   it('does not hold the worker when there is no one to ask, and keeps the report for the caller', async () => {
     const bytes = await smallBook(1, 1);
     const worker = scanning();
-    const result = await importXlsxInWorker(bytes, { createWorker: () => worker, scan: { local: LOCAL.local } });
+    const phases: string[] = [];
+    const result = await importXlsxInWorker(bytes, { createWorker: () => worker, scan: { local: LOCAL.local }, onProgress: (p) => phases.push(p.phase) });
+    expect(phases[0]).toBe('scan');
+    expect(phases.indexOf('start')).toBeGreaterThan(phases.lastIndexOf('scan'));
     expect(digestOf(result)).toBe(digestOf(await importXlsx(bytes)));
     const sent = worker.sent[0] as { options: { scan?: boolean; hold?: boolean } };
     expect(sent.options.scan).toBe(true);

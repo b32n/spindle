@@ -7,6 +7,8 @@ export interface OpeningState {
   fileName: string;
   /** Cells read so far (`reading`). */
   cells: number;
+  /** How far the build is, a whole number from 0 to 100 (`building`, once the build has begun). */
+  percent?: number;
 }
 
 const count = (n: number): string => n.toLocaleString('en-US');
@@ -19,15 +21,32 @@ export function describeOpening(state: OpeningState): string {
     case 'reading':
       return state.cells === 0 ? `Opening ${state.fileName}…` : `Opening ${state.fileName}: ${count(state.cells)} cells read`;
     case 'building':
-      return `Building the workbook from ${state.fileName}…`;
+      return state.percent === undefined ? `Building the workbook from ${state.fileName}…` : `Building the workbook from ${state.fileName}: ${state.percent}%`;
     default:
       return `Opening ${state.fileName} was cancelled. The workbook is unchanged.`;
   }
 }
 
-/** The state for a progress report of the import (`start` and `cells` are `reading`, `finish` is `building`: the editor's own model is made next). */
-export function openingFromProgress(fileName: string, progress: { phase: 'start' | 'cells' | 'finish'; cells: number }): OpeningState {
-  return { phase: progress.phase === 'finish' ? 'building' : 'reading', fileName, cells: progress.cells };
+/** A report of the import: the worker's (`start`, `scan`, `cells`, `finish`) or the build of the model (`build`: `done` of `total` cells of its `model` stage, then of its `load` stage). */
+export type OpenProgress = { phase: 'start' | 'scan' | 'cells' | 'finish'; cells: number } | { phase: 'build'; stage: 'model' | 'load'; done: number; total: number };
+
+/**
+ * The state for a progress report of the import: `scan` is `checking`, `start` and `cells` are `reading`, `finish` is `building` (the editor's own model is made next), and so is
+ * `build`, with the percent of the two stages together (the model is the first half, the load the second).
+ */
+export function openingFromProgress(fileName: string, progress: OpenProgress): OpeningState {
+  switch (progress.phase) {
+    case 'scan':
+      return { phase: 'checking', fileName, cells: 0 };
+    case 'finish':
+      return { phase: 'building', fileName, cells: progress.cells };
+    case 'build': {
+      const fraction = progress.total <= 0 ? 0 : Math.min(1, progress.done / progress.total);
+      return { phase: 'building', fileName, cells: progress.total, percent: Math.floor(50 * ((progress.stage === 'load' ? 1 : 0) + fraction)) };
+    }
+    default:
+      return { phase: 'reading', fileName, cells: progress.cells };
+  }
 }
 
 /** A value other code can read, change and listen to (what `useSyncExternalStore` takes). */

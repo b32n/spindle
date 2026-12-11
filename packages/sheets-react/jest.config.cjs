@@ -3,6 +3,8 @@ module.exports = {
   preset: 'ts-jest',
   testEnvironment: 'node',
   roots: ['<rootDir>/src'],
+  // `import.meta` (the default worker's URL) does not parse as CommonJS: the tests use a stand-in for that one module
+  moduleNameMapper: { '^\\./defaultWorkerGlue$': '<rootDir>/src/test-support/defaultWorkerGlue.ts' },
   transform: {
     '^.+\\.tsx?$': [
       'ts-jest',
