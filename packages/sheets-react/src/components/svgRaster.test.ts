@@ -1,5 +1,5 @@
 import { MAX_SVG_RASTER_PX } from '@b32nio/spindle-shared';
-import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, type RasterSize, type Rasterize, type Want } from './svgRaster';
+import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, warmUpRasterizer, whenIdle, WARM_UP_SVG, type RasterSize, type Rasterize, type Want } from './svgRaster';
 
 /** A rasterizer whose results the test releases one at a time (`release`), and that records what it was asked. */
 function manual() {
@@ -400,5 +400,57 @@ describe('browserRasterize: the SVG is an image source, drawn once into a canvas
     await expect(browserRasterize('data:x', 1, 1)).resolves.toBeUndefined();
     fake({ ctx: null });
     await expect(browserRasterize('data:x', 1, 1)).resolves.toBeUndefined();
+  });
+});
+
+describe('warmUpRasterizer: one tiny picture with an arc and a clip, painted once when the page is idle', () => {
+  it('paints the picture (an arc, a clip of one path) once at 16 x 16 when the schedule runs it, not before, and settles', async () => {
+    const asked: Array<[string, number, number]> = [];
+    let run: (() => void) | undefined;
+    const done = warmUpRasterizer(
+      (src, w, h) => {
+        asked.push([src, w, h]);
+        return Promise.resolve('data:image/png;base64,AA==');
+      },
+      (fn) => {
+        run = fn;
+      }
+    );
+    expect(asked).toEqual([]);
+    (run as () => void)();
+    await done;
+    expect(asked).toEqual([[WARM_UP_SVG, 16, 16]]);
+    const svg = decodeURIComponent(WARM_UP_SVG.split(',')[1]);
+    expect(svg).toMatch(/<clipPath[^>]*><path /);
+    expect(svg).toMatch(/A7 7 /);
+  });
+
+  it('settles, and never throws, when the paint fails or is refused', async () => {
+    await expect(warmUpRasterizer(() => Promise.reject(new Error('no canvas')), (fn) => fn())).resolves.toBeUndefined();
+    await expect(warmUpRasterizer(() => Promise.resolve(undefined), (fn) => fn())).resolves.toBeUndefined();
+  });
+
+  it('whenIdle runs the function at an idle callback where the page has one, else after a timer', async () => {
+    const g = globalThis as { requestIdleCallback?: unknown };
+    const real = g.requestIdleCallback;
+    try {
+      const seen: unknown[] = [];
+      g.requestIdleCallback = (cb: () => void, opts: unknown) => {
+        seen.push(opts);
+        cb();
+        return 1;
+      };
+      let ran = 0;
+      whenIdle(() => ran++);
+      expect(ran).toBe(1);
+      expect(seen).toEqual([{ timeout: 1000 }]);
+      delete g.requestIdleCallback;
+      whenIdle(() => ran++);
+      expect(ran).toBe(1);
+      await new Promise((r) => setTimeout(r, 5));
+      expect(ran).toBe(2);
+    } finally {
+      g.requestIdleCallback = real;
+    }
   });
 });

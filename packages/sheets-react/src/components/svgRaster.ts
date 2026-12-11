@@ -68,6 +68,36 @@ export const browserRasterize: Rasterize = async (src, w, h) => {
   }
 };
 
+/** A tiny picture with what a browser pays for the first time it paints it: curved edges (arcs, as a pie's slices) and a clip of one path (as a chart's plot area). */
+export const WARM_UP_SVG =
+  'data:image/svg+xml;charset=utf-8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' +
+      '<defs><clipPath id="c"><path d="M0 0L16 0L16 8L8 16L0 16Z"/></clipPath></defs>' +
+      '<g clip-path="url(#c)"><path d="M8 8L8 1A7 7 0 0 1 15 8Z" fill="#c00"/><path d="M8 8L15 8A7 7 0 0 1 8 15Z" fill="#06c" stroke="#fff" stroke-width="1"/></g></svg>'
+  );
+
+/** Runs `fn` when the page is idle (a timer where there is no idle callback), so that it never sits in front of a paint the page is waiting for. */
+export const whenIdle = (fn: () => void): void => {
+  const w = globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+  if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(fn, { timeout: 1000 });
+  else setTimeout(fn, 0);
+};
+
+/**
+ * The first paint of an arc and of a clip in a browser is slower than the ones after it, which a first chart would pay inside its own paint. This paints one tiny picture with both, once, when the rasteriser starts
+ * and the page is idle, and drops the bitmap; a paint that is asked for meanwhile is queued as any other and waits for it no longer than the picture takes. It never throws and is the same for every picture.
+ */
+export function warmUpRasterizer(rasterize: Rasterize = browserRasterize, schedule: (fn: () => void) => void = whenIdle): Promise<void> {
+  return new Promise((resolve) => {
+    schedule(() => {
+      void rasterize(WARM_UP_SVG, 16, 16)
+        .catch(() => undefined)
+        .then(() => resolve());
+    });
+  });
+}
+
 /** What the cache holds in bytes: the data URL of each bitmap (what is retained) and a fixed charge for the entry itself, so an entry that failed is not free. A plan counts a bitmap not painted yet as its decoded size, at four bytes a pixel. */
 export const MAX_RASTER_CACHE_BYTES = 64 * 1024 * 1024;
 
