@@ -2,19 +2,23 @@ import { test, expect, type Page } from '@playwright/test';
 import { SheetsPage } from '../support/sheets';
 import { collectPageErrors, openViaChooser } from '../support/file-io';
 import { buildXlsx } from '../support/xlsx-package';
+import { installGapMeterOn, startGapMeter, stopGapMeter } from '../support/gap-meter';
 
 // ---------------------------------------------------------------------------
-// S20: an .xlsx read in a Web Worker (`?importWorker=1`, the sheets demo's opt-in). The page shows where the open is (a polite status with the words and a Cancel
-// button), takes a click and a key while the worker has the file, Cancel leaves the workbook as it was, and a worker that cannot start falls back to reading on the page's
-// thread. The 100,000-row file is the size of the plan's scenario; its cells are numbers (the helper that builds the package keeps a list of the distinct texts).
-// Deterministic: a wrapper installed before the page loads holds back the worker's messages after the first chunk until the test lets them go, so "while the worker
-// is reading" is a state the test is in, not a moment it hopes to catch. Nothing here depends on how fast the box is. For the same reason S-IMP-01 does not measure
-// main-thread responsiveness (the page is idle while the messages are held): it proves the progress UI, Cancel and the editor's state. The plan's L10 (longest
-// main-thread task <= 200 ms) is not met by the worker alone: documentation/sheets/TODO.md, L10-IMPORT-MAIN-THREAD.
+// S20 and L10: an .xlsx opened in a Web Worker, which is what the editor does by default (`?importWorker=0` is the opt-out, `?importWorker=explicit` a host's own factory). The page
+// shows where the open is (a polite status with the words and a Cancel button), takes a click and a key while the worker has the file, Cancel leaves the workbook as it was, and a
+// worker that cannot start falls back to reading on the page's thread. The 100,000-row file is the size of the plan's scenario; its cells are numbers (the helper that builds the package
+// keeps a list of the distinct texts).
+// S-IMP-01 to 04 are deterministic: a wrapper installed before the page loads holds back the worker's messages after the first chunk until the test lets them go, so "while the worker
+// is reading" is a state the test is in, not a moment it hopes to catch (the page is idle while the messages are held, so these prove the progress UI, Cancel and the editor's state).
+// S-IMP-05 to 07 are the launch bar L10: the longest time the page's thread goes without a turn of its event loop while a big file opens is at most 200 ms, in every engine, measured by the
+// gap meter (`e2e/support/gap-meter.ts`: a timer, not the Long Tasks API, which WebKit lacks), after the meter has been calibrated on an idle page and on a busy loop of a known length.
 // ---------------------------------------------------------------------------
 
 const ROWS = 100_000;
 const OPEN = 'Open file (.xlsx, .csv)';
+/** The launch bar: the longest main-thread task while a big file opens (milliseconds). */
+const LONGEST_TASK_MS = 200;
 
 async function bigXlsx(rows: number): Promise<Buffer> {
   const cells: Record<string, number | string> = { A1: 'id', B1: 'qty', C1: 'price' };
@@ -26,6 +30,15 @@ async function bigXlsx(rows: number): Promise<Buffer> {
   return buildXlsx({ sheets: [{ name: 'Big', cells }] });
 }
 
+/** A file of `rows` rows and `cols` columns of numbers, with the first row text (`c0`, `c1`...): `rows * cols` cells, the cell of row r (from 1) and column c is `r * c`. */
+async function wideXlsx(rows: number, cols: number): Promise<Buffer> {
+  const names = Array.from({ length: cols }, (_, c) => String.fromCharCode(65 + c));
+  const cells: Record<string, number | string> = {};
+  names.forEach((n, c) => (cells[`${n}1`] = `c${c}`));
+  for (let r = 1; r < rows; r++) names.forEach((n, c) => (cells[`${n}${r + 1}`] = r * c));
+  return buildXlsx({ sheets: [{ name: 'Wide', cells }] });
+}
+
 /**
  * Before the page's scripts: count the workers the page makes, and let a test hold back what they say (after the first `cells` message) and release it.
  * `fail` makes the constructor throw, as a browser without module workers or a blocked script would.
@@ -33,7 +46,13 @@ async function bigXlsx(rows: number): Promise<Buffer> {
 async function installGate(page: Page, fail = false): Promise<void> {
   await page.addInitScript((failWorkers: boolean) => {
     const Native = window.Worker;
-    const gate = { made: 0, armed: false, passed: 0, held: [] as Array<() => void> };
+    const gate = {
+      made: 0,
+      armed: false,
+      passed: 0,
+      held: [] as Array<() => void>,
+      types: [] as string[],
+    };
     (window as unknown as { __gate: typeof gate & Record<string, unknown> }).__gate = Object.assign(
       gate,
       {
@@ -57,6 +76,7 @@ async function installGate(page: Page, fail = false): Promise<void> {
           set: (fn) => (handler = fn),
         });
         this.addEventListener('message', (e) => {
+          gate.types.push(String((e.data as { type?: string })?.type));
           const deliver = (): void => handler?.(e);
           const isCells = (e.data as { type?: string })?.type === 'cells';
           if (gate.armed && (gate.held.length > 0 || (isCells && gate.passed++ > 0)))
@@ -83,7 +103,7 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     const errors = collectPageErrors(page);
     await installGate(page);
     const sheet = new SheetsPage(page);
-    await sheet.goto('?importWorker=1');
+    await sheet.goto();
     await gateCall(page, 'arm');
     await openViaChooser(page, OPEN, {
       name: 'big.xlsx',
@@ -125,7 +145,7 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     const errors = collectPageErrors(page);
     await installGate(page);
     const sheet = new SheetsPage(page);
-    await sheet.goto('?importWorker=1');
+    await sheet.goto();
     await sheet.select(0, 0);
     await sheet.type('mine');
     await expect.poll(() => sheet.cellValue(0, 0)).toBe('mine');
@@ -165,7 +185,7 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     const errors = collectPageErrors(page);
     await installGate(page, true);
     const sheet = new SheetsPage(page);
-    await sheet.goto('?importWorker=1');
+    await sheet.goto();
     await openViaChooser(page, OPEN, {
       name: 'small.xlsx',
       mimeType: 'application/octet-stream',
@@ -176,12 +196,12 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     expect(errors, 'uncaught page errors').toEqual([]);
   });
 
-  test("S-IMP-04 without ?importWorker no worker is made: the file is read on the page's thread as before", async ({
+  test("S-IMP-04 with ?importWorker=0 (the opt-out) no worker is made: the file is read on the page's thread as before", async ({
     page,
   }) => {
     await installGate(page);
     const sheet = new SheetsPage(page);
-    await sheet.goto();
+    await sheet.goto('?importWorker=0');
     await openViaChooser(page, OPEN, {
       name: 'small.xlsx',
       mimeType: 'application/octet-stream',
@@ -189,5 +209,102 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     });
     await expect.poll(() => sheet.cellValue(300, 0), { timeout: 60_000 }).toBe(300);
     expect(await made(page)).toBe(0);
+  });
+
+  test('S-IMP-05 the gap meter sees what it is built to see: an idle page is quiet, and a block of 120 ms is a gap of at least 100 ms', async ({
+    page,
+  }, info) => {
+    await installGapMeterOn(page);
+    const sheet = new SheetsPage(page);
+    await sheet.goto();
+    await startGapMeter(page);
+    await page.waitForTimeout(1000);
+    const idle = await stopGapMeter(page);
+    await startGapMeter(page);
+    await page.evaluate(() => {
+      const until = performance.now() + 120;
+      while (performance.now() < until);
+    });
+    await page.waitForTimeout(200);
+    const busy = await stopGapMeter(page);
+    console.log(
+      `[S-IMP-05] ${info.project.name}: idle ${idle.maxGapMs} ms over ${idle.ticks} turns, a 120 ms block read as ${busy.maxGapMs} ms`
+    );
+    // (its resolution is a turn of the timer, 1 to 4 ms; an idle page's worst gap is a scheduling hiccup of the box)
+    expect(idle.ticks).toBeGreaterThan(50);
+    expect(idle.maxGapMs).toBeLessThan(50);
+    expect(busy.maxGapMs).toBeGreaterThanOrEqual(100);
+    expect(busy.maxGapMs).toBeLessThan(200);
+  });
+
+  test('S-IMP-06 the 100,000-row file opens with no main-thread task over 200 ms, and the data is there', async ({
+    page,
+  }, info) => {
+    test.setTimeout(180_000);
+    const errors = collectPageErrors(page);
+    await installGapMeterOn(page);
+    const sheet = new SheetsPage(page);
+    await sheet.goto();
+    await openViaChooser(page, OPEN, {
+      name: 'big.xlsx',
+      mimeType: 'application/octet-stream',
+      buffer: await bigXlsx(ROWS),
+    });
+    await expect.poll(() => sheet.cellValue(ROWS, 0), { timeout: 150_000 }).toBe(ROWS);
+    await expect(page.getByTestId('import-progress-text')).toHaveCount(0);
+    const gap = await stopGapMeter(page);
+    console.log(
+      `[S-IMP-06] ${info.project.name}: 100,000 rows (300,000 cells): longest gap ${gap.maxGapMs} ms at ${gap.atMs} ms of ${gap.durationMs} ms, ${gap.ticks} turns`
+    );
+    expect(gap.maxGapMs).toBeLessThanOrEqual(LONGEST_TASK_MS);
+    expect(await sheet.cellValue(ROWS, 1)).toBe(ROWS % 97);
+    expect(errors, 'uncaught page errors').toEqual([]);
+  });
+
+  test('S-IMP-07 a file of a million cells opens with no main-thread task over 200 ms, and the data is there', async ({
+    page,
+  }, info) => {
+    test.setTimeout(300_000);
+    const errors = collectPageErrors(page);
+    await installGapMeterOn(page);
+    const sheet = new SheetsPage(page);
+    await sheet.goto();
+    await openViaChooser(page, OPEN, {
+      name: 'million.xlsx',
+      mimeType: 'application/octet-stream',
+      buffer: await wideXlsx(100_000, 10),
+    });
+    await expect.poll(() => sheet.cellValue(99_999, 9), { timeout: 270_000 }).toBe(99_999 * 9);
+    await expect(page.getByTestId('import-progress-text')).toHaveCount(0);
+    const gap = await stopGapMeter(page);
+    console.log(
+      `[S-IMP-07] ${info.project.name}: 1,000,000 cells: longest gap ${gap.maxGapMs} ms at ${gap.atMs} ms of ${gap.durationMs} ms, ${gap.ticks} turns`
+    );
+    expect(gap.maxGapMs).toBeLessThanOrEqual(LONGEST_TASK_MS);
+    expect(await sheet.cellValue(0, 0)).toBe('c0');
+    expect(errors, 'uncaught page errors').toEqual([]);
+  });
+
+  test('S-IMP-08 a host that makes the worker itself (?importWorker=explicit) gets the same open: one worker, the loss scan in it, the data there', async ({
+    page,
+  }) => {
+    const errors = collectPageErrors(page);
+    await installGate(page);
+    const sheet = new SheetsPage(page);
+    await sheet.goto('?importWorker=explicit');
+    await openViaChooser(page, OPEN, {
+      name: 'small.xlsx',
+      mimeType: 'application/octet-stream',
+      buffer: await bigXlsx(300),
+    });
+    await expect.poll(() => sheet.cellValue(300, 0), { timeout: 60_000 }).toBe(300);
+    expect(await made(page)).toBe(1);
+    // (the scan ran in the worker beside the read: its report came as a message, and the page did not scan)
+    const types = await page.evaluate(
+      () => (window as unknown as { __gate: { types: string[] } }).__gate.types
+    );
+    expect(types.slice(0, 2)).toEqual(['ready', 'scan']);
+    expect(types).toContain('loss');
+    expect(errors, 'uncaught page errors').toEqual([]);
   });
 });
