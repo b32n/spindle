@@ -245,6 +245,8 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     await installGapMeterOn(page);
     const sheet = new SheetsPage(page);
     await sheet.goto();
+    // (the reader is loaded when the toolbar offers Open: the page is quiet before the file is chosen)
+    await page.waitForLoadState('networkidle');
     await openViaChooser(page, OPEN, {
       name: 'big.xlsx',
       mimeType: 'application/octet-stream',
@@ -269,6 +271,8 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     await installGapMeterOn(page);
     const sheet = new SheetsPage(page);
     await sheet.goto();
+    // (the reader is loaded when the toolbar offers Open: the page is quiet before the file is chosen)
+    await page.waitForLoadState('networkidle');
     await openViaChooser(page, OPEN, {
       name: 'million.xlsx',
       mimeType: 'application/octet-stream',

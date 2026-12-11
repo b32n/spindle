@@ -33,6 +33,7 @@ import { focusGridCanvas, referenceForSelection } from './nameManager';
 import type { Cell, CellPosition, Range, Selection, CellFormat, ColumnFilter, CellStyle, SortOrder } from '@b32nio/spindle-sheets-core';
 import { columnIndexToLabel } from '@b32nio/spindle-sheets-core';
 import { parseDateString } from '@b32nio/spindle-sheets-core';
+import { preloadXlsxImport } from '@b32nio/spindle-sheets-core';
 import { filterLimitNotice } from '@b32nio/spindle-sheets-core';
 import { findMatches, computeReplacement } from '@b32nio/spindle-sheets-core';
 import { downloadFile } from '@b32nio/spindle-shared/react';
@@ -599,6 +600,11 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
   );
 
   const { confirm: confirmImport, dialog: importDialog } = useImportConfirm(importConfirmation);
+
+  // the reader is loaded when the toolbar offers Open (its modules are evaluated once, here, not in the middle of the first open of a big file)
+  useEffect(() => {
+    if (fileActions) void preloadXlsxImport();
+  }, [fileActions]);
 
   // what the person is told while a file opens, and the open that is running (one at a time: Cancel stops it)
   const openingStore = useMemo(() => createOpeningStore(), []);

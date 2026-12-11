@@ -2645,9 +2645,10 @@ export class WorkbookImpl implements Workbook {
   /**
    * @internal The editor's open (`importFromXlsx`): builds `data` into a workbook of its own, in slices (`pace`: the page keeps painting and a throw from `pace.resumed` stops it), and
    * leaves this one as it is, so a cancel or a failure changes nothing. `_adoptStaged` then makes this workbook that one in one step. The result is what `setData(data, options)`
-   * would have made (the same code runs; a test compares the two).
+   * would have made (the same code runs; a test compares the two). With `consumeData` the cells of `data` are taken into the new sheets as they are (not copied) and let go from `data`, so the build holds
+   * the cells once, not twice: the editor's open says it, as the data is its own.
    */
-  async _loadStaged(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean }, pace: Pace, meter?: { done: number }): Promise<WorkbookImpl> {
+  async _loadStaged(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; consumeData?: boolean }, pace: Pace, meter?: { done: number }): Promise<WorkbookImpl> {
     const staged = new WorkbookImpl(this.id, this.name);
     staged.circularReferenceMode = this.circularReferenceMode;
     await runPaced(staged.loadSteps(data, options, meter), pace);
@@ -2695,7 +2696,7 @@ export class WorkbookImpl implements Workbook {
    * `setData` as work that can pause (`slices.ts`): the same code, with a `yield` in the loops that grow with the cells, so the editor's open runs it in slices (on a
    * workbook of its own, `_loadStaged`) and `setData` runs it to the end.
    */
-  private *loadSteps(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean }, meter?: { done: number }): Steps {
+  private *loadSteps(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean; consumeData?: boolean }, meter?: { done: number }): Steps {
     // Clear existing state
     this.sheets.clear();
     this.formulaSheetIds.clear();
@@ -2780,12 +2781,17 @@ export class WorkbookImpl implements Workbook {
 
       // 3. Restore cells.
       let restored = 0;
-      for (const { key, cell } of sheetData.cells) {
+      const given = sheetData.cells;
+      for (const [index, entry] of given.entries()) {
         if (++restored % SLICE_CELLS === 0) {
           if (meter) meter.done += SLICE_CELLS;
           yield;
         }
-        const cellToStore = { ...cell };
+        const { key, cell } = entry;
+        // (`consumeData`: the data is the caller's to give up, as the editor's open gives it: each cell is taken into the sheet itself and its entry let go, so the data and the sheet are not held whole together)
+        let cellToStore = cell;
+        if (options.consumeData === true) (given as Array<unknown>)[index] = undefined;
+        else cellToStore = { ...cell };
         // (a link is rebuilt: a peer or a saved document can hold anything there)
         if ('hyperlink' in cellToStore) {
           const link = sanitizeHyperlink(cellToStore.hyperlink);

@@ -1,5 +1,5 @@
 import React from 'react';
-import { WorkbookImpl, exportToXlsx } from '@b32nio/spindle-sheets-core';
+import { WorkbookImpl, exportToXlsx, preloadXlsxImport } from '@b32nio/spindle-sheets-core';
 import { channelWorker } from '../test-support/channelWorker';
 import { made } from '../test-support/defaultWorkerGlue';
 import { findAll, flushEffects, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
@@ -13,6 +13,10 @@ jest.mock('react', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const merged = { ...actual, ...require('./miniReact').mockHooks };
   return { __esModule: true, ...merged, default: merged };
+});
+jest.mock('@b32nio/spindle-sheets-core', () => {
+  const actual = jest.requireActual('@b32nio/spindle-sheets-core');
+  return { ...actual, preloadXlsxImport: jest.fn(actual.preloadXlsxImport) };
 });
 jest.mock('lucide-react', () => ({ X: () => null, Check: () => null, RotateCcw: () => null, Trash2: () => null, MessageSquare: () => null }));
 const mockWb: { current: WorkbookImpl } = { current: undefined as unknown as WorkbookImpl };
@@ -262,5 +266,14 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
     } finally {
       delete globals.Worker;
     }
+  });
+
+  it('loads the reader when the toolbar offers file actions (so the first open does not pay for it), and not when it does not', () => {
+    mount(new WorkbookImpl('w', 'W')).render();
+    expect(preloadXlsxImport).toHaveBeenCalledTimes(1);
+    reset();
+    jest.clearAllMocks();
+    mount(new WorkbookImpl('w2', 'W2'), { fileActions: false }).render();
+    expect(preloadXlsxImport).not.toHaveBeenCalled();
   });
 });

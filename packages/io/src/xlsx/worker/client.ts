@@ -55,7 +55,7 @@ export interface ImportInWorkerOptions extends ImportXlsxOptions {
   onProgress?: (progress: ImportProgress) => void;
   /** Aborting it ends the import at once (`ImportError` `cancelled`, the worker terminated); on the calling thread it is checked when the read is over. */
   signal?: AbortSignal;
-  /** Cells in a chunk (a whole number from 1 to 1,000,000; default 20,000). */
+  /** Cells in a chunk (a whole number from 1 to 1,000,000; default 5,000). */
   chunkCells?: number;
   /** The loss scan to run before the read (see `ImportScan`). Absent: no scan. */
   scan?: ImportScan;

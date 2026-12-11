@@ -20,7 +20,7 @@ jest.mock('node:worker_threads', () => ({ Worker: FakeWorker }));
 import { fromNodeWorker } from './node-adapter';
 
 describe('fromNodeWorker events', () => {
-  it('passes a message that cannot be deserialised to onmessageerror, a message to onmessage and an error to onerror', () => {
+  it('passes a message that cannot be deserialised to onmessageerror, a message to onmessage (in a task of its own) and an error to onerror', async () => {
     const adapter = fromNodeWorker('/b.mjs', '/e.mjs');
     const seen: unknown[] = [];
     adapter.onmessage = (e) => seen.push(['message', e.data]);
@@ -31,7 +31,9 @@ describe('fromNodeWorker events', () => {
     w.emit('error', new Error('boom'));
     w.emit('messageerror', 'bad clone');
     adapter.postMessage({ type: 'x' });
-    expect(seen).toEqual([['message', { type: 'ready' }], ['error', 'boom'], ['messageerror', 'bad clone']]);
+    expect(seen).toEqual([['error', 'boom'], ['messageerror', 'bad clone']]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(seen).toEqual([['error', 'boom'], ['messageerror', 'bad clone'], ['message', { type: 'ready' }]]);
     expect(w.postMessage).toHaveBeenCalledWith({ type: 'x' }, []);
   });
 

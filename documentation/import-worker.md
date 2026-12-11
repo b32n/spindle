@@ -42,7 +42,7 @@ const result = await importXlsxInWorker(bytes, {
 | `signal` | An `AbortSignal`: aborting rejects with an `ImportError` `cancelled` and terminates the worker. On the calling thread it is checked when the read is over. |
 | `limits` | The reader's `ImportLimits`: the worker applies exactly the ones the calling thread would (it runs the same function). |
 | `memoryBudget` | Bytes the import may spend on cells; see below. |
-| `chunkCells` | Cells in one message: a whole number from 1 to 1,000,000 (default 20,000). |
+| `chunkCells` | Cells in one message: a whole number from 1 to 1,000,000 (default 5,000). |
 | `startTimeoutMs` / `stallTimeoutMs` | 10 s for the worker to start (then the calling thread reads); 60 s of silence from a started worker before the import fails. Every message from the worker starts the wait again. |
 
 ## Errors

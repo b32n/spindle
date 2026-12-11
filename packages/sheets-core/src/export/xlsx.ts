@@ -41,6 +41,18 @@ import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRan
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
 
+/**
+ * Loads the XLSX reader and writer now (they are loaded on first use otherwise), so the first Open or Download does not pay for evaluating them, which on a page that serves the
+ * modules one by one is a task of hundreds of milliseconds. The editor calls it when its toolbar offers file actions; a host that opens files by itself may call it at idle. Never
+ * rejects: a failure shows when the file is opened.
+ */
+export function preloadXlsxImport(): Promise<void> {
+  return loadIo().then(
+    () => undefined,
+    () => undefined
+  );
+}
+
 /** What `exportToXlsx` takes. */
 export interface ExportToXlsxOptions {
   /**
@@ -519,7 +531,7 @@ export async function importFromXlsx(
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
   stage = 'load';
   meter.done = 0;
-  const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true }, pace, meter);
+  const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true, consumeData: true }, pace, meter);
   cancelled();
   workbook._adoptStaged(staged);
   const toRef = namesBecomingRef(data.names ?? [], workbook);
@@ -836,11 +848,12 @@ function* toSheetData(
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
   let maxCol = 0;
-  const arrays: Array<{ row: number; col: number; rows: number; cols: number; cell: Cell }> = [];
+  const arrays: Array<{ row: number; col: number; rows: number; cols: number; cell: Cell; formula: string }> = [];
   const named: NamedFormula[] = [];
   let limited = 0;
   // (a cell is a turn of the loop and a formula, which is parsed to see whether the engine can calculate it, about sixteen: the slice is cut by that weight)
   let weight = 0;
+  const consume = sheet.autoFilter === undefined;
 
   for (const [key, spreadsheetCell] of sheet.cells) {
     weight += spreadsheetCell.formula ? 16 : 1;
@@ -882,7 +895,7 @@ function* toSheetData(
         if (range.row === row && range.col === col) {
           const span = { rows: range.rows, cols: range.cols };
           cell.arraySpan = info?.dynamic ? { ...span, spill: true } : span;
-          arrays.push({ row, col, ...span, cell });
+          arrays.push({ row, col, ...span, cell, formula: spreadsheetCell.formula });
         } else warn(`${sheet.name.slice(0, 64)}!${spanRef(row, col, 1, 1)}: the array formula's range ${info?.ref} does not start at the cell, so it is read as a one-cell formula.`);
       }
     }
@@ -897,6 +910,8 @@ function* toSheetData(
       if (formatId) cell.formatId = formatId;
     }
     cells.push({ key, cell });
+    // (the file's cell is not needed again: it is let go as the editor's is made, so the two are not held whole together; a sheet with a filter keeps them, the filter reads them below)
+    if (consume) sheet.cells.delete(key);
   }
 
   // a comment's cell is part of the sheet's extent too (a note on an empty cell far from the data)
@@ -912,12 +927,12 @@ function* toSheetData(
   const legacy: LegacyArray[] = [];
   let byKey: Map<string, Cell> | undefined;
   let budget = maxArrayCells;
-  for (const { row, col, rows, cols, cell } of arrays) {
+  for (const { row, col, rows, cols, cell, formula: text } of arrays) {
     if (cell.cachedOnly || (rows === 1 && cols === 1)) continue;
     const area = rows * cols;
     const cost = cell.arraySpan?.spill ? Math.min(area, cells.length) : area;
     if (cost > budget) {
-      cell.formula = `=${(sheet.cells.get(`${row}:${col}`) as SpreadsheetCell).formula}`;
+      cell.formula = `=${text}`;
       cell.cachedOnly = true;
       spanBudgetCut++;
       continue;
@@ -946,7 +961,7 @@ function* toSheetData(
         for (let c = 0; c < cols; c++) line.push(r + c === 0 ? undefined : byKey.get(`${row + r}:${col + c}`));
         saved.push(line);
       }
-      legacy.push({ row, col, rows, cols, formula: `=${(sheet.cells.get(`${row}:${col}`) as SpreadsheetCell).formula}`, anchor: cell.value, saved });
+      legacy.push({ row, col, rows, cols, formula: `=${text}`, anchor: cell.value, saved });
     }
     if (area <= cells.length) {
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (r + c > 0) cleared.add(`${row + r}:${col + c}`);
@@ -1002,6 +1017,8 @@ function* toSheetData(
   const filtered = filtersIn(sheet, rowCount, colCount, dateSystem);
   if (filtered.filters) config.filters = filtered.filters;
   if (filtered.sortOrder) config.sortOrder = filtered.sortOrder;
+  // (the cells of the file are not read again)
+  sheet.cells.clear();
   const hiddenRows = withinExtent(filtered.hiddenRows, rowCount, styles);
   const hiddenCols = withinExtent(sheet.hiddenCols, colCount, styles);
   if (rowHeights.length) config.rowHeights = rowHeights as Array<[number, number]>;

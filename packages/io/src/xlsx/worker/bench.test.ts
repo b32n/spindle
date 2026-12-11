@@ -56,8 +56,41 @@ describe('runBench', () => {
       now: () => clock,
       meter: { start: () => undefined, finish: () => 31.4 } as never,
       maxRssKb: () => 204_800,
+      heapBytes: () => 50 * 1048576,
     });
-    expect(report).toEqual({ mode: 'worker', file: 'x.xlsx', bytes: bytes.length, cells: 30, sheets: 2, ms: 250, longestTaskMs: 31, peakRssMb: 200 });
+    expect(report).toEqual({ mode: 'worker', file: 'x.xlsx', bytes: bytes.length, cells: 30, sheets: 2, ms: 250, longestTaskMs: 31, peakRssMb: 200, peakHeapMb: 50 });
+  });
+
+  it('reports the peak of the calling thread\'s heap as it is sampled while the run goes (and once more at the end), with the timers it is given', async () => {
+    const sizes = [10, 40, 90, 30, 70];
+    let at = 0;
+    let tick: () => void = () => undefined;
+    const stopped: unknown[] = [];
+    const report = await runBench({
+      mode: 'main',
+      file: 'h.xlsx',
+      bytes: new Uint8Array(1),
+      run: async () => {
+        tick();
+        tick();
+        tick();
+        return {};
+      },
+      count: () => ({ cells: 7, sheets: 1 }),
+      meter: { start: () => undefined, finish: () => 1 } as never,
+      maxRssKb: () => 1024,
+      heapBytes: () => sizes[Math.min(at++, sizes.length - 1)] * 1048576,
+      heapEveryMs: 3,
+      every: (fn, ms) => {
+        expect(ms).toBe(3);
+        tick = fn;
+        return 9 as unknown as ReturnType<typeof setInterval>;
+      },
+      stop: (timer) => void stopped.push(timer),
+    });
+    // (the start, three ticks, the end: 10, 40, 90, 30, then 70)
+    expect(report).toMatchObject({ cells: 7, sheets: 1, peakHeapMb: 90 });
+    expect(stopped).toEqual([9]);
   });
 
   it('measures with its own clock and meter when it is given none', async () => {
@@ -65,6 +98,8 @@ describe('runBench', () => {
     const report = await runBench({ mode: 'main', file: 'y.xlsx', bytes, run: importXlsx, maxRssKb: () => 1024 });
     expect(report).toMatchObject({ mode: 'main', cells: 6, sheets: 1, peakRssMb: 1 });
     expect(report.ms).toBeGreaterThanOrEqual(0);
+    // (the real process's own heap: some megabytes)
+    expect(report.peakHeapMb).toBeGreaterThan(0);
   });
 });
 

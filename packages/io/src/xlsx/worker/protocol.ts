@@ -28,8 +28,11 @@ import type { ImportLimits } from '../../common/safe-zip';
 
 export const PROTOCOL_VERSION = 1;
 
-/** Cells in one `cells` message unless the caller says otherwise: 20,000 pairs are a few MB of structured clone, a few milliseconds on each side. */
-export const DEFAULT_CHUNK_CELLS = 20_000;
+/**
+ * Cells in one `cells` message unless the caller says otherwise. The page takes a message in one task (the browser makes the copy, the assembler checks and files the cells), which costs about
+ * 5 microseconds a cell on a desktop: 5,000 cells are a task of tens of milliseconds, far from the 200 of the launch bar even on a slow engine; a chunk of 20,000 was 100 ms and more.
+ */
+export const DEFAULT_CHUNK_CELLS = 5_000;
 /** What `chunkCells` is kept between (a cut-down, not an error). */
 export const MIN_CHUNK_CELLS = 1;
 export const MAX_CHUNK_CELLS = 1_000_000;

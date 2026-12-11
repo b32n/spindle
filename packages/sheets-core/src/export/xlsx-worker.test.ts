@@ -4,7 +4,7 @@ import { channelWorker } from '../../../io/src/xlsx/worker/test-support';
 import type { ImportProgress } from '@b32nio/spindle-io/xlsx';
 import type { ImportLossReport } from '@b32nio/spindle-shared/export/xlsx';
 import { WorkbookImpl } from '../workbook';
-import { exportToXlsx, importFromXlsx, inspectXlsx, IMPORT_DECLINED, type ImportBuildProgress } from './xlsx';
+import { exportToXlsx, importFromXlsx, inspectXlsx, preloadXlsxImport, IMPORT_DECLINED, type ImportBuildProgress } from './xlsx';
 import { importWorkerHooks } from './xlsx-import-worker';
 
 // `importFromXlsx` with a worker (S20): the workbook it builds is the one the calling thread's read builds, and the options of the worker (progress, signal, budget) reach it.
@@ -268,5 +268,15 @@ describe('the worker script of this package', () => {
       { v: 1, type: 'ready', scan: true },
       { v: 1, type: 'ready', scan: false },
     ]);
+  });
+});
+
+describe('preloadXlsxImport', () => {
+  it('loads the reader and writer ahead of the first Open, never rejects, and what it loaded is what the import uses', async () => {
+    await expect(preloadXlsxImport()).resolves.toBeUndefined();
+    await expect(preloadXlsxImport()).resolves.toBeUndefined();
+    const wb = new WorkbookImpl('d', 'D');
+    await importFromXlsx(await book(2), wb);
+    expect(wb.getData().sheets).toHaveLength(3);
   });
 });

@@ -39,44 +39,78 @@ export interface BenchReport {
   bytes: number;
   cells: number;
   sheets: number;
-  /** Wall time of the import, ms. */
+  /** Wall time of the run, ms. */
   ms: number;
-  /** The longest the calling thread was kept from its event loop during the import, ms (`LagMeter`). */
+  /** The longest the calling thread was kept from its event loop during the run, ms (`LagMeter`). */
   longestTaskMs: number;
   /** Peak resident size of the whole process (the worker thread included), MB, as the OS reports it (`maxRSS`). */
   peakRssMb: number;
+  /** Peak of the calling thread's own heap (`heapUsed` and `external`, which holds the buffers), MB, sampled every few milliseconds while the run goes (a worker thread has a heap of its own, not counted here). */
+  peakHeapMb: number;
 }
 
-export interface BenchDeps {
+/** What a run gave, counted (the reader's result, or whatever the run is: the editor's open gives no cells, so its bench says how many there were). */
+export interface BenchCounts {
+  cells: number;
+  sheets: number;
+}
+
+export interface BenchDeps<T = SpreadsheetImportResult> {
   mode: 'main' | 'worker';
   file: string;
   bytes: Uint8Array;
-  /** Runs the import in the mode. */
-  run: (bytes: Uint8Array) => Promise<SpreadsheetImportResult>;
+  /** Runs the import (or the open) in the mode. */
+  run: (bytes: Uint8Array) => Promise<T>;
+  /** The cells and sheets of what `run` gave; by default `run` gave the reader's result. */
+  count?: (result: T) => BenchCounts;
   now?: () => number;
   meter?: LagMeter;
   /** Peak resident size in KB (`process.resourceUsage().maxRSS`). */
   maxRssKb: () => number;
+  /** The calling thread's heap now, in bytes (default `heapUsed` and `external` of `process.memoryUsage()`). */
+  heapBytes?: () => number;
+  /** How often the heap is sampled, ms (default 5), and the timers that do it (default `setInterval`, `clearInterval`). */
+  heapEveryMs?: number;
+  every?: (tick: () => void, ms: number) => ReturnType<typeof setInterval>;
+  stop?: (timer: ReturnType<typeof setInterval>) => void;
 }
 
-/** Run one import and report it. */
-export async function runBench(deps: BenchDeps): Promise<BenchReport> {
+const readersCount = (result: SpreadsheetImportResult): BenchCounts => ({ cells: result.sheets.reduce((n, s) => n + s.cells.size, 0), sheets: result.sheets.length });
+const processHeap = (): number => {
+  const usage = process.memoryUsage();
+  return usage.heapUsed + usage.external;
+};
+
+/** Run one import (or open) and report it. */
+export async function runBench<T = SpreadsheetImportResult>(deps: BenchDeps<T>): Promise<BenchReport> {
   const now = deps.now ?? (() => performance.now());
   const meter = deps.meter ?? new LagMeter();
+  const heapBytes = deps.heapBytes ?? processHeap;
+  let peakHeap = heapBytes();
+  const sample = (): void => {
+    peakHeap = Math.max(peakHeap, heapBytes());
+  };
+  const every: (tick: () => void, ms: number) => ReturnType<typeof setInterval> = deps.every ?? setInterval;
+  const timer = every(sample, deps.heapEveryMs ?? 5);
   meter.start();
   const started = now();
   const result = await deps.run(deps.bytes);
   const ms = now() - started;
   const longestTaskMs = meter.finish();
+  const stop: (timer: ReturnType<typeof setInterval>) => void = deps.stop ?? clearInterval;
+  stop(timer);
+  sample();
+  const { cells, sheets } = (deps.count ?? (readersCount as unknown as (r: T) => BenchCounts))(result);
   return {
     mode: deps.mode,
     file: deps.file,
     bytes: deps.bytes.length,
-    cells: result.sheets.reduce((n, s) => n + s.cells.size, 0),
-    sheets: result.sheets.length,
+    cells,
+    sheets,
     ms: Math.round(ms),
     longestTaskMs: Math.round(longestTaskMs),
     peakRssMb: Math.round(deps.maxRssKb() / 1024),
+    peakHeapMb: Math.round(peakHeap / 1048576),
   };
 }
 
