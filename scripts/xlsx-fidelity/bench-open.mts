@@ -10,7 +10,7 @@
 // Prints one line of JSON (`BenchReport` of `packages/io/src/xlsx/worker/bench.ts`, plus `baselineRssMb`: what the process had taken before the open, so the cost of the open itself is `peakRssMb`
 // minus it, and `usedWorker`: whether the worker really read the file, which a worker that cannot start does not). The worker is sheets-core's own script (`dist/import-worker.js`) in a `worker_threads`
 // thread, each of its messages delivered to the page in a task of its own, as a browser does, so `longestTaskMs` is the longest block of the calling thread as a page would see it.
-// `legacy` is the open as it was before the worker became the default: the dialog's pre-check scan (`inspectXlsx`), then `importFromXlsx` with its own scan, each on its own copy of the file's bytes, all on the calling thread, holding the file's cells and the built data until the model is made (`holdCells`). It is
+// `legacy` is the open as it was before the worker became the default: the dialog's pre-check scan (`inspectXlsx`), then `importFromXlsx` with its own scan, each on its own copy of the file's bytes, all on the calling thread, holding the file's cells and the built data until the model is made (an internal option of the import). It is
 // the baseline the memory of `worker` is compared with (`open-memory.test.ts`); to measure it on an older checkout, build that checkout and give its `packages/sheets-core/dist/index.esm.js` in `SPINDLE_CORE_DIST`, this script
 // being the same for both. Numbers depend on the machine and on the Node version: compare two runs of the same script on the same box (a fresh process for each), never against a number from another.
 // The logic (what is measured, how the report is made) is `packages/io/src/xlsx/worker/bench.ts`, which jest runs; this file is the glue only.
@@ -56,7 +56,7 @@ const report = await runBench({
     if (mode === 'legacy') {
       await core.inspectXlsx(bytes.slice(), {});
       checkpoint();
-      return core.importFromXlsx(bytes.slice(), workbook, { confirmLoss: () => true, holdCells: true, onProgress });
+      return core.importFromXlsx(bytes.slice(), workbook, { confirmLoss: () => true, [Symbol.for('spindle.sheets.import.holdCells')]: true, onProgress });
     }
     return core.importFromXlsx(bytes, workbook, {
       confirmLoss: () => true,

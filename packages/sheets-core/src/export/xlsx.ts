@@ -36,6 +36,7 @@ import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaque
 import { foldSheetName } from '../sheet-names';
 import { cfCutItem, exportCfBlocks, importCfBlocks, mapCfBlockFormulas, roomCfItem } from './xlsx-conditional-format';
 import { dvCutItem, exportDvRules, importDvRules, mapDvFormulaTexts, roomDvItem } from './xlsx-data-validation';
+import { HOLD_CELLS, type InternalImportOptions } from './xlsx-internal';
 import { lossOptionsFor } from './xlsx-loss-options';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
@@ -404,8 +405,6 @@ export type ImportFromXlsxOptions = Omit<ImportInWorkerOptions, 'scan' | 'onProg
    * time every 1,024 cells, so a slice is this long plus that much work: about 1 to 3 ms on a desktop, more on a slow device. A smaller value paints more often and takes a little longer.
    */
   sliceMs?: number;
-  /** Holds the file's cells and the built data whole until the model is made, as the open did before it let them go as it took them (the memory benchmark's reference for what the editor shipped; no host needs it). */
-  holdCells?: boolean;
   /**
    * Recalculate every formula the engine can evaluate on load (default `false`: the file's saved results are shown and a formula
    * is recalculated when a precedent changes or the user edits it). A formula the engine cannot evaluate keeps its saved
@@ -463,7 +462,8 @@ export async function importFromXlsx(
   // (a room that has been replaced as often as it can be refuses before anything is read or changed)
   workbook._assertRoomReplaceable();
   const io = await loadIo();
-  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, confirmLoss, sliceMs, holdCells, onProgress, ...readerOptions } = options;
+  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, confirmLoss, sliceMs, onProgress, ...readerOptions } = options;
+  const holdCells = (options as InternalImportOptions)[HOLD_CELLS] === true;
   const maxStyles = resolveMaxStyles(maxStylesOption);
   const inRoom = workbook.getCollabHandle() !== null;
   const tell = (progress: ImportProgress | ImportBuildProgress): void => {
@@ -524,7 +524,7 @@ export async function importFromXlsx(
   const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden, filtered } = await runPaced(
     toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
       if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
-    }, meter, holdCells !== true),
+    }, meter, !holdCells),
     pace
   );
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
@@ -534,7 +534,7 @@ export async function importFromXlsx(
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
   stage = 'load';
   meter.done = 0;
-  const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true, consumeData: holdCells !== true }, pace, meter);
+  const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true, consumeData: !holdCells }, pace, meter);
   cancelled();
   workbook._adoptStaged(staged);
   const toRef = namesBecomingRef(data.names ?? [], workbook);

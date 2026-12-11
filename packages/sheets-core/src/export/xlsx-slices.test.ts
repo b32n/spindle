@@ -1,4 +1,5 @@
-import { exportToXlsx, importFromXlsx } from './xlsx';
+import { exportToXlsx, importFromXlsx, type ImportFromXlsxOptions } from './xlsx';
+import { HOLD_CELLS } from './xlsx-internal';
 import { fcell, ncell, xlsxWith } from './test-xlsx';
 import { WorkbookImpl } from '../workbook';
 
@@ -30,7 +31,7 @@ describe('a legacy array over a range longer than a slice', () => {
   });
 });
 
-describe('an import that holds the file\'s cells until the model is made (`holdCells`, the memory benchmark\'s reference)', () => {
+describe('an import that holds the file\'s cells until the model is made (the internal option the memory benchmark\'s reference uses)', () => {
   it('gives the workbook, the loss and the warnings the default import gives', async () => {
     const rows: Record<number, ReturnType<typeof ncell>[]> = {};
     for (let r = 1; r <= 40; r++) rows[r] = [ncell(`A${r}`, r), fcell(`B${r}`, `A${r}*2`, r * 2)];
@@ -38,7 +39,7 @@ describe('an import that holds the file\'s cells until the model is made (`holdC
     const byDefault = new WorkbookImpl('a', 'A');
     const held = new WorkbookImpl('b', 'B');
     const first = await importFromXlsx(bytes, byDefault);
-    const second = await importFromXlsx(bytes, held, { holdCells: true });
+    const second = await importFromXlsx(bytes, held, { [HOLD_CELLS]: true } as ImportFromXlsxOptions);
     const grid = (wb: WorkbookImpl): unknown[] => Array.from({ length: 80 }, (_, i) => [wb.getCellValue(undefined, Math.floor(i / 2), i % 2), wb.getCell(undefined, Math.floor(i / 2), i % 2)?.formula]);
     expect(grid(held)).toEqual(grid(byDefault));
     expect(second).toEqual(first);
