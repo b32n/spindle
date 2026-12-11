@@ -1,4 +1,4 @@
-import { insitu, probe } from './zz-lib';
+import { repeatGate } from './zz-lib';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -1074,7 +1074,7 @@ test.describe('sheets: file open / download round-trips', () => {
     // a family is a shape of n units, painted into a canvas of its own box (at the 800 x 500 px of the largest bitmap, 0.4 MP, unless it names one: a box under 250,000 px is charged as that)
     type Family =
       | ((n: number) => string)
-      | { make: (n: number) => string; box: [number, number]; logged?: boolean };
+      | { make: (n: number) => string; box: [number, number]; refused?: boolean };
     const BIG: [number, number] = [800, 500];
     const families: Record<string, Family> = {
       // review 14: text is admitted up to a tenth of its picture (the data says 109 ms at most on WebKit over every sweep, against 138 at 0.5 and 279 at 2.67) and 24 distinct glyphs
@@ -1106,14 +1106,14 @@ test.describe('sheets: file open / download round-trips', () => {
           ),
         box: [600, 400],
       },
-      'logged, refused (not asserted): one rect, plain radial gradient, 2 stops (600 x 400)': {
+      'refused, not painted: one rect, plain radial gradient, 2 stops (600 x 400)': {
         make: (n) =>
           grads(
             n,
             '<radialGradient id="g"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#36c"/></radialGradient>'
           ),
         box: [600, 400],
-        logged: true,
+        refused: true,
       },
       'small box 500 x 500 (the 250,000 px floor): letters, size 100': {
         make: (n) => text(n, 100, letters(n)),
@@ -1195,16 +1195,17 @@ test.describe('sheets: file open / download round-trips', () => {
     const medians: number[] = [];
     let worstMs = 0;
     for (const [name, family] of Object.entries(families)) {
-      const { make, box, logged } =
+      const { make, box, refused } =
         typeof family === 'function'
-          ? { make: family, box: BIG, logged: false }
-          : { logged: false, ...family };
-      // a logged shape is refused by the budget (a radial gradient: its first paint in WebKit is 317 to 335 ms whatever it holds): it is painted once and printed, and nothing is asserted of its time
-      const n = logged ? 1 : largest(make, box[0] * box[1]);
+          ? { make: family, box: BIG, refused: false }
+          : { refused: false, ...family };
+      // a refused shape is not painted (a radial gradient: the first one a WebKit process paints costs 240 to 335 ms whatever it holds, so the budget refuses it and the editor never paints it): the gate asserts that it is refused
+      const n = refused ? 1 : largest(make, box[0] * box[1]);
       expect.soft(n, name).toBeGreaterThan(0);
       seed = 1;
       const svg = make(n);
-      expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(!logged);
+      expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(!refused);
+      if (refused) continue;
       // each family on FIVE fresh contexts and pages in turn (an engine's glyph and gradient caches are cold: the first paint is the one a user sees), nothing warmed up: the five cold times are recorded; every one must be under 250 ms (the bound), and the median is the calibration output (166 ms on WebKit, the 250 ms bound with a margin of 1.5), printed and annotated, not asserted (a shared runner swings 2 to 4 times on the same content)
       const times: number[] = [];
       for (let k = 0; k < COLD_RUNS; k++) {
@@ -1236,15 +1237,13 @@ test.describe('sheets: file open / download round-trips', () => {
       const sorted = [...times].sort((x, y) => x - y).map(Math.round);
       const cold = sorted[sorted.length - 1];
       const median = sorted[Math.floor(sorted.length / 2)];
-      if (!logged) {
-        worstMs = Math.max(worstMs, cold);
-        medians.push(median);
-      }
+      worstMs = Math.max(worstMs, cold);
+      medians.push(median);
       const line = `${name}: n=${n}, ${svg.length} bytes, ${box[0]}x${box[1]}, cold x${COLD_RUNS} ${times.map(Math.round)} ms, median ${median} ms`;
       measured.push(line);
       console.log(`S-FIO-36 ${browserName} ${line}`);
       // (soft: every family is measured and printed in one run, the failures are all of them)
-      if (!logged) expect.soft(cold, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
+      expect.soft(cold, `${name}: ${times.map(Math.round)} ms`).toBeLessThan(250);
     }
     test.info().annotations.push({
       type: 'measured',
@@ -1444,11 +1443,6 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('PROFILE P arc probe (temporary)', async ({ browser, browserName }) => {
-    test.setTimeout(120_000);
-    await probe(browser, browserName);
-  });
-
   test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 lines of 2 points, 24 lines of one point, 24 columns of one and of two categories; a pie of at most 5 slices, the most a sheet draws, and one of 3) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
     browser,
     browserName,
@@ -1595,9 +1589,12 @@ test.describe('sheets: file open / download round-trips', () => {
     ).toBe(true);
   });
 
-  test('PROFILE I in situ (temporary)', async ({ browser, browserName }) => {
-    test.setTimeout(300_000);
-    await insitu(browser, browserName);
+  test('PROFILE R the gate families again, six passes (temporary)', async ({
+    browser,
+    browserName,
+  }) => {
+    test.setTimeout(600_000);
+    await repeatGate(browser, browserName);
   });
 
   test('S-FIO-39 a workbook with a bar chart and a pie chart (and others): the charts are drawn read only from their cached values as images named by the chart, with their text over them, the charts that are not drawn are labelled placeholders, the keyboard still moves the selection, and the download keeps every chart part byte for byte', async ({

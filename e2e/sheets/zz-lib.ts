@@ -153,3 +153,27 @@ export async function probe(browser: Browser, browserName: string): Promise<void
     console.log(`PROFP ${browserName} ${name}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`);
   }
 }
+
+/** The families of S-FIO-38 as the gate builds them, six more passes of five cold paints each, in the worker of the gate. */
+export async function repeatGate(browser: Browser, browserName: string): Promise<void> {
+  const families: [string, string][] = [
+    ['column 1x178', chartOf('column', 1, 178)],
+    ['column 4x43', chartOf('column', 4, 43)],
+    ['bar 2x88', chartOf('bar', 2, 88)],
+    ['line 1x107', chartOf('line', 1, 107)],
+    ['line 3x34', chartOf('line', 3, 34)],
+    ['pie 12', chartOf('pie', 1, 12)],
+    ['column 2x4', chartOf('column', 2, 4)],
+    ['line 2x12', chartOf('line', 2, 12)],
+    ['pie 3', chartOf('pie', 1, 3)],
+    ['line 20x2', chartOf('line', 20, 2)],
+    ['line 24x1', chartOf('line', 24, 1)],
+    ['column 24x2', chartOf('column', 24, 2)],
+  ];
+  for (let pass = 0; pass < 6; pass++)
+    for (const [name, svg] of families) {
+      const r: Phases[] = [];
+      for (let k = 0; k < 5; k++) r.push(await paint(browser, svg));
+      console.log(`PROFR ${browserName} pass${pass} ${name}: totals ${r.map(sum)}`);
+    }
+}
