@@ -137,7 +137,7 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
       expect(told(await open(zip))).toHaveLength(1);
     });
 
-    it('the chart paint bound is one answer: import, export and the editor (the same table is in objectCharts.test.ts of the React package) tell a chart of the same weights over, from 40 units at the largest bitmap, and none other', async () => {
+    it('the chart paint bound is one answer: import, export and the editor (the same table is in objectCharts.test.ts of the React package) tell a chart of the same weights over, from 60 units at the largest bitmap, and none other', async () => {
       const { zip } = await frameOf();
       const cats = (n: number): string => `<c:cat><c:strLit><c:ptCount val="${n}"/>${Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>C${i}</c:v></c:pt>`).join('')}</c:strLit></c:cat>`;
       const ser = (k: number, n: number): string => `<c:ser><c:tx><c:v>S${k}</c:v></c:tx>${cats(n)}<c:val><c:numLit><c:ptCount val="${n}"/>${Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${(i * 7 + k) % 23}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser>`;
@@ -147,14 +147,14 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
       };
       const TABLE: Array<[string, 'column' | 'line', number, number, boolean]> = [
         ['col4x20', 'column', 4, 20, false],
-        ['col4x28', 'column', 4, 28, false],
-        ['col4x30', 'column', 4, 30, true],
-        ['col4x40', 'column', 4, 40, true],
+        ['col4x44', 'column', 4, 44, false],
+        ['col4x45', 'column', 4, 45, true],
         ['col4x60', 'column', 4, 60, true],
         ['col1x100', 'column', 1, 100, false],
-        ['line2x30', 'line', 2, 30, false],
-        ['line2x40', 'line', 2, 40, true],
-        ['line1x100', 'line', 1, 100, true],
+        ['line2x53', 'line', 2, 53, false],
+        ['line2x54', 'line', 2, 54, true],
+        ['line1x107', 'line', 1, 107, false],
+        ['line1x108', 'line', 1, 108, true],
       ];
       await add(zip, Object.fromEntries(TABLE.map(([name, kind, k, n]) => [name, chart(kind, k, n)])));
       const bytes = new Uint8Array(await zip.generateAsync({ type: 'uint8array' }));
@@ -209,13 +209,13 @@ describe('grid-charts.xlsx: charts drawn from their caches, written back as they
       expect(lines.filter((l) => /\(part xl\/charts\/many\.xml\) is a chart that is over the series, point and pie-slice caps of the editor: it is kept/.test(l))).toHaveLength(1);
     });
 
-    it('a pie of more slices than a sheet draws (6) is told with the reason (the same id), one of 5 is not', async () => {
+    it('a pie of more slices than a sheet draws (13) is told with the reason (the same id), one of 12 is not', async () => {
       const { zip } = await frameOf();
       const pie = (n: number): string => `<c:chartSpace ${NS}><c:chart><c:plotArea><c:pieChart><c:ser><c:tx><c:v>S</c:v></c:tx><c:val><c:numLit><c:ptCount val="${n}"/>${Array.from({ length: n }, (_, i) => `<c:pt idx="${i}"><c:v>${i + 1}</c:v></c:pt>`).join('')}</c:numLit></c:val></c:ser></c:pieChart></c:plotArea></c:chart></c:chartSpace>`;
-      await add(zip, { pie5: pie(5), pie6: pie(6) });
+      await add(zip, { pie12: pie(12), pie13: pie(13) });
       const lines = told(await open(zip));
-      expect(lines.filter((l) => /\(part xl\/charts\/pie6\.xml\) is a chart that is over the series, point and pie-slice caps of the editor: it is kept/.test(l))).toHaveLength(1);
-      expect(lines.filter((l) => l.includes('pie5.xml'))).toHaveLength(0);
+      expect(lines.filter((l) => /\(part xl\/charts\/pie13\.xml\) is a chart that is over the series, point and pie-slice caps of the editor: it is kept/.test(l))).toHaveLength(1);
+      expect(lines.filter((l) => l.includes('pie12.xml'))).toHaveLength(0);
     });
 
     it('a workbook reads 64 distinct chart parts: the 65th and beyond are told with the reason, in the first 20 lines and the count of the rest, and the part that is drawn is not', async () => {

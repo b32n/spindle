@@ -68,6 +68,25 @@ export const browserRasterize: Rasterize = async (src, w, h) => {
   }
 };
 
+/** The longest the warm-up holds the queue, in ms (a design constant: a healthy warm-up of a 16 px picture takes a few tens of ms, so it never reaches this; a picture that does not settle must not stop every chart on the page). */
+export const WARM_UP_TIMEOUT_MS = 400;
+
+/** A tiny picture with what a browser pays for the first time it paints it: curved edges (arcs, as a pie's slices) and a clip of one path (as a chart's plot area). */
+export const WARM_UP_SVG =
+  'data:image/svg+xml;charset=utf-8,' +
+  encodeURIComponent(
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' +
+      '<defs><clipPath id="c"><path d="M0 0L16 0L16 8L8 16L0 16Z"/></clipPath></defs>' +
+      '<g clip-path="url(#c)"><path d="M8 8L8 1A7 7 0 0 1 15 8Z" fill="#c00"/><path d="M8 8L15 8A7 7 0 0 1 8 15Z" fill="#06c" stroke="#fff" stroke-width="1"/></g></svg>'
+  );
+
+/** Runs `fn` when the page is idle (a timer where there is no idle callback), so that it never sits in front of a paint the page is waiting for. */
+export const whenIdle = (fn: () => void): void => {
+  const w = globalThis as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number };
+  if (typeof w.requestIdleCallback === 'function') w.requestIdleCallback(fn, { timeout: 1000 });
+  else setTimeout(fn, 0);
+};
+
 /** What the cache holds in bytes: the data URL of each bitmap (what is retained) and a fixed charge for the entry itself, so an entry that failed is not free. A plan counts a bitmap not painted yet as its decoded size, at four bytes a pixel. */
 export const MAX_RASTER_CACHE_BYTES = 64 * 1024 * 1024;
 
@@ -133,6 +152,9 @@ export class SvgRasters {
   private readonly listeners = new Set<() => void>();
   private readonly inflight = new Set<string>();
   private shown: ReadonlySet<string> = new Set();
+  private warmUpAsked = false;
+  private warmUpDone: (() => void) | undefined;
+  private warming = false;
   private bytes = 0;
   /** How many SVGs have been painted (a bitmap made, whatever happened to it after): what a test counts to see that a move, or a view that settled, paints none. */
   painted = 0;
@@ -186,7 +208,43 @@ export class SvgRasters {
     return this.bytes;
   }
 
+  /**
+   * The first paint of an arc and of a clip in a browser is slower than the ones after it, which a first chart would pay inside its own paint. This paints one tiny picture with both, once for this rasteriser, when
+   * the page is idle (`schedule`), through the queue: it starts when a place is free under the cap, and while it runs it excludes every other paint (nothing else is dispatched, it does not take one place among
+   * them), so a paint asked for meanwhile waits for it (that wait is inside the paint's own time), no longer than `WARM_UP_TIMEOUT_MS`: a picture that never settles is given up then and the queue goes on, and
+   * its late settle is ignored. Its bitmap is dropped, it is not counted in `painted`, it never throws, and the promise settles when it is done.
+   */
+  warmUp(schedule: (fn: () => void) => void = whenIdle): Promise<void> {
+    if (this.warmUpAsked) return Promise.resolve();
+    this.warmUpAsked = true;
+    return new Promise((resolve) => {
+      schedule(() => {
+        this.warmUpDone = resolve;
+        this.pump();
+      });
+    });
+  }
+
   private pump(): void {
+    if (this.warming) return;
+    if (this.warmUpDone !== undefined && this.inflight.size < this.concurrent) {
+      const done = this.warmUpDone;
+      this.warmUpDone = undefined;
+      this.warming = true;
+      const timer = setTimeout(() => finish(), WARM_UP_TIMEOUT_MS);
+      const finish = (): void => {
+        clearTimeout(timer);
+        this.warming = false;
+        done();
+        this.pump();
+      };
+      try {
+        this.rasterize(WARM_UP_SVG, 16, 16).then(finish, finish);
+      } catch {
+        finish();
+      }
+      return;
+    }
     while (this.inflight.size < this.concurrent && this.waiting.size > 0) {
       const [key, job] = this.waiting.entries().next().value as [string, Job];
       this.waiting.delete(key);

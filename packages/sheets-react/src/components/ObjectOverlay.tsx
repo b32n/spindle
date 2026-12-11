@@ -37,6 +37,8 @@ export interface ObjectOverlayProps {
 
 const images = new ImageCache();
 const pageRasters = new SvgRasters();
+// (the first paint of an arc and of a clip is made here, once, while the page is idle, through the queue of this rasteriser, so the first chart pays less of it)
+void pageRasters.warmUp();
 
 /** The text of a chart over its picture: text nodes of the page (the picture holds no glyph), hidden from a reader, which has the name of the chart on the image. */
 function chartText(chart: ChartText): React.ReactElement {

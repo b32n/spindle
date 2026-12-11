@@ -130,15 +130,20 @@ function pie(d: ChartData, width: number, height: number, top: number, bottom: n
   }
   let angle = -Math.PI / 2;
   let out = '';
+  // the image form (painted into a bitmap, S16) draws the boundaries of the slices once, as one line from the centre to the rim for each, after all the slices, and not the outline of each slice: a stroked slice is the costliest shape of a pie to paint on WebKit (one stroked path of all the lines, and one filled path of bars, measured slower on the first paint)
+  const image = sink !== undefined;
+  let dividers = '';
   values.forEach((v, i) => {
     if (v <= 0) return;
     const next = angle + (v / total) * Math.PI * 2;
     const large = next - angle > Math.PI ? 1 : 0;
     const p = (a: number): string => `${num(cx + r * Math.cos(a))} ${num(cy + r * Math.sin(a))}`;
-    out += `<path d="M${num(cx)} ${num(cy)} L${p(angle)} A${num(r)} ${num(r)} 0 ${large} 1 ${p(next)} Z" fill="${palette(i)}" stroke="#ffffff"/>`;
+    const edge = `M${num(cx)} ${num(cy)} L${p(angle)}`;
+    out += `<path d="${edge} A${num(r)} ${num(r)} 0 ${large} 1 ${p(next)} Z" fill="${palette(i)}"${image ? '' : ' stroke="#ffffff"'}/>`;
+    dividers += `<line x1="${num(cx)}" y1="${num(cy)}" x2="${num(cx + r * Math.cos(angle))}" y2="${num(cy + r * Math.sin(angle))}" stroke="#ffffff"/>`;
     angle = next;
   });
-  return out;
+  return image ? `${out}${dividers}` : out;
 }
 
 function axes(d: ChartData, width: number, height: number, top: number, bottom: number): string {
