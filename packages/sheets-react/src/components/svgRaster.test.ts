@@ -1,5 +1,5 @@
 import { MAX_SVG_RASTER_PX } from '@b32nio/spindle-shared';
-import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, warmUpRasterizer, whenIdle, WARM_UP_SVG, type RasterSize, type Rasterize, type Want } from './svgRaster';
+import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, whenIdle, WARM_UP_SVG, type RasterSize, type Rasterize, type Want } from './svgRaster';
 
 /** A rasterizer whose results the test releases one at a time (`release`), and that records what it was asked. */
 function manual() {
@@ -403,31 +403,83 @@ describe('browserRasterize: the SVG is an image source, drawn once into a canvas
   });
 });
 
-describe('warmUpRasterizer: one tiny picture with an arc and a clip, painted once when the page is idle', () => {
-  it('paints the picture (an arc, a clip of one path) once at 16 x 16 when the schedule runs it, not before, and settles', async () => {
-    const asked: Array<[string, number, number]> = [];
+describe('SvgRasters.warmUp: one tiny picture with an arc and a clip, painted once through the queue when the page is idle', () => {
+  const later = () => new Promise((r) => setTimeout(r, 0));
+  const idle = () => {
     let run: (() => void) | undefined;
-    const done = warmUpRasterizer(
-      (src, w, h) => {
-        asked.push([src, w, h]);
-        return Promise.resolve('data:image/png;base64,AA==');
-      },
-      (fn) => {
-        run = fn;
-      }
-    );
-    expect(asked).toEqual([]);
-    (run as () => void)();
+    return { schedule: (fn: () => void) => void (run = fn), fire: () => (run as () => void)() };
+  };
+
+  it('paints the picture (an arc, a clip of one path) once at 16 x 16 when the schedule runs it, not before, is not counted as a painted SVG, and settles', async () => {
+    const m = manual();
+    const rasters = new SvgRasters(m.rasterize);
+    const when = idle();
+    const done = rasters.warmUp(when.schedule);
+    expect(m.asked).toEqual([]);
+    when.fire();
+    expect(m.asked).toEqual([[WARM_UP_SVG, 16, 16]]);
+    await m.release();
     await done;
-    expect(asked).toEqual([[WARM_UP_SVG, 16, 16]]);
+    expect(rasters.painted).toBe(0);
+    expect(rasters.size).toBe(0);
     const svg = decodeURIComponent(WARM_UP_SVG.split(',')[1]);
     expect(svg).toMatch(/<clipPath[^>]*><path /);
     expect(svg).toMatch(/A7 7 /);
   });
 
-  it('settles, and never throws, when the paint fails or is refused', async () => {
-    await expect(warmUpRasterizer(() => Promise.reject(new Error('no canvas')), (fn) => fn())).resolves.toBeUndefined();
-    await expect(warmUpRasterizer(() => Promise.resolve(undefined), (fn) => fn())).resolves.toBeUndefined();
+  it('is once for a rasteriser: a second ask schedules nothing', async () => {
+    const rasters = new SvgRasters(() => Promise.resolve(undefined));
+    let scheduled = 0;
+    await Promise.all([rasters.warmUp((fn) => (scheduled++, fn())), rasters.warmUp((fn) => (scheduled++, fn()))]);
+    expect(scheduled).toBe(1);
+  });
+
+  it('a paint asked for while it runs waits for it, and starts when it is done', async () => {
+    const m = manual();
+    const rasters = new SvgRasters(m.rasterize);
+    const when = idle();
+    void rasters.warmUp(when.schedule);
+    when.fire();
+    expect(rasters.lookup('a', 'src-a', size(40, 30))).toEqual({ state: 'pending' });
+    expect(m.asked.map((a) => a[0])).toEqual([WARM_UP_SVG]);
+    await m.release();
+    expect(m.asked.map((a) => a[0])).toEqual([WARM_UP_SVG, 'src-a']);
+    expect(rasters.painted).toBe(1);
+  });
+
+  it('counts against the cap: it waits for a place when the paints in flight fill it, and no other paint starts while it runs', async () => {
+    const m = manual();
+    const rasters = new SvgRasters(m.rasterize, undefined, 2);
+    rasters.lookup('a', 'src-a', size(40, 30));
+    rasters.lookup('b', 'src-b', size(40, 30));
+    const when = idle();
+    void rasters.warmUp(when.schedule);
+    when.fire();
+    expect(m.asked.map((a) => a[0])).toEqual(['src-a', 'src-b']);
+    await m.release();
+    // a place is free: the warm-up takes it before the paint that waits
+    rasters.lookup('c', 'src-c', size(40, 30));
+    expect(m.asked.map((a) => a[0])).toEqual(['src-a', 'src-b', WARM_UP_SVG]);
+    // (b finishes, and c still waits: the warm-up has the queue)
+    await m.release();
+    expect(m.asked.map((a) => a[0])).toEqual(['src-a', 'src-b', WARM_UP_SVG]);
+    await m.release();
+    expect(m.asked.map((a) => a[0])).toEqual(['src-a', 'src-b', WARM_UP_SVG, 'src-c']);
+  });
+
+  it('settles, and never blocks a later paint, when the paint fails, is refused or throws', async () => {
+    for (const rasterize of [() => Promise.reject(new Error('no canvas')), () => Promise.resolve(undefined), () => { throw new Error('sync'); }] as Rasterize[]) {
+      const painted: string[] = [];
+      const rasters = new SvgRasters((src, w, h) => (src === WARM_UP_SVG ? rasterize(src, w, h) : (painted.push(src), Promise.resolve('data:image/png;base64,AA=='))));
+      const when = idle();
+      const done = rasters.warmUp(when.schedule);
+      when.fire();
+      rasters.lookup('a', 'src-a', size(40, 30));
+      await expect(done).resolves.toBeUndefined();
+      await later();
+      expect(painted).toEqual(['src-a']);
+      expect(rasters.lookup('a', 'src-a', size(40, 30)).state).toBe('ready');
+    }
   });
 
   it('whenIdle runs the function at an idle callback where the page has one, else after a timer', async () => {

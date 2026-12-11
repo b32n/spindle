@@ -2,7 +2,7 @@ import React from 'react';
 import type { SheetImpl, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import { ImageCache, MAX_DRAW_CHART_BOXES, MAX_DRAW_LABELS, MAX_DRAW_SVG_COST, MAX_DRAW_TOTAL, MAX_DRAW_TOTAL_PIXELS, drawBudget, readableCharts } from './objectImages';
 import { boxText, chartLabelStyle, cropStyle, drawnAs, MAX_PLACED, placeObjects, rasterSizeOf, shownAs, type ChartText, type Drawn, type Pane, type Placed } from './objectLayout';
-import { boxBucket, scaledSize, SvgRasters, warmUpRasterizer } from './svgRaster';
+import { boxBucket, scaledSize, SvgRasters } from './svgRaster';
 import { filterHiddenRows } from './sheetView';
 
 // The objects of a sheet's drawing over the canvas (S16): pictures drawn read only, everything else a labelled placeholder with the same box. A DOM overlay like the remote selections:
@@ -37,8 +37,8 @@ export interface ObjectOverlayProps {
 
 const images = new ImageCache();
 const pageRasters = new SvgRasters();
-// (the first paint of an arc and of a clip is paid here, once, while the page is idle, and not by the first chart)
-void warmUpRasterizer();
+// (the first paint of an arc and of a clip is made here, once, while the page is idle, through the queue of this rasteriser, so the first chart pays less of it)
+void pageRasters.warmUp();
 
 /** The text of a chart over its picture: text nodes of the page (the picture holds no glyph), hidden from a reader, which has the name of the chart on the image. */
 function chartText(chart: ChartText): React.ReactElement {

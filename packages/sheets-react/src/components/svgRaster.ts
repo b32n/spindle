@@ -84,20 +84,6 @@ export const whenIdle = (fn: () => void): void => {
   else setTimeout(fn, 0);
 };
 
-/**
- * The first paint of an arc and of a clip in a browser is slower than the ones after it, which a first chart would pay inside its own paint. This paints one tiny picture with both, once, when the rasteriser starts
- * and the page is idle, and drops the bitmap; a paint that is asked for meanwhile is queued as any other and waits for it no longer than the picture takes. It never throws and is the same for every picture.
- */
-export function warmUpRasterizer(rasterize: Rasterize = browserRasterize, schedule: (fn: () => void) => void = whenIdle): Promise<void> {
-  return new Promise((resolve) => {
-    schedule(() => {
-      void rasterize(WARM_UP_SVG, 16, 16)
-        .catch(() => undefined)
-        .then(() => resolve());
-    });
-  });
-}
-
 /** What the cache holds in bytes: the data URL of each bitmap (what is retained) and a fixed charge for the entry itself, so an entry that failed is not free. A plan counts a bitmap not painted yet as its decoded size, at four bytes a pixel. */
 export const MAX_RASTER_CACHE_BYTES = 64 * 1024 * 1024;
 
@@ -163,6 +149,9 @@ export class SvgRasters {
   private readonly listeners = new Set<() => void>();
   private readonly inflight = new Set<string>();
   private shown: ReadonlySet<string> = new Set();
+  private warmUpAsked = false;
+  private warmUpDone: (() => void) | undefined;
+  private warming = false;
   private bytes = 0;
   /** How many SVGs have been painted (a bitmap made, whatever happened to it after): what a test counts to see that a move, or a view that settled, paints none. */
   painted = 0;
@@ -216,7 +205,40 @@ export class SvgRasters {
     return this.bytes;
   }
 
+  /**
+   * The first paint of an arc and of a clip in a browser is slower than the ones after it, which a first chart would pay inside its own paint. This paints one tiny picture with both, once for this rasteriser, when
+   * the page is idle (`schedule`), through the queue: it takes a place under the cap like any paint, and a paint asked for while it runs waits for it (that wait is inside the paint's own time), no longer than
+   * the picture takes. Its bitmap is dropped, it is not counted in `painted`, it never throws, and the promise settles when it is done.
+   */
+  warmUp(schedule: (fn: () => void) => void = whenIdle): Promise<void> {
+    if (this.warmUpAsked) return Promise.resolve();
+    this.warmUpAsked = true;
+    return new Promise((resolve) => {
+      schedule(() => {
+        this.warmUpDone = resolve;
+        this.pump();
+      });
+    });
+  }
+
   private pump(): void {
+    if (this.warming) return;
+    if (this.warmUpDone !== undefined && this.inflight.size < this.concurrent) {
+      const done = this.warmUpDone;
+      this.warmUpDone = undefined;
+      this.warming = true;
+      const finish = (): void => {
+        this.warming = false;
+        done();
+        this.pump();
+      };
+      try {
+        this.rasterize(WARM_UP_SVG, 16, 16).then(finish, finish);
+      } catch {
+        finish();
+      }
+      return;
+    }
     while (this.inflight.size < this.concurrent && this.waiting.size > 0) {
       const [key, job] = this.waiting.entries().next().value as [string, Job];
       this.waiting.delete(key);
