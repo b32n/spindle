@@ -97,49 +97,49 @@ describe('a chart object drawn from its kept part', () => {
     // (the same table is in the export and import test of the package that reads the file, `charts-xlsx.test.ts`: a chart of these weights is over, or is drawn, at the largest bitmap)
     const TABLE: Array<[string, Uint8Array, boolean]> = [
       ['column 4 series x 20 (weight 71)', column(4, 20), false],
-      ['column 4 series x 28 (weight 98, cost 39)', column(4, 28), false],
-      ['column 4 series x 29 (weight 101, cost 40.3)', column(4, 29), true],
-      ['column 4 series x 30 (weight 103, cost 41: over one chart, within one picture)', column(4, 30), true],
-      ['column 4 series x 40 (weight 135, cost 54: over one chart, within one picture)', column(4, 40), true],
+      ['column 4 series x 43 (weight 148, cost 59.2)', column(4, 43), false],
+      ['column 4 series x 44 (weight 151.2, cost 60.5)', column(4, 44), true],
+      ['column 4 series x 45 (weight 154)', column(4, 45), true],
       ['column 4 series x 60 (weight 199)', column(4, 60), true],
       ['column 1 series x 100 (weight 87)', column(1, 100), false],
-      ['line 2 series x 30 (weight 88)', line(2, 30), false],
-      ['line 2 series x 40 (weight 115)', line(2, 40), true],
-      ['line 1 series x 100 (weight 140)', line(1, 100), true],
+      ['line 2 series x 52 (weight 148)', line(2, 52), false],
+      ['line 2 series x 53 (weight 151)', line(2, 53), true],
+      ['line 1 series x 106 (weight 149)', line(1, 106), false],
+      ['line 1 series x 107 (weight 150.6)', line(1, 107), true],
     ];
 
-    it.each(TABLE)('at the largest bitmap, %s is a placeholder when over the chart bound (40), and drawn when within it', (_name, bytes, over) => {
+    it.each(TABLE)('at the largest bitmap, %s is a placeholder when over the chart bound (60), and drawn when within it', (_name, bytes, over) => {
       expect(size0(big)).toBeLessThanOrEqual(400_000);
       const d = drawnAt(bytes, big);
       if (over) expect(d).toEqual(OVER);
       else expect(d).toMatchObject({ type: 'svg' });
     });
 
-    it('a cost between 40 and 60 is a placeholder for a chart, the same drawing being drawn as a picture of that cost would be', () => {
-      const d = drawnAt(column(4, 30), big);
+    it('the chart bound is the picture bound of the same cost: a chart just over it is a placeholder, and the cost is what the one predicate counts', () => {
+      const d = drawnAt(column(4, 44), big);
       expect(d.type).toBe('box');
-      const src = chartSourceOf('x'.repeat(64), column(4, 30), 1200, 800) as { weight: number };
+      const src = chartSourceOf('x'.repeat(64), column(4, 44), 1200, 800) as { weight: number };
       const cost = svgPaintCost(src.weight, size0(big));
       expect(cost).toBeGreaterThan(MAX_CHART_PAINT_COST);
-      expect(cost).toBeLessThanOrEqual(MAX_SVG_PAINT_COST);
+      expect(MAX_CHART_PAINT_COST).toBe(MAX_SVG_PAINT_COST);
       expect(chartPaintOver(src.weight, size0(big))).toBe(true);
     });
 
-    it('is decided at the size the chart is painted at: the weight of 135 is over at the largest bitmap and drawn at a quarter of a megapixel or less', () => {
-      expect(drawnAt(column(4, 40), big)).toEqual(OVER);
-      expect(drawnAt(column(4, 40), small)).toMatchObject({ type: 'svg' });
-      expect(drawnAt(column(4, 60), small)).toEqual(OVER);
+    it('is decided at the size the chart is painted at: the weight of 199 is over at the largest bitmap and drawn at a quarter of a megapixel or less', () => {
+      expect(drawnAt(column(4, 60), big)).toEqual(OVER);
+      expect(drawnAt(column(4, 60), small)).toMatchObject({ type: 'svg' });
+      expect(drawnAt(column(4, 80), small)).toEqual(OVER);
     });
 
-    it('the boundary: a weight of 160 at a quarter of a megapixel costs exactly 40 and is drawn, a weight of 160.8 is over; at the largest bitmap both are over', () => {
+    it('the boundary: a weight of 240 at a quarter of a megapixel costs exactly 60 and is drawn, a weight of 240.8 is over; at the largest bitmap both are over', () => {
       const w = (bytes: Uint8Array): number => (chartSourceOf(String(++n).padStart(64, '0'), bytes, 1200, 800) as { weight: number }).weight;
-      expect(w(column(1, 190))).toBeCloseTo(160, 6);
-      expect(svgPaintCost(w(column(1, 190)), size0(small))).toBeCloseTo(MAX_CHART_PAINT_COST, 6);
-      expect(chartPaintOver(w(column(1, 190)), 250_000)).toBe(false);
-      expect(chartPaintOver(w(column(1, 191)), 250_000)).toBe(true);
-      expect(drawnAt(column(1, 190), small)).toMatchObject({ type: 'svg' });
-      expect(drawnAt(column(1, 191), small)).toEqual(OVER);
-      expect(drawnAt(column(1, 190), big)).toEqual(OVER);
+      expect(w(column(1, 290))).toBeCloseTo(240, 6);
+      expect(svgPaintCost(w(column(1, 290)), size0(small))).toBeCloseTo(MAX_CHART_PAINT_COST, 6);
+      expect(chartPaintOver(w(column(1, 290)), 250_000)).toBe(false);
+      expect(chartPaintOver(w(column(1, 291)), 250_000)).toBe(true);
+      expect(drawnAt(column(1, 290), small)).toMatchObject({ type: 'svg' });
+      expect(drawnAt(column(1, 291), small)).toEqual(OVER);
+      expect(drawnAt(column(1, 290), big)).toEqual(OVER);
     });
   });
 
@@ -241,10 +241,10 @@ describe('the text of a chart is bounded and charged to the view', () => {
     expect(drawnAs(chart(own('2')), () => many, cache(), drawBudget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: more series or points than the editor draws, xlsx.charts.overBudget)', alt: 'Sales by region' });
   });
 
-  it('a pie of more slices than a sheet draws (5) is the cap\'s placeholder, one of 5 is drawn', () => {
+  it('a pie of more slices than a sheet draws (12) is the cap\'s placeholder, one of 12 is drawn', () => {
     const pie = (n: number): Uint8Array => part(`<c:pieChart>${ser('Share', Array.from({ length: n }, (_, i) => i + 1), Array.from({ length: n }, (_, i) => `c${i}`))}</c:pieChart>`);
-    expect(drawnAs(chart(own('8')), () => pie(5), cache(), drawBudget(), SIZE, BOX).type).toBe('svg');
-    expect(drawnAs(chart(own('9')), () => pie(6), cache(), drawBudget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: a pie of more than 5 slices is not drawn, xlsx.charts.overBudget)', alt: 'Sales by region' });
+    expect(drawnAs(chart(own('8')), () => pie(12), cache(), drawBudget(), SIZE, BOX).type).toBe('svg');
+    expect(drawnAs(chart(own('9')), () => pie(13), cache(), drawBudget(), SIZE, BOX)).toEqual({ type: 'box', label: 'Chart (kept, not drawn: a pie of more than 12 slices is not drawn, xlsx.charts.overBudget)', alt: 'Sales by region' });
   });
 
   it('a part beyond the chart parts the workbook is read for is a placeholder that names xlsx.charts.overBudget, is not parsed, and is asked again when the set changes (the answer is not cached)', () => {

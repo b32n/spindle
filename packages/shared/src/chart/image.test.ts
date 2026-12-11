@@ -25,6 +25,22 @@ describe('renderChartImage (the chart as an image source and the text over it)',
     expect(info.weight).toBeGreaterThan(0);
   });
 
+  it('strokes the boundaries of the slices of a pie once, as one path of radial lines, and not each slice (the markup form, which slides draw, keeps the stroke on each slice)', () => {
+    const pie = base({ kind: 'pie', legend: false, categories: ['a', 'b', 'c'], series: [{ name: 'S', values: [1, 2, 0, 3] }] });
+    const image = renderChartImage(pie, { width: 480, height: 320 }).svg;
+    const slices = image.match(/<path d="[^"]* A[^"]*" fill="#[0-9a-f]{6}"\/>/g) ?? [];
+    expect(slices).toHaveLength(3);
+    // one divider for the start of each drawn slice (the zero slice is not drawn), after the slices
+    const dividers = image.match(/<path d="((?:M[\d. -]+ L[\d. -]+){3})" fill="none" stroke="#ffffff"\/>/);
+    expect(dividers).not.toBeNull();
+    expect(image.indexOf('fill="none"')).toBeGreaterThan(image.lastIndexOf(slices[2]));
+    expect(image.match(/stroke=/g)).toHaveLength(1);
+    expect(sniff(image).refused).toBeUndefined();
+    const markup = renderChartSvg(pie, { width: 480, height: 320 });
+    expect(markup.match(/stroke="#ffffff"/g)).toHaveLength(3);
+    expect(markup).not.toContain('fill="none"');
+  });
+
   it('gives each piece of text as a label in the pixels of the drawing: the title, the ticks, the categories and the legend where the legend is', () => {
     const image = renderChartImage(base(), { width: 480, height: 320 });
     const texts = image.labels.map((l) => l.text);
@@ -135,17 +151,17 @@ describe('the paint of a chart', () => {
   });
 
   it('is over the paint budget of one picture by weight times the pixels (at most 0.4 MP), and the largest bitmap when the pixels are not known', () => {
-    expect([chartPaintOver(160, 250_000), chartPaintOver(161, 250_000), chartPaintOver(240, 100_000)]).toEqual([false, true, true]);
-    expect([chartPaintOver(100), chartPaintOver(101), chartPaintOver(161, 100)]).toEqual([false, true, true]);
+    expect([chartPaintOver(240, 250_000), chartPaintOver(241, 250_000), chartPaintOver(241, 100_000)]).toEqual([false, true, true]);
+    expect([chartPaintOver(150), chartPaintOver(151), chartPaintOver(241, 100)]).toEqual([false, true, true]);
   });
 });
 
 describe('the slices of a pie a sheet draws', () => {
   const pieOf = (n: number): ChartData => ({ kind: 'pie', legend: false, categories: Array.from({ length: n }, (_, i) => `C${i}`), series: [{ name: 'S', values: Array.from({ length: n }, () => 1) }] });
-  it('is 5: a pie of that many points is drawn, one more is over, and a chart of another kind or a pie with no series never is', () => {
-    expect(MAX_PIE_SLICES).toBe(5);
-    expect([pieOver(pieOf(1)), pieOver(pieOf(5)), pieOver(pieOf(6)), pieOver(pieOf(2000))]).toEqual([false, false, true, true]);
-    expect(pieOver({ ...pieOf(6), kind: 'column' })).toBe(false);
+  it('is 12: a pie of that many points is drawn, one more is over, and a chart of another kind or a pie with no series never is', () => {
+    expect(MAX_PIE_SLICES).toBe(12);
+    expect([pieOver(pieOf(1)), pieOver(pieOf(12)), pieOver(pieOf(13)), pieOver(pieOf(2000))]).toEqual([false, false, true, true]);
+    expect(pieOver({ ...pieOf(13), kind: 'column' })).toBe(false);
     expect(pieOver({ kind: 'pie', legend: false, categories: [], series: [] })).toBe(false);
   });
 });

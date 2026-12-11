@@ -20,20 +20,35 @@ export const chartOf = (kind: ChartKind, series: number, n: number): string =>
 
 const SLICE =
   /<path d="M([\d.-]+) ([\d.-]+) L([\d.-]+) ([\d.-]+) A[^"]*" fill="(#[0-9a-f]{6})" stroke="#ffffff"\/>/g;
-// the slices without their own stroke
-export const pieNoStroke = (svg: string): string => svg.replace(/ stroke="#ffffff"/g, '');
-// the slices without a stroke and one path of the radial dividers, stroked once
-export const pieDividers = (svg: string): string => {
-  let d = '';
-  const rest = pieNoStroke(svg).replace(
-    /<path d="M([\d.-]+) ([\d.-]+) L([\d.-]+) ([\d.-]+) A/g,
-    (m, cx, cy, x, y) => {
-      d += `M${cx} ${cy}L${x} ${y}`;
-      return m;
+const DIVIDERS = /<path d="[^"]*" fill="none" stroke="#ffffff"\/>/;
+// the renderer's pie (slices without a stroke, one path of dividers) as it was: each slice stroked, no dividers
+export const pieOld = (svg: string): string =>
+  svg
+    .replace(DIVIDERS, '')
+    .replace(/(<path d="[^"]* A[^"]*" fill="#[0-9a-f]{6})"\/>/g, '$1" stroke="#ffffff"/>');
+export const pieNoStroke = (svg: string): string => svg.replace(DIVIDERS, '');
+// slices as cubic curves (a quarter turn each at most), dividers kept
+export const pieCubics = (svg: string): string =>
+  svg.replace(
+    /M([\d.-]+) ([\d.-]+) L([\d.-]+) ([\d.-]+) A([\d.]+) ([\d.]+) 0 (\d) 1 ([\d.-]+) ([\d.-]+) Z"/g,
+    (_m, cx, cy, x0, y0, r, _r2, _l, x1, y1) => {
+      const [CX, CY, X0, Y0, R, X1, Y1] = [cx, cy, x0, y0, r, x1, y1].map(Number);
+      const a0 = Math.atan2(Y0 - CY, X0 - CX);
+      let a1 = Math.atan2(Y1 - CY, X1 - CX);
+      if (a1 <= a0) a1 += Math.PI * 2;
+      const steps = Math.max(1, Math.ceil((a1 - a0) / (Math.PI / 2)));
+      let d = `M${cx} ${cy} L${x0} ${y0}`;
+      for (let i = 0; i < steps; i++) {
+        const sa = a0 + ((a1 - a0) * i) / steps;
+        const ea = a0 + ((a1 - a0) * (i + 1)) / steps;
+        const p = (a: number): [number, number] => [CX + R * Math.cos(a), CY + R * Math.sin(a)];
+        const k = (4 / 3) * Math.tan((ea - sa) / 4) * R;
+        const [ps, pe] = [p(sa), p(ea)];
+        d += ` C${(ps[0] - k * Math.sin(sa)).toFixed(2)} ${(ps[1] + k * Math.cos(sa)).toFixed(2)} ${(pe[0] + k * Math.sin(ea)).toFixed(2)} ${(pe[1] - k * Math.cos(ea)).toFixed(2)} ${pe[0].toFixed(2)} ${pe[1].toFixed(2)}`;
+      }
+      return `${d} Z"`;
     }
   );
-  return rest.replace('</svg>', `<path fill="none" stroke="#ffffff" d="${d}"/></svg>`);
-};
 void SLICE;
 export const dotsArcs = (svg: string): string => {
   const byColor = new Map<string, string>();
@@ -105,9 +120,10 @@ export async function insitu(browser: Browser, browserName: string): Promise<voi
   const pie12 = chartOf('pie', 1, 12);
   const line107 = chartOf('line', 1, 107);
   const cases: [string, string][] = [
-    ['pie12 current', pie12],
+    ['pie12 old (each slice stroked)', pieOld(pie12)],
+    ['pie12 renderer (dividers)', pie12],
     ['pie12 no stroke', pieNoStroke(pie12)],
-    ['pie12 dividers', pieDividers(pie12)],
+    ['pie12 cubics + dividers', pieCubics(pie12)],
     ['line107 current', line107],
     ['line107 dots as arcs', dotsArcs(line107)],
     ['line107 dots as squares', dotsSquares(line107)],
@@ -123,4 +139,17 @@ export async function insitu(browser: Browser, browserName: string): Promise<voi
         `PROFI ${browserName} pass${pass} ${name}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`
       );
     }
+}
+
+/** Before the gate: five cold paints of one filled arc path, then of the first pie: does the first arc in the process pay, and not the pie? */
+export async function probe(browser: Browser, browserName: string): Promise<void> {
+  const arc = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><path fill="#369" d="M500 500 L800 500 A300 300 0 0 1 500 800 Z"/></svg>`;
+  for (const [name, svg] of [
+    ['arc', arc],
+    ['pie12', chartOf('pie', 1, 12)],
+  ] as const) {
+    const r: Phases[] = [];
+    for (let k = 0; k < 5; k++) r.push(await paint(browser, svg));
+    console.log(`PROFP ${browserName} ${name}: totals ${r.map(sum)} phases ${JSON.stringify(r)}`);
+  }
 }

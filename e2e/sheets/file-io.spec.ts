@@ -1,4 +1,4 @@
-import { insitu } from './zz-lib';
+import { insitu, probe } from './zz-lib';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -1442,6 +1442,11 @@ test.describe('sheets: file open / download round-trips', () => {
       1000
     );
     expect(pageErrors).toEqual([]);
+  });
+
+  test('PROFILE P arc probe (temporary)', async ({ browser, browserName }) => {
+    test.setTimeout(120_000);
+    await probe(browser, browserName);
   });
 
   test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 lines of 2 points, 24 lines of one point, 24 columns of one and of two categories; a pie of at most 5 slices, the most a sheet draws, and one of 3) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
