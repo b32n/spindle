@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { exportXlsx } from '../../../io/src/xlsx/writer';
 import { benchModel } from '../../../io/src/xlsx/write/hostile/shapes';
-import { describeHeavy, lastJson, MB, withSlot } from '../../../io/src/xlsx/read/hostile/child';
+import { describeHeavy, HEAVY, lastJson, skippedOnCi, MB, withSlot } from '../../../io/src/xlsx/read/hostile/child';
 import type { BenchReport } from '../../../io/src/xlsx/worker/bench';
 
 // The memory and the longest task of the editor's open (L10), measured the way the benchmark script measures them (`scripts/xlsx-fidelity/bench-open.mts`, its logic `bench.ts` of io, which jest runs):
@@ -41,6 +41,12 @@ function open(file: string, mode: 'main' | 'worker' | 'legacy', settled: boolean
   expect({ mode, status: child.status, signal: child.signal, stderr: child.status === 0 ? '' : child.stderr.slice(0, 1_000) }).toEqual({ mode, status: 0, signal: null, stderr: '' });
   return lastJson<Run>(child.stdout);
 }
+
+if (!HEAVY) console.warn('open-memory: the memory test of the open is SKIPPED on this machine (below 6 GB, little free memory, or XLSX_SKIP_HOSTILE): the worker open has not been shown to hold less of the page heap.');
+
+it('does not go unrun on a CI runner (the memory test below is skipped on a small machine only)', () => {
+  expect(skippedOnCi(HEAVY, process.env.CI)).toBe(false);
+});
 
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 

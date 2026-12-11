@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { hostname, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import JSZip from 'jszip';
-import { alive, describeIf, endOf, heavyAllowed, importInChild, lastJson, MB, memoryBudget, runChild, slotCount, survived, SURVIVED, sweepStale, withSlot } from './child';
+import { alive, describeIf, endOf, heavyAllowed, skippedOnCi, importInChild, lastJson, MB, memoryBudget, runChild, slotCount, survived, SURVIVED, sweepStale, withSlot } from './child';
 
 // `renameSync` can be made to fail or to lose a race for one call, and does what it does otherwise
 const realRename = jest.requireActual<typeof fs>('node:fs').renameSync;
@@ -40,6 +40,12 @@ describe('what a machine may run: memory budget, heavy gate, slots', () => {
     expect(heavyAllowed(16 * GB, 2 * GB, undefined)).toBe(true);
     expect(heavyAllowed(16 * GB, 2 * GB - 1, undefined)).toBe(false);
     expect(heavyAllowed(16 * GB, 8 * GB, '1')).toBe(false);
+    // a skip is a fault only where CI says so
+    expect(skippedOnCi(false, 'true')).toBe(true);
+    expect(skippedOnCi(false, undefined)).toBe(false);
+    expect(skippedOnCi(false, '')).toBe(false);
+    expect(skippedOnCi(false, 'false')).toBe(false);
+    expect(skippedOnCi(true, 'true')).toBe(false);
   });
 
   it('runs one to three children at once: one per 3 GB, no more than the CPUs', () => {

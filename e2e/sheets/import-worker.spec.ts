@@ -244,7 +244,7 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     console.log(
       `[S-IMP-05] ${info.project.name}: idle windows' worst gaps ${idleMaxima.join('/')} ms (${idleTicks} turns in the busiest), a 120 ms block read as ${busyReads.join('/')} ms`
     );
-    // (its resolution is a turn of the timer, 1 to 4 ms; an idle page's worst gap is a scheduling hiccup of the box)
+    // (its resolution is a turn of the timer, 1 to 4 ms; an idle page's worst gap is a scheduling hiccup of the box. The 50 ms bound is a design constant of the calibration: the best of five idle windows is far under it on a quiet page, and a 120 ms block is far over it)
     expect(idleTicks).toBeGreaterThan(20);
     expect(idleBest).toBeLessThan(50);
     expect(busyBest).toBeGreaterThanOrEqual(100);
