@@ -130,7 +130,7 @@ function pie(d: ChartData, width: number, height: number, top: number, bottom: n
   }
   let angle = -Math.PI / 2;
   let out = '';
-  // the image form (painted into a bitmap, S16) strokes the boundaries of the slices once, as one path of radial lines, and not the outline of each slice: a stroked slice is the costliest shape of a pie to paint on WebKit
+  // the image form (painted into a bitmap, S16) draws the boundaries of the slices once, as one filled path of one-unit-wide bars from the centre to the rim, and not the outline of each slice: a stroked slice, and a stroked path of radial lines too, cost more to paint on WebKit than a filled one
   const image = sink !== undefined;
   let dividers = '';
   values.forEach((v, i) => {
@@ -140,10 +140,13 @@ function pie(d: ChartData, width: number, height: number, top: number, bottom: n
     const p = (a: number): string => `${num(cx + r * Math.cos(a))} ${num(cy + r * Math.sin(a))}`;
     const edge = `M${num(cx)} ${num(cy)} L${p(angle)}`;
     out += `<path d="${edge} A${num(r)} ${num(r)} 0 ${large} 1 ${p(next)} Z" fill="${palette(i)}"${image ? '' : ' stroke="#ffffff"'}/>`;
-    dividers += edge;
+    // the bar: half a unit to each side of the radius at the slice's start, so one unit wide
+    const [nx, ny] = [-Math.sin(angle) / 2, Math.cos(angle) / 2];
+    const [ex, ey] = [cx + r * Math.cos(angle), cy + r * Math.sin(angle)];
+    dividers += `M${num(cx + nx)} ${num(cy + ny)} L${num(ex + nx)} ${num(ey + ny)} L${num(ex - nx)} ${num(ey - ny)} L${num(cx - nx)} ${num(cy - ny)} Z`;
     angle = next;
   });
-  return image ? `${out}<path d="${dividers}" fill="none" stroke="#ffffff"/>` : out;
+  return image ? `${out}<path d="${dividers}" fill="#ffffff"/>` : out;
 }
 
 function axes(d: ChartData, width: number, height: number, top: number, bottom: number): string {
