@@ -61,7 +61,8 @@ describe('openFile', () => {
     const reading = told.filter((s) => s?.phase === 'reading').map((s) => (s as OpeningState).cells);
     expect(reading[reading.length - 1]).toBe(60);
     expect([...reading].sort((a, b) => a - b)).toEqual(reading);
-    expect(told[told.length - 2]).toEqual({ phase: 'building', fileName: 'book.xlsx', cells: 60 });
+    // (the last report of the build is the one before the swap: it carries the share of the build that is done)
+    expect(told[told.length - 2]).toMatchObject({ phase: 'building', fileName: 'book.xlsx', cells: 60 });
     expect(told[told.length - 1]).toBeUndefined();
     expect(told.every((s) => s === undefined || describeOpening(s) !== '')).toBe(true);
   });
