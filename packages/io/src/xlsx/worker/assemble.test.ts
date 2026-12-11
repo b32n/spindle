@@ -1,3 +1,4 @@
+import { BLOCKED_MAP_THRESHOLD } from '@b32nio/spindle-shared';
 import type { SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
 import { ResultAssembler } from './assemble';
@@ -28,6 +29,21 @@ const rejects = (run: () => unknown): void => {
 };
 
 describe('ResultAssembler', () => {
+  it('keeps the cells of a sheet in blocks past a size, which is a Map in the order the cells came, whole when the sheet takes it', () => {
+    const n = BLOCKED_MAP_THRESHOLD + 500;
+    const a = begun(1, n);
+    for (let from = 0; from < n; from += 2000) {
+      a.cellsChunk(cellsMsg(0, Array.from({ length: Math.min(2000, n - from) }, (_, k) => `${from + k}:0`)));
+    }
+    a.sheet(sheetMsg(0, n));
+    const cells = a.done(doneMsg(1, n)).sheets[0].cells;
+    expect(cells).toBeInstanceOf(Map);
+    expect(cells.size).toBe(n);
+    expect(cells.get(`${n - 1}:0`)).toEqual({ value: `${n - 1}:0` });
+    expect([...cells.keys()].slice(0, 3)).toEqual(['0:0', '1:0', '2:0']);
+    expect([...cells.keys()].slice(-1)).toEqual([`${n - 1}:0`]);
+  });
+
   it('puts the messages back together: the cells first as they come, then the heads, the sheets first in the result, the cells in the order they came', () => {
     const a = begun(3);
     expect(a.total).toBe(3);
