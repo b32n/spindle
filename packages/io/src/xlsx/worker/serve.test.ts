@@ -7,8 +7,8 @@ import { ResultAssembler } from './assemble';
 
 const v = PROTOCOL_VERSION;
 
-/** A port that records what the served side posts, and resolves `finished` at `done` or `error`. */
-function fakePort(): { port: WorkerPort; posted: WorkerMessage[]; send: (data: unknown) => void; finished: Promise<void>; done: Promise<void> } {
+/** A port that records what the served side posts, acknowledges each `cells` message as a page would (unless `ack` is false), and resolves `finished` at `done` or `error`. */
+function fakePort(ack = true): { port: WorkerPort; posted: WorkerMessage[]; send: (data: unknown) => void; finished: Promise<void>; done: Promise<void> } {
   const posted: WorkerMessage[] = [];
   let end!: () => void;
   let ended!: () => void;
@@ -20,6 +20,10 @@ function fakePort(): { port: WorkerPort; posted: WorkerMessage[]; send: (data: u
       // what a real port does: the message is copied when it is posted
       const copy = structuredClone(message) as WorkerMessage;
       posted.push(copy);
+      if (ack && copy.type === 'cells') {
+        const chunks = posted.filter((m) => m.type === 'cells').length;
+        queueMicrotask(() => port.onmessage?.({ data: { v, type: 'ack', chunks } }));
+      }
       if (copy.type === 'done' || copy.type === 'error') end();
       if (copy.type === 'done') ended();
     },
@@ -32,7 +36,7 @@ describe('serveImport', () => {
     const bytes = await smallBook(2, 4);
     const { port, posted, send, finished } = fakePort();
     serveImport(port);
-    expect(posted).toEqual([{ v, type: 'ready' }]);
+    expect(posted).toEqual([{ v, type: 'ready', scan: false }]);
     send({ v, type: 'import', bytes, options: { chunkCells: 5 } });
     await finished;
     const kinds = posted.map((m) => m.type);
@@ -149,5 +153,96 @@ describe('serveImport', () => {
     await finished;
     expect(posted[posted.length - 1]).toMatchObject({ type: 'error', code: 'corrupt' });
     expect((posted[posted.length - 1] as { message: string }).message).toContain('nope');
+  });
+
+  it('posts at most `credit` chunks ahead of what the page has acknowledged, and goes on as acknowledgements arrive', async () => {
+    const { port, posted, send, finished } = fakePort(false);
+    serveImport(port);
+    // 30 cells in chunks of 3 (10 chunks), credit 2
+    send({ v, type: 'import', bytes: await smallBook(1, 10), options: { chunkCells: 3, credit: 2 } });
+    const chunks = (): number => posted.filter((m) => m.type === 'cells').length;
+    for (let i = 0; i < 50 && chunks() < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(chunks()).toBe(2);
+    // an acknowledgement that is not a number, or goes down, changes nothing
+    send({ v, type: 'ack', chunks: 'many' });
+    send({ v, type: 'ack', chunks: 0 });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(chunks()).toBe(2);
+    send({ v, type: 'ack', chunks: 1 });
+    for (let i = 0; i < 50 && chunks() < 3; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(chunks()).toBe(3);
+    // the page takes the rest
+    for (let acked = 2; posted[posted.length - 1].type !== 'done'; acked++) {
+      send({ v, type: 'ack', chunks: acked });
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    await finished;
+    expect(chunks()).toBe(10);
+  });
+
+  it('runs the host\'s loss scan first when the request asks for it, posts its progress and its report, and holds for `go` when told to', async () => {
+    const bytes = await smallBook(1, 2);
+    const report = { format: 'xlsx' as const, items: [{ id: 'x', label: 'a thing', count: 1, effect: 'lost' }] };
+    const seen: Uint8Array[] = [];
+    const { port, posted, send, finished } = fakePort();
+    serveImport(port, {
+      scan: async (given, progress) => {
+        seen.push(given);
+        progress(0, 1);
+        progress(1, 1);
+        return report;
+      },
+    });
+    expect(posted[0]).toEqual({ v, type: 'ready', scan: true });
+    send({ v, type: 'import', bytes, options: { chunkCells: 10, scan: true, hold: true } });
+    for (let i = 0; i < 100 && !posted.some((m) => m.type === 'loss'); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    // held: nothing is read until `go`
+    expect(posted.map((m) => m.type)).toEqual(['ready', 'scan', 'scan', 'loss']);
+    expect(posted[1]).toEqual({ v, type: 'scan', sheetsDone: 0, sheetsTotal: 1 });
+    expect(posted[3]).toEqual({ v, type: 'loss', report });
+    expect(Buffer.from(seen[0]).equals(Buffer.from(bytes))).toBe(true);
+    send({ v, type: 'go' });
+    await finished;
+    expect(posted[posted.length - 1]).toMatchObject({ type: 'done', cells: 6 });
+  });
+
+  it('reads at once after the scan when it is not told to hold, and a `go` nobody waits for does nothing', async () => {
+    const { port, posted, send, finished } = fakePort();
+    serveImport(port, { scan: async () => ({ format: 'xlsx', items: [] }) });
+    send({ v, type: 'go' });
+    send({ v, type: 'import', bytes: await smallBook(1, 1), options: { chunkCells: 10, scan: true } });
+    await finished;
+    expect(posted.map((m) => m.type).slice(0, 3)).toEqual(['ready', 'loss', 'begin']);
+    expect(posted[posted.length - 1]).toMatchObject({ type: 'done' });
+  });
+
+  it('does not scan when the request does not ask, or when the script has no scan: it reads', async () => {
+    const scan = jest.fn(async () => ({ format: 'xlsx' as const, items: [] }));
+    const asked = fakePort();
+    serveImport(asked.port, { scan });
+    asked.send({ v, type: 'import', bytes: await smallBook(1, 1), options: { chunkCells: 10 } });
+    await asked.finished;
+    expect(scan).not.toHaveBeenCalled();
+    expect(asked.posted.some((m) => m.type === 'loss')).toBe(false);
+    const plain = fakePort();
+    serveImport(plain.port);
+    plain.send({ v, type: 'import', bytes: await smallBook(1, 1), options: { chunkCells: 10, scan: true, hold: true } });
+    await plain.finished;
+    expect(plain.posted.some((m) => m.type === 'loss')).toBe(false);
+    expect(plain.posted[plain.posted.length - 1]).toMatchObject({ type: 'done' });
+  });
+
+  it('answers a scan that throws with an error', async () => {
+    const { port, posted, send, finished } = fakePort();
+    serveImport(port, {
+      scan: async () => {
+        throw new Error('scan broke');
+      },
+    });
+    send({ v, type: 'import', bytes: await smallBook(1, 1), options: { chunkCells: 10, scan: true } });
+    await finished;
+    expect(posted[posted.length - 1]).toMatchObject({ type: 'error', code: 'corrupt' });
   });
 });

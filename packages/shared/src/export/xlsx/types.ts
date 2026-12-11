@@ -499,4 +499,6 @@ export interface DetectXlsxLossOptions {
    * Without this option every name is reported as not imported, and print areas and titles are reported as lost.
    */
   isDefinedNameSupported?: (name: { name: string; ref: string; scope?: string }) => DefinedNameSupport;
+  /** Told after each sheet (a worksheet or a chart sheet) of the scan: how many are done of how many there are. The import worker forwards it as the scan's progress. */
+  onSheet?: (sheetsDone: number, sheetsTotal: number) => void;
 }

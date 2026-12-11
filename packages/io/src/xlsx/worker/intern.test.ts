@@ -182,6 +182,10 @@ describe('long strings on the wire', () => {
       onmessage: null,
       postMessage: (m) => {
         posted.push(m as WorkerMessage);
+        if ((m as WorkerMessage).type === 'cells') {
+          const chunks = posted.filter((p) => p.type === 'cells').length;
+          queueMicrotask(() => port.onmessage?.({ data: { v: PROTOCOL_VERSION, type: 'ack', chunks } }));
+        }
         if ((m as WorkerMessage).type === 'done') end();
       },
     };

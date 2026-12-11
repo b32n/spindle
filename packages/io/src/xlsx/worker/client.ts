@@ -1,16 +1,18 @@
+import type { ImportLossReport } from '@b32nio/spindle-shared';
 import type { SpreadsheetImportResult } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError, toImportError, type ImportErrorCode } from '../../common/import-error';
 import { resolveLimits } from '../../common/safe-zip';
 import { importXlsx, withMemoryBudget, type ImportXlsxOptions } from '../reader';
 import { ResultAssembler } from './assemble';
-import { PROTOCOL_VERSION, isTagged, resolveChunkCells, type ImportRequest, type WorkerMessage } from './protocol';
+import { PROTOCOL_VERSION, isCount, isLossReport, isTagged, resolveChunkCells, resolveCredit, type AckMessage, type GoMessage, type ImportRequest, type WorkerMessage } from './protocol';
 
 /** A handler whose event parameter is compared both ways, so a web `Worker`'s `(ev: MessageEvent) => any` is one (a plain function type would not take it). */
 type Handler<E> = { bivarianceHack(event: E): void }['bivarianceHack'];
 
 /** The part of a `Worker` (the browser's, or an adapter over another kind) the import uses. A web `Worker` satisfies it as it is. */
 export interface ImportWorker {
-  postMessage(message: unknown): void;
+  /** `transfer`: the buffers the message hands over (a web `Worker`'s own second parameter); an adapter that cannot move them clones the message. */
+  postMessage(message: unknown, transfer?: Transferable[]): void;
   terminate(): void;
   onmessage: Handler<{ data: unknown }> | null;
   onerror: Handler<{ message?: string }> | null;
@@ -19,8 +21,8 @@ export interface ImportWorker {
 
 /** What an import has done so far (`onProgress`). */
 export interface ImportProgress {
-  /** `start` (the file is handed over), `cells` (a chunk of cells has arrived), `finish` (the result is whole). */
-  phase: 'start' | 'cells' | 'finish';
+  /** `start` (the file is handed over), `scan` (the loss scan: `sheetsDone` of `sheetsTotal` sheets scanned, once it knows), `cells` (a chunk of cells has arrived), `finish` (the result is whole). */
+  phase: 'start' | 'scan' | 'cells' | 'finish';
   /** Worksheets whose cells have all arrived (the one that is arriving is not counted). */
   sheetsDone: number;
   /** The most worksheets that will be read, once the worker knows it (after the zip is open); an upper bound. */
@@ -29,6 +31,17 @@ export interface ImportProgress {
   cells: number;
   /** `true` when the import runs on the calling thread (no worker was supplied, or it could not start). */
   mainThread: boolean;
+}
+
+/**
+ * The loss scan the import runs before it reads (`scan` option): what importing the file would lose, asked of the person before anything is read. A worker script that carries the
+ * host's formula engine (`ready.scan`) runs it beside the read, off the calling thread; otherwise `local` does it on the calling thread (and so does the read when there is no worker), once.
+ */
+export interface ImportScan {
+  /** The scan on the calling thread, for a worker that cannot run it and for a read on the calling thread. `progress` is told the sheets done of the sheets in all. Never throws. */
+  local(bytes: Uint8Array, progress: (sheetsDone: number, sheetsTotal: number) => void): Promise<ImportLossReport>;
+  /** Told what the scan found before anything is read; `false` ends the import (a `cancelled` `ImportError`, nothing read). While it waits the worker is held and the stall timer does not run. Absent: the import goes on. */
+  confirm?(report: ImportLossReport): boolean | Promise<boolean>;
 }
 
 export interface ImportInWorkerOptions extends ImportXlsxOptions {
@@ -44,6 +57,17 @@ export interface ImportInWorkerOptions extends ImportXlsxOptions {
   signal?: AbortSignal;
   /** Cells in a chunk (a whole number from 1 to 1,000,000; default 20,000). */
   chunkCells?: number;
+  /** The loss scan to run before the read (see `ImportScan`). Absent: no scan. */
+  scan?: ImportScan;
+  /**
+   * The caller gives up `bytes`: they are moved to the worker, not cloned, so the file is held once. Moving detaches the buffer (its `byteLength` becomes 0), so it is done only when
+   * all of this holds: the option is `true`, `bytes` is a view of a whole `ArrayBuffer` (offset 0, the buffer's whole length: a view of a larger buffer, such as a Node `Buffer`
+   * from the pool, is copied alone, and the caller's buffer is left as it is), the buffer is not shared or resizable, and nothing on the calling thread needs the bytes again (the
+   * worker has said it is ready, so the read cannot fall back to this thread, and a worker that cannot scan has been answered by `scan.local` first). In every other case a copy is sent. Default `false`.
+   */
+  transferBytes?: boolean;
+  /** Cell chunks the worker may have in flight before the page has taken them (1 to 1,024; default 4): the page's queue holds a few chunks, not the whole result. */
+  credit?: number;
   /** How long the worker may take to start before the import falls back to the calling thread (default 10 s). */
   startTimeoutMs?: number;
   /** How long a started worker may say nothing before the import fails (`worker-failed`; default 60 s). Every message starts it again. */
@@ -66,7 +90,7 @@ const duration = (value: number | undefined, fallback: number): number => (typeo
  * What it does not move: whatever the caller does with the result (the editor's own model is built on the calling thread).
  */
 export async function importXlsxInWorker(bytes: Uint8Array, options: ImportInWorkerOptions = {}): Promise<SpreadsheetImportResult> {
-  const { createWorker, onProgress, signal, chunkCells, startTimeoutMs, stallTimeoutMs, ...reader } = options;
+  const { createWorker, onProgress, signal, chunkCells, startTimeoutMs, stallTimeoutMs, scan, transferBytes, credit, ...reader } = options;
   const report = (progress: Omit<ImportProgress, 'mainThread'>, mainThread: boolean): void => {
     try {
       onProgress?.({ ...progress, mainThread });
@@ -82,21 +106,62 @@ export async function importXlsxInWorker(bytes: Uint8Array, options: ImportInWor
     } catch {
       worker = undefined;
     }
+    const state: ScanState = { report: undefined };
     if (worker !== undefined) {
-      const outcome = await viaWorker(worker, bytes, { reader, chunkCells, startTimeoutMs, stallTimeoutMs, signal, report: (p) => report(p, false) });
+      const outcome = await viaWorker(worker, bytes, {
+        reader,
+        chunkCells,
+        startTimeoutMs,
+        stallTimeoutMs,
+        signal,
+        scan,
+        state,
+        transferBytes: transferBytes === true,
+        credit,
+        report: (p) => report(p, false),
+      });
       if (outcome !== 'unavailable') return outcome;
     }
-    return await onThisThread(bytes, reader, signal, (p) => report(p, true));
+    return await onThisThread(bytes, reader, signal, scan, state, (p) => report(p, true));
   } catch (e) {
     throw toImportError(e);
   }
 }
 
-async function onThisThread(bytes: Uint8Array, reader: ImportXlsxOptions, signal: AbortSignal | undefined, report: (p: Omit<ImportProgress, 'mainThread'>) => void): Promise<SpreadsheetImportResult> {
+/** Whether the scan has been done (and what it found), shared by the worker's attempt and the read on this thread that follows it, so it is never done twice. */
+interface ScanState {
+  report: ImportLossReport | undefined;
+}
+
+type Report = (progress: Omit<ImportProgress, 'mainThread'>) => void;
+
+/** The scan on this thread, then the question; throws `cancelled` when the answer is no or the signal fired. No-op when it was done already or there is no scan. */
+async function scanHere(bytes: Uint8Array, scan: ImportScan | undefined, state: ScanState, signal: AbortSignal | undefined, report: Report): Promise<void> {
+  if (scan === undefined || state.report !== undefined) return;
+  report({ phase: 'scan', sheetsDone: 0, sheetsTotal: undefined, cells: 0 });
+  const found = await scan.local(bytes, (sheetsDone, sheetsTotal) => report({ phase: 'scan', sheetsDone, sheetsTotal, cells: 0 }));
+  state.report = found;
+  if (signal?.aborted || (await scan.confirm?.(found)) === false) throw cancelled();
+}
+
+async function onThisThread(
+  bytes: Uint8Array,
+  reader: ImportXlsxOptions,
+  signal: AbortSignal | undefined,
+  scan: ImportScan | undefined,
+  state: ScanState,
+  report: Report
+): Promise<SpreadsheetImportResult> {
+  await scanHere(bytes, scan, state, signal, report);
   report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 });
   const result = await importXlsx(bytes, reader);
   if (signal?.aborted) throw cancelled();
-  report({ phase: 'finish', sheetsDone: result.sheets.length, sheetsTotal: result.sheets.length, cells: result.sheets.reduce((n, sheet) => n + sheet.cells.size, 0) });
+  report({
+    phase: 'finish',
+    sheetsDone: result.sheets.length,
+    sheetsTotal: result.sheets.length,
+    cells: result.sheets.reduce((n, sheet) => n + sheet.cells.size, 0),
+  });
   return result;
 }
 
@@ -106,8 +171,15 @@ interface ViaWorker {
   startTimeoutMs: number | undefined;
   stallTimeoutMs: number | undefined;
   signal: AbortSignal | undefined;
-  report: (progress: Omit<ImportProgress, 'mainThread'>) => void;
+  scan: ImportScan | undefined;
+  state: ScanState;
+  transferBytes: boolean;
+  credit: number | undefined;
+  report: Report;
 }
+
+/** Whether `buffer` can be moved to a worker: an `ArrayBuffer` of any realm (a shared one is shared, not moved). */
+const isMovable = (buffer: ArrayBufferLike): buffer is ArrayBuffer => Object.prototype.toString.call(buffer) === '[object ArrayBuffer]';
 
 /** Run the import in `worker`. `'unavailable'` when it never started (an error or silence before its `ready`); every other failure is thrown. The worker is terminated before this settles. */
 function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promise<SpreadsheetImportResult | 'unavailable'> {
@@ -116,10 +188,19 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
     const startMs = duration(o.startTimeoutMs, DEFAULT_START_TIMEOUT_MS);
     const stallMs = duration(o.stallTimeoutMs, DEFAULT_STALL_TIMEOUT_MS);
     let started = false;
+    let sent = false;
+    let over = false;
+    /** The page, not the worker, is being waited for (the scan on this thread, the person's answer): no timer runs. */
+    let waiting = false;
+    /** The worker runs the scan (so the report and the progress are its to send). */
+    let scanning = false;
+    let chunks = 0;
     let timer: ReturnType<typeof setTimeout> | undefined;
 
     // (the handlers, the timer and the abort listener are all taken away here, so nothing can settle a second time)
     const settle = (end: () => void): void => {
+      if (over) return;
+      over = true;
       clearTimeout(timer);
       o.signal?.removeEventListener('abort', onAbort);
       worker.onmessage = null;
@@ -135,20 +216,109 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
     const fail = (error: ImportError): void => settle(() => reject(error));
     const arm = (): void => {
       clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!started) settle(() => resolve('unavailable'));
-        else fail(new ImportError('worker-failed', `The import worker did not answer for ${Math.round(stallMs / 1000)} seconds, so the import was stopped. The file may be fine: try again, or open it without the worker.`));
-      }, started ? stallMs : startMs);
+      if (waiting) return;
+      timer = setTimeout(
+        () => {
+          if (!started) settle(() => resolve('unavailable'));
+          else
+            fail(
+              new ImportError(
+                'worker-failed',
+                `The import worker did not answer for ${Math.round(stallMs / 1000)} seconds, so the import was stopped. The file may be fine: try again, or open it without the worker.`
+              )
+            );
+        },
+        started ? stallMs : startMs
+      );
     };
     const onAbort = (): void => fail(cancelled());
+    const wait = (): void => {
+      waiting = true;
+      clearTimeout(timer);
+    };
+    const resume = (): void => {
+      waiting = false;
+      arm();
+    };
+
+    /** The worker has said it is ready: ask the scan of this thread when the worker cannot, then send the file. */
+    const begin = async (canScan: boolean): Promise<void> => {
+      const asked = o.scan !== undefined && o.state.report === undefined;
+      if (asked && !canScan) {
+        wait();
+        await scanHere(bytes, o.scan, o.state, o.signal, o.report);
+        if (over) return;
+        resume();
+      }
+      scanning = asked && canScan;
+      // a view of a larger buffer is copied alone (a clone of a view carries its whole buffer; `slice` of a Node `Buffer` is a view of its pool, a `Uint8Array` copy is not); the copy is the worker's to keep
+      const whole = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength;
+      const own = whole ? bytes : new Uint8Array(bytes);
+      const move = isMovable(own.buffer) && (!whole || o.transferBytes);
+      const request: ImportRequest = {
+        v: PROTOCOL_VERSION,
+        type: 'import',
+        bytes: own,
+        options: {
+          limits: o.reader.limits,
+          memoryBudget: o.reader.memoryBudget,
+          chunkCells: resolveChunkCells(o.chunkCells),
+          credit: resolveCredit(o.credit),
+          ...(scanning ? { scan: true, hold: o.scan?.confirm !== undefined } : {}),
+        },
+      };
+      o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 });
+      try {
+        worker.postMessage(request, move ? [own.buffer] : undefined);
+        sent = true;
+      } catch {
+        // the request could not be sent (a clone that fails, a worker already gone): as if it had never started
+        settle(() => resolve('unavailable'));
+      }
+    };
 
     const handle = (data: unknown): void => {
       if (!isTagged(data)) throw new ImportError('worker-failed', 'The import worker sent something that is not a message of the protocol.');
       const message = data as WorkerMessage;
+      if (message.type === 'ready') {
+        if (sent || started) throw new ImportError('worker-failed', 'The import worker said it was ready twice.');
+        started = true;
+        arm();
+        void begin(message.scan === true).catch((e: unknown) => fail(toImportError(e)));
+        return;
+      }
+      if (!sent) throw new ImportError('worker-failed', 'The import worker spoke before it was sent a file.');
       switch (message.type) {
-        case 'ready':
-          started = true;
+        case 'scan':
+          if (!scanning || !isCount(message.sheetsDone) || !isCount(message.sheetsTotal))
+            throw new ImportError('worker-failed', 'The import worker sent progress of a scan nobody asked for.');
+          o.report({
+            phase: 'scan',
+            sheetsDone: message.sheetsDone,
+            sheetsTotal: message.sheetsTotal,
+            cells: 0,
+          });
           return;
+        case 'loss': {
+          if (!scanning || o.state.report !== undefined || !isLossReport(message.report)) throw new ImportError('worker-failed', 'The import worker sent a loss report that is not one.');
+          o.state.report = message.report;
+          if (o.scan?.confirm === undefined) return;
+          // the worker holds for the answer (the person may take as long as they like)
+          wait();
+          const confirm = o.scan.confirm.bind(o.scan);
+          void Promise.resolve()
+            .then(() => confirm(message.report))
+            .then(
+              (go) => {
+                if (over) return;
+                if (!go) return fail(cancelled());
+                worker.postMessage({ v: PROTOCOL_VERSION, type: 'go' } satisfies GoMessage);
+                resume();
+              },
+              (e: unknown) => fail(toImportError(e))
+            );
+          return;
+        }
         case 'begin':
           assembler.begin(message);
           return;
@@ -157,14 +327,30 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
           return;
         case 'cells':
           assembler.cellsChunk(message);
-          o.report({ phase: 'cells', sheetsDone: assembler.sheetsDone, sheetsTotal: assembler.total, cells: assembler.cellsReceived });
+          o.report({
+            phase: 'cells',
+            sheetsDone: assembler.sheetsDone,
+            sheetsTotal: assembler.total,
+            cells: assembler.cellsReceived,
+          });
+          // (the page has the chunk: the worker may send another)
+          worker.postMessage({
+            v: PROTOCOL_VERSION,
+            type: 'ack',
+            chunks: ++chunks,
+          } satisfies AckMessage);
           return;
         case 'sheet':
           assembler.sheet(message);
           return;
         case 'done': {
           const result = assembler.done(message);
-          o.report({ phase: 'finish', sheetsDone: assembler.sheetsDone, sheetsTotal: assembler.sheetsDone, cells: assembler.cellsReceived });
+          o.report({
+            phase: 'finish',
+            sheetsDone: assembler.sheetsDone,
+            sheetsTotal: assembler.sheetsDone,
+            cells: assembler.cellsReceived,
+          });
           settle(() => resolve(result));
           return;
         }
@@ -177,8 +363,6 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
     };
 
     worker.onmessage = (event) => {
-      // a message that is not a ready is also proof the script runs (a worker that skips it is not unavailable)
-      started = true;
       arm();
       try {
         handle(event.data);
@@ -194,20 +378,5 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
     o.signal?.addEventListener('abort', onAbort);
 
     arm();
-    try {
-      // a view of a larger buffer is copied alone (a clone of a view carries its whole buffer; `slice` of a Node `Buffer` is a view of its pool, a `Uint8Array` copy is not)
-      const own = bytes.byteOffset === 0 && bytes.byteLength === bytes.buffer.byteLength ? bytes : new Uint8Array(bytes);
-      const request: ImportRequest = {
-        v: PROTOCOL_VERSION,
-        type: 'import',
-        bytes: own,
-        options: { limits: o.reader.limits, memoryBudget: o.reader.memoryBudget, chunkCells: resolveChunkCells(o.chunkCells) },
-      };
-      o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 });
-      worker.postMessage(request);
-    } catch {
-      // the request could not be sent (a clone that fails, a worker already gone): as if it had never started
-      settle(() => resolve('unavailable'));
-    }
   });
 }

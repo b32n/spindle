@@ -31,7 +31,8 @@ export interface ImportXlsxOptions {
 export interface SheetSink {
   /** The most worksheets that will be read (an upper bound: a repeated part is skipped), before the first. */
   begin(sheetsTotal: number): void;
-  cells(index: number, cells: Map<string, SpreadsheetCell>): void;
+  /** The reader waits for the promise this returns before it reads on (the worker waits here for the page to take the chunks it has sent: back-pressure). */
+  cells(index: number, cells: Map<string, SpreadsheetCell>): void | Promise<void>;
 }
 
 /**
@@ -141,7 +142,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetS
     if (sheet.visibility === undefined) placed.set(position, sheets.length);
     positions.push(position);
     if (sink !== undefined) {
-      sink.cells(sheets.length, sheet.cells);
+      await sink.cells(sheets.length, sheet.cells);
       sheet.cells = new Map();
     }
     sheets.push(sheet);

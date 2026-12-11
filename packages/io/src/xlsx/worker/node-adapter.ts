@@ -11,7 +11,7 @@ export function fromNodeWorker(bootstrap: string, entry: string, options: Omit<W
   const worker = new Worker(bootstrap, { ...options, workerData: { entry: pathToFileURL(entry).href } });
   let stopped = false;
   const adapter: ImportWorker = {
-    postMessage: (message) => worker.postMessage(message),
+    postMessage: (message, transfer) => worker.postMessage(message, (transfer ?? []) as readonly ArrayBuffer[]),
     terminate: () => {
       stopped = true;
       void worker.terminate();

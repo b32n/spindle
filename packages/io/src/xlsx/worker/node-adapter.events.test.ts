@@ -32,7 +32,7 @@ describe('fromNodeWorker events', () => {
     w.emit('messageerror', 'bad clone');
     adapter.postMessage({ type: 'x' });
     expect(seen).toEqual([['message', { type: 'ready' }], ['error', 'boom'], ['messageerror', 'bad clone']]);
-    expect(w.postMessage).toHaveBeenCalledWith({ type: 'x' });
+    expect(w.postMessage).toHaveBeenCalledWith({ type: 'x' }, []);
   });
 
   it('tells onerror when the thread exits by itself, and not when the caller terminated it', () => {

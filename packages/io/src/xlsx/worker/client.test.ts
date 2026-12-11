@@ -1,6 +1,7 @@
 import { ImportError } from '../../common/import-error';
 import { importXlsx } from '../reader';
-import { importXlsxInWorker, DEFAULT_START_TIMEOUT_MS, DEFAULT_STALL_TIMEOUT_MS, type ImportProgress, type ImportWorker } from './client';
+import { importXlsxInWorker, DEFAULT_START_TIMEOUT_MS, DEFAULT_STALL_TIMEOUT_MS, type ImportProgress, type ImportScan, type ImportWorker } from './client';
+import { serveImport } from './serve';
 import { PROTOCOL_VERSION } from './protocol';
 import { channelWorker, digestOf } from './test-support';
 import { smallBook } from './test-books';
@@ -14,7 +15,11 @@ class FakeWorker implements ImportWorker {
   onmessage: ImportWorker['onmessage'] = null;
   onerror: ImportWorker['onerror'] = null;
   onmessageerror: ImportWorker['onmessageerror'] = null;
-  postMessage = (message: unknown): void => void this.posted.push(message);
+  transfers: Array<Transferable[] | undefined> = [];
+  postMessage = (message: unknown, transfer?: Transferable[]): void => {
+    this.posted.push(message);
+    this.transfers.push(transfer);
+  };
   terminate = (): void => void this.terminated++;
   say = (data: unknown): void => this.onmessage?.({ data });
 }
@@ -57,15 +62,21 @@ describe('importXlsxInWorker: a worker', () => {
     const view = big.subarray(50, 50 + bytes.length);
     const worker = new FakeWorker();
     const promise = importXlsxInWorker(view, { createWorker: () => worker });
+    worker.say({ v, type: 'ready' });
     const sent = worker.posted[0] as { bytes: Uint8Array };
     expect(sent.bytes.byteLength).toBe(bytes.length);
     expect(sent.bytes.buffer.byteLength).toBe(bytes.length);
     expect(Buffer.from(sent.bytes).equals(Buffer.from(bytes))).toBe(true);
+    // (the copy is the worker's: it is moved, so the page does not hold it twice; the caller's own buffer is as it was)
+    expect(worker.transfers[0]).toEqual([sent.bytes.buffer]);
+    expect(view.byteLength).toBe(bytes.length);
     worker.say({ v, type: 'error', code: 'corrupt', message: 'x' });
     await codeOf(promise);
-    // a whole buffer is sent as it is
+    // a whole buffer is sent as it is, and cloned (not moved) unless the caller gives it up
     const whole = new FakeWorker();
     const second = importXlsxInWorker(bytes, { createWorker: () => whole });
+    whole.say({ v, type: 'ready' });
+    expect(whole.transfers[0]).toBeUndefined();
     expect((whole.posted[0] as { bytes: Uint8Array }).bytes).toBe(bytes);
     whole.say({ v, type: 'error', code: 'corrupt', message: 'x' });
     await codeOf(second);
@@ -77,6 +88,7 @@ describe('importXlsxInWorker: a worker', () => {
     expect(pooled.byteOffset).toBeGreaterThan(0);
     const worker = new FakeWorker();
     const promise = importXlsxInWorker(pooled, { createWorker: () => worker });
+    worker.say({ v, type: 'ready' });
     const sent = (worker.posted[0] as { bytes: Uint8Array }).bytes;
     worker.say({ v, type: 'error', code: 'corrupt', message: 'x' });
     await codeOf(promise);
@@ -88,8 +100,9 @@ describe('importXlsxInWorker: a worker', () => {
 
   it('passes the limits, the memory budget and the chunk size in the request', async () => {
     const worker = new FakeWorker();
-    const promise = importXlsxInWorker(await smallBook(1, 1), { createWorker: () => worker, limits: { maxSheets: 3 }, memoryBudget: 1024, chunkCells: 9 });
-    expect((worker.posted[0] as { options: unknown }).options).toEqual({ limits: { maxSheets: 3 }, memoryBudget: 1024, chunkCells: 9 });
+    const promise = importXlsxInWorker(await smallBook(1, 1), { createWorker: () => worker, limits: { maxSheets: 3 }, memoryBudget: 1024, chunkCells: 9, credit: 2 });
+    worker.say({ v, type: 'ready' });
+    expect((worker.posted[0] as { options: unknown }).options).toEqual({ limits: { maxSheets: 3 }, memoryBudget: 1024, chunkCells: 9, credit: 2 });
     worker.say({ v, type: 'error', code: 'size-limit', message: 'big' });
     expect(await codeOf(promise)).toBe('size-limit');
   });
@@ -97,10 +110,12 @@ describe('importXlsxInWorker: a worker', () => {
   it('maps the worker\'s error to an ImportError with its code and message, and an unknown code to corrupt', async () => {
     const known = new FakeWorker();
     const a = importXlsxInWorker(new Uint8Array(1), { createWorker: () => known });
+    known.say({ v, type: 'ready' });
     known.say({ v, type: 'error', code: 'encrypted', message: 'locked' });
     await expect(a).rejects.toMatchObject({ name: 'ImportError', code: 'encrypted', message: 'locked' });
     const unknown = new FakeWorker();
     const b = importXlsxInWorker(new Uint8Array(1), { createWorker: () => unknown });
+    unknown.say({ v, type: 'ready' });
     unknown.say({ v, type: 'error', code: '__proto__', message: 42 });
     await expect(b).rejects.toMatchObject({ code: 'corrupt', message: 'The file could not be read.' });
     expect(known.terminated).toBe(1);
@@ -203,7 +218,9 @@ describe('importXlsxInWorker: a worker', () => {
       throw new Error('DataCloneError');
     };
     const progress: ImportProgress[] = [];
-    const result = await importXlsxInWorker(await smallBook(1, 1), { createWorker: () => worker, onProgress: (p) => progress.push(p) });
+    const promise = importXlsxInWorker(await smallBook(1, 1), { createWorker: () => worker, onProgress: (p) => progress.push(p) });
+    worker.say({ v, type: 'ready' });
+    const result = await promise;
     expect(result.sheets).toHaveLength(1);
     expect(worker.terminated).toBe(1);
     expect(progress[progress.length - 1].mainThread).toBe(true);
@@ -312,5 +329,338 @@ describe('importXlsxInWorker: timeouts', () => {
   it('does not leave a timer behind when the import ends', async () => {
     await importXlsxInWorker(await smallBook(1, 1), { createWorker: () => channelWorker() });
     expect(jest.getTimerCount()).toBe(0);
+  });
+});
+
+const REPORT = { format: 'xlsx' as const, items: [{ id: 'xlsx.test', label: 'a thing', count: 2, effect: 'lost: test', where: ['Sheet1'] }] };
+const LOCAL: ImportScan = { local: async () => REPORT };
+const scanning = (report: unknown = REPORT) => channelWorker((port) => serveImport(port, { scan: async (_bytes, progress) => (progress(1, 2), progress(2, 2), report as typeof REPORT) }));
+const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 20));
+
+describe('importXlsxInWorker: the bytes', () => {
+  it('moves a whole buffer to the worker when the caller gives it up, and clones it when not', async () => {
+    const bytes = await smallBook(1, 2);
+    const owned = new Uint8Array(bytes);
+    const worker = new FakeWorker();
+    const promise = importXlsxInWorker(owned, { createWorker: () => worker, transferBytes: true });
+    worker.say({ v, type: 'ready' });
+    expect(worker.transfers[0]).toEqual([owned.buffer]);
+    expect((worker.posted[0] as { bytes: Uint8Array }).bytes).toBe(owned);
+    worker.say({ v, type: 'error', code: 'corrupt', message: 'x' });
+    await codeOf(promise);
+    const kept = new FakeWorker();
+    const second = importXlsxInWorker(new Uint8Array(bytes), { createWorker: () => kept, transferBytes: false });
+    kept.say({ v, type: 'ready' });
+    expect(kept.transfers[0]).toBeUndefined();
+    kept.say({ v, type: 'error', code: 'corrupt', message: 'x' });
+    await codeOf(second);
+  });
+
+  it('detaches the caller\'s buffer when it is moved to a real worker, and the result is the same', async () => {
+    const bytes = await smallBook(2, 6);
+    const owned = new Uint8Array(bytes);
+    const result = await importXlsxInWorker(owned, { createWorker: () => channelWorker(), transferBytes: true });
+    expect(owned.byteLength).toBe(0);
+    expect(digestOf(result)).toBe(digestOf(await importXlsx(bytes)));
+    const cloned = new Uint8Array(bytes);
+    await importXlsxInWorker(cloned, { createWorker: () => channelWorker() });
+    expect(cloned.byteLength).toBe(bytes.length);
+  });
+
+  it('copies a view of a larger buffer and leaves the caller\'s buffer alone even when the caller gives it up', async () => {
+    const bytes = await smallBook(1, 2);
+    const pool = new Uint8Array(bytes.length + 64);
+    pool.set(bytes, 32);
+    const view = pool.subarray(32, 32 + bytes.length);
+    const result = await importXlsxInWorker(view, { createWorker: () => channelWorker(), transferBytes: true });
+    expect(pool.byteLength).toBe(bytes.length + 64);
+    expect(digestOf(result)).toBe(digestOf(await importXlsx(bytes)));
+  });
+
+  it('does not move a shared buffer (it is shared, not moved)', async () => {
+    const bytes = await smallBook(1, 1);
+    const shared = new Uint8Array(new SharedArrayBuffer(bytes.length));
+    shared.set(bytes);
+    const worker = new FakeWorker();
+    const promise = importXlsxInWorker(shared, { createWorker: () => worker, transferBytes: true });
+    worker.say({ v, type: 'ready' });
+    expect(worker.transfers[0]).toBeUndefined();
+    worker.say({ v, type: 'error', code: 'corrupt', message: 'x' });
+    await codeOf(promise);
+  });
+
+  it('keeps the bytes on this thread when the worker never starts (nothing is moved before it says ready)', async () => {
+    const bytes = new Uint8Array(await smallBook(1, 2));
+    const broken = new FakeWorker();
+    const promise = importXlsxInWorker(bytes, { createWorker: () => broken, transferBytes: true });
+    broken.onerror?.({ message: 'no module' });
+    expect(broken.posted).toEqual([]);
+    expect((await promise).sheets).toHaveLength(1);
+    expect(bytes.byteLength).toBeGreaterThan(0);
+  });
+});
+
+describe('importXlsxInWorker: the loss scan', () => {
+  it('runs in a worker that can, before the read, and the person is asked while the worker holds the file', async () => {
+    const bytes = await smallBook(1, 3);
+    const worker = scanning();
+    const progress: ImportProgress[] = [];
+    let asked: unknown;
+    let answer!: (yes: boolean) => void;
+    const promise = importXlsxInWorker(bytes, {
+      createWorker: () => worker,
+      onProgress: (p) => progress.push(p),
+      scan: {
+        local: () => Promise.reject(new Error('the page must not scan')),
+        confirm: (report) => {
+          asked = report;
+          return new Promise<boolean>((resolve) => (answer = resolve));
+        },
+      },
+    });
+    for (let i = 0; i < 100 && asked === undefined; i++) await tick();
+    expect(asked).toEqual(REPORT);
+    await tick();
+    // nothing was read while the question was open
+    expect(progress.filter((p) => p.phase === 'cells')).toEqual([]);
+    expect(progress.filter((p) => p.phase === 'scan')).toEqual([
+      { phase: 'scan', sheetsDone: 1, sheetsTotal: 2, cells: 0, mainThread: false },
+      { phase: 'scan', sheetsDone: 2, sheetsTotal: 2, cells: 0, mainThread: false },
+    ]);
+    answer(true);
+    expect(digestOf(await promise)).toBe(digestOf(await importXlsx(bytes)));
+    expect(worker.terminated).toBe(1);
+  });
+
+  it('ends the import without reading when the answer is no, and when the answer throws', async () => {
+    const declined = scanning();
+    await expect(importXlsxInWorker(await smallBook(1, 1), { createWorker: () => declined, scan: { local: LOCAL.local, confirm: () => false } })).rejects.toMatchObject({ code: 'cancelled' });
+    expect(declined.terminated).toBe(1);
+    expect(declined.received.some((m) => (m as { type: string }).type === 'begin')).toBe(false);
+    const thrown = scanning();
+    await expect(
+      importXlsxInWorker(await smallBook(1, 1), {
+        createWorker: () => thrown,
+        scan: {
+          local: LOCAL.local,
+          confirm: () => {
+            throw new Error('dialog broke');
+          },
+        },
+      })
+    ).rejects.toMatchObject({ code: 'corrupt', message: 'The file could not be read (dialog broke).' });
+  });
+
+  it('does not hold the worker when there is no one to ask, and keeps the report for the caller', async () => {
+    const bytes = await smallBook(1, 1);
+    const worker = scanning();
+    const result = await importXlsxInWorker(bytes, { createWorker: () => worker, scan: { local: LOCAL.local } });
+    expect(digestOf(result)).toBe(digestOf(await importXlsx(bytes)));
+    const sent = worker.sent[0] as { options: { scan?: boolean; hold?: boolean } };
+    expect(sent.options.scan).toBe(true);
+    expect(sent.options.hold).toBe(false);
+  });
+
+  it('is done on this thread, once, for a worker that cannot scan (and the bytes are free to move after it)', async () => {
+    const bytes = new Uint8Array(await smallBook(1, 2));
+    const local = jest.fn(LOCAL.local);
+    const confirm = jest.fn(() => true);
+    const progress: ImportProgress[] = [];
+    const result = await importXlsxInWorker(bytes, { createWorker: () => channelWorker(), transferBytes: true, scan: { local, confirm }, onProgress: (p) => progress.push(p) });
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(confirm).toHaveBeenCalledWith(REPORT);
+    expect(result.sheets).toHaveLength(1);
+    expect(bytes.byteLength).toBe(0);
+    expect(progress[0]).toEqual({ phase: 'scan', sheetsDone: 0, sheetsTotal: undefined, cells: 0, mainThread: false });
+  });
+
+  it('is done on this thread, once, before a read on this thread, and the answer no stops it', async () => {
+    const bytes = await smallBook(1, 2);
+    const local = jest.fn(async (_b: Uint8Array, progress: (done: number, total: number) => void) => (progress(1, 1), REPORT));
+    const progress: ImportProgress[] = [];
+    const result = await importXlsxInWorker(bytes, { scan: { local, confirm: () => true }, onProgress: (p) => progress.push(p) });
+    expect(result.sheets).toHaveLength(1);
+    expect(local).toHaveBeenCalledTimes(1);
+    expect(progress.map((p) => [p.phase, p.mainThread])).toEqual([['scan', true], ['scan', true], ['start', true], ['finish', true]]);
+    const read = jest.fn();
+    await expect(importXlsxInWorker(bytes, { scan: { local: LOCAL.local, confirm: () => false }, onProgress: read })).rejects.toMatchObject({ code: 'cancelled' });
+    expect(read.mock.calls.map(([p]) => p.phase)).toEqual(['scan']);
+  });
+
+  it('is not repeated when the worker that could not scan then fails to take the request: the read on this thread follows', async () => {
+    const worker = new FakeWorker();
+    worker.postMessage = () => {
+      throw new Error('DataCloneError');
+    };
+    const local = jest.fn(LOCAL.local);
+    const promise = importXlsxInWorker(await smallBook(1, 1), { createWorker: () => worker, scan: { local } });
+    worker.say({ v, type: 'ready' });
+    await promise;
+    expect(local).toHaveBeenCalledTimes(1);
+  });
+
+  it('is stopped by the signal while the person is being asked and while the scan runs on this thread', async () => {
+    const asking = new AbortController();
+    const worker = scanning();
+    const promise = importXlsxInWorker(await smallBook(1, 1), { createWorker: () => worker, signal: asking.signal, scan: { local: LOCAL.local, confirm: () => new Promise<boolean>(() => undefined) } });
+    await tick();
+    asking.abort();
+    expect(await codeOf(promise)).toBe('cancelled');
+    expect(worker.terminated).toBe(1);
+    const here = new AbortController();
+    let finish!: (report: typeof REPORT) => void;
+    const slow = importXlsxInWorker(await smallBook(1, 1), {
+      createWorker: () => channelWorker(),
+      signal: here.signal,
+      scan: { local: () => new Promise((resolve) => (finish = resolve)), confirm: () => true },
+    });
+    await tick();
+    here.abort();
+    expect(await codeOf(slow)).toBe('cancelled');
+    finish(REPORT);
+    await tick();
+    const direct = new AbortController();
+    const aborted = importXlsxInWorker(await smallBook(1, 1), { signal: direct.signal, scan: { local: async () => (direct.abort(), REPORT) } });
+    expect(await codeOf(aborted)).toBe('cancelled');
+  });
+
+  it('fails a scan that throws on this thread with an ImportError, and a scan that failed in the worker with its error', async () => {
+    const local = importXlsxInWorker(await smallBook(1, 1), {
+      scan: {
+        local: () => Promise.reject(new Error('scan broke')),
+      },
+    });
+    expect(await codeOf(local)).toBe('corrupt');
+    const broken = channelWorker((port) =>
+      serveImport(port, {
+        scan: async () => {
+          throw new Error('worker scan broke');
+        },
+      })
+    );
+    await expect(importXlsxInWorker(await smallBook(1, 1), { createWorker: () => broken, scan: LOCAL })).rejects.toMatchObject({ code: 'corrupt', message: 'The file could not be read (worker scan broke).' });
+  });
+
+  it('fails a worker that sends a loss report that is not one, a second report, or a scan nobody asked for', async () => {
+    for (const data of [
+      { v, type: 'loss', report: 'nope' },
+      { v, type: 'loss', report: { format: 'xlsx', items: [{ id: 1 }] } },
+      { v, type: 'scan', sheetsDone: 0, sheetsTotal: 1 },
+      { v, type: 'loss', report: REPORT },
+    ]) {
+      const worker = new FakeWorker();
+      // a scan was not asked of the worker that cannot scan: it is the page's
+      const promise = importXlsxInWorker(new Uint8Array(1), { createWorker: () => worker, scan: { local: LOCAL.local } });
+      worker.say({ v, type: 'ready' });
+      await tick();
+      worker.say(data);
+      expect(await codeOf(promise)).toBe('worker-failed');
+    }
+    const twice = new FakeWorker();
+    const promise = importXlsxInWorker(new Uint8Array(1), { createWorker: () => twice, scan: { local: LOCAL.local } });
+    twice.say({ v, type: 'ready', scan: true });
+    twice.say({ v, type: 'loss', report: REPORT });
+    twice.say({ v, type: 'loss', report: REPORT });
+    expect(await codeOf(promise)).toBe('worker-failed');
+    const badProgress = new FakeWorker();
+    const third = importXlsxInWorker(new Uint8Array(1), { createWorker: () => badProgress, scan: { local: LOCAL.local } });
+    badProgress.say({ v, type: 'ready', scan: true });
+    badProgress.say({ v, type: 'scan', sheetsDone: -1, sheetsTotal: 1 });
+    expect(await codeOf(third)).toBe('worker-failed');
+  });
+
+  it('fails a worker that speaks before it has a file, and one that says ready twice', async () => {
+    const early = new FakeWorker();
+    const a = importXlsxInWorker(new Uint8Array(1), { createWorker: () => early });
+    early.say({ v, type: 'begin', sheetsTotal: 1 });
+    expect(await codeOf(a)).toBe('worker-failed');
+    const twice = new FakeWorker();
+    const b = importXlsxInWorker(new Uint8Array(1), { createWorker: () => twice });
+    twice.say({ v, type: 'ready' });
+    twice.say({ v, type: 'ready' });
+    expect(await codeOf(b)).toBe('worker-failed');
+  });
+
+  it('acknowledges every chunk it takes, counting up', async () => {
+    const worker = channelWorker();
+    await importXlsxInWorker(await smallBook(1, 4), { createWorker: () => worker, chunkCells: 5 });
+    const acks = worker.sent.filter((m) => (m as { type: string }).type === 'ack').map((m) => (m as { chunks: number }).chunks);
+    expect(acks).toEqual([1, 2, 3]);
+  });
+});
+
+describe('importXlsxInWorker: events while the page is waited for', () => {
+  it('takes a message of the worker while the person is asked without starting the stall timer, and a late answer after the import ended does nothing', async () => {
+    const worker = new FakeWorker();
+    let answer!: (yes: boolean) => void;
+    const controller = new AbortController();
+    const promise = importXlsxInWorker(new Uint8Array(1), {
+      createWorker: () => worker,
+      signal: controller.signal,
+      stallTimeoutMs: 50,
+      scan: { local: LOCAL.local, confirm: () => new Promise<boolean>((resolve) => (answer = resolve)) },
+    });
+    worker.say({ v, type: 'ready', scan: true });
+    worker.say({ v, type: 'loss', report: REPORT });
+    worker.say({ v, type: 'scan', sheetsDone: 1, sheetsTotal: 1 });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(worker.terminated).toBe(0);
+    controller.abort();
+    expect(await codeOf(promise)).toBe('cancelled');
+    answer(true);
+    await tick();
+    expect(worker.posted).toHaveLength(1);
+  });
+
+  it('ignores the end of a scan on this thread when the worker has failed meanwhile', async () => {
+    const worker = new FakeWorker();
+    let finish!: (report: typeof REPORT) => void;
+    const confirm = jest.fn(() => true);
+    const promise = importXlsxInWorker(new Uint8Array(1), { createWorker: () => worker, scan: { local: () => new Promise((resolve) => (finish = resolve)), confirm } });
+    worker.say({ v, type: 'ready' });
+    worker.onerror?.({ message: 'died' });
+    expect(await codeOf(promise)).toBe('worker-failed');
+    finish(REPORT);
+    await tick();
+    expect(worker.posted).toEqual([]);
+  });
+});
+
+describe('importXlsxInWorker: the stall timer while the person is asked', () => {
+  beforeEach(() => jest.useFakeTimers({ doNotFake: ['setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'performance', 'Date', 'hrtime'] }));
+  afterEach(() => jest.useRealTimers());
+
+  it('does not run while the question is open or the scan runs on this thread, and starts again after', async () => {
+    const worker = new FakeWorker();
+    let answer!: (yes: boolean) => void;
+    const outcome = importXlsxInWorker(new Uint8Array(1), {
+      createWorker: () => worker,
+      stallTimeoutMs: 1000,
+      scan: { local: LOCAL.local, confirm: () => new Promise<boolean>((resolve) => (answer = resolve)) },
+    }).then(
+      () => 'ok',
+      (e: ImportError) => e
+    );
+    worker.say({ v, type: 'ready', scan: true });
+    worker.say({ v, type: 'loss', report: REPORT });
+    await jest.advanceTimersByTimeAsync(600_000);
+    expect(worker.terminated).toBe(0);
+    answer(true);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(worker.posted[1]).toEqual({ v, type: 'go' });
+    await jest.advanceTimersByTimeAsync(1100);
+    expect(((await outcome) as ImportError).code).toBe('worker-failed');
+    let finish!: (report: typeof REPORT) => void;
+    const slow = new FakeWorker();
+    const second = importXlsxInWorker(new Uint8Array(1), { createWorker: () => slow, stallTimeoutMs: 1000, startTimeoutMs: 1000, scan: { local: () => new Promise((resolve) => (finish = resolve)) } }).then(
+      () => 'ok',
+      (e: ImportError) => e
+    );
+    slow.say({ v, type: 'ready' });
+    await jest.advanceTimersByTimeAsync(600_000);
+    expect(slow.terminated).toBe(0);
+    finish(REPORT);
+    await jest.advanceTimersByTimeAsync(1100);
+    expect(((await second) as ImportError).code).toBe('worker-failed');
   });
 });
