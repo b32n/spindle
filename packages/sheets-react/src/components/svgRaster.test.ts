@@ -483,6 +483,10 @@ describe('SvgRasters.warmUp: one tiny picture with an arc and a clip, painted on
   });
 
   describe('a warm-up that never settles is given up after WARM_UP_TIMEOUT_MS', () => {
+    it('the bound is a short design constant: a stuck picture holds the paints of the page for at most a second', () => {
+      expect(WARM_UP_TIMEOUT_MS).toBeGreaterThan(0);
+      expect(WARM_UP_TIMEOUT_MS).toBeLessThanOrEqual(1000);
+    });
     beforeEach(() => jest.useFakeTimers());
     afterEach(() => jest.useRealTimers());
     const flush = async () => {

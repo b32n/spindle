@@ -1205,7 +1205,7 @@ test.describe('sheets: file open / download round-trips', () => {
       const svg = make(n);
       expect.soft(admittedAt(svg, box[0] * box[1]), name).toBe(!refused);
       if (refused) continue;
-      // each family on FIVE fresh contexts and pages in turn (an engine's glyph and gradient caches are cold: the first paint is the one a user sees), nothing warmed up: the five cold times are recorded; every one must be under 250 ms (the bound), and the median is the calibration output (166 ms on WebKit, the 250 ms bound with a margin of 1.5), printed and annotated, not asserted (a shared runner swings 2 to 4 times on the same content)
+      // each family on FIVE fresh contexts and pages in turn (an engine's glyph and gradient caches are cold: the first paint is the one a user sees; the page warms up the browser's first arc and clip paint at idle, which is product behaviour, and the gate adds no warm-up of its own): the five cold times are recorded; every one must be under 250 ms (the bound), and the median is the calibration output (166 ms on WebKit, the 250 ms bound with a margin of 1.5), printed and annotated, not asserted (a shared runner swings 2 to 4 times on the same content)
       const times: number[] = [];
       for (let k = 0; k < COLD_RUNS; k++) {
         const fresh = await browser.newContext();

@@ -1,4 +1,5 @@
 describe('ObjectOverlay starts the warm-up of the first paint of an arc and a clip', () => {
+  afterEach(() => jest.restoreAllMocks());
   it('asks the rasteriser of the page for it once when it is loaded, and not again when it is required again', () => {
     let calls = 0;
     jest.isolateModules(() => {
