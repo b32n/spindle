@@ -535,6 +535,9 @@ export async function importFromXlsx(
   stage = 'load';
   meter.done = 0;
   const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true, consumeData: !holdCells }, pace, meter);
+  // the swap and what follows it (the grid's listeners, the merges, the filters, the notes) are a task of their own, not the tail of the last slice of the build; a cancel here still leaves the workbook as it was
+  await pace.pause();
+  pace.resumed?.();
   cancelled();
   workbook._adoptStaged(staged);
   const toRef = namesBecomingRef(data.names ?? [], workbook);

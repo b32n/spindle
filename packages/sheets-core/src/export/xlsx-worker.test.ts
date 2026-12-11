@@ -235,6 +235,28 @@ describe('the build of the model', () => {
     expect(wb.getData().sheets).toHaveLength(3);
   });
 
+  it('is stopped by a cancel in the pause before the swap (the last report of the build), the workbook untouched', async () => {
+    const bytes = await book(1100);
+    const wb = new WorkbookImpl('d', 'D');
+    wb.getSheet().setCellValue(0, 0, 'mine');
+    const before = JSON.stringify(wb.getData());
+    let reports = 0;
+    await importFromXlsx(bytes, new WorkbookImpl('c', 'C'), { sliceMs: 0, onProgress: (p) => p.phase === 'build' && reports++ });
+    const controller = new AbortController();
+    let seen = 0;
+    await expect(
+      importFromXlsx(bytes, wb, {
+        sliceMs: 0,
+        signal: controller.signal,
+        onProgress: (p) => {
+          if (p.phase === 'build' && ++seen === reports) controller.abort();
+        },
+      })
+    ).rejects.toMatchObject({ name: 'ImportError', code: 'cancelled' });
+    expect(seen).toBe(reports);
+    expect(JSON.stringify(wb.getData())).toBe(before);
+  });
+
   it('ignores a progress callback that throws, and a negative or non-finite sliceMs is the default', async () => {
     const bytes = await book(1100);
     for (const sliceMs of [-1, NaN, Infinity]) {
