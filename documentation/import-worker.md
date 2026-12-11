@@ -36,6 +36,8 @@ Pass a stable reference (a module-level function) or `null`: the open handler de
 bundler, as in every other entry of the packages; nothing is inlined and nothing is fetched at run time, so it needs no `blob:` or `unsafe-eval` allowance, only a `worker-src` that allows your own origin. This was checked with Vite only. The
 sheets demo (`examples/sheets-demo`) uses the default; `?importWorker=0` is its opt-out and `?importWorker=explicit` makes the worker itself with `?worker`.
 
+**The warm-up.** When the toolbar offers Open, the editor loads the reader and, when no `createImportWorker` was given, starts its own worker once and stops it as soon as it says it is ready (`warmImportWorker`; nothing is started for a host's factory, for `null` or where there is no `Worker`). A browser can hold the page's thread for 100 to 300 ms the first time a page loads a worker's script (measured in WebKit with the sheets demo's development server, where the script's modules are fetched one by one; a worker made from a blob costs nothing and the second start of the same script costs the page nothing), so that cost is paid while the page is idle and not in the middle of the first Open of a big file. A host that makes its own worker may call its factory once at idle for the same effect. It is one more worker thread for a moment, not a standing one.
+
 Outside the editor:
 
 ```ts
