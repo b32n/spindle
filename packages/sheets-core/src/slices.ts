@@ -45,7 +45,7 @@ export async function runPaced<T>(steps: Steps<T>, pace: Pace): Promise<T> {
 }
 
 /** The length of a slice of the editor's open, in milliseconds: with the work between two checks it keeps every task of the open far below 200 ms (the launch bar), and the pauses cost a few percent. */
-export const SLICE_MS = 12;
+export const SLICE_MS = 5;
 
 /** A task of its own: a `MessageChannel` message where there is one (no timer clamp, unlike a nested `setTimeout`), a timer without it. */
 export function pauseTask(): Promise<void> {

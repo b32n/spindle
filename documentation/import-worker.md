@@ -7,7 +7,7 @@ the workbook is replaced. The work is cut three ways:
 | --- | --- | --- |
 | The loss scan (`detectXlsxLoss`: what the file holds that the editor cannot take) and the read (the zip, the XML, the cells) | **in a Web Worker** | off the page's thread; the scan asks the editor's formula engine, so the worker is the script of `@b32nio/spindle-sheets-core` that carries it |
 | Putting the cells back together from the worker's chunks | the page, one chunk to a task | a chunk is 5,000 cells (a task of tens of milliseconds) |
-| Building the editor's model (`toWorkbookData`, `setData`: the cells, the formula graph) | the page, **in slices** | the loops are generators that `yield` every 1,024 cells; the work stops for the event loop when a slice has used 12 ms; it is built on a workbook of its own and swapped in in one step |
+| Building the editor's model (`toWorkbookData`, `setData`: the cells, the formula graph) | the page, **in slices** | the loops are generators that `yield` every 1,024 cells; the work stops for the event loop when a slice has used 5 ms; it is built on a workbook of its own and swapped in in one step |
 
 **The worker is the default** for a host that does not opt out. `importXlsxInWorker` (`@b32nio/spindle-io/xlsx`) is the part that runs `importXlsx` in a worker (the same reader, the same limits, the same result);
 `importFromXlsx` (`@b32nio/spindle-sheets-core`) adds the scan, the question and the build; the editor's Open (`openFile` in `@b32nio/spindle-sheets-react`) is the flow around them.
@@ -65,7 +65,7 @@ const { warnings, loss } = await importFromXlsx(bytes, workbook, {
 | `memoryBudget` | Bytes the import may spend on cells; see below. |
 | `chunkCells` | Cells in one message: a whole number from 1 to 1,000,000 (default 5,000). |
 | `credit` | Cell chunks the worker may have posted that the page has not taken (1 to 1,024, default 4). |
-| `sliceMs` | How long the build may hold the thread before it returns to the event loop (default 12; a negative or non-finite value is the default). The time is checked every 1,024 cells, so a slice is this long plus a few milliseconds of work. |
+| `sliceMs` | How long the build may hold the thread before it returns to the event loop (default 5; a negative or non-finite value is the default). The time is checked every 1,024 cells, so a slice is this long plus a few milliseconds of work. |
 | `startTimeoutMs` / `stallTimeoutMs` | 10 s for the worker to start (then the calling thread reads); 60 s of silence from a started worker before the import fails. Every message from the worker starts the wait again; **the wait is not running while the person is asked** (or while the page scans itself). |
 
 ## The bytes: moved or copied
@@ -120,7 +120,7 @@ asks for is `slim`.
 ## The build of the model, in slices
 
 `importFromXlsx` turns the read result into the editor's model on the page's thread, as work that can pause: `toWorkbookData` and `WorkbookImpl.setData` are written once, as generators with a `yield` in the loops that grow with the cells (the conversion of each cell, the restoring of each cell into its sheet, the registering of each formula in the
-dependency graph and the evaluation of the ones that must be). `setData` runs them to the end; the open runs them with a pace (`slices.ts`): after 12 ms of work the loop returns to the event loop through a `MessageChannel` message (a task of its own, with no timer clamp), so painting, input and the progress notice get their turn, and a Cancel is seen
+dependency graph and the evaluation of the ones that must be). `setData` runs them to the end; the open runs them with a pace (`slices.ts`): after 5 ms of work the loop returns to the event loop through a `MessageChannel` message (a task of its own, with no timer clamp), so painting, input and the progress notice get their turn, and a Cancel is seen
 between two slices. The model is built on a **workbook of its own** (`_loadStaged`) and replaces the live one in one step (`_adoptStaged`: the sheets, the formula graph, the names, the pools and the settings are taken over, the listeners are the live workbook's, the changes are announced), so a cancel, a failure or a worker that dies leaves the editor exactly as it was, and the person can keep working in the old
 workbook while the new one is built. The file's cells are let go as the editor's are made (the reader's result, then the model's data), so the build does not hold them twice.
 

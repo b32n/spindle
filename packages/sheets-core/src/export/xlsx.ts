@@ -400,7 +400,7 @@ export type ImportFromXlsxOptions = Omit<ImportInWorkerOptions, 'scan' | 'onProg
    */
   confirmLoss?: (report: ImportLossReport) => boolean | Promise<boolean>;
   /**
-   * How long, in milliseconds, the build of the model may hold the page's thread before it returns to the event loop (default 12, `SLICE_MS`; a negative or non-finite value is the default). The build checks the
+   * How long, in milliseconds, the build of the model may hold the page's thread before it returns to the event loop (default 5, `SLICE_MS`; a negative or non-finite value is the default). The build checks the
    * time every 1,024 cells, so a slice is this long plus that much work: about 1 to 3 ms on a desktop, more on a slow device. A smaller value paints more often and takes a little longer.
    */
   sliceMs?: number;
