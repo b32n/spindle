@@ -1,5 +1,5 @@
 import type { DetectXlsxLossOptions, ImportLossItem, ImportLossReport, SpreadsheetExportMetadata, XlsxWorkbookInfo } from '@b32nio/spindle-shared/export/xlsx';
-import type { ImportInWorkerOptions } from '@b32nio/spindle-io/xlsx';
+import type { ImportInWorkerOptions, ImportProgress, ImportScan } from '@b32nio/spindle-io/xlsx';
 
 // The XLSX reader/writer lives in the separate @b32nio/spindle-io package; load it on first use so
 // hosts that never open or save the format don't pay for its dependencies.
@@ -20,24 +20,23 @@ import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedN
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
+import { SLICE_CELLS, openPace, runPaced, type Steps } from '../slices';
 import type { SheetImpl } from '../sheet';
 import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT_CHARS, MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
-import { toExcelNumberFormatCode, normalizeExcelNumberFormatCode } from './xlsx-number-format';
-import { isFaithfulFormatCode, type DateSystem } from '../number-format';
+import { toExcelNumberFormatCode } from './xlsx-number-format';
+import type { DateSystem } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
-import { getRegisteredFunctionNames } from '../formula-parser/functions';
 import { toEditorThread, toFileThread } from './xlsx-comments';
 import { exportSheetNames, renameSheetsInFormulaText } from './xlsx-sheet-names';
 import { unfollowedKept } from '../kept-resolve';
 import { anchorSheets, keptAnchorItem, keptForExport, opaqueDroppedItems, opaqueOfResult, roomObjectsItem, roomPartsItem } from './xlsx-opaque';
 import { foldSheetName } from '../sheet-names';
-import { MAX_CF_FORMULA_CHARS } from '../conditional-format';
-import { cfCutItem, cfFormulaUsable, exportCfBlocks, importCfBlocks, mapCfBlockFormulas, roomCfItem } from './xlsx-conditional-format';
-import { MAX_DV_FORMULA_CHARS } from '../data-validation';
+import { cfCutItem, exportCfBlocks, importCfBlocks, mapCfBlockFormulas, roomCfItem } from './xlsx-conditional-format';
 import { dvCutItem, exportDvRules, importDvRules, mapDvFormulaTexts, roomDvItem } from './xlsx-data-validation';
+import { lossOptionsFor } from './xlsx-loss-options';
 import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
@@ -379,7 +378,20 @@ function toFileValue(value: SpreadsheetCell['value']): SpreadsheetCell['value'] 
  * `ImportInWorkerOptions`; with no `createWorker` the file is read on the calling thread), and whether to recalculate every formula the engine can evaluate instead of
  * keeping the results the file saved.
  */
-export type ImportFromXlsxOptions = ImportInWorkerOptions & {
+export type ImportFromXlsxOptions = Omit<ImportInWorkerOptions, 'scan' | 'onProgress'> & {
+  /** Called as the import advances: the worker's phases (`ImportProgress`: `start`, `scan`, `cells`, `finish`) and then the build of the model (`ImportBuildProgress`). A throw from it is ignored. */
+  onProgress?: (progress: ImportProgress | ImportBuildProgress) => void;
+  /**
+   * Asked once the loss scan has found what the file would lose, before anything is read (the editor's dialog): `true` goes on, `false` ends the import with an `ImportError` whose
+   * `code` is `declined` (nothing was read or changed). The report is what `inspectXlsx` gives (with the room note when the workbook is shared). Absent: the import goes on. The scan runs
+   * once, here, where it is cheapest: in the worker, beside the read, when the worker script is the one of this package (`@b32nio/spindle-sheets-core/import-worker`); else on this thread.
+   */
+  confirmLoss?: (report: ImportLossReport) => boolean | Promise<boolean>;
+  /**
+   * How long, in milliseconds, the build of the model may hold the page's thread before it returns to the event loop (default 12, `SLICE_MS`; a negative or non-finite value is the default). The build checks the
+   * time every 1,024 cells, so a slice is this long plus that much work: about 1 to 3 ms on a desktop, more on a slow device. A smaller value paints more often and takes a little longer.
+   */
+  sliceMs?: number;
   /**
    * Recalculate every formula the engine can evaluate on load (default `false`: the file's saved results are shown and a formula
    * is recalculated when a precedent changes or the user edits it). A formula the engine cannot evaluate keeps its saved
@@ -400,6 +412,20 @@ export type ImportFromXlsxOptions = ImportInWorkerOptions & {
    */
   maxStyles?: number;
 };
+
+/**
+ * How far the build of the workbook's model has got once the file is read (`onProgress`): `model` converts the file's cells into the editor's, `load` puts them in a workbook of its own,
+ * `done` of `total` cells. Both run in slices of a few milliseconds, between which the page paints and takes input; a cancel stops the build between slices and leaves the workbook as it was.
+ */
+export interface ImportBuildProgress {
+  phase: 'build';
+  stage: 'model' | 'load';
+  done: number;
+  total: number;
+}
+
+/** The `code` of the error `importFromXlsx` throws when `confirmLoss` says no. */
+export const IMPORT_DECLINED = 'declined';
 
 /**
  * Replace `workbook`'s entire contents with what's in the xlsx file at
@@ -423,20 +449,45 @@ export async function importFromXlsx(
   // (a room that has been replaced as often as it can be refuses before anything is read or changed)
   workbook._assertRoomReplaceable();
   const io = await loadIo();
-  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, ...readerOptions } = options;
+  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, confirmLoss, sliceMs, onProgress, ...readerOptions } = options;
   const maxStyles = resolveMaxStyles(maxStylesOption);
-  // the importer is the one that refuses unsafe files (an `ImportError`), so it goes first: no point scanning what is refused
-  const result = await io.importXlsxInWorker(bytes, readerOptions);
+  const inRoom = workbook.getCollabHandle() !== null;
+  const tell = (progress: ImportProgress | ImportBuildProgress): void => {
+    try {
+      onProgress?.(progress);
+    } catch {
+      // a host's callback is not the import's business
+    }
+  };
+  // the scan runs first, once, before anything is read (the person is asked what the file would lose, and a no costs nothing): beside the read in a worker that carries the engine, else here
+  let detected: ImportLossReport | undefined;
+  let declined = false;
+  const scan: ImportScan = {
+    local: (scanned, progress) => io.detectXlsxLoss(scanned, { ...lossOptions(io), onSheet: progress }),
+    confirm: async (report) => {
+      detected = report;
+      if (confirmLoss === undefined) return true;
+      declined = !(await confirmLoss(inRoom ? withRoomNote(report) : { ...report, items: [...report.items] }));
+      return !declined;
+    },
+  };
+  // the importer is the one that refuses unsafe files (an `ImportError`): a file it refuses is refused after the question, as it was
+  let result: SpreadsheetImportResult;
+  try {
+    result = await io.importXlsxInWorker(bytes, { ...readerOptions, scan, onProgress: tell });
+  } catch (e) {
+    if (declined) throw Object.assign(new Error('The import was declined.'), { name: 'ImportError', code: IMPORT_DECLINED });
+    throw e;
+  }
   // (the signal is the caller's: past the read it still ends the import, before anything is changed)
   const cancelled = (): void => {
     if (readerOptions.signal?.aborted) throw new io.ImportError('cancelled', 'The import was cancelled.');
   };
   cancelled();
-  const detected = await io.detectXlsxLoss(bytes, lossOptions(io));
-  cancelled();
-  // what the import limits cut is only known to the reader, so its items join the detector's: the host gets one report
-  const withLimits: ImportLossReport = result.limitLoss?.length ? { ...detected, items: [...detected.items, ...result.limitLoss] } : detected;
-  const loss = workbook.getCollabHandle() === null ? withLimits : withRoomNote(withLimits);
+  // what the import limits cut is only known to the reader, so its items join the detector's: the host gets one report (the scan's own report is not changed: the host was shown it)
+  const found = detected as unknown as ImportLossReport;
+  const withLimits: ImportLossReport = { ...found, items: result.limitLoss?.length ? [...found.items, ...result.limitLoss] : [...found.items] };
+  const loss = inRoom ? withRoomNote(withLimits) : withLimits;
   // what the reader would have kept as written and could not (not valid, executable, in the way of the notes) is told too
   loss.items.push(...opaqueDroppedItems(result.opaqueDropped));
   // setData() replaces the whole workbook; a file with no worksheets (e.g. a zip that isn't
@@ -445,15 +496,32 @@ export async function importFromXlsx(
   const warnings = [...result.warnings];
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden, filtered } = toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
-    if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
-  });
+  // the model is built in slices (the page paints and takes input between them) and a cancel stops it between two: nothing of the workbook has been touched until the last step
+  const meter: BuildMeter = { done: 0, total: result.sheets.reduce((n, sheet) => n + sheet.cells.size, 0) };
+  let stage: ImportBuildProgress['stage'] = 'model';
+  const pace = openPace(
+    () => {
+      cancelled();
+      tell({ phase: 'build', stage, done: meter.done, total: meter.total });
+    },
+    typeof sliceMs === 'number' && Number.isFinite(sliceMs) && sliceMs >= 0 ? sliceMs : undefined
+  );
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden, filtered } = await runPaced(
+    toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
+      if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
+    }, meter),
+    pace
+  );
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
   if (spanBudgetCut > 0) loss.items.push(spanBudgetItem(spanBudgetCut, maxArrayCells));
   loss.items.push(...styleCutItems(styleCuts, maxStyles));
   if (allHidden) loss.items.push(ALL_HIDDEN_ITEM);
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
-  workbook.setData(data, { keepCachedValues: recalculateOnLoad !== true });
+  stage = 'load';
+  meter.done = 0;
+  const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true }, pace, meter);
+  cancelled();
+  workbook._adoptStaged(staged);
   const toRef = namesBecomingRef(data.names ?? [], workbook);
   if (toRef.count > 0) loss.items.push(missingSheetItem(toRef));
   // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
@@ -569,28 +637,9 @@ export function withRoomNote(report: ImportLossReport): ImportLossReport {
   return { ...report, items: [...report.items, item] };
 }
 
-/**
- * True when a number format code survives import and export unchanged (a structured type or `custom` with the
- * verbatim code, see `fromExcelNumberFormatCode`) and the engine displays it the way Excel does. Only codes the
- * engine cannot read (an Excel-invalid code, a non-Gregorian calendar, `[DBNum1]`) or would show with another
- * language's month and day names are left: they are kept verbatim but shown in General or in English.
- */
-function isNumberFormatExact(code: string): boolean {
-  return isFaithfulFormatCode(normalizeExcelNumberFormatCode(code));
-}
-
 /** What the detector needs to know about this editor: its function catalog and its number-format mapping. */
 function lossOptions(io: IoXlsx, detail?: DetectXlsxLossOptions['detail']): DetectXlsxLossOptions {
-  return {
-    detail,
-    knownFunctions: getRegisteredFunctionNames(),
-    isNumberFormatExact,
-    isFormulaEvaluable: (formula, usableNames) => isFormulaEvaluable(io.fromFileFormula(formula), usableNames),
-    isCfFormulaUsable: (formula) => cfFormulaUsable(io.fromFileFormula(formula)),
-    maxCfFormulaChars: MAX_CF_FORMULA_CHARS,
-    maxDvFormulaChars: MAX_DV_FORMULA_CHARS,
-    isDefinedNameSupported: ({ name, ref }) => definedNameSupport(io.fromFileFormula(ref), isKeptBuiltinName(name)),
-  };
+  return lossOptionsFor(io.fromFileFormula, detail);
 }
 
 /**
@@ -604,14 +653,28 @@ export function inspectXlsx(bytes: Uint8Array, options: { detail?: 'summary' | '
     .then((report) => (options.inRoom === true ? withRoomNote(report) : report));
 }
 
-function toWorkbookData(
+/** The model the file makes (`toWorkbookData`) and what the import reports from it. */
+interface BuiltModel {
+  data: WorkbookData;
+  sheetIds: string[];
+  spanBudgetCut: number;
+  styleCuts: StyleImport['cut'];
+  legacy: Array<LegacyArray & { sheetIndex: number }>;
+  named: Array<NamedFormula & { sheetIndex: number }>;
+  limited: Map<number, number>;
+  allHidden: boolean;
+  filtered: FiltersIn[];
+}
+
+function* toWorkbookData(
   result: SpreadsheetImportResult,
   workbook: WorkbookImpl,
   io: IoXlsx,
   maxArrayCells: number,
   maxStyles: number,
-  warn: (message: string) => void
-): { data: WorkbookData; sheetIds: string[]; spanBudgetCut: number; styleCuts: StyleImport['cut']; legacy: Array<LegacyArray & { sheetIndex: number }>; named: Array<NamedFormula & { sheetIndex: number }>; limited: Map<number, number>; allHidden: boolean; filtered: FiltersIn[] } {
+  warn: (message: string) => void,
+  meter: BuildMeter
+): Steps<BuiltModel> {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
   const styles = new StyleImport(stylePool, formatPool, maxStyles);
@@ -623,15 +686,16 @@ function toWorkbookData(
   const legacy: Array<LegacyArray & { sheetIndex: number }> = [];
   const named: Array<NamedFormula & { sheetIndex: number }> = [];
   const filtered: FiltersIn[] = [];
-  const sheets: SheetData[] = result.sheets.map((sheet, i) => {
-    const converted = toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi, (result.workbook as XlsxWorkbookInfo).date1904 ? 1904 : 1900);
+  const sheets: SheetData[] = [];
+  for (const [i, sheet] of result.sheets.entries()) {
+    const converted = yield* toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi, (result.workbook as XlsxWorkbookInfo).date1904 ? 1904 : 1900, meter);
     filtered.push(converted.filtered);
     spanBudgetCut += converted.spanBudgetCut;
     if (converted.limited > 0) limited.set(i, converted.limited);
     for (const array of converted.legacy) legacy.push({ ...array, sheetIndex: i });
     for (const formula of converted.named) named.push({ ...formula, sheetIndex: i });
-    return converted.data;
-  });
+    sheets.push(converted.data);
+  }
 
   // a workbook shows at least one sheet: when the file hides them all (or the only one that has a tab is a chart sheet, which is not
   // read) the first is shown, and that is reported
@@ -751,7 +815,13 @@ export const DEFAULT_MAX_ARRAY_CELLS = 1_000_000;
 /** Warnings about array ranges that do not start at their cell that an import lists before it only counts the rest. */
 const MAX_ARRAY_WARNINGS = 20;
 
-function toSheetData(
+/** How far the model build has got, for the notice the person reads: the cells converted so far of all the file's. Updated by the build, read by the host between slices. */
+export interface BuildMeter {
+  done: number;
+  total: number;
+}
+
+function* toSheetData(
   sheet: SpreadsheetSheet,
   id: string,
   styles: StyleImport,
@@ -760,16 +830,25 @@ function toSheetData(
   warn: (message: string) => void,
   usable: ReadonlySet<string>,
   multi: ReadonlySet<string>,
-  dateSystem: DateSystem
-): { data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number; filtered: FiltersIn } {
+  dateSystem: DateSystem,
+  meter: BuildMeter
+): Steps<{ data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number; filtered: FiltersIn }> {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
   let maxCol = 0;
   const arrays: Array<{ row: number; col: number; rows: number; cols: number; cell: Cell }> = [];
   const named: NamedFormula[] = [];
   let limited = 0;
+  // (a cell is a turn of the loop and a formula, which is parsed to see whether the engine can calculate it, about sixteen: the slice is cut by that weight)
+  let weight = 0;
 
   for (const [key, spreadsheetCell] of sheet.cells) {
+    weight += spreadsheetCell.formula ? 16 : 1;
+    if (weight >= SLICE_CELLS) {
+      weight = 0;
+      yield;
+    }
+    meter.done++;
     const [rowStr, colStr] = key.split(':');
     maxRow = Math.max(maxRow, Number(rowStr));
     maxCol = Math.max(maxCol, Number(colStr));
@@ -847,9 +926,22 @@ function toSheetData(
     // what the file saved over a legacy array's range: the engine's result is held to it once the workbook has evaluated it (a dynamic
     // array is not: the file's spill is what Excel evaluated, but a file with no results of its own saves zeros, so the engine's spill replaces it)
     if (!cell.arraySpan?.spill) {
-      byKey ??= new Map(cells.map(({ key, cell: c }) => [key, c]));
+      if (byKey === undefined) {
+        byKey = new Map();
+        for (const { key, cell: c } of cells) {
+          byKey.set(key, c);
+          if (++weight >= SLICE_CELLS) {
+            weight = 0;
+            yield;
+          }
+        }
+      }
       const saved: Array<Array<Cell | undefined>> = [];
       for (let r = 0; r < rows; r++) {
+        if ((weight += cols) >= SLICE_CELLS) {
+          weight = 0;
+          yield;
+        }
         const line: Array<Cell | undefined> = [];
         for (let c = 0; c < cols; c++) line.push(r + c === 0 ? undefined : byKey.get(`${row + r}:${col + c}`));
         saved.push(line);
@@ -860,12 +952,26 @@ function toSheetData(
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) if (r + c > 0) cleared.add(`${row + r}:${col + c}`);
     } else {
       for (const { key } of cells) {
+        if (++weight >= SLICE_CELLS) {
+          weight = 0;
+          yield;
+        }
         const [r, c] = key.split(':').map(Number);
         if (r >= row && r < row + rows && c >= col && c < col + cols && r + c > row + col) cleared.add(key);
       }
     }
   }
-  const kept = cleared.size === 0 ? cells : cells.filter(({ key, cell }) => !(cleared.has(key) && !cell.formula));
+  let kept = cells;
+  if (cleared.size > 0) {
+    kept = [];
+    for (const entry of cells) {
+      if (!(cleared.has(entry.key) && !entry.cell.formula)) kept.push(entry);
+      if (++weight >= SLICE_CELLS) {
+        weight = 0;
+        yield;
+      }
+    }
+  }
 
   const config: SheetData['config'] = {
     frozenRows: sheet.frozenRows,

@@ -29,7 +29,7 @@ export interface ImportProgress {
   sheetsTotal: number | undefined;
   /** Cells received over all sheets. */
   cells: number;
-  /** `true` when the import runs on the calling thread (no worker was supplied, or it could not start). */
+  /** `true` when the calling thread does this work: it reads (no worker was supplied, or it could not start), or, for a `scan` event, it scans (the worker has no scan: `ImportScan.local`). */
   mainThread: boolean;
 }
 
@@ -118,7 +118,7 @@ export async function importXlsxInWorker(bytes: Uint8Array, options: ImportInWor
         state,
         transferBytes: transferBytes === true,
         credit,
-        report: (p) => report(p, false),
+        report,
       });
       if (outcome !== 'unavailable') return outcome;
     }
@@ -175,7 +175,7 @@ interface ViaWorker {
   state: ScanState;
   transferBytes: boolean;
   credit: number | undefined;
-  report: Report;
+  report: (progress: Omit<ImportProgress, 'mainThread'>, mainThread: boolean) => void;
 }
 
 /** Whether `buffer` can be moved to a worker: an `ArrayBuffer` of any realm (a shared one is shared, not moved). */
@@ -246,7 +246,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
       const asked = o.scan !== undefined && o.state.report === undefined;
       if (asked && !canScan) {
         wait();
-        await scanHere(bytes, o.scan, o.state, o.signal, o.report);
+        await scanHere(bytes, o.scan, o.state, o.signal, (p) => o.report(p, true));
         if (over) return;
         resume();
       }
@@ -267,7 +267,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
           ...(scanning ? { scan: true, hold: o.scan?.confirm !== undefined } : {}),
         },
       };
-      o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 });
+      o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 }, false);
       try {
         worker.postMessage(request, move ? [own.buffer] : undefined);
         sent = true;
@@ -297,7 +297,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
             sheetsDone: message.sheetsDone,
             sheetsTotal: message.sheetsTotal,
             cells: 0,
-          });
+          }, false);
           return;
         case 'loss': {
           if (!scanning || o.state.report !== undefined || !isLossReport(message.report)) throw new ImportError('worker-failed', 'The import worker sent a loss report that is not one.');
@@ -332,7 +332,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
             sheetsDone: assembler.sheetsDone,
             sheetsTotal: assembler.total,
             cells: assembler.cellsReceived,
-          });
+          }, false);
           // (the page has the chunk: the worker may send another)
           worker.postMessage({
             v: PROTOCOL_VERSION,
@@ -350,7 +350,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
             sheetsDone: assembler.sheetsDone,
             sheetsTotal: assembler.sheetsDone,
             cells: assembler.cellsReceived,
-          });
+          }, false);
           settle(() => resolve(result));
           return;
         }

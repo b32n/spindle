@@ -110,6 +110,7 @@ import {
   type StableCellRef,
 } from './formula-parser/stable-ast';
 import { shiftFormulaRefs, type StructuralEdit } from './formula-parser/ref-shift';
+import { SLICE_CELLS, runPaced, runToEnd, type Pace, type Steps } from './slices';
 
 /** The text of all the definitions of a workbook that is read: a hostile document or peer cannot make a load cost more. */
 const MAX_NAME_TEXT_TOTAL = 4_000_000;
@@ -2638,6 +2639,63 @@ export class WorkbookImpl implements Workbook {
    * Set complete workbook data from serialized data
    */
   setData(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean } = {}): void {
+    runToEnd(this.loadSteps(data, options));
+  }
+
+  /**
+   * @internal The editor's open (`importFromXlsx`): builds `data` into a workbook of its own, in slices (`pace`: the page keeps painting and a throw from `pace.resumed` stops it), and
+   * leaves this one as it is, so a cancel or a failure changes nothing. `_adoptStaged` then makes this workbook that one in one step. The result is what `setData(data, options)`
+   * would have made (the same code runs; a test compares the two).
+   */
+  async _loadStaged(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean }, pace: Pace, meter?: { done: number }): Promise<WorkbookImpl> {
+    const staged = new WorkbookImpl(this.id, this.name);
+    staged.circularReferenceMode = this.circularReferenceMode;
+    await runPaced(staged.loadSteps(data, options, meter), pace);
+    return staged;
+  }
+
+  /**
+   * @internal Makes this workbook what `staged` (from `_loadStaged`) is, as `setData` would have left it: the sheets, the formula graph, the names, the pools and the document's settings are
+   * taken over, the undo history is cleared, the sheets are wired to this workbook (their listeners were the staged workbook's) and the changes are announced. `staged` is not used again.
+   */
+  _adoptStaged(staged: WorkbookImpl): void {
+    this.sheets = staged.sheets;
+    this.formulaSheetIds.clear();
+    this.names.replaceWith(staged.names);
+    this.formulaGraph = staged.formulaGraph;
+    this.spillIndexes = staged.spillIndexes;
+    this.spillSeeds = staged.spillSeeds;
+    this.circularSeen = [];
+    this.stylePool.clear();
+    (this.stylePool as StylePool).load(Object.fromEntries(staged.stylePool.getAllStyles()));
+    (this.formatPool as FormatPool).load(Object.fromEntries(staged.formatPool.getAllFormats()));
+    this.undoStack.length = 0;
+    this.redoStack.length = 0;
+    this.id = staged.id;
+    this.name = staged.name;
+    this.activeSheetId = staged.activeSheetId;
+    this.defaultRowHeight = staged.defaultRowHeight;
+    this.defaultColWidth = staged.defaultColWidth;
+    this.date1904 = staged.date1904;
+    this.calcSettings = staged.calcSettings;
+    this.opaque = staged.opaque;
+    this.keptGeneration++;
+    this.opaqueParts = staged.opaqueParts;
+    this.claimedNames = staged.claimedNames;
+    for (const sheet of this.sheets.values()) {
+      this.attachStructureListenerIfNeeded(sheet as SheetImpl);
+      this.wireCommentListener(sheet as SheetImpl);
+    }
+    this.events.emit('workbookChange', {});
+    this.events.emit('sheetChange', { sheetId: this.activeSheetId });
+    this.events.emit('cellSelection', { selection: this.selection });
+  }
+
+  /**
+   * `setData` as work that can pause (`slices.ts`): the same code, with a `yield` in the loops that grow with the cells, so the editor's open runs it in slices (on a
+   * workbook of its own, `_loadStaged`) and `setData` runs it to the end.
+   */
+  private *loadSteps(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean }, meter?: { done: number }): Steps {
     // Clear existing state
     this.sheets.clear();
     this.formulaSheetIds.clear();
@@ -2721,7 +2779,12 @@ export class WorkbookImpl implements Workbook {
       }
 
       // 3. Restore cells.
+      let restored = 0;
       for (const { key, cell } of sheetData.cells) {
+        if (++restored % SLICE_CELLS === 0) {
+          if (meter) meter.done += SLICE_CELLS;
+          yield;
+        }
         const cellToStore = { ...cell };
         // (a link is rebuilt: a peer or a saved document can hold anything there)
         if ('hyperlink' in cellToStore) {
@@ -2862,7 +2925,7 @@ export class WorkbookImpl implements Workbook {
     }
 
     // Rebuild formula graph and evaluate formulas
-    this.rebuildFormulaGraph(options.keepCachedValues === true);
+    yield* this.rebuildFormulaGraphSteps(options.keepCachedValues === true);
 
     // Emit change events
     this.events.emit('workbookChange', {});
@@ -2945,16 +3008,23 @@ export class WorkbookImpl implements Workbook {
   /**
    * Rebuild formula graph from current cells and evaluate all formulas
    */
-  private rebuildFormulaGraph(keepCachedValues: boolean): void {
+  private *rebuildFormulaGraphSteps(keepCachedValues: boolean): Steps {
     const resolver = this.buildSheetResolver();
     // With `keepCachedValues` (an imported file) a formula that has a saved result keeps it and is marked clean: it is
     // recalculated when a precedent changes, not on load. Volatile formulas and array/spill anchors are still evaluated
     // (a volatile result is stale by nature; the spill overlay exists only by evaluating its anchor), after every node is registered.
     const evaluateNow: Array<[string, number, number]> = [];
+    // (a cell costs a turn of the loop, a formula that is parsed and registered about sixteen: the slice is cut by that weight)
+    let weight = 0;
     for (const [sheetId, sheet] of this.sheets.entries()) {
       for (const [row, col, cell] of sheet.entries()) {
+        if ((weight += 1) >= SLICE_CELLS) {
+          weight = 0;
+          yield;
+        }
         // a cached-only formula has no AST and no graph node: its saved result is its value
         if ((!cell.formula && !cell.formulaAst) || cell.cachedOnly) continue;
+        weight += 15;
         let ast = cell.formulaAst;
         if (!ast && cell.formula) {
           const parsed = this.formulaParser.parse(cell.formula, row, col);
@@ -2976,7 +3046,11 @@ export class WorkbookImpl implements Workbook {
       }
     }
     this.circularSeen = [];
-    for (const [sheetId, row, col] of evaluateNow) this.evaluateFormula(sheetId, row, col);
+    let evaluated = 0;
+    for (const [sheetId, row, col] of evaluateNow) {
+      if (++evaluated % (SLICE_CELLS / 16) === 0) yield;
+      this.evaluateFormula(sheetId, row, col);
+    }
     // (a cycle on load settles like one met by a full recalculation: the cells on it take the circular value, 0 by default)
     this.settleCircularMarkers();
   }

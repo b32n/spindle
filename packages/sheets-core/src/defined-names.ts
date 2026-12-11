@@ -130,6 +130,12 @@ export class DefinedNameTable {
     this.entries.clear();
   }
 
+  /** Makes this table hold what `other` holds (the entries themselves, in their order). */
+  replaceWith(other: DefinedNameTable): void {
+    this.entries.clear();
+    for (const [key, entry] of other.entries) this.entries.set(key, entry);
+  }
+
   /** The name a formula on `sheetId` means by `name`: the sheet's own name wins over the workbook's. */
   resolve(name: string, sheetId: string | undefined): NameEntry | undefined {
     return (sheetId === undefined ? undefined : this.get(name, sheetId)) ?? this.get(name);

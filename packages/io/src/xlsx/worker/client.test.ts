@@ -471,7 +471,7 @@ describe('importXlsxInWorker: the loss scan', () => {
     expect(confirm).toHaveBeenCalledWith(REPORT);
     expect(result.sheets).toHaveLength(1);
     expect(bytes.byteLength).toBe(0);
-    expect(progress[0]).toEqual({ phase: 'scan', sheetsDone: 0, sheetsTotal: undefined, cells: 0, mainThread: false });
+    expect(progress[0]).toEqual({ phase: 'scan', sheetsDone: 0, sheetsTotal: undefined, cells: 0, mainThread: true });
   });
 
   it('is done on this thread, once, before a read on this thread, and the answer no stops it', async () => {

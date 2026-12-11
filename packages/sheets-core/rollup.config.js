@@ -4,6 +4,7 @@ import { defineConfig } from 'rollup';
 // Two entry points:
 //   .          → core spreadsheet engine (no Yjs dep for non-collab consumers)
 //   ./collab   → Yjs-backed collaboration binding
+//   ./import-worker → the import worker script (ESM only: the io reader and the editor's loss scan)
 //
 // Only the main entry emits .d.ts files (tsc walks every reachable source
 // file when generating declarations, so dist/collab/*.d.ts come out of the
@@ -44,6 +45,14 @@ const external = [
   'lib0/decoding',
 ];
 
+// The import worker script: one ES module a host passes to `new Worker(url, { type: 'module' })` (see documentation/import-worker.md). Bare imports stay external, as for every entry.
+const worker = {
+  input: 'src/import-worker.ts',
+  output: [{ file: 'dist/import-worker.js', format: 'esm', sourcemap: true }],
+  external,
+  plugins: [tsPluginNoDecl],
+};
+
 export default defineConfig([
   {
     input: 'src/index.ts',
@@ -63,4 +72,5 @@ export default defineConfig([
     external,
     plugins: [tsPluginNoDecl],
   },
+  worker,
 ]);
