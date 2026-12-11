@@ -25,16 +25,16 @@ describe('renderChartImage (the chart as an image source and the text over it)',
     expect(info.weight).toBeGreaterThan(0);
   });
 
-  it('draws the boundaries of the slices of a pie once, as one filled path of one-unit-wide bars, and not the outline of each slice (the markup form, which slides draw, keeps the stroke on each slice)', () => {
+  it('draws the boundaries of the slices of a pie once, as one line for each after all the slices, and not the outline of each slice (the markup form, which slides draw, keeps the stroke on each slice)', () => {
     const pie = base({ kind: 'pie', legend: false, categories: ['a', 'b', 'c'], series: [{ name: 'S', values: [1, 2, 0, 3] }] });
     const image = renderChartImage(pie, { width: 480, height: 320 }).svg;
     const slices = image.match(/<path d="[^"]* A[^"]*" fill="#[0-9a-f]{6}"\/>/g) ?? [];
     expect(slices).toHaveLength(3);
     // one divider for the start of each drawn slice (the zero slice is not drawn), after the slices
-    const dividers = image.match(/<path d="((?:M[\d. -]+ L[\d. -]+ L[\d. -]+ L[\d. -]+ Z){3})" fill="#ffffff"\/>/);
-    expect(dividers).not.toBeNull();
-    expect(image.indexOf('fill="#ffffff"/>', image.indexOf('<path'))).toBeGreaterThan(image.lastIndexOf(slices[2]));
-    expect(image).not.toContain('stroke=');
+    const dividers = image.match(/<line x1="[\d.]+" y1="[\d.]+" x2="[\d.-]+" y2="[\d.-]+" stroke="#ffffff"\/>/g) ?? [];
+    expect(dividers).toHaveLength(3);
+    expect(image.indexOf(dividers.join(''))).toBeGreaterThan(image.lastIndexOf(slices[2]));
+    expect(image.match(/stroke=/g)).toHaveLength(3);
     expect(sniff(image).refused).toBeUndefined();
     const markup = renderChartSvg(pie, { width: 480, height: 320 });
     expect(markup.match(/stroke="#ffffff"/g)).toHaveLength(3);

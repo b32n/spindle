@@ -21,7 +21,7 @@ export const chartPaintOver = (weight: number, px?: number): boolean => svgPaint
 
 /**
  * The most slices of a pie a sheet draws: 12. A slice is a path with an arc, so the paint weight alone would admit more (a pie of 18 weighs as much as the cost bound allows); the image form of a pie (`renderChartImage`) draws the slice boundaries once, as one
- * filled path of one-unit-wide bars, and not the outline of each slice, which is what a pie costs most to paint on WebKit. A pie of more slices is a placeholder under `xlsx.charts.overBudget` (the cap), whatever its weight. The renderer draws any number (slides draw their pies as they did).
+ * line for each of them, and not the outline of each slice, which is what a pie costs most to paint on WebKit. A pie of more slices is a placeholder under `xlsx.charts.overBudget` (the cap), whatever its weight. The renderer draws any number (slides draw their pies as they did).
  */
 export const MAX_PIE_SLICES = 12;
 
