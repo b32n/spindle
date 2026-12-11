@@ -271,6 +271,20 @@ describe('the worker script of this package', () => {
   });
 });
 
+describe('preloadXlsxImport when the reader cannot be loaded', () => {
+  it('does not reject: the failure shows when a file is opened', async () => {
+    await jest.isolateModulesAsync(async () => {
+      jest.doMock('@b32nio/spindle-io/xlsx', () => {
+        throw new Error('the chunk did not load');
+      });
+      const fresh = await import('./xlsx');
+      await expect(fresh.preloadXlsxImport()).resolves.toBeUndefined();
+      await expect(fresh.importFromXlsx(new Uint8Array([1, 2, 3]), new WorkbookImpl('d', 'D'))).rejects.toThrow('the chunk did not load');
+    });
+    jest.dontMock('@b32nio/spindle-io/xlsx');
+  });
+});
+
 describe('preloadXlsxImport', () => {
   it('loads the reader and writer ahead of the first Open, never rejects, and what it loaded is what the import uses', async () => {
     await expect(preloadXlsxImport()).resolves.toBeUndefined();

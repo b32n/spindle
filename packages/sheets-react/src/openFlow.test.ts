@@ -158,6 +158,22 @@ describe('openFile', () => {
     expect(told[told.length - 1]?.phase).toBe('cancelled');
   });
 
+  it('is cancelled by the person while the notice is taken away for the question: the question is not asked', async () => {
+    const asked = jest.fn(async () => true);
+    const { f, controller, told, opened } = flow(await lossyFile(2), {
+      confirm: asked,
+      show: (state) => {
+        told.push(state);
+        // (the notice is taken away just before the question: the person presses Cancel on it, or the canvas goes away)
+        if (state === undefined) controller.abort();
+      },
+    });
+    expect(await openFile(f)).toBe('cancelled');
+    expect(asked).not.toHaveBeenCalled();
+    expect(opened).toEqual([]);
+    expect(told[told.length - 1]?.phase).toBe('cancelled');
+  });
+
   it('tells the host about a file that cannot be read (the reader\'s own error), clears the notice, and leaves the workbook as it was', async () => {
     const { f, told, failures, opened, workbook } = flow(asFile(new Uint8Array([1, 2, 3, 4]), 'bad.xlsx'));
     workbook.getSheet().setCellValue(0, 0, 'mine');
