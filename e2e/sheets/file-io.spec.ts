@@ -1,4 +1,3 @@
-import { lineVariants, repeatGate } from './zz-lib';
 import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import JSZip from 'jszip';
@@ -1443,7 +1442,7 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 lines of 2 points, 24 lines of one point, 24 columns of one and of two categories; a pie of at most 5 slices, the most a sheet draws, and one of 3) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
+  test('S-FIO-38 the worst chart the paint budget admits of each kind (column, bar, line, pie, a few series and as many categories as the budget allows, an ordinary one, and many series of few points: 20 lines of 2 points, 24 lines of one point, 24 columns of one and of two categories; a pie of at most 12 slices, the most a sheet draws, and one of 3) paints in under 250 ms at its box (800 x 500 px, 0.4 MP; decode and PNG encode included, the first paint on a fresh page, cold, five times each): a chart is geometry only, its text is not painted', async ({
     browser,
     browserName,
   }) => {
@@ -1474,7 +1473,7 @@ test.describe('sheets: file open / download round-trips', () => {
       ['line', 3],
       ['pie', 1],
     ] as const) {
-      // (a pie is also capped at the slices a sheet draws: the paint weight alone admits more, and the first cold paint of a pie is the slow one on WebKit)
+      // (a pie is also capped at the slices a sheet draws: the paint weight alone admits more)
       const n = Math.min(
         kind === 'pie' ? MAX_PIE_SLICES : 2000,
         largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1], chartPaintOver)
@@ -1587,19 +1586,6 @@ test.describe('sheets: file open / download round-trips', () => {
         series: [{ name: 'S', values: Array(MAX_PIE_SLICES + 1).fill(1) }],
       })
     ).toBe(true);
-  });
-
-  test('PROFILE R the gate families again, six passes (temporary)', async ({
-    browser,
-    browserName,
-  }) => {
-    test.setTimeout(600_000);
-    await repeatGate(browser, browserName);
-  });
-
-  test('PROFILE V line variants (temporary)', async ({ browser, browserName }) => {
-    test.setTimeout(900_000);
-    await lineVariants(browser, browserName);
   });
 
   test('S-FIO-39 a workbook with a bar chart and a pie chart (and others): the charts are drawn read only from their cached values as images named by the chart, with their text over them, the charts that are not drawn are labelled placeholders, the keyboard still moves the selection, and the download keeps every chart part byte for byte', async ({
