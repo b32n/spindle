@@ -177,3 +177,37 @@ export async function repeatGate(browser: Browser, browserName: string): Promise
       console.log(`PROFR ${browserName} pass${pass} ${name}: totals ${r.map(sum)}`);
     }
 }
+
+export const dotsRects = (svg: string): string =>
+  svg.replace(
+    /<circle cx="([\d.-]+)" cy="([\d.-]+)" r="3" fill="(#[0-9a-f]{6})"\/>/g,
+    (_m, cx, cy, fill) =>
+      `<rect x="${Number(cx) - 3}" y="${Number(cy) - 3}" width="6" height="6" fill="${fill}"/>`
+  );
+
+/** Variants of the line charts (the slowest family) in the worker of the gate, six interleaved passes of five cold paints each. */
+export async function lineVariants(browser: Browser, browserName: string): Promise<void> {
+  const l1 = chartOf('line', 1, 107);
+  const l3 = chartOf('line', 3, 34);
+  const l2 = chartOf('line', 2, 12);
+  const cases: [string, string][] = [];
+  for (const [n, svg] of [
+    ['1x107', l1],
+    ['3x34', l3],
+    ['2x12', l2],
+  ] as const) {
+    cases.push(
+      [`line ${n} current`, svg],
+      [`line ${n} rect dots`, dotsRects(svg)],
+      [`line ${n} arc dots`, dotsArcs(svg)],
+      [`line ${n} rect dots+bevel`, bevel(dotsRects(svg))],
+      [`line ${n} no dots`, noDots(svg)]
+    );
+  }
+  for (let pass = 0; pass < 6; pass++)
+    for (const [name, svg] of cases) {
+      const r: Phases[] = [];
+      for (let k = 0; k < 5; k++) r.push(await paint(browser, svg));
+      console.log(`PROFV ${browserName} pass${pass} ${name}: totals ${r.map(sum)}`);
+    }
+}

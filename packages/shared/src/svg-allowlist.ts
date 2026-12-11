@@ -102,7 +102,7 @@ export const SVG_WEIGHTS = {
   clipUse: 30,
   /** Each shape of a clip path, for each use of the clip path: a clip of a few shapes is applied once for each use, and a handful of shapes in a clip of three uses is as much as a paint at 0.4 MP may weigh. */
   clipElement: 4,
-  /** Each segment of a clip path, for each use (more when any `clip-rule` is `evenodd`, `clipEvenodd`): a clip of one path painted in three uses is admitted at 0.4 MP up to a measured size (a path of four segments), the first cold paint of a larger one being the slow one on WebKit whatever the other four cost: from 0.9, which admitted fourteen. */
+  /** Each segment of a clip path, for each use (more when any `clip-rule` is `evenodd`, `clipEvenodd`): a clip of one path painted in three uses is admitted up to a path of fourteen segments at 0.4 MP. */
   clipSegment: 0.9,
   clipEvenodd: 0.3,
 } as const;
