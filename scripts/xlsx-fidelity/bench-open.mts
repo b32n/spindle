@@ -3,6 +3,10 @@
 //
 //   npm run build && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts <file.xlsx> <main|worker|legacy> [chunkCells]
 //
+// With `SPINDLE_BENCH_SETTLE=1` and `--expose-gc` the run also reads the calling thread's heap after a forced collection, at the start, once the scan is done (`legacy`: between the two scans), at the first event of each phase or stage and of each
+// quarter million cells of the read and each quarter of the build and at the end, and reports the largest as `peakRetainedMb`: what the calling thread kept alive at the worst of those points, which does not depend on when the collector happened to run (the
+// sampled `peakHeapMb` does). The collections stretch the run, so `longestTaskMs` and `ms` of a settled run are not to be read.
+//
 // Prints one line of JSON (`BenchReport` of `packages/io/src/xlsx/worker/bench.ts`, plus `baselineRssMb`: what the process had taken before the open, so the cost of the open itself is `peakRssMb`
 // minus it, and `usedWorker`: whether the worker really read the file, which a worker that cannot start does not). The worker is sheets-core's own script (`dist/import-worker.js`) in a `worker_threads`
 // thread, each of its messages delivered to the page in a task of its own, as a browser does, so `longestTaskMs` is the longest block of the calling thread as a page would see it.
@@ -23,21 +27,36 @@ const bootstrap = resolve(import.meta.dirname, '../../packages/io/src/xlsx/worke
 const entry = resolve(import.meta.dirname, '../../packages/sheets-core/dist/import-worker.js');
 const baselineRssMb = Math.round(process.resourceUsage().maxRSS / 1024);
 let usedWorker = false;
+const steps = new Set<string>();
 const workbook = new core.WorkbookImpl('bench', 'Bench');
+
+const settle = process.env.SPINDLE_BENCH_SETTLE === '1' ? (globalThis as unknown as { gc: () => void }).gc : undefined;
+if (process.env.SPINDLE_BENCH_SETTLE === '1' && settle === undefined) throw new Error('SPINDLE_BENCH_SETTLE needs node --expose-gc');
 
 const report = await runBench({
   mode,
   file,
   bytes: new Uint8Array(readFileSync(file)),
-  run: async (bytes: Uint8Array) => {
+  settle,
+  run: async (bytes: Uint8Array, checkpoint: () => void) => {
     if (mode === 'legacy') {
       await core.inspectXlsx(bytes.slice(), {});
+      checkpoint();
       return core.importFromXlsx(bytes.slice(), workbook, { confirmLoss: () => true });
     }
     return core.importFromXlsx(bytes, workbook, {
       confirmLoss: () => true,
-      onProgress: (p: { phase: string; mainThread?: boolean }) => {
+      onProgress: (p: { phase: string; stage?: string; cells?: number; done?: number; total?: number; mainThread?: boolean }) => {
         if (p.phase === 'cells') usedWorker = p.mainThread === false;
+        // (the scan's and the read's events interleave: a step counts once, the cells of a quarter of a million are one step, and so is each quarter of the build of the model, where the read's result and the model being made are both alive)
+        const step =
+          p.phase === 'cells'
+            ? `cells/${Math.floor((p.cells ?? 0) / 250_000)}`
+            : p.phase === 'build'
+              ? `build/${p.stage}/${Math.floor((4 * (p.done ?? 0)) / Math.max(1, p.total ?? 1))}`
+              : `${p.phase}/`;
+        if (!steps.has(step)) checkpoint();
+        steps.add(step);
       },
       ...(mode === 'worker' ? { createWorker: () => fromNodeWorker(bootstrap, entry, { execArgv: [] }), transferBytes: true, chunkCells } : {}),
     });

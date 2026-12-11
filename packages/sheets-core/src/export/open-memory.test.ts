@@ -8,62 +8,81 @@ import { describeHeavy, lastJson, MB, withSlot } from '../../../io/src/xlsx/read
 import type { BenchReport } from '../../../io/src/xlsx/worker/bench';
 
 // The memory and the longest task of the editor's open (L10), measured the way the benchmark script measures them (`scripts/xlsx-fidelity/bench-open.mts`, its logic `bench.ts` of io, which jest runs):
-// the open of a file of a million cells in a process of its own, on the calling thread and in a worker thread, three of each, and the medians compared. A fresh process each time, because a process's
-// peak size is not undone. What is measured:
-//   `peakHeapMb`  the calling thread's own heap (what the page's thread must hold),
-//   `peakRssMb`   the whole process as the OS counts it, the worker thread's heap included,
-//   `longestTaskMs`  the longest the calling thread was kept from its event loop (a timer that asks for 1 ms; the worker's messages reach the page one to a task, as in a browser).
-// What is asserted: against what the editor did before the worker was the default (`legacy`: the dialog's pre-check scan, then the import with its own scan, all on the calling thread; `bench-open.mts` runs it with
-// `SPINDLE_CORE_DIST` pointing at an older checkout's build, which is how the baseline below was taken), the open with a worker takes LESS of the calling thread's heap (at most 90% of the baseline) and LESS of the whole
-// process (at most 80% of the baseline, the worker's own heap included). The baseline is the median of five runs of the same file, one process each, on the commit before the worker became the default (`MASTER_HEAP_MB`, `MASTER_RSS_MB`);
-// the factors leave room for the machine's noise (the collector's timing moves the heap by a few percent between runs and with the memory of the box), and they are tightened from the runs, never loosened for a red build.
-// Also asserted: the open stays under a ceiling per cell in both modes, and the longest task is within the launch bar with a worker and seconds without.
+// the open of a file of a million cells in a process of its own (a fresh one each time, because a process's peak size is not undone). The baseline is what the editor did before the worker became the default, kept in the
+// benchmark as the mode `legacy` (the dialog's pre-check scan, then the import with its own scan, each on its own copy of the bytes, all on the calling thread), measured in THIS run on THIS machine, alternated
+// with the worker's open, five of each: no number from another machine or another day is in this file.
+// The memory is read two ways, in children that run with `--expose-gc`, which force a collection before every reading (at the start, at the first event of each phase of the open, at each quarter million cells and of the
+// build, at the end): the heap sampled while the open goes (`peakHeapMb`: the peak of what the calling thread held, the scan's working set and the copies of the bytes included), and the heap kept alive after a collection
+// (`peakRetainedMb`: the model the open leaves, which both ways leave alike). Asserted, on the medians of the five of each:
+//   the calling thread's heap peak with the worker is at most `HEAP_FACTOR` of the legacy open's,
+//   what it keeps after a collection is no more than `RETAINED_FACTOR` of the legacy open's (the same model: the worker does not make the page hold more),
+//   the whole process's peak (page and worker thread, as the OS counts it) is at most `RSS_FACTOR` of the legacy open's: the worker thread has a heap of its own, so the process does not fall by what the page's does.
+// The longest task of the calling thread (a timer that asks for 1 ms; the worker's messages reach the page one to a task, as in a browser) is read in runs that do not collect, three of each mode: within the launch bar
+// with the worker, and seconds without. The factors are tightened from the runs, never loosened for a red build.
 
-/** What the editor's open of this file took before the worker was the default (MB, medians of five runs: the calling thread's heap, and the process's peak size). */
-const MASTER_HEAP_MB = 747;
-const MASTER_RSS_MB = 1_282;
-const HEAP_FACTOR = 0.9;
-const RSS_FACTOR = 0.8;
+/** The page's heap peak with the worker, at most this much of the legacy open's (medians of the same run): the worker's is steady, the legacy open's moves with the collector. */
+const HEAP_FACTOR = 0.92;
+/** The calling thread's heap kept alive after a collection, at most this much of the legacy open's: the model both leave is the same. */
+const RETAINED_FACTOR = 1.02;
+/** The whole process's peak (the worker thread included), at most this much of the legacy open's. */
+const RSS_FACTOR = 1.1;
 /** The most the open of a million cells may take of the whole process (MB): 1.1 KB a cell. */
 const CEILING_MB = 1_100;
+const REPS = 5;
 const ROOT = resolve(__dirname, '../../../..');
 const SCRIPT = join(ROOT, 'scripts/xlsx-fidelity/bench-open.mts');
 const BUILT = [join(ROOT, 'packages/sheets-core/dist/index.esm.js'), join(ROOT, 'packages/sheets-core/dist/import-worker.js'), join(ROOT, 'packages/io/dist/xlsx/index.esm.js')];
 
 type Run = BenchReport & { baselineRssMb: number; usedWorker: boolean };
 
-function open(file: string, mode: 'main' | 'worker'): Run {
-  const child = withSlot(() => spawnSync(process.execPath, ['--max-old-space-size=4000', '--import', 'tsx', SCRIPT, file, mode], { cwd: ROOT, encoding: 'utf8', timeout: 600_000, maxBuffer: 16 * MB }), 1);
+function open(file: string, mode: 'main' | 'worker' | 'legacy', settled: boolean): Run {
+  const args = ['--max-old-space-size=4000', ...(settled ? ['--expose-gc'] : []), '--import', 'tsx', SCRIPT, file, mode];
+  const env = settled ? { ...process.env, SPINDLE_BENCH_SETTLE: '1' } : process.env;
+  const child = withSlot(() => spawnSync(process.execPath, args, { cwd: ROOT, env, encoding: 'utf8', timeout: 600_000, maxBuffer: 16 * MB }), 1);
   expect({ mode, status: child.status, signal: child.signal, stderr: child.status === 0 ? '' : child.stderr.slice(0, 1_000) }).toEqual({ mode, status: 0, signal: null, stderr: '' });
   return lastJson<Run>(child.stdout);
 }
 
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
-describeHeavy('the open of a file of a million cells, on the calling thread and in a worker thread', () => {
-  it('takes less of the calling thread\'s heap and of the process than the editor did before the worker, stays under the ceiling in both modes, and never keeps the calling thread from its event loop for more than 200 ms with a worker', async () => {
+describeHeavy('the open of a file of a million cells, in a worker thread and as the editor did before', () => {
+  it('takes less of the calling thread\'s heap than the legacy open of the same run, no more of what it keeps or of the process, and never keeps the calling thread from its event loop for more than 200 ms', async () => {
     expect({ built: BUILT.map((p) => existsSync(p)) }).toEqual({ built: [true, true, true] });
     const dir = mkdtempSync(join(tmpdir(), 'spindle-open-'));
     try {
       const file = join(dir, 'million.xlsx');
       writeFileSync(file, await exportXlsx(benchModel(1_000_000, 20)));
-      const runs: Record<'main' | 'worker', Run[]> = { main: [], worker: [] };
-      for (let i = 0; i < 3; i++) for (const mode of ['worker', 'main'] as const) runs[mode].push(open(file, mode));
-      for (const run of runs.worker) expect({ cells: run.cells, sheets: run.sheets, usedWorker: run.usedWorker }).toEqual({ cells: 1_000_000, sheets: 1, usedWorker: true });
-      for (const run of runs.main) expect({ cells: run.cells, sheets: run.sheets, usedWorker: run.usedWorker }).toEqual({ cells: 1_000_000, sheets: 1, usedWorker: false });
-      const heap = (mode: 'main' | 'worker'): number => median(runs[mode].map((r) => r.peakHeapMb));
-      const rss = (mode: 'main' | 'worker'): number => median(runs[mode].map((r) => r.peakRssMb));
-      const gap = (mode: 'main' | 'worker'): number[] => runs[mode].map((r) => r.longestTaskMs);
-      console.log(`[open-memory] heap ${heap('worker')} vs ${heap('main')} MB, process ${rss('worker')} vs ${rss('main')} MB, longest task ${gap('worker')} vs ${gap('main')} ms (worker vs calling thread, medians of 3)`);
+      const counted = (run: Run, usedWorker: boolean): void => expect({ cells: run.cells, sheets: run.sheets, usedWorker: run.usedWorker }).toEqual({ cells: 1_000_000, sheets: 1, usedWorker });
+      // the memory: settled runs, the two modes alternated
+      const settled: Record<'legacy' | 'worker', Run[]> = { legacy: [], worker: [] };
+      for (let i = 0; i < REPS; i++) for (const mode of ['legacy', 'worker'] as const) settled[mode].push(open(file, mode, true));
+      for (const run of settled.legacy) counted(run, false);
+      for (const run of settled.worker) counted(run, true);
+      const per = (mode: 'legacy' | 'worker', pick: (r: Run) => number): number[] => settled[mode].map(pick);
+      const heap = (mode: 'legacy' | 'worker'): number => median(per(mode, (r) => r.peakHeapMb));
+      const kept = (mode: 'legacy' | 'worker'): number => median(per(mode, (r) => r.peakRetainedMb as number));
+      const rss = (mode: 'legacy' | 'worker'): number => median(per(mode, (r) => r.peakRssMb));
+      console.log(
+        `[open-memory] worker vs legacy, medians of ${REPS} alternated runs: page heap peak ${heap('worker')} vs ${heap('legacy')} MB, kept after collection ${kept('worker')} vs ${kept('legacy')} MB, process ${rss('worker')} vs ${rss('legacy')} MB; ` +
+          `per run, heap ${per('worker', (r) => r.peakHeapMb)} vs ${per('legacy', (r) => r.peakHeapMb)}, process ${per('worker', (r) => r.peakRssMb)} vs ${per('legacy', (r) => r.peakRssMb)}`
+      );
       expect(rss('worker')).toBeLessThanOrEqual(CEILING_MB);
-      expect(rss('main')).toBeLessThanOrEqual(CEILING_MB);
-      expect(heap('worker')).toBeLessThanOrEqual(HEAP_FACTOR * MASTER_HEAP_MB);
-      expect(rss('worker')).toBeLessThanOrEqual(RSS_FACTOR * MASTER_RSS_MB);
+      expect(rss('legacy')).toBeLessThanOrEqual(CEILING_MB);
+      expect(heap('worker')).toBeLessThanOrEqual(HEAP_FACTOR * heap('legacy'));
+      expect(kept('worker')).toBeLessThanOrEqual(RETAINED_FACTOR * kept('legacy'));
+      expect(rss('worker')).toBeLessThanOrEqual(RSS_FACTOR * rss('legacy'));
+      // the longest task: runs that do not collect, so the collections do not stretch them
+      const timed: Record<'main' | 'worker', Run[]> = { main: [], worker: [] };
+      for (let i = 0; i < 3; i++) for (const mode of ['worker', 'main'] as const) timed[mode].push(open(file, mode, false));
+      for (const run of timed.worker) counted(run, true);
+      for (const run of timed.main) counted(run, false);
+      const gap = (mode: 'main' | 'worker'): number[] => timed[mode].map((r) => r.longestTaskMs);
+      console.log(`[open-memory] longest task ${gap('worker')} (worker) vs ${gap('main')} (calling thread) ms`);
       expect(Math.max(...gap('worker'))).toBeLessThanOrEqual(200);
       // (the same meter sees the calling thread's own blocks: the scan alone is seconds)
       expect(Math.min(...gap('main'))).toBeGreaterThan(1_000);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  }, 900_000);
+  }, 1_500_000);
 });

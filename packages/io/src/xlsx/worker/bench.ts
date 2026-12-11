@@ -50,6 +50,8 @@ export interface BenchReport {
   peakRssMb: number;
   /** Peak of the calling thread's own heap (`heapUsed` and `external`, which holds the buffers), MB, sampled every few milliseconds while the run goes (a worker thread has a heap of its own, not counted here). */
   peakHeapMb: number;
+  /** Only when the run settles the heap (`settle`): the largest heap the calling thread held after a forced collection at the run's checkpoints (what it keeps alive, `heapUsed` and `external`), MB. Unlike `peakHeapMb` it does not depend on when the collector happened to run. */
+  peakRetainedMb?: number;
 }
 
 /** What a run gave, counted (the reader's result, or whatever the run is: the editor's open gives no cells, so its bench says how many there were). */
@@ -62,8 +64,8 @@ export interface BenchDeps<T = SpreadsheetImportResult> {
   mode: BenchMode;
   file: string;
   bytes: Uint8Array;
-  /** Runs the import (or the open) in the mode. */
-  run: (bytes: Uint8Array) => Promise<T>;
+  /** Runs the import (or the open) in the mode; `checkpoint` is called at the points where the heap is read settled (a no-op when the run does not settle). */
+  run: (bytes: Uint8Array, checkpoint: () => void) => Promise<T>;
   /** The cells and sheets of what `run` gave; by default `run` gave the reader's result. */
   count?: (result: T) => BenchCounts;
   now?: () => number;
@@ -72,6 +74,8 @@ export interface BenchDeps<T = SpreadsheetImportResult> {
   maxRssKb: () => number;
   /** The calling thread's heap now, in bytes (default `heapUsed` and `external` of `process.memoryUsage()`). */
   heapBytes?: () => number;
+  /** Forces a collection (`global.gc`, which needs `--expose-gc`); given, the run reads the heap after one at each checkpoint and at the end and reports the largest as `peakRetainedMb`. */
+  settle?: () => void;
   /** How often the heap is sampled, ms (default 5), and the timers that do it (default `setInterval`, `clearInterval`). */
   heapEveryMs?: number;
   every?: (tick: () => void, ms: number) => ReturnType<typeof setInterval>;
@@ -93,16 +97,24 @@ export async function runBench<T = SpreadsheetImportResult>(deps: BenchDeps<T>):
   const sample = (): void => {
     peakHeap = Math.max(peakHeap, heapBytes());
   };
+  let retained: number | undefined;
+  const checkpoint = (): void => {
+    if (deps.settle === undefined) return;
+    deps.settle();
+    retained = Math.max(retained ?? 0, heapBytes());
+  };
+  checkpoint();
   const every: (tick: () => void, ms: number) => ReturnType<typeof setInterval> = deps.every ?? setInterval;
   const timer = every(sample, deps.heapEveryMs ?? 5);
   meter.start();
   const started = now();
-  const result = await deps.run(deps.bytes);
+  const result = await deps.run(deps.bytes, checkpoint);
   const ms = now() - started;
   const longestTaskMs = meter.finish();
   const stop: (timer: ReturnType<typeof setInterval>) => void = deps.stop ?? clearInterval;
   stop(timer);
   sample();
+  checkpoint();
   const { cells, sheets } = (deps.count ?? (readersCount as unknown as (r: T) => BenchCounts))(result);
   return {
     mode: deps.mode,
@@ -114,6 +126,7 @@ export async function runBench<T = SpreadsheetImportResult>(deps: BenchDeps<T>):
     longestTaskMs: Math.round(longestTaskMs),
     peakRssMb: Math.round(deps.maxRssKb() / 1024),
     peakHeapMb: Math.round(peakHeap / 1048576),
+    ...(retained === undefined ? {} : { peakRetainedMb: Math.round(retained / 1048576) }),
   };
 }
 
