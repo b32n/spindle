@@ -13,11 +13,17 @@ import type { BenchReport } from '../../../io/src/xlsx/worker/bench';
 //   `peakHeapMb`  the calling thread's own heap (what the page's thread must hold),
 //   `peakRssMb`   the whole process as the OS counts it, the worker thread's heap included,
 //   `longestTaskMs`  the longest the calling thread was kept from its event loop (a timer that asks for 1 ms; the worker's messages reach the page one to a task, as in a browser).
-// What is asserted is what holds on every machine and Node version: the whole open stays under a ceiling per cell (letting the cells go as they are taken is what keeps it there), the
-// page's heap with a worker is no more than a quarter above the calling thread's, and the longest task is within the launch bar with a worker and seconds without. What is not asserted is that the worker's
-// peak is lower than the calling thread's: it is the model's size in both (the cells the editor holds at the end), and which of the two is a little higher depends on when the collector runs, which moves with the
-// memory of the machine; the worker's gain is that the zip, the sheet's text, the scan and the reader's cells are never on the page's heap (documentation/import-worker.md).
+// What is asserted: against what the editor did before the worker was the default (`legacy`: the dialog's pre-check scan, then the import with its own scan, all on the calling thread; `bench-open.mts` runs it with
+// `SPINDLE_CORE_DIST` pointing at an older checkout's build, which is how the baseline below was taken), the open with a worker takes LESS of the calling thread's heap (at most 90% of the baseline) and LESS of the whole
+// process (at most 80% of the baseline, the worker's own heap included). The baseline is the median of five runs of the same file, one process each, on the commit before the worker became the default (`MASTER_HEAP_MB`, `MASTER_RSS_MB`);
+// the factors leave room for the machine's noise (the collector's timing moves the heap by a few percent between runs and with the memory of the box), and they are tightened from the runs, never loosened for a red build.
+// Also asserted: the open stays under a ceiling per cell in both modes, and the longest task is within the launch bar with a worker and seconds without.
 
+/** What the editor's open of this file took before the worker was the default (MB, medians of five runs: the calling thread's heap, and the process's peak size). */
+const MASTER_HEAP_MB = 747;
+const MASTER_RSS_MB = 1_282;
+const HEAP_FACTOR = 0.9;
+const RSS_FACTOR = 0.8;
 /** The most the open of a million cells may take of the whole process (MB): 1.1 KB a cell. */
 const CEILING_MB = 1_100;
 const ROOT = resolve(__dirname, '../../../..');
@@ -35,7 +41,7 @@ function open(file: string, mode: 'main' | 'worker'): Run {
 const median = (values: number[]): number => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
 
 describeHeavy('the open of a file of a million cells, on the calling thread and in a worker thread', () => {
-  it('stays under the memory ceiling in both, holds no more than a quarter more on the calling thread with a worker, and never keeps the calling thread from its event loop for more than 200 ms with a worker', async () => {
+  it('takes less of the calling thread\'s heap and of the process than the editor did before the worker, stays under the ceiling in both modes, and never keeps the calling thread from its event loop for more than 200 ms with a worker', async () => {
     expect({ built: BUILT.map((p) => existsSync(p)) }).toEqual({ built: [true, true, true] });
     const dir = mkdtempSync(join(tmpdir(), 'spindle-open-'));
     try {
@@ -51,7 +57,8 @@ describeHeavy('the open of a file of a million cells, on the calling thread and 
       console.log(`[open-memory] heap ${heap('worker')} vs ${heap('main')} MB, process ${rss('worker')} vs ${rss('main')} MB, longest task ${gap('worker')} vs ${gap('main')} ms (worker vs calling thread, medians of 3)`);
       expect(rss('worker')).toBeLessThanOrEqual(CEILING_MB);
       expect(rss('main')).toBeLessThanOrEqual(CEILING_MB);
-      expect(heap('worker')).toBeLessThanOrEqual(1.25 * heap('main'));
+      expect(heap('worker')).toBeLessThanOrEqual(HEAP_FACTOR * MASTER_HEAP_MB);
+      expect(rss('worker')).toBeLessThanOrEqual(RSS_FACTOR * MASTER_RSS_MB);
       expect(Math.max(...gap('worker'))).toBeLessThanOrEqual(200);
       // (the same meter sees the calling thread's own blocks: the scan alone is seconds)
       expect(Math.min(...gap('main'))).toBeGreaterThan(1_000);

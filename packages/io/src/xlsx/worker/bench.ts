@@ -33,8 +33,11 @@ export class LagMeter {
   }
 }
 
+/** `main` and `worker`: the open as this checkout does it, on the calling thread or in a worker; `legacy`: the open as it was before the worker became the default (the dialog's pre-check scan, then the import with its own scan and its own copy of the file's bytes, all on the calling thread), the baseline the memory of `worker` is compared with. */
+export type BenchMode = 'main' | 'worker' | 'legacy';
+
 export interface BenchReport {
-  mode: 'main' | 'worker';
+  mode: BenchMode;
   file: string;
   bytes: number;
   cells: number;
@@ -56,7 +59,7 @@ export interface BenchCounts {
 }
 
 export interface BenchDeps<T = SpreadsheetImportResult> {
-  mode: 'main' | 'worker';
+  mode: BenchMode;
   file: string;
   bytes: Uint8Array;
   /** Runs the import (or the open) in the mode. */
@@ -114,8 +117,9 @@ export async function runBench<T = SpreadsheetImportResult>(deps: BenchDeps<T>):
   };
 }
 
-/** The mode from an argument: `main` or `worker`; anything else is an error to print. */
-export function parseMode(arg: string | undefined): 'main' | 'worker' {
-  if (arg === 'main' || arg === 'worker') return arg;
-  throw new Error('usage: bench-import.mts <file.xlsx> <main|worker> [chunkCells]');
+/** The mode from an argument, one of `modes` (default `main` and `worker`); anything else is an error to print. */
+export function parseMode(arg: string | undefined, modes: readonly BenchMode[] = ['main', 'worker']): BenchMode {
+  const found = modes.find((mode) => mode === arg);
+  if (found !== undefined) return found;
+  throw new Error(`usage: <file.xlsx> <${modes.join('|')}> [chunkCells]`);
 }

@@ -1,21 +1,23 @@
 // Time, longest task and memory of the editor's open of an .xlsx in this process (`importFromXlsx` of sheets-core: the loss scan, the read and the build of the model), on the calling thread or in a
 // worker thread, for the memory and the 200 ms bars of L10.
 //
-//   npm run build && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts <file.xlsx> <main|worker> [chunkCells]
+//   npm run build && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts <file.xlsx> <main|worker|legacy> [chunkCells]
 //
 // Prints one line of JSON (`BenchReport` of `packages/io/src/xlsx/worker/bench.ts`, plus `baselineRssMb`: what the process had taken before the open, so the cost of the open itself is `peakRssMb`
 // minus it, and `usedWorker`: whether the worker really read the file, which a worker that cannot start does not). The worker is sheets-core's own script (`dist/import-worker.js`) in a `worker_threads`
 // thread, each of its messages delivered to the page in a task of its own, as a browser does, so `longestTaskMs` is the longest block of the calling thread as a page would see it.
-// Numbers depend on the machine and on the Node version: compare two runs of the same script on the same box (a fresh process for each), never against a number from another.
+// `legacy` is the open as it was before the worker became the default: the dialog's pre-check scan (`inspectXlsx`), then `importFromXlsx` with its own scan, each on its own copy of the file's bytes, all on the calling thread. It is
+// the baseline the memory of `worker` is compared with (`open-memory.test.ts`); to measure it on an older checkout, build that checkout and give its `packages/sheets-core/dist/index.esm.js` in `SPINDLE_CORE_DIST`, this script
+// being the same for both. Numbers depend on the machine and on the Node version: compare two runs of the same script on the same box (a fresh process for each), never against a number from another.
 // The logic (what is measured, how the report is made) is `packages/io/src/xlsx/worker/bench.ts`, which jest runs; this file is the glue only.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parseMode, runBench } from '../../packages/io/src/xlsx/worker/bench';
 import { fromNodeWorker } from '../../packages/io/src/xlsx/worker/node-adapter';
 
-const core = await import('../../packages/sheets-core/dist/index.esm.js');
+const core = await import(process.env.SPINDLE_CORE_DIST ?? '../../packages/sheets-core/dist/index.esm.js');
 const file = process.argv[2];
-const mode = parseMode(process.argv[3]);
+const mode = parseMode(process.argv[3], ['main', 'worker', 'legacy']);
 const chunkCells = process.argv[4] === undefined ? undefined : Number(process.argv[4]);
 const bootstrap = resolve(import.meta.dirname, '../../packages/io/src/xlsx/worker/node-bootstrap.mjs');
 const entry = resolve(import.meta.dirname, '../../packages/sheets-core/dist/import-worker.js');
@@ -27,14 +29,19 @@ const report = await runBench({
   mode,
   file,
   bytes: new Uint8Array(readFileSync(file)),
-  run: (bytes: Uint8Array) =>
-    core.importFromXlsx(bytes, workbook, {
+  run: async (bytes: Uint8Array) => {
+    if (mode === 'legacy') {
+      await core.inspectXlsx(bytes.slice(), {});
+      return core.importFromXlsx(bytes.slice(), workbook, { confirmLoss: () => true });
+    }
+    return core.importFromXlsx(bytes, workbook, {
       confirmLoss: () => true,
       onProgress: (p: { phase: string; mainThread?: boolean }) => {
         if (p.phase === 'cells') usedWorker = p.mainThread === false;
       },
       ...(mode === 'worker' ? { createWorker: () => fromNodeWorker(bootstrap, entry, { execArgv: [] }), transferBytes: true, chunkCells } : {}),
-    }),
+    });
+  },
   count: () => ({ cells: [...workbook.sheets.values()].reduce((n, sheet) => n + (sheet as unknown as { cells: { size: number } }).cells.size, 0), sheets: workbook.sheets.size }),
   maxRssKb: () => process.resourceUsage().maxRSS,
 });

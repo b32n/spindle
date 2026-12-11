@@ -109,5 +109,8 @@ describe('parseMode', () => {
     expect(parseMode('worker')).toBe('worker');
     expect(() => parseMode('thread')).toThrow(/usage/);
     expect(() => parseMode(undefined)).toThrow(/usage/);
+    expect(() => parseMode('legacy')).toThrow(/usage: <file.xlsx> <main\|worker>/);
+    expect(parseMode('legacy', ['main', 'worker', 'legacy'])).toBe('legacy');
+    expect(() => parseMode('thread', ['legacy'])).toThrow(/<legacy>/);
   });
 });
