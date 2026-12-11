@@ -276,4 +276,34 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
     mount(new WorkbookImpl('w2', 'W2'), { fileActions: false }).render();
     expect(preloadXlsxImport).not.toHaveBeenCalled();
   });
+
+  it('is ready for the next Open after a worker that died while the file was scanned: the host is told, the workbook is as it was, the notice is gone', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    wb.getSheet().setCellValue(0, 0, 'mine');
+    const errors: Error[] = [];
+    let dying = true;
+    const m = mount(wb, {
+      onFileError: (e) => errors.push(e),
+      createImportWorker: () => {
+        if (!dying) return channelWorker();
+        const worker = {
+          onmessage: null as ((e: { data: unknown }) => void) | null,
+          onerror: null as ((e: { message?: string }) => void) | null,
+          onmessageerror: null,
+          terminate: () => undefined,
+          postMessage: () => void setTimeout(() => worker.onerror?.({ message: 'crashed' }), 5),
+        };
+        setTimeout(() => worker.onmessage?.({ data: { v: 1, type: 'ready', scan: true } }), 0);
+        return worker;
+      },
+    });
+    m.render();
+    await open(await xlsxFile(3));
+    expect(errors.map((e) => (e as Error & { code: string }).code)).toEqual(['worker-failed']);
+    expect(wb.getSheet().getCell(0, 0)?.value).toBe('mine');
+    expect(textOf(byId(m.render(), 'import-progress'))).toBe('');
+    dying = false;
+    await open(await xlsxFile(3));
+    expect(wb.getSheet().getCell(2, 1)?.value).toBe('text 2');
+  });
 });

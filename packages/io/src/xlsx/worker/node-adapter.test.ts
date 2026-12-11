@@ -30,6 +30,22 @@ describe('a worker thread that does not do its job', () => {
     expect((error as ImportError).message).toContain('exited with code 3');
   });
 
+  it('that dies in the middle of the loss scan (exit code 3) fails with worker-failed, nobody is asked, and the thread is gone', async () => {
+    const confirm = jest.fn(() => true);
+    const progress: ImportProgress[] = [];
+    const error = await importXlsxInWorker(await smallBook(1, 2), {
+      createWorker: () => fromNodeWorker(BOOTSTRAP, probe('die-in-scan.mjs')),
+      scan: { local: async () => ({ format: 'xlsx', items: [] }), confirm },
+      stallTimeoutMs: 20_000,
+      onProgress: (p) => progress.push(p),
+    }).catch((e: unknown) => e);
+    expect((error as ImportError).code).toBe('worker-failed');
+    expect((error as ImportError).message).toContain('exited with code 3');
+    expect(confirm).not.toHaveBeenCalled();
+    // it was scanning in the worker (its progress came), not on the calling thread
+    expect(progress.some((p) => p.phase === 'scan' && !p.mainThread && p.sheetsTotal === 2)).toBe(true);
+  });
+
   it('that never loads (a script that is not there) falls back to the calling thread with the same result', async () => {
     const bytes = await smallBook(2, 3);
     const progress: ImportProgress[] = [];

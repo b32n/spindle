@@ -13,9 +13,8 @@ import type { BenchReport } from '../../../io/src/xlsx/worker/bench';
 //   `peakHeapMb`  the calling thread's own heap (what the page's thread must hold: the zip, the sheet's text, the scan and the reader's cells are the worker's when there is one),
 //   `peakRssMb`   the whole process as the OS counts it, the worker thread's heap included,
 //   `longestTaskMs`  the longest the calling thread was kept from its event loop (a timer that asks for 1 ms; the worker's messages reach the page one to a task, as in a browser).
-// The bounds are tightened from the numbers the box gives (the worker's heap is about 0.73 of the calling thread's, its process about 0.81; the longest task about 60 ms against 5,500), with a margin
-// for the collector's timing, which moves a run by a tenth. They are about this size of file: below about 600,000 cells the worker's own heap costs more than the page's saves, so the
-// process as a whole is larger with a worker (documentation/import-worker.md says so).
+// The bounds are set from what the box gives, with a margin for the collector's timing, which moves a run by a tenth: they hold for this size of file. Below some hundreds of thousands of cells the worker's own
+// heap costs more than the page's saves, so the process as a whole is larger with a worker (documentation/import-worker.md says so); the page's thread holds no more than it would.
 
 const ROOT = resolve(__dirname, '../../../..');
 const SCRIPT = join(ROOT, 'scripts/xlsx-fidelity/bench-open.mts');

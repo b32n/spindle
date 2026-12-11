@@ -531,6 +531,18 @@ describe('importXlsxInWorker: the loss scan', () => {
     expect(await codeOf(aborted)).toBe('cancelled');
   });
 
+  it('is stopped by the signal while the worker is still scanning: cancelled at once, the worker terminated, nobody asked', async () => {
+    const controller = new AbortController();
+    const confirm = jest.fn(() => true);
+    const worker = channelWorker((port) => serveImport(port, { scan: () => new Promise(() => undefined) }));
+    const promise = importXlsxInWorker(await smallBook(1, 2), { createWorker: () => worker, signal: controller.signal, scan: { local: LOCAL.local, confirm } });
+    await tick();
+    controller.abort();
+    expect(await codeOf(promise)).toBe('cancelled');
+    expect(worker.terminated).toBe(1);
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
   it('fails a scan that throws on this thread with an ImportError, and a scan that failed in the worker with its error', async () => {
     const local = importXlsxInWorker(await smallBook(1, 1), {
       scan: {

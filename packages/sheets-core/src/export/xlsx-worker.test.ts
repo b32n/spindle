@@ -280,3 +280,53 @@ describe('preloadXlsxImport', () => {
     expect(wb.getData().sheets).toHaveLength(3);
   });
 });
+
+describe('hostile workers during the open', () => {
+  /** A worker that says it can scan, tells how far the scan is when it gets the file, and is then gone (an error event, as a crashed thread gives). */
+  function dyingInScan(): io.ImportWorker {
+    const worker: io.ImportWorker = {
+      onmessage: null,
+      onerror: null,
+      onmessageerror: null,
+      terminate: () => undefined,
+      postMessage: () => {
+        setTimeout(() => worker.onmessage?.({ data: { v: 1, type: 'scan', sheetsDone: 0, sheetsTotal: 3 } }), 0);
+        setTimeout(() => worker.onerror?.({ message: 'out of memory' }), 10);
+      },
+    };
+    setTimeout(() => worker.onmessage?.({ data: { v: 1, type: 'ready', scan: true } }), 0);
+    return worker;
+  }
+
+  it('a worker that dies in the middle of the scan fails the open with worker-failed: nobody is asked, the workbook is as it was, and the next open works', async () => {
+    const wb = new WorkbookImpl('d', 'D');
+    wb.getSheet().setCellValue(0, 0, 'mine');
+    const before = JSON.stringify(wb.getData());
+    const confirm = jest.fn(() => true);
+    await expect(importFromXlsx(await book(3), wb, { createWorker: dyingInScan, confirmLoss: confirm })).rejects.toMatchObject({ name: 'ImportError', code: 'worker-failed', message: expect.stringContaining('out of memory') });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(JSON.stringify(wb.getData())).toBe(before);
+    await importFromXlsx(await book(3), wb, { createWorker: () => scanningWorker() });
+    expect(wb.getData().sheets).toHaveLength(3);
+  });
+
+  it('a cancel while the worker scans ends the open at once with the workbook untouched', async () => {
+    const wb = new WorkbookImpl('d', 'D');
+    wb.getSheet().setCellValue(0, 0, 'mine');
+    const controller = new AbortController();
+    const hung = channelWorker((port) => io.serveImport(port, { scan: () => new Promise(() => undefined) }));
+    const open = importFromXlsx(await book(3), wb, { createWorker: () => hung, signal: controller.signal });
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    controller.abort();
+    await expect(open).rejects.toMatchObject({ code: 'cancelled' });
+    expect(hung.terminated).toBe(1);
+    expect(wb.getSheet().getCell(0, 0)?.value).toBe('mine');
+  });
+
+  it('a sheet cut at the cell limit is built in slices like any other, with what was cut in the loss', async () => {
+    const wb = new WorkbookImpl('d', 'D');
+    const { loss } = await importFromXlsx(await book(1400), wb, { createWorker: () => scanningWorker(), sliceMs: 0, limits: { maxTotalCells: 2500 } });
+    expect(wb.getData().sheets.reduce((n, d) => n + d.cells.length, 0)).toBe(2500);
+    expect(loss.items.some((i) => i.id === 'xlsx.package.sizeLimit')).toBe(true);
+  });
+});

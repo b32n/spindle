@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { SLICE_CELLS, SLICE_MS, openPace, pauseTask, runPaced, runToEnd, type Pace, type Steps } from './slices';
 
 /** A generator of `n` steps that records how far it got and whether it was closed early. */
@@ -133,5 +135,15 @@ describe('pauseTask and openPace', () => {
     expect(pace.now()).toBeGreaterThanOrEqual(first);
     expect(openPace(undefined, 3).sliceMs).toBe(3);
     expect(SLICE_CELLS).toBe(1024);
+  });
+});
+
+describe('documentation/import-worker.md quotes the slices', () => {
+  const DOC = readFileSync(resolve(__dirname, '../../../documentation/import-worker.md'), 'utf8');
+  it('has the length of a slice, how often it is checked, and the `sliceMs` default', () => {
+    expect(DOC).toContain(`after ${SLICE_MS} ms of work the loop returns to the event loop`);
+    expect(DOC).toContain(`every ${SLICE_CELLS.toLocaleString('en-US')} cells`);
+    expect(DOC).toContain(`(default ${SLICE_MS}; a negative or non-finite value is the default)`);
+    expect(DOC).toContain(`the work stops for the event loop when a slice has used ${SLICE_MS} ms`);
   });
 });
