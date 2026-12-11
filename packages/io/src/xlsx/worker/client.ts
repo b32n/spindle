@@ -62,7 +62,7 @@ export interface ImportInWorkerOptions extends ImportXlsxOptions {
   /**
    * The caller gives up `bytes`: they are moved to the worker, not cloned, so the file is held once. Moving detaches the buffer (its `byteLength` becomes 0), so it is done only when
    * all of this holds: the option is `true`, `bytes` is a view of a whole `ArrayBuffer` (offset 0, the buffer's whole length: a view of a larger buffer, such as a Node `Buffer`
-   * from the pool, is copied alone, and the caller's buffer is left as it is), the buffer is not shared or resizable, and nothing on the calling thread needs the bytes again (the
+   * from the pool, is copied alone, and the caller's buffer is left as it is), the buffer is not shared (a resizable one moves like any other), and nothing on the calling thread needs the bytes again (the
    * worker has said it is ready, so the read cannot fall back to this thread, and a worker that cannot scan has been answered by `scan.local` first). In every other case a copy is sent. Default `false`.
    */
   transferBytes?: boolean;
@@ -326,7 +326,12 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
               (go) => {
                 if (over) return;
                 if (!go) return fail(cancelled());
-                worker.postMessage({ v: PROTOCOL_VERSION, type: 'go' } satisfies GoMessage);
+                try {
+                  worker.postMessage({ v: PROTOCOL_VERSION, type: 'go' } satisfies GoMessage);
+                } catch (e) {
+                  // (no timer runs while the person is asked, so a worker that cannot be answered would hold the import for good)
+                  return fail(new ImportError('worker-failed', `The import worker could not be answered: ${String(e)}`));
+                }
                 o.report({ phase: 'start', sheetsDone: 0, sheetsTotal: undefined, cells: 0 }, false);
                 resume();
               },

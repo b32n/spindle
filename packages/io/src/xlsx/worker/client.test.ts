@@ -389,6 +389,19 @@ describe('importXlsxInWorker: the bytes', () => {
     await codeOf(promise);
   });
 
+  it('moves a resizable buffer like any other (and it is detached after)', async () => {
+    const bytes = await smallBook(1, 2);
+    const buffer = new (ArrayBuffer as unknown as new (n: number, o: { maxByteLength: number }) => ArrayBuffer)(bytes.length, { maxByteLength: bytes.length + 16 });
+    const owned = new Uint8Array(buffer);
+    owned.set(bytes);
+    const worker = new FakeWorker();
+    const promise = importXlsxInWorker(owned, { createWorker: () => worker, transferBytes: true });
+    worker.say({ v, type: 'ready' });
+    expect(worker.transfers[0]).toEqual([buffer]);
+    worker.say({ v, type: 'error', code: 'corrupt', message: 'x' });
+    await codeOf(promise);
+  });
+
   it('keeps the bytes on this thread when the worker never starts (nothing is moved before it says ready)', async () => {
     const bytes = new Uint8Array(await smallBook(1, 2));
     const broken = new FakeWorker();
@@ -642,6 +655,22 @@ describe('importXlsxInWorker: events while the page is waited for', () => {
     finish(REPORT);
     await tick();
     expect(worker.posted).toEqual([]);
+  });
+});
+
+describe('importXlsxInWorker: a worker that cannot be answered', () => {
+  it('fails the import when the answer to the question cannot be posted (no timer runs while the person is asked)', async () => {
+    const worker = new FakeWorker();
+    const post = worker.postMessage;
+    const outcome = importXlsxInWorker(new Uint8Array(1), { createWorker: () => worker, scan: { local: LOCAL.local, confirm: async () => true } });
+    worker.say({ v, type: 'ready', scan: true });
+    worker.postMessage = (message: unknown, transfer?: Transferable[]): void => {
+      if ((message as { type: string }).type === 'go') throw new Error('port closed');
+      post(message, transfer);
+    };
+    worker.say({ v, type: 'loss', report: REPORT });
+    expect(await codeOf(outcome)).toBe('worker-failed');
+    expect(worker.terminated).toBe(1);
   });
 });
 
