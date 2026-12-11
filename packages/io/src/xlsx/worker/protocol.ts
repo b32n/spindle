@@ -30,9 +30,9 @@ export const PROTOCOL_VERSION = 1;
 
 /**
  * Cells in one `cells` message unless the caller says otherwise. The page takes a message in one task (the browser makes the copy, the assembler checks and files the cells), which costs about
- * 5 microseconds a cell on a desktop: 5,000 cells are a task of tens of milliseconds, far from the 200 of the launch bar even on a slow engine; a chunk of 20,000 was 100 ms and more.
+ * 5 microseconds a cell on a desktop: 2,000 cells are a task of about 10 ms on a desktop and under 50 ms on a runner four times slower (a chunk of 5,000 was 85 to 130 ms at that slowness, and a chunk of 20,000 was 100 ms and more on a desktop).
  */
-export const DEFAULT_CHUNK_CELLS = 5_000;
+export const DEFAULT_CHUNK_CELLS = 2_000;
 /** What `chunkCells` is kept between (a cut-down, not an error). */
 export const MIN_CHUNK_CELLS = 1;
 export const MAX_CHUNK_CELLS = 1_000_000;

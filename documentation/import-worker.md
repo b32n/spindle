@@ -6,7 +6,7 @@ the workbook is replaced. The work is cut three ways:
 | Step | Where it runs | How it is kept short |
 | --- | --- | --- |
 | The loss scan (`detectXlsxLoss`: what the file holds that the editor cannot take) and the read (the zip, the XML, the cells) | **in a Web Worker** | off the page's thread; the scan asks the editor's formula engine, so the worker is the script of `@b32nio/spindle-sheets-core` that carries it |
-| Putting the cells back together from the worker's chunks | the page, one chunk to a task | a chunk is 5,000 cells (a task of tens of milliseconds) |
+| Putting the cells back together from the worker's chunks | the page, one chunk to a task | a chunk is 2,000 cells (a task of some milliseconds on a desktop, tens on a slow runner) |
 | Building the editor's model (`toWorkbookData`, `setData`: the cells, the formula graph) | the page, **in slices** | the loops are generators that `yield` every 1,024 cells; the work stops for the event loop when a slice has used 5 ms; it is built on a workbook of its own and swapped in in one step |
 
 **The worker is the default** for a host that does not opt out. `importXlsxInWorker` (`@b32nio/spindle-io/xlsx`) is the part that runs `importXlsx` in a worker (the same reader, the same limits, the same result);
@@ -63,7 +63,7 @@ const { warnings, loss } = await importFromXlsx(bytes, workbook, {
 | `transferBytes` | See "The bytes". Default `false`: the caller's buffer is left as it is. |
 | `limits` | The reader's `ImportLimits`: the worker applies exactly the ones the calling thread would. |
 | `memoryBudget` | Bytes the import may spend on cells; see below. |
-| `chunkCells` | Cells in one message: a whole number from 1 to 1,000,000 (default 5,000). |
+| `chunkCells` | Cells in one message: a whole number from 1 to 1,000,000 (default 2,000). |
 | `credit` | Cell chunks the worker may have posted that the page has not taken (1 to 1,024, default 4). |
 | `sliceMs` | How long the build may hold the thread before it returns to the event loop (default 5; a negative or non-finite value is the default). The time is checked every 1,024 cells, so a slice is this long plus a few milliseconds of work. |
 | `startTimeoutMs` / `stallTimeoutMs` | 10 s for the worker to start (then the calling thread reads); 60 s of silence from a started worker before the import fails. Every message from the worker starts the wait again; **the wait is not running while the person is asked** (or while the page scans itself). |
