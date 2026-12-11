@@ -1,6 +1,7 @@
 import React from 'react';
 import { WorkbookImpl, exportToXlsx, preloadXlsxImport } from '@b32nio/spindle-sheets-core';
 import { channelWorker } from '../test-support/channelWorker';
+import { resetWarmImportWorker } from '../defaultImportWorker';
 import { made } from '../test-support/defaultWorkerGlue';
 import { findAll, flushEffects, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
 
@@ -246,22 +247,24 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
       globals.Worker = class {};
       const wb = new WorkbookImpl('w', 'W');
       const before = made.count;
+      resetWarmImportWorker();
       mount(wb).render();
       await open(await xlsxFile(5));
-      expect(made.count).toBe(before + 1);
+      // (two: the warm-up the toolbar starts once, and the open's own)
+      expect(made.count).toBe(before + 2);
       expect(wb.getSheet().getCell(4, 1)?.value).toBe('text 4');
       // the opt-out: no worker is made though a Worker could be
       const second = new WorkbookImpl('w2', 'W2');
       mount(second, { createImportWorker: null }).render();
       await open(await xlsxFile(5));
-      expect(made.count).toBe(before + 1);
+      expect(made.count).toBe(before + 2);
       expect(second.getSheet().getCell(4, 1)?.value).toBe('text 4');
       // no Worker (a server, a test): the file is read on the calling thread
       delete globals.Worker;
       const third = new WorkbookImpl('w3', 'W3');
       mount(third).render();
       await open(await xlsxFile(5));
-      expect(made.count).toBe(before + 1);
+      expect(made.count).toBe(before + 2);
       expect(third.getSheet().getCell(4, 1)?.value).toBe('text 4');
     } finally {
       delete globals.Worker;
@@ -275,6 +278,24 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
     jest.clearAllMocks();
     mount(new WorkbookImpl('w2', 'W2'), { fileActions: false }).render();
     expect(preloadXlsxImport).not.toHaveBeenCalled();
+  });
+
+  it('starts the editor\'s own worker once when the toolbar offers file actions (the page pays for its script while idle), and none for a host\'s factory, the opt-out or a toolbar without them', () => {
+    const globals = globalThis as { Worker?: unknown };
+    globals.Worker = class {};
+    try {
+      resetWarmImportWorker();
+      const before = made.count;
+      mount(new WorkbookImpl('w3', 'W3'), { createImportWorker: null }).render();
+      mount(new WorkbookImpl('w4', 'W4'), { fileActions: false }).render();
+      mount(new WorkbookImpl('w5', 'W5'), { createImportWorker: () => channelWorker() }).render();
+      expect(made.count).toBe(before);
+      reset();
+      mount(new WorkbookImpl('w6', 'W6')).render();
+      expect(made.count).toBe(before + 1);
+    } finally {
+      delete globals.Worker;
+    }
   });
 
   it('is ready for the next Open after a worker that died while the file was scanned: the host is told, the workbook is as it was, the notice is gone', async () => {

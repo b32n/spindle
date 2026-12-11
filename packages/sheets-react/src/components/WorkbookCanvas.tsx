@@ -44,7 +44,7 @@ import {
   type SheetsFileImportOptions,
 } from '../file-io';
 import { openFile } from '../openFlow';
-import { resolveImportWorker } from '../defaultImportWorker';
+import { resolveImportWorker, warmImportWorker } from '../defaultImportWorker';
 import { createOpeningStore } from '../importProgress';
 import { ImportProgressPanel } from './ImportProgressPanel';
 
@@ -601,10 +601,12 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
 
   const { confirm: confirmImport, dialog: importDialog } = useImportConfirm(importConfirmation);
 
-  // the reader is loaded when the toolbar offers Open (its modules are evaluated once, here, not in the middle of the first open of a big file)
+  // the reader is loaded, and the editor's own worker started once, when the toolbar offers Open (their modules are evaluated once, here, not in the middle of the first open of a big file)
   useEffect(() => {
-    if (fileActions) void preloadXlsxImport();
-  }, [fileActions]);
+    if (!fileActions) return;
+    void preloadXlsxImport();
+    warmImportWorker(createImportWorker);
+  }, [fileActions, createImportWorker]);
 
   // what the person is told while a file opens, and the open that is running (one at a time: Cancel stops it)
   const openingStore = useMemo(() => createOpeningStore(), []);

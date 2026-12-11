@@ -121,7 +121,8 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     await expect(status).toHaveAttribute('role', 'status');
     await expect(status).toHaveAttribute('aria-live', 'polite');
     await expect(page.getByTestId('import-progress-cancel')).toHaveText('Cancel');
-    expect(await made(page)).toBe(1);
+    // (two workers: the one the toolbar starts once while the page is idle, so that the first open does not pay for loading the worker's script, and the open's own)
+    expect(await made(page)).toBe(2);
 
     // the worker holds the file (its messages are held, so the page is idle: this is the editor's state, not a timing): a click selects a cell, a key moves the selection
     await sheet.clickCell(4, 2);
