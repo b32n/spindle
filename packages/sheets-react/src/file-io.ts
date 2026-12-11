@@ -195,7 +195,9 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
 /**
  * Headless pre-check for "Open": what importing `file` would lose, without touching the
  * workbook. Hosts that render their own confirmation call this, show `describeImportLoss(report)`
- * when `hasImportLoss(report)`, and only then call `importWorkbookFile`. `inRoom` (the workbook is in a shared room) adds that the file replaces the shared workbook for everyone.
+ * when `hasImportLoss(report)`, and only then call `importWorkbookFile`. The scan runs on the
+ * calling thread here, and `importWorkbookFile` scans again; the editor itself does neither: it
+ * passes `confirmLoss` to `importWorkbookFile`, which scans once, in the worker, and asks. `inRoom` (the workbook is in a shared room) adds that the file replaces the shared workbook for everyone.
  */
 export async function inspectWorkbookFile(file: File, options: { inRoom?: boolean } = {}): Promise<ImportLossReport> {
   const ext = fileExtension(file.name);
