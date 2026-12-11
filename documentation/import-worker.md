@@ -127,6 +127,8 @@ workbook while the new one is built. The file's cells are let go as the editor's
 ## What still runs in one task
 
 After the swap, the steps that need the workbook as it is (and, in a room, the room) run on the page's thread, each in one task: the merges (`mergeCellsBulk`), the filters' ranges, the conditional formats and data validations, the notes, the kept objects and the room's mirror. Their cost grows with the number of merges, rules, comments and
+
+What the swap itself costs is small (the sheets, pools and names are taken over by reference); the one visible cost of the end of the open is the first state update the grid's listeners make when the change is announced, which is where the engine's collection of the data the open let go of tends to land. It is the engine's, not code of Spindle that a slice can cut: a trace of the page's callbacks puts none of Spindle's own steps of the end of the open above a few tens of milliseconds on a loaded runner.
 kept objects the file has (each bounded by the import limits), not with the cells; a file with hundreds of thousands of merges or comments still holds the page's thread for those steps. `documentation/sheets/TODO.md` says so. The browser's own work (making the copy of a chunk, a garbage collection) is outside what the page can slice. The growth of a `Map` of a million cells used to be one too (a table rebuilt in one step when it passes half a million entries, about 40 ms in V8, more in other engines, once for the file's cells the page has taken and once for the model it builds); the two tables are now kept in blocks (below), and the longest step of their growth is a few milliseconds.
 
 ## The cells of a big sheet, kept in blocks
