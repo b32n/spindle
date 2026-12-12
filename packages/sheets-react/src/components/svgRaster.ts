@@ -79,8 +79,9 @@ export const WARM_UP_SVG =
   'data:image/svg+xml;charset=utf-8,' +
   encodeURIComponent(
     '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">' +
-      '<defs><clipPath id="c"><path d="M0 0L800 0L800 250L400 500L0 500Z"/></clipPath></defs>' +
-      '<g clip-path="url(#c)"><path d="M300 261L300 36A225 225 0 0 1 495 148Z" fill="#c00"/><path d="M300 261L495 148A225 225 0 0 1 200 460Z" fill="#06c" stroke="#fff" stroke-width="1"/>' +
+      '<defs><clipPath id="c"><path d="M0 0L800 0L800 250L400 500L0 500Z"/></clipPath><clipPath id="d"><circle cx="400" cy="250" r="240"/></clipPath></defs>' +
+      '<rect clip-path="url(#c)" width="800" height="500" fill="#369"/>' +
+      '<g clip-path="url(#d)"><path d="M300 261L300 36A225 225 0 0 1 495 148Z" fill="#c00"/><path d="M300 261L495 148A225 225 0 0 1 200 460Z" fill="#06c" stroke="#fff" stroke-width="1"/>' +
       `<polyline points="${Array.from({ length: 107 }, (_, i) => `${i * 7},${(i * 137) % 500}`).join(' ')}" fill="none" stroke="#06c" stroke-width="2"/></g></svg>`
   );
 
