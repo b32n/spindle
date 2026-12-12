@@ -9,6 +9,9 @@ import { sniffImage, svgOverBudget } from '../packages/shared/src/image-sniff';
 
 // tmp measurement: the sequence of S-FIO-38, with the stages of each paint split and one thing changed (VARIANT)
 const VARIANT = process.env.VARIANT ?? 'asis';
+const DPR1 = VARIANT === 'dpr1' || VARIANT === 'both';
+if (VARIANT === 'novideo' || VARIANT === 'both')
+  test.use({ video: 'off', trace: 'off', screenshot: 'off' });
 const BOX: [number, number] = [800, 500];
 const chartOf = (kind: ChartKind, series: number, n: number): string =>
   renderChartImage(
@@ -69,7 +72,7 @@ test('probe: the sequence of S-FIO-38', async ({ browser, browserName }) => {
   if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
   if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
   const paint = async (svg: string): Promise<number[]> => {
-    const fresh = await browser.newContext();
+    const fresh = await browser.newContext(DPR1 ? { deviceScaleFactor: 1 } : {});
     try {
       return await (
         await fresh.newPage()
