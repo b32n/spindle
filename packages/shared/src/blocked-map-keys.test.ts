@@ -30,6 +30,17 @@ function fixedKey(i: number): string {
   return chars.join('');
 }
 
+/** A generator with a long period (the ids of 16,384 columns have to differ). */
+const mulberry = (seed0: number): ((n: number) => number) => {
+  let a = seed0;
+  return (n) => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor(((t ^ (t >>> 14)) >>> 0) / 4294967296 * n);
+  };
+};
+
 /** The keys that spill a table are more than `BLOCKED_MAP_TABLE_MAX` of them in one table. */
 const SPILLING = BLOCKED_MAP_TABLE_MAX + 4000;
 
@@ -235,7 +246,7 @@ describe('BlockedMap for keys of every shape', () => {
       expect(blocked.size).toBe(SPILLING);
     });
 
-    it('does not spill for the keys of cells, ids or numbers, in a sheet of the size the import allows', () => {
+    it('does not spill for the keys of cells, ids or numbers, in a sheet of 200,000 cells that is 1,000 columns wide', () => {
       const next = random(31337);
       const rows = Array.from({ length: 100 }, () => id(next));
       const blocked = new BlockedMap<number>();
@@ -243,6 +254,40 @@ describe('BlockedMap for keys of every shape', () => {
       for (let i = 0; i < 100000; i++) blocked.set(`${Math.floor(i / 1000)}:${i % 1000}`, i);
       expect(blocked.size).toBe(200000);
       expect(blocked.spilledTables()).toBe(0);
+    });
+
+    it('spills for cells of a sheet 16,384 columns wide (the model\'s width), where the rows that share a table are more than two, and answers as a Map does', () => {
+      // (the first 62 row ids of the seed, then 16,384 column ids: four of them are in one table, so that table holds 65,536 cells, and two others)
+      const next = mulberry(2);
+      const rows = Array.from({ length: 62 }, () => id(next));
+      const cols = Array.from({ length: 16384 }, () => id(next));
+      const byPart = new Map<number, string[]>();
+      for (const row of rows) byPart.set(blockedMapPart(`${row}:`), [...(byPart.get(blockedMapPart(`${row}:`)) ?? []), row]);
+      const crowded = [...byPart.values()].sort((a, b) => b.length - a.length)[0];
+      expect(crowded.length).toBeGreaterThanOrEqual(3);
+      const chosen = [...crowded, ...rows.filter((row) => !crowded.includes(row)).slice(0, 2)];
+      const blocked = new BlockedMap<number>();
+      const plain = new Map<string, number>();
+      let n = 0;
+      let step = 0;
+      for (const row of chosen) {
+        for (const col of cols) {
+          const before = blocked.spilledTables();
+          blocked.set(`${row}:${col}`, n);
+          plain.set(`${row}:${col}`, n++);
+          // (a spill is a step of its own: it does not move the entries of the table, so it adds none to the one before)
+          if (blocked.spilledTables() !== before) step++;
+        }
+      }
+      expect(blocked.size).toBe(chosen.length * 16384);
+      expect(step).toBe(1);
+      expect(blocked.spilledTables()).toBe(1);
+      same(blocked, plain);
+      for (let i = 0; i < n; i += 997) {
+        const key = `${chosen[Math.floor(i / 16384)]}:${cols[i % 16384]}`;
+        expect(blocked.get(key)).toBe(plain.get(key));
+      }
+      expect(blocked.has(`${crowded[0]}:NOT-A-COLUMN`)).toBe(false);
     });
 
     it('goes back to plain tables when the map is cleared, and a map that has not split has none', () => {

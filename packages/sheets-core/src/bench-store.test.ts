@@ -4,7 +4,7 @@ import { SheetImpl } from './sheet';
 
 // The measurement of the cell store (`scripts/xlsx-fidelity/bench-store.mts`): what it reports, not how long anything takes.
 
-const READINGS = ['setNew', 'getCell', 'getSeq', 'getHot', 'hasHot', 'has', 'setExisting', 'entries', 'delete'];
+const READINGS = ['setNew', 'getCell', 'getSeq', 'getHot', 'hasHot', 'getRawHot', 'has', 'setExisting', 'entries', 'delete'];
 
 function sheetOf(): { sheet: SheetImpl; Store: new () => Map<string, unknown> } {
   const sheet = new SheetImpl('s', 'Sheet');
@@ -22,8 +22,8 @@ describe('benchStore', () => {
       expect(Number.isInteger((report as unknown as Record<string, number>)[name])).toBe(true);
     }
     expect(Object.keys(report.runs)).toEqual(READINGS);
-    // every call that was made found its cell: the three sweeps and the walk of every run, and the two hot loops
-    expect(report.checksum).toBeGreaterThan(3 * (3 * cells + 2_000 + 2_000));
+    // every call that was made found its cell: the three sweeps and the walk of every run, and the three hot loops
+    expect(report.checksum).toBeGreaterThan(3 * (3 * cells + 3 * 2_000));
     expect(report.growthStepMs).toBeGreaterThanOrEqual(0);
     expect(report.longestSetMs).toBeGreaterThanOrEqual(report.growthStepMs);
     // (the store of the last run is whole, then emptied by the delete reading)

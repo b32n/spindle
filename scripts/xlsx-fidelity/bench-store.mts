@@ -12,6 +12,7 @@
 //   getSeq       `getCell` of every cell in row order
 //   getHot       `getCell` of a pool of `pool` cells chosen at random, over and over (a million calls): the lookups of a grid that paints the same screen, which the machine's caches hold
 //   hasHot       `cells.has` of the same pool's keys
+//   getRawHot    `cells.get` of the same pool's keys (a bare `get`, nothing built: the loop of the TODO's "up to about twice a Map's")
 //   has          `cells.has` of every cell's key, the keys read from the store beforehand, in the same jumping order
 //   setExisting  `setCell` of every cell again, in the jumping order
 //   entries      a walk of `cells.entries()`
@@ -22,7 +23,7 @@ import { resolve } from 'node:path';
 
 const kind = process.argv[2];
 if (kind !== 'plain' && kind !== 'blocked') throw new Error('usage: bench-store.mts <plain|blocked> [cells] [columns] [pool]');
-const root = process.env.SPINDLE_STORE_ROOT ?? resolve(import.meta.dirname, '../..');
+const root = process.env.SPINDLE_STORE_ROOT || resolve(import.meta.dirname, '../..');
 const core = await import(`${root}/packages/sheets-core/src/index.ts`);
 const { benchStore } = await import(`${resolve(import.meta.dirname, '../..')}/packages/sheets-core/src/bench-store.ts`);
 const sheet = [...new core.WorkbookImpl('bench', 'Bench').sheets.values()][0];

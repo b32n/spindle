@@ -1,4 +1,4 @@
-// What `scripts/xlsx-fidelity/bench-store.mts` measures of the editor's cell store on a big sheet (L10c), as a function that jest runs: the lookups, the edits, a walk of the cells, `delete`, and the longest single
+// What `scripts/xlsx-fidelity/bench-store.mts` measures of the editor's cell store on a big sheet (L10c), as a function that jest runs: the lookups (`getRawHot` is a bare `get` over prebuilt keys, with no key to build), the edits, a walk of the cells, `delete`, and the longest single
 // `set` while a table grows. The script is the glue (which checkout's store, a bare `Map` or the blocked store, the report printed as one line of JSON); the measuring is here so that it is tested.
 
 /** The part of a sheet the measurement uses. */
@@ -29,6 +29,7 @@ export interface StoreBenchReport {
   getSeq: number;
   getHot: number;
   hasHot: number;
+  getRawHot: number;
   has: number;
   setExisting: number;
   entries: number;
@@ -75,7 +76,7 @@ export function benchStore(sheet: BenchSheet, Store: new () => Map<string, unkno
   const row = (n: number): number => Math.floor(n / columns);
   let checksum = 0;
 
-  const runs: Record<string, number[]> = { setNew: [], getCell: [], getSeq: [], getHot: [], hasHot: [], has: [], setExisting: [], entries: [], delete: [] };
+  const runs: Record<string, number[]> = { setNew: [], getCell: [], getSeq: [], getHot: [], hasHot: [], getRawHot: [], has: [], setExisting: [], entries: [], delete: [] };
   for (let run = 0; run < runCount; run++) {
     const store = new Store();
     sheet.cells = store;
@@ -92,6 +93,7 @@ export function benchStore(sheet: BenchSheet, Store: new () => Map<string, unkno
     const chosenKeys = chosen.map((n) => keys[n]);
     runs.getHot.push(time(() => { for (let i = 0; i < hotCalls; i++) { const n = chosen[i % chosen.length]; if (sheet.getCell(row(n), n % columns)) checksum++; } }));
     runs.hasHot.push(time(() => { for (let i = 0; i < hotCalls; i++) if (store.has(chosenKeys[i % chosenKeys.length])) checksum++; }));
+    runs.getRawHot.push(time(() => { for (let i = 0; i < hotCalls; i++) if (store.get(chosenKeys[i % chosenKeys.length])) checksum++; }));
     runs.has.push(time(() => { for (let i = 0; i < cells; i++) if (store.has(keys[at(i)])) checksum++; }));
     runs.setExisting.push(time(() => { for (let i = 0; i < cells; i++) sheet.setCell(row(at(i)), at(i) % columns, { value: i }); }));
     runs.entries.push(time(() => { for (const [, cell] of store.entries()) checksum += (cell as { value: number }).value; }));
