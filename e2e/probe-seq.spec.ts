@@ -47,7 +47,8 @@ const TRIVIAL =
 
 test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browserName }) => {
   let browser: Browser = fixtureBrowser;
-  if (VARIANT === 'raw' || VARIANT === 'freshfam') browser = await webkit.launch();
+  if (VARIANT === 'raw' || VARIANT === 'freshfam' || VARIANT === 'featraw')
+    browser = await webkit.launch();
   test.setTimeout(600_000);
   const families: Array<[string, string]> = [];
   for (const [kind, series] of [
@@ -87,6 +88,46 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
       ['pie2', P.replace(/#4472c4/g, '#4472c5')]
     );
   }
+  if (VARIANT === 'feat' || VARIANT === 'featraw') {
+    const D = (b: string): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500"><rect width="800" height="500" fill="#fff"/>${b}</svg>`;
+    const slices = Array.from({ length: 12 }, (_, i) => {
+      const a0 = (i / 12) * 6.2832,
+        a1 = ((i + 1) / 12) * 6.2832;
+      const p = (a: number): string =>
+        `${(400 + 225 * Math.cos(a)).toFixed(1)} ${(261 + 225 * Math.sin(a)).toFixed(1)}`;
+      return [
+        `<path d="M400 261 L${p(a0)} A225 225 0 0 1 ${p(a1)} Z" fill="#${((i * 3731) % 4096).toString(16).padStart(3, '0')}"/>`,
+        `<path d="M400 261 L${p(a0)} L${p(a1)} Z" fill="#${((i * 3731) % 4096).toString(16).padStart(3, '0')}"/>`,
+      ];
+    });
+    const lines = Array.from(
+      { length: 12 },
+      (_, i) => `<line x1="400" y1="261" x2="${i * 60}" y2="20" stroke="#000"/>`
+    ).join('');
+    families.splice(
+      0,
+      families.length,
+      ['f0rect', D('')],
+      [
+        'f1rects',
+        D(
+          '<rect width="400" height="300" fill="#369"/><rect width="300" height="200" fill="#963"/>'
+        ),
+      ],
+      ['f2polygons', D(slices.map((x) => x[1]).join(''))],
+      ['f3lines', D(lines)],
+      [
+        'f4polyline',
+        D(
+          '<polyline points="10,10 300,200 500,50 700,400" fill="none" stroke="#369" stroke-width="2"/>'
+        ),
+      ],
+      ['f5arcs', D(slices.map((x) => x[0]).join(''))],
+      ['f6pie', chartOf('pie', 1, 12)],
+      ['f7line', chartOf('line', 1, 107)]
+    );
+  }
   if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
   if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
   const paint = async (svg: string): Promise<number[]> => {
@@ -119,7 +160,7 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
     }
   };
   for (const [name, svg] of families) {
-    if (VARIANT === 'freshfam') {
+    if (VARIANT === 'freshfam' || VARIANT === 'featraw') {
       await browser.close();
       browser = await webkit.launch();
     }
