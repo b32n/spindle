@@ -17,7 +17,7 @@ interface WorkbookCanvasProps {
   rowHeight?: number;
   colWidth?: number;
   readOnly?: boolean;          // disables all editing and hides the toolbar
-  fileActions?: boolean;       // show Open (.xlsx/.csv) and Download (XLSX/CSV) in the toolbar; default false
+  fileActions?: boolean;       // show Open (.xlsx/.csv/.tsv) and Download (XLSX, CSV, TSV) in the toolbar; default false
   exportFormats?: ('xlsx' | 'csv')[];   // formats offered by Download; default both
   fileName?: string;           // base name for downloads; default: the workbook name
   importLimits?: Partial<ImportLimits>;  // XLSX reader limits over the defaults (see documentation/import-loss.md)

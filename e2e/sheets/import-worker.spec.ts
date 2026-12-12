@@ -16,7 +16,7 @@ import { installGapMeterOn, startGapMeter, stopGapMeter } from '../support/gap-m
 // ---------------------------------------------------------------------------
 
 const ROWS = 100_000;
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 /** The launch bar: the longest main-thread task while a big file opens (milliseconds). */
 const LONGEST_TASK_MS = 200;
 

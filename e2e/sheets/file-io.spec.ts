@@ -23,7 +23,7 @@ import {
   type ChartKind,
 } from '../../packages/shared/src/chart';
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 async function download(page: Page, label: RegExp): Promise<Downloaded> {

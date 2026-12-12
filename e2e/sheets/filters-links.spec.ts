@@ -15,7 +15,7 @@ import { dumpWorkbook } from '../support/sheets-dump';
 // an internal link moves the selection by a click, a button and the keyboard (S-LNK-02 to S-LNK-04, S-LNK-06), and an external link opens through an anchor
 // that cannot reach the page (S-LNK-05). Every assertion waits on the model or the DOM state, never on timing.
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 const FIXTURES = path.resolve(__dirname, '..', '..', 'fixtures', 'xlsx');
 const FILTERS_XLSX = path.join(FIXTURES, 'filters-sort.xlsx');
 const LINKS_XLSX = path.join(FIXTURES, 'links.xlsx');

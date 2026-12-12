@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import { SheetsPage } from '../support/sheets';
 import { openViaChooser, fixture } from '../support/file-io';
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 
 type Opened = {
   fileName: string;

@@ -407,7 +407,7 @@ const OpenFileButton = memo(function OpenFileButton({ onClick }: { onClick: () =
     return <MenuRow icon={<FolderOpen size={17} />} label="Open file…" onClick={() => { onClick(); menu.closeMenu(); }} />;
   }
   return (
-    <ToolbarButton onClick={onClick} tooltip="Open file (.xlsx, .csv)">
+    <ToolbarButton onClick={onClick} tooltip="Open file (.xlsx, .csv, .tsv)">
       <FolderOpen size={18} strokeWidth={2} />
     </ToolbarButton>
   );

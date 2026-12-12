@@ -71,8 +71,8 @@ export interface WorkbookCanvasProps {
    */
   importConfirmation?: ImportConfirmation;
   /**
-   * Show Open (.xlsx / .csv, read from a local file input) and Download
-   * (.xlsx / .csv) in the toolbar. Opening a file replaces the whole
+   * Show Open (.xlsx / .csv / .tsv, read from a local file input) and Download
+   * (.xlsx, .csv, .tsv) in the toolbar. Opening a file replaces the whole
    * workbook. Default: false. Never shown in read-only mode (the toolbar is
    * hidden there; use `exportWorkbookFile` for a host-side download button).
    */
