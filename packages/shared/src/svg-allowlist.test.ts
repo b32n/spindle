@@ -584,6 +584,16 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     expect(admitted(clipped('<circle cx="500" cy="500" r="300"/>', 5))).toBe(false);
   });
 
+  it('admits the opacity families and the evenodd path at the sizes S-FIO-36 paints, each one under and one over (800 x 500): layered rects 4 (not 5), groups of opacity 4 (not 5), an evenodd path of 182 segments (not 183)', () => {
+    const admitted = (body: string): boolean => !svgOverBudget(weightOf(body, ' viewBox="0 0 1000 1000"'), 800 * 500);
+    const layered = (n: number): string => '<rect width="1000" height="1000" fill="#369" stroke="#000" stroke-width="10" stroke-linejoin="round" opacity=".6"/>'.repeat(n);
+    const groups = (n: number): string => '<g opacity=".6"><rect width="1000" height="1000" fill="#369" stroke="#000" stroke-width="10" fill-opacity=".5" stroke-opacity=".5"/></g>'.repeat(n);
+    const evenodd = (n: number): string => `<path fill-rule="evenodd" d="M1 1 L${'5 5 '.repeat(n)}"/>`;
+    expect([admitted(layered(4)), admitted(layered(5))]).toEqual([true, false]);
+    expect([admitted(groups(4)), admitted(groups(5))]).toEqual([true, false]);
+    expect([admitted(evenodd(182)), admitted(evenodd(183))]).toEqual([true, false]);
+  });
+
   it('charges text larger than SVG_ADMIT_FONT_RATIO of its picture, or with more distinct glyphs than SVG_ADMIT_GLYPHS, a fixed 240 once, and no smaller text', () => {
     const view = ' viewBox="0 0 1000 1000"';
     const at = (size: number, chars = 'a'): number => weightOf(`<text font-size="${size}">${chars}</text>`, view);
