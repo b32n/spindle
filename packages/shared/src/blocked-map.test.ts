@@ -254,6 +254,134 @@ describe('BlockedMap', () => {
     expect(rest[0].slice(-2)).toEqual(['first-after', 'second-after']);
   });
 
+  describe('getOrInsert and getOrInsertComputed (where the engine has them)', () => {
+    const proto = Map.prototype as unknown as Record<string, unknown>;
+    /** Runs `body` with the two methods on `Map.prototype` as a simulation of an engine that has them (`present`), or with them taken off one that has. */
+    function withEngine(present: boolean, body: () => void): void {
+      const names = ['getOrInsert', 'getOrInsertComputed'];
+      const saved = names.map((name) => Object.getOwnPropertyDescriptor(Map.prototype, name));
+      try {
+        for (const name of names) {
+          if (present) Object.defineProperty(Map.prototype, name, { value: function () {}, configurable: true, writable: true });
+          else delete proto[name];
+        }
+        body();
+      } finally {
+        names.forEach((name, i) => {
+          if (saved[i]) Object.defineProperty(Map.prototype, name, saved[i]!);
+          else delete proto[name];
+        });
+      }
+    }
+
+    it('put the entry where the map looks for it, in order, below the threshold and past it, once', () => {
+      withEngine(true, () => {
+        for (const size of [10, BIG]) {
+          const blocked = filled(size) as BlockedMap<number>;
+          const plain = filled(size, new Map());
+          expect(blocked.getOrInsert('new', 5)).toBe(5);
+          expect(blocked.getOrInsert('new', 6)).toBe(5);
+          expect(blocked.getOrInsert('1:1', 6)).toBe(1);
+          plain.set('new', 5);
+          let calls = 0;
+          expect(blocked.getOrInsertComputed('computed', (key) => (calls++, key.length))).toBe(8);
+          expect(blocked.getOrInsertComputed('computed', () => (calls++, 0))).toBe(8);
+          expect(calls).toBe(1);
+          plain.set('computed', 8);
+          expect(blocked.get('new')).toBe(5);
+          expect(blocked.has('computed')).toBe(true);
+          expect(blocked.size).toBe(size + 2);
+          same(blocked, plain);
+          // a value that is undefined is held, and not computed again
+          expect(blocked.getOrInsert('undef', undefined as unknown as number)).toBeUndefined();
+          expect(blocked.getOrInsertComputed('undef', () => 1)).toBeUndefined();
+          expect(() => blocked.getOrInsertComputed('x', 3 as never)).toThrow(TypeError);
+        }
+      });
+    });
+
+    it('go through set, so a subclass that watches set sees the entry', () => {
+      withEngine(true, () => {
+        class Watched extends BlockedMap<number> {
+          sets: string[] = [];
+          override set(key: string, value: number): this {
+            this.sets.push(key);
+            return super.set(key, value);
+          }
+        }
+        const watched = new Watched();
+        watched.getOrInsert('a', 1);
+        watched.getOrInsertComputed('b', () => 2);
+        watched.getOrInsert('a', 3);
+        expect(watched.sets).toEqual(['a', 'b']);
+      });
+    });
+
+    it('are as missing as they are in the engine that lacks them', () => {
+      withEngine(false, () => {
+        const blocked = filled(3) as BlockedMap<number>;
+        expect(() => blocked.getOrInsert('x', 1)).toThrow(TypeError);
+        expect(() => blocked.getOrInsertComputed('x', () => 1)).toThrow(TypeError);
+        expect(blocked.has('x')).toBe(false);
+      });
+    });
+  });
+
+  it('walks past a block that is let go while another walk is under way', () => {
+    const blocked = filled(BIG);
+    let inner: string[] = [];
+    let n = 0;
+    for (const [key] of blocked) {
+      blocked.delete(key);
+      if (++n === BLOCKED_MAP_BLOCK + 2) inner = [...blocked.keys()];
+    }
+    expect(n).toBe(BIG);
+    expect(inner).toHaveLength(BIG - (BLOCKED_MAP_BLOCK + 2));
+    expect(blocked.size).toBe(0);
+  });
+
+  it('keeps a block that has only gone keys at its end (the one entries are added to), and adds to it', () => {
+    const blocked = filled(BLOCKED_MAP_THRESHOLD + 1) as BlockedMap<number>;
+    const last = blocked.blockCount() - 1;
+    for (let i = 0; i <= BLOCKED_MAP_THRESHOLD; i++) blocked.delete(`${i}:${i % 7}`);
+    expect(blocked.size).toBe(0);
+    expect(blocked.keysOf(last)).toBeDefined();
+    blocked.set('x', 1).set('y', 2);
+    expect([...blocked]).toEqual([['x', 1], ['y', 2]]);
+  });
+
+  it('is empty after clear and can fill and split again', () => {
+    const blocked = filled(BIG);
+    blocked.clear();
+    expect(blocked.size).toBe(0);
+    expect([...blocked]).toEqual([]);
+    expect(blocked.has('1:1')).toBe(false);
+    same(filled(BIG, blocked), filled(BIG, new Map()));
+  });
+
+  it('agrees with a Map over a long run of random operations', () => {
+    let seed = 12345;
+    const next = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return seed % n;
+    };
+    const blocked = filled(BIG);
+    const plain = filled(BIG, new Map());
+    for (let step = 0; step < 30000; step++) {
+      const key = `${next(BIG + 2000)}:${next(7)}`;
+      const op = next(10);
+      for (const map of [blocked, plain]) {
+        if (op < 5) map.delete(key);
+        else map.set(key, step);
+      }
+      if (step % 7000 === 0) same(blocked, plain);
+    }
+    same(blocked, plain);
+    for (const key of [...plain.keys()]) {
+      expect(blocked.get(key)).toBe(plain.get(key));
+    }
+  });
+
   describe('an iteration that is under way while the map changes (as the iterator of a Map does)', () => {
     it('goes on over the entries added past the threshold during it (every key, none twice)', () => {
       for (const pick of ['keys', 'values', 'entries', 'iterator', 'forEach'] as const) {

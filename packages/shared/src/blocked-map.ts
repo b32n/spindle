@@ -32,6 +32,12 @@ function partOf(key: string): number {
 
 type Kind = 0 | 1 | 2;
 
+/** The methods of a `Map` that only some engines have yet (the compiler's library may not know them). */
+interface MapInsert {
+  getOrInsert?: unknown;
+  getOrInsertComputed?: unknown;
+}
+
 /** What replaced the arrays of a block that was packed: a walk that holds the old ones follows it (held by the old arrays, so it goes with them). */
 const packed = new WeakMap<Array<string | undefined>, { keys: Array<string | undefined>; values: unknown[] }>();
 
@@ -235,6 +241,24 @@ export class BlockedMap<V> extends Map<string, V> {
     this.valueBlocks = [];
     this.liveIn = [];
     this.count = 0;
+  }
+
+  /** `Map.prototype.getOrInsert` of the engines that have it, through `get` and `set` (the entry goes where the blocks look for it, and a subclass that overrides `set` sees it). */
+  getOrInsert(key: string, value: V): V {
+    if (typeof (Map.prototype as MapInsert).getOrInsert !== 'function') throw new TypeError('map.getOrInsert is not a function');
+    if (this.has(key)) return this.get(key) as V;
+    this.set(key, value);
+    return value;
+  }
+
+  /** `Map.prototype.getOrInsertComputed`, the same way (the callback is called only for a key that is not there, and its value is what is stored and returned). */
+  getOrInsertComputed(key: string, callback: (key: string) => V): V {
+    if (typeof (Map.prototype as MapInsert).getOrInsertComputed !== 'function') throw new TypeError('map.getOrInsertComputed is not a function');
+    if (typeof callback !== 'function') throw new TypeError(`${String(callback)} is not a function`);
+    if (this.has(key)) return this.get(key) as V;
+    const value = callback(key);
+    this.set(key, value);
+    return value;
   }
 
   override forEach(callback: (value: V, key: string, map: Map<string, V>) => void, thisArg?: unknown): void {
