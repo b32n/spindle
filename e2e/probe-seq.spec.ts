@@ -71,6 +71,22 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
     ['pie', 1, 3],
   ] as const)
     families.push([`${kind}${series}x${n}o`, chartOf(kind, series, n)]);
+  if (VARIANT === 'bisect') {
+    const P = chartOf('pie', 1, 12);
+    families.splice(
+      0,
+      families.length,
+      ['pie', P],
+      ['pieNoLines', P.replace(/<line [^>]*\/>/g, '')],
+      ['pieNoStrokeAttr', P.replace(/ stroke="#ffffff"/g, '')],
+      ['pieArcsAsL', P.replace(/A225 225 0 0 1 /g, 'L')],
+      ['pieOnlyLines', P.replace(/<path [^>]*\/>/g, '')],
+      ['pieOnlyRect', P.replace(/<(line|path) [^>]*\/>/g, '')],
+      ['pieLinesWide', P.replace(/stroke="#ffffff"/g, 'stroke="#ffffff" stroke-width="3"')],
+      ['pieLinesPaths', P.replace(/<line ([^>]*) stroke="#ffffff"\/>/g, '<path d="M$1"/>')],
+      ['pie2', P.replace(/#4472c4/g, '#4472c5')]
+    );
+  }
   if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
   if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
   const paint = async (svg: string): Promise<number[]> => {
