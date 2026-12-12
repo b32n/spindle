@@ -349,7 +349,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
     expect(W).toEqual({
       segment: 0.155,
       stroke: 0.37,
-      evenodd: 0.65,
+      evenodd: 0.5,
       element: 0.3,
       elementStroke: 0.5,
       gradient: 105,
@@ -360,7 +360,7 @@ describe('the paint weight of an SVG: its geometry, counted in the one tokenize 
       gradientStrokeFixed: 240,
       stop: 2.2,
       stopsBeyondFixed: 240,
-      layer: 31,
+      layer: 23,
       alpha: 1.3,
       run: 4.2,
       glyph: 0.14,
