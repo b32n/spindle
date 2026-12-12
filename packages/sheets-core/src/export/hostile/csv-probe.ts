@@ -14,7 +14,7 @@ const utf16 = (text: string, le: boolean, bom: boolean): Uint8Array => {
   }
   return Uint8Array.from(out);
 };
-const FORMULAS = ['=HYPERLINK("http://x","y")', '@SUM(A1:A2)', '+cmd|calc', '-2+3', '\t=1+1', '\r=1+1', '=1+1'];
+const FORMULAS = ['=HYPERLINK("//x/y","z")', '@SUM(A1:A2)', '+cmd|calc', '-2+3', '\t=1+1', '\r=1+1', '=1+1'];
 
 function shape(name: string, d: string): Uint8Array {
   switch (name) {
