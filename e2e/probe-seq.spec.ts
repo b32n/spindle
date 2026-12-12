@@ -201,6 +201,12 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
       await fresh.close();
     }
   };
+  const ARC =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500"><path d="M300 261 L300 36 A225 225 0 0 1 495 148 Z" fill="#a5a5a5"/><path d="M300 261 L495 148 A225 225 0 0 1 200 460 Z" fill="#ffc000"/></svg>';
+  if (VARIANT === 'w16big') await paintAt(WARMBIG, 16, 10);
+  if (VARIANT === 'w100') await paintAt(WARMBIG, 100, 62);
+  if (VARIANT === 'warc') await paintAt(ARC, 400, 250);
+  if (VARIANT === 'warc16') await paintAt(ARC, 16, 10);
   if (VARIANT === 'pwbig') await paintAt(WARMBIG, 800, 500);
   if (VARIANT === 'pwbig3') for (let i = 0; i < 3; i++) await paintAt(WARMBIG, 800, 500);
   if (VARIANT === 'pwhalf') await paintAt(WARMBIG, 400, 250);
