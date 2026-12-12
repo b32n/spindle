@@ -177,6 +177,33 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
       await fresh.close();
     }
   };
+  const WARMBIG =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500"><rect width="800" height="500" fill="#fff"/><rect x="50" y="100" width="40" height="300" fill="#4472c4"/><line x1="36" y1="470" x2="786" y2="470" stroke="#d9d9d9"/><polyline points="39,452 140,329 240,206 340,82 440,364 540,241 640,118 740,399" fill="none" stroke="#ed7d31" stroke-width="2"/><path d="M300 261 L300 36 A225 225 0 0 1 495 148 Z" fill="#a5a5a5"/><path d="M300 261 L495 148 A225 225 0 0 1 200 460 Z" fill="#ffc000"/></svg>';
+  const paintAt = async (svg: string, w: number, h: number): Promise<void> => {
+    const fresh = await browser.newContext();
+    try {
+      await (
+        await fresh.newPage()
+      ).evaluate(
+        async ({ s, w, h }) => {
+          const img = new Image();
+          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`;
+          await img.decode();
+          const c = document.createElement('canvas');
+          c.width = w;
+          c.height = h;
+          (c.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+          c.toDataURL('image/png');
+        },
+        { s: svg, w, h }
+      );
+    } finally {
+      await fresh.close();
+    }
+  };
+  if (VARIANT === 'pwbig') await paintAt(WARMBIG, 800, 500);
+  if (VARIANT === 'pwbig3') for (let i = 0; i < 3; i++) await paintAt(WARMBIG, 800, 500);
+  if (VARIANT === 'pwhalf') await paintAt(WARMBIG, 400, 250);
   if (VARIANT === 'pw1') await paintSmall(WARM1);
   if (VARIANT === 'pwall') await paintSmall(WARMALL);
   const paint = async (svg: string): Promise<number[]> => {
