@@ -1,7 +1,7 @@
 name: Measure
 on:
   push:
-    branches: [tmp/fio36-cand]
+    branches: [tmp/fio36-cand2]
 jobs:
   m:
     name: rep ${{ matrix.rep }}
