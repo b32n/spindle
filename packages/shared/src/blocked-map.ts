@@ -1,9 +1,13 @@
-// A `Map<string, V>` whose growth is never one big step (L10b).
+// A `Map<string, V>` whose growth is never one big step (L10b, L10c).
 //
 // A `Map` that passes a few hundred thousand entries is rebuilt in one step each time it doubles (about 40 ms in V8 for half a million entries, more in the other engines), and that step is a
 // single task: the longest of a million-cell open. A `BlockedMap` is a plain `Map` up to `BLOCKED_MAP_THRESHOLD` entries (nothing changes for the sheets people type into); past it the entries
-// live in blocks, in the order they were added (`BLOCKED_MAP_BLOCK` keys and values to a block), and `BLOCKED_MAP_PARTS` small tables, chosen by a hash of the key, tell where a key is. A
-// table grows by one small part at a time (a millisecond or two at most for the sheets the import limits allow), a block is filled once and never moves, and an iteration walks the blocks.
+// live in blocks, in the order they were added (`BLOCKED_MAP_BLOCK` keys and values to a block), and `BLOCKED_MAP_PARTS` small tables tell where a key is. The table of a key is not hashed: it is read
+// off four characters of the key's first twelve (see `partOf`), so a lookup is that arithmetic, one native lookup in one small table, and two reads of an array. A table grows by one small part at a time (a
+// millisecond or two at most for the sheets the import limits allow), a block is filled once and never moves, and an iteration walks the blocks.
+// What the design assumes about keys: nothing for the answers, which are a `Map`'s for every string (the empty one, one of a character, a very long one, a lone surrogate). For the speed it assumes that the
+// keys differ in the characters that are read, which a cell's key does: it is the id of its row (twelve random characters, or the row's number) and then the id of its column. Keys that agree in all of them
+// (a hostile set of keys, or a naming scheme that fixes them) fall in one table, which then grows as a plain `Map` does, in one big step: slower to grow, never a wrong answer, and a lookup in it is a native one.
 // Everything a `Map` promises still holds: the same methods, `instanceof Map`, and iteration in insertion order (a key set again keeps its place, one deleted and set again goes to the end,
 // a key added during an iteration is visited by it, one deleted during it is not). A block whose entries are all gone is let go (the caller that takes the cells and deletes them as it
 // goes holds the keys no longer than the cells), and a block of which half is gone is packed again at once (packing keeps the order, and an iteration that is in the block goes on from the same entry). An iteration is not registered anywhere: it keeps its own place, so one that is
@@ -17,18 +21,25 @@ export const BLOCKED_MAP_PARTS = 64;
 export const BLOCKED_MAP_BLOCK = 4096;
 const SHIFT = 12;
 const MASK = BLOCKED_MAP_BLOCK - 1;
+/** How many characters from the start of a key the choice of a table reads from (a cell's key begins with the id of its row, which is twelve characters). */
+const HASHED = 12;
 /** A block with fewer entries than this is not packed again however empty it is. */
 const PACK_MIN = 64;
-/** How many characters of a key the hash reads (a cell's key is the ids of its row and column; the first characters tell them apart). */
-const HASHED = 12;
-
-/** The table of a key: cheap, and it spreads numeric keys (`12345:6`) and random ids alike. */
+/**
+ * The table of a key, picked from four of the first twelve characters of the key (the first, the one a quarter of the way in, the middle one and the last) and not hashed: a loop over the key costs more than
+ * the lookup it is for. It spreads random ids (`ABCDEFGHJKMN:PQRSTVWXYZ01`) and numeric keys (`12345:6`) alike, and, with ids of twelve characters, the cells of one row share a table (the characters are all
+ * in the row's id), so a row that is filled or read in order stays in one table. A key of fewer than three characters is in the table of its length.
+ */
 function partOf(key: string): number {
-  let h = 0x811c9dc5;
-  const n = key.length < HASHED ? key.length : HASHED;
-  for (let i = 0; i < n; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
-  return (h ^ (h >>> 15)) & (BLOCKED_MAP_PARTS - 1);
+  const n = key.length;
+  if (n < 3) return n;
+  const m = n < HASHED ? n : HASHED;
+  const h = key.charCodeAt(0) * 31 + key.charCodeAt(m >> 2) * 17 + key.charCodeAt(m >> 1) * 7 + key.charCodeAt(m - 1);
+  return (h ^ (h >>> 6)) & (BLOCKED_MAP_PARTS - 1);
 }
+
+/** @internal The table a key of a split map is in (for the tests: how the keys of a family spread). */
+export const blockedMapPart = partOf;
 
 type Kind = 0 | 1 | 2;
 
