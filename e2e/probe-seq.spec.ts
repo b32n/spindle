@@ -145,6 +145,31 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
   }
   if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
   if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
+  const WARM1 =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><defs><clipPath id="c"><path d="M0 0L16 0L16 8L8 16L0 16Z"/></clipPath></defs><g clip-path="url(#c)"><path d="M8 8L8 1A7 7 0 0 1 15 8Z" fill="#c00"/><path d="M8 8L15 8A7 7 0 0 1 8 15Z" fill="#06c" stroke="#fff" stroke-width="1"/></g></svg>';
+  const WARMALL =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><rect width="16" height="16" fill="#fff"/><rect x="1" y="1" width="3" height="5" fill="#4472c4"/><line x1="0" y1="2" x2="16" y2="2" stroke="#d9d9d9"/><polyline points="1,14 5,6 9,10 15,2" fill="none" stroke="#4472c4" stroke-width="2"/><path d="M8 8L8 1A7 7 0 0 1 15 8Z" fill="#c00"/></svg>';
+  const paintSmall = async (svg: string): Promise<void> => {
+    const fresh = await browser.newContext();
+    try {
+      await (
+        await fresh.newPage()
+      ).evaluate(async (s) => {
+        const img = new Image();
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(s)}`;
+        await img.decode();
+        const c = document.createElement('canvas');
+        c.width = 16;
+        c.height = 16;
+        (c.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, 16, 16);
+        c.toDataURL('image/png');
+      }, svg);
+    } finally {
+      await fresh.close();
+    }
+  };
+  if (VARIANT === 'pw1') await paintSmall(WARM1);
+  if (VARIANT === 'pwall') await paintSmall(WARMALL);
   const paint = async (svg: string): Promise<number[]> => {
     const fresh = await browser.newContext(DPR1 ? { deviceScaleFactor: 1 } : {});
     try {
