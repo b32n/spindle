@@ -1,5 +1,23 @@
 import { test } from '@playwright/test';
 import { chromium, firefox, webkit } from '@playwright/test';
+import { renderChartImage, type ChartKind } from '../packages/shared/src/chart';
+const chartOf = (kind: ChartKind, series: number, n: number): string =>
+  renderChartImage(
+    {
+      kind,
+      title: 'Sales',
+      legend: series > 1,
+      categories: Array.from({ length: n }, (_, i) => `C${i + 1}`),
+      series: Array.from({ length: series }, (_, k) => ({
+        name: `S${k + 1}`,
+        values: Array.from({ length: n }, (_, i) => ((i * 7 + k * 3) % 23) + 1),
+      })),
+    },
+    { width: 800, height: 500 }
+  ).svg;
+const REALPIE = chartOf('pie', 1, 12);
+const REALLINE = chartOf('line', 1, 107);
+const REALCOL = chartOf('column', 1, 178);
 
 // tmp measurement: the first paint of a primitive in a fresh browser process, with the stages split
 const NS = 'xmlns="http://www.w3.org/2000/svg"';
@@ -48,6 +66,19 @@ const clipped = (clip: string, uses = 3): string =>
   );
 
 const SVGS: Record<string, string> = {
+  realPie: REALPIE,
+  realPieNoLines: REALPIE.replace(/<line [^>]*\/>/g, ''),
+  realPieNoPaths: REALPIE.replace(/<path [^>]*\/>/g, ''),
+  realPieNoStrokeAttr: REALPIE.replace(/ stroke="#ffffff"/g, ''),
+  realPieSameFill: REALPIE.replace(/fill="#[0-9a-f]{6}"\/>/g, 'fill="#369369"/>'),
+  realPieArcsAsL: REALPIE.replace(/A225 225 0 0 1 /g, 'L'),
+  realPieOnlyRect: REALPIE.replace(/<(line|path) [^>]*\/>/g, ''),
+  realLine: REALLINE,
+  realLineNoPoly: REALLINE.replace(/<polyline [^>]*\/>/g, ''),
+  realLineNoLines: REALLINE.replace(/<line [^>]*\/>/g, ''),
+  realCol: REALCOL,
+  realColNoLines: REALCOL.replace(/<line [^>]*\/>/g, ''),
+  realColNoRects: REALCOL.replace(/<rect x[^>]*\/>/g, ''),
   none: '',
   rect: doc(''),
   rects3: doc('<rect width="400" height="300" fill="#369"/>'.repeat(3)),
@@ -76,35 +107,9 @@ const SVGS: Record<string, string> = {
 };
 
 // pre (a first paint in the process) then target; the pairs
-const PAIRS: Array<[string, string]> = [
-  ['none', 'pieA'],
-  ['rect', 'pieA'],
-  ['rects3', 'pieA'],
-  ['lines', 'pieA'],
-  ['polyline', 'pieA'],
-  ['tinyarc', 'pieA'],
-  ['circle', 'pieA'],
-  ['tinyclip', 'pieA'],
-  ['opacity', 'pieA'],
-  ['pieL', 'pieA'],
-  ['pieC', 'pieA'],
-  ['pieA', 'pieA'],
-  ['none', 'pieAnolines'],
-  ['none', 'pieL'],
-  ['none', 'pieC'],
-  ['none', 'clipPath8'],
-  ['rect', 'clipPath8'],
-  ['tinyclip', 'clipPath8'],
-  ['tinyclipcircle', 'clipPath8'],
-  ['tinyarc', 'clipPath8'],
-  ['pieA', 'clipPath8'],
-  ['clipPath8', 'clipPath8'],
-  ['none', 'clipCircles'],
-  ['rect', 'clipCircles'],
-  ['tinyarc', 'clipCircles'],
-  ['tinyclip', 'clipCircles'],
-  ['circle', 'clipCircles'],
-];
+const PAIRS: Array<[string, string]> = Object.keys(SVGS)
+  .filter((k) => k.startsWith('real'))
+  .map((k) => ['none', k]);
 const REPS = Number(process.env.PROBE_REPS ?? 6);
 
 const paint = async (

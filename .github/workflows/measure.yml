@@ -4,7 +4,7 @@ on:
     branches: [tmp/fio36-probe]
 jobs:
   m:
-    name: rep ${{ matrix.rep }} ${{ matrix.variant }}
+    name: rep ${{ matrix.rep }}
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
@@ -15,7 +15,6 @@ jobs:
       fail-fast: false
       matrix:
         rep: [1, 2, 3, 4, 5, 6]
-        variant: [asis, raw, freshfam, w1]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -28,7 +27,5 @@ jobs:
           ROLLUP_VERSION="$(node -p "require('rollup/package.json').version")"
           npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
       - run: npm run build
-      - run: |
-          W=2; R=2; if [ "${{ matrix.variant }}" = w1 ]; then W=1; R=1; fi
-          VARIANT=${{ matrix.variant }} npx playwright test e2e/probe-seq.spec.ts --project=webkit --retries=0 --workers=$W --repeat-each=$R
+      - run: PROBE_REPS=10 npx playwright test e2e/probe-cold.spec.ts --project=webkit --retries=0 --workers=1
         continue-on-error: true
