@@ -90,9 +90,11 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
           canvas.height = h;
           (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
           const t2 = performance.now();
+          canvas.getContext('2d')!.getImageData(0, 0, 1, 1);
+          const t25 = performance.now();
           canvas.toDataURL('image/png');
           const t3 = performance.now();
-          return [t3 - t0, t1 - t0, t2 - t1, t3 - t2];
+          return [t3 - t0, t1 - t0, t2 - t1, t25 - t2, t3 - t25];
         },
         { svg, w: BOX[0], h: BOX[1] }
       );
