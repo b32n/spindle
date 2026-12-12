@@ -1,4 +1,4 @@
-import { BLOCKED_MAP_PARTS, BLOCKED_MAP_THRESHOLD, BlockedMap, blockedMapPart } from './blocked-map';
+import { BLOCKED_MAP_PARTS, BLOCKED_MAP_TABLE_MAX, BLOCKED_MAP_THRESHOLD, BlockedMap, blockedMapPart } from './blocked-map';
 
 // The table of a key is read off four of its characters (L10c), so what a key looks like decides where it goes and never what a lookup answers. These tests run the map against a native `Map` for keys that fit
 // that (a cell's key: the ids of its row and column, or their numbers) and for keys that do not (short ones, odd characters, long ones, a set that agrees in every character that is read).
@@ -30,7 +30,10 @@ function fixedKey(i: number): string {
   return chars.join('');
 }
 
-type Family = { name: string; make: (i: number) => string };
+/** The keys that spill a table are more than `BLOCKED_MAP_TABLE_MAX` of them in one table. */
+const SPILLING = BLOCKED_MAP_TABLE_MAX + 4000;
+
+type Family = { name: string; make: (i: number) => string; size?: number; spills?: boolean };
 
 function families(): Family[] {
   const next = random(777);
@@ -46,6 +49,12 @@ function families(): Family[] {
     { name: 'keys of fewer than three characters, and a few more', make: (i) => ['', 'a', 'ab', 'é', '\ud800', '😀', ':', '0:', 'abc', 'ab:', `${i % 97}`, `${i % 13}:${i % 11}`][i % 12] + (i % 12 > 9 ? `${i}` : '') },
     { name: 'long keys that differ in one character', make: (i) => `${'k'.repeat(300)}${i}${'z'.repeat(300)}` },
     { name: 'characters beyond the first plane and lone surrogates', make: (i) => `${String.fromCodePoint(0x1f600 + (i % 50))}${i % 7 === 0 ? '\udc00' : ''}${i}\u0000${i % 3}` },
+    // (one character repeated, as many times as it takes to be a different key)
+    { name: 'one character repeated', make: (i) => String.fromCodePoint(0x4e00 + (i % 3000)).repeat(1 + Math.floor(i / 3000)) },
+    // (the table of these passes `BLOCKED_MAP_TABLE_MAX` and spills: the hash of the whole key shares out what the four characters could not)
+    { name: 'keys that agree in every character that is read, past the size of a table', make: (i) => fixedKey(i), size: SPILLING, spills: true },
+    { name: 'a common prefix, past the size of a table', make: (i) => `sheet-1/cell-${i}`, size: SPILLING, spills: true },
+    { name: 'keys that differ only in the characters after the twelfth, odd ones among them, past the size of a table', make: (i) => `abcdefghijkl${i % 5 === 0 ? '\ud800' : ''}${'x'.repeat(i % 3 === 0 ? 40 : 1)}${i}`, size: SPILLING, spills: true },
   ];
 }
 
@@ -60,15 +69,17 @@ describe('BlockedMap for keys of every shape', () => {
   for (const family of families()) {
     it(`agrees with a Map over random operations: ${family.name}`, () => {
       const next = random(family.name.length * 7919);
+      const big = family.size ?? BIG;
       const blocked = new BlockedMap<number>();
       const plain = new Map<string, number>();
-      for (let i = 0; i < BIG; i++) {
+      for (let i = 0; i < big; i++) {
         blocked.set(family.make(i), i);
         plain.set(family.make(i), i);
       }
       same(blocked, plain);
+      expect(blocked.spilledTables() > 0).toBe(family.spills === true);
       for (let step = 0; step < 6000; step++) {
-        const key = family.make(next(BIG + 500));
+        const key = family.make(next(big + 500));
         const op = next(100);
         if (op < 25) {
           expect(blocked.delete(key)).toBe(plain.delete(key));
@@ -97,9 +108,9 @@ describe('BlockedMap for keys of every shape', () => {
             for (const [k] of map) {
               seen[n].push(k);
               if (++taken === 3) {
-                map.set(family.make(BIG + 1000), 1);
-                map.set(family.make(BIG + 1001), 2);
-                map.delete(family.make(BIG + 1001));
+                map.set(family.make(big + 1000), 1);
+                map.set(family.make(big + 1001), 2);
+                map.delete(family.make(big + 1001));
                 map.delete(family.make(10));
               }
               if (taken > 40) break;
@@ -174,6 +185,111 @@ describe('BlockedMap for keys of every shape', () => {
       expect([blockedMapPart(''), blockedMapPart('a'), blockedMapPart('é\u0000'.slice(0, 2))]).toEqual([0, 1, 2]);
       expect(blockedMapPart('abc')).toBeLessThan(BLOCKED_MAP_PARTS);
       expect(blockedMapPart('😀')).toBe(2);
+    });
+  });
+
+  describe('a table that passes its size (hostile keys: a table spills into 64 picked by a hash of the whole key)', () => {
+    it('spills the one table the keys fall in, once, and answers from the old keys and the new alike', () => {
+      const blocked = new BlockedMap<number>();
+      const fixed = families()[3];
+      for (let i = 0; i < BLOCKED_MAP_TABLE_MAX; i++) blocked.set(fixed.make(i), i);
+      expect(blocked.spilledTables()).toBe(0);
+      for (let i = BLOCKED_MAP_TABLE_MAX; i < BLOCKED_MAP_TABLE_MAX + 3000; i++) blocked.set(fixed.make(i), i);
+      expect(blocked.spilledTables()).toBe(1);
+      // (a key of the old table, one of the new ones, and one that is in neither)
+      for (const i of [0, 5, BLOCKED_MAP_TABLE_MAX - 1, BLOCKED_MAP_TABLE_MAX, BLOCKED_MAP_TABLE_MAX + 2999]) {
+        expect(blocked.has(fixed.make(i))).toBe(true);
+        expect(blocked.get(fixed.make(i))).toBe(i);
+      }
+      expect(blocked.has(fixed.make(BLOCKED_MAP_TABLE_MAX + 3000))).toBe(false);
+      expect(blocked.get(fixed.make(BLOCKED_MAP_TABLE_MAX + 3000))).toBeUndefined();
+      // (a set of a key of the old table changes its value in place, one of the new ones too, and neither moves in the order)
+      blocked.set(fixed.make(7), -7);
+      blocked.set(fixed.make(BLOCKED_MAP_TABLE_MAX + 7), -8);
+      expect(blocked.get(fixed.make(7))).toBe(-7);
+      expect(blocked.get(fixed.make(BLOCKED_MAP_TABLE_MAX + 7))).toBe(-8);
+      expect([...blocked.keys()].slice(6, 9)).toEqual([6, 7, 8].map((i) => fixed.make(i)));
+      // (a key of the old table that is deleted and set again is a new entry, at the end, and is found)
+      expect(blocked.delete(fixed.make(7))).toBe(true);
+      expect(blocked.delete(fixed.make(7))).toBe(false);
+      expect(blocked.has(fixed.make(7))).toBe(false);
+      blocked.set(fixed.make(7), 70);
+      expect(blocked.get(fixed.make(7))).toBe(70);
+      expect([...blocked.keys()].pop()).toBe(fixed.make(7));
+      expect(blocked.delete(fixed.make(BLOCKED_MAP_TABLE_MAX + 7))).toBe(true);
+      expect(blocked.size).toBe(BLOCKED_MAP_TABLE_MAX + 3000 - 1);
+    });
+
+    it('answers for keys that agree in the characters that are read and are very long or hold lone surrogates', () => {
+      const blocked = new BlockedMap<number>();
+      for (let i = 0; i < SPILLING; i++) blocked.set(fixedKey(i), i);
+      const odd = [`a00b00c0000d${'x'.repeat(100000)}`, 'a00b00c1111d\ud800\udc00\udc00', 'a00b00czzzzd'];
+      odd.forEach((key, n) => {
+        expect(blocked.has(key)).toBe(false);
+        blocked.set(key, 1000000 + n);
+        expect(blocked.get(key)).toBe(1000000 + n);
+      });
+      expect(blocked.spilledTables()).toBe(1);
+      expect(odd.map((key) => blockedMapPart(key))).toEqual(Array(3).fill(blockedMapPart(fixedKey(0))));
+      for (const key of odd) expect(blocked.delete(key)).toBe(true);
+      expect(blocked.size).toBe(SPILLING);
+    });
+
+    it('does not spill for the keys of cells, ids or numbers, in a sheet of the size the import allows', () => {
+      const next = random(31337);
+      const rows = Array.from({ length: 100 }, () => id(next));
+      const blocked = new BlockedMap<number>();
+      for (let i = 0; i < 100000; i++) blocked.set(`${rows[Math.floor(i / 1000)]}:${i % 1000}`, i);
+      for (let i = 0; i < 100000; i++) blocked.set(`${Math.floor(i / 1000)}:${i % 1000}`, i);
+      expect(blocked.size).toBe(200000);
+      expect(blocked.spilledTables()).toBe(0);
+    });
+
+    it('goes back to plain tables when the map is cleared, and a map that has not split has none', () => {
+      const blocked = new BlockedMap<number>();
+      expect(blocked.spilledTables()).toBe(0);
+      for (let i = 0; i < SPILLING; i++) blocked.set(fixedKey(i), i);
+      expect(blocked.spilledTables()).toBe(1);
+      blocked.clear();
+      expect(blocked.spilledTables()).toBe(0);
+      for (let i = 0; i < BLOCKED_MAP_THRESHOLD + 10; i++) blocked.set(fixedKey(i), i);
+      expect(blocked.spilledTables()).toBe(0);
+      expect(blocked.get(fixedKey(5))).toBe(5);
+    });
+
+    it('packs the blocks whose keys are in a spilled table, and a walk that is in one goes on', () => {
+      const blocked = new BlockedMap<number>();
+      for (let i = 0; i < SPILLING; i++) blocked.set(fixedKey(i), i);
+      const walk = blocked.entries();
+      walk.next();
+      // (deleting most of the first blocks packs them: the places of the keys that are left are set again in the spilled table)
+      for (let i = 1; i < 3000; i++) if (i % 10 !== 0) blocked.delete(fixedKey(i));
+      for (let i = 0; i < 3000; i += 10) expect(blocked.get(fixedKey(i))).toBe(i);
+      expect(walk.next().value).toEqual([fixedKey(10), 10]);
+      expect(blocked.size).toBe(SPILLING - 2700);
+    });
+  });
+
+  describe('what a split map does not keep of a Map (listed in documentation/sheets/TODO.md)', () => {
+    it('has iterators without the iterator helpers', () => {
+      const blocked = new BlockedMap<number>();
+      for (let i = 0; i < BLOCKED_MAP_THRESHOLD + 5; i++) blocked.set(`k${i}`, i);
+      const it = blocked.keys() as unknown as Record<string, unknown>;
+      expect([it.filter, it.take, it.drop, it.toArray, it.flatMap]).toEqual([undefined, undefined, undefined, undefined, undefined]);
+      expect(typeof it.next).toBe('function');
+      expect([...(it as unknown as Iterable<string>)]).toHaveLength(BLOCKED_MAP_THRESHOLD + 5);
+    });
+
+    it('is cloned by structuredClone as the plain Map it was before it split: its first keys, without values', () => {
+      const blocked = new BlockedMap<number>();
+      for (let i = 0; i < BLOCKED_MAP_THRESHOLD + 5; i++) blocked.set(`k${i}`, i);
+      const clone = structuredClone(blocked);
+      expect(clone).not.toBeInstanceOf(BlockedMap);
+      expect(clone.size).toBe(BLOCKED_MAP_THRESHOLD);
+      expect(clone.get('k5')).toBeUndefined();
+      // (and a map that has not split is cloned whole)
+      const small = new BlockedMap<number>([['a', 1]]);
+      expect(structuredClone(small).get('a')).toBe(1);
     });
   });
 });
