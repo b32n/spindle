@@ -1,0 +1,59 @@
+name: ShardMeasure
+
+on:
+  push:
+    branches: ['tmp/fio36-sh-*']
+
+concurrency:
+  group: sm-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    name: E2E (shard ${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    container:
+      image: mcr.microsoft.com/playwright:v1.64.1-noble
+    env:
+      HOME: /root
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # npm ci omits Rollup's platform-native optional dep in a workspace root
+      # (npm/cli#4828); same workaround as ci.yml. Vite (the demo servers) needs it.
+      - name: Install Rollup native binary (npm workspace bug workaround)
+        run: |
+          ROLLUP_VERSION="$(node -p "require('rollup/package.json').version")"
+          npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
+      # The demos alias the packages' src/, but build keeps parity with ci.yml
+      # and guards against build-only breakage reaching the demos.
+      - run: npm run build
+      # retries=2, failOnFlakyTests and the blob reporter are enabled by CI=true in
+      # playwright.config.ts: a test that only passes on a retry fails its shard.
+      - name: Run Playwright (shard ${{ matrix.shard }}/4)
+        run: npx playwright test --shard=${{ matrix.shard }}/4
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: blob-report-${{ matrix.shard }}
+          path: blob-report
+          retention-days: 7
+      - name: Upload traces, screenshots and videos (failures)
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-failure-artifacts-${{ matrix.shard }}
+          path: e2e/.results
+          include-hidden-files: true
+          retention-days: 7
+          if-no-files-found: ignore
