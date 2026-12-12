@@ -138,8 +138,7 @@ const paint = async (
   }
 };
 
-test('probe: first paint of a primitive in a fresh process', async ({ browserName }) => {
-  test.setTimeout(1_400_000);
+const run = async (browserName: 'chromium' | 'firefox' | 'webkit', tag: string): Promise<void> => {
   const type = { chromium, firefox, webkit }[browserName];
   for (let rep = 0; rep < REPS; rep++)
     for (const [pre, target] of PAIRS) {
@@ -159,10 +158,21 @@ test('probe: first paint of a primitive in a fresh process', async ({ browserNam
         await c2.close();
         const f = (a: number[]): string => a.map((x) => Math.round(x)).join('/');
         console.log(
-          `PROBE ${browserName} pre=${pre} target=${target} pre[${f(preT)}] first[${f(t)}] second[${f(t2)}]`
+          `PROBE ${browserName} ${tag} pre=${pre} target=${target} pre[${f(preT)}] first[${f(t)}] second[${f(t2)}]`
         );
       } finally {
         await b.close();
       }
     }
+};
+
+test('probe nofix', async ({ browserName }) => {
+  test.setTimeout(1_400_000);
+  await run(browserName, 'nofix');
+});
+
+test('probe fix', async ({ browser: _b, browserName }) => {
+  test.setTimeout(1_400_000);
+  void _b;
+  await run(browserName, 'fix');
 });
