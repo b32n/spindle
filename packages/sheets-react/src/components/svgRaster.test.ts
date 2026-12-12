@@ -1,4 +1,4 @@
-import { MAX_SVG_RASTER_PX } from '@b32nio/spindle-shared';
+import { MAX_SVG_RASTER_PX, svgIsDrawable, svgOverBudget } from '@b32nio/spindle-shared';
 import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, whenIdle, WARM_UP_SIZE, WARM_UP_SVG, WARM_UP_TIMEOUT_MS, type RasterSize, type Rasterize, type Want } from './svgRaster';
 
 /** A rasterizer whose results the test releases one at a time (`release`), and that records what it was asked. */
@@ -426,6 +426,25 @@ describe('SvgRasters.warmUp: one picture of the size of a chart with long arcs, 
     expect(svg).toMatch(/<clipPath[^>]*><path /);
     expect(svg).toMatch(/A225 225 /);
     expect(svg).toMatch(/<polyline points="(\d+,\d+ ){106}\d+,\d+"/);
+  });
+
+  it('pins the fix: 400 x 250 px painted from an 800 x 500 picture of two long arcs, a clip of one path, a clip of circles and a polyline of 107 points', () => {
+    expect(WARM_UP_SIZE).toEqual({ w: 400, h: 250 });
+    const svg = decodeURIComponent(WARM_UP_SVG.split(',')[1]);
+    expect(svg).toContain('viewBox="0 0 800 500"');
+    expect(svg.match(/A225 225 0 0 1 /g)).toHaveLength(2);
+    expect(svg.match(/<clipPath[^>]*><path [^>]*\/><\/clipPath>/g)).toHaveLength(1);
+    expect(svg.match(/<clipPath[^>]*>(<circle [^>]*\/>)+<\/clipPath>/g)).toHaveLength(1);
+    expect(svg.match(/<polyline points="([^"]*)"/)?.[1].split(' ')).toHaveLength(107);
+  });
+
+  it('is drawable and not over the paint budget at its own raster size, so a change of the weights that refuses it fails here', () => {
+    const svg = decodeURIComponent(WARM_UP_SVG.split(',')[1]);
+    const stats = { elements: 0, weight: 0 };
+    expect(svgIsDrawable(svg, {}, stats)).toBe(true);
+    expect(stats.elements).toBe(13);
+    expect(stats.weight).toBeCloseTo(170.475, 3);
+    expect(svgOverBudget(stats.weight, WARM_UP_SIZE.w * WARM_UP_SIZE.h)).toBe(false);
   });
 
   it('is once for a rasteriser: a second ask schedules nothing', async () => {

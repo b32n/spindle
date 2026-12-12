@@ -68,13 +68,13 @@ export const browserRasterize: Rasterize = async (src, w, h) => {
   }
 };
 
-/** The longest the warm-up holds the queue, in ms (a design constant: a healthy warm-up of one picture takes a few tens of ms, so it never reaches this; a picture that does not settle must not stop every chart on the page). */
+/** The longest the warm-up holds the queue, in ms (a design constant: a healthy warm-up of one picture is short, so it does not reach this; a picture that does not settle must not stop every chart on the page). */
 export const WARM_UP_TIMEOUT_MS = 400;
 
 /** The bitmap the warm-up paints, in px: half the largest chart box (800 x 500), where the browser's first paint of a long arc, of a clip and of a polyline is paid (a 16 px picture, or one of 100 x 62, does not pay it). */
 export const WARM_UP_SIZE = { w: 400, h: 250 } as const;
 
-/** A picture of the size a chart is drawn at (800 x 500 units) with what a browser pays for the first time it paints it: long arcs (a pie's slices), a clip of one path (a plot area) and a polyline of many points (a line series). */
+/** A picture of the content of a chart (800 x 500 units), painted at half the chart size (`WARM_UP_SIZE`, 400 x 250 px), with what a browser pays for the first time it paints it: long arcs (a pie's slices), a clip of one path (a plot area) and a polyline of many points (a line series). It is admitted at that raster size (its paint cost is under the budget at 400 x 250, over it at 800 x 500). */
 export const WARM_UP_SVG =
   'data:image/svg+xml;charset=utf-8,' +
   encodeURIComponent(
