@@ -143,6 +143,15 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
     };
     for (const f of families) f[1] = merge(f[1]);
   }
+  if (VARIANT === 'urls') {
+    const P = chartOf('pie', 1, 12);
+    const L = chartOf('line', 1, 107);
+    families.splice(0, families.length);
+    for (let i = 0; i < 6; i++)
+      families.push([`pieCopy${i}`, P.replace('</svg>', `<!--${i}-->` + '</svg>')]);
+    for (let i = 0; i < 6; i++)
+      families.push([`lineCopy${i}`, L.replace('</svg>', `<!--${i}-->` + '</svg>')]);
+  }
   if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
   if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
   const WARM1 =
