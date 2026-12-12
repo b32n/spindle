@@ -1,5 +1,5 @@
 import { MAX_SVG_RASTER_PX } from '@b32nio/spindle-shared';
-import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, whenIdle, WARM_UP_SVG, WARM_UP_TIMEOUT_MS, type RasterSize, type Rasterize, type Want } from './svgRaster';
+import { ENTRY_OVERHEAD, fitSteps, keyOf, MAX_CONCURRENT_RASTERS, MAX_RASTER_CACHE_BYTES, scaledSize, SvgRasters, browserRasterize, rasterSize, whenIdle, WARM_UP_SIZE, WARM_UP_SVG, WARM_UP_TIMEOUT_MS, type RasterSize, type Rasterize, type Want } from './svgRaster';
 
 /** A rasterizer whose results the test releases one at a time (`release`), and that records what it was asked. */
 function manual() {
@@ -403,28 +403,29 @@ describe('browserRasterize: the SVG is an image source, drawn once into a canvas
   });
 });
 
-describe('SvgRasters.warmUp: one tiny picture with an arc and a clip, painted once through the queue when the page is idle', () => {
+describe('SvgRasters.warmUp: one picture of the size of a chart with long arcs, a clip and a polyline, painted once through the queue when the page is idle', () => {
   const later = () => new Promise((r) => setTimeout(r, 0));
   const idle = () => {
     let run: (() => void) | undefined;
     return { schedule: (fn: () => void) => void (run = fn), fire: () => (run as () => void)() };
   };
 
-  it('paints the picture (an arc, a clip of one path) once at 16 x 16 when the schedule runs it, not before, is not counted as a painted SVG, and settles', async () => {
+  it('paints the picture (arcs, a clip of one path, a polyline) once at `WARM_UP_SIZE` when the schedule runs it, not before, is not counted as a painted SVG, and settles', async () => {
     const m = manual();
     const rasters = new SvgRasters(m.rasterize);
     const when = idle();
     const done = rasters.warmUp(when.schedule);
     expect(m.asked).toEqual([]);
     when.fire();
-    expect(m.asked).toEqual([[WARM_UP_SVG, 16, 16]]);
+    expect(m.asked).toEqual([[WARM_UP_SVG, WARM_UP_SIZE.w, WARM_UP_SIZE.h]]);
     await m.release();
     await done;
     expect(rasters.painted).toBe(0);
     expect(rasters.size).toBe(0);
     const svg = decodeURIComponent(WARM_UP_SVG.split(',')[1]);
     expect(svg).toMatch(/<clipPath[^>]*><path /);
-    expect(svg).toMatch(/A7 7 /);
+    expect(svg).toMatch(/A225 225 /);
+    expect(svg).toMatch(/<polyline points="(\d+,\d+ ){106}\d+,\d+"/);
   });
 
   it('is once for a rasteriser: a second ask schedules nothing', async () => {

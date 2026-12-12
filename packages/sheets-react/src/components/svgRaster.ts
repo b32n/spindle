@@ -68,16 +68,22 @@ export const browserRasterize: Rasterize = async (src, w, h) => {
   }
 };
 
-/** The longest the warm-up holds the queue, in ms (a design constant: a healthy warm-up of a 16 px picture takes a few tens of ms, so it never reaches this; a picture that does not settle must not stop every chart on the page). */
+/** The longest the warm-up holds the queue, in ms (a design constant: a healthy warm-up of one picture takes a few tens of ms, so it never reaches this; a picture that does not settle must not stop every chart on the page). */
 export const WARM_UP_TIMEOUT_MS = 400;
 
-/** A tiny picture with what a browser pays for the first time it paints it: curved edges (arcs, as a pie's slices) and a clip of one path (as a chart's plot area). */
+/** The bitmap the warm-up paints, in px: half the largest chart box (800 x 500), where the browser's first paint of a long arc, of a clip and of a polyline is paid (a 16 px picture, or one of 100 x 62, does not pay it). */
+export const WARM_UP_SIZE = { w: 400, h: 250 } as const;
+
+/** A picture of the size a chart is drawn at (800 x 500 units) with what a browser pays for the first time it paints it: long arcs (a pie's slices), a clip of one path (a plot area) and a polyline of many points (a line series). */
 export const WARM_UP_SVG =
   'data:image/svg+xml;charset=utf-8,' +
   encodeURIComponent(
-    '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">' +
-      '<defs><clipPath id="c"><path d="M0 0L16 0L16 8L8 16L0 16Z"/></clipPath></defs>' +
-      '<g clip-path="url(#c)"><path d="M8 8L8 1A7 7 0 0 1 15 8Z" fill="#c00"/><path d="M8 8L15 8A7 7 0 0 1 8 15Z" fill="#06c" stroke="#fff" stroke-width="1"/></g></svg>'
+    '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500">' +
+      '<defs><clipPath id="a"><path d="M8 8L760 120L120 480L700 20L40 300L790 400L300 10L480 490Z"/></clipPath>' +
+      '<clipPath id="b"><circle cx="200" cy="150" r="240"/><circle cx="500" cy="350" r="240"/><circle cx="650" cy="150" r="240"/></clipPath></defs>' +
+      '<rect clip-path="url(#a)" width="800" height="500" fill="#369"/><rect clip-path="url(#b)" width="800" height="500" fill="#963"/>' +
+      '<path d="M300 261L300 36A225 225 0 0 1 495 148Z" fill="#c00"/><path d="M300 261L495 148A225 225 0 0 1 200 460Z" fill="#06c" stroke="#fff" stroke-width="1"/>' +
+      `<polyline points="${Array.from({ length: 107 }, (_, i) => `${i * 7},${(i * 137) % 500}`).join(' ')}" fill="none" stroke="#06c" stroke-width="2"/></svg>`
   );
 
 /** Runs `fn` when the page is idle (a timer where there is no idle callback), so that it never sits in front of a paint the page is waiting for. */
@@ -209,7 +215,7 @@ export class SvgRasters {
   }
 
   /**
-   * The first paint of an arc and of a clip in a browser is slower than the ones after it, which a first chart would pay inside its own paint. This paints one tiny picture with both, once for this rasteriser, when
+   * The first paint of an arc, of a clip and of a long polyline in a browser, at the size of a chart, is slower than the ones after it, which a first chart would pay inside its own paint. This paints one picture with them (`WARM_UP_SVG`, at `WARM_UP_SIZE`), once for this rasteriser, when
    * the page is idle (`schedule`), through the queue: it starts when a place is free under the cap, and while it runs it excludes every other paint (nothing else is dispatched, it does not take one place among
    * them), so a paint asked for meanwhile waits for it (that wait is inside the paint's own time), no longer than `WARM_UP_TIMEOUT_MS`: a picture that never settles is given up then and the queue goes on, and
    * its late settle is ignored. Its bitmap is dropped, it is not counted in `painted`, it never throws, and the promise settles when it is done.
@@ -239,7 +245,7 @@ export class SvgRasters {
         this.pump();
       };
       try {
-        this.rasterize(WARM_UP_SVG, 16, 16).then(finish, finish);
+        this.rasterize(WARM_UP_SVG, WARM_UP_SIZE.w, WARM_UP_SIZE.h).then(finish, finish);
       } catch {
         finish();
       }
