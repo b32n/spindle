@@ -268,6 +268,9 @@ describe('CSV and TSV export and import options', () => {
   it('names the three accepted types when a file is none of them', async () => {
     await expect(importWorkbookFile(makeWorkbook(), asFile('x', 'a.txt'))).rejects.toThrow('Open an .xlsx, .csv or .tsv file.');
     await expect(inspectWorkbookFile(asFile('x', 'a.txt'))).rejects.toThrow('Open an .xlsx, .csv or .tsv file.');
+    // (a name with no extension at all)
+    await expect(importWorkbookFile(makeWorkbook(), asFile('x', 'noextension'))).rejects.toThrow('Unsupported file type: ".?"');
+    await expect(inspectWorkbookFile(asFile('x', 'noextension'))).rejects.toThrow('Unsupported file type: ".?"');
   });
 });
 
