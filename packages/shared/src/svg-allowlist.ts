@@ -56,8 +56,8 @@ export const SVG_WEIGHTS = {
   segment: 0.155,
   /** More for each segment when any element strokes (0.046 to 0.09 for a thin or thick stroke, to 0.285 for a 900-unit stroke at 30,000 segments; the admitted range is a few hundred). Review 12: from 0.15, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine (0.26, 0.34: a clip of one path 171 ms; 0.4 after the third sweep: 162 and 157 ms for a clip of one path and of circles, near the margin). */
   stroke: 0.37,
-  /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). Review 12: from 0.4, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  evenodd: 0.5,
+  /** More for each segment when any element fills by `evenodd` (0.15 at 1,000 segments to 0.43 at 5,000, then flat). Review 12: from 0.4, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. Raised to 0.65 so that the worst evenodd path the budget admits paints in under 200 ms cold in every sample of the WebKit runs of S-FIO-36 (the margin of the 250 ms bound, the first paint of the process aside). */
+  evenodd: 0.65,
   /** Each painted element (shape or text): a full-cover rect 0.13 ms. */
   element: 0.3,
   /** More for each painted element when any element strokes: 0.26 ms for a full-cover rect with a 1e9 stroke. */
@@ -78,8 +78,8 @@ export const SVG_WEIGHTS = {
   stopsBeyondFixed: 240,
   /** Once, when a painted shape has a gradient for its stroke: the first paint of a stroked shape with a gradient costs far more on WebKit than that of a filled one, whatever the stops and the number of shapes, so it is over the budget of any box (240, as `stopsBeyondFixed`) and a gradient stroke is a placeholder. A gradient fill is not charged it. */
   gradientStrokeFixed: 240,
-  /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
-  layer: 23,
+  /** Each element whose `opacity` is not 1: the renderer paints it in a layer of the size of its box (1.5 to 4 ms for each full-cover element). Review 12: from 12, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. Raised to 31 so that the worst group of layers the budget admits (4 groups, 5 rects) paints in under 200 ms cold in every sample of the WebKit runs of S-FIO-36. */
+  layer: 31,
   /** Each element with a `fill-opacity` or `stroke-opacity` (0.2 ms). Review 12: from 1, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
   alpha: 1.3,
   /** Each run of text (a `text` or a `tspan`: 0.06 to 0.34 ms for each, full-cover at size 1000). Review 12: from 3, for a bitmap of at most 0.4 MP, from the cold sweep on WebKit, the slowest engine. */
