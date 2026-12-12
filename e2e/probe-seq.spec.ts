@@ -152,6 +152,32 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
     for (let i = 0; i < 6; i++)
       families.push([`lineCopy${i}`, L.replace('</svg>', `<!--${i}-->` + '</svg>')]);
   }
+  if (VARIANT.startsWith('clip')) {
+    let seed = 1;
+    const rnd = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) % 1000;
+    const lpath = (n: number): string => {
+      let d = 'M1 1 L';
+      for (let i = 0; i < n; i++) d += `${rnd()} ${rnd()} `;
+      return d;
+    };
+    const clipped = (clip: string, uses = 3): string =>
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 1000"><defs><clipPath id="c">${clip}</clipPath></defs>${Array.from({ length: uses }, () => '<rect clip-path="url(#c)" width="1000" height="1000" fill="#369"/>').join('')}</svg>`;
+    const target = clipped(`<path d="${lpath(8)}"/>`);
+    const circles = clipped(
+      Array.from({ length: 3 }, () => `<circle cx="${rnd()}" cy="${rnd()}" r="300"/>`).join('')
+    );
+    const warmClip = clipped(`<path d="${lpath(8)}"/>`);
+    const warmCircle = clipped('<circle cx="500" cy="500" r="300"/>');
+    families.splice(0, families.length, ['clipOne', target], ['clipCircles', circles]);
+    (globalThis as { WARMCLIP?: string[] }).WARMCLIP =
+      VARIANT === 'clipstar400'
+        ? [warmClip]
+        : VARIANT === 'clipstar16'
+          ? [warmClip]
+          : VARIANT === 'clipboth400'
+            ? [warmClip, warmCircle]
+            : [];
+  }
   if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
   if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
   const WARM1 =
@@ -210,6 +236,12 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
   if (VARIANT === 'pwbig') await paintAt(WARMBIG, 800, 500);
   if (VARIANT === 'pwbig3') for (let i = 0; i < 3; i++) await paintAt(WARMBIG, 800, 500);
   if (VARIANT === 'pwhalf') await paintAt(WARMBIG, 400, 250);
+  if (VARIANT.startsWith('clip')) {
+    await paintAt(TRIVIAL, 800, 500);
+    await paintAt(TRIVIAL, 800, 500);
+    for (const w of (globalThis as { WARMCLIP?: string[] }).WARMCLIP ?? [])
+      await paintAt(w, VARIANT === 'clipstar16' ? 16 : 400, VARIANT === 'clipstar16' ? 10 : 250);
+  }
   if (VARIANT === 'pw1') await paintSmall(WARM1);
   if (VARIANT === 'pwall') await paintSmall(WARMALL);
   const paint = async (svg: string): Promise<number[]> => {
