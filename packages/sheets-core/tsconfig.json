@@ -6,6 +6,6 @@
     "composite": true
   },
   "include": ["src/**/*"],
-  "exclude": ["node_modules", "dist", "**/*.test.ts", "src/fidelity/support.ts", "src/fidelity/lo-check-logic.ts", "src/export/test-xlsx.ts", "src/test-support", "src/export/hostile"]
+  "exclude": ["node_modules", "dist", "**/*.test.ts", "src/fidelity/support.ts", "src/fidelity/lo-check-logic.ts", "src/export/test-xlsx.ts", "src/test-support", "src/export/hostile", "src/bench-store.ts"]
 }
 

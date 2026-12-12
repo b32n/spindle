@@ -1,9 +1,14 @@
-// A `Map<string, V>` whose growth is never one big step (L10b).
+// A `Map<string, V>` whose growth is never one big step (L10b, L10c).
 //
 // A `Map` that passes a few hundred thousand entries is rebuilt in one step each time it doubles (about 40 ms in V8 for half a million entries, more in the other engines), and that step is a
 // single task: the longest of a million-cell open. A `BlockedMap` is a plain `Map` up to `BLOCKED_MAP_THRESHOLD` entries (nothing changes for the sheets people type into); past it the entries
-// live in blocks, in the order they were added (`BLOCKED_MAP_BLOCK` keys and values to a block), and `BLOCKED_MAP_PARTS` small tables, chosen by a hash of the key, tell where a key is. A
-// table grows by one small part at a time (a millisecond or two at most for the sheets the import limits allow), a block is filled once and never moves, and an iteration walks the blocks.
+// live in blocks, in the order they were added (`BLOCKED_MAP_BLOCK` keys and values to a block), and `BLOCKED_MAP_PARTS` small tables tell where a key is. The table of a key is not hashed: it is read
+// off four characters of the key's first twelve (see `partOf`), so a lookup is that arithmetic, one native lookup in one small table, and two reads of an array. A table grows by one small part at a time (a
+// millisecond or two at most for the sheets the import limits allow), a block is filled once and never moves, and an iteration walks the blocks.
+// What the design assumes about keys: nothing for the answers, which are a `Map`'s for every string (the empty one, one of a character, a very long one, a lone surrogate). For the speed it assumes that the
+// keys differ in the characters that are read, which a cell's key does: it is the id of its row (twelve random characters, or the row's number) and then the id of its column. Keys that agree in all of them
+// (a hostile set of keys, or a naming scheme that fixes them) fall in one table, and a table that passes `BLOCKED_MAP_TABLE_MAX` entries spills (see `Spill`): the keys added after go to 64 tables picked by a hash of the
+// whole key, so that no key a peer chooses makes one growth step big; a lookup in it is a native one, after a pass over the key.
 // Everything a `Map` promises still holds: the same methods, `instanceof Map`, and iteration in insertion order (a key set again keeps its place, one deleted and set again goes to the end,
 // a key added during an iteration is visited by it, one deleted during it is not). A block whose entries are all gone is let go (the caller that takes the cells and deletes them as it
 // goes holds the keys no longer than the cells), and a block of which half is gone is packed again at once (packing keeps the order, and an iteration that is in the block goes on from the same entry). An iteration is not registered anywhere: it keeps its own place, so one that is
@@ -17,18 +22,75 @@ export const BLOCKED_MAP_PARTS = 64;
 export const BLOCKED_MAP_BLOCK = 4096;
 const SHIFT = 12;
 const MASK = BLOCKED_MAP_BLOCK - 1;
+/** How many characters from the start of a key the choice of a table reads from (a cell's key begins with the id of its row, which is twelve characters). */
+const HASHED = 12;
+/** The entries a table of a split map may hold before the keys in it are shared out again by a hash of the whole key (a fair share of a million cells is about 16,000; a table kept as one `Map` past this grows in steps that double each time, tens of milliseconds at half a million entries). */
+export const BLOCKED_MAP_TABLE_MAX = 32768;
 /** A block with fewer entries than this is not packed again however empty it is. */
 const PACK_MIN = 64;
-/** How many characters of a key the hash reads (a cell's key is the ids of its row and column; the first characters tell them apart). */
-const HASHED = 12;
-
-/** The table of a key: cheap, and it spreads numeric keys (`12345:6`) and random ids alike. */
+/**
+ * The table of a key, picked from four of the first twelve characters of the key (the first, the one a quarter of the way in, the middle one and the last) and not hashed: a loop over the key costs more than
+ * the lookup it is for. It spreads random ids (`ABCDEFGHJKMN:PQRSTVWXYZ01`) and numeric keys (`12345:6`) alike, and, with ids of twelve characters, the cells of one row share a table (the characters are all
+ * in the row's id), so a row that is filled or read in order stays in one table. A key of fewer than three characters is in the table of its length.
+ */
 function partOf(key: string): number {
-  let h = 0x811c9dc5;
-  const n = key.length < HASHED ? key.length : HASHED;
-  for (let i = 0; i < n; i++) h = Math.imul(h ^ key.charCodeAt(i), 0x01000193);
-  return (h ^ (h >>> 15)) & (BLOCKED_MAP_PARTS - 1);
+  const n = key.length;
+  if (n < 3) return n;
+  const m = n < HASHED ? n : HASHED;
+  const h = key.charCodeAt(0) * 31 + key.charCodeAt(m >> 2) * 17 + key.charCodeAt(m >> 1) * 7 + key.charCodeAt(m - 1);
+  return (h ^ (h >>> 6)) & (BLOCKED_MAP_PARTS - 1);
 }
+
+/** What a table of places answers to: a `Map`, or a `Spill` once the keys that were picked for it have passed `BLOCKED_MAP_TABLE_MAX`. */
+interface Table {
+  get(key: string): number | undefined;
+  has(key: string): boolean;
+  set(key: string, at: number): unknown;
+  delete(key: string): boolean;
+}
+
+/**
+ * A table that has more keys than a fair share (the keys agree in the characters `partOf` reads, as a hostile peer's may). The table as it is stays (moving its entries would be a step of its own) and the keys added
+ * after go to one of 64 tables picked by a hash of the whole key. The hash starts from a number chosen at random when the table spills, so a set of keys cannot be made to agree in it without knowing the number; with it
+ * the new keys are shared out as evenly as any and each table grows by a step as small as the tables of the cells do. A lookup is one in the old table and, for a key that is not there, the hash (a pass over the key) and one
+ * native lookup. It does not go back to one table when keys are deleted: it goes when the map is cleared.
+ */
+class Spill implements Table {
+  private readonly tables: Array<Map<string, number>> = [];
+  private readonly seed = (Math.random() * 0x100000000) | 0;
+
+  constructor(private readonly old: Map<string, number>) {
+    for (let i = 0; i < BLOCKED_MAP_PARTS; i++) this.tables.push(new Map());
+  }
+
+  get(key: string): number | undefined {
+    const at = this.old.get(key);
+    return at !== undefined ? at : this.tableOf(key).get(key);
+  }
+
+  has(key: string): boolean {
+    return this.old.has(key) || this.tableOf(key).has(key);
+  }
+
+  set(key: string, at: number): this {
+    if (this.old.has(key)) this.old.set(key, at);
+    else this.tableOf(key).set(key, at);
+    return this;
+  }
+
+  delete(key: string): boolean {
+    return this.old.delete(key) || this.tableOf(key).delete(key);
+  }
+
+  private tableOf(key: string): Map<string, number> {
+    let h = this.seed;
+    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+    return this.tables[(h ^ (h >>> 15)) & (BLOCKED_MAP_PARTS - 1)];
+  }
+}
+
+/** @internal The table a key of a split map is in (for the tests: how the keys of a family spread). */
+export const blockedMapPart = partOf;
 
 type Kind = 0 | 1 | 2;
 
@@ -160,7 +222,7 @@ class Walk<V, T> implements IterableIterator<T> {
 
 export class BlockedMap<V> extends Map<string, V> {
   /** Set once the map has split: where each key is (its block and offset), in the table the key's hash picks. */
-  private places: Array<Map<string, number>> | undefined;
+  private places: Table[] | undefined;
   /** The blocks: the keys (`undefined` in the place of one that is gone) and the values in the same places. A block that is all gone is `undefined`. */
   private keyBlocks: Array<Array<string | undefined> | undefined> = [];
   private valueBlocks: Array<V[] | undefined> = [];
@@ -198,13 +260,15 @@ export class BlockedMap<V> extends Map<string, V> {
       if (super.size < BLOCKED_MAP_THRESHOLD || super.has(key)) return super.set(key, value);
       this.split();
     }
-    const table = this.places![partOf(key)];
+    const part = partOf(key);
+    const table = this.places![part];
     const at = table.get(key);
     if (at !== undefined) {
       this.valueBlocks[at >>> SHIFT]![at & MASK] = value;
       return this;
     }
     table.set(key, this.append(key, value));
+    if (table instanceof Map && table.size > BLOCKED_MAP_TABLE_MAX) this.places![part] = new Spill(table);
     this.count++;
     return this;
   }
@@ -292,6 +356,11 @@ export class BlockedMap<V> extends Map<string, V> {
     return kind === 0 ? super.keys() : super.entries();
   }
 
+  /** @internal How many of the tables have spilled (for the tests). */
+  spilledTables(): number {
+    return this.places === undefined ? 0 : this.places.filter((table) => table instanceof Spill).length;
+  }
+
   /** @internal The number of blocks (the ones let go included). */
   blockCount(): number {
     return this.keyBlocks.length;
@@ -330,7 +399,7 @@ export class BlockedMap<V> extends Map<string, V> {
    * order it has, and a key deleted from the map is deleted from it, so nothing has to know the iterations that are under way.
    */
   private split(): void {
-    const places: Array<Map<string, number>> = [];
+    const places: Table[] = [];
     for (let i = 0; i < BLOCKED_MAP_PARTS; i++) places.push(new Map());
     const entries = [...super.entries()];
     for (const [key] of entries) super.set(key, undefined as V);
