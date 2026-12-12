@@ -77,7 +77,7 @@ test.describe('sheets: file open error states', () => {
     await expectRejected(
       page,
       fixture('notes.txt'),
-      /Unsupported file type: "\.txt"\. Open an \.xlsx or \.csv file\./
+      /Unsupported file type: "\.txt"\. Open an \.xlsx, \.csv or \.tsv file\./
     );
   });
 
