@@ -128,6 +128,21 @@ test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browse
       ['f7line', chartOf('line', 1, 107)]
     );
   }
+  if (VARIANT === 'merge' || VARIANT === 'nolines') {
+    const merge = (svg: string): string => {
+      const out: string[] = [];
+      const by = new Map<string, string[]>();
+      const re = /<line x1="([^"]+)" y1="([^"]+)" x2="([^"]+)" y2="([^"]+)" stroke="([^"]+)"\/>/g;
+      let rest = svg.replace(re, (_m, x1, y1, x2, y2, c) => {
+        by.set(c, [...(by.get(c) ?? []), `M${x1} ${y1}L${x2} ${y2}`]);
+        return '';
+      });
+      if (VARIANT === 'merge')
+        for (const [c, ds] of by) out.push(`<path d="${ds.join('')}" fill="none" stroke="${c}"/>`);
+      return rest.replace('</svg>', `${out.join('')}</svg>`);
+    };
+    for (const f of families) f[1] = merge(f[1]);
+  }
   if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
   if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
   const paint = async (svg: string): Promise<number[]> => {
