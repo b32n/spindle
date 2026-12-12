@@ -11,6 +11,20 @@ describe('the readings of the children of the hostile growth test', () => {
     expect(median([4, 1, 3, 2, 5])).toBe(3);
   });
 
+  it('median of an even count is the upper middle value, and of an empty list undefined (not reachable with five children)', () => {
+    expect(median([1, 2, 3, 4])).toBe(3);
+    expect(median([4, 1])).toBe(4);
+    expect(median([])).toBeUndefined();
+  });
+
+  it('combine of no children: the minimum of nothing is Infinity and the median undefined, which no bound accepts', () => {
+    const combined = combine([]);
+    expect(combined.longestSetMs).toBe(Infinity);
+    expect(combined.growthStepMs).toBeUndefined();
+    expect(combined.heapMb).toBe(-Infinity);
+    expect(combined.spilledTables).toBe(Infinity);
+  });
+
   it('a stall or a collector pause in one child moves neither the median step nor the minimum of the longest set', () => {
     const calm = combine([reading(3, 70), reading(3.2, 80), reading(2.8, 75)]);
     const stalled = combine([reading(3, 70), reading(140, 150), reading(2.8, 75)]);
