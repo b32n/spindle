@@ -108,7 +108,7 @@ describe('BlockedMap', () => {
     expect(blocked.get(`${cut}:${cut % 7}`)).toBe(cut);
   });
 
-  it('packs a block that is half gone, in order, and does not while a walk is under way', () => {
+  it('packs a block that is half gone, in order, and an iteration that is in it goes on from the entry it was at', () => {
     const blocked = filled(BIG) as BlockedMap<number>;
     const plain = filled(BIG, new Map());
     const dead = (i: number) => i % 3 !== 0 && i < BLOCKED_MAP_BLOCK * 3;
@@ -120,94 +120,138 @@ describe('BlockedMap', () => {
     }
     expect(blocked.keysOf(0)!.length).toBeLessThan(BLOCKED_MAP_BLOCK);
     same(blocked, plain);
-    // under a walk the blocks keep their size until it ends
+    // under a walk the blocks are packed all the same, and the walk finds its place again
     const under = filled(BIG) as BlockedMap<number>;
-    const iterator = under.keys();
-    iterator.next();
-    for (let i = 0; i < BLOCKED_MAP_BLOCK; i++) if (i % 3 !== 0) under.delete(`${i}:${i % 7}`);
-    expect(under.keysOf(0)).toHaveLength(BLOCKED_MAP_BLOCK);
-    iterator.return!();
+    const reference = filled(BIG, new Map());
+    const its = [under.keys(), reference.keys()];
+    const taken: string[][] = [[], []];
+    for (let n = 0; n < 5; n++) its.forEach((it, i) => taken[i].push(it.next().value as string));
+    for (const map of [under, reference]) for (let i = 0; i < BLOCKED_MAP_BLOCK; i++) if (i % 3 !== 0) map.delete(`${i}:${i % 7}`);
     expect(under.keysOf(0)!.length).toBeLessThan(BLOCKED_MAP_BLOCK);
+    its.forEach((it, i) => taken[i].push(...(it as Iterable<string>)));
+    expect(taken[0]).toEqual(taken[1]);
     expect(under.get('3:3')).toBe(3);
     expect(under.get('4:4')).toBeUndefined();
   });
 
-  it('counts a walk from its first step to its end, and an iterator that never took a step, or was ended twice, counts for nothing', () => {
-    const blocked = filled(BIG) as BlockedMap<number>;
-    const walks = () => (blocked as unknown as { walks: number }).walks;
+  it('follows its entry through more than one packing, and finds the entries that are added after it in the last block', () => {
+    for (const kind of ['keys', 'values', 'entries'] as const) {
+      const blocked = filled(BIG) as BlockedMap<number>;
+      const plain = filled(BIG, new Map());
+      const its = [blocked[kind](), plain[kind]()] as Array<Iterator<unknown>>;
+      const out: unknown[][] = [[], []];
+      for (let n = 0; n < 1000; n++) its.forEach((it, i) => out[i].push(it.next().value));
+      for (const map of [blocked, plain]) {
+        // a packing of the block the walk is in, then a second one, then an entry added to the last block
+        for (let i = 0; i < 2100; i++) map.delete(`${i}:${i % 7}`);
+        for (let i = 2100; i < 3200; i++) map.delete(`${i}:${i % 7}`);
+        map.set('late', 1);
+      }
+      expect(blocked.packs).toBeGreaterThan(1);
+      its.forEach((it, i) => out[i].push(...(it as unknown as Iterable<unknown>)));
+      expect(out[0]).toEqual(out[1]);
+      same(blocked, plain);
+    }
+  });
+
+  it('packs after most of the entries are deleted although an iterator that was started is alive, above the threshold', () => {
+    const blocked = filled(20000) as BlockedMap<number>;
+    const plain = filled(20000, new Map());
+    // (started, taken a step, and never finished: as the code that stops at the first entry it wants does)
+    const abandoned = [blocked.entries(), blocked.keys(), blocked.values()];
+    for (const it of abandoned) it.next();
+    const kept = (i: number) => i % 10 === 0;
+    for (let i = 0; i < 20000; i++) {
+      if (!kept(i)) {
+        blocked.delete(`${i}:${i % 7}`);
+        plain.delete(`${i}:${i % 7}`);
+      }
+    }
+    const sizes = Array.from({ length: blocked.blockCount() }, (_, b) => blocked.keysOf(b)?.length ?? 0);
+    expect(sizes.every((n) => n <= BLOCKED_MAP_BLOCK / 8 + 1)).toBe(true);
+    same(blocked, plain);
+    // and the iterators that were left go on with what is there
+    expect([...(abandoned[1] as Iterable<string>)]).toEqual([...plain.keys()].slice(1));
+  });
+
+  it('keeps nothing about iterators that were started and never finished, below the threshold and above', () => {
+    // (what the map holds in its own fields, as sizes: a registry of the iterators would grow with them)
+    const held = (map: BlockedMap<number>) =>
+      Object.values(map).reduce((n: number, field) => n + (field instanceof Set || field instanceof Map ? field.size : Array.isArray(field) ? field.length : 0), 0);
+    const small = filled(100) as BlockedMap<number>;
+    const before = held(small);
+    for (let i = 0; i < 200000; i++) small.keys().next();
+    expect(held(small)).toBe(before);
+    // the split with such iterators about is no slower for them, and they go on with what is there
+    const some = [small.keys(), small.entries()];
+    for (const it of some) it.next();
+    filled(BLOCKED_MAP_THRESHOLD + 10, small);
+    expect(small.size).toBe(BLOCKED_MAP_THRESHOLD + 10);
+    expect([...some[0]]).toHaveLength(BLOCKED_MAP_THRESHOLD + 9);
+    const big = filled(BIG) as BlockedMap<number>;
+    const bigBefore = held(big);
+    for (let i = 0; i < 100000; i++) big.values().next();
+    expect(held(big)).toBe(bigBefore);
+  });
+
+  it('splits at the end of a block (the entries added after the split begin in a block of their own)', () => {
+    expect(BLOCKED_MAP_THRESHOLD % BLOCKED_MAP_BLOCK).toBe(0);
+    const blocked = filled(BLOCKED_MAP_THRESHOLD) as BlockedMap<number>;
+    blocked.set('first-after', 1);
+    expect(blocked.tailBlock).toBe(BLOCKED_MAP_THRESHOLD / BLOCKED_MAP_BLOCK);
+    expect(blocked.keysOf(blocked.tailBlock)).toEqual(['first-after']);
+  });
+
+  it('is done after return, also for an iterator that never took a step, and is its own iterable', () => {
+    const blocked = filled(BIG);
     const idle = blocked.values();
-    expect(walks()).toBe(0);
     idle.return!();
     expect(idle.next().done).toBe(true);
-    expect(walks()).toBe(0);
     const it = blocked.entries();
     expect(it[Symbol.iterator]()).toBe(it);
     it.next();
-    expect(walks()).toBe(1);
     it.return!();
     it.return!();
-    expect(walks()).toBe(0);
     expect(it.next().done).toBe(true);
-    // a walk to its end counts out by itself
-    for (const _ of blocked) break;
-    expect(walks()).toBe(0);
-    expect([...blocked.values()]).toHaveLength(blocked.size);
-    expect(walks()).toBe(0);
   });
 
-  it('walks past a block that is let go while another walk is under way', () => {
-    const blocked = filled(BIG);
-    let inner: string[] = [];
-    let n = 0;
-    for (const [key] of blocked) {
-      blocked.delete(key);
-      if (++n === BLOCKED_MAP_BLOCK + 2) inner = [...blocked.keys()];
+  it('keeps the keys of the Map it split from for the iterations that began on it, and drops them with the entries', () => {
+    const blocked = filled(BLOCKED_MAP_THRESHOLD) as BlockedMap<number>;
+    const plain = filled(BLOCKED_MAP_THRESHOLD, new Map());
+    const its = [blocked.entries(), plain.entries()];
+    for (const it of its) it.next();
+    for (const map of [blocked, plain]) {
+      map.set('past', 1); // splits
+      map.set('7:0', -7); // a value set again is the one the iteration gives
+      map.delete('9:2'); // gone from the Map the iteration began on
+      map.delete('11:4');
+      map.set('11:4', 4); // goes to the end
     }
-    expect(n).toBe(BIG);
-    expect(inner).toHaveLength(BIG - (BLOCKED_MAP_BLOCK + 2));
-    expect(blocked.size).toBe(0);
-  });
-
-  it('keeps a block that has only gone keys at its end (the one entries are added to), and adds to it', () => {
-    const blocked = filled(BLOCKED_MAP_THRESHOLD + 1) as BlockedMap<number>;
-    const last = blocked.blockCount() - 1;
-    for (let i = 0; i <= BLOCKED_MAP_THRESHOLD; i++) blocked.delete(`${i}:${i % 7}`);
-    expect(blocked.size).toBe(0);
-    expect(blocked.keysOf(last)).toBeDefined();
-    blocked.set('x', 1).set('y', 2);
-    expect([...blocked]).toEqual([['x', 1], ['y', 2]]);
-  });
-
-  it('is empty after clear and can fill and split again', () => {
-    const blocked = filled(BIG);
-    blocked.clear();
-    expect(blocked.size).toBe(0);
-    expect([...blocked]).toEqual([]);
-    expect(blocked.has('1:1')).toBe(false);
-    same(filled(BIG, blocked), filled(BIG, new Map()));
-  });
-
-  it('agrees with a Map over a long run of random operations', () => {
-    let seed = 12345;
-    const next = (n: number) => {
-      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
-      return seed % n;
-    };
-    const blocked = filled(BIG);
-    const plain = filled(BIG, new Map());
-    for (let step = 0; step < 30000; step++) {
-      const key = `${next(BIG + 2000)}:${next(7)}`;
-      const op = next(10);
-      for (const map of [blocked, plain]) {
-        if (op < 5) map.delete(key);
-        else map.set(key, step);
-      }
-      if (step % 7000 === 0) same(blocked, plain);
-    }
+    const rest = its.map((it) => [...(it as Iterable<unknown>)]);
+    expect(rest[0]).toEqual(rest[1]);
+    expect(rest[0]).toContainEqual(['7:0', -7]);
     same(blocked, plain);
-    for (const key of [...plain.keys()]) {
-      expect(blocked.get(key)).toBe(plain.get(key));
+    // the Map keeps no more than keys: the values it had are let go at the split
+    expect([...Map.prototype.values.call(blocked)].every((v) => v === undefined)).toBe(true);
+    blocked.clear();
+    expect(Map.prototype.entries.call(blocked).next().done).toBe(true);
+  });
+
+  it('goes on from the place where the entries added after the split begin when the blocks before it are packed', () => {
+    const blocked = filled(BLOCKED_MAP_THRESHOLD) as BlockedMap<number>;
+    const plain = filled(BLOCKED_MAP_THRESHOLD, new Map());
+    const its = [blocked.keys(), plain.keys()];
+    for (const it of its) it.next();
+    for (const map of [blocked, plain]) {
+      map.set('first-after', 1);
+      // the last block of the split is more than half gone: it is packed
+      for (let i = BLOCKED_MAP_BLOCK; i < BLOCKED_MAP_BLOCK + 3000; i++) map.delete(`${i}:${i % 7}`);
+      map.set('second-after', 2);
     }
+    expect(blocked.packs).toBeGreaterThan(0);
+    const rest = its.map((it) => [...(it as Iterable<string>)]);
+    expect(rest[0]).toEqual(rest[1]);
+    expect(rest[0].slice(-2)).toEqual(['first-after', 'second-after']);
   });
 
   describe('an iteration that is under way while the map changes (as the iterator of a Map does)', () => {
@@ -333,14 +377,15 @@ describe('BlockedMap', () => {
       expect(rest[0]).toHaveLength(BLOCKED_MAP_THRESHOLD + 5);
     });
 
-    it('agrees with a Map over random runs of operations and iterations that interleave them', () => {
-      let seed = 987654321;
+    // (`mass`: the share of the deletes that take a run of consecutive keys, which packs the blocks while iterations are under way)
+    const randomRuns = (seed0: number, trials: number, mass: number) => {
+      let seed = seed0;
       const next = (n: number) => {
         seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
         return (seed >>> 8) % n;
       };
       const starts = [0, 5, BLOCKED_MAP_THRESHOLD - 3, BLOCKED_MAP_THRESHOLD, BLOCKED_MAP_THRESHOLD + 1, BLOCKED_MAP_BLOCK * 3 - 2];
-      for (let trial = 0; trial < 90; trial++) {
+      for (let trial = 0; trial < trials; trial++) {
         const start = starts[trial % starts.length];
         const blocked = filled(start);
         const plain = filled(start, new Map());
@@ -359,6 +404,12 @@ describe('BlockedMap', () => {
             const key = `${next(start + 20)}:${next(7)}`;
             blocked.set(key, step);
             plain.set(key, step);
+          } else if (op < 60 && next(100) < mass) {
+            const from = next(start + 20);
+            for (let n = 100 + next(1600); n > 0; n--) {
+              const key = `${from + n}:${(from + n) % 7}`;
+              if (blocked.delete(key) !== plain.delete(key)) throw new Error(`delete ${key} differs`);
+            }
           } else if (op < 60) {
             for (let n = 1 + next(30); n > 0; n--) {
               const key = next(2) === 0 ? `${next(start + 20)}:${next(7)}` : `n${next(fresh + 1)}`;
@@ -387,6 +438,14 @@ describe('BlockedMap', () => {
         for (const [a, b] of pairs) expect([...(a as unknown as Iterable<unknown>)]).toEqual([...(b as unknown as Iterable<unknown>)]);
         same(blocked, plain);
       }
+    };
+
+    it('agrees with a Map over random runs of operations and iterations that interleave them', () => {
+      randomRuns(987654321, 90, 0);
+    });
+
+    it('agrees with a Map over random runs in which runs of keys are deleted, so blocks are packed under iterations', () => {
+      randomRuns(24681357, 40, 60);
     });
   });
 });

@@ -6,7 +6,8 @@
 // table grows by one small part at a time (a millisecond or two at most for the sheets the import limits allow), a block is filled once and never moves, and an iteration walks the blocks.
 // Everything a `Map` promises still holds: the same methods, `instanceof Map`, and iteration in insertion order (a key set again keeps its place, one deleted and set again goes to the end,
 // a key added during an iteration is visited by it, one deleted during it is not). A block whose entries are all gone is let go (the caller that takes the cells and deletes them as it
-// goes holds the keys no longer than the cells), and a block of which half is gone is packed again once nothing walks the map (packing keeps the order).
+// goes holds the keys no longer than the cells), and a block of which half is gone is packed again at once (packing keeps the order, and an iteration that is in the block goes on from the same entry). An iteration is not registered anywhere: it keeps its own place, so one that is
+// started and never finished pins nothing and holds nothing up.
 
 /** The entries a `BlockedMap` holds in the `Map` it is itself before it splits into blocks. */
 export const BLOCKED_MAP_THRESHOLD = 8192;
@@ -31,24 +32,29 @@ function partOf(key: string): number {
 
 type Kind = 0 | 1 | 2;
 
-/** @internal What the map asks of a walk that is on the `Map` it started as, when it splits. */
-export interface PlainWalk {
-  drain(): string | undefined;
-  resume(place: number): void;
+/** What replaced the arrays of a block that was packed: a walk that holds the old ones follows it (held by the old arrays, so it goes with them). */
+const packed = new WeakMap<Array<string | undefined>, { keys: Array<string | undefined>; values: unknown[] }>();
+
+/** How many entries before `at` are not gone: where `at` is once the gone ones are taken out. */
+function liveBefore(keys: Array<string | undefined>, at: number): number {
+  let live = 0;
+  for (let i = 0; i < at; i++) if (keys[i] !== undefined) live++;
+  return live;
 }
 
 /**
- * An iterator over a map, a plain object (a generator costs more for each entry), counted as a walk from its first step until it is done, so the blocks are not packed beneath it. Until the map
- * splits it hands out what the `Map` it is gives; when the map splits, the walk finds the entry it would give next and goes on over the blocks from it;
- * when the map is cleared, it goes on with what is added after, as the iterator of a `Map` does.
+ * An iterator over a map, a plain object (a generator costs more for each entry). It keeps its own place and is known to nobody, so one that is never finished pins nothing and holds nothing up. Until the map splits it
+ * hands out what the `Map` it is gives (the map keeps the keys of that `Map` when it splits, so the iteration goes on over them, taking each value from the blocks, and then over the entries added since); over the blocks it
+ * goes on from its place, and when a block it is in is packed it follows the entry to its new place; when the map is cleared, it goes on with what is added after, as the iterator of a `Map` does.
  */
-class Walk<V, T> implements IterableIterator<T>, PlainWalk {
+class Walk<V, T> implements IterableIterator<T> {
   private native: Iterator<string | [string, V]> | undefined;
   private block = 0;
   private at = 0;
   private keys: Array<string | undefined> | undefined;
   private values: V[] | undefined;
   private epoch = 0;
+  private packSeen = 0;
   private started = false;
   private done = false;
 
@@ -65,15 +71,19 @@ class Walk<V, T> implements IterableIterator<T>, PlainWalk {
     if (this.done) return { done: true, value: undefined };
     if (!this.started) {
       this.started = true;
-      this.map.walking(1);
       this.enter();
     } else if (this.native === undefined && this.epoch !== this.map.epoch) {
       this.enter();
     }
     if (this.native !== undefined) {
       const step = this.native.next();
-      if (step.done) return this.finish();
-      return (this.kind === 1 ? { done: false, value: (step.value as [string, V])[1] } : step) as IteratorResult<T, undefined>;
+      if (!step.done) return this.give(step.value);
+      this.native = undefined;
+      // (the iteration of the `Map` is over: when the map has split meanwhile, the entries added since are in the blocks, from where it split; when it has not, there are no blocks, and the walk is done)
+      this.epoch = this.map.epoch;
+      this.keys = undefined;
+      this.block = this.map.tailBlock;
+      this.at = 0;
     }
     for (;;) {
       if (this.keys === undefined) {
@@ -81,11 +91,14 @@ class Walk<V, T> implements IterableIterator<T>, PlainWalk {
         if (this.block >= this.map.blockCount()) return this.finish();
         this.keys = this.map.keysOf(this.block);
         this.values = this.map.valuesOf(this.block);
+        this.packSeen = this.map.packs;
         if (this.keys === undefined) {
           this.block++;
           this.at = 0;
           continue;
         }
+      } else if (this.packSeen !== this.map.packs) {
+        this.follow();
       }
       if (this.at < this.keys.length) {
         const i = this.at++;
@@ -104,37 +117,36 @@ class Walk<V, T> implements IterableIterator<T>, PlainWalk {
     return this.finish();
   }
 
-  /** Where the walk is in the map as it is now: on the `Map` it is (the walk is then known to it), or at the start of the blocks. */
+  /** What the iteration of the `Map` gave: once the map has split, the `Map` holds only keys, and the value is the one in the blocks. */
+  private give(raw: string | [string, V]): IteratorResult<T, undefined> {
+    if (!this.map.isSplit()) return { done: false, value: (this.kind === 1 ? (raw as [string, V])[1] : raw) as T };
+    const key = this.kind === 0 ? (raw as string) : (raw as [string, V])[0];
+    return { done: false, value: (this.kind === 0 ? key : this.kind === 1 ? this.map.get(key) : [key, this.map.get(key)]) as T };
+  }
+
+  /** Where the walk is in the map as it is now: on the `Map` it is, or at the start of the blocks. */
   private enter(): void {
     this.epoch = this.map.epoch;
     this.keys = undefined;
     this.block = 0;
     this.at = 0;
-    this.native = this.map.nativeWalk(this, this.kind === 0 ? 0 : 2);
+    this.native = this.map.nativeWalk(this.kind === 0 ? 0 : 2);
   }
 
-  /** @internal The map splits: takes the next of the native iteration and returns its key (`undefined` when nothing is left), the place where the walk goes on over the blocks. */
-  drain(): string | undefined {
-    const step = this.native!.next();
-    this.native = undefined;
-    if (step.done) return undefined;
-    return this.kind === 0 ? (step.value as string) : (step.value as [string, V])[0];
-  }
-
-  /** @internal The map has split: the walk goes on over the blocks from this place. */
-  resume(place: number): void {
-    this.epoch = this.map.epoch;
-    this.keys = undefined;
-    this.block = place >>> SHIFT;
-    this.at = place & MASK;
+  /** A block has been packed since the walk took its arrays: the same entry is at a new place in the arrays that replaced them (once for each packing, which leaves the old arrays as they were). */
+  private follow(): void {
+    this.packSeen = this.map.packs;
+    for (let moved = packed.get(this.keys!); moved !== undefined; moved = packed.get(this.keys!)) {
+      this.at = liveBefore(this.keys!, this.at);
+      this.keys = moved.keys;
+      this.values = moved.values as V[];
+    }
   }
 
   private finish(): IteratorResult<T, undefined> {
-    if (this.started && !this.done) {
-      this.map.forget(this);
-      this.map.walking(-1);
-    }
     this.native = undefined;
+    this.keys = undefined;
+    this.values = undefined;
     this.done = true;
     return { done: true, value: undefined };
   }
@@ -149,12 +161,12 @@ export class BlockedMap<V> extends Map<string, V> {
   /** The entries of each block that are not gone. */
   private liveIn: number[] = [];
   private count = 0;
-  private walks = 0;
-  private sparse = false;
-  /** The walks that are on the `Map` the map is until it splits (each takes what is left of its iteration then). */
-  private readonly plainWalks = new Set<PlainWalk>();
   /** @internal Counts the clears: a walk over the blocks that sees it change goes on with what is added after. */
   epoch = 0;
+  /** @internal Counts the blocks packed: a walk that sees it change looks for its place again. */
+  packs = 0;
+  /** @internal The first block of the entries added after the split (the threshold is a whole number of blocks, so the entries the `Map` had end at the end of a block): the iterations that began on the `Map` go on from there once they have given its keys. */
+  tailBlock = 0;
 
   constructor(entries?: Iterable<readonly [string, V]> | null) {
     super();
@@ -202,14 +214,15 @@ export class BlockedMap<V> extends Map<string, V> {
     const keys = this.keyBlocks[block]!;
     keys[at & MASK] = undefined;
     this.valueBlocks[block]![at & MASK] = undefined as V;
+    // (the keys the `Map` kept at the split go as the entries do, so an iteration that began on it does not give a key that is gone)
+    if (super.size !== 0) super.delete(key);
     const live = --this.liveIn[block];
     if (live === 0 && block !== this.keyBlocks.length - 1) {
       // (a walk that is in this block holds its arrays, which are all gone now)
       this.keyBlocks[block] = undefined;
       this.valueBlocks[block] = undefined;
     } else if (live * 2 < keys.length && keys.length >= PACK_MIN) {
-      if (this.walks === 0) this.pack(block);
-      else this.sparse = true;
+      this.pack(block);
     }
     return true;
   }
@@ -222,7 +235,6 @@ export class BlockedMap<V> extends Map<string, V> {
     this.valueBlocks = [];
     this.liveIn = [];
     this.count = 0;
-    this.sparse = false;
   }
 
   override forEach(callback: (value: V, key: string, map: Map<string, V>) => void, thisArg?: unknown): void {
@@ -245,28 +257,15 @@ export class BlockedMap<V> extends Map<string, V> {
     return this.entries();
   }
 
-  /** @internal Walk bookkeeping: one more (or one less) iteration under way; when the last one ends, the blocks that went sparse meanwhile are packed. */
-  walking(by: 1 | -1): void {
-    this.walks += by;
-    if (this.walks === 0 && this.sparse) {
-      this.sparse = false;
-      for (let block = 0; block < this.keyBlocks.length; block++) {
-        const keys = this.keyBlocks[block];
-        if (keys !== undefined && this.liveIn[block] * 2 < keys.length && keys.length >= PACK_MIN) this.pack(block);
-      }
-    }
+  /** @internal The map has split into blocks. */
+  isSplit(): boolean {
+    return this.places !== undefined;
   }
 
-  /** @internal The native iteration (keys, or entries) for a walk while the map is the `Map` it started as, which then knows the walk; `undefined` once it has split. */
-  nativeWalk(walk: PlainWalk, kind: 0 | 2): Iterator<string | [string, V]> | undefined {
+  /** @internal The native iteration (keys, or entries) for a walk while the map is the `Map` it started as (or its keys, after the split); `undefined` once it has split. */
+  nativeWalk(kind: 0 | 2): Iterator<string | [string, V]> | undefined {
     if (this.places !== undefined) return undefined;
-    this.plainWalks.add(walk);
     return kind === 0 ? super.keys() : super.entries();
-  }
-
-  /** @internal A walk is done with the native iteration. */
-  forget(walk: PlainWalk): void {
-    this.plainWalks.delete(walk);
   }
 
   /** @internal The number of blocks (the ones let go included). */
@@ -302,24 +301,22 @@ export class BlockedMap<V> extends Map<string, V> {
     return at;
   }
 
-  /** Moves the entries of the map itself into the blocks, in the order they have. */
+  /**
+   * Moves the entries of the map itself into the blocks, in the order they have. The `Map` keeps its keys (the values are let go) until it is cleared: an iteration that began on it goes on over them in the
+   * order it has, and a key deleted from the map is deleted from it, so nothing has to know the iterations that are under way.
+   */
   private split(): void {
     const places: Array<Map<string, number>> = [];
     for (let i = 0; i < BLOCKED_MAP_PARTS; i++) places.push(new Map());
-    // (the walks on the `Map` find the entry they would give next, to go on over the blocks from it)
-    const nexts = new Map<PlainWalk, string | undefined>();
-    for (const walk of this.plainWalks) nexts.set(walk, walk.drain());
-    this.plainWalks.clear();
     const entries = [...super.entries()];
-    super.clear();
+    for (const [key] of entries) super.set(key, undefined as V);
     this.places = places;
     for (const [key, value] of entries) places[partOf(key)].set(key, this.append(key, value));
     this.count = entries.length;
-    const end = (this.keyBlocks.length - 1) * BLOCKED_MAP_BLOCK + this.keyBlocks[this.keyBlocks.length - 1]!.length;
-    for (const [walk, next] of nexts) walk.resume(next === undefined ? end : places[partOf(next)].get(next)!);
+    this.tailBlock = this.keyBlocks.length;
   }
 
-  /** Packs a block: the entries that are left, in their order, in a new pair of arrays (a walk holds the old ones, which is why nothing packs while one is under way). */
+  /** Packs a block: the entries that are left, in their order, in a new pair of arrays (a walk that holds the old ones, which stay as they are, finds its place in the new ones). */
   private pack(block: number): void {
     const keys = this.keyBlocks[block]!;
     const values = this.valueBlocks[block]!;
@@ -332,6 +329,8 @@ export class BlockedMap<V> extends Map<string, V> {
       packedKeys.push(key);
       packedValues.push(values[i]);
     }
+    packed.set(keys, { keys: packedKeys, values: packedValues });
+    this.packs++;
     this.keyBlocks[block] = packedKeys;
     this.valueBlocks[block] = packedValues;
   }
