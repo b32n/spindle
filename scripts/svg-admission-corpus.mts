@@ -1,4 +1,4 @@
-// Which of the repository's real SVG pictures the paint budget admits, before and after a change of `SVG_WEIGHTS` (S-FIO-36-MARGIN). The pictures are every tracked `.svg` file and every `.svg` part inside a tracked OOXML file
+// Which of the repository's real SVG pictures the paint budget admits, before and after a change of `SVG_WEIGHTS` (for a weights change, as TIGHTEN-OPACITY-GROUPS in the sheets TODO). The pictures are every tracked `.svg` file and every `.svg` part inside a tracked OOXML file
 // (xlsx, xlsm, pptx, docx: the fixtures, the files the e2e specs open and the golden inputs); a picture is counted at the worst box the editor paints (the bitmap of `MAX_SVG_RASTER_PX`) and at the box of an object that has no extent.
 //
 //   node --import tsx scripts/svg-admission-corpus.mts <svg-allowlist.ts of the earlier weights>
