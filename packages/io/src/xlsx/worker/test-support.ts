@@ -119,9 +119,9 @@ export function channelWorker(serve: (port: WorkerPort) => void = serveImport): 
     sent: [],
     received: [],
     terminated: 0,
-    postMessage: (message) => {
+    postMessage: (message, transfer) => {
       worker.sent.push(message);
-      port1.postMessage(message);
+      port1.postMessage(message, (transfer ?? []) as unknown as ArrayBuffer[]);
     },
     terminate: () => {
       worker.terminated++;
@@ -132,9 +132,20 @@ export function channelWorker(serve: (port: WorkerPort) => void = serveImport): 
     onerror: null,
     onmessageerror: null,
   };
+  // (a message that arrives before anyone listens waits for the listener, as it would for a worker made inside `createWorker`, whose handlers are set in the same turn)
+  const waiting: unknown[] = [];
+  let handler: ChannelWorker['onmessage'] = null;
+  Object.defineProperty(worker, 'onmessage', {
+    get: () => handler,
+    set: (next: ChannelWorker['onmessage']) => {
+      handler = next;
+      for (const data of next === null ? [] : waiting.splice(0)) next?.({ data });
+    },
+  });
   port1.on('message', (data) => {
     worker.received.push(data);
-    worker.onmessage?.({ data });
+    if (handler === null) waiting.push(data);
+    else handler({ data });
   });
   const scope = {
     postMessage: (message: unknown) => port2.postMessage(message),

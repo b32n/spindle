@@ -743,8 +743,9 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
   const scan: SheetsScan = { unsupportedNames: [], usedStyles: new Set([0]), richInline: 0, backgroundPictures: 0, commentParts: new Set(), drawable: new Map(), svgWeights: new Map(), svgOver: new Set(), chartOver: new Set(), chartWeights: new Map(), chartAdmitted: new Set() };
   const charts = await pkg.chartParts();
   scan.chartAdmitted = admitChartParts([...charts.values()].map((c) => ({ hash: c.hash, size: c.size })));
-  for (const sheet of sheets) {
-    if (!sheet.path || (sheet.kind !== 'worksheet' && sheet.kind !== 'chartsheet')) continue;
+  const scanned = sheets.filter((s): s is SheetEntry & { path: string } => !!s.path && (s.kind === 'worksheet' || s.kind === 'chartsheet'));
+  let done = 0;
+  for (const sheet of scanned) {
     const name = sheet.name;
     const rels = await pkg.rels(sheet.path);
     /** Shape ids that belong to a control or an embedded object, so the drawing does not count them a second time. */
@@ -783,6 +784,7 @@ async function scanSheets(pkg: Package, sheets: SheetEntry[], options: ScanOptio
         t.commentsThreaded.add(name, descendants(await pkg.xml(rel.target), 'threadedComment').length);
       }
     }
+    options.onSheet?.(++done, scanned.length);
   }
   return scan;
 }

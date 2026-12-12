@@ -96,6 +96,16 @@ describe('plain content', () => {
   });
 });
 
+describe('onSheet (the progress of the scan)', () => {
+  it('is told how many of the worksheets and chart sheets are done, after each, and not for a sheet with no part', async () => {
+    const bytes = await build({ sheets: [{}, { kind: 'chartsheet' }, {}] });
+    const seen: Array<[number, number]> = [];
+    const report = await detectXlsxLoss(bytes, { onSheet: (done, total) => seen.push([done, total]) });
+    expect(seen).toEqual([[1, 3], [2, 3], [3, 3]]);
+    expect(report).toEqual(await detectXlsxLoss(bytes));
+  });
+});
+
 // ---------------------------------------------------------------------------
 // The summary ids (what the dialog shows): semantics of the old detector, counts fixed
 // ---------------------------------------------------------------------------

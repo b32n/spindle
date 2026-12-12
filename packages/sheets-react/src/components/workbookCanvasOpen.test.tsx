@@ -1,6 +1,8 @@
 import React from 'react';
-import { WorkbookImpl, exportToXlsx } from '@b32nio/spindle-sheets-core';
+import { WorkbookImpl, exportToXlsx, preloadXlsxImport } from '@b32nio/spindle-sheets-core';
 import { channelWorker } from '../test-support/channelWorker';
+import { resetWarmImportWorker } from '../defaultImportWorker';
+import { made } from '../test-support/defaultWorkerGlue';
 import { findAll, flushEffects, mockHooks, reset, settle, textOf, type MiniElement } from './miniReact';
 
 // WorkbookCanvas mounted with the mini renderer (no DOM under node, as the other canvas tests): Open on a file goes through the progress panel (S20): the
@@ -12,6 +14,10 @@ jest.mock('react', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const merged = { ...actual, ...require('./miniReact').mockHooks };
   return { __esModule: true, ...merged, default: merged };
+});
+jest.mock('@b32nio/spindle-sheets-core', () => {
+  const actual = jest.requireActual('@b32nio/spindle-sheets-core');
+  return { ...actual, preloadXlsxImport: jest.fn(actual.preloadXlsxImport) };
 });
 jest.mock('lucide-react', () => ({ X: () => null, Check: () => null, RotateCcw: () => null, Trash2: () => null, MessageSquare: () => null }));
 const mockWb: { current: WorkbookImpl } = { current: undefined as unknown as WorkbookImpl };
@@ -233,5 +239,92 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
     await done;
     expect(opened).toEqual([]);
     expect(wb.getSheet().getCell(0, 0)?.value).toBe('mine');
+  });
+
+  it('opens in the editor\'s own worker when the host gives none (the default), reads on the calling thread for null (the opt-out) and where there is no Worker', async () => {
+    const globals = globalThis as { Worker?: unknown };
+    try {
+      globals.Worker = class {};
+      const wb = new WorkbookImpl('w', 'W');
+      const before = made.count;
+      resetWarmImportWorker();
+      mount(wb).render();
+      await open(await xlsxFile(5));
+      // (two: the warm-up the toolbar starts once, and the open's own)
+      expect(made.count).toBe(before + 2);
+      expect(wb.getSheet().getCell(4, 1)?.value).toBe('text 4');
+      // the opt-out: no worker is made though a Worker could be
+      const second = new WorkbookImpl('w2', 'W2');
+      mount(second, { createImportWorker: null }).render();
+      await open(await xlsxFile(5));
+      expect(made.count).toBe(before + 2);
+      expect(second.getSheet().getCell(4, 1)?.value).toBe('text 4');
+      // no Worker (a server, a test): the file is read on the calling thread
+      delete globals.Worker;
+      const third = new WorkbookImpl('w3', 'W3');
+      mount(third).render();
+      await open(await xlsxFile(5));
+      expect(made.count).toBe(before + 2);
+      expect(third.getSheet().getCell(4, 1)?.value).toBe('text 4');
+    } finally {
+      delete globals.Worker;
+    }
+  });
+
+  it('loads the reader when the toolbar offers file actions (so the first open does not pay for it), and not when it does not', () => {
+    mount(new WorkbookImpl('w', 'W')).render();
+    expect(preloadXlsxImport).toHaveBeenCalledTimes(1);
+    reset();
+    jest.clearAllMocks();
+    mount(new WorkbookImpl('w2', 'W2'), { fileActions: false }).render();
+    expect(preloadXlsxImport).not.toHaveBeenCalled();
+  });
+
+  it('starts the editor\'s own worker once when the toolbar offers file actions (the page pays for its script while idle), and none for a host\'s factory, the opt-out or a toolbar without them', () => {
+    const globals = globalThis as { Worker?: unknown };
+    globals.Worker = class {};
+    try {
+      resetWarmImportWorker();
+      const before = made.count;
+      mount(new WorkbookImpl('w3', 'W3'), { createImportWorker: null }).render();
+      mount(new WorkbookImpl('w4', 'W4'), { fileActions: false }).render();
+      mount(new WorkbookImpl('w5', 'W5'), { createImportWorker: () => channelWorker() }).render();
+      expect(made.count).toBe(before);
+      reset();
+      mount(new WorkbookImpl('w6', 'W6')).render();
+      expect(made.count).toBe(before + 1);
+    } finally {
+      delete globals.Worker;
+    }
+  });
+
+  it('is ready for the next Open after a worker that died while the file was scanned: the host is told, the workbook is as it was, the notice is gone', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    wb.getSheet().setCellValue(0, 0, 'mine');
+    const errors: Error[] = [];
+    let dying = true;
+    const m = mount(wb, {
+      onFileError: (e) => errors.push(e),
+      createImportWorker: () => {
+        if (!dying) return channelWorker();
+        const worker = {
+          onmessage: null as ((e: { data: unknown }) => void) | null,
+          onerror: null as ((e: { message?: string }) => void) | null,
+          onmessageerror: null,
+          terminate: () => undefined,
+          postMessage: () => void setTimeout(() => worker.onerror?.({ message: 'crashed' }), 5),
+        };
+        setTimeout(() => worker.onmessage?.({ data: { v: 1, type: 'ready', scan: true } }), 0);
+        return worker;
+      },
+    });
+    m.render();
+    await open(await xlsxFile(3));
+    expect(errors.map((e) => (e as Error & { code: string }).code)).toEqual(['worker-failed']);
+    expect(wb.getSheet().getCell(0, 0)?.value).toBe('mine');
+    expect(textOf(byId(m.render(), 'import-progress'))).toBe('');
+    dying = false;
+    await open(await xlsxFile(3));
+    expect(wb.getSheet().getCell(2, 1)?.value).toBe('text 2');
   });
 });

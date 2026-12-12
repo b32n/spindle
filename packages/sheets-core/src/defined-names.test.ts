@@ -262,3 +262,22 @@ describe('expandNames', () => {
     expect(lookupName({ value: 'zz' }, undefined, c)).toBeUndefined();
   });
 });
+
+describe('DefinedNameTable.replaceWith', () => {
+  const entry = (name: string, scope?: string): NameEntry => ({ name, scope, refersTo: '1' }) as NameEntry;
+
+  it('makes the table hold the entries of the other, in its order, and drops its own', () => {
+    const mine = new DefinedNameTable();
+    mine.set(entry('Old'));
+    const other = new DefinedNameTable();
+    other.set(entry('B'));
+    other.set(entry('A', 's1'));
+    mine.replaceWith(other);
+    expect(mine.has('Old')).toBe(false);
+    expect(Array.from(mine.values()).map((e) => e.name)).toEqual(['B', 'A']);
+    expect(mine.get('A', 's1')).toBe(other.get('A', 's1'));
+    // the two tables are separate afterwards
+    other.clear();
+    expect(mine.size).toBe(2);
+  });
+});

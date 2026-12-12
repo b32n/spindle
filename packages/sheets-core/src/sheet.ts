@@ -8,6 +8,7 @@
 //     Cells stay attached to their stable IDs across inserts and sorts; the
 //     numeric index a cell appears at changes, but its identity does not.
 
+import { BlockedMap } from '@b32nio/spindle-shared';
 import { isInertFilter } from './filters';
 import { sanitizeLineFormat } from './line-format';
 import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
@@ -44,7 +45,7 @@ function rangesIntersect(a: Range, b: Range): boolean {
 /** How many of the last changed cells a `CellMap` can tell (`changedSince`). */
 export const CELL_LOG_SIZE = 512;
 
-export class CellMap extends Map<string, Cell> {
+export class CellMap extends BlockedMap<Cell> {
   maybeFormulas = false;
   maybeCachedOnly = false;
   /** Told when the store first takes a formula (the workbook keeps the list of sheets that hold any, so it need not look at the others). */

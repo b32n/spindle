@@ -242,8 +242,24 @@ export function rowHiddenInGrid(sheet: { isRowHidden(row: number): boolean }, fi
 export function gridHiddenRows(sheet: SheetImpl, workbook: WorkbookImpl): Set<number> {
   const filtered = filterHiddenRows(sheet, workbook);
   const hidden = new Set<number>();
+  // (a sheet that hides no row of its own: only the filters' rows, so a sheet of a hundred thousand rows is not walked row by row on every render)
+  if (!sheet.config.hiddenRows?.size) {
+    for (const r of filtered) if (r < sheet.rowCount) hidden.add(r);
+    return hidden;
+  }
   for (let r = 0; r < sheet.rowCount; r++) {
     if (rowHiddenInGrid(sheet, filtered, r)) hidden.add(r);
   }
   return hidden;
+}
+
+/** The rows whose height is not `rowHeight` (the grid's default), with their heights: the walk over every row is skipped for a sheet that sets no height of its own and has that default. */
+export function rowHeightOverrides(sheet: SheetImpl, rowHeight: number): Map<number, number> {
+  const heights = new Map<number, number>();
+  if (!sheet.config.rowHeights?.size && (sheet.config.defaultRowHeight ?? 20) === rowHeight) return heights;
+  for (let r = 0; r < sheet.rowCount; r++) {
+    const h = sheet.getRowHeight(r);
+    if (h !== rowHeight) heights.set(r, h);
+  }
+  return heights;
 }

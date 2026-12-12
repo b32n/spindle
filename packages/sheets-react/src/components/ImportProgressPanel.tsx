@@ -28,11 +28,9 @@ export const OpeningView = memo(function OpeningView({ state, onCancel, onDismis
       {state === undefined ? null : (
         <>
           <span data-testid="import-progress-text">{describeOpening(state)}</span>
-          {state.phase === 'building' ? null : (
-            <button type="button" data-testid={cancelled ? 'import-progress-dismiss' : 'import-progress-cancel'} onClick={cancelled ? onDismiss : onCancel} style={{ fontSize: 12, cursor: 'pointer' }}>
-              {cancelled ? 'Dismiss' : 'Cancel'}
-            </button>
-          )}
+          <button type="button" data-testid={cancelled ? 'import-progress-dismiss' : 'import-progress-cancel'} onClick={cancelled ? onDismiss : onCancel} style={{ fontSize: 12, cursor: 'pointer' }}>
+            {cancelled ? 'Dismiss' : 'Cancel'}
+          </button>
         </>
       )}
     </div>

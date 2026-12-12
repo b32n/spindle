@@ -62,6 +62,22 @@ describe('the import dialog says before a file is opened into a shared workbook 
   });
 });
 
+describe('the question asked before a file is opened into a shared workbook', () => {
+  it('carries the room note (the file replaces the shared workbook for everyone), and a no leaves the room as it was', async () => {
+    const { a, b, detach } = await roomOf('ask-room');
+    const asked: Array<{ id: string }[]> = [];
+    await expect(importFromXlsx(load('charts.xlsx'), a, { confirmLoss: (r) => (asked.push(r.items), false) })).rejects.toMatchObject({ code: 'declined' });
+    expect(noted(asked[0])).toEqual([ROOM_REPLACED_ID]);
+    expect(a.getSheet().getCell(0, 0)?.value).toBe('room');
+    await converge('b holds what a holds', [a, b], view);
+    expect(b.getSheet().getCell(0, 0)?.value).toBe('room');
+    const { loss } = await importFromXlsx(load('charts.xlsx'), a, { confirmLoss: (r) => (asked.push(r.items), true) });
+    expect(noted(asked[1])).toEqual([ROOM_REPLACED_ID]);
+    expect(noted(loss.items)).toEqual([ROOM_REPLACED_ID]);
+    detach();
+  });
+});
+
 describe('a file with kept content opened into a shared workbook', () => {
   it('reaches the peers: the room holds the sheets and the kept content, every peer\'s export keeps it, a late joiner has it, and the room\'s previous content is gone for everyone', async () => {
     const bytes = load('pivots-slicers.xlsx');

@@ -182,7 +182,11 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-IMP-01 | the 100,000-row file shows its progress and a Cancel button while the worker holds it, the editor takes a click and a key meanwhile, and the data is there when it is done | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
 | S-IMP-02 | Cancel stops the open: the workbook is as it was, the notice says so and can be dismissed, and a new open works | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
 | S-IMP-03 | a page that cannot make a worker reads the file on its own thread, with the same data | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
-| S-IMP-04 | without ?importWorker no worker is made: the file is read on the page's thread as before | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-04 | with ?importWorker=0 (the opt-out) no worker is made: the file is read on the page's thread as before | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-05 | the gap meter sees what it is built to see: an idle page is quiet, and a block of 120 ms is a gap of at least 100 ms | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-06 | the 100,000-row file opens with no main-thread task over 200 ms, and the data is there | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-07 | a file of a million cells opens with no main-thread task over 200 ms, and the data is there | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
+| S-IMP-08 | a host that makes the worker itself (?importWorker=explicit) gets the same open: one worker, the loss scan in it, the data there | covered |  |  | `e2e/sheets/import-worker.spec.ts` |
 | S-KBD-01 | navigate, enter data and a formula, format by shortcut and undo without the mouse | covered |  |  | `e2e/sheets/keyboard.spec.ts` |
 | S-KBD-02 | Tab reaches the toolbar, the formula bar and the grid, each with a visible focus indicator | covered |  |  | `e2e/sheets/keyboard.spec.ts` |
 | S-KBD-03 | the Insert link dialog opens from a focused button, fills and submits with keys, and Escape cancels | covered |  |  | `e2e/sheets/keyboard.spec.ts` |
@@ -568,7 +572,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 504
+- covered: 508
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

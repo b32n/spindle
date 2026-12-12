@@ -1,6 +1,6 @@
 import { FilterManager, WorkbookImpl } from '@b32nio/spindle-sheets-core';
 import {
-  anchorOf, canvasPixelRatio, dateSystemOf, filterDisplayOf, filterHiddenRows, fittedPixelRatio, gridHiddenRows, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, pickerSerialOf, pickerValueOf, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, rowHiddenInGrid, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
+  anchorOf, canvasPixelRatio, dateSystemOf, filterDisplayOf, filterHiddenRows, fittedPixelRatio, gridHiddenRows, floatingInputStart, layoutSize, MAX_CANVAS_PIXELS, MAX_CANVAS_SIDE, pickerSerialOf, pickerValueOf, popupStyle, zoomTransform, hideTab, localOffset, pointerInCanvas, rowHeightOverrides, rowHiddenInGrid, sheetViewState, tabColorStyle, tabMenu, unhideTab, visibleTabs, zoomFactor, zoomOptions, ZOOM_STEPS,
 } from './sheetView';
 
 function book(): { wb: WorkbookImpl; ids: string[] } {
@@ -337,6 +337,31 @@ describe('filter display and hidden rows', () => {
     expect([...gridHiddenRows(sheet, wb)].sort()).toEqual([2, 7]);
     const plain = new WorkbookImpl('w2', 'W');
     expect(gridHiddenRows(plain.getSheet(), plain).size).toBe(0);
+  });
+
+  it('gridHiddenRows of a sheet that hides no row itself is the filters\' rows within the sheet, the same as the walk over every row gives', () => {
+    const { wb, sheet } = filtered();
+    expect([...gridHiddenRows(sheet, wb)]).toEqual([2]);
+    sheet.rowCount = 2;
+    expect(gridHiddenRows(sheet, wb).size).toBe(0);
+    sheet.rowCount = 100;
+    sheet.hideRow(7);
+    sheet.showRow(7);
+    expect([...gridHiddenRows(sheet, wb)]).toEqual([2]);
+  });
+
+  it('rowHeightOverrides lists the rows whose height is not the grid\'s, and walks no row for a sheet with the default and none of its own', () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const sheet = wb.getSheet();
+    const walked = jest.spyOn(sheet, 'getRowHeight');
+    expect(rowHeightOverrides(sheet, 20).size).toBe(0);
+    expect(walked).not.toHaveBeenCalled();
+    expect([...rowHeightOverrides(sheet, 25).keys()].length).toBe(sheet.rowCount);
+    sheet.config.defaultRowHeight = undefined;
+    expect(rowHeightOverrides(sheet, 20).size).toBe(0);
+    sheet.setRowHeight(3, 40);
+    expect([...rowHeightOverrides(sheet, 20)]).toEqual([[3, 40]]);
+    expect(walked).toHaveBeenCalled();
   });
 
   it('rowHiddenInGrid is the one rule: hidden by the sheet or by a filter', () => {

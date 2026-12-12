@@ -13,7 +13,7 @@ import { formatSelectionLabel } from './selectionLabel';
 import { canvasLineFormats, widenedVisibleRange, DEFAULT_ROW_HEIGHT, DEFAULT_COL_WIDTH } from './lineFormats';
 import { extractFormulaRanges, columnIndexToLabel, adjustFormula, type FormulaRange } from '@b32nio/spindle-sheets-core';
 import { detectSeries, extrapolate, isDateFormat } from '@b32nio/spindle-sheets-core';
-import { canvasPixelRatio, dateSystemOf, gridHiddenRows, fittedPixelRatio, pointerInCanvas, sheetViewState } from './sheetView';
+import { canvasPixelRatio, dateSystemOf, gridHiddenRows, fittedPixelRatio, rowHeightOverrides, pointerInCanvas, sheetViewState } from './sheetView';
 import { encodeTsv, parseTsv } from './tsv';
 import { enterStartsEditing } from './linkActions';
 import { ObjectOverlay } from './ObjectOverlay';
@@ -255,15 +255,8 @@ export const CanvasGrid = memo(function CanvasGrid({
     const styles = workbook.getStylePool();
     
     // Build row/col dimension maps first (needed for visible range calculation)
-    const rowHeights = new Map<number, number>();
+    const rowHeights = rowHeightOverrides(sheet, rowHeight);
     const colWidths = new Map<number, number>();
-    
-    for (let r = 0; r < sheet.rowCount; r++) {
-      const h = sheet.getRowHeight(r);
-      if (h !== rowHeight) {
-        rowHeights.set(r, h);
-      }
-    }
     
     for (let c = 0; c < sheet.colCount; c++) {
       const w = sheet.getColWidth(c);

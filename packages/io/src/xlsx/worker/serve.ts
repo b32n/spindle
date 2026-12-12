@@ -1,11 +1,15 @@
+import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { toImportError } from '../../common/import-error';
 import { StringTable } from './intern';
 import { importXlsxInto } from '../reader';
 import {
   PROTOCOL_VERSION,
   resolveChunkCells,
+  resolveCredit,
+  SLIM_OMITTED,
   isByteView,
   isTagged,
+  type AckMessage,
   type CellsMessage,
   type ErrorMessage,
   type ImportRequest,
@@ -18,17 +22,41 @@ export interface WorkerPort {
   onmessage: ((event: { data: unknown }) => void) | null;
 }
 
+/** What a worker script adds to the plain reader. */
+export interface ServeHooks {
+  /**
+   * The loss scan of the host (`detectXlsxLoss` with the host's engine callbacks: they cannot cross to a worker, so the script that has them carries them here). Given the package
+   * and a callback that is told how many sheets the scan has done of how many; it never throws (a scan that fails reports what it found), and if it does the import fails with `corrupt`.
+   * Absent: the worker says in `ready` that it cannot scan, and the page does it.
+   */
+  scan?: (bytes: Uint8Array, progress: (sheetsDone: number, sheetsTotal: number) => void) => Promise<ImportLossReport>;
+}
+
 /**
  * Serve import requests on `port` (the worker side of the protocol, `protocol.ts`): one `import` request is read with the same reader and the same limits as
- * `importXlsx` (it is the same function), each finished sheet is posted as it is read and then let go, so the worker holds one sheet's cells at a time,
- * and the outcome is `done` or `error`. Never throws: whatever goes wrong is an `error` message with an `ImportError`'s code. A second request on the
- * same port is answered with an error (a worker takes one file; the caller terminates it after).
+ * `importXlsx` (it is the same function), each finished sheet is posted as it is read, its cells let go as they are queued, so the worker holds one sheet's cells at a time and less as it sends,
+ * and the outcome is `done` or `error`. Before the read the request may ask for the loss scan (`hooks.scan`): its report is posted as `loss`, and with `hold` the worker waits for `go`.
+ * The cells go out at most `credit` chunks ahead of what the page has acknowledged. Never throws: whatever goes wrong is an `error` message with an `ImportError`'s code. A second
+ * request on the same port is answered with an error (a worker takes one file; the caller terminates it after).
  */
-export function serveImport(port: WorkerPort): void {
+export function serveImport(port: WorkerPort, hooks: ServeHooks = {}): void {
   let busy = false;
   const post = (message: WorkerMessage): void => port.postMessage(message);
+  /** What the page has said it holds: the chunks it has taken, and whether it has said `go`. */
+  const flow: Flow = { acked: 0, go: false, wake: undefined };
   port.onmessage = (event) => {
     const request = event.data;
+    if (isTagged(request) && request.type === 'go') {
+      flow.go = true;
+      flow.wake?.();
+      return;
+    }
+    if (isTagged(request) && request.type === 'ack') {
+      const chunks = (request as unknown as AckMessage).chunks;
+      if (typeof chunks === 'number' && chunks > flow.acked) flow.acked = chunks;
+      flow.wake?.();
+      return;
+    }
     if (!isTagged(request) || request.type !== 'import' || !isByteView((request as Partial<ImportRequest>).bytes)) {
       post(failure('corrupt', 'The import worker was sent something that is not an import request.'));
       return;
@@ -40,48 +68,83 @@ export function serveImport(port: WorkerPort): void {
     busy = true;
     // (the bytes as this realm's own `Uint8Array` over the same memory, whichever realm cloned them)
     const view = (request as unknown as ImportRequest).bytes;
-    void run({ ...(request as unknown as ImportRequest), bytes: new Uint8Array(view.buffer, view.byteOffset, view.byteLength) }, post);
+    void run({ ...(request as unknown as ImportRequest), bytes: new Uint8Array(view.buffer, view.byteOffset, view.byteLength) }, post, hooks, flow);
   };
-  post({ v: PROTOCOL_VERSION, type: 'ready' });
+  post({ v: PROTOCOL_VERSION, type: 'ready', scan: hooks.scan !== undefined });
+}
+
+interface Flow {
+  acked: number;
+  go: boolean;
+  /** Resumes whatever waits for the page (a `go` or an `ack`). */
+  wake: (() => void) | undefined;
 }
 
 const failure = (code: ErrorMessage['code'], message: string): ErrorMessage => ({ v: PROTOCOL_VERSION, type: 'error', code, message });
 
-async function run(request: ImportRequest, post: (message: WorkerMessage) => void): Promise<void> {
+/** Waits until `ready()` holds, being woken by the page's messages. */
+function until(flow: Flow, ready: () => boolean): Promise<void> {
+  if (ready()) return Promise.resolve();
+  return new Promise((resolve) => {
+    flow.wake = () => {
+      if (!ready()) return;
+      flow.wake = undefined;
+      resolve();
+    };
+  });
+}
+
+async function run(request: ImportRequest, post: (message: WorkerMessage) => void, hooks: ServeHooks, flow: Flow): Promise<void> {
   const options = typeof request.options === 'object' && request.options !== null ? request.options : { chunkCells: undefined };
-  const chunkCells = resolveChunkCells(options.chunkCells);
+  const wanted = options as Partial<ImportRequest['options']>;
+  const chunkCells = resolveChunkCells(wanted.chunkCells);
+  const credit = resolveCredit(wanted.credit);
   // the cells sent for each sheet, and the long strings sent so far (each goes once, in batches: `intern.ts`)
   const counts: number[] = [];
   const table = new StringTable();
+  let chunks = 0;
   /** Posts `message` after the strings that it names (its payload is encoded first). */
   const send = (message: WorkerMessage): void => {
     for (let fresh = table.take(); fresh !== undefined; fresh = table.take()) post({ v: PROTOCOL_VERSION, type: 'strings', first: fresh.first, list: fresh.list });
     post(message);
   };
   try {
+    if (wanted.scan === true && hooks.scan !== undefined) {
+      const report = await hooks.scan(request.bytes, (sheetsDone, sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'scan', sheetsDone, sheetsTotal }));
+      post({ v: PROTOCOL_VERSION, type: 'loss', report });
+      if (wanted.hold === true) await until(flow, () => flow.go);
+    }
     const result = await importXlsxInto(
       request.bytes,
-      { limits: (options as ImportRequest['options']).limits, memoryBudget: (options as ImportRequest['options']).memoryBudget },
+      { limits: wanted.limits, memoryBudget: wanted.memoryBudget },
       {
         begin: (sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'begin', sheetsTotal }),
-        cells: (index, cells) => {
+        cells: async (index, cells) => {
           // a post copies what it is given before it returns, so a chunk is let go when the next one is made
           let entries: CellsMessage['entries'] = [];
+          const flush = async (): Promise<void> => {
+            // (never more than `credit` chunks ahead of what the page has taken: the page's queue holds a few chunks, not the result)
+            await until(flow, () => chunks - flow.acked < credit);
+            chunks++;
+            send({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
+            entries = [];
+          };
+          counts[index] = cells.size;
           for (const entry of cells) {
             entries.push(entry);
-            if (entries.length >= chunkCells) {
-              send({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
-              entries = [];
-            }
+            // (a cell is let go from the sheet's map as it is queued: the sheet drains as the page fills, so the two are not held whole together)
+            cells.delete(entry[0]);
+            if (entries.length >= chunkCells) await flush();
           }
-          if (entries.length > 0) send({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
-          counts[index] = cells.size;
+          if (entries.length > 0) await flush();
         },
       }
     );
     // the sheets are final now: each one, without cells (an empty map in the same place, so its keys keep their order)
     result.sheets.forEach((sheet, index) => send({ v: PROTOCOL_VERSION, type: 'sheet', index, cellCount: counts[index], sheet: table.encode(sheet) }));
     const { sheets: kept, ...rest } = result;
+    // (a slim result leaves out the tables the host does not read: they are a message of their own size to copy, and a million shared strings held on the page for nothing)
+    if (wanted.slim === true) for (const key of SLIM_OMITTED) delete rest[key];
     send({ v: PROTOCOL_VERSION, type: 'done', result: table.encode(rest), sheets: kept.length, cells: counts.reduce((n, c) => n + c, 0) });
   } catch (e) {
     const error = toImportError(e);

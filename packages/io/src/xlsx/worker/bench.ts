@@ -33,55 +33,106 @@ export class LagMeter {
   }
 }
 
+/** `main` and `worker`: the open as this checkout does it, on the calling thread or in a worker; `legacy`: the open as it was before the worker became the default (the dialog's pre-check scan, then the import with its own scan and its own copy of the file's bytes, all on the calling thread), the baseline the memory of `worker` is compared with. */
+export type BenchMode = 'main' | 'worker' | 'legacy';
+
 export interface BenchReport {
-  mode: 'main' | 'worker';
+  mode: BenchMode;
   file: string;
   bytes: number;
   cells: number;
   sheets: number;
-  /** Wall time of the import, ms. */
+  /** Wall time of the run, ms. */
   ms: number;
-  /** The longest the calling thread was kept from its event loop during the import, ms (`LagMeter`). */
+  /** The longest the calling thread was kept from its event loop during the run, ms (`LagMeter`). */
   longestTaskMs: number;
   /** Peak resident size of the whole process (the worker thread included), MB, as the OS reports it (`maxRSS`). */
   peakRssMb: number;
+  /** Peak of the calling thread's own heap (`heapUsed` and `external`, which holds the buffers), MB, sampled every few milliseconds while the run goes (a worker thread has a heap of its own, not counted here). */
+  peakHeapMb: number;
+  /** Only when the run settles the heap (`settle`): the largest heap the calling thread held after a forced collection at the run's checkpoints (what it keeps alive, `heapUsed` and `external`), MB. Unlike `peakHeapMb` it does not depend on when the collector happened to run. */
+  peakRetainedMb?: number;
 }
 
-export interface BenchDeps {
-  mode: 'main' | 'worker';
+/** What a run gave, counted (the reader's result, or whatever the run is: the editor's open gives no cells, so its bench says how many there were). */
+export interface BenchCounts {
+  cells: number;
+  sheets: number;
+}
+
+export interface BenchDeps<T = SpreadsheetImportResult> {
+  mode: BenchMode;
   file: string;
   bytes: Uint8Array;
-  /** Runs the import in the mode. */
-  run: (bytes: Uint8Array) => Promise<SpreadsheetImportResult>;
+  /** Runs the import (or the open) in the mode; `checkpoint` is called at the points where the heap is read settled (a no-op when the run does not settle). */
+  run: (bytes: Uint8Array, checkpoint: () => void) => Promise<T>;
+  /** The cells and sheets of what `run` gave; by default `run` gave the reader's result. */
+  count?: (result: T) => BenchCounts;
   now?: () => number;
   meter?: LagMeter;
   /** Peak resident size in KB (`process.resourceUsage().maxRSS`). */
   maxRssKb: () => number;
+  /** The calling thread's heap now, in bytes (default `heapUsed` and `external` of `process.memoryUsage()`). */
+  heapBytes?: () => number;
+  /** Forces a collection (`global.gc`, which needs `--expose-gc`); given, the run reads the heap after one at each checkpoint and at the end and reports the largest as `peakRetainedMb`. */
+  settle?: () => void;
+  /** How often the heap is sampled, ms (default 5), and the timers that do it (default `setInterval`, `clearInterval`). */
+  heapEveryMs?: number;
+  every?: (tick: () => void, ms: number) => ReturnType<typeof setInterval>;
+  stop?: (timer: ReturnType<typeof setInterval>) => void;
 }
 
-/** Run one import and report it. */
-export async function runBench(deps: BenchDeps): Promise<BenchReport> {
+const readersCount = (result: SpreadsheetImportResult): BenchCounts => ({ cells: result.sheets.reduce((n, s) => n + s.cells.size, 0), sheets: result.sheets.length });
+const processHeap = (): number => {
+  const usage = process.memoryUsage();
+  return usage.heapUsed + usage.external;
+};
+
+/** Run one import (or open) and report it. */
+export async function runBench<T = SpreadsheetImportResult>(deps: BenchDeps<T>): Promise<BenchReport> {
   const now = deps.now ?? (() => performance.now());
   const meter = deps.meter ?? new LagMeter();
+  const heapBytes = deps.heapBytes ?? processHeap;
+  let peakHeap = heapBytes();
+  const sample = (): void => {
+    peakHeap = Math.max(peakHeap, heapBytes());
+  };
+  let retained: number | undefined;
+  const checkpoint = (): void => {
+    if (deps.settle === undefined) return;
+    deps.settle();
+    retained = Math.max(retained ?? 0, heapBytes());
+  };
+  checkpoint();
+  const every: (tick: () => void, ms: number) => ReturnType<typeof setInterval> = deps.every ?? setInterval;
+  const timer = every(sample, deps.heapEveryMs ?? 5);
   meter.start();
   const started = now();
-  const result = await deps.run(deps.bytes);
+  const result = await deps.run(deps.bytes, checkpoint);
   const ms = now() - started;
   const longestTaskMs = meter.finish();
+  const stop: (timer: ReturnType<typeof setInterval>) => void = deps.stop ?? clearInterval;
+  stop(timer);
+  sample();
+  checkpoint();
+  const { cells, sheets } = (deps.count ?? (readersCount as unknown as (r: T) => BenchCounts))(result);
   return {
     mode: deps.mode,
     file: deps.file,
     bytes: deps.bytes.length,
-    cells: result.sheets.reduce((n, s) => n + s.cells.size, 0),
-    sheets: result.sheets.length,
+    cells,
+    sheets,
     ms: Math.round(ms),
     longestTaskMs: Math.round(longestTaskMs),
     peakRssMb: Math.round(deps.maxRssKb() / 1024),
+    peakHeapMb: Math.round(peakHeap / 1048576),
+    ...(retained === undefined ? {} : { peakRetainedMb: Math.round(retained / 1048576) }),
   };
 }
 
-/** The mode from an argument: `main` or `worker`; anything else is an error to print. */
-export function parseMode(arg: string | undefined): 'main' | 'worker' {
-  if (arg === 'main' || arg === 'worker') return arg;
-  throw new Error('usage: bench-import.mts <file.xlsx> <main|worker> [chunkCells]');
+/** The mode from an argument, one of `modes` (default `main` and `worker`); anything else is an error to print. */
+export function parseMode(arg: string | undefined, modes: readonly BenchMode[] = ['main', 'worker']): BenchMode {
+  const found = modes.find((mode) => mode === arg);
+  if (found !== undefined) return found;
+  throw new Error(`usage: <file.xlsx> <${modes.join('|')}> [chunkCells]`);
 }

@@ -30,6 +30,8 @@ export function memoryBudget(constrained: number | undefined = process.constrain
  * `availableMemory` exists), or when `XLSX_SKIP_HOSTILE` is set (for a slow or small runner).
  */
 export const heavyAllowed = (budget: number, available: number | undefined, skip: string | undefined): boolean => budget >= 6 * 1024 * MB && (available === undefined || available >= 2 * 1024 * MB) && !skip;
+/** Whether a skipped heavy test would go unnoticed where it must run: the heavy shapes are skipped (`heavy` false) on a run that sets `CI` (a CI runner has the room, so a skip there is a fault in the run, and fails). */
+export const skippedOnCi = (heavy: boolean, ci: string | undefined): boolean => !heavy && ci !== undefined && ci !== '' && ci !== 'false';
 export const HEAVY = heavyAllowed(memoryBudget(), process.availableMemory?.(), process.env.XLSX_SKIP_HOSTILE);
 
 /** How many children run at once across all the test workers: one for each 3 GB of the budget, one to three (a child takes up to 1.3 GB, and the worker that built its zip holds a few hundred MB). */

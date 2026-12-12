@@ -20,6 +20,10 @@
       "require": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./import-worker": {
+      "import": "./dist/import-worker.js",
+      "default": "./dist/import-worker.js"
+    },
     "./collab": {
       "import": "./dist/collab/index.esm.js",
       "require": "./dist/collab/index.js",
