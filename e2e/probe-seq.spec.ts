@@ -1,0 +1,105 @@
+import { test } from '@playwright/test';
+import {
+  MAX_PIE_SLICES,
+  chartPaintOver,
+  renderChartImage,
+  type ChartKind,
+} from '../packages/shared/src/chart';
+import { sniffImage, svgOverBudget } from '../packages/shared/src/image-sniff';
+
+// tmp measurement: the sequence of S-FIO-38, with the stages of each paint split and one thing changed (VARIANT)
+const VARIANT = process.env.VARIANT ?? 'asis';
+const BOX: [number, number] = [800, 500];
+const chartOf = (kind: ChartKind, series: number, n: number): string =>
+  renderChartImage(
+    {
+      kind,
+      title: 'Sales',
+      legend: series > 1,
+      categories: Array.from({ length: n }, (_, i) => `C${i + 1}`),
+      series: Array.from({ length: series }, (_, k) => ({
+        name: `S${k + 1}`,
+        values: Array.from({ length: n }, (_, i) => ((i * 7 + k * 3) % 23) + 1),
+      })),
+    },
+    { width: BOX[0], height: BOX[1] }
+  ).svg;
+const admittedAt = (svg: string, px: number, over = svgOverBudget): boolean => {
+  const info = sniffImage(Buffer.from(svg));
+  return info.refused === undefined && info.weight !== undefined && !over(info.weight, px);
+};
+const largest = (make: (n: number) => string, px: number, over = svgOverBudget): number => {
+  let lo = 0;
+  let hi = 1;
+  while (hi < 8192 && admittedAt(make(hi), px, over)) [lo, hi] = [hi, hi * 2];
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (admittedAt(make(mid), px, over)) lo = mid;
+    else hi = mid;
+  }
+  return lo;
+};
+const TRIVIAL =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500"><rect width="800" height="500" fill="#fff"/></svg>';
+
+test('probe: the sequence of S-FIO-38', async ({ browser, browserName }) => {
+  test.setTimeout(600_000);
+  const families: Array<[string, string]> = [];
+  for (const [kind, series] of [
+    ['column', 1],
+    ['column', 4],
+    ['bar', 2],
+    ['line', 1],
+    ['line', 3],
+    ['pie', 1],
+  ] as const) {
+    const n = Math.min(
+      kind === 'pie' ? MAX_PIE_SLICES : 2000,
+      largest((k) => chartOf(kind, series, k), BOX[0] * BOX[1], chartPaintOver)
+    );
+    families.push([`${kind}${series}x${n}`, chartOf(kind, series, n)]);
+  }
+  for (const [kind, series, n] of [
+    ['column', 2, 4],
+    ['bar', 1, 6],
+    ['line', 2, 12],
+    ['pie', 1, 3],
+  ] as const)
+    families.push([`${kind}${series}x${n}o`, chartOf(kind, series, n)]);
+  if (VARIANT === 'pieFirst') families.unshift(families.splice(5, 1)[0]);
+  if (VARIANT === 'pieOnly') families.splice(0, families.length, families[5], families[9]);
+  const paint = async (svg: string): Promise<number[]> => {
+    const fresh = await browser.newContext();
+    try {
+      return await (
+        await fresh.newPage()
+      ).evaluate(
+        async ({ svg, w, h }) => {
+          const t0 = performance.now();
+          const img = new Image();
+          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          await img.decode();
+          const t1 = performance.now();
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          (canvas.getContext('2d') as CanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+          const t2 = performance.now();
+          canvas.toDataURL('image/png');
+          const t3 = performance.now();
+          return [t3 - t0, t1 - t0, t2 - t1, t3 - t2];
+        },
+        { svg, w: BOX[0], h: BOX[1] }
+      );
+    } finally {
+      await fresh.close();
+    }
+  };
+  for (const [name, svg] of families) {
+    if (VARIANT === 'warm') await paint(TRIVIAL);
+    if (VARIANT === 'gap') await new Promise((r) => setTimeout(r, 1500));
+    const rows: string[] = [];
+    for (let k = 0; k < 5; k++) rows.push((await paint(svg)).map((x) => Math.round(x)).join('/'));
+    console.log(`SEQ ${browserName} ${VARIANT} ${name} ${rows.join(' ')}`);
+  }
+});
