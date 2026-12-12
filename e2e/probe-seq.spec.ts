@@ -1,4 +1,4 @@
-import { test } from '@playwright/test';
+import { test, webkit, type Browser } from '@playwright/test';
 import {
   MAX_PIE_SLICES,
   chartPaintOver,
@@ -45,7 +45,9 @@ const largest = (make: (n: number) => string, px: number, over = svgOverBudget):
 const TRIVIAL =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 500" width="800" height="500"><rect width="800" height="500" fill="#fff"/></svg>';
 
-test('probe: the sequence of S-FIO-38', async ({ browser, browserName }) => {
+test('probe: the sequence of S-FIO-38', async ({ browser: fixtureBrowser, browserName }) => {
+  let browser: Browser = fixtureBrowser;
+  if (VARIANT === 'raw' || VARIANT === 'freshfam') browser = await webkit.launch();
   test.setTimeout(600_000);
   const families: Array<[string, string]> = [];
   for (const [kind, series] of [
@@ -99,10 +101,15 @@ test('probe: the sequence of S-FIO-38', async ({ browser, browserName }) => {
     }
   };
   for (const [name, svg] of families) {
+    if (VARIANT === 'freshfam') {
+      await browser.close();
+      browser = await webkit.launch();
+    }
     if (VARIANT === 'warm') await paint(TRIVIAL);
     if (VARIANT === 'gap') await new Promise((r) => setTimeout(r, 1500));
     const rows: string[] = [];
     for (let k = 0; k < 5; k++) rows.push((await paint(svg)).map((x) => Math.round(x)).join('/'));
     console.log(`SEQ ${browserName} ${VARIANT} ${name} ${rows.join(' ')}`);
   }
+  if (browser !== fixtureBrowser) await browser.close();
 });
