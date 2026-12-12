@@ -599,7 +599,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
     [exportFormats]
   );
 
-  const { confirm: confirmImport, dialog: importDialog } = useImportConfirm(importConfirmation);
+  const { decide: confirmImport, dialog: importDialog } = useImportConfirm(importConfirmation);
 
   // the reader is loaded, and the editor's own worker started once, when the toolbar offers Open (their modules are evaluated once, here, not in the middle of the first open of a big file)
   useEffect(() => {

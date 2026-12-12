@@ -1,6 +1,6 @@
 import { hasImportLoss, type ImportLossReport } from '@b32nio/spindle-shared';
 import { IMPORT_DECLINED, type WorkbookImpl } from '@b32nio/spindle-sheets-core';
-import { importWorkbookFile, type SheetsFileImportOptions } from './file-io';
+import { importWorkbookFile, type ImportAnswer, type SheetsFileImportOptions } from './file-io';
 import { openingFromProgress, type OpeningState } from './importProgress';
 
 /** How an Open ended: `opened`, `declined` (the person said no to what the file would lose), `cancelled` (the person stopped it), `failed` (`onError` was told). */
@@ -13,8 +13,8 @@ export interface OpenFlow {
   options: Omit<SheetsFileImportOptions, 'signal' | 'onProgress' | 'replaceSharedWorkbook' | 'confirmLoss'>;
   /** Stops the import (the person's Cancel). */
   controller: AbortController;
-  /** The question about what the file would lose: `false` declines. */
-  confirm: (file: File, report: ImportLossReport) => Promise<boolean>;
+  /** The question about what the file would lose: `false` declines, `{ delimiter }` accepts a CSV or TSV split at that delimiter. */
+  confirm: (file: File, report: ImportLossReport) => Promise<ImportAnswer>;
   /** What the editor tells the person (`undefined`: nothing). */
   show: (state: OpeningState | undefined) => void;
   /** After the workbook was replaced: the editor drops what pointed into the old one, then the host is told. */
@@ -45,9 +45,10 @@ export async function openFile(flow: OpenFlow): Promise<OpenOutcome> {
         // is the same element from the check to the read (a click that lands as it is replaced is lost)
         if (hasImportLoss(report)) show(undefined);
         if (controller.signal.aborted) throw cancelled();
-        if (!(await flow.confirm(file, report))) return false;
+        const answer = await flow.confirm(file, report);
+        if (!answer) return false;
         show({ phase: 'reading', fileName: file.name, cells: 0 });
-        return true;
+        return answer;
       },
     });
     show(undefined);

@@ -126,8 +126,10 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-14 | XLSX -> CSV exports computed values for formula cells | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-15 | XLSX export opens on the sheet that was active when downloading | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-11 | CSV -> XLSX: values, text with newlines/unicode and numbers survive | covered |  |  | `e2e/sheets/file-io.spec.ts` |
-| S-FIO-12 | semicolon- and tab-delimited CSV are not split (no delimiter detection) | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-12 | semicolon- and tab-delimited CSV are not split unless the person accepts the detected delimiter (Import anyway keeps one column) | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FIO-13 | opening a 10,000-row CSV stays within budget and the grid stays usable | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-40 | a .tsv opens split at tabs, and UTF-16 and UTF-8 CSV with or without a byte order mark open as their text, with no dialog | covered |  |  | `e2e/sheets/file-io.spec.ts` |
+| S-FIO-41 | the Download menu writes semicolon, tab and every-field-quoted text, and each re-opens to the same cells | covered |  |  | `e2e/sheets/file-io.spec.ts` |
 | S-FLT-04 | opening a filtered workbook gives its filter state and the rows it hides, and clearing the filters shows them again | covered | yes |  | `e2e/sheets/filters-links.spec.ts` |
 | S-FLT-05 | Download writes the filter, its criteria and the rows it hides, and opening that file again gives the same state | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
 | S-LNK-02 | the file gives its links as links and its unsafe targets as text; a link bar tells where the selected cell goes and its tooltip | covered |  |  | `e2e/sheets/filters-links.spec.ts` |
@@ -175,7 +177,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-FIO-17 | Cancel (and Escape) keep the open workbook untouched | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
 | S-FIO-18 | "Import anyway" imports the file and reports the same loss to the host | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
 | S-FIO-19 | a file that loses nothing opens without a dialog | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
-| S-FIO-20 | a semicolon-delimited CSV asks first (it would import into one column) | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
+| S-FIO-20 | a semicolon-delimited CSV asks first (it would import into one column), and accepting the detected delimiter imports it into columns with nothing lost | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
 | S-FIO-21 | importConfirmation 'never' imports without asking | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
 | S-FIO-22 | a host callback decides instead of the dialog (headless API) | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
 | S-FIO-23 | a report with kept parts groups "kept, not editable" apart from "will be lost" | covered |  |  | `e2e/sheets/import-loss.spec.ts` |
@@ -233,7 +235,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-CTX-03 | header context menu keeps selection and hides a column | covered |  |  | `e2e/sheets/structure.spec.ts` |
 | S-CTX-04 | context menu Delete clears the selected cells | covered |  |  | `e2e/sheets/structure.spec.ts` |
 | S-TAB-01 | add a sheet tab and switch between tabs | covered |  |  | `e2e/sheets/structure.spec.ts` |
-| S-GAP-01 | Import / export (CSV, XLSX) UI: delimiter detection, formatted-value CSV export, XLSX features beyond the fixtures (data validation, conditional formats, charts, images) | not covered | | Open / Download are covered (S-FIO-*, S-ERR-*). Not covered: semicolon/tab delimiter detection (unsupported, S-FIO-12 pins current behaviour), and OOXML features the importer does not read. | |
+| S-GAP-01 | Import / export (CSV, XLSX) UI: formatted-value CSV export, XLSX features beyond the fixtures (data validation, conditional formats, charts, images) | not covered | | Open / Download are covered (S-FIO-*, S-ERR-*). Delimiter choice, encodings and the export options are covered (S-FIO-12, S-FIO-20, S-FIO-40, S-FIO-41). Not covered: OOXML features the importer does not read. | |
 | S-GAP-02 | Ctrl/Cmd-click multi-range selection | n/a | | The grid supports a single selection range only. | |
 | S-GAP-03 | HTML clipboard paste | n/a | | Sheets reads/writes plain text (TSV) only; there is no HTML clipboard path. | |
 | S-GAP-04 | Touch gestures beyond tap / double-tap (pinch zoom, long-press menu, touch drag-select) | not covered | | Tap and double-tap are covered (M-SHEETS-*). | |
@@ -572,7 +574,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 508
+- covered: 510
 - fixme + bug: 7
 - not covered: 8
 - n/a: 5

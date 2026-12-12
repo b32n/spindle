@@ -30,7 +30,7 @@ jest.mock('../hooks/useComments', () => ({
   }),
 }));
 jest.mock('../hooks/useFormulaAssist', () => ({ useFormulaAssist: () => ({}) }));
-jest.mock('@b32nio/spindle-shared/react', () => ({ useImportConfirm: () => ({ confirm: async () => true, dialog: null }), downloadFile: () => {} }));
+jest.mock('@b32nio/spindle-shared/react', () => ({ useImportConfirm: () => ({ decide: async () => true, dialog: null }), downloadFile: () => {} }));
 const gridProps: { current: Record<string, (...a: unknown[]) => void> } = { current: {} };
 jest.mock('./CanvasGrid', () => ({
   CanvasGrid: (props: Record<string, (...a: unknown[]) => void>) => {

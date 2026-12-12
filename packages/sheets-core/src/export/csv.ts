@@ -1,9 +1,17 @@
-import { exportCsv, importCsv, detectCsvLoss, type CsvCellValue, type ImportLossReport } from '@b32nio/spindle-shared/export/csv';
+import { exportCsv, importCsv, detectCsvLoss, type CsvCellValue, type CsvDelimiter, type ImportLossReport } from '@b32nio/spindle-shared/export/csv';
+export { CSV_DELIMITERS, decodeCsvBytes, type CsvDelimiter } from '@b32nio/spindle-shared/export/csv';
 import { csvTooLargeError } from './import-error';
 import type { Sheet } from '../types';
 import type { WorkbookImpl } from '../workbook';
 
-export function exportToCSV(workbook: WorkbookImpl, sheetId?: string): string {
+export interface ExportCsvOptions {
+  /** Default comma. */
+  delimiter?: CsvDelimiter;
+  /** Quote every field, numbers and empty cells included. Default: only the fields that need it. */
+  quoteAll?: boolean;
+}
+
+export function exportToCSV(workbook: WorkbookImpl, sheetId?: string, options: ExportCsvOptions = {}): string {
   const sheet = workbook.getSheet(sheetId);
 
   // Find the maximum row and column with data
@@ -39,7 +47,7 @@ export function exportToCSV(workbook: WorkbookImpl, sheetId?: string): string {
     rows.push(csvRow);
   }
 
-  return exportCsv({ rows });
+  return exportCsv({ rows, delimiter: options.delimiter, quoteAll: options.quoteAll });
 }
 
 /** Largest CSV text `importFromCSV` takes by default: the importers' package limit (100 MB, `DEFAULT_IMPORT_LIMITS`). */
@@ -48,14 +56,16 @@ export const DEFAULT_CSV_MAX_CHARS = 100 * 1024 * 1024;
 export interface ImportCsvOptions {
   /** Longest text accepted, in characters (which never exceed the file's bytes); default `DEFAULT_CSV_MAX_CHARS`. */
   maxChars?: number;
+  /** What separates the fields; default comma. */
+  delimiter?: CsvDelimiter;
 }
 
 /** A byte order mark at the start of the text is not data: `\uFEFFName` would otherwise name the first column wrongly. */
 const stripBom = (csv: string): string => (csv.charCodeAt(0) === 0xfeff ? csv.slice(1) : csv);
 
-/** What importing this CSV text would not bring across (currently: delimiters other than comma). */
-export function inspectCsv(csv: string): ImportLossReport {
-  return detectCsvLoss(stripBom(csv));
+/** What importing this CSV text with `delimiter` (default comma) would not bring across (currently: another delimiter that fits the file). */
+export function inspectCsv(csv: string, delimiter: CsvDelimiter = ','): ImportLossReport {
+  return detectCsvLoss(stripBom(csv), delimiter);
 }
 
 /**
@@ -67,7 +77,7 @@ export function importFromCSV(csv: string, sheet: Sheet, options: ImportCsvOptio
   if (csv.length > maxChars) {
     throw csvTooLargeError(maxChars);
   }
-  const { rows } = importCsv(stripBom(csv));
+  const { rows } = importCsv(stripBom(csv), { delimiter: options.delimiter });
   // A sheet starts with 1000 rows x 100 columns; grow it so a larger file stays reachable
   // in the grid (the XLSX importer does the same).
   let widest = 0;

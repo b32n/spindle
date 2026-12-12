@@ -6,6 +6,10 @@ import {
   importFromXlsx,
   DEFAULT_CSV_MAX_CHARS,
   csvTooLargeError,
+  type ExportCsvOptions,
+  CSV_DELIMITERS,
+  decodeCsvBytes,
+  type CsvDelimiter,
   inspectCsv,
   inspectXlsx,
   withRoomNote,
@@ -15,13 +19,15 @@ import { fileExtension, sanitizeFileName, stripExtension } from '@b32nio/spindle
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 
 /** Formats the toolbar's Download menu can produce. */
-export type SheetsExportFormat = 'xlsx' | 'csv';
+export type SheetsExportFormat = 'xlsx' | 'csv' | 'csv-semicolon' | 'csv-quoted' | 'tsv';
 
 export interface SheetsExportFormatInfo {
   id: SheetsExportFormat;
   label: string;
   extension: string;
   mimeType: string;
+  /** The text formats: how the active sheet is written (UTF-8, no byte order mark). */
+  csv?: ExportCsvOptions;
 }
 
 export const SHEETS_EXPORT_FORMATS: readonly SheetsExportFormatInfo[] = [
@@ -31,11 +37,14 @@ export const SHEETS_EXPORT_FORMATS: readonly SheetsExportFormatInfo[] = [
     extension: 'xlsx',
     mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   },
-  { id: 'csv', label: 'Comma-separated values (.csv)', extension: 'csv', mimeType: 'text/csv;charset=utf-8' },
+  { id: 'csv', label: 'Comma-separated values (.csv)', extension: 'csv', mimeType: 'text/csv;charset=utf-8', csv: {} },
+  { id: 'csv-semicolon', label: 'Semicolon-separated values (.csv)', extension: 'csv', mimeType: 'text/csv;charset=utf-8', csv: { delimiter: ';' } },
+  { id: 'csv-quoted', label: 'CSV with every field quoted (.csv)', extension: 'csv', mimeType: 'text/csv;charset=utf-8', csv: { quoteAll: true } },
+  { id: 'tsv', label: 'Tab-separated values (.tsv)', extension: 'tsv', mimeType: 'text/tab-separated-values;charset=utf-8', csv: { delimiter: '\t' } },
 ];
 
 /** `accept` value for the Open file input. */
-export const SHEETS_IMPORT_ACCEPT = '.xlsx,.csv';
+export const SHEETS_IMPORT_ACCEPT = '.xlsx,.csv,.tsv';
 
 export interface SheetsFileImportResult {
   warnings: string[];
@@ -57,6 +66,8 @@ export interface SheetsFileExportOptions {
    * count of the others; not called when nothing was cut. Not used for `.csv`.
    */
   onWarning?: (message: string) => void;
+  /** The text formats: the delimiter and quoting, over what the chosen format says (`csv-semicolon`, `tsv`, `csv-quoted`). */
+  csv?: ExportCsvOptions;
 }
 
 /**
@@ -72,18 +83,29 @@ export async function exportWorkbookFile(
   const info = SHEETS_EXPORT_FORMATS.find((f) => f.id === format);
   if (!info) throw new Error(`Unsupported export format: ${String(format)}`);
   const fileName = `${sanitizeFileName(baseName, 'Workbook')}.${info.extension}`;
-  const data = format === 'xlsx' ? await exportToXlsx(workbook, { onWarning: options.onWarning }) : exportToCSV(workbook);
+  const data = format === 'xlsx' ? await exportToXlsx(workbook, { onWarning: options.onWarning }) : exportToCSV(workbook, undefined, { ...info.csv, ...options.csv });
   return { data, fileName, mimeType: info.mimeType };
 }
 
 /** Extensions that go to the XLSX reader. `.xls` is not importable, but it is answered with the reader's clear "legacy binary" error rather than "unsupported type". */
 const XLSX_READER_EXTENSIONS = ['xlsx', 'xls'];
 
+/** Extensions that go to the text importer; a `.tsv` is tab-separated unless the host says otherwise. */
+const TEXT_EXTENSIONS = ['csv', 'tsv'];
+const ACCEPTED_FILES = 'Open an .xlsx, .csv or .tsv file.';
+
+const defaultDelimiter = (ext: string): CsvDelimiter => (ext === 'tsv' ? '\t' : ',');
+
 /** A CSV over the importers' size limit is refused before it is read into memory (an error with `code` `size-limit`, like the XLSX reader's `ImportError`). */
 function assertCsvSize(file: File): void {
   if (file.size > DEFAULT_CSV_MAX_CHARS) {
     throw csvTooLargeError(DEFAULT_CSV_MAX_CHARS);
   }
+}
+
+/** The text of a CSV or TSV file: the encoding is chosen by its byte order mark (see `decodeCsvBytes`), never a throw for bytes that are not valid in it. */
+async function readCsvText(file: File): Promise<string> {
+  return decodeCsvBytes(new Uint8Array(await file.arrayBuffer())).text;
 }
 
 type XlsxImportOptions = NonNullable<Parameters<typeof importFromXlsx>[2]>;
@@ -131,8 +153,13 @@ export interface SheetsFileImportOptions extends SheetsWorkerImportOptions {
    * `declined`, the workbook untouched. The report is what `inspectWorkbookFile(file, { inRoom })` gives, so a host that uses this does not call it first: the scan runs once, off the
    * page's thread when `createWorker` is the worker of `@b32nio/spindle-sheets-core/import-worker`. Absent: the import goes on without asking.
    */
-  confirmLoss?: (report: ImportLossReport) => boolean | Promise<boolean>;
+  confirmLoss?: (report: ImportLossReport) => ImportAnswer | Promise<ImportAnswer>;
+  /** What separates the fields of a `.csv` or `.tsv` (default comma, tab for `.tsv`). The answer of `confirmLoss` may name another (`{ delimiter }`, from the `csv.delimiter` item of the report). */
+  csvDelimiter?: CsvDelimiter;
 }
+
+/** What `confirmLoss` answers: `false` declines, `true` goes on, `{ delimiter }` goes on and reads a `.csv` / `.tsv` with that delimiter (the one the `csv.delimiter` item of the report named). */
+export type ImportAnswer = boolean | { delimiter: CsvDelimiter };
 
 /** What `importWorkbookFile` throws when `confirmLoss` says no (an `ImportError` by shape, as `importFromXlsx` throws for an .xlsx). */
 const declined = (): Error => Object.assign(new Error('The import was declined.'), { name: 'ImportError', code: IMPORT_DECLINED });
@@ -166,7 +193,7 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
     // (the bytes are this function's own, read from the file and used by nothing else: they go to the worker by transfer, so the file is held once)
     return importFromXlsx(new Uint8Array(await file.arrayBuffer()), workbook, {
       transferBytes: true,
-      ...(options.confirmLoss ? { confirmLoss: options.confirmLoss } : {}),
+      ...(options.confirmLoss ? { confirmLoss: async (report: ImportLossReport) => Boolean(await options.confirmLoss?.(report)) } : {}),
       ...(options.limits ? { limits: options.limits } : {}),
       ...(options.maxArrayCells !== undefined ? { maxArrayCells: options.maxArrayCells } : {}),
       ...(options.maxStyles !== undefined ? { maxStyles: options.maxStyles } : {}),
@@ -174,22 +201,29 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
       ...workerOptions(options),
     });
   }
-  if (ext === 'csv') {
+  if (TEXT_EXTENSIONS.includes(ext)) {
     // "Open" semantics: build a fresh single-sheet workbook from the CSV and
     // swap it in, rather than merging into whatever was open before.
     assertCsvSize(file);
     workbook._assertRoomReplaceable();
     const scratch = new WorkbookImpl(workbook.id, stripExtension(file.name) || workbook.name);
-    const text = await file.text();
-    const loss = workbook.getCollabHandle() === null ? inspectCsv(text) : withRoomNote(inspectCsv(text));
-    if (options.confirmLoss && !(await options.confirmLoss(loss))) throw declined();
-    importFromCSV(text, scratch.getSheet());
+    const text = await readCsvText(file);
+    const inRoom = workbook.getCollabHandle() !== null;
+    const scan = (delimiter: CsvDelimiter) => (inRoom ? withRoomNote(inspectCsv(text, delimiter)) : inspectCsv(text, delimiter));
+    const chosen = options.csvDelimiter ?? defaultDelimiter(ext);
+    let loss = scan(chosen);
+    const answer = options.confirmLoss ? await options.confirmLoss(loss) : true;
+    if (!answer) throw declined();
+    // (accepting the delimiter the report offered: the file is read with it, and the report that comes back is the one for that reading)
+    const delimiter = typeof answer === 'object' && CSV_DELIMITERS.includes(answer.delimiter) ? answer.delimiter : chosen;
+    if (delimiter !== chosen) loss = scan(delimiter);
+    importFromCSV(text, scratch.getSheet(), { delimiter });
     workbook.setData(scratch.getData());
     // (a shared workbook: the file becomes the room's content for everyone, as an .xlsx does)
     workbook._mirrorLoadToRoom();
     return { warnings: [], loss };
   }
-  throw new Error(`Unsupported file type: ".${ext || '?'}". Open an .xlsx or .csv file.`);
+  throw new Error(`Unsupported file type: ".${ext || '?'}". ${ACCEPTED_FILES}`);
 }
 
 /**
@@ -199,14 +233,14 @@ export async function importWorkbookFile(workbook: WorkbookImpl, file: File, opt
  * calling thread here, and `importWorkbookFile` scans again; the editor itself does neither: it
  * passes `confirmLoss` to `importWorkbookFile`, which scans once, in the worker, and asks. `inRoom` (the workbook is in a shared room) adds that the file replaces the shared workbook for everyone.
  */
-export async function inspectWorkbookFile(file: File, options: { inRoom?: boolean } = {}): Promise<ImportLossReport> {
+export async function inspectWorkbookFile(file: File, options: { inRoom?: boolean; csvDelimiter?: CsvDelimiter } = {}): Promise<ImportLossReport> {
   const ext = fileExtension(file.name);
   // (`inRoom`: the workbook is shared, and the file replaces the shared workbook for everyone: the report says so before it does)
   if (XLSX_READER_EXTENSIONS.includes(ext)) return inspectXlsx(new Uint8Array(await file.arrayBuffer()), { inRoom: options.inRoom === true });
-  if (ext === 'csv') {
+  if (TEXT_EXTENSIONS.includes(ext)) {
     assertCsvSize(file);
-    const loss = inspectCsv(await file.text());
+    const loss = inspectCsv(await readCsvText(file), options.csvDelimiter ?? defaultDelimiter(ext));
     return options.inRoom === true ? withRoomNote(loss) : loss;
   }
-  throw new Error(`Unsupported file type: ".${ext || '?'}". Open an .xlsx or .csv file.`);
+  throw new Error(`Unsupported file type: ".${ext || '?'}". ${ACCEPTED_FILES}`);
 }
