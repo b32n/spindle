@@ -5,8 +5,8 @@
 export * from './xlsx';
 export * from './docx';
 export * from './pptx';
-export { exportCsv, importCsv, detectCsvLoss } from '@b32nio/spindle-shared/export/csv';
-export type { CsvCellValue, CsvExportInput, CsvImportResult } from '@b32nio/spindle-shared/export/csv';
+export { exportCsv, importCsv, detectCsvLoss, detectCsvDelimiter, decodeCsvBytes, CSV_DELIMITERS } from '@b32nio/spindle-shared/export/csv';
+export type { CsvCellValue, CsvExportInput, CsvImportResult, CsvImportOptions, CsvDelimiter, CsvEncoding, DecodedCsv } from '@b32nio/spindle-shared/export/csv';
 export {
   createLossReport,
   hasImportLoss,

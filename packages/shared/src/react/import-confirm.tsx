@@ -6,15 +6,23 @@ import {
   type ImportLossItem,
   type ImportLossReport,
 } from '../export/loss';
+import { csvDelimiterName } from '../export/csv/loss';
+import type { CsvDelimiter } from '../export/csv/delimiter';
+
+/**
+ * What a confirmation answers: `false` cancels, `true` imports, `{ delimiter }` imports a CSV or TSV split at that delimiter
+ * (offered by the dialog when the report has a `csv.delimiter` item, and accepted from a host callback).
+ */
+export type ImportDecision = boolean | { delimiter: CsvDelimiter };
 
 /**
  * How an editor's "Open" reacts to a file whose import would lose something:
  * `'dialog'` (default) asks with the ImportConfirmDialog, `'never'` imports without asking,
- * or pass a function (host UI) that resolves to `true` to import or `false` to cancel.
+ * or pass a function (host UI) that resolves to `true` to import or `false` to cancel (or `{ delimiter }`, for a CSV or TSV: import split at that delimiter).
  * Nothing is asked when the report is empty.
  */
 export type ImportConfirmation =
-  'dialog' | 'never' | ((report: ImportLossReport, file: File) => boolean | Promise<boolean>);
+  'dialog' | 'never' | ((report: ImportLossReport, file: File) => ImportDecision | Promise<ImportDecision>);
 
 /** The id of the report item that says the file replaces the shared workbook for everyone in a room (see `withRoomNote` in the sheets core). */
 export const ROOM_REPLACED_REPORT_ID = 'xlsx.package.roomReplaced';
@@ -28,6 +36,8 @@ export interface ImportConfirmDialogProps {
   fileName: string;
   report: ImportLossReport;
   onConfirm: () => void;
+  /** Answers the offer of the `csv.delimiter` item (the file seems to use another delimiter): import split at it. Without it the offer is not shown. */
+  onUseDelimiter?: (delimiter: CsvDelimiter) => void;
   onCancel: () => void;
 }
 
@@ -39,6 +49,7 @@ export function ImportConfirmDialog({
   fileName,
   report,
   onConfirm,
+  onUseDelimiter,
   onCancel,
 }: ImportConfirmDialogProps): React.ReactElement {
   const cancelRef = useRef<HTMLButtonElement>(null);
@@ -69,6 +80,7 @@ export function ImportConfirmDialog({
     'Undo cannot bring them back: everyone’s undo history is cleared.',
     'If someone else opens a file at the same moment, only one of the two files stays; the other, and anything edited meanwhile, is replaced.',
   ];
+  const offered = onUseDelimiter ? report.items.find((i) => i.id === 'csv.delimiter')?.delimiter : undefined;
   const intro = { margin: '12px 0 8px', fontSize: 14, color: '#3c4043' };
 
   useEffect(() => {
@@ -198,10 +210,23 @@ export function ImportConfirmDialog({
           >
             Cancel
           </button>
+          {offered && (
+            <button
+              type="button"
+              onClick={() => onUseDelimiter?.(offered)}
+              style={{ ...button, color: '#fff', background: '#1a73e8', border: 'none' }}
+            >
+              Split at {csvDelimiterName(offered)}s
+            </button>
+          )}
           <button
             type="button"
             onClick={onConfirm}
-            style={{ ...button, color: '#fff', background: '#1a73e8', border: 'none' }}
+            style={
+              offered
+                ? { ...button, color: '#1a73e8', background: 'transparent', border: '1px solid #dadce0' }
+                : { ...button, color: '#fff', background: '#1a73e8', border: 'none' }
+            }
           >
             {inRoom ? 'Replace the shared workbook' : nothingLost ? 'Import' : 'Import anyway'}
           </button>
@@ -219,12 +244,14 @@ export function ImportConfirmDialog({
  */
 export function useImportConfirm(mode: ImportConfirmation = 'dialog'): {
   confirm: (file: File, report: ImportLossReport) => Promise<boolean>;
+  /** Like `confirm`, but the answer may be `{ delimiter }`: a CSV or TSV to import split at that delimiter. */
+  decide: (file: File, report: ImportLossReport) => Promise<ImportDecision>;
   dialog: React.ReactElement | null;
 } {
   const [pending, setPending] = useState<{
     file: File;
     report: ImportLossReport;
-    resolve: (ok: boolean) => void;
+    resolve: (decision: ImportDecision) => void;
   } | null>(null);
   const pendingRef = useRef(pending);
   useEffect(() => {
@@ -234,16 +261,17 @@ export function useImportConfirm(mode: ImportConfirmation = 'dialog'): {
   // A dialog still open when the editor unmounts must not leave its Open promise hanging.
   useEffect(() => () => pendingRef.current?.resolve(false), []);
 
-  const confirm = useCallback(
-    async (file: File, report: ImportLossReport): Promise<boolean> => {
+  const decide = useCallback(
+    async (file: File, report: ImportLossReport): Promise<ImportDecision> => {
       if (skipsConfirmation(report, mode)) return true;
-      if (typeof mode === 'function') return Boolean(await mode(report, file));
-      return new Promise<boolean>((resolve) => setPending({ file, report, resolve }));
+      if (typeof mode === 'function') return (await mode(report, file)) || false;
+      return new Promise<ImportDecision>((resolve) => setPending({ file, report, resolve }));
     },
     [mode]
   );
+  const confirm = useCallback(async (file: File, report: ImportLossReport): Promise<boolean> => Boolean(await decide(file, report)), [decide]);
 
-  const settle = (ok: boolean) => {
+  const settle = (ok: ImportDecision) => {
     pending?.resolve(ok);
     setPending(null);
   };
@@ -252,8 +280,9 @@ export function useImportConfirm(mode: ImportConfirmation = 'dialog'): {
       fileName={pending.file.name}
       report={pending.report}
       onConfirm={() => settle(true)}
+      onUseDelimiter={(delimiter) => settle({ delimiter })}
       onCancel={() => settle(false)}
     />
   ) : null;
-  return { confirm, dialog };
+  return { confirm, decide, dialog };
 }

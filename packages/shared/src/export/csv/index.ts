@@ -3,10 +3,23 @@
 // CsvCellValue before calling exportCsv, and interpret importCsv's output
 // back into their own model.
 
+import type { CsvDelimiter } from './delimiter';
+
 export type CsvCellValue = string | number | boolean | null;
+
+export { CSV_DELIMITERS, type CsvDelimiter } from './delimiter';
 
 export interface CsvExportInput {
   rows: CsvCellValue[][];
+  /** Default comma. */
+  delimiter?: CsvDelimiter;
+  /** Quote every field (numbers and empty cells too), as some importers require. Default: only the fields that need it. */
+  quoteAll?: boolean;
+}
+
+export interface CsvImportOptions {
+  /** Default comma. */
+  delimiter?: CsvDelimiter;
 }
 
 export interface CsvImportResult {
@@ -14,7 +27,7 @@ export interface CsvImportResult {
 }
 
 /**
- * Format a grid of values as CSV text: comma/quote/newline escaping, plus a
+ * Format a grid of values as CSV text: delimiter/quote/newline escaping, plus a
  * guard against formula injection (a leading =, +, -, @, tab, or CR makes
  * Excel/Sheets treat a string cell as a formula when the file is opened).
  * Numbers and booleans are never guarded or quoted — they can't carry an
@@ -22,17 +35,20 @@ export interface CsvImportResult {
  * re-import.
  */
 export function exportCsv(input: CsvExportInput): string {
-  return input.rows.map((row) => row.map(formatCsvField).join(',')).join('\n');
+  const delimiter = input.delimiter ?? ',';
+  const quoteAll = input.quoteAll === true;
+  return input.rows.map((row) => row.map((value) => formatCsvField(value, delimiter, quoteAll)).join(delimiter)).join('\n');
 }
 
-function formatCsvField(value: CsvCellValue): string {
+function formatCsvField(value: CsvCellValue, delimiter: CsvDelimiter, quoteAll: boolean): string {
   let text = '';
   if (typeof value === 'number' || typeof value === 'boolean') {
     text = value.toString();
   } else if (value != null) {
     text = guardCsvInjection(value);
   }
-  if (text.includes(',') || text.includes('"') || text.includes('\n')) {
+  // (a CR is quoted too: bare, it ends the row when the text is read back)
+  if (quoteAll || text.includes(delimiter) || text.includes('"') || text.includes('\n') || text.includes('\r')) {
     text = `"${text.replace(/"/g, '""')}"`;
   }
   return text;
@@ -48,8 +64,8 @@ function guardCsvInjection(value: string): string {
  * strings back to numbers (so exportCsv's unquoted numbers re-import as
  * numbers, per its own contract).
  */
-export function importCsv(csv: string): CsvImportResult {
-  return { rows: parseCsv(csv).map((row) => row.map(coerceCsvField)) };
+export function importCsv(csv: string, options: CsvImportOptions = {}): CsvImportResult {
+  return { rows: parseCsv(csv, options.delimiter ?? ',').map((row) => row.map(coerceCsvField)) };
 }
 
 /**
@@ -68,12 +84,12 @@ function coerceCsvField(value: string): string | number {
 
 /**
  * Parse a CSV document into rows of fields. Handles quoted fields containing
- * commas and embedded newlines, escaped quotes (`""`), and CRLF / CR / LF line
+ * delimiters and embedded newlines, escaped quotes (`""`), and CRLF / CR / LF line
  * endings — so it round-trips this module's own `exportCsv` output and does
  * not mangle Windows CSVs (trailing `\r` on the last column) or quoted-newline
  * cells (which a naive line-then-field split would scramble).
  */
-function parseCsv(csv: string): string[][] {
+function parseCsv(csv: string, delimiter: CsvDelimiter): string[][] {
   const rows: string[][] = [];
   let current = '';
   let field: string[] = [];
@@ -89,33 +105,46 @@ function parseCsv(csv: string): string[][] {
     field = [];
   };
 
-  for (let i = 0; i < csv.length; i++) {
-    const char = csv[i];
+  // Runs of ordinary characters are copied with one slice each, not one character at a time: a line of 100 MB is one slice, not
+  // 100 million concatenations (which needed more memory than the line itself).
+  const special = new RegExp(`["\\r\\n${delimiter}]`, 'g');
+  let i = 0;
+  while (i < csv.length) {
     if (inQuotes) {
-      if (char === '"') {
-        if (csv[i + 1] === '"') {
-          current += '"'; // escaped quote
-          i++;
-        } else {
-          inQuotes = false;
-        }
+      const quote = csv.indexOf('"', i);
+      if (quote === -1) {
+        current += csv.slice(i);
+        break;
+      }
+      current += csv.slice(i, quote);
+      if (csv[quote + 1] === '"') {
+        current += '"'; // escaped quote
+        i = quote + 2;
       } else {
-        current += char;
+        inQuotes = false;
+        i = quote + 1;
       }
       continue;
     }
+    special.lastIndex = i;
+    const found = special.exec(csv);
+    if (found === null) {
+      current += csv.slice(i);
+      break;
+    }
+    current += csv.slice(i, found.index);
+    const char = found[0];
+    i = found.index + 1;
     if (char === '"') {
       inQuotes = true;
-    } else if (char === ',') {
+    } else if (char === delimiter) {
       endField();
     } else if (char === '\r') {
       // CRLF or bare CR ends a row; swallow the paired LF.
-      if (csv[i + 1] === '\n') i++;
-      endRow();
-    } else if (char === '\n') {
+      if (csv[i] === '\n') i++;
       endRow();
     } else {
-      current += char;
+      endRow();
     }
   }
   // Flush the final field/row unless the file ended exactly on a row break.
@@ -126,5 +155,7 @@ function parseCsv(csv: string): string[][] {
   }
   return rows;
 }
-export { detectCsvLoss } from './loss';
+export { detectCsvLoss, detectCsvDelimiter } from './loss';
 export * from '../loss';
+
+export { decodeCsvBytes, type CsvEncoding, type DecodedCsv } from './encoding';
