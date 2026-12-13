@@ -230,7 +230,7 @@ function Collab() {
       <div className="collab">
         <div>
           <h2>Everyone weaves the same thread.</h2>
-          <p className="intro">Collaboration lives in the core packages (opt-in, through `attachCollab`). Edits merge over a CRDT; presence and remote cursors travel with them. Bring the bundled WebSocket provider or wire your own transport.</p>
+          <p className="intro">Collaboration lives in the core packages (opt-in, through <code>attachCollab</code>). Edits merge over a CRDT; presence and remote cursors travel with them. Bring the bundled WebSocket provider or wire your own transport.</p>
           <div className="metaline" style={{ marginTop: 26 }}>
             <span><i />Yjs CRDT</span><span><i />Live presence</span><span><i />Merge after reconnect</span><span><i />Pluggable transport</span>
           </div>
