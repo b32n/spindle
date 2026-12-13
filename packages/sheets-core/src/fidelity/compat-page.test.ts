@@ -446,12 +446,21 @@ describe('public claims (plan X9)', () => {
       const rel = path.join(dir, e.name);
       return e.isDirectory() ? walk(rel) : rel.endsWith('.md') && e.name !== 'TODO.md' ? [rel] : [];
     });
+  const walkSource = (dir: string): string[] =>
+    readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+      const rel = path.join(dir, e.name);
+      return e.isDirectory() ? walkSource(rel) : /\.(tsx?|html)$/.test(e.name) ? [rel] : [];
+    });
+  const packageReadmes = readdirSync(path.join(root, 'packages'))
+    .map((d) => `packages/${d}/README.md`)
+    .filter((f) => existsSync(path.join(root, f)));
   const surfaces = [
     'README.md',
     'package.json',
     'website/index.html',
-    'website/src/App.tsx',
+    ...walkSource('website/src'),
     ...walk('documentation'),
+    ...packageReadmes,
   ];
   const text = (f: string): string => readFileSync(path.join(root, f), 'utf8');
 
@@ -466,6 +475,16 @@ describe('public claims (plan X9)', () => {
       /drop-in replacement/i,
       /supports all (Excel )?functions/i,
       /opens any file/i,
+      // parity by comparison: say what files open and save, not which product the editor resembles
+      /\b(Google (Docs|Sheets|Slides)|Excel|Office|Word|PowerPoint)[- ]like\b/i,
+      // privacy, offline and speed claims the repository has no test for
+      /\b60 ?fps\b/i,
+      /forever[- ]free/i,
+      /no third-party font requests/i,
+      /no image url is fetched/i,
+      /encryption-ready/i,
+      /offline merge/i,
+      /AI-native/i,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
@@ -473,10 +492,15 @@ describe('public claims (plan X9)', () => {
 
   it('say the number of functions the engine registers, not an older one', () => {
     const n = getRegisteredFunctionNames().size;
-    for (const f of ['README.md', 'documentation/README.md']) {
+    for (const f of ['README.md', 'documentation/README.md'])
       expect(text(f)).toContain(`${n} functions`);
-      expect(text(f)).not.toMatch(/\b146 functions/);
-    }
+    // a total ("146 built-in functions", "200+ functions") must be the registered one; a count of
+    // one category of functions on the function list is not a total
+    const count = /\b(\d[\d,]*)(?:\+\s+functions|\s+built-in\s+functions)\b/gi;
+    for (const f of surfaces)
+      for (const m of text(f).matchAll(count))
+        expect({ f, n: Number(m[1].replace(/,/g, '')) }).toEqual({ f, n });
+    for (const f of surfaces) expect({ f, hit: /\b146\b.{0,20}function/i.test(text(f)) }).toEqual({ f, hit: false });
   });
 
   it('claim no PDF export for the slides packages', () => {
