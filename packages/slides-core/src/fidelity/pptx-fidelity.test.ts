@@ -168,9 +168,10 @@ describe('PPTX fidelity corpus (io source)', () => {
   it('builds a report whose scoreboard rows are the plan rows this run can speak to', () => {
     const report = toPptxReport(run);
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L11', 'L12', 'L13', 'L14']);
-    // L12 holds (every file ends as its manifest says); L13 is not measured: nothing is unaccounted (the rejected no-presentation package has
-    // 26 parts, counted as refused by design) and the text parity is full, but the bar's element mapping is not derivable from the part ledger
-    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'not-measured', 'not-met']);
+    // L12 holds (every file ends as its manifest says); L13 holds: nothing is unaccounted (the rejected no-presentation package has
+    // 26 parts, counted as refused by design), the text parity is full and the element mapping is above the bar
+    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'met', 'not-met']);
+    expect(report.scoreboard[2].measured).toMatch(/element mapping 99\.8% \(bar >= 95%\): 813 of 815 slide elements of 35 files are editable \(798\) or kept opaque \(15\); unmapped 2: 2 shape \(edge-invalid-xml: 2\); worst file edge-invalid-xml at 66\.7%; not counted, no model \(1 file\): edge-no-presentation 6 elements/);
     expect(report.scoreboard[2].measured).toMatch(/text parity 100\.0%: (\d+) of \1 source text runs of \d+ files are in the model, 0 runs/);
     expect(report.scoreboard[2].measured).toMatch(/0 of \d+ parts unaccounted in 0 of \d+ files/);
     expect(report.scoreboard[2].measured).toContain('refused 26 parts in 1 file (edge-no-presentation, refused by design)');

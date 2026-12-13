@@ -67,9 +67,10 @@ describe('XLSX fidelity corpus (sheets-core source)', () => {
     const report = toXlsxReport(run);
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L4', 'L5', 'L6', 'L7', 'L8']);
     const l8 = report.scoreboard.find((r) => r.id === 'L8');
-    // the corpus meets two parts of the bar (no unaccounted part, a state word on every item); the third is not measured
-    expect(l8?.status).toBe('not-measured');
+    // the corpus meets all three parts of the bar: no unaccounted part, a state word on every item, every construct of the check in its report
+    expect(l8?.status).toBe('met');
     expect(l8?.measured).toMatch(/loss report states: (\d+) of \1 items start with their state word/);
+    expect(l8?.measured).toMatch(/: (\d+) of \1 constructs found in the source packages of 62 files are in the loss report of their file with a state word the catalogue gives them; 0 missing from the report, 0 with another state, 0 items in a report with no such construct/);
     expect(l8?.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
     expect(report.files).toHaveLength(committed.length);
   });

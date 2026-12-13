@@ -138,7 +138,16 @@ PPTX_FIDELITY_UPDATE=1 npm test -w @b32nio/spindle-slides-core -- fidelity   # s
 
 The report ends with the launch-bar scoreboard (plan 7.3): L12 (no uncaught exception; every edge file ends as its
 manifest says) is measured, L11 only covers the stub files and L14 says "not measurable yet" until the writer exists, L13
-shows the ledger (today 0 of 1,156 parts unaccounted, and 26 parts refused by design in `edge-no-presentation`, the package that has no presentation part and is rejected).
+shows the ledger (today 0 of 1,156 parts unaccounted, and 26 parts refused by design in `edge-no-presentation`, the package that has no presentation part and is rejected), the text parity and the element mapping.
+
+The element mapping (`scripts/pptx-fidelity/elements.ts`) counts the elements of every slide part of the source package with a walker
+of its own, not the importer's: `p:sp`, `p:pic`, `p:cxnSp`, `p:graphicFrame` (a table, a chart, SmartArt, an OLE object, or other content),
+`p:contentPart`, and each `p:grpSp` and every element in it at any depth (the group is one element, as in the model); `mc:AlternateContent`
+is walked by the branch the importer takes, so the content counts once. Slides only, not layouts, masters or notes. Each is set against the model
+of the same slide (by part name): a model element of the same kind is editable, a kept `opaque` element is opaque (a picture, chart, SmartArt, OLE
+object or content part may become one), anything else is unmapped. The share is (editable + opaque) / source over the files with a model;
+a file with no model (the refused one) is left out of the denominator and printed with its source elements. The bar is 95%. It is measured on every
+run and has no golden.
 
 ## Review pack and benchmark (K17, local only)
 

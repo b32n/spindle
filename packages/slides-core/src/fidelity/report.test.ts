@@ -16,6 +16,7 @@ const result = (over: Partial<PptxResult> = {}): PptxResult => ({
       ...Array.from({ length: 14 }, (_, i) => ({ name: `u${String(i).padStart(2, '0')}`, status: 'unaccounted' as const, rule: 'none' })),
     ],
   },
+  elementMapping: { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0 },
   ...over,
 });
 const outcome = (id: string, r: PptxResult, over: Partial<FixtureOutcome<PptxResult>> = {}): FixtureOutcome<PptxResult> => ({
@@ -40,6 +41,15 @@ describe('toReportFile', () => {
   it('carries the counts of the text parity check of a file that imported', () => {
     const model = { importError: null, warnings: [], presentation: {}, textParity: { sourceRuns: 5, modelRuns: 4, outOfScope: 0, inErrorSlides: 0, missing: ['a'], extra: [] } };
     expect(toReportFile(outcome('a', result({ model }))).textParity).toEqual({ sourceRuns: 5, modelRuns: 4, missing: 1, extra: 0 });
+  });
+});
+
+describe('toReportFile with an element mapping', () => {
+  it('carries the counts of the element mapping, and whether the file has a model', () => {
+    const elementMapping = { source: 5, editable: 3, opaque: 1, unmapped: { shape: 1 }, extra: 2 };
+    const model = { importError: null, warnings: [], presentation: {} };
+    expect(toReportFile(outcome('a', result({ model, elementMapping }))).elementMapping).toEqual({ source: 5, editable: 3, opaque: 1, unmapped: { shape: 1 }, hasModel: true });
+    expect(toReportFile(outcome('a', result({ elementMapping }))).elementMapping).toMatchObject({ source: 5, hasModel: false });
   });
 });
 
@@ -87,7 +97,7 @@ describe('pptxScoreboard', () => {
   const ledger = (over: Partial<ReportFile['ledger'] & object>) => ({ mapped: 3, opaque: 0, dropped: 0, unaccounted: 0, refused: 0, total: 3, unaccountedParts: [], ...over });
   const parity = (sourceRuns: number, modelRuns: number, missing = 0, extra = 0) => ({ sourceRuns, modelRuns, missing, extra });
 
-  it('reads L13 as not measured when the measured parts are met: element mapping is not derivable from the part ledger', () => {
+  it('reads L13 as not measured when the ledger and the text parity are met but no slide element was counted', () => {
     const rows = pptxScoreboard(files([
       ['a', { ledger: ledger({ opaque: 1, mapped: 2, dropped: 1, total: 4 }), textParity: parity(10, 10) }],
       ['edge-no-presentation', { ledger: ledger({ mapped: 0, refused: 26, total: 26 }) }],
@@ -96,7 +106,42 @@ describe('pptxScoreboard', () => {
     expect(rows[2].measured).toContain('0 of 30 parts unaccounted in 0 of 2 files (2 mapped, 1 opaque, 1 dropped); refused 26 parts in 1 file (edge-no-presentation, refused by design)');
     expect(rows[2].measured).toContain('3 of 4 parts (75.0%) with the 26 refused parts left out; 3 of 30 (10.0%) counting them as not mapped');
     expect(rows[2].measured).toContain('text parity 100.0%: 10 of 10 source text runs of 1 files are in the model');
-    expect(rows[2].measured).toContain('element mapping >= 95%: not measured, the harness ledger counts package parts and not slide elements');
+    expect(rows[2].measured).toContain('element mapping >= 95%: not measured (no slide element was counted)');
+  });
+
+  describe('the element mapping of L13', () => {
+    const mapped = (source: number, editable: number, opaque = 0, hasModel = true) => ({ source, editable, opaque, unmapped: (source > editable + opaque ? { shape: source - editable - opaque } : {}) as Record<string, number>, hasModel });
+    const fine = { ledger: ledger({}), textParity: parity(10, 10) };
+
+    it('meets L13 with every part met, at exactly 95% and above, and prints the figure beside the parts', () => {
+      for (const [source, editable, opaque] of [[100, 95, 0], [100, 90, 5], [20, 20, 0]]) {
+        const rows = pptxScoreboard(files([['a', { ...fine, elementMapping: mapped(source, editable, opaque) }]]));
+        expect({ source, status: rows[2].status }).toEqual({ source, status: 'met' });
+      }
+      const rows = pptxScoreboard(files([['a', { ...fine, elementMapping: mapped(40, 38) }]]));
+      expect(rows[2].measured).toContain('element mapping 95.0% (bar >= 95%): 38 of 40 slide elements of 1 files are editable (38) or kept opaque (0); unmapped 2: 2 shape (a: 2)');
+    });
+
+    it('does not meet L13 below 95%, whatever the other parts say, and states the number', () => {
+      const rows = pptxScoreboard(files([['a', { ...fine, elementMapping: mapped(100, 94) }]]));
+      expect(rows[2].status).toBe('not-met');
+      expect(rows[2].measured).toContain('element mapping 94.0% (bar >= 95%): 94 of 100 slide elements');
+      expect(rows[2].measured).toContain('worst file a at 94.0%');
+    });
+
+    it('leaves a file with no model out of the denominator and prints it apart', () => {
+      const rows = pptxScoreboard(files([['a', { ...fine, elementMapping: mapped(100, 100) }], ['refused', { ledger: ledger({}), elementMapping: mapped(50, 0, 0, false) }]]));
+      expect(rows[2].status).toBe('met');
+      expect(rows[2].measured).toContain('100 of 100 slide elements of 1 files');
+      expect(rows[2].measured).toContain('not counted, no model (1 file): refused 50 elements');
+    });
+
+    it('does not meet L13 on the mapping alone: a text run missing or a part unaccounted still fails it', () => {
+      const elementMapping = mapped(100, 100);
+      expect(pptxScoreboard(files([['a', { ledger: ledger({}), textParity: parity(10, 9, 1), elementMapping }]]))[2].status).toBe('not-met');
+      expect(pptxScoreboard(files([['a', { ledger: ledger({ unaccounted: 1 }), textParity: parity(10, 10), elementMapping }]]))[2].status).toBe('not-met');
+      expect(pptxScoreboard(files([['a', { ledger: ledger({}), elementMapping }]]))[2].status).toBe('not-measured');
+    });
   });
 
   it('does not meet L13 for one source text run of a hundred missing from the model', () => {

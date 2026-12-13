@@ -3,6 +3,10 @@ import {
   exceptionStats,
   ledgerMeasured,
   ledgerStats,
+  lossCheckMeasured,
+  lossCheckStats,
+  mappingMeasured,
+  mappingStats,
   parityMeasured,
   parityStats,
   partsMappedMeasured,
@@ -291,5 +295,126 @@ describe('loss report states', () => {
     ];
     expect(stateStats(files)).toEqual({ items: 7, withState: 3 });
     expect(stateStats([])).toEqual({ items: 0, withState: 0 });
+  });
+});
+
+describe('element mapping', () => {
+  type Mapping = NonNullable<ReportFile['elementMapping']>;
+  const map = (source: number, editable: number, opaque = 0, unmapped: Record<string, number> = {}, hasModel = true): Mapping => ({ source, editable, opaque, unmapped, hasModel });
+  const withMap = (id: string, m: Mapping) => file(id, { elementMapping: m });
+
+  it('sums the elements of the files with a model and counts editable and opaque elements as mapped', () => {
+    const m = mappingStats([withMap('a', map(60, 55, 3, { shape: 2 })), withMap('b', map(40, 40)), file('c')]);
+    expect(m).toMatchObject({ files: 2, source: 100, editable: 95, opaque: 3, mapped: 98, met: true, worst: { id: 'a', mapped: 58, source: 60 } });
+    expect(m.noModel).toEqual([]);
+  });
+
+  it('meets the bar at exactly 95% and not at one element below it', () => {
+    expect(mappingStats([withMap('a', map(100, 95))]).met).toBe(true);
+    expect(mappingStats([withMap('a', map(100, 94, 0, { shape: 6 }))]).met).toBe(false);
+    expect(mappingStats([withMap('a', map(20, 19, 0, { shape: 1 }))]).met).toBe(true);
+    expect(mappingStats([withMap('a', map(1000, 949, 0, { shape: 51 }))]).met).toBe(false);
+    expect(mappingStats([withMap('a', map(1000, 940, 10, { shape: 50 }))]).met).toBe(true);
+    // opaque elements count as mapped too
+    expect(mappingStats([withMap('a', map(100, 0, 95, { shape: 5 }))]).met).toBe(true);
+  });
+
+  it('is not measured when no element was counted, and not met by a share of a hundred percent over zero', () => {
+    expect(mappingStats([]).met).toBeUndefined();
+    expect(mappingStats([withMap('a', map(0, 0))]).met).toBeUndefined();
+    expect(mappingStats([withMap('a', map(0, 0))]).worst).toBeUndefined();
+    expect(mappingMeasured(mappingStats([withMap('a', map(0, 0))]))).toBe('element mapping >= 95%: not measured (no slide element was counted)');
+  });
+
+  it('leaves a file with no model out of the share and names it with its elements', () => {
+    const m = mappingStats([withMap('a', map(10, 10)), withMap('refused', map(500, 0, 0, { shape: 500 }, false)), withMap('empty', map(0, 0, 0, {}, false))]);
+    expect(m).toMatchObject({ files: 1, source: 10, mapped: 10, met: true, noModel: [{ id: 'refused', source: 500 }] });
+    expect(m.unmapped).toEqual([]);
+    // counting the refused file would fail the bar: that is what leaving it out is for
+    expect(mappingStats([withMap('a', map(10, 10)), withMap('refused', map(500, 0, 0, { shape: 500 }))]).met).toBe(false);
+  });
+
+  it('lists the unmapped elements by kind with the files, and the worst file by its share', () => {
+    const m = mappingStats([
+      withMap('a', map(10, 8, 0, { shape: 1, picture: 1 })),
+      withMap('b', map(4, 2, 0, { shape: 1, table: 1 })),
+      withMap('c', map(3, 3)),
+      withMap('d', map(4, 2, 0, { shape: 2 })),
+    ]);
+    expect(m.unmapped).toEqual([
+      { kind: 'picture', count: 1, where: [{ id: 'a', count: 1 }] },
+      { kind: 'shape', count: 4, where: [{ id: 'a', count: 1 }, { id: 'b', count: 1 }, { id: 'd', count: 2 }] },
+      { kind: 'table', count: 1, where: [{ id: 'b', count: 1 }] },
+    ]);
+    // b and d are both at 50%: the name decides, and a file with no source elements is never the worst
+    expect(m.worst).toMatchObject({ id: 'b' });
+    expect(mappingStats([withMap('z', map(0, 0)), withMap('y', map(2, 2))]).worst).toMatchObject({ id: 'y' });
+  });
+
+  it('prints the share, the definition, the unmapped kinds, the worst file and the files with no model', () => {
+    const text = mappingMeasured(mappingStats([withMap('a', map(10, 8, 1, { shape: 1 })), withMap('refused', map(6, 0, 0, { shape: 6 }, false))]));
+    expect(text).toContain('element mapping 90.0% (bar >= 95%): 9 of 10 slide elements of 1 files are editable (8) or kept opaque (1); unmapped 1: 1 shape (a: 1); worst file a at 90.0%; not counted, no model (1 file): refused 6 elements; ');
+    expect(text).toContain('counted from the slide XML by a walker of the harness, not by the importer');
+    expect(text).toContain('slides only, not layouts, masters or notes');
+    const clean = mappingMeasured(mappingStats([withMap('a', map(2, 2)), withMap('b', map(2, 2))]));
+    expect(clean).toContain('unmapped 0; worst file a at 100.0%; not counted, no model (0 files): none; ');
+  });
+
+  it('names at most eight unmapped kinds and eight files with no model, and says how many more there are', () => {
+    const kinds = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`k${i}`, 1]));
+    const refused = Array.from({ length: 10 }, (_, i) => withMap(`r${i}`, map(1, 0, 0, {}, false)));
+    const text = mappingMeasured(mappingStats([withMap('a', map(10, 0, 0, kinds)), ...refused]));
+    expect(text).toContain('k7 (a: 1), and 2 more; ');
+    expect(text).not.toContain('k8 (a: 1)');
+    expect(text).toContain('r7 1 elements, and 2 more; ');
+    expect(text).not.toContain('r8 1 elements');
+  });
+});
+
+describe('per-item loss check', () => {
+  type Check = NonNullable<ReportFile['lossCheck']>;
+  const check = (checked: number, reported: number, findings: Check['findings'] = []): Check => ({ checked, reported, findings });
+  const finding = (problem: 'absent' | 'state' | 'phantom', construct = 'a chart part'): Check['findings'][number] => ({ id: 'xlsx.charts', construct, problem, detail: 'kept' });
+  const withCheck = (id: string, c: Check) => file(id, { lossCheck: c });
+
+  it('sums the constructs found and reported, and is met only when there is no finding', () => {
+    const lc = lossCheckStats([withCheck('a', check(3, 3)), withCheck('b', check(2, 2)), file('c')]);
+    expect(lc).toMatchObject({ files: 2, checked: 5, reported: 5, met: true, absent: [], wrongState: [], phantom: [] });
+  });
+
+  it.each(['absent', 'state', 'phantom'] as const)('is not met by one %s finding, with the file name', (problem) => {
+    const lc = lossCheckStats([withCheck('a', check(3, 3)), withCheck('b', check(2, 1, [finding(problem)]))]);
+    expect(lc.met).toBe(false);
+    const list = problem === 'absent' ? lc.absent : problem === 'state' ? lc.wrongState : lc.phantom;
+    expect(list).toEqual([{ file: 'b', ...finding(problem) }]);
+  });
+
+  it('is not measured when no file has a construct to check, even with no findings', () => {
+    expect(lossCheckStats([]).met).toBeUndefined();
+    expect(lossCheckStats([withCheck('a', check(0, 0))]).met).toBeUndefined();
+    expect(lossCheckStats([file('a')]).files).toBe(0);
+    expect(lossCheckMeasured(lossCheckStats([withCheck('a', check(0, 0))]), 7)).toContain(
+      'with its state: not measured (no file has a construct the check looks for); scope: only the 7 constructs of the loss catalogue'
+    );
+  });
+
+  it('is not met when a finding is there although nothing else was checked', () => {
+    expect(lossCheckStats([withCheck('a', check(1, 0, [finding('absent')]))]).met).toBe(false);
+    // a phantom item alone, with no construct found in any file, is still a finding
+    expect(lossCheckStats([withCheck('a', check(0, 0, [finding('phantom')]))]).met).toBe(false);
+  });
+
+  it('prints the figures, the findings by file and construct, and the scope', () => {
+    const text = lossCheckMeasured(lossCheckStats([withCheck('a', check(4, 1, [finding('absent', 'a pivot table part'), finding('state'), finding('phantom', 'a slicer part')]))]), 32);
+    expect(text).toContain('1 of 4 constructs found in the source packages of 1 files are in the loss report of their file with a state word the catalogue gives them; ');
+    expect(text).toContain('1 missing from the report (a: a pivot table part (kept)), 1 with another state (a: a chart part (kept)), 1 items in a report with no such construct in the source (a: a slicer part (kept)); 3 findings; scope: only the 32 constructs');
+    expect(text).toContain('not checked item by item');
+  });
+
+  it('names at most eight findings of a kind and says how many more there are', () => {
+    const many = Array.from({ length: 10 }, (_, i) => finding('absent', `c${i}`));
+    const text = lossCheckMeasured(lossCheckStats([withCheck('a', check(10, 0, many))]), 5);
+    expect(text).toContain('c7 (kept); and 2 more)');
+    expect(text).not.toContain('c8 (kept)');
   });
 });

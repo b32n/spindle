@@ -1,6 +1,6 @@
 import type { HarnessReport } from '../fidelity-core/harness';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
-import { exceptionStats, ledgerMeasured, ledgerStats, parityMeasured, parityStats, partsMappedMeasured, partsRow, roundtripStats, scoreRow, unmeasuredRow, type ScoreRow } from '../fidelity-core/scoreboard';
+import { exceptionStats, ledgerMeasured, ledgerStats, mappingMeasured, mappingStats, parityMeasured, parityStats, partsMappedMeasured, partsRow, roundtripStats, scoreRow, unmeasuredRow, type ScoreRow } from '../fidelity-core/scoreboard';
 import { PPTX_KINDS, type PptxResult } from './run';
 
 const MAX_UNACCOUNTED_LISTED = 12;
@@ -21,6 +21,7 @@ export function toReportFile(o: HarnessReport<PptxResult>['fixtures'][number]): 
     ...(r.model.textParity
       ? { textParity: { sourceRuns: r.model.textParity.sourceRuns, modelRuns: r.model.textParity.modelRuns, missing: r.model.textParity.missing.length, extra: r.model.textParity.extra.length } }
       : {}),
+    elementMapping: { source: r.elementMapping.source, editable: r.elementMapping.editable, opaque: r.elementMapping.opaque, unmapped: r.elementMapping.unmapped, hasModel: r.model.presentation !== null },
     ledger: {
       ...r.ledger.totals,
       refused: r.ledger.totals.refused ?? 0,
@@ -43,6 +44,7 @@ export function pptxScoreboard(files: ReportFile[]): ScoreRow[] {
   const flagged = (id: string, lossId: string) =>
     withId(id)?.loss.some((i) => i.id === lossId) ? 'reported' : 'not reported';
   const parity = parityStats(files);
+  const mapping = mappingStats(files);
   const ex = exceptionStats(files);
   const rt = roundtripStats(files);
   const bad = ex.unexpectedErrors.length + ex.unexpectedSuccesses.length;
@@ -66,9 +68,9 @@ export function pptxScoreboard(files: ReportFile[]): ScoreRow[] {
       'L13',
       area,
       'Ledger and text: 0 unaccounted package parts on every file (parts of a package the importer refuses by design are counted as refused and reported on their own); text parity 100% (every source text run is in the model); element mapping >= 95% editable or opaque (a count of slide elements)',
-      `${ledgerMeasured(lg)}; ${partsMappedMeasured(lg)}; ${parityMeasured(parity)}; element mapping >= 95%: not measured, the harness ledger counts package parts and not slide elements, so the parts figure above is not that measure`,
+      `${ledgerMeasured(lg)}; ${partsMappedMeasured(lg)}; ${parityMeasured(parity)}; ${mappingMeasured(mapping)}`,
       '0 unaccounted; text parity 100%; mapping >= 95%',
-      [lg.unaccounted === 0, parity.full, undefined]
+      [lg.unaccounted === 0, parity.full, mapping.met]
     ),
     scoreRow(
       'L14',
