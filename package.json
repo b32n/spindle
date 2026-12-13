@@ -55,6 +55,7 @@
     "slides:bench": "tsx scripts/review-pack/benchmark.ts",
     "slides:review-pack": "tsx scripts/review-pack/review-pack.ts",
     "launch:scoreboard": "tsx scripts/launch/scoreboard.ts",
+    "launch:export-docx": "tsx scripts/launch/export-docx.ts",
     "launch:scoreboard:check": "tsx scripts/launch/scoreboard.ts --check",
     "fidelity": "npm run docs:docx-fidelity && npm run sheets:xlsx-fidelity && npm run slides:pptx-fidelity",
     "build:demos": "vite build examples/sheets-demo && vite build examples/docs-demo && vite build examples/slides-demo",
