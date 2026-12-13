@@ -160,7 +160,7 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array, refu
       parts.kind === 'zip'
         ? compareValues(readFileFormulas(parts), recalculated, importFailed)
         : unreadableValues(),
-    lossCheck: lossCheck(parts, loss.items),
+    lossCheck: lossCheck(parts, loss.items, { functions: api.functionNames() }),
   };
 }
 

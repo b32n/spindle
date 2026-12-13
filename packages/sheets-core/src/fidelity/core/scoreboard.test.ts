@@ -5,6 +5,7 @@ import {
   ledgerStats,
   lossCheckMeasured,
   lossCheckStats,
+  type CitedTest,
   mappingMeasured,
   mappingStats,
   parityMeasured,
@@ -397,7 +398,8 @@ describe('per-item loss check', () => {
   const withCheck = (id: string, c: Check, ids: string[] = ['xlsx.charts']) => file(id, { lossCheck: c, loss: ids.map((i) => ({ id: i, label: i, count: 1, effect: 'kept: x', where: [] })) as ReportFile['loss'] });
   const CLAIMED = ['xlsx.charts', 'xlsx.tables'];
   const CATALOGUE = ['xlsx.charts', 'xlsx.tables', 'xlsx.formulas.array', 'xlsx.richText'];
-  const stats = (files: ReportFile[]) => lossCheckStats(files, CLAIMED, CATALOGUE);
+  const stats = (files: ReportFile[], tests: CitedTest[] = []) => lossCheckStats(files, CLAIMED, CATALOGUE, tests);
+  const cited = (id: string, found = true): CitedTest => ({ id, file: 'x/a.test.ts', test: `tells ${id}`, found });
 
   it('sums the constructs found and reported, and is met only when there is no finding and every id on the corpus has a claim', () => {
     const lc = stats([withCheck('a', check(3, 3)), withCheck('b', check(2, 2), ['xlsx.tables']), file('c')]);
@@ -438,7 +440,7 @@ describe('per-item loss check', () => {
     expect(stats([withCheck('a', check(0, 0))]).met).toBeUndefined();
     expect(stats([file('a')]).files).toBe(0);
     expect(lossCheckMeasured(stats([withCheck('a', check(0, 0))]))).toContain(
-      'with its state: not measured (no file has a construct the check looks for); scope: only the constructs of the loss catalogue'
+      'with its state: not measured (no file has a construct the check looks for); scope: every loss id that occurs on the corpus has one kind of evidence'
     );
   });
 
@@ -450,16 +452,48 @@ describe('per-item loss check', () => {
 
   it('prints the measured part, the findings by file and construct, the gap and the scope', () => {
     const text = lossCheckMeasured(stats([withCheck('a', check(4, 1, [finding('absent', 'a pivot table part'), finding('state'), finding('phantom', 'a slicer part')]), ['xlsx.charts', 'xlsx.richText'])]));
-    expect(text).toContain('2 of 4 loss ids are checked (1 of 4 constructs found in the source packages of 1 files are in the loss report of their file with a state word the catalogue gives them; ');
+    expect(text).toContain('2 of 4 loss ids are covered by a check (1 of 4 constructs found in the source packages of 1 files are in the loss report of their file with a state word the catalogue gives them; ');
     expect(text).toContain('1 missing from the report (a: a pivot table part (kept)), 1 with another state (a: a chart part (kept)), 1 items in a report with no such construct in the source (a: a slicer part (kept)); 3 findings); ');
-    expect(text).toContain('1 loss ids occur on the corpus without a claim (1 of 2 report items): xlsx.richText; scope: only the constructs');
-    expect(text).toContain('outlines (grouped rows and columns)');
-    expect(text).not.toContain('groups');
-    expect(text).toContain('not checked item by item');
+    expect(text).toContain('1 loss ids occur on the corpus without evidence (1 of 2 report items): xlsx.richText; evidence of the 2 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 0 by a cited unit test, 1 by none; scope: every loss id that occurs on the corpus has one kind of evidence');
+    expect(text).toContain("the function names of formulas against the editor's function catalogue");
+    expect(text).toContain('a unit test is cited where the decision is a cost model');
   });
 
   it('says that every id is checked when none is left', () => {
-    expect(lossCheckMeasured(stats([withCheck('a', check(1, 1))]))).toContain('); every loss id that occurs on the corpus is checked; scope');
+    expect(lossCheckMeasured(stats([withCheck('a', check(1, 1))]))).toContain(
+      '); every loss id that occurs on the corpus has evidence; evidence of the 1 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 0 by a cited unit test, 0 by none; scope'
+    );
+  });
+
+  describe('with cited unit tests', () => {
+    const files = [withCheck('a', check(3, 3), ['xlsx.charts', 'xlsx.images.svgOverBudget'])];
+
+    it('covers an id that occurs by a cited test that is found, and is met when that was the only gap', () => {
+      expect(stats(files).met).toBeUndefined();
+      const lc = stats(files, [cited('xlsx.images.svgOverBudget')]);
+      expect(lc).toMatchObject({ met: true, unclaimed: [], byClaim: ['xlsx.charts'], missingTests: [] });
+      expect(lc.byTest).toEqual([cited('xlsx.images.svgOverBudget')]);
+      expect(lossCheckMeasured(lc)).toContain(
+        'evidence of the 2 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 1 by a cited unit test (xlsx.images.svgOverBudget: x/a.test.ts, "tells xlsx.images.svgOverBudget"), 0 by none; scope'
+      );
+    });
+
+    it('leaves the id uncovered, and the row not measured, when its test is gone, and says which', () => {
+      const lc = stats(files, [cited('xlsx.images.svgOverBudget', false)]);
+      expect(lc).toMatchObject({ met: undefined, unclaimed: ['xlsx.images.svgOverBudget'], byTest: [] });
+      expect(lc.missingTests).toEqual([cited('xlsx.images.svgOverBudget', false)]);
+      expect(lossCheckMeasured(lc)).toContain('; 1 cited unit tests not found in their file: xlsx.images.svgOverBudget: x/a.test.ts, "tells xlsx.images.svgOverBudget"; scope');
+    });
+
+    it('lists a cited test only for an id that occurs and has no claim, and counts an id it covers in the catalogue', () => {
+      const lc = stats([withCheck('a', check(3, 3))], [cited('xlsx.charts'), cited('xlsx.richText')]);
+      expect(lc.byTest).toEqual([]);
+      expect(lc).toMatchObject({ met: true, claimed: 3 });
+    });
+
+    it('is not met by a finding, whatever the tests', () => {
+      expect(stats([withCheck('a', check(2, 1, [finding('absent')]), ['xlsx.charts', 'xlsx.images.svgOverBudget'])], [cited('xlsx.images.svgOverBudget', false)]).met).toBe(false);
+    });
   });
 
   it('names at most eight findings of a kind and says how many more there are', () => {

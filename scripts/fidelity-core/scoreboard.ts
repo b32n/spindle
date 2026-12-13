@@ -209,21 +209,34 @@ export function mappingMeasured(m: ReturnType<typeof mappingStats>): string {
   );
 }
 
+/** A unit test cited as the evidence for a loss id, with whether the test was found in its file. */
+export interface CitedTest {
+  id: string;
+  file: string;
+  test: string;
+  found: boolean;
+}
+
 /**
  * Per-item loss check tallies (launch row L8). Any finding makes `met` false. With none, `met` is true only when every loss id that occurs in
- * the loss reports of the files has a claim (`claimed`): an id that occurs and has none is a report item nothing checks against its source, and
- * the row is then not measured (`met` undefined), as it is when no file had a construct to check. A finding is a construct missing from its
- * file's report, one in it with the wrong state word, or an item with no construct behind it.
+ * the loss reports of the files is covered by evidence: `claimed` (a claim reads its construct from the package) or a cited unit test that is found
+ * in its file (`tests`). An id that occurs and has neither is a report item nothing checks against its source, and the row is then not measured
+ * (`met` undefined), as it is when no file had a construct to check or when a cited test is gone. A finding is a construct missing from its file's
+ * report, one in it with the wrong state word, or an item with no construct behind it.
  *
- * `catalogue` is every loss id the code can report for the format and `claimed` the ids the claims cover; both are given, not typed here.
+ * `catalogue` is every loss id the code can report for the format, `claimed` the ids the claims cover and `tests` the cited tests; all are given, not typed here.
  */
-export function lossCheckStats(files: ReportFile[], claimed: readonly string[], catalogue: readonly string[]) {
+export function lossCheckStats(files: ReportFile[], claimed: readonly string[], catalogue: readonly string[], tests: readonly CitedTest[] = []) {
   const checks = files.flatMap((f) => (f.lossCheck ? [{ id: f.id, c: f.lossCheck }] : []));
   const findings = checks.flatMap(({ id, c }) => c.findings.map((f) => ({ file: id, ...f })));
   const checked = checks.reduce((n, { c }) => n + c.checked, 0);
-  const covered = new Set(claimed);
+  const byClaim = new Set(claimed);
+  const cited = tests.filter((t) => t.found);
+  const byTest = new Set(cited.map((t) => t.id));
+  const covered = new Set([...byClaim, ...byTest]);
   const items = files.flatMap((f) => f.loss);
-  const unclaimed = [...new Set(items.map((i) => i.id))].filter((id) => !covered.has(id)).sort();
+  const occurring = [...new Set(items.map((i) => i.id))].sort();
+  const unclaimed = occurring.filter((id) => !covered.has(id));
   return {
     files: checks.length,
     checked,
@@ -233,6 +246,11 @@ export function lossCheckStats(files: ReportFile[], claimed: readonly string[], 
     phantom: findings.filter((f) => f.problem === 'phantom'),
     catalogue: catalogue.length,
     claimed: catalogue.filter((id) => covered.has(id)).length,
+    occurring: occurring.length,
+    /** The occurring ids by the kind of evidence that covers each (a claim first). */
+    byClaim: occurring.filter((id) => byClaim.has(id)),
+    byTest: cited.filter((t) => !byClaim.has(t.id) && occurring.includes(t.id)),
+    missingTests: tests.filter((t) => !t.found),
     reportItems: items.length,
     unclaimed,
     unclaimedItems: items.filter((i) => !covered.has(i.id)).length,
@@ -242,19 +260,24 @@ export function lossCheckStats(files: ReportFile[], claimed: readonly string[], 
 
 export function lossCheckMeasured(lc: ReturnType<typeof lossCheckStats>): string {
   const scope =
-    'scope: only the constructs of the loss catalogue that the harness finds in the package by rules of its own (part names, element and attribute names: macros, external links, pivot tables, tables, slicers, charts, pictures the editor cannot draw, embedded objects, form controls, ActiveX, threaded comments, data connections, sheet and workbook protection, sparklines, outlines (grouped rows and columns), right-to-left sheets, custom views, page breaks, headers and footers, print setup, Excel 2010 validations, data bars and icon sets, rule and validation types the file format does not define, internal links, filters by colour, icon, top 10 or date rule, text boxes, calculation settings, encrypted and legacy packages); ' +
-    'the report items of the loss ids without a claim are not checked item by item against their source';
+    'scope: every loss id that occurs on the corpus has one kind of evidence. A corpus claim finds the construct in the package by rules of the harness\'s own (part names, element and attribute names, the cell formats the sheets use, the function names of formulas against the editor\'s function catalogue, the limits the catalogue documents), and not by the loss detector, and looks it up in the report of its file; ' +
+    'where an item depends on what the editor\'s parser accepts (a formula nested deeper than it reads, a name that uses a name it cannot calculate) the claim finds the cases the file shows (an unknown function, a table reference, another workbook) and reads the other items against a candidate in the package (a rule, a validation, a name, a formula) only; ' +
+    'a unit test is cited where the decision is a cost model the package cannot show (what an SVG or a chart costs to paint), the scoreboard finds the named test in its file, and a corpus check still tells an item for which the package holds no candidate';
   if (lc.checked === 0 && lc.met === undefined) return `every lost or kept item appears in the loss report with its state: not measured (no file has a construct the check looks for); ${scope}`;
   const list = (items: Array<{ file: string; construct: string; detail: string }>): string => items.slice(0, MAPPING_LISTED).map((f) => `${f.file}: ${f.construct} (${f.detail})`).join('; ') + (items.length > MAPPING_LISTED ? `; and ${items.length - MAPPING_LISTED} more` : '');
   const bad = lc.absent.length + lc.wrongState.length + lc.phantom.length;
+  const evidence =
+    `evidence of the ${lc.occurring} loss ids that occur on the corpus: ${lc.byClaim.length} by a corpus claim (${lc.byClaim.join(', ')}), ` +
+    `${lc.byTest.length} by a cited unit test${lc.byTest.length > 0 ? ` (${lc.byTest.map((t) => `${t.id}: ${t.file}, "${t.test}"`).join('; ')})` : ''}, ${lc.unclaimed.length} by none`;
   const gap =
     lc.unclaimed.length === 0
-      ? 'every loss id that occurs on the corpus is checked'
-      : `${lc.unclaimed.length} loss ids occur on the corpus without a claim (${lc.unclaimedItems} of ${lc.reportItems} report items): ${lc.unclaimed.join(', ')}`;
+      ? `every loss id that occurs on the corpus has evidence; ${evidence}`
+      : `${lc.unclaimed.length} loss ids occur on the corpus without evidence (${lc.unclaimedItems} of ${lc.reportItems} report items): ${lc.unclaimed.join(', ')}; ${evidence}`;
+  const gone = lc.missingTests.length > 0 ? `; ${lc.missingTests.length} cited unit tests not found in their file: ${lc.missingTests.map((t) => `${t.id}: ${t.file}, "${t.test}"`).join('; ')}` : '';
   return (
-    `every lost or kept item appears in the loss report with its state: ${lc.claimed} of ${lc.catalogue} loss ids are checked (${lc.reported} of ${lc.checked} constructs found in the source packages of ${lc.files} files are in the loss report of their file with a state word the catalogue gives them; ` +
+    `every lost or kept item appears in the loss report with its state: ${lc.claimed} of ${lc.catalogue} loss ids are covered by a check (${lc.reported} of ${lc.checked} constructs found in the source packages of ${lc.files} files are in the loss report of their file with a state word the catalogue gives them; ` +
     `${lc.absent.length} missing from the report${lc.absent.length > 0 ? ` (${list(lc.absent)})` : ''}, ${lc.wrongState.length} with another state${lc.wrongState.length > 0 ? ` (${list(lc.wrongState)})` : ''}, ` +
-    `${lc.phantom.length} items in a report with no such construct in the source${lc.phantom.length > 0 ? ` (${list(lc.phantom)})` : ''}${bad === 0 ? '' : `; ${bad} findings`}); ${gap}; ${scope}`
+    `${lc.phantom.length} items in a report with no such construct in the source${lc.phantom.length > 0 ? ` (${list(lc.phantom)})` : ''}${bad === 0 ? '' : `; ${bad} findings`}); ${gap}${gone}; ${scope}`
   );
 }
 

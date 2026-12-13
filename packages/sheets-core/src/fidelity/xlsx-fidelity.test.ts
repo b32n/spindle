@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { describeOutcome, runHarness } from '../../../../scripts/fidelity-core/harness';
 import { XLSX_KINDS, runXlsxFixture } from '../../../../scripts/xlsx-fidelity/run';
-import { LOSS_CLAIMS } from '../../../../scripts/xlsx-fidelity/loss-claims';
+import { CLAIMED_IDS, LOSS_TESTS } from '../../../../scripts/xlsx-fidelity/loss-claims';
 import { toXlsxReport } from '../../../../scripts/xlsx-fidelity/report';
 import {
   XLSX_FIXTURES_DIR,
@@ -68,13 +68,14 @@ describe('XLSX fidelity corpus (sheets-core source)', () => {
     const report = toXlsxReport(run);
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L4', 'L5', 'L6', 'L7', 'L8']);
     const l8 = report.scoreboard.find((r) => r.id === 'L8');
-    // two parts are met (no unaccounted part, a state word on every item) and the checked constructs are all in their reports, but loss ids occur on the corpus that no claim covers: not measured
-    const claimed = new Set(LOSS_CLAIMS.flatMap((c) => c.ids));
-    const gap = [...new Set(report.files.flatMap((f) => f.loss.map((i) => i.id)))].filter((id) => !claimed.has(id)).sort();
-    const gapItems = report.files.flatMap((f) => f.loss).filter((i) => !claimed.has(i.id)).length;
-    expect(gap.length).toBeGreaterThan(0);
-    expect(l8?.status).toBe('not-measured');
-    expect(l8?.measured).toContain(`${gap.length} loss ids occur on the corpus without a claim (${gapItems} of ${report.files.flatMap((f) => f.loss).length} report items): ${gap.join(', ')}`);
+    // every part is met: no unaccounted part, a state word on every item, every construct found in a source is in its report, and every loss id that occurs on the corpus has evidence
+    const covered = new Set([...CLAIMED_IDS, ...LOSS_TESTS.map((t) => t.id)]);
+    const occurring = [...new Set(report.files.flatMap((f) => f.loss.map((i) => i.id)))].sort();
+    expect(occurring.filter((id) => !covered.has(id))).toEqual([]);
+    expect(l8?.status).toBe('met');
+    expect(l8?.measured).toContain(`every loss id that occurs on the corpus has evidence; evidence of the ${occurring.length} loss ids that occur on the corpus: ${occurring.filter((id) => CLAIMED_IDS.includes(id)).length} by a corpus claim (`);
+    expect(l8?.measured).toContain('2 by a cited unit test (xlsx.images.svgOverBudget: packages/io/src/xlsx/loss.test.ts, "tells an SVG over the paint budget at the extent the file gives it"; xlsx.charts.overBudget: packages/io/src/xlsx/loss.test.ts, "tells a chart');
+    expect(l8?.measured).toContain('0 by none');
     expect(l8?.measured).toMatch(/loss report states: (\d+) of \1 items start with their state word/);
     expect(l8?.measured).toMatch(/\((\d+) of \1 constructs found in the source packages of 62 files are in the loss report of their file with a state word the catalogue gives them; 0 missing from the report, 0 with another state, 0 items in a report with no such construct/);
     expect(l8?.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');

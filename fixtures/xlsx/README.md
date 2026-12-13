@@ -131,12 +131,11 @@ XLSX_FIDELITY_UPDATE=1 npm test -w @b32nio/spindle-sheets-core -- fidelity   # s
 
 The report ends with a launch-bar scoreboard (plan section 7.3): L4 imports that did not end as the manifest says,
 L5 formulas matching the cached values, L7 round-trip differences and L8 unaccounted parts and the per-item loss check, each with the measured
-number and its target. The per-item check (`scripts/xlsx-fidelity/loss-claims.ts`) finds 32 constructs of the loss catalogue in each source package
-by rules of its own (part names, element and attribute names) and looks each up in that file's loss report: it must be there with a state word the
-catalogue gives it (`lost`, `kept` or `approximated`), and an item of an exact claim with no construct behind it is a finding. It covers only those
-constructs, and the row says what is left: it reads `met` only when every loss id that occurs in the loss goldens of the corpus has a claim, and
-`not measured` otherwise, printing the ids that occur without one (today 32 of the 70 loss ids of the code are checked, and 24 ids occur on the corpus
-without a claim: 41 of the 92 report items); a claim that finds a miss makes the row `not met`. The sets are read from the code and the goldens, not typed. It is measured on every run and has no golden. A row that is not met is the recorded baseline, not a failure. CI writes the markdown to the
+number and its target. The per-item check (`scripts/xlsx-fidelity/loss-claims.ts`, with the readers of `source-facts.ts`) finds the constructs of the loss catalogue in each source package
+by rules of its own (part names, element and attribute names, the cell formats the sheets use, the function names of formulas against the editor's function catalogue, the limits the catalogue documents) and looks each up in that file's loss report: it must be there with a state word the
+catalogue gives it (`lost`, `kept` or `approximated`), and an item of an exact claim with no construct behind it is a finding. Every loss id that occurs on the corpus has one kind of evidence, and the row prints which: a corpus claim, or (for
+`xlsx.images.svgOverBudget` and `xlsx.charts.overBudget`, decided by a paint cost model) a cited unit test that the scoreboard looks up in its file. The row reads `met` when every occurring id has evidence and nothing is missing, in the wrong state or
+without a construct (today 56 of the 70 loss ids of the code are covered, 55 occur on the corpus, 53 by a claim and 2 by a cited test, and 81 of 81 constructs are in their reports), `not measured` when an occurring id has none or a cited test is gone, and `not met` when a claim finds a miss. The sets are read from the code and the goldens, not typed. It is measured on every run and has no golden. A row that is not met is the recorded baseline, not a failure. CI writes the markdown to the
 job summary and uploads the JSON as `xlsx-fidelity-report-node<version>`. `--report md --report-out FILE` appends to
 the file (as `$GITHUB_STEP_SUMMARY` requires) and never truncates it, so delete the file between local runs; JSON
 reports are overwritten.
