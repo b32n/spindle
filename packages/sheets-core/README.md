@@ -7,7 +7,7 @@ Core spreadsheet engine for Spindle Sheets. Zero React dependencies.
 - Sparse cell storage (Map-based)
 - Range operations
 - Formula dependency graph
-- Style pooling for memory efficiency
+- Style pooling
 - Event system with batching
 - TypeScript strict mode
 

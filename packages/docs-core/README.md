@@ -6,7 +6,7 @@ Core document editor engine for Spindle Docs. Zero React dependencies.
 
 - Document model with blocks (paragraphs, headings, lists, tables, images)
 - ProseMirror schema and state management
-- Text and paragraph style pooling for memory efficiency
+- Text and paragraph style pooling
 - Event system with batching
 - Undo/redo history
 - TypeScript strict mode

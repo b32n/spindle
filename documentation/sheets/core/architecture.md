@@ -870,7 +870,7 @@ const handleFilterApply = useCallback((filter: ColumnFilter) => {
 }, [activeCell, workbook]);
 ```
 
-### Performance Optimizations
+### Implementation notes (no benchmark is published)
 
 #### Memoization
 
@@ -897,19 +897,6 @@ const editOverlayRef = useRef<EditOverlayRef>(null);
 const insertCellReference = useCallback((reference: string) => {
   editOverlayRef.current?.insertAtCursor(reference, false);
 }, []);
-```
-
-#### Event Debouncing
-
-Rapid events are debounced to improve performance:
-
-```typescript
-const debouncedScroll = useMemo(
-  () => debounce((scrollTop: number, scrollLeft: number) => {
-    handleScroll(scrollTop, scrollLeft);
-  }, 16), // one 16 ms tick
-  [handleScroll]
-);
 ```
 
 ### State Synchronization

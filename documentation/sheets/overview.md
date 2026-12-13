@@ -46,7 +46,7 @@ The core package does not depend on React and holds the business logic. The shee
 - Testing the core on its own
 - A boundary between the UI and the business logic
 
-### Performance-Oriented Design
+### Design choices
 
 These are design choices; no benchmark is published for them:
 
