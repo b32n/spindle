@@ -56,6 +56,6 @@ TypeScript strict mode is on (`tsconfig.json`).
 
 ## Next Steps
 
-- **[Architecture](architecture.md)** — core and React package internals, extension points, and performance
+- **[Architecture](architecture.md)** — core and React package internals, extension points, and implementation notes
 - **[Component Reference](components.md)** — the React components and their props
 - **[Data Structures](data-structures.md)** — the document model and type definitions

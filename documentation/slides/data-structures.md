@@ -60,7 +60,7 @@ type Fill = { kind: 'none' } | { kind: 'solid'; color: Color };
 interface Stroke { color: Color; width: number; dash?: 'solid' | 'dash' | 'dot' }
 ```
 
-The 12 `ThemeColorSlot`s are PPTX-compatible: `dk1 lt1 dk2 lt2 accent1…6 hlink folHlink`.
+The 12 `ThemeColorSlot`s carry the names of the PPTX theme colour slots: `dk1 lt1 dk2 lt2 accent1…6 hlink folHlink`.
 
 ## Rich text
 

@@ -32,7 +32,7 @@ If you use the editors without these components, the same behaviour is available
 
 - **Self-host**: serve `css2`-compatible CSS plus the woff2 files from your own origin (for example built from
   the OFL-licensed [Fontsource](https://fontsource.org) packages) and pass `{ kind: 'css', url: 'https://your.host/css2' }`.
-- **Bunny Fonts**: a privacy-friendlier, GDPR-oriented third party with a Google-compatible API:
+- **Bunny Fonts**: a third-party font host with a Google Fonts-compatible `css2` API (read its terms and privacy policy before you use it):
   `{ kind: 'css', url: 'https://fonts.bunny.net/css2' }`.
 - **Bundle the fonts** with your app (`@fontsource/*`) and use `{ kind: 'local' }` so Spindle makes no requests.
 

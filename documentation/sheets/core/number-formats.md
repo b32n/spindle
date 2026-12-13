@@ -31,13 +31,13 @@ Codes are compiled once and cached (500 entries). `compileFormat(code)` returns 
 | Literals | `"quoted"`, `\x`, and unquoted `$ - + / ( ) : ! ^ & ' ~ { } < > = space`, digits 1-9 and any non-ASCII character |
 | Padding | `_x` renders a space; `*x` (repeat x to fill the cell) renders nothing and is recorded in `result.fill` (`index` into `text`, `char`), like LibreOffice, so the text is the same on every device |
 | `@` | text placeholder |
-| `General` | Excel's General in an 11-character column: whole numbers up to 11 digits, otherwise as many decimals as fit, `E+nn` from 1e11 and below 1e-4, trailing zeros dropped |
+| `General` | The General format as the canvas fits it into 11 characters (the engine's rule, a self-authored expectation, not checked against Excel): whole numbers up to 11 digits, otherwise as many decimals as fit, `E+nn` from 1e11 and below 1e-4, trailing zeros dropped |
 | Dates and times | `yy yyyy m mm mmm mmmm mmmmm d dd ddd dddd h hh s ss AM/PM am/pm A/P a/p`, `[h] [mm] [ss]` elapsed, fractional seconds `.0 .00 .000`, `m` is minutes after an hour token or before a seconds token (otherwise a month), `[$-F800]` and `[$-F400]` alone are the en-US long date and long time |
-| Date systems (the editor passes the workbook's: `WorkbookImpl.date1904`) | 1900 (with Excel's 29 February 1900 = serial 60 and serial 0 = "1900-01-00") and 1904, `options.dateSystem` |
+| Date systems (the editor passes the workbook's: `WorkbookImpl.date1904`) | 1900 (the ECMA-376 1900 date system, with a 29 February 1900 = serial 60 and serial 0 = "1900-01-00") and 1904, `options.dateSystem` |
 | Values | numbers; text (text section); booleans show `TRUE`/`FALSE`; error strings (`#N/A`...) pass through; `null` is empty; `NaN` and infinities are `#NUM!` |
 
 Rounding is half away from zero on the 15 significant digits of the number (so 1.005 with `0.00` is `1.01`).
-A negative number that rounds to zero keeps its sign, as in Excel: `-0.4` with `0` is `-0`, `-0.001` with `0.00` is `-0.00`
+A negative number that rounds to zero keeps its sign (the engine's rule, a self-authored expectation, not checked in Excel): `-0.4` with `0` is `-0`, `-0.001` with `0.00` is `-0.00`
 (a negative section such as `0.00;(0.00)` shows `(0.00)`). A format with seconds rounds the time of day to the displayed second (or
 fraction of a second); a format without seconds cuts it to the displayed field (float noise is first rounded off at a millisecond), so
 23:59:59.5 is `23:59` with `h:mm` and `0:00:00` with `h:mm:ss`; a date-only code never rolls the date forward. These time rules are
@@ -46,18 +46,18 @@ time, date or fraction field, show `####` (never an exponent), unless a section 
 
 `General` fits 11 characters by default (the canvas). `formatValue(x, code, { fullGeneral: true })`, which `TEXT()` uses, has no column:
 15 significant digits, `E+nn` from 1e21 and below 1e-6 (`TEXT(1/3,"General")` is `0.333333333333333`); `@` and text-only sections follow.
-`TEXT()` reads text as Excel does: a decimal, `$5`, `1,234`, `50%`, `(5)` (as -5) or a date (`"2024-01-15"`); other text passes through unchanged. A value that overflows after many `%` signs shows `####`.
+`TEXT()` reads text as follows (the engine's rule, not checked against Excel): a decimal, `$5`, `1,234`, `50%`, `(5)` (as -5) or a date (`"2024-01-15"`); other text passes through unchanged. A value that overflows after many `%` signs shows `####`.
 
 ## Limits
 
-Excel's own: a code is at most 255 characters, a fraction denominator at most five digits (variable `?????` or fixed `99999`), fractional
+The limits are believed to be Excel's (not checked in Excel itself): a code is at most 255 characters, a fraction denominator at most five digits (variable `?????` or fixed `99999`), fractional
 seconds at most three digits; anything beyond is an invalid code. The nearest fraction comes from the continued fraction of the value
 (O(digits)), the comma handling is one pass, so a format costs the same however it is written; `limits.test.ts` formats adversarial
 255-character codes within a time budget.
 
 ## Invalid codes
 
-A code Excel would reject is invalid: an unterminated quote or bracket, a dangling `\`, `_` or `*`, more than four
+A code is invalid (the engine's reading of what Excel rejects, not checked in Excel): an unterminated quote or bracket, a dangling `\`, `_` or `*`, more than four
 sections, a letter that is not a token, two colours or two conditions in one section, `[Color0]`/`[Color57]`, an unsupported bracket
 item (`[DBNum1]`), digit placeholders or an exponent in a date format, `E+` without digits, `General` mixed with digits.
 `formatValue` shows the value in General and sets `invalid: true`; `TEXT()` returns `#VALUE!`. An empty code is General for
@@ -74,8 +74,8 @@ the generator (same author as the engine, so not independent evidence), never fr
 - **How to read the table**: `libreoffice` is the oracle. Rows with `excel: true` replace LibreOffice's string by the one Excel is believed to
   show; the Excel string is computed by the generator's own small renderer (same author, so it is not independent evidence). Of those rows,
   the ones tagged `unverified` are assumptions pending real Excel files (plan D8): the time rounding rules, the case of `am/pm`, and the sign of
-  explicit-condition sections (LibreOffice drops the minus sign in any section after the first; Excel may not). The other corrections are documented
-  Excel behaviour: negative dates and times `####`, serials 0 to 60 of the 1900 system, the system date tokens, `0.#` keeping its decimal point,
+  explicit-condition sections (LibreOffice drops the minus sign in any section after the first; Excel may not). The other corrections are self-authored expectations of what
+  Excel does (not checked in Excel): negative dates and times `####`, serials 0 to 60 of the 1900 system, the system date tokens, `0.#` keeping its decimal point,
   General's 11-character width, and the sign of a negative that rounds to zero.
 - The headline match rate is the strict LibreOffice-only one: 802 of 1,023 rows (the rest are the corrections above, listed separately).
 - `[$-409]`-style language ids only record the locale; month and day names are English. Separators are `.` and `,`.
@@ -94,10 +94,10 @@ number with literal text) is gone. Export writes the stored code (`custom` write
 - Built-in ids: `BUILTIN_NUMBER_FORMAT_CODES` holds the en-US code of ids 0 to 22, 27 to 49 and 50 to 58 (ECMA-376 18.8.30; the CJK era formats of
   27 to 36 and 50 to 58 as the short date `m/d/yyyy`, the long date `mmmm d, yyyy` or the time they correspond to). The reader library resolves ids
   itself and reports `mm-dd-yy` for id 14 and `m/d/yy "h":mm` for id 22; both are replaced by `m/d/yyyy` and `m/d/yyyy h:mm`
-  (`normalizeExcelNumberFormatCode`), which is what Excel shows in en-US.
+  (`normalizeExcelNumberFormatCode`), the en-US codes of those ids.
 - Limits until the XLSX reader is replaced (plan S2): the reader library drops the backslashes of a code on import (`0\.0` becomes `0.0`, `\(` becomes `(`),
-  and gives no code for ids 5 to 8, 23 to 26, 27 to 36, 41 to 44 and 50 to 58 unless the file defines them (those cells show General; Excel files usually do define 5 to 8 and 41 to 44).
+  and gives no code for ids 5 to 8, 23 to 26, 27 to 36, 41 to 44 and 50 to 58 unless the file defines them (those cells show General).
 - The editor shows a custom date code in the formula bar and cell editor as the serial number (a date type shows a date and a date picker); autofill
   recognises a custom code with a year, month or day as a date (not `h:mm` or `[h]:mm`).
-- The Format Cells dialog's Custom tab edits the code with a live sample (`data-testid` `format-custom-pattern`, `format-sample`), refuses a code Excel
-  would reject and offers Excel codes as common patterns.
+- The Format Cells dialog's Custom tab edits the code with a live sample (`data-testid` `format-custom-pattern`, `format-sample`), refuses a code the engine
+  treats as invalid (see Invalid codes) and offers common patterns written as Excel number-format codes.

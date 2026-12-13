@@ -515,9 +515,34 @@ describe('public claims (plan X9)', () => {
       // privacy and recipe claims for an example that is neither shipped nor tested
       /\bzero[- ]knowledge\b/i,
       /\bcopy-pasteable\b/i,
+      // wording the deep docs used for what no test or real Excel run checks (collaboration, renderer, number formats, fonts, formulas)
+      // (a regex guard cannot be exhaustive: these are the phrases and the nearest evasions found in review, not every way to say them)
+      /\b(never exposes|hides) Yjs\b/i,
+      /\b(Yjs|Y\.Doc) is never exposed\b|\bnever exposes (the )?(Y\.Doc|Yjs)\b/i,
+      /\bconflict[- ]?free\b/i,
+      /\bExcel (itself )?always\b/i,
+      /\bExcel (\w+ )?(quotes|shows|writes|stores) .{0,30}\balways\b|\balways (quotes|shows|writes)\b/i,
+      /\bas Excel (does|shows|has it)\b|\bas (in|with) Excel\b|\bas Excel did\b/i,
+      /\ball measurements are (automatically )?scaled\b/i,
+      /\bevery measurement is (automatically )?scaled\b|\b(automatically|all) .{0,20}scaled\b/i,
+      /\b(comprehensive|thorough)( and \w+)? error handling\b/i,
+      /\bExcel['\u2019]s General in an 11\b/i,
+      /\bprivacy-friendlier\b|\bGDPR[- ](friendly|oriented|compliant)\b/i,
+      /^#+ (Performance Considerations|Memory Management)\s*$/im,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
+    // the docs (the TODO pages included) name no person, owner or supervisor as the source of a decision (no allow-list: the tree has no legitimate use)
+    const docsWithTodo = (dir: string): string[] =>
+      readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+        const rel = path.join(dir, e.name);
+        return e.isDirectory() ? docsWithTodo(rel) : rel.endsWith('.md') ? [rel] : [];
+      });
+    for (const f of docsWithTodo('documentation'))
+      expect({
+        f,
+        hit: /\b(owner|supervisor|ruling)s?\b|\bBharat['\u2019]s\b|\bby Bharat\b|\bBharat (decided|ruled|asked|said)\b/i.test(text(f)),
+      }).toEqual({ f, hit: false });
     // end-to-end encryption is not a feature of the packages, and no surface (the collaboration guide included) claims it
     for (const f of surfaces)
       expect({ f, hit: /end-to-end encrypt/i.test(text(f)) }).toEqual({ f, hit: false });

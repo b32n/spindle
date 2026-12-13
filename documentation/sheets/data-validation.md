@@ -8,7 +8,7 @@ figures below to the constants in the code.
 **Nothing here is verified against Excel (D8).** The shape of a rule (the types, the operators, the attributes) is that of ECMA-376 as `sml.xsd` defines it (CT_DataValidations, CT_DataValidation, ST_DataValidationType,
 ST_DataValidationOperator, ST_DataValidationErrorStyle, ST_DataValidationImeMode); it is the only text of the standard on hand, so clause numbers are not quoted and what the standard's prose says about the meaning of an
 attribute is not available. Every sentence below about what a rule DOES is the editor's own reading, UNVERIFIED, and the limits of a title (32 characters), a message (255) and a list typed in (255) are the ones the dialog of
-Excel is understood to have, taken from memory. The check files of `fixtures/xlsx/real-app-checks.md` (48 to 53) are for the owner to open in Excel.
+Excel is understood to have, taken from memory. The check files of `fixtures/xlsx/real-app-checks.md` (48 to 53) are to be opened in Excel by someone who has it.
 
 ## What a rule is
 

@@ -7,7 +7,7 @@ Spindle Slides is a React presentation editor built on a standalone, framework-a
 
 ## Why a separate engine
 
-The document model is a single flowing sequence of blocks; a slide is a bag of absolutely-positioned elements with independent transforms. Retrofitting z-order, rotation, and groups onto the block tree would compromise both. Slides instead gets a purpose-built **scene layer** that is deliberately container-agnostic: every element references a `containerId` (a slide today) and carries no camera/viewport state, so a future open-canvas surface could reuse the same layer.
+The document model is a single flowing sequence of blocks; a slide is a bag of absolutely-positioned elements with independent transforms. The scene layer holds z-order, rotation and groups separately from the block tree. Slides gets a purpose-built **scene layer** that is deliberately container-agnostic: every element references a `containerId` (a slide today) and carries no camera/viewport state, so a future open-canvas surface could reuse the same layer.
 
 ## What's in the box
 

@@ -83,7 +83,7 @@ This approach provides:
 
 - **Sparse storage**: Only non-empty cells have an entry
 - **Lookups by key**: cells are read through `BlockedMap`, a blocked sparse store that has a bounded fallback for hostile keys
-- **Serialization compatibility**: String keys work well with JSON
+- **Serialization compatibility**: cell keys are strings, which JSON can hold as object keys
 - **Range operations**: Cell ranges are iterated by row and column
 
 ### Cell Structure
@@ -317,7 +317,7 @@ interface SheetData {
 - **Compact**: Only non-empty cells are stored
 - **Deduplicated styles**: Style/format objects are stored once in a pool (`style-pool.ts`)
 - **Compatible**: Plain JSON format works across platforms
-- **Version safe**: Optional fields allow backward compatibility
+- **Version safe**: fields added later are optional
 
 ## Core Systems Integration
 
@@ -351,7 +351,7 @@ Each system is designed for specific responsibilities while maintaining clean in
 
 The sheets package provides React components that create the spreadsheet UI, bridging the framework-agnostic core with React's component model.
 
-At its core, the sheets implementation combines HTML5 canvas rendering with the flexibility of DOM-based editing. The canvas element draws the spreadsheet grid, cell borders, text content, and visual formatting for the visible range of cells (no benchmark is published). When a user double-clicks a cell or starts typing, a DOM-based edit overlay appears positioned exactly over that cell, providing the familiar text input experience that browsers excel at.
+At its core, the sheets implementation combines HTML5 canvas rendering with the flexibility of DOM-based editing. The canvas element draws the spreadsheet grid, cell borders, text content, and visual formatting for the visible range of cells (no benchmark is published). When a user double-clicks a cell or starts typing, a DOM-based edit overlay appears positioned exactly over that cell, using the browser's own text input.
 
 All spreadsheet state is managed through a central workbook object that acts as the single source of truth, containing sheets, cells, formulas, and metadata. This workbook uses an event-driven approach, emitting notifications whenever data changes, which triggers React components to update their displays and keeps the UI in step with the workbook. The workbook also manages complex features like multi-sheet navigation, cell references, and calculation dependencies.
 
