@@ -55,6 +55,32 @@ describe('decodeCsvBytes', () => {
     expect(decodeCsvBytes(Uint8Array.from([0x61, 0x00, 0x62, 0x00, 0x63])).encoding).toBe('utf-8');
   });
 
+  it('keeps an even-length UTF-8 file with one stray NUL as UTF-8', () => {
+    // the NUL sits at an odd byte, the one a UTF-16 LE sniff looks at
+    const even = utf8(`${'a,b\n'.repeat(100)}x\0`);
+    expect(even.length % 2).toBe(0);
+    expect(decodeCsvBytes(even).encoding).toBe('utf-8');
+    expect(decodeCsvBytes(utf8(`\0${'a,b\n'.repeat(100)}x`)).encoding).toBe('utf-8');
+  });
+
+  it('takes BOM-less UTF-16 only when a quarter of the pairs have a NUL at one parity', () => {
+    // 100 pairs (200 bytes), 'a' at the even byte; the NUL byte of a pair is the odd one (LE) or the even one (BE)
+    const build = (nuls: number, le: boolean) => {
+      const bytes = new Uint8Array(200).fill(0x61);
+      for (let p = 0; p < nuls; p++) bytes[p * 2 + (le ? 1 : 0)] = 0;
+      return bytes;
+    };
+    for (const le of [true, false]) {
+      expect(decodeCsvBytes(build(24, le)).encoding).toBe('utf-8');
+      expect(decodeCsvBytes(build(25, le)).encoding).toBe(le ? 'utf-16le' : 'utf-16be');
+      expect(decodeCsvBytes(build(26, le)).encoding).toBe(le ? 'utf-16le' : 'utf-16be');
+    }
+    // one NUL at each parity is never UTF-16
+    const both = build(25, true);
+    both[0] = 0;
+    expect(decodeCsvBytes(both).encoding).toBe('utf-8');
+  });
+
   it('reads bytes that are not valid UTF-8 with U+FFFD (the fallback; no legacy code page is guessed)', () => {
     expect(decodeCsvBytes(Uint8Array.from([0x63, 0x61, 0x66, 0xe9, 0x2c, 0x31]))).toEqual({ text: 'caf�,1', encoding: 'utf-8', bom: false });
   });

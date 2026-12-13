@@ -18,7 +18,7 @@ interface WorkbookCanvasProps {
   colWidth?: number;
   readOnly?: boolean;          // disables all editing and hides the toolbar
   fileActions?: boolean;       // show Open (.xlsx/.csv/.tsv) and Download (XLSX, CSV, TSV) in the toolbar; default false
-  exportFormats?: ('xlsx' | 'csv')[];   // formats offered by Download; default both
+  exportFormats?: SheetsExportFormat[];   // formats offered by Download: 'xlsx' | 'csv' | 'csv-semicolon' | 'csv-quoted' | 'tsv'; default all five
   fileName?: string;           // base name for downloads; default: the workbook name
   importLimits?: Partial<ImportLimits>;  // XLSX reader limits over the defaults (see documentation/import-loss.md)
   maxArrayCells?: number;      // most cells the array formulas of one sheet may cover when an .xlsx opens; default 1,000,000
