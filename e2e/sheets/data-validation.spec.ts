@@ -7,7 +7,7 @@ import { collectPageErrors, openViaChooser } from '../support/file-io';
 // Data validation (S18): a workbook with validation rules is opened; the list of a cell offers its options, a value is picked from it, and an entry that is not in the list is stopped with the message of the file. The file is
 // `fixtures/xlsx/dv-rules.xlsx` (hand-authored from the schema, not saved by Excel): column A is a list typed in ("Yes,No,Maybe") with a prompt and a stop alert that says "Pick Yes, No or Maybe.".
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 const FILE = path.resolve(__dirname, '../../fixtures/xlsx/dv-rules.xlsx');
 

@@ -14,7 +14,7 @@ import { dumpWorkbook } from '../support/sheets-dump';
 // Notes and threaded comments of a file (S9): opening a workbook with a note and a threaded comment lists both in the comments panel (S-CMT-04),
 // and the panel works without a mouse (S-CMT-05). Every assertion waits on the model or on the DOM state, never on timing.
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 const COMMENTS_XLSX = path.resolve(__dirname, '..', '..', 'fixtures', 'xlsx', 'comments.xlsx');
 
 /** The threads of the active sheet: where each is, its state and its comments (author and text). */

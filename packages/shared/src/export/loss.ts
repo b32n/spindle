@@ -25,6 +25,8 @@ export interface ImportLossItem {
   effect: string;
   /** Additive: absent means `lost`. Importers that preserve a feature opaquely set `kept`. */
   state?: ImportLossState;
+  /** `csv.delimiter` only: the delimiter the file seems to use (`,` `;` or a tab), which the import can use instead. */
+  delimiter?: ',' | ';' | '\t';
 }
 
 export interface ImportLossReport {

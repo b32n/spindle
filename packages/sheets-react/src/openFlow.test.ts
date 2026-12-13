@@ -227,4 +227,18 @@ describe('isCancelled', () => {
     expect(isCancelled(Object.assign(new Error('x'), { code: 'cancelled' }))).toBe(false);
     for (const other of [null, undefined, 'cancelled', { name: 'ImportError', code: 'cancelled' }]) expect(isCancelled(other)).toBe(false);
   });
+
+  it('hands the importer the answer it was given, a delimiter included, and a no stays a no', async () => {
+    const answers: unknown[] = [];
+    const asked = jest.fn(async (_file: File, _report: unknown) => ({ delimiter: ';' as const }));
+    const { f } = flow(await xlsxFile(1), {
+      confirm: asked,
+      load: async (_wb, _file, options) => {
+        answers.push(await options?.confirmLoss?.({ format: 'csv', items: [] }));
+        return { warnings: [], loss: { format: 'csv', items: [] } };
+      },
+    });
+    expect(await openFile(f)).toBe('opened');
+    expect(answers).toEqual([{ delimiter: ';' }]);
+  });
 });

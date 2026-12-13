@@ -29,7 +29,7 @@ jest.mock('../hooks/useComments', () => ({
   }),
 }));
 jest.mock('../hooks/useFormulaAssist', () => ({ useFormulaAssist: () => ({}) }));
-jest.mock('@b32nio/spindle-shared/react', () => ({ useImportConfirm: () => ({ confirm: async () => true, dialog: null }), downloadFile: () => {} }));
+jest.mock('@b32nio/spindle-shared/react', () => ({ useImportConfirm: () => ({ decide: async () => true, dialog: null }), downloadFile: () => {} }));
 jest.mock('./CanvasGrid', () => ({ CanvasGrid: () => null }));
 jest.mock('./EditOverlay', () => ({ EditOverlay: () => null }));
 jest.mock('./FormulaAutocomplete', () => ({ FormulaAutocomplete: () => null }));

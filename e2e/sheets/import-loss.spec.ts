@@ -3,7 +3,7 @@ import JSZip from 'jszip';
 import { SheetsPage } from '../support/sheets';
 import { openViaChooser, fixture } from '../support/file-io';
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 
 type Opened = {
   fileName: string;
@@ -113,7 +113,7 @@ test.describe('sheets: import loss report and confirmation', () => {
     expect((await lastOpened(page))!.loss).toEqual({ format: 'csv', items: [] });
   });
 
-  test('S-FIO-20 a semicolon-delimited CSV asks first (it would import into one column)', async ({
+  test('S-FIO-20 a semicolon-delimited CSV asks first (it would import into one column), and accepting the detected delimiter imports it into columns with nothing lost', async ({
     page,
   }) => {
     await sheet.goto();
@@ -121,12 +121,31 @@ test.describe('sheets: import loss report and confirmation', () => {
     await expect(dialog(page).getByTestId('import-loss-list').locator('li')).toHaveText([
       /semicolon-separated/,
     ]);
+    // the person can still import it as it is: one column, and the report keeps saying so
     await dialog(page)
       .getByRole('button', { name: /^Import( anyway)?$/ })
       .click();
     await expect
       .poll(async () => (await lastOpened(page))?.loss.items.map((i) => i.id))
       .toEqual(['csv.delimiter']);
+    await sheet.expectValue(0, 0, 'name;qty;price');
+
+    // accepting the delimiter it found: columns, and the report that comes back is empty
+    await openViaChooser(page, OPEN, fixture('semicolon.csv'));
+    await dialog(page).getByRole('button', { name: 'Split at semicolons' }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await expect.poll(async () => (await lastOpened(page))?.loss.items).toEqual([]);
+    await sheet.expectValue(0, 0, 'name');
+    await sheet.expectValue(0, 1, 'qty');
+    await sheet.expectValue(0, 2, 'price');
+    await sheet.expectValue(1, 1, 10);
+
+    // a tab-separated .csv offers tabs
+    await openViaChooser(page, OPEN, fixture('tabs.tsv.csv'));
+    await dialog(page).getByRole('button', { name: 'Split at tabs' }).click();
+    await expect.poll(async () => (await lastOpened(page))?.loss.items).toEqual([]);
+    await sheet.expectValue(0, 2, 'price');
+    await sheet.expectValue(1, 2, 2.5);
   });
 
   test("S-FIO-21 importConfirmation 'never' imports without asking", async ({ page }) => {

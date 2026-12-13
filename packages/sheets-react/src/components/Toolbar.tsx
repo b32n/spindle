@@ -407,7 +407,7 @@ const OpenFileButton = memo(function OpenFileButton({ onClick }: { onClick: () =
     return <MenuRow icon={<FolderOpen size={17} />} label="Open file…" onClick={() => { onClick(); menu.closeMenu(); }} />;
   }
   return (
-    <ToolbarButton onClick={onClick} tooltip="Open file (.xlsx, .csv)">
+    <ToolbarButton onClick={onClick} tooltip="Open file (.xlsx, .csv, .tsv)">
       <FolderOpen size={18} strokeWidth={2} />
     </ToolbarButton>
   );
@@ -827,7 +827,7 @@ export const Toolbar = memo(function Toolbar({
       {/* Open / Download */}
       {onOpenFile && <OpenFileButton onClick={() => fileInputRef.current?.click()} />}
       {onDownload && (
-        <MenuButton icon={<Download size={18} strokeWidth={2} />} label="Download" width={230}>
+        <MenuButton icon={<Download size={18} strokeWidth={2} />} label="Download" width={280}>
           <div style={styles.menuLabel}>Download as</div>
           {downloadFormats.map((f) => (
             <DropdownItem key={f.id} onClick={() => onDownload(f.id)}>{f.label}</DropdownItem>

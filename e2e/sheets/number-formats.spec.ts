@@ -3,7 +3,7 @@ import { SheetsPage } from '../support/sheets';
 import { collectAlerts, collectPageErrors, openViaChooser } from '../support/file-io';
 import { buildXlsx } from '../support/xlsx-package';
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 // One cell per kind of number format, in column A: [value, Excel code, what the cell shows].

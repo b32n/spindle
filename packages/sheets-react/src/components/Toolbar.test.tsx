@@ -19,11 +19,11 @@ describe('sheets Toolbar file actions', () => {
     expect(html).not.toContain('Open file');
   });
 
-  it('shows Open (with a local .xlsx/.csv file input) when onOpenFile is given', () => {
+  it('shows Open (with a local .xlsx/.csv/.tsv file input) when onOpenFile is given', () => {
     const html = renderToStaticMarkup(<Toolbar onOpenFile={() => {}} />);
     expect(html).toContain('Open file');
     expect(html).toContain('type="file"');
-    expect(html).toContain('accept=".xlsx,.csv"');
+    expect(html).toContain('accept=".xlsx,.csv,.tsv"');
   });
 
   it('shows the Download control when onDownload is given', () => {

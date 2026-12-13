@@ -21,7 +21,7 @@ test.describe('sheets: large data', () => {
     const t0 = Date.now();
     await openViaChooser(
       page,
-      'Open file (.xlsx, .csv)',
+      'Open file (.xlsx, .csv, .tsv)',
       asUpload({ fileName: 'big.csv', bytes: bigCsv(ROWS) }, 'text/csv')
     );
     await expect.poll(() => sheet.cellValue(ROWS, 0), { timeout: LOAD_BUDGET }).toBe(ROWS);

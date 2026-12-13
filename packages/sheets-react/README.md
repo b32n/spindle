@@ -43,15 +43,15 @@ function App() {
 }
 ```
 
-## Open / Download (XLSX, CSV)
+## Open / Download (XLSX, CSV, TSV)
 
-`WorkbookCanvas` can show **Open** (a local `.xlsx` / `.csv` file picker) and a
-**Download** menu (XLSX, CSV) in its toolbar. It is opt-in:
+`WorkbookCanvas` can show **Open** (a local `.xlsx` / `.csv` / `.tsv` file picker) and a
+**Download** menu (XLSX, and CSV with commas, with semicolons, with every field quoted, and TSV) in its toolbar. It is opt-in:
 
 ```tsx
 <WorkbookCanvas
   fileActions
-  exportFormats={['xlsx', 'csv']}           // optional; default is both
+  exportFormats={['xlsx', 'csv', 'csv-semicolon', 'csv-quoted', 'tsv']} // optional; default is all of them
   fileName="Budget"                         // optional; defaults to the workbook name
   onFileOpened={({ fileName, warnings }) => {}}
   onExportWarning={(message) => {}}         // optional; what an .xlsx download cut or changed (a formula over 8,192 characters, a spilled array result over the export's caps); nothing is shown unless you set it
@@ -60,11 +60,11 @@ function App() {
 ```
 
 Opening a file replaces the whole workbook (a CSV becomes a single-sheet
-workbook); CSV download exports the active sheet. Files are read locally via
+workbook); CSV download exports the active sheet. A `.tsv` opens split at tabs; a semicolon- or tab-separated `.csv` asks first and the dialog offers **Split at semicolons / tabs** (accepting it imports into columns). The text is read by its byte order mark (UTF-8, UTF-16) and otherwise as UTF-8; downloads are UTF-8 without a mark and every text a cell holds that starts like a formula is written with a quote in front. See `documentation/import-loss.md`. A host with its own Download handler that only tells `'xlsx'` from `'csv'` should restrict `exportFormats` to those two or handle the other ids (`csv-semicolon`, `csv-quoted`, `tsv`). Files are read locally via
 `<input type="file">`; nothing is uploaded. For a host-owned button use the
 exported helpers `exportWorkbookFile(workbook, 'xlsx')` and
-`importWorkbookFile(workbook, file)` (options: `limits`, `maxArrayCells`, `maxStyles` (most distinct cell formats an import keeps, default 65,536), `recalculateOnLoad`, and `replaceSharedWorkbook: true` when the workbook is in a room (the call refuses without it: a file replaces a shared workbook for everyone, so ask first); `exportWorkbookFile` takes
-`{ onWarning }` as its fourth argument), or the `Toolbar` props `onOpenFile` /
+`importWorkbookFile(workbook, file)` (options: `csvDelimiter` (comma, semicolon or tab for a `.csv` / `.tsv`), `limits`, `maxArrayCells`, `maxStyles` (most distinct cell formats an import keeps, default 65,536), `recalculateOnLoad`, and `replaceSharedWorkbook: true` when the workbook is in a room (the call refuses without it: a file replaces a shared workbook for everyone, so ask first); `exportWorkbookFile` takes
+`{ onWarning, csv: { delimiter, quoteAll } }` as its fourth argument), or the `Toolbar` props `onOpenFile` /
 `onDownload` / `downloadFormats`.
 
 ## Architecture

@@ -23,7 +23,7 @@ import {
   type ChartKind,
 } from '../../packages/shared/src/chart';
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 const XLSX_MIME = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 
 async function download(page: Page, label: RegExp): Promise<Downloaded> {
@@ -31,7 +31,7 @@ async function download(page: Page, label: RegExp): Promise<Downloaded> {
   return captureDownload(page, () => page.getByText(label).click());
 }
 const downloadXlsx = (page: Page) => download(page, /Microsoft Excel/);
-const downloadCsv = (page: Page) => download(page, /Comma-separated/);
+const downloadCsv = (page: Page) => download(page, /^Comma-separated values/);
 
 const loadXlsx = (bytes: Buffer) => readXlsx(bytes);
 
@@ -1810,10 +1810,10 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(ws.cell('D6').value).toBe('1e3');
   });
 
-  test('S-FIO-12 semicolon- and tab-delimited CSV are not split (no delimiter detection)', async ({
+  test('S-FIO-12 semicolon- and tab-delimited CSV are not split unless the person accepts the detected delimiter (Import anyway keeps one column)', async ({
     page,
   }) => {
-    // Current behaviour: only commas delimit. A European (semicolon) export lands in column A.
+    // "Import anyway" reads with commas, so a European (semicolon) export lands in column A (S-FIO-20 accepts the delimiter instead).
     await openFixture(page, 'semicolon.csv');
     await sheet.expectValue(0, 0, 'name;qty;price');
     await openFixture(page, 'tabs.tsv.csv');
@@ -1849,5 +1849,87 @@ test.describe('sheets: file open / download round-trips', () => {
     expect(csv[0]).toBe('id,name,value');
     expect(csv[2]).toBe('2,edited,6');
     expect(csv[10_000]).toBe('10000,"Row 10000, with comma",30000');
+  });
+
+  test('S-FIO-40 a .tsv opens split at tabs, and UTF-16 and UTF-8 CSV with or without a byte order mark open as their text, with no dialog', async ({
+    page,
+  }) => {
+    const text = 'name,qty,é\nWidget,10,日本\n';
+    const utf16 = (le: boolean, bom: boolean) => {
+      const out: number[] = bom ? (le ? [0xff, 0xfe] : [0xfe, 0xff]) : [];
+      for (const ch of text) {
+        const c = ch.charCodeAt(0);
+        out.push(...(le ? [c & 255, c >> 8] : [c >> 8, c & 255]));
+      }
+      return Buffer.from(out);
+    };
+    await openViaChooser(page, OPEN, {
+      name: 'data.tsv',
+      mimeType: 'text/tab-separated-values',
+      buffer: Buffer.from('name\tqty\n"a\tb"\t2\n'),
+    });
+    await sheet.expectValue(0, 1, 'qty');
+    await sheet.expectValue(1, 0, 'a\tb');
+    await sheet.expectValue(1, 1, 2);
+    const files = [
+      ['utf8-bom.csv', Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)])],
+      ['utf16le-bom.csv', utf16(true, true)],
+      ['utf16be-bom.csv', utf16(false, true)],
+      ['utf16le.csv', utf16(true, false)],
+      ['utf16be.csv', utf16(false, false)],
+    ] as const;
+    for (const [name, buffer] of files) {
+      await openViaChooser(page, OPEN, { name, mimeType: 'text/csv', buffer });
+      await sheet.expectValue(0, 0, 'name');
+      await sheet.expectValue(0, 2, 'é');
+      await sheet.expectValue(1, 2, '日本');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+    }
+  });
+
+  test('S-FIO-41 the Download menu writes semicolon, tab and every-field-quoted text, and each re-opens to the same cells', async ({
+    page,
+  }) => {
+    await openViaChooser(page, OPEN, {
+      name: 'mix.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('name,note,qty\n"a;b","x\ty",1.5\n=1+1 text,"say ""hi""",-3\n'),
+    });
+    await sheet.expectValue(1, 0, 'a;b');
+    const semicolon = await download(page, /^Semicolon-separated values/);
+    expect(semicolon.fileName).toBe('mix.csv');
+    expect(semicolon.bytes.toString('utf8')).toBe(
+      `name;note;qty\n"a;b";x\ty;1.5\n'=1+1 text;"say ""hi""";-3`
+    );
+    const tsv = await download(page, /^Tab-separated values/);
+    expect(tsv.fileName).toBe('mix.tsv');
+    expect(tsv.bytes.toString('utf8')).toBe(
+      `name\tnote\tqty\na;b\t"x\ty"\t1.5\n'=1+1 text\t"say ""hi"""\t-3`
+    );
+    const quoted = await download(page, /^CSV with every field quoted/);
+    expect(quoted.bytes.toString('utf8')).toBe(
+      `"name","note","qty"\n"a;b","x\ty","1.5"\n"'=1+1 text","say ""hi""","-3"`
+    );
+    // each one opens again, into the same cells (the tab one by its extension, the others by accepting the delimiter the dialog offers)
+    await openViaChooser(page, OPEN, {
+      name: tsv.fileName,
+      mimeType: 'text/tab-separated-values',
+      buffer: tsv.bytes,
+    });
+    await sheet.expectValue(1, 0, 'a;b');
+    await sheet.expectValue(1, 1, 'x\ty');
+    await sheet.expectValue(1, 2, 1.5);
+    await sheet.expectValue(2, 1, 'say "hi"');
+    await openViaChooser(page, OPEN, { name: 'q.csv', mimeType: 'text/csv', buffer: quoted.bytes });
+    await sheet.expectValue(2, 1, 'say "hi"');
+    await sheet.expectValue(2, 2, -3);
+    await openViaChooser(page, OPEN, {
+      name: 's.csv',
+      mimeType: 'text/csv',
+      buffer: semicolon.bytes,
+    });
+    await page.getByRole('button', { name: 'Split at semicolons' }).click();
+    await sheet.expectValue(1, 0, 'a;b');
+    await sheet.expectValue(2, 1, 'say "hi"');
   });
 });

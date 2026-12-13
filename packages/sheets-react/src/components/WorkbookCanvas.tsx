@@ -71,8 +71,8 @@ export interface WorkbookCanvasProps {
    */
   importConfirmation?: ImportConfirmation;
   /**
-   * Show Open (.xlsx / .csv, read from a local file input) and Download
-   * (.xlsx / .csv) in the toolbar. Opening a file replaces the whole
+   * Show Open (.xlsx / .csv / .tsv, read from a local file input) and Download
+   * (.xlsx, .csv, .tsv) in the toolbar. Opening a file replaces the whole
    * workbook. Default: false. Never shown in read-only mode (the toolbar is
    * hidden there; use `exportWorkbookFile` for a host-side download button).
    */
@@ -599,7 +599,7 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
     [exportFormats]
   );
 
-  const { confirm: confirmImport, dialog: importDialog } = useImportConfirm(importConfirmation);
+  const { decide: confirmImport, dialog: importDialog } = useImportConfirm(importConfirmation);
 
   // the reader is loaded, and the editor's own worker started once, when the toolbar offers Open (their modules are evaluated once, here, not in the middle of the first open of a big file)
   useEffect(() => {

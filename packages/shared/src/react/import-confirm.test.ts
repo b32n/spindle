@@ -138,3 +138,26 @@ describe('useImportConfirm (the Open flow)', () => {
     expect(asked).toHaveLength(1);
   });
 });
+
+describe('ImportConfirmDialog: the offer to split a CSV at the delimiter it found', () => {
+  const csvReport = (delimiter: ';' | '\t'): ImportLossReport => ({
+    format: 'csv',
+    items: [{ id: 'csv.delimiter', label: `${delimiter === ';' ? 'semicolon' : 'tab'}-separated line(s)`, count: 3, effect: 'only commas split columns', delimiter }],
+  });
+  const dialog = (report: ImportLossReport, onUseDelimiter?: (d: ',' | ';' | '\t') => void) =>
+    renderToStaticMarkup(h(ImportConfirmDialog, { fileName: 'f.csv', report, onConfirm() {}, onCancel() {}, onUseDelimiter }));
+
+  it('adds a Split at <delimiter>s button, and keeps Import anyway beside it', () => {
+    const semi = dialog(csvReport(';'), () => {});
+    expect(semi).toContain('Split at semicolons');
+    expect(semi).toContain('Import anyway');
+    expect(dialog(csvReport('\t'), () => {})).toContain('Split at tabs');
+  });
+
+  it('shows no offer without a handler, for a report that has no csv.delimiter item, or one that names no delimiter', () => {
+    expect(dialog(csvReport(';'))).not.toContain('Split at');
+    expect(dialog({ format: 'csv', items: [item('a')] }, () => {})).not.toContain('Split at');
+    const bare = { format: 'csv', items: [{ ...item('csv.delimiter'), delimiter: undefined }] } as ImportLossReport;
+    expect(dialog(bare, () => {})).not.toContain('Split at');
+  });
+});

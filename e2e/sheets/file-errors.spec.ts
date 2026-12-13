@@ -6,7 +6,7 @@ import { SheetsPage } from '../support/sheets';
 import { collectAlerts, collectPageErrors, fixture, openViaChooser } from '../support/file-io';
 import { dumpWorkbook } from '../support/sheets-dump';
 
-const OPEN = 'Open file (.xlsx, .csv)';
+const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 
 // Deterministic "random" junk so a failure reproduces.
 const junk = Buffer.from(Array.from({ length: 4096 }, (_, i) => (i * 7919 + 13) & 0xff));
@@ -77,7 +77,7 @@ test.describe('sheets: file open error states', () => {
     await expectRejected(
       page,
       fixture('notes.txt'),
-      /Unsupported file type: "\.txt"\. Open an \.xlsx or \.csv file\./
+      /Unsupported file type: "\.txt"\. Open an \.xlsx, \.csv or \.tsv file\./
     );
   });
 

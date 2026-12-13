@@ -143,3 +143,43 @@ describe('isImportError and csvTooLargeError', () => {
     expect(csvTooLargeError(5)).toMatchObject({ name: 'ImportError', code: 'size-limit', message: expect.stringMatching(/limit of 5 bytes/) });
   });
 });
+
+describe('CSV import and export with a delimiter', () => {
+  it('imports semicolon- and tab-separated text into columns when told the delimiter', () => {
+    const { wb, sheet } = freshSheet();
+    importFromCSV('name;qty;price\nWidget;10;2.5\n', sheet, { delimiter: ';' });
+    expect([0, 1, 2].map((c) => wb.getCellValue(undefined, 1, c))).toEqual(['Widget', 10, 2.5]);
+    const tab = freshSheet();
+    importFromCSV('a\tb\n"c\td"\te\n', tab.sheet, { delimiter: '\t' });
+    expect(tab.wb.getCellValue(undefined, 1, 0)).toBe('c\td');
+    expect(tab.wb.getCellValue(undefined, 1, 1)).toBe('e');
+  });
+
+  it('without a delimiter a semicolon file stays one column, as before', () => {
+    const { wb, sheet } = freshSheet();
+    importFromCSV('a;b\n', sheet);
+    expect(wb.getCellValue(undefined, 0, 0)).toBe('a;b');
+  });
+
+  it('inspects for the delimiter it will read with', () => {
+    expect(inspectCsv('a;b\n1;2\n').items[0]).toMatchObject({ id: 'csv.delimiter', delimiter: ';' });
+    expect(inspectCsv('a;b\n1;2\n', ';').items).toEqual([]);
+    expect(inspectCsv('﻿a,b\n', '\t').items[0]).toMatchObject({ delimiter: ',' });
+  });
+
+  it.each([',', ';', '\t'] as const)('exports the active sheet with %j, and reads it back as the same cells (quote-all or not)', (delimiter) => {
+    const { wb } = freshSheet();
+    wb.setCellValue(undefined, 0, 0, 'a;b');
+    wb.setCellValue(undefined, 0, 1, 'x\ty');
+    wb.setCellValue(undefined, 1, 0, 12.5);
+    wb.setCellValue(undefined, 1, 1, '=1+1');
+    for (const quoteAll of [false, true]) {
+      const text = exportToCSV(wb, undefined, { delimiter, quoteAll });
+      const back = freshSheet();
+      importFromCSV(text, back.sheet, { delimiter });
+      expect([back.wb.getCellValue(undefined, 0, 0), back.wb.getCellValue(undefined, 0, 1), back.wb.getCellValue(undefined, 1, 0)]).toEqual(['a;b', 'x\ty', 12.5]);
+      // the formula text is a plain string cell (guarded on the way out), never evaluated
+      expect(back.wb.getCellValue(undefined, 1, 1)).toBe(wb.getCellValue(undefined, 1, 1) === 2 ? 2 : "'=1+1");
+    }
+  });
+});

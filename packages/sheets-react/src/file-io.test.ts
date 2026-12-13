@@ -22,8 +22,8 @@ function asFile(data: Uint8Array | string, name: string): File {
 }
 
 describe('sheets file I/O', () => {
-  it('offers XLSX and CSV downloads', () => {
-    expect(SHEETS_EXPORT_FORMATS.map((f) => f.id)).toEqual(['xlsx', 'csv']);
+  it('offers XLSX and the CSV family (comma, semicolon, every field quoted, tab) for download', () => {
+    expect(SHEETS_EXPORT_FORMATS.map((f) => f.id)).toEqual(['xlsx', 'csv', 'csv-semicolon', 'csv-quoted', 'tsv']);
   });
 
   it('exports CSV with a sanitized file name', async () => {
@@ -164,6 +164,113 @@ describe('sheets file I/O: unsafe files', () => {
     await expect(importWorkbookFile(wb, big)).rejects.toThrow(/over the limit of 100 MB/);
     await expect(inspectWorkbookFile(big)).rejects.toMatchObject({ code: 'size-limit' });
     expect(wb.getSheet().getCell(1, 0)?.value).toBe('Pens');
+  });
+});
+
+describe('CSV and TSV export and import options', () => {
+  const sample = (): WorkbookImpl => {
+    const wb = makeWorkbook();
+    wb.getSheet().setCellValue(2, 0, 'a;b');
+    wb.getSheet().setCellValue(2, 1, '=1+1');
+    return wb;
+  };
+
+  it('exports with the delimiter and quoting of the format, a name and a type that fit', async () => {
+    const semi = await exportWorkbookFile(sample(), 'csv-semicolon', 'Q');
+    expect(semi).toMatchObject({ fileName: 'Q.csv', mimeType: 'text/csv;charset=utf-8', data: 'Item;Cost\nPens;12\n"a;b";\'=1+1' });
+    const tsv = await exportWorkbookFile(sample(), 'tsv', 'Q');
+    expect(tsv).toMatchObject({ fileName: 'Q.tsv', mimeType: 'text/tab-separated-values;charset=utf-8', data: 'Item\tCost\nPens\t12\na;b\t\'=1+1' });
+    const quoted = await exportWorkbookFile(sample(), 'csv-quoted', 'Q');
+    expect(quoted.data).toBe('"Item","Cost"\n"Pens","12"\n"a;b","\'=1+1"');
+  });
+
+  it('lets the export options override the format (a semicolon file under a .csv name, quote-all on a tsv)', async () => {
+    expect((await exportWorkbookFile(sample(), 'csv', 'Q', { csv: { delimiter: ';' } })).data).toBe('Item;Cost\nPens;12\n"a;b";\'=1+1');
+    expect((await exportWorkbookFile(sample(), 'tsv', 'Q', { csv: { quoteAll: true } })).data).toBe('"Item"\t"Cost"\n"Pens"\t"12"\n"a;b"\t"\'=1+1"');
+  });
+
+  it('opens a .tsv split at tabs, and a .csv at commas unless told another delimiter', async () => {
+    const tsv = new WorkbookImpl('t', 'T');
+    await importWorkbookFile(tsv, asFile('a\tb\n"c\td"\t2\n', 'data.tsv'));
+    expect([tsv.getSheet().getCell(0, 1)?.value, tsv.getSheet().getCell(1, 0)?.value, tsv.getSheet().getCell(1, 1)?.value]).toEqual(['b', 'c\td', 2]);
+    const semi = new WorkbookImpl('s', 'S');
+    await importWorkbookFile(semi, asFile('a;b\n1;2\n', 'data.csv'), { csvDelimiter: ';' });
+    expect([semi.getSheet().getCell(0, 1)?.value, semi.getSheet().getCell(1, 1)?.value]).toEqual(['b', 2]);
+  });
+
+  it('reads a UTF-8 or UTF-16 file by its byte order mark, and UTF-16 without one', async () => {
+    const utf16 = (text: string, le: boolean, bom: boolean): Uint8Array => {
+      const out: number[] = bom ? (le ? [0xff, 0xfe] : [0xfe, 0xff]) : [];
+      for (const c of text) out.push(...(le ? [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8] : [c.charCodeAt(0) >> 8, c.charCodeAt(0) & 255]));
+      return Uint8Array.from(out);
+    };
+    const files: Array<[string, Uint8Array]> = [
+      ['utf8-bom', Uint8Array.from([0xef, 0xbb, 0xbf, ...Buffer.from('é,b\n1,2\n')])],
+      ['utf16le-bom', utf16('é,b\n1,2\n', true, true)],
+      ['utf16be-bom', utf16('é,b\n1,2\n', false, true)],
+      ['utf16le', utf16('é,b\n1,2\n', true, false)],
+      ['utf16be', utf16('é,b\n1,2\n', false, false)],
+    ];
+    for (const [name, bytes] of files) {
+      const wb = new WorkbookImpl(name, name);
+      const { loss } = await importWorkbookFile(wb, asFile(bytes, `${name}.csv`));
+      expect([wb.getSheet().getCell(0, 0)?.value, wb.getSheet().getCell(0, 1)?.value, wb.getSheet().getCell(1, 1)?.value]).toEqual(['é', 'b', 2]);
+      expect(loss.items).toEqual([]);
+    }
+  });
+
+  it('accepting the delimiter the report offered opens the file in columns, and the report that comes back no longer has csv.delimiter', async () => {
+    for (const [text, delimiter] of [['a;b\n1;2\n', ';'], ['a\tb\n1\t2\n', '\t']] as const) {
+      const asked: Array<{ items: Array<{ id: string; delimiter?: string }> }> = [];
+      const wb = new WorkbookImpl('w', 'W');
+      const { loss } = await importWorkbookFile(wb, asFile(text, 'd.csv'), {
+        confirmLoss: (report) => {
+          asked.push(report);
+          return { delimiter: report.items[0].delimiter as ';' | '\t' };
+        },
+      });
+      expect(asked[0].items.map((i) => [i.id, i.delimiter])).toEqual([['csv.delimiter', delimiter]]);
+      expect([wb.getSheet().getCell(0, 1)?.value, wb.getSheet().getCell(1, 1)?.value]).toEqual(['b', 2]);
+      expect(loss).toEqual({ format: 'csv', items: [] });
+    }
+  });
+
+  it('importing anyway leaves a semicolon file in one column and keeps the csv.delimiter item; an unknown delimiter in the answer is not used', async () => {
+    for (const answer of [true, { delimiter: 'x' as ';' }]) {
+      const wb = new WorkbookImpl('w', 'W');
+      const { loss } = await importWorkbookFile(wb, asFile('a;b\n1;2\n', 'd.csv'), { confirmLoss: () => answer });
+      expect(wb.getSheet().getCell(0, 0)?.value).toBe('a;b');
+      expect(loss.items.map((i) => i.id)).toEqual(['csv.delimiter']);
+    }
+  });
+
+  it('an accepted delimiter in a shared workbook keeps the room note in the report', async () => {
+    const room = { getCollabHandle: () => ({}), _assertRoomReplaceable: () => undefined, setData: () => undefined, _mirrorLoadToRoom: () => undefined, id: 'r', name: 'R' } as unknown as WorkbookImpl;
+    const { loss } = await importWorkbookFile(room, asFile('a;b\n', 'd.csv'), { replaceSharedWorkbook: true, confirmLoss: () => ({ delimiter: ';' }) });
+    expect(loss.items.map((i) => i.id)).toEqual(['xlsx.package.roomReplaced']);
+  });
+
+  it('a falsy answer (a host that returns nothing) declines', async () => {
+    const wb = makeWorkbook();
+    await expect(importWorkbookFile(wb, asFile('a,b\n', 'd.csv'), { confirmLoss: () => undefined as unknown as boolean })).rejects.toMatchObject({ code: 'declined' });
+    expect(wb.getSheet().getCell(1, 0)?.value).toBe('Pens');
+  });
+
+  it('inspects a .tsv for tabs and a .csv for the delimiter asked, and refuses a .tsv over the size limit like a .csv', async () => {
+    expect((await inspectWorkbookFile(asFile('a\tb\n1\t2\n', 'd.tsv'))).items).toEqual([]);
+    expect((await inspectWorkbookFile(asFile('a,b\n1,2\n', 'd.tsv'))).items[0]).toMatchObject({ id: 'csv.delimiter', delimiter: ',' });
+    expect((await inspectWorkbookFile(asFile('a;b\n1;2\n', 'd.csv'), { csvDelimiter: ';' })).items).toEqual([]);
+    const big = asFile('a', 'big.tsv');
+    Object.defineProperty(big, 'size', { value: 100 * 1024 * 1024 + 1 });
+    await expect(importWorkbookFile(makeWorkbook(), big)).rejects.toMatchObject({ code: 'size-limit' });
+  });
+
+  it('names the three accepted types when a file is none of them', async () => {
+    await expect(importWorkbookFile(makeWorkbook(), asFile('x', 'a.txt'))).rejects.toThrow('Open an .xlsx, .csv or .tsv file.');
+    await expect(inspectWorkbookFile(asFile('x', 'a.txt'))).rejects.toThrow('Open an .xlsx, .csv or .tsv file.');
+    // (a name with no extension at all)
+    await expect(importWorkbookFile(makeWorkbook(), asFile('x', 'noextension'))).rejects.toThrow('Unsupported file type: ".?"');
+    await expect(inspectWorkbookFile(asFile('x', 'noextension'))).rejects.toThrow('Unsupported file type: ".?"');
   });
 });
 
