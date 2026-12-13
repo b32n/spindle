@@ -76,7 +76,7 @@ public API and drives formula autocomplete in the React editors.
 Syntax is handled by two modules: `tokenizer.ts` (references are recognised
 as single tokens, because their meaning depends on their neighbours: `A:A`,
 `1:1`, `Sheet1:Sheet3!`, `A1#`) and `syntax.ts` (a precedence-climbing parser
-with Excel's operator order, see [Formula syntax](#formula-syntax)). A formula
+with the operator order described there, see [Formula syntax](#formula-syntax)). A formula
 that does not parse is reported with an `#ERROR! <message>` value that names the
 offending token and its position; the engine no longer reads unparseable text
 as a string.
@@ -126,7 +126,7 @@ Reference and literal forms:
 An unquoted sheet name is read as words of letters, digits, `_` and `.` joined by
 single spaces (`Q1 Data!A1`, `My Sheet!A1`, `2024!A1`), as earlier versions did, but
 only where an operand starts (not after an operand, `:` or a sheet prefix) and never
-inside a span; Excel itself always quotes these names, and the engine prints them
+inside a span; the engine prints them
 quoted (`'Q1 Data'!A1`). `A1 Sheet2!B2` at the start of an operand is therefore the
 sheet "A1 Sheet2", and a span of such sheets needs quotes (`'Q1 Data:Q2 Data'!A1`).
 Array-constant errors are tagged in the AST, so `{#N/A}` (an error) and `{"#N/A"}`
@@ -156,8 +156,8 @@ value. Every whole column on a sheet therefore has the same height, so
 empty column gives blanks, not an error. The bounded axis keeps its nominal size
 (`A:C` is three columns), except that a span of more than 1,024 columns or rows
 (`A:XFD`, `1:1048576`) is trimmed to the used range as well, so such a range costs
-what the data costs. One known difference from Excel: `COUNTIF(A:A,"")` counts the
-blanks inside the used range only (Excel counts the whole column). Shape functions use the
+what the data costs. `COUNTIF(A:A,"")` counts the
+blanks inside the used range only, not the whole column (Excel is believed to count the whole column; not checked in Excel). Shape functions use the
 nominal size: `ROWS(A:A)` is 1,048,576, `COLUMNS(1:1)` is 16,384, `COUNTBLANK`
 counts blanks out of the nominal size, and `INDEX(A:A,500)` indexes the full
 column (a blank, not `#REF!`, past the data).
@@ -179,12 +179,12 @@ it touches.
 | Delete columns | keeps its surviving columns (`A:C` with column C deleted is `A:B`); `#REF!` only when every column of the range is deleted | unchanged | keep their surviving columns; a single cell in a deleted column, or a range whose columns are all deleted, is `#REF!` | not moved |
 | Copy / fill | relative columns move (`A:A` one column right is `B:B`), `$A:$A` stays, rows never change | relative rows move (`1:1` one row down is `2:2`), `$1:$1` stays | as before (`@` and `#` operands move with the cell) | relative positions move with the copy; sheets stay |
 | Rename a sheet | the prefix follows | the prefix follows | the prefix follows | both end names follow; the span is quoted when needed (`'First one:Last'!A1`) |
-| Delete a sheet | `#REF!` if it is the referenced sheet | `#REF!` | `#REF!` | an end sheet moves **inward** (Excel's rule); deleting a sheet inside the span just drops it from the total; a span left with only the deleted sheet is `#REF!` |
+| Delete a sheet | `#REF!` if it is the referenced sheet | `#REF!` | `#REF!` | an end sheet moves **inward** (a self-authored expectation, not checked in Excel); deleting a sheet inside the span just drops it from the total; a span left with only the deleted sheet is `#REF!` |
 | Reorder sheets | | | | the span is read from the live order |
 | Add a sheet | | | | included only if it lands between the end sheets (a new sheet is appended after the last) |
 
 Deleting rows or columns that overlap a range keeps the surviving rows or
-columns, as Excel does (`A2:A5` with row 5 deleted is `A2:A4`, with row 2
+columns (the engine's rule, not checked in Excel: `A2:A5` with row 5 deleted is `A2:A4`, with row 2
 deleted `A2:A4`, with rows 4 to 9 deleted `A2:A3`); the range is `#REF!` only
 when every one of its rows (or columns) is deleted, and a single-cell reference
 into a deleted row or column is always `#REF!`. Inserting before the first row
@@ -220,7 +220,7 @@ On a change, `collectDirty` walks the transitive dependents (plus every
 volatile cell) and records the dependency edges among them.
 `topologicalOrder` (Kahn's algorithm) then orders that set so each cell is
 recomputed **exactly once**, dependencies before dependents; any cell in, or
-downstream of, a cycle: the cells on the cycle evaluate to `0`, as in Excel, and the workbook emits a `circularReference` event listing the cells on the cycle. `workbook.setCircularReferenceMode('ref')` makes them `#REF!` instead; `'error'` shows the diagnostic `#CIRCULAR!` token. `#CIRCULAR!` is never written to XLSX.
+downstream of, a cycle: the cells on the cycle evaluate to `0` (not checked against Excel), and the workbook emits a `circularReference` event listing the cells on the cycle. `workbook.setCircularReferenceMode('ref')` makes them `#REF!` instead; `'error'` shows the diagnostic `#CIRCULAR!` token. `#CIRCULAR!` is never written to XLSX.
 
 ## Dynamic arrays (spill)
 
@@ -233,11 +233,11 @@ collaboration CRDT — each client recomputes it from the anchor formula. A
 target cell that already holds content yields `#SPILL!`.
 
 **Legacy formulas and `@`.** A formula an .xlsx file saved without the array or dynamic-array mark is a legacy one: where it uses a range of several
-cells as an operand of its own operators (`=A1:A3*2`, `=-A1:A3`, `=A1:A3&"x"`), Excel takes the one cell of the range in the formula's row (a column
-range) or column (a row range), and `#VALUE!` when the formula is outside the range. The import does the same by writing the `@` Excel 365 shows
+cells as an operand of its own operators (`=A1:A3*2`, `=-A1:A3`, `=A1:A3&"x"`), Excel is believed to take (not checked in Excel) the one cell of the range in the formula's row (a column
+range) or column (a row range), and `#VALUE!` when the formula is outside the range. The import does the same by writing the `@` that Excel 365 is believed to show (not checked in Excel)
 (`=@A1:A3*2`; in a shared formula each cell gets its own range, `G3` reading `A2:A4` shows `=@A2:A4`). The export takes that `@` out again: a formula written without
-`t="array"` and `cm` has the bare range in the file (`A1:A3*2`), because Excel applies the same intersection to it, in Excel 2016, 365 and LibreOffice, and the old
-`_xlfn.SINGLE(A1:A3)` would show `#NAME?` in Excel 2016. The same holds for a formula typed in the editor as `=@A1:A3*2`. A TYPED `@` before anything else keeps `_xlfn.SINGLE(...)`
+`t="array"` and `cm` has the bare range in the file (`A1:A3*2`), because Excel is believed to apply the same intersection to it (not checked in Excel), and the old
+`_xlfn.SINGLE(A1:A3)` is believed to show `#NAME?` in Excel 2016. The same holds for a formula typed in the editor as `=@A1:A3*2`. A TYPED `@` before anything else keeps `_xlfn.SINGLE(...)`
 (`@INDEX(...)`, `@A1#`, a name or a table reference, a typed `@` where the rule would not intersect, and any `@` in a formula that is written as a dynamic array, where a bare range would spill); an `@` the import added never does.
 Structural edits shift the references inside `@A1:A3*2` like any other (the `@` stays).
 
@@ -260,7 +260,7 @@ Excel's reading of a legacy formula; they are used only where they leave the ent
 `AGGREGATE` (arguments 2 and on), `CONCAT`, `TEXTJOIN`, `IFS`, `SWITCH`, `MAXIFS`, `MINIFS`, `SEQUENCE`, `UNIQUE`, `SORT`, `SORTBY` (every argument), `FILTER` (1st and 3rd), `XLOOKUP` and `XMATCH` (all but the 2nd), `TRANSPOSE` (LibreOffice's row `TRANSPOSE { VO }` says a value; the first S8b round used it, and it is reverted to the safe side: a legacy array formula `{=TRANSPOSE(A1:A3)}` always has `t="array"` and is never rewritten, so only a cell without the array mark is affected, where nothing is added, as before S8b), and `SPLIT` (not an Excel function and not in LibreOffice's table). The list is
 `UNVERIFIED` in `arg-classes.ts`.
 
-**Unverified positions: decision.** On Bharat's decision of 2026-12-03 (option a), the `UNVERIFIED` positions above are left as before S8b (no `@`), and they are PENDING a check in real Excel: nothing here has been run in Excel. A follow-up PR adjusts the classes if Excel shows an `@` at any of them. Two sourced groups (and `TRANSPOSE`, above) are doubtful and are to be checked in Excel too: the add-in `{ RR }` functions that now let a bare range through (`EDATE`, `EOMONTH`, `WEEKNUM`, `YEARFRAC`, `MROUND`, `QUOTIENT`, `RANDBETWEEN`, `FACTDOUBLE`, `SQRTPI`, `ISEVEN`, `ISODD`, `EFFECT`, `NOMINAL`, `NETWORKDAYS`, `WORKDAY`, `XNPV` first, `XIRR` third, `FVSCHEDULE` first), and the `IF` branches and `CHOOSE` values (derived from their return class, not a table entry).
+**Unverified positions: project decision.** In PR #278 (S8b, option a; the map and its test are `arg-classes.ts` and `arg-classes.test.ts`), the `UNVERIFIED` positions above are left as before S8b (no `@`), and they are PENDING a check in real Excel: nothing here has been run in Excel. A follow-up PR adjusts the classes if Excel shows an `@` at any of them. Two sourced groups (and `TRANSPOSE`, above) are doubtful and are to be checked in Excel too: the add-in `{ RR }` functions that now let a bare range through (`EDATE`, `EOMONTH`, `WEEKNUM`, `YEARFRAC`, `MROUND`, `QUOTIENT`, `RANDBETWEEN`, `FACTDOUBLE`, `SQRTPI`, `ISEVEN`, `ISODD`, `EFFECT`, `NOMINAL`, `NETWORKDAYS`, `WORKDAY`, `XNPV` first, `XIRR` third, `FVSCHEDULE` first), and the `IF` branches and `CHOOSE` values (derived from their return class, not a table entry).
 
 **What the import marks as a legacy formula**: a cell of the file's `<f>` that is not `t="array"` (so not a legacy array formula, and not a dynamic array: those have `cm`
 and `t="array"`), after its text is read in the editor's form; the `@` is written into the formula text of the cell, once, on import. A formula typed in the editor is not changed: it keeps dynamic-array
@@ -306,8 +306,8 @@ batch-A cases of `fixtures/xlsx/generators/conformance_cases.py` and the batch-B
 LibreOffice 25.2 computes when it recalculates the authored workbook.
 `python3 -I fixtures/xlsx/generators/build_conformance_oracle.py` regenerates it
 (run locally; CI never runs LibreOffice). Where LibreOffice differs from Excel
-(for example it reports an invalid argument as `#VALUE!` where Excel gives
-`#NUM!`) the row carries the documented Excel value, tagged `excel: true,
+(for example it reports an invalid argument as `#VALUE!` where Excel is
+believed to give `#NUM!`) the row carries the documented Excel value, tagged `excel: true,
 unverified: true`, with LibreOffice's value and the reason in `note`.
 `formula-conformance-oracle.test.ts` runs every row through the engine (numbers
 to a relative 1e-9, text exactly, errors by code); rows the engine cannot pass yet
@@ -320,7 +320,7 @@ probe rows are in `KNOWN_FAILING`. A row tagged `unverified` without `excel` kee
 
 ### Omitted arguments
 
-The parser skips an empty argument (`F(1,,2)`) for most functions. For the ones where Excel gives an omitted argument its default and
+The parser skips an empty argument (`F(1,,2)`) for most functions. For the ones where Excel is believed (not checked in Excel) to give an omitted argument its default and
 the position matters (`INDEX(A1:C3,,2)`, `NUMBERVALUE(a,,",")`, `WORKDAY.INTL(a,b,,holidays)`, `XIRR(v,d,)`), the names in
 `functions/omittable.ts` keep a placeholder node (a `number` node whose value is `undefined`) so that the later arguments keep their
 places; the function sees `undefined`, as for an argument left off the end, and the stable AST writes it back as nothing. A leading `_xlfn.` is
@@ -335,25 +335,25 @@ endpoints (`INDEX(A1:C3,0,2):INDEX(A1:C3,0,3)`). A negative index is `#VALUE!`, 
 
 ### Array and finance, batch B
 
-`TRANSPOSE` (`array-ext.ts`) is the one dynamic-array shaper with a LibreOffice oracle; an empty cell passing through reads 0, as in Excel. In the
+`TRANSPOSE` (`array-ext.ts`) is the one dynamic-array shaper with a LibreOffice oracle; an empty cell passing through reads 0 (the LibreOffice oracle row; Excel not checked). In the
 `formulas-core` fixture each dynamic-array probe sits in a column of its own, so its spill has room (the first version put them in one column, where each
 spill was blocked by the next probe and the values golden counted that as a mismatch).
 
 `XIRR` runs Newton's method from the guess (default 10%); when that fails to converge, leaves the domain or stops on a flat tail
 (a root a hair above -100% is `#NUM!`), it scans rates `e^s - 1` from -100% to 10^10 for a sign change (compared as signs) and bisects the
-bracket nearest the guess. This is a deliberate superset of Excel, whose Newton iteration gives up with `#NUM!` (or a near-zero rate) in some
-cases where a root exists; with several roots the answer depends on the guess, as in Excel. `XNPV` and `XIRR` need dates that are not negative
+bracket nearest the guess. This is a deliberate superset of what Excel is believed to do (a Newton iteration that gives up with `#NUM!` or a near-zero rate in some
+cases where a root exists; not checked in Excel); with several roots the answer depends on the guess. `XNPV` and `XIRR` need dates that are not negative
 and do not precede the first one and, for `XIRR`, a positive and a negative cash flow (`#NUM!` otherwise). `DDB` uses the closed form
-`max(cost*(1-factor/life)^k, salvage)` per period, which matches Excel's period loop.
+`max(cost*(1-factor/life)^k, salvage)` per period.
 
 ### The 1900 calendar
 
-Date functions follow Excel's 1900 date system, in which 29 February 1900 exists (serial 60), 1900-01-01 is serial 1 and serial 0 is
+Date functions follow the ECMA-376 1900 date system, in which 29 February 1900 exists (serial 60), 1900-01-01 is serial 1 and serial 0 is
 "1900-01-00": `DATE` (including overflow, `DATE(1900,2,30)` is 61 and `DATE(1900,3,0)` is 60), `EDATE`, `EOMONTH`, `DATEDIF`, `YEAR`, `MONTH`, `DAY` (`DAY(60)` is 29,
 `DAY(0)` is 0) and the batch-B date functions read and write serials through `number-format/dates.ts`, so
-`DAYS(DATE(1900,3,1),DATE(1900,2,28))` is 2 as in Excel (LibreOffice has no such day and says 1; those rows are tagged in the oracle).
+`DAYS(DATE(1900,3,1),DATE(1900,2,28))` is 2 (a self-authored expectation, not checked in Excel; LibreOffice has no such day and says 1; those rows are tagged in the oracle).
 `YEARFRAC` basis 1 counts 1900 as a leap year for consistency with that calendar; Excel's own behaviour there is unverified (tagged row).
 
 ## Function Reference
 
-The full list, by category, with each function's signature and the evidence for its Excel parity, is [functions.md](functions.md).
+The full list, by category, with each function's signature and its oracle evidence, is [functions.md](functions.md).

@@ -1,14 +1,24 @@
 # Real-Time Collaboration
 
 Spindle documents, spreadsheets, and slide decks can sync live between users.
-The collaboration layer is built on [Yjs](https://yjs.dev) (a CRDT), but the
-library never exposes Yjs to you directly — you work with a small
-transport interface and an `attachCollab` call.
+The collaboration layer is built on [Yjs](https://yjs.dev) (a CRDT). You
+connect a document with a small transport interface and an `attachCollab`
+call; the handle `attachCollab` returns also exposes the `Y.Doc` itself
+(`ydoc`, see below).
+
+What the repository tests: the Playwright scenarios S-COL-01 to S-COL-08
+(sheets), D-COL-01 to D-COL-07 and D-COL-10 to D-COL-14 (docs) and
+SL-COL-01 to SL-COL-07 (slides) in `e2e/*/collab.spec.ts` and
+`e2e/docs/revisions-collab.spec.ts` (two browsers in one room: edits appear on
+the other side, concurrent edits to different places and to the same place end
+in one identical state, a late joiner receives the current state, rooms are
+isolated), and the unit tests in each core's `src/collab/` folder. Those are the evidence; nothing here is a proof of the
+merge rules beyond them.
 
 ## Design in one paragraph
 
-Every collaborative session has a **Y.Doc** (the merge-conflict-free shared
-state) and a **`CollabProvider`** (a transport that moves opaque bytes
+Every collaborative session has a **Y.Doc** (the shared state, a Yjs CRDT)
+and a **`CollabProvider`** (a transport that moves opaque bytes
 between peers). The library owns the Y.Doc; you supply the provider. The
 provider never inspects payloads, so a host can wrap a provider to encrypt
 them (see [An example encrypting provider](#an-example-encrypting-provider)).

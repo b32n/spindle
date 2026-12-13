@@ -2,6 +2,8 @@
 
 This guide explains how to extend Spindle with new features, formula functions, export formats, collaboration providers, and custom rendering.
 
+The code samples in this guide are sketches. They are not compiled or tested, and some names in them may not exist in the source: check each against the source before you copy it.
+
 ## Adding New Features
 
 ### Feature Architecture
@@ -166,90 +168,7 @@ importFromMyFormat(data: string, sheetId?: string): void {
 
 ## Adding New Collaboration Providers
 
-### Provider Implementation
-
-Implement the CollaborationProvider interface:
-
-```typescript
-// packages/sheets-core/src/collaboration/my-provider.ts
-export class MyCollaborationProvider implements CollaborationProvider {
-  private handlers: Map<string, Set<(data: unknown) => void>> = new Map();
-
-  async connect(workbookId: string): Promise<void> {
-    // Establish connection to your backend
-    await this.connectToMyService(workbookId);
-    this.setupEventListeners();
-  }
-
-  disconnect(): void {
-    // Clean up connections
-    this.disconnectFromMyService();
-    this.handlers.clear();
-  }
-
-  on(event: 'change' | 'presence' | 'cursor', handler: (data: unknown) => void): () => void {
-    if (!this.handlers.has(event)) {
-      this.handlers.set(event, new Set());
-    }
-    this.handlers.get(event)!.add(handler);
-
-    return () => {
-      this.handlers.get(event)?.delete(handler);
-    };
-  }
-
-  emit(event: 'change' | 'presence' | 'cursor', data: unknown): void {
-    // Send data to your backend
-    this.sendToMyService(event, data);
-  }
-
-  getPresences(): Presence[] {
-    // Return current user presences
-    return this.currentPresences;
-  }
-
-  private setupEventListeners(): void {
-    // Listen for remote changes from your backend
-    this.myService.on('remoteChange', (operation: CollaborationOperation) => {
-      this.notifyHandlers('change', operation);
-    });
-
-    this.myService.on('presenceUpdate', (presence: Presence) => {
-      this.notifyHandlers('presence', presence);
-    });
-  }
-
-  private notifyHandlers(event: string, data: unknown): void {
-    const eventHandlers = this.handlers.get(event);
-    if (eventHandlers) {
-      for (const handler of eventHandlers) {
-        try {
-          handler(data);
-        } catch (error) {
-          console.error('Error in collaboration handler:', error);
-        }
-      }
-    }
-  }
-}
-```
-
-### Operation Transformation
-
-For advanced collaboration, implement operational transformation:
-
-```typescript
-private transformOperation(
-  localOp: CollaborationOperation,
-  remoteOp: CollaborationOperation
-): CollaborationOperation {
-  // Transform operations to handle conflicts
-  if (this.isConcurrent(localOp, remoteOp)) {
-    return this.resolveConflict(localOp, remoteOp);
-  }
-  return localOp;
-}
-```
+A provider implements `CollabProvider` (`packages/shared/src/collaboration/types.ts`): `connect(roomId)`, `disconnect()`, `send(channel, payload)` and `onMessage(channel, handler)` over two channels, `'doc'` and `'awareness'`, with opaque `Uint8Array` payloads, plus an optional `getStatus()` and `onStatusChange()`. The interface, the transports in the repository and what the room checks on `attachCollab` are described in [collaboration.md](../../collaboration.md). A provider does not transform operations: merging is done by the Yjs document inside the library, so there is nothing to implement for conflicts.
 
 ## Customizing Rendering
 
@@ -457,14 +376,16 @@ test('workbook integrates my feature', () => {
 });
 ```
 
-## Performance Considerations
+## Patterns for larger extensions
 
-### Memory Management
+These two patterns are suggestions; the repository has no benchmark for either.
 
-Be mindful of memory usage in extensions:
+### Reusing objects
+
+If your extension creates the same object many times, you can keep them in a map:
 
 ```typescript
-// Use object pooling for frequently created objects
+// Reuse objects that are created often
 const objectPool = new Map<string, MyObject>();
 
 function getPooledObject(key: string): MyObject {
@@ -540,7 +461,7 @@ Follow existing patterns:
 - Use TypeScript strict mode
 - Follow existing naming conventions
 - Use JSDoc comments for public APIs
-- Include comprehensive error handling
+- Handle the errors your code can raise (advice)
 - Write tests for all new functionality
 
 ### Pull Request Process
@@ -561,4 +482,4 @@ For breaking changes:
 3. Consider deprecation warnings
 4. Update examples and demos
 
-This guide provides the foundation for extending Spindle while maintaining code quality and architectural consistency.
+This guide is a starting point, not a full reference.

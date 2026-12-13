@@ -334,7 +334,7 @@ constructor(config: CanvasRendererConfig) {
 
 ### Font and Line Scaling
 
-All measurements are automatically scaled:
+A sketch of scaling a font size and a line width by the device pixel ratio (illustrative; these two helper names are not in the source):
 
 ```typescript
 private getScaledFontSize(baseSize: number): number {

@@ -4,7 +4,7 @@ This page explains how a spreadsheet is wired for real-time collaboration under 
 
 ## The binding
 
-Collaboration is built on [Yjs](https://yjs.dev), a CRDT. `WorkbookImpl` keeps a **`Y.Doc`** as the merge-conflict-free shadow of the workbook, and moves opaque bytes to peers through a **`CollabProvider`** — the library never talks to the network directly.
+Collaboration is built on [Yjs](https://yjs.dev), a CRDT. `WorkbookImpl` keeps a **`Y.Doc`** as the shared copy of the workbook (merged by Yjs; the tests are named in [collaboration.md](../../collaboration.md)), and moves opaque bytes to peers through a **`CollabProvider`** — the library never talks to the network directly.
 
 ```
 WorkbookImpl
