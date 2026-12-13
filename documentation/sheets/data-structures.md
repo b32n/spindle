@@ -1,6 +1,6 @@
 # Data Structures Reference
 
-This document provides comprehensive reference for all data structures and type definitions used throughout the Spindle library.
+This document is a reference for the data structures and type definitions of the Spindle library.
 
 ## Core Types
 
@@ -20,7 +20,7 @@ type CellValue = string | number | boolean | null;
 
 ### Cell
 
-Represents a single cell's complete state.
+Represents the state of a single cell.
 
 ```typescript
 interface Cell {
@@ -343,7 +343,7 @@ interface Workbook {
 
 ### WorkbookData
 
-Complete workbook serialization format.
+Workbook serialization format.
 
 Defined names (S8) are `{ name, scope?, refersTo, hidden?, comment? }`: `scope` is the id of the sheet the name is local to (absent: workbook), `refersTo` the text of
 the definition without `=` (`Sheet1!$A$1:$B$3`, `0.05`, `Sheet1!$A$1*Rate`, `SUM(Col)`), with every reference absolute and on a named sheet. A definition with a relative reference (`Sheet1!A1`: Excel reads it relative to the active cell) is never made absolute: a file's name is kept as text only (`evaluable: false`, written back as the file had it, a formula that uses it keeps its saved value), and one typed in the name manager is refused with the reason. (The print area and titles are the exception: nothing reads them relative to a cell, so `Sheet1!A1:B2`, how some programs write a print area, is read as `Sheet1!$A$1:$B$2`.) A sheet the definition names that is not in the workbook is refused when typed, and is `#REF!` when read from a file, a peer or saved data. The model reads each
@@ -417,7 +417,7 @@ interface SheetData {
 
 **Serialization Benefits:**
 - **Compact**: Only non-empty cells stored
-- **Efficient**: Style/format objects deduplicated
+- **Deduplicated**: Style/format objects are stored once in a pool
 - **Compatible**: Plain JSON format
 - **Version-safe**: Optional fields for backward compatibility
 
@@ -440,7 +440,7 @@ interface FormulaNode {
 
 ### FormulaGraph
 
-Manages formula dependencies for efficient recalculation.
+Manages formula dependencies for recalculation.
 
 ```typescript
 interface FormulaGraph {
@@ -498,7 +498,7 @@ type FilterCriteria =
 
 ### RenderState
 
-Complete state needed for canvas rendering.
+State needed for canvas rendering.
 
 ```typescript
 interface RenderState {
@@ -666,4 +666,4 @@ type ContextMenuType =
   | { type: 'column'; index: number; x: number; y: number };
 ```
 
-These data structures provide the foundation for the entire Spindle architecture, enabling efficient storage, rendering, and manipulation of spreadsheet data.
+These data structures are what the library uses to store, render and manipulate spreadsheet data.

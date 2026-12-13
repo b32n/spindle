@@ -1,6 +1,6 @@
 # Spindle
 
-High-performance spreadsheet, docs and slides libraries for React, optimized for performance and bundle size.
+Spreadsheet, docs and slides libraries for React.
 
 ## Inspiration
 
@@ -11,7 +11,7 @@ Existing solutions were either:
 - **Incomplete** supporting only one document type
 - **Proprietary or restrictive** with mixed licensing models
 
-This inspired me to create **Spindle**—a forever-free, open-source library that delivers the full editing experience you'd expect from commercial suites like Google Workspace or Microsoft Office, but built for developers who value performance, flexibility, and complete control over their tools.
+This inspired me to create **Spindle**—an open-source set of React libraries for spreadsheets, documents and presentations, free to use under the MIT licence, built for developers who want flexibility and control over their tools. Spindle opens and saves Excel, PowerPoint and Word files, and says what it cannot do with them: the import dialog lists what it cannot edit or keep before the file replaces your document, and the [compatibility page](documentation/compatibility.md) publishes what was measured (corpus size, losses per feature, known limits, the function list). Files we have not tested may differ. Macros are never run or kept, external links are never fetched, and encrypted and legacy binary files (`.xls`, `.ppt`, `.doc`) are not supported.
 
 ## Quick Start
 
@@ -206,36 +206,37 @@ export default MyDocumentEditor;
 ### Features Included
 
 **Spreadsheets:**
-- ✅ Virtual scrolling for performance
+- ✅ Virtual scrolling: the grid draws the visible range plus a small margin
 - ✅ Cell editing with keyboard navigation
-- ✅ Formula engine — 146 functions, dynamic arrays (spill), and topological recalculation
+- ✅ Formula engine — 229 functions ([the list](documentation/sheets/core/functions.md)), dynamic arrays (spill), and topological recalculation
 - ✅ Formula autocomplete with parameter help
 - ✅ Customizable dimensions and styling
 - ✅ Sparse data storage (only stores non-empty cells)
-- ✅ CSV and XLSX import/export, with Open / Download in the toolbar (`fileActions`)
+- ✅ CSV, TSV and XLSX import/export, with Open / Download in the toolbar (`fileActions`). Reads and writes `.xlsx`: values, formulas (229 functions), number formats, styles, merged cells, frozen panes, named ranges (some are kept as text, not calculated), comments, filters (some are kept but not applied), conditional formatting and data validation; the [compatibility page](documentation/compatibility.md) lists what is left out. Pivot tables, slicers, sparklines, images and charts are kept when you save, with one exception: a chart that no drawing holds is lost (the [compatibility page](documentation/compatibility.md) has the counts). Charts cannot be edited; images are shown, simple charts are drawn read only from their saved values, and the rest appear as placeholders.
 
 **Documents:**
-- ✅ True page layout with line-level pagination
+- ✅ Page layout with line-level pagination
 - ✅ Rich text formatting (bold, italic, fonts, colors)
 - ✅ Headers & footers with dynamic fields (page numbers, date)
 - ✅ Tables with cell formatting
 - ✅ Images (block and inline)
 - ✅ Undo/redo history
-- ✅ DOCX import/export, with Open / Download in the toolbar (`fileActions`)
+- ✅ DOCX import/export, with Open / Download in the toolbar (`fileActions`). Reads and writes `.docx`: text, styles, lists, tables, inline images, headers and footers, comments, tracked changes (changes inside a field result or around an image or note reference are not recorded), footnotes and endnotes, tables of contents and fields. Floating images, text boxes, charts, SmartArt, equations, repeating, data-bound and group content controls, right-to-left direction, tab stops and list number formats are not kept: the import dialog lists them, and they are lost when you save.
 
 **Slides:**
 - ✅ Element model: text, shapes, images, lines/connectors, and tables
-- ✅ Drag/resize/rotate at 60fps with smart-guide snapping
+- ✅ Drag/resize/rotate with smart-guide snapping
 - ✅ Themes & layouts with placeholder materialization
 - ✅ Present mode with keyboard nav and presenter view
+- ✅ PPTX import/export, with Open / Download in the toolbar (`fileActions`). Reads and writes `.pptx`: text, shapes, images, tables, layouts, themes and speaker notes. Charts, SmartArt, embedded objects, audio and video, animations and transitions are kept in the file when you save but are not editable; simple charts are drawn read only, animations and transitions are not played in the editor. Shape effects (shadows, glow), picture recolouring, sections, several slide masters, equations and WordArt are not kept; the import dialog lists them. There is no PDF export in the packages (a host can add one).
 - ✅ Element-anchored comments
 
 **Collaboration:**
 - ✅ Real-time multi-user editing for docs, sheets, and slides (Yjs CRDT)
 - ✅ Live remote cursors, selections, and presence
 - ✅ Pluggable transport — ships an in-memory and a WebSocket provider
-- ✅ Offline persistence (IndexedDB) — edits survive refresh/offline
-- ✅ Encryption-ready — opaque byte payloads wrap cleanly for E2EE
+- ✅ Optional IndexedDB mirror of the shared document (`persistenceKey`)
+- ✅ Provider payloads are opaque byte arrays, so a provider can be wrapped (the Collaboration Guide has an example wrapper that encrypts them; it is not shipped)
 
 ## 🤝 Real-Time Collaboration
 
@@ -259,14 +260,14 @@ await workbook.attachCollab(
 );
 ```
 
-Documents work identically (`document.attachCollab(...)`). The React
+Documents attach the same way (`document.attachCollab(...)`). The React
 editors render remote cursors and selections automatically — no extra
-wiring. Because `CollabProvider` payloads are opaque byte arrays,
-end-to-end encryption is a simple wrapping layer.
+wiring. `CollabProvider` payloads are opaque byte arrays, so a provider can be
+wrapped; the Collaboration Guide has an example that encrypts them.
 
 See the **[Collaboration Guide](./documentation/collaboration.md)** for
-transports, offline persistence, connection status, and a complete E2EE
-recipe. A reference relay server lives in
+transports, offline persistence, connection status, and an example
+encrypting provider. A reference relay server lives in
 [`examples/collab-server`](./examples/collab-server/).
 
 ## Development

@@ -14,7 +14,7 @@ deck.addElement(slide, { type: 'shape', shape: 'star5', x: 100, y: 100 });
 const json = deck.getData();   // plain JSON — author by hand or generate
 ```
 
-- **Immutable records + semantic events** — every mutation replaces the object and emits a typed event, so a React layer can subscribe at element granularity.
+- **Immutable records + semantic events** — a mutation replaces the object and emits a typed event, so a React layer can subscribe at element granularity.
 - **Collab is opt-in and lazy** — `deck.attachCollab(provider, identity)` loads the Yjs binding as a separate chunk (`@b32nio/spindle-slides-core/collab`); consumers who don't collaborate never load Yjs.
 - **Pure-JSON model** — `getData()` / `setData()` round-trip a `DeckData` object.
 

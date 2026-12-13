@@ -283,7 +283,7 @@ formula that reads a spilled cell stays in sync.
 
 ## Autocomplete and parameter help
 
-`analyzeFormula` (`formula-context.ts`) is a lightweight backward scanner —
+`analyzeFormula` (`formula-context.ts`) is a backward scanner —
 not the full parser — that inspects the in-progress formula text and the
 caret position to report the partial function-name token and/or the
 enclosing function call and argument index. Combined with the catalog, it

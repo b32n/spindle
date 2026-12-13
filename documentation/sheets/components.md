@@ -1,6 +1,6 @@
 # React Components Reference
 
-The sheets package provides a comprehensive set of React components for building spreadsheet interfaces.
+The sheets package provides a set of React components for building spreadsheet interfaces.
 
 ## Core Components
 
@@ -556,7 +556,7 @@ export const FormulaReferenceOverlay = memo(function FormulaReferenceOverlay(pro
 
 ### Memoization
 
-All components use `React.memo` for performance:
+Several components are wrapped in `memo`:
 
 ```typescript
 export const WorkbookCanvas = memo(function WorkbookCanvas(props) {
@@ -582,7 +582,7 @@ updateWorkbook(wb => {
 
 ### Ref-Based Communication
 
-Performance-critical communication uses refs:
+Some communication uses refs:
 
 ```typescript
 const editOverlayRef = useRef<EditOverlayRef>(null);
@@ -607,4 +607,4 @@ useEffect(() => {
 }, [workbook]);
 ```
 
-The component library provides a complete, performant React interface for spreadsheet functionality with consistent patterns and comprehensive features.
+The component library provides a React interface for the spreadsheet engine; the sections above describe each component.

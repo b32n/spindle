@@ -175,7 +175,7 @@ Frame props as individual Y.Map keys → concurrent move/rotate/z-reorder on one
 1. **Scaffolding + model + static render** — packages (copy docs-core rollup dual-entry pattern verbatim, sheets jest config), root build-script order, DeckImpl CRUD + events + getData/setData, fractional-index, all types, themes/layouts, StaticRichText, SlideView/ElementView (all 4 element types incl. SVG presets), read-only filmstrip + zoom stage, demo shell w/ hardcoded deck.
    *Exit*: root build/type-check/test green; round-trip + fractional-index + mutator/event tests; demo renders 3-slide deck at multiple zooms.
 2. **Selection + transforms** — pointer/marquee selection, gesture controller + node registry, move/resize/rotate, snapping + guides, z-order, align/distribute, group/ungroup, snapshot undo, shortcuts, clipboard, context menu, insert from toolbar.
-   *Exit*: geometry/transform/snapping/align/z/group unit tests (anchor-invariance property tests); 60fps drag w/ 50 elements (no React commits during move); undo covers every op.
+   *Exit*: geometry/transform/snapping/align/z/group unit tests (anchor-invariance property tests); drag w/ 50 elements (no React commits during move); undo covers every op.
 3. **Rich text** — schema + model helpers, RichTextEditor lifecycle, toolbar live+idle formatting, NotesPanel.
    *Exit*: PM JSON round-trip + applyMarkToDoc tests (node env); no layout jump entering/exiting edit; IME-safe; **zoom decision checkpoint**: test PM at 50/100/200%, fall back to CSS `zoom` property if `transform: scale` coordinate math misbehaves.
 4. **Deck features → usable single-user product** — layout gallery + placeholder materialization, theme picker, slide backgrounds, filmstrip DnD reorder, PresentMode, PDF export, deep duplicate-slide.

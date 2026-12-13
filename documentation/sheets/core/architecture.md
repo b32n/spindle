@@ -2,7 +2,7 @@
 
 This page covers the spreadsheet architecture end to end: first the framework-agnostic **core package** — the data model, storage, and business logic — and then the **React layer** that renders it. For a high-level tour and the design principles, start with the **[Overview](../overview.md)**.
 
-The core package implements the fundamental spreadsheet data model and business logic, designed to be framework-agnostic and optimized for performance.
+The core package implements the fundamental spreadsheet data model and business logic, designed to be framework-agnostic. Cells are stored sparsely (`CellMap` over `BlockedMap`); no benchmark is published.
 
 ## Workbook and Sheet Models
 
@@ -65,7 +65,7 @@ The sheet configuration includes:
 
 ### Cell Key Format
 
-Cells are stored using a string key format `"row:col"` for efficient Map-based storage:
+Cells are stored using a string key format `"row:col"` for Map-based storage:
 
 ```typescript
 // packages/sheets-core/src/utils/cell-key.ts
@@ -81,10 +81,10 @@ export function parseCellKey(key: string): { row: number; col: number } {
 
 This approach provides:
 
-- **Memory efficiency**: Only non-empty cells consume memory
-- **Fast lookups**: O(1) access time
+- **Sparse storage**: Only non-empty cells have an entry
+- **Lookups by key**: cells are read through `BlockedMap`, a blocked sparse store that has a bounded fallback for hostile keys
 - **Serialization compatibility**: String keys work well with JSON
-- **Range operations**: Easy iteration over cell ranges
+- **Range operations**: Cell ranges are iterated by row and column
 
 ### Cell Structure
 
@@ -107,7 +107,7 @@ Cell values are stored as raw data, with formulas parsed separately.
 
 ### Style Pool
 
-Styles are pooled to reduce memory usage and enable efficient rendering:
+Styles are pooled so that identical styles are stored once:
 
 ```typescript
 // packages/sheets-core/src/style-pool.ts
@@ -130,10 +130,10 @@ export class StylePool {
 
 Benefits:
 
-- **Memory sharing**: Identical styles share the same object
-- **Serialization efficiency**: Style objects are not duplicated
-- **Fast comparison**: Style keys enable quick equality checks
-- **Render optimization**: Style pooling reduces DOM/CSS operations
+- **Shared objects**: Identical styles share the same object
+- **Serialization**: Style objects are written once, not per cell
+- **Comparison by key**: styles with the same properties get the same key (`StylePool.getStyleKey`)
+- **Shared styles**: cells refer to pooled style objects
 
 ### Format Pool
 
@@ -281,7 +281,7 @@ undo(): boolean {
 
 ### WorkbookData Format
 
-The serialization format is optimized for size and compatibility:
+The serialization format:
 
 ```typescript
 interface WorkbookData {
@@ -315,7 +315,7 @@ interface SheetData {
 ### Serialization Benefits
 
 - **Compact**: Only non-empty cells are stored
-- **Efficient**: Style/format objects are deduplicated
+- **Deduplicated styles**: Style/format objects are stored once in a pool (`style-pool.ts`)
 - **Compatible**: Plain JSON format works across platforms
 - **Version safe**: Optional fields allow backward compatibility
 
@@ -351,11 +351,11 @@ Each system is designed for specific responsibilities while maintaining clean in
 
 The sheets package provides React components that create the spreadsheet UI, bridging the framework-agnostic core with React's component model.
 
-At its core, the sheets implementation combines the efficiency of HTML5 canvas rendering with the flexibility of DOM-based editing. The canvas element handles the heavy lifting of drawing the spreadsheet grid, cell borders, text content, and visual formatting for thousands of cells simultaneously, providing smooth scrolling and high performance even with large datasets. When a user double-clicks a cell or starts typing, a DOM-based edit overlay appears positioned exactly over that cell, providing the familiar text input experience that browsers excel at.
+At its core, the sheets implementation combines HTML5 canvas rendering with the flexibility of DOM-based editing. The canvas element draws the spreadsheet grid, cell borders, text content, and visual formatting for the visible range of cells (no benchmark is published). When a user double-clicks a cell or starts typing, a DOM-based edit overlay appears positioned exactly over that cell, providing the familiar text input experience that browsers excel at.
 
-All spreadsheet state is managed through a central workbook object that acts as the single source of truth, containing sheets, cells, formulas, and metadata. This workbook uses an event-driven approach, emitting notifications whenever data changes, which triggers React components to update their displays and keeps the entire UI synchronized. The workbook also manages complex features like multi-sheet navigation, cell references, and calculation dependencies.
+All spreadsheet state is managed through a central workbook object that acts as the single source of truth, containing sheets, cells, formulas, and metadata. This workbook uses an event-driven approach, emitting notifications whenever data changes, which triggers React components to update their displays and keeps the UI in step with the workbook. The workbook also manages complex features like multi-sheet navigation, cell references, and calculation dependencies.
 
-Visual styling and data formatting are handled through dedicated style and format pools that store reusable definitions separately from cell data. This approach minimizes memory usage by avoiding duplication - a style definition is stored once and referenced by multiple cells. During rendering, these pools are consulted to apply the correct visual appearance, from number formatting (currency, percentages) to cell styling (colors, borders, fonts), ensuring consistent presentation across the spreadsheet.
+Visual styling and data formatting are handled through dedicated style and format pools that store reusable definitions separately from cell data. A style definition is stored once and referenced by multiple cells. During rendering, these pools are consulted to apply the correct visual appearance, from number formatting (currency, percentages) to cell styling (colors, borders, fonts), so that cells with the same style look the same.
 
 Keyboard handling is split between the canvas and the edit overlay. When not editing, the canvas handles navigation keys (arrow keys, Tab, Enter) to move between cells and selection keys (Shift+arrows) to extend selections. Once editing begins, focus shifts to the edit overlay, which handles text input, formula editing (such as reference insertion), and commit/cancel actions (Enter to save, Escape to cancel).
 
@@ -870,7 +870,7 @@ const handleFilterApply = useCallback((filter: ColumnFilter) => {
 }, [activeCell, workbook]);
 ```
 
-### Performance Optimizations
+### Implementation notes (no benchmark is published)
 
 #### Memoization
 
@@ -888,7 +888,7 @@ export const CanvasGrid = memo(function CanvasGrid(props) {
 
 #### Ref-Based Communication
 
-Direct refs avoid prop drilling for performance-critical operations:
+Direct refs avoid prop drilling for some operations:
 
 ```typescript
 const editOverlayRef = useRef<EditOverlayRef>(null);
@@ -897,19 +897,6 @@ const editOverlayRef = useRef<EditOverlayRef>(null);
 const insertCellReference = useCallback((reference: string) => {
   editOverlayRef.current?.insertAtCursor(reference, false);
 }, []);
-```
-
-#### Event Debouncing
-
-Rapid events are debounced to improve performance:
-
-```typescript
-const debouncedScroll = useMemo(
-  () => debounce((scrollTop: number, scrollLeft: number) => {
-    handleScroll(scrollTop, scrollLeft);
-  }, 16), // ~60fps
-  [handleScroll]
-);
 ```
 
 ### State Synchronization
@@ -944,4 +931,4 @@ const updateWorkbook = useCallback((updater: (wb: WorkbookImpl) => void) => {
 }, [workbook]);
 ```
 
-The sheets package provides a clean React interface to the core spreadsheet engine, with optimized rendering and comprehensive user interactions.
+The sheets package provides a clean React interface to the core spreadsheet engine, with canvas rendering of the visible range and the user interactions described above.

@@ -1,6 +1,6 @@
 # Canvas Rendering System
 
-The rendering system uses HTML5 Canvas for high-performance spreadsheet visualization, optimized for large datasets and smooth scrolling.
+The rendering system uses HTML5 Canvas to draw the spreadsheet grid. Only the visible range of rows and columns plus a small margin is drawn (virtual scrolling, `widenedVisibleRange` in `CanvasGrid.tsx`); no benchmark is published.
 
 ## Architecture Overview
 
@@ -65,7 +65,7 @@ export class CanvasRenderer {
 
 ### Render State
 
-Rendering requires comprehensive state information:
+Rendering reads this state:
 
 ```typescript
 // packages/sheets-core/src/canvas/types.ts
@@ -134,11 +134,11 @@ private render(): void {
 }
 ```
 
-## Viewport Calculation and Optimization
+## Viewport Calculation
 
 ### Visible Range Calculation
 
-Only visible cells are rendered for performance:
+Only visible cells are rendered:
 
 ```typescript
 private calculateVisibleRange(state: RenderState): void {
@@ -444,7 +444,7 @@ render(
 }
 ```
 
-## Performance Optimizations
+## Implementation notes
 
 ### 1. Visible Range Only
 
@@ -461,7 +461,7 @@ endCol = Math.min(colCount - 1, lastVisibleCol + buffer);
 
 ### 2. Dirty Region Updates
 
-Only changed areas are re-rendered:
+The renderer keeps a list of dirty regions (`dirtyRegions` in `renderer.ts`); a sketch of how they are added:
 
 ```typescript
 // Mark specific regions as dirty
@@ -474,34 +474,12 @@ markSelectionDirty(): void {
 }
 ```
 
-### 3. Object Reuse
+### 3. Font Metrics Caching
 
-Renderers reuse objects to avoid garbage collection:
-
-```typescript
-private tempRect: Rect = { x: 0, y: 0, width: 0, height: 0 };
-private tempPoint: Point = { x: 0, y: 0 };
-
-calculateCellBounds(row: number, col: number): Rect {
-  // Reuse tempRect object
-  this.tempRect.x = this.getColLeft(col);
-  this.tempRect.y = this.getRowTop(row);
-  this.tempRect.width = this.getColWidth(col);
-  this.tempRect.height = this.getRowHeight(row);
-  return this.tempRect;
-}
-```
-
-### 4. Font Metrics Caching
-
-Font measurements are cached to avoid repeated calculations:
+The text renderer keeps a map of font metrics per font string (`metricsCache` in `text-renderer.ts`):
 
 ```typescript
-private fontMetricsCache: Map<string, FontMetricsCache> = new Map();
-
-getFontKey(style: TextStyle): string {
-  return `${style.fontFamily}-${style.fontSize}-${style.fontWeight}-${style.fontStyle}`;
-}
+private metricsCache: Map<string, FontMetricsCache> = new Map();
 ```
 
-The canvas rendering system provides the foundation for smooth, scalable spreadsheet rendering with support for advanced features like freeze panes, filtering, and high-DPI displays.
+The canvas rendering system draws the grid, including freeze panes, filtering and high-DPI displays.

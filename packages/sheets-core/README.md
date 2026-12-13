@@ -5,9 +5,9 @@ Core spreadsheet engine for Spindle Sheets. Zero React dependencies.
 ## Features
 
 - Sparse cell storage (Map-based)
-- Efficient range operations
+- Range operations
 - Formula dependency graph
-- Style pooling for memory efficiency
+- Style pooling
 - Event system with batching
 - TypeScript strict mode
 
@@ -45,8 +45,9 @@ Open/Download). Everything runs locally.
 
 ## Performance
 
-- O(1) cell lookups
-- Memory efficient for sparse sheets
-- Incremental formula recalculation
-- Shared style objects
+- Cells are stored sparsely: only non-empty cells are kept
+- Formulas recalculate through a dependency graph
+- Cells share style objects through a style pool
+
+These are design choices; no benchmark is published.
 

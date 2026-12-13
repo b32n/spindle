@@ -78,7 +78,7 @@ static sortRows(sheet: Sheet, sortOrder: SortOrder[], dataRange) {
 
 ### Sort Toggle Logic
 
-Column sorting follows Excel-like behavior:
+Column sorting toggles as follows:
 
 ```typescript
 static toggleColumnSort(column: number, currentSortOrder: SortOrder[], multiColumn: boolean) {
@@ -157,7 +157,7 @@ private static adjustFormulaForRowSort(
 
 ### FilterManager Architecture
 
-The `FilterManager` provides comprehensive filtering capabilities:
+The `FilterManager` provides filtering:
 
 ```typescript
 // packages/sheets-core/src/features/filter.ts
@@ -452,4 +452,4 @@ interface RenderState {
 }
 ```
 
-The features system provides comprehensive spreadsheet functionality while maintaining clean separation from the core rendering and data management systems.
+The features are kept apart from the rendering and the data management of the core.

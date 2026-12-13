@@ -152,7 +152,7 @@ export function buildSampleDeck(): DeckData {
                 'Multi-select, move, resize and rotate',
                 'Themes with 12 symbolic color slots',
                 'Real-time collaboration over Yjs',
-                'Present mode and PDF export',
+                'Present mode with a presenter view',
               ]);
               b.content.forEach((p) => (p.content = p.content?.map((r) => run(inlineText(r), [{ type: 'fontSize', attrs: { size: 24 } }]))));
               return b;

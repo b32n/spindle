@@ -1,6 +1,6 @@
 # Spindle Sheets — Architecture Overview
 
-Spindle Sheets is a high-performance spreadsheet library for React, designed with a modular architecture that separates core functionality from framework-specific implementations.
+Spindle Sheets is a spreadsheet library for React, designed with a modular architecture that separates core functionality from framework-specific implementations.
 
 ## Architecture
 
@@ -40,29 +40,24 @@ The sheets package provides React components that use the core package:
 
 ### Separation of Concerns
 
-The core package is completely framework-agnostic, containing all business logic. The sheets package provides the React interface. This allows:
+The core package does not depend on React and holds the business logic. The sheets package provides the React interface. This allows:
 
-- Framework portability (future support for Vue, Angular, etc.)
-- Easier testing of core functionality
-- Clear boundaries between UI and business logic
+- A core with no React dependency (no other framework binding is provided)
+- Testing the core on its own
+- A boundary between the UI and the business logic
 
-### Performance-First Design
+### Design choices
 
-All architectural decisions prioritize performance:
+These are design choices; no benchmark is published for them:
 
-- **Canvas rendering**: Hardware-accelerated graphics for smooth scrolling
-- **Sparse storage**: Only non-empty cells consume memory
-- **Style pooling**: Shared style objects reduce memory usage
-- **Incremental updates**: Only changed regions are re-rendered
-- **Formula optimization**: Dependency graph enables efficient recalculation
+- **Canvas rendering**: the grid is drawn to a canvas, only for the visible range plus a small margin
+- **Sparse storage**: cells are stored only where they are non-empty (`CellMap`, `packages/sheets-core/src/sheet.ts`)
+- **Style pooling**: cells refer to shared style objects (`StylePool`, `packages/sheets-core/src/style-pool.ts`)
+- **Dependency graph**: formulas are recalculated through a dependency graph (`formula-graph.ts`)
 
 ### Type Safety
 
-TypeScript strict mode is enforced throughout:
-
-- Comprehensive type definitions in `packages/sheets-core/src/types.ts`
-- Generic constraints for type safety
-- Interface segregation for clean APIs
+TypeScript strict mode is on (`tsconfig.json`); the types are in `packages/sheets-core/src/types.ts`.
 
 ## Package Structure
 
@@ -187,12 +182,8 @@ await importFromXlsx(xlsxBytes, workbook);        // replaces the workbook's con
 
 ## Extension Points
 
-The modular architecture provides clear extension points:
+There is no registration API: formula functions, export formats, rendering and features are added in the package source (see the contributing documentation). What a host can pass in without changing the source:
 
-- **Formula functions**: Add new functions to the formula parser
-- **Export formats**: Implement new export formats
-- **Collaboration providers**: Add new real-time sync backends
-- **Rendering customization**: Extend or replace rendering components
-- **Features**: Add new spreadsheet features
-
-See the contributing documentation for implementation details.
+- **`WorkbookCanvas` props**: `readOnly`, `fontSource`, `fileActions`, `exportFormats` (which of the built-in formats the Download menu offers), `fileName`, `importConfirmation`, `importLimits` and the other import limits, `createImportWorker`
+- **`WorkbookCanvas` callbacks**: `onFileOpened`, `onExportWarning`, `onFileError`
+- **Collaboration provider**: any object that implements the `CollabProvider` interface can be passed to `attachCollab` (see [Collaboration](../collaboration.md))

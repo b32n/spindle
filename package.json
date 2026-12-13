@@ -1,7 +1,7 @@
 {
   "name": "spindle",
   "version": "0.4.1",
-  "description": "A forever-free, open-source library that delivers the full editing experience you'd expect from commercial suites like Google Workspace or Microsoft Office, but built for developers who value performance, flexibility, and complete control over their tools.",
+  "description": "An open-source (MIT) set of React libraries for spreadsheets, documents and presentations that open and save Excel, PowerPoint and Word files, built for developers who want flexibility and control over their tools.",
   "license": "MIT",
   "keywords": [
     "spreadsheet",
@@ -48,6 +48,8 @@
     "docs:docx-fidelity:update": "tsx scripts/docx-fidelity/cli.ts --update",
     "sheets:xlsx-fidelity": "tsx scripts/xlsx-fidelity/cli.ts",
     "sheets:xlsx-fidelity:update": "tsx scripts/xlsx-fidelity/cli.ts --update",
+    "compat": "tsx scripts/compat-page/cli.ts",
+    "compat:check": "tsx scripts/compat-page/cli.ts --check",
     "slides:pptx-fidelity": "tsx scripts/pptx-fidelity/cli.ts",
     "slides:pptx-fidelity:update": "tsx scripts/pptx-fidelity/cli.ts --update",
     "slides:bench": "tsx scripts/review-pack/benchmark.ts",

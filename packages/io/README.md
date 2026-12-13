@@ -1,8 +1,8 @@
 # @b32nio/spindle-io
 
-Optional XLSX and DOCX import/export for Spindle. It holds the format-level
+Optional XLSX, DOCX and PPTX import/export for Spindle. It holds the format-level
 readers and writers (and their heavy dependencies: `docx`, `jszip`,
-`fast-xml-parser`) so `@b32nio/spindle-shared` stays light. Everything runs
+`fast-xml-parser`) so `@b32nio/spindle-shared` does not depend on them. Everything runs
 locally; there are no network calls.
 
 `@b32nio/spindle-sheets-core` and `@b32nio/spindle-docs-core` depend on this
@@ -20,8 +20,8 @@ import { exportDocx, importDocx, detectDocxLoss } from '@b32nio/spindle-io/docx'
 
 - `@b32nio/spindle-io/xlsx` — `exportXlsx`, `importXlsx`, `detectXlsxLoss` (needs `jszip`, `fast-xml-parser`; the reader and the writer are own code, `src/xlsx/read` and `src/xlsx/write`)
 - `@b32nio/spindle-io/docx` — `exportDocx`, `importDocx`, `detectDocxLoss` (needs `docx`, `jszip`, `fast-xml-parser`)
-- `@b32nio/spindle-io/pptx` — `detectPptxLoss` (needs `jszip`, `fast-xml-parser`); there is no PPTX reader or writer yet
-- `@b32nio/spindle-io` — both, plus the CSV helpers and `ImportLossReport` utilities re-exported from `@b32nio/spindle-shared`
+- `@b32nio/spindle-io/pptx` — `importPptx`, `exportPptx`, `detectPptxLoss` (need `jszip`, `fast-xml-parser`; own reader and writer)
+- `@b32nio/spindle-io` — all three, plus the CSV helpers and `ImportLossReport` utilities re-exported from `@b32nio/spindle-shared`
 
 Prefer the subpaths so a consumer that needs one format never loads the other's libraries.
 

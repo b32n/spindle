@@ -1,6 +1,6 @@
 # Data Structures
 
-A deck is plain JSON — easy to author by hand, generate with an LLM, or diff. `deck.getData()` emits a fully-populated `DeckData`; `deck.setData(data)` accepts it (and normalizes hand-authored input, filling in missing ids and fractional indices).
+A deck is plain JSON that you can write by hand or from code. `deck.getData()` emits a fully-populated `DeckData`; `deck.setData(data)` accepts it (and normalizes hand-authored input, filling in missing ids and fractional indices).
 
 ## DeckData
 

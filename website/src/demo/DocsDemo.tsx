@@ -82,7 +82,7 @@ const sampleDocument: DocumentData = {
             { type: 'text', text: 'This is the real ' },
             { type: 'text', text: 'Spindle Docs', styleId: 'code' },
             { type: 'text', text: ' editor, a ' },
-            { type: 'text', text: 'print-true', styleId: 'bold' },
+            { type: 'text', text: 'paginated', styleId: 'bold' },
             {
               type: 'text',
               text: ' document surface on a ProseMirror engine. Everything here is editable: type, format, add a comment, or drag the ruler margins.',

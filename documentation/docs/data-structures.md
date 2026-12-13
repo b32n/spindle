@@ -1,6 +1,6 @@
 # Docs Data Structures
 
-Complete type definitions for the `@b32nio/spindle-docs-core` package.
+Type definitions for the `@b32nio/spindle-docs-core` package.
 
 ## Document Structure
 
@@ -494,7 +494,7 @@ interface CursorPosition {
 
 ## Style Pools
 
-For efficient style management, use style pools:
+To share identical styles, use style pools:
 
 ```typescript
 interface TextStylePool {

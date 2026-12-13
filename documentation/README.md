@@ -1,19 +1,19 @@
 # Spindle Documentation
 
-Spindle is a suite of high-performance productivity components for React, providing Google Docs-like document editing and Google Sheets-like spreadsheet functionality.
+Spindle is a suite of productivity components for React, for documents, spreadsheets and presentations that open and save Word, Excel and PowerPoint files. What was measured is on the [compatibility page](compatibility.md).
 
 ## Packages
 
 | Package | Description |
 |---------|-------------|
 | `@b32nio/spindle-docs-core` | Framework-agnostic document engine |
-| `@b32nio/spindle-docs-react` | React document editor with true page layout |
+| `@b32nio/spindle-docs-react` | React document editor with page-based layout |
 | `@b32nio/spindle-sheets-core` | Framework-agnostic spreadsheet engine |
 | `@b32nio/spindle-sheets-react` | React spreadsheet with canvas rendering |
 | `@b32nio/spindle-slides-core` | Framework-agnostic presentation engine |
 | `@b32nio/spindle-slides-react` | React slides editor with DOM rendering |
 | `@b32nio/spindle-shared` | Shared utilities, types, and React UI |
-| `@b32nio/spindle-io` | XLSX and DOCX import/export (own XLSX reader and writer on jszip + fast-xml-parser; docx) |
+| `@b32nio/spindle-io` | XLSX, DOCX and PPTX import/export (own XLSX and PPTX readers and writers on jszip + fast-xml-parser; docx for DOCX) |
 | `@b32nio/spindle-transport-websocket` | WebSocket `CollabProvider` for real-time collaboration |
 
 ---
@@ -22,13 +22,13 @@ Spindle is a suite of high-performance productivity components for React, provid
 
 Documents and spreadsheets sync live between users via Yjs CRDTs.
 
-- **[Collaboration Guide](collaboration.md)** — `attachCollab`, transports, offline persistence, connection status, and an end-to-end encryption recipe
+- **[Collaboration Guide](collaboration.md)** — `attachCollab`, transports, offline persistence, connection status, and an example encrypting provider
 
 ---
 
 ## 🔤 Fonts and privacy
 
-No third-party font requests by default; choose where web fonts load from, or none at all.
+By default the editors request web fonts from one host, the Spindle font mirror (`fonts.b32n.io`); choose another source, or `{ kind: 'local' }` for no font requests.
 
 - **[Fonts Guide](fonts.md)** — the `fontSource` option (`local`, `css`, custom loader), the default mirror, and self-hosting
 
@@ -36,7 +36,7 @@ No third-party font requests by default; choose where web fonts load from, or no
 
 ## 🖼️ Images and privacy
 
-No image URL is fetched by the library; hosts opt in with `resolveImage` / `uploadImage`.
+Inserting an image by URL is off unless the host passes `resolveImage`, and `uploadImage` hands a local file to your callback. `npm run check:network` scans the library for network APIs (`fetch`, `XMLHttpRequest`, `WebSocket` and the like), not for `<img src>`: an http(s) image already inside a document is loaded by the browser (see [images](images.md)).
 
 - **[Images Guide](images.md)** — `resolveImage`, `uploadImage`, `maxImageBytes`
 
@@ -44,7 +44,7 @@ No image URL is fetched by the library; hosts opt in with `resolveImage` / `uplo
 
 ## 📥 Import loss report
 
-Find out what an .xlsx / .docx / .csv import cannot preserve before it replaces the open document.
+Find out what an .xlsx / .docx / .pptx / .csv / .tsv import cannot preserve before it replaces the open document. The [compatibility page](compatibility.md) is generated from the fidelity harness and lists the corpus sizes, the loss counts per feature, the limits and the function list.
 
 - **[Import Loss Guide](import-loss.md)** — `inspectWorkbookFile`, `inspectDocumentFile`, `ImportLossReport`
 - **[Opening an .xlsx off the page's thread](import-worker.md)** — the worker that is the editor's default, `createImportWorker` (and its opt-out), the scan and the read in the worker, the model built in slices, the chunk protocol, `memoryBudget`, how the 200 ms bar and the memory are measured
@@ -61,13 +61,13 @@ Comment threads on spreadsheet cells and document text — replies, resolve, and
 
 ## 📄 Document Editor (Docs)
 
-A Google Docs-like document editor with true page-based layout and real-time pagination.
+A document editor with page-based layout and line-level pagination.
 
 ### Documentation
 
 - **[Overview](docs/overview.md)** - High-level tour of the two packages and design principles
 - **[Architecture](docs/architecture.md)** - Core and React package internals, extension points
-- **[Components](docs/components.md)** - Complete guide to React components
+- **[Components](docs/components.md)** - Guide to the React components
 - **[Data Structures](docs/data-structures.md)** - Type definitions and interfaces
 
 ### Quick Start
@@ -90,25 +90,25 @@ function App() {
 
 ### Key Features
 
-- **True Page Layout**: Line-level pagination for accurate print preview
-- **Rich Text Editing**: Full formatting with ProseMirror-powered editing
+- **Page Layout**: Line-level pagination
+- **Rich Text Editing**: formatting with ProseMirror-powered editing
 - **Headers & Footers**: Dynamic fields (page numbers, date, title)
-- **Tables**: Full table support with cell formatting
+- **Tables**: with cell formatting
 - **Images**: Block and inline images with resizing
-- **Undo/Redo**: Complete history management
+- **Undo/Redo**: history
 
 ---
 
 ## 📊 Spreadsheet (Sheets)
 
-A Google Sheets-like spreadsheet with high-performance canvas rendering.
+A spreadsheet with canvas rendering.
 
 ### Documentation
 
 - **[Overview](sheets/overview.md)** - High-level architecture and design principles
 - **[Architecture](sheets/core/architecture.md)** - Workbook & Sheet models, sparse storage, and the React layer
-- **[Rendering](sheets/core/rendering.md)** - Canvas rendering, viewport optimization
-- **[Formula Engine](sheets/core/formulas.md)** - Formula parser, dependency graph, 146 built-in functions
+- **[Rendering](sheets/core/rendering.md)** - Canvas rendering, drawing the visible range plus a small margin
+- **[Formula Engine](sheets/core/formulas.md)** - Formula parser, dependency graph, 229 functions ([the list](sheets/core/functions.md))
 - **[Features](sheets/core/features.md)** - Sorting, filtering, freeze panes
 - **[Collaboration](sheets/core/collaboration.md)** - Sheet-specific real-time sync internals
 - **[Components](sheets/components.md)** - All React components
@@ -134,12 +134,12 @@ function App() {
 
 ### Key Features
 
-- **Canvas Rendering**: 60fps performance for large datasets
-- **Formula Engine**: 146 functions, dynamic arrays, topological recalculation, autocomplete
-- **Sparse Storage**: Efficient memory usage
+- **Canvas Rendering**: the grid draws the visible range plus a small margin
+- **Formula Engine**: 229 functions ([the list](sheets/core/functions.md)), dynamic arrays, topological recalculation, autocomplete
+- **Sparse Storage**: only non-empty cells are stored
 - **Freeze Panes**: Lock rows/columns while scrolling
 - **Sorting & Filtering**: Column operations
-- **CSV & XLSX Export/Import**: Data interchange, with Open / Download in the toolbar (`fileActions`)
+- **CSV, TSV & XLSX Export/Import**: Data interchange, with Open / Download in the toolbar (`fileActions`)
 
 See the [issue tracker](https://github.com/b32n/spindle/issues) for planned work.
 
@@ -180,7 +180,7 @@ function App() {
 
 - **Element Model**: text, shapes (76 SVG presets), images, lines/connectors, and **tables**
 - **Tables**: per-cell rich text, cell/row/column/range selection, paste a spreadsheet range as a table
-- **Interactions**: drag/resize/rotate at 60fps, smart-guide snapping, align/distribute, groups, z-order
+- **Interactions**: drag/resize/rotate, smart-guide snapping, align/distribute, groups, z-order
 - **Themes & Layouts**: symbolic PPTX color slots, layout gallery with placeholder materialization
 - **Present Mode**: fullscreen 16:9, keyboard nav, cross-fade, and presenter view (timer, notes, next-slide preview)
 - **Comments & Collaboration**: element-anchored threads and Yjs real-time sync
@@ -241,25 +241,24 @@ spindle/
 
 ## Design Principles
 
-### Performance-First
-- Canvas rendering for spreadsheets at 60fps
+### Design choices
+These are design choices; no benchmark is published for them.
+
+- Canvas rendering for spreadsheets
 - Virtual rendering for documents
-- Sparse storage for memory efficiency
+- Sparse storage: cells are stored only where non-empty
 
 ### Framework-Agnostic Core
 - Core packages work without React
-- Easy to port to Vue, Angular, etc.
+- No other framework binding is provided
 - Clear separation of concerns
 
 ### Type Safety
-- Full TypeScript with strict mode
-- Comprehensive type definitions
-- No `any` types
+- TypeScript with strict mode
 
-### Extensibility
-- Plugin architecture
-- Custom block types
-- Custom formula functions
+### Extending
+- The ProseMirror schema and plugins of the document editor are exported (`docsSchema`, `createPlugins`, `createCommands` from `@b32nio/spindle-docs-core`)
+- There is no registration API for formula functions or block types: new formula functions are added in the source (see Contributing)
 
 ---
 
@@ -286,9 +285,9 @@ npm run dev
 
 ## Examples
 
-- **[Docs Demo](../examples/docs-demo/)** - Complete document editor
-- **[Sheets Demo](../examples/sheets-demo/)** - Complete spreadsheet
-- **[Slides Demo](../examples/slides-demo/)** - Complete presentation editor
+- **[Docs Demo](../examples/docs-demo/)** - A document editor
+- **[Sheets Demo](../examples/sheets-demo/)** - A spreadsheet
+- **[Slides Demo](../examples/slides-demo/)** - A presentation editor
 
 ---
 
@@ -299,4 +298,4 @@ npm run dev
 ---
 
 **Last Updated**: July 2026  
-**Version**: 0.4.0
+**Version**: 0.4.1

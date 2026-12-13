@@ -1,6 +1,6 @@
 # Spindle Docs — Overview
 
-Spindle Docs is a high-performance document editor library for React, providing a Google Docs-like editing experience with true page-based layout and real-time pagination.
+Spindle Docs is a document editor library for React, with page-based layout and line-level pagination, and Open / Download of `.docx` files (what it keeps and what it loses is on the [compatibility page](../compatibility.md)).
 
 ## Architecture
 
@@ -26,7 +26,7 @@ The framework-agnostic document engine:
 - **Document model** — the root container with title, sections, and page configuration
 - **ProseMirror integration** — schema, plugins, and editing commands
 - **Block types** — paragraphs, headings, lists, tables, images, and more
-- **True Layout paginator** — line-level pagination that mirrors print output
+- **True Layout paginator** — line-level pagination
 
 ### React Package (`@b32nio/spindle-docs-react`)
 
@@ -34,28 +34,28 @@ The React editor built on the core engine:
 
 - **TrueLayoutEditor** — the paginated editing surface
 - **Toolbar, ruler, and dialogs** — the document UI chrome
-- **Selection overlay & input bridge** — native-feeling cursor and text input
+- **Selection overlay & input bridge** — the cursor and the text input over a hidden editor
 
 ## Design Principles
 
 ### Separation of Concerns
 
-The core package is completely framework-agnostic and holds all business logic; the React package supplies the interface. This keeps UI and engine boundaries clean, makes the core easy to test, and leaves room to port the editor to other frameworks later.
+The core package does not depend on React and holds the document logic; the React package supplies the interface. This keeps the UI and the engine apart and lets the core be tested without a browser UI.
 
-### Print-True Pagination
+### Pagination
 
-Layout decisions prioritize fidelity to the printed page:
+The paginator lays text out line by line:
 
-- **Line-level pagination** — content flows across real page boundaries
-- **Live repagination** — edits reflow pages incrementally, not all at once
+- **Line-level pagination** — content flows across page boundaries
+- **Live repagination** — the pages are laid out again after an edit
 - **Headers and footers** — per-section configuration that survives layout
 
 ### Type Safety
 
-TypeScript strict mode is enforced throughout, with comprehensive type definitions and interface segregation for clean, predictable APIs.
+TypeScript strict mode is on (`tsconfig.json`).
 
 ## Next Steps
 
 - **[Architecture](architecture.md)** — core and React package internals, extension points, and performance
-- **[Component Reference](components.md)** — every React component and its props
+- **[Component Reference](components.md)** — the React components and their props
 - **[Data Structures](data-structures.md)** — the document model and type definitions

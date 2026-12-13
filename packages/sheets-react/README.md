@@ -4,10 +4,10 @@ React components for Spindle Sheets with Canvas-based rendering.
 
 ## Features
 
-- **Canvas-based rendering**: High-performance grid rendering with pixel-perfect scroll synchronization
-- **Optimized React components**: Minimal re-renders with memoization
-- **Context-based state management**: Clean separation of state and UI
-- **TypeScript strict mode**: Full type safety
+- **Canvas-based rendering**: Grid rendering with synchronized scrolling
+- **Memoized components**: several components are wrapped in `memo`
+- **Context-based state management**: State and UI are separate
+- **TypeScript strict mode**
 - **Retina display support**: Crisp rendering on high-DPI displays
 
 ## Components
@@ -85,4 +85,4 @@ WorkbookCanvas (React)
 └── SheetTabs (DOM)
 ```
 
-Canvas handles all grid rendering for optimal performance, while DOM is used for interactive elements like inputs and buttons.
+Canvas draws the grid (the visible range plus a small margin; no benchmark is published), while DOM is used for interactive elements like inputs and buttons.

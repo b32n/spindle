@@ -19,14 +19,14 @@
 
 ## Top-level
 
-- **`SlidesEditor`** — the full editor: header (title, present, PDF, comments), toolbar, filmstrip, interactive stage, notes panel. Owns keyboard shortcuts and the context menu. Pass `readOnly` for a viewer. Pass `fileActions` (default `false`) to show Open (`.pptx`, with the import dialog) and Download (PPTX) in the toolbar; `exportFormats` and `fileName` work as in docs.
+- **`SlidesEditor`** — the full editor: header (title, present, comments, and any buttons the host adds with `headerActions`, such as a PDF export, which the packages do not provide), toolbar, filmstrip, interactive stage, notes panel. Owns keyboard shortcuts and the context menu. Pass `readOnly` for a viewer. Pass `fileActions` (default `false`) to show Open (`.pptx`, with the import dialog) and Download (PPTX) in the toolbar; `exportFormats` and `fileName` work as in docs.
 - **`SlideStage`** — the central canvas; fit-to-container or an explicit `zoom`. `interactive` turns on selection, gestures, and overlays.
 - **`Filmstrip`** — slide navigator with click-to-activate, drag-to-reorder, and an add-slide button.
 - **`PresentMode`** — fullscreen playback via a portal; arrow/space/home/end/number-jump navigation and a 150 ms cross-fade.
 
 ## Rendering
 
-- **`SlideView` / `ScaledSlide`** — render a slide at native coordinates (e.g. 1280×720); the caller scales with CSS. The same static renderers back the stage, the filmstrip thumbnails, present mode, and PDF export.
+- **`SlideView` / `ScaledSlide`** — render a slide at native coordinates (e.g. 1280×720); the caller scales with CSS. The same static renderers back the stage, the filmstrip thumbnails, present mode, and a host's own export (for example the website demo's print-to-PDF).
 - **`ElementView`** — the absolutely-positioned wrapper for one element; subscribes to just that element + the theme, so a single edit re-renders it alone.
 - **`StaticRichText`** — walks the rich-text JSON to React nodes for idle text (memoized on doc + theme).
 - **`RichTextEditor`** — the single live ProseMirror mount that swaps in over the actively-edited element with identical box metrics. Non-collab keeps a local history and commits on blur; collab binds directly to the element's `Y.XmlFragment`.

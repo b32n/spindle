@@ -35,7 +35,11 @@ export interface DocGroup {
 export const NAV: DocGroup[] = [
   {
     label: 'Getting Started',
-    items: [{ slug: '', title: 'Introduction' }],
+    items: [
+      { slug: '', title: 'Introduction' },
+      { slug: 'compatibility', title: 'Compatibility' },
+      { slug: 'import-loss', title: 'Import loss report' },
+    ],
   },
   {
     label: 'Documents',
