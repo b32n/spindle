@@ -515,6 +515,17 @@ describe('public claims (plan X9)', () => {
       // privacy and recipe claims for an example that is neither shipped nor tested
       /\bzero[- ]knowledge\b/i,
       /\bcopy-pasteable\b/i,
+      // wording the deep docs used for what no test or real Excel run checks (collaboration, renderer, number formats, fonts, formulas)
+      /\bnever exposes Yjs\b/i,
+      /\bmerge-conflict-free\b/i,
+      /\bExcel itself always\b/i,
+      /\bselected block, as Excel does\b/i,
+      /\ball measurements are automatically scaled\b/i,
+      /\bcomprehensive error handling\b/i,
+      /\bExcel's General in an 11\b/i,
+      /\bprivacy-friendlier\b|\bGDPR-oriented\b/i,
+      /^#+ (Performance Considerations|Memory Management)\s*$/im,
+      /\bBharat's decision\b/i,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
