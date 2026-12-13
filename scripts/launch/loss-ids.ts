@@ -100,12 +100,21 @@ export function reconcileLossIds(sources: string[], page: string): LossReconcili
   };
 }
 
-/** Read the repository: the product sources of every package and the page. */
-export function reconcileRepository(root: string): LossReconciliation {
+/** The product sources of every package of the repository, as text. */
+function productSources(root: string): string[] {
   const packages = path.join(root, 'packages');
-  const sources = readdirSync(packages)
+  return readdirSync(packages)
     .filter((p) => statSync(path.join(packages, p)).isDirectory() && p !== 'node_modules')
     .flatMap((p) => (statSync(path.join(packages, p, 'src'), { throwIfNoEntry: false })?.isDirectory() ? sourceFiles(path.join(packages, p, 'src')) : []))
     .map((f) => readFileSync(f, 'utf8'));
-  return reconcileLossIds(sources, readFileSync(path.join(root, LOSS_DOC_PATH), 'utf8'));
+}
+
+/** Read the repository: the product sources of every package and the page. */
+export function reconcileRepository(root: string): LossReconciliation {
+  return reconcileLossIds(productSources(root), readFileSync(path.join(root, LOSS_DOC_PATH), 'utf8'));
+}
+
+/** The loss ids of one format that the product code can report, sorted (the catalogue a per-item check is set against). */
+export function formatLossIds(root: string, format: string): string[] {
+  return [...codeIds(productSources(root))].filter((id) => id.startsWith(`${format}.`)).sort();
 }

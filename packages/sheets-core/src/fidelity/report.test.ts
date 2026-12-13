@@ -39,6 +39,7 @@ const result = (over: Partial<XlsxResult> = {}): XlsxResult => ({
     mismatchClasses: { 'number -> text': 1 },
     firstMismatches: [{ sheet: 'S', cell: 'A1', expected: '1', actual: '2' }],
   },
+  lossCheck: { checked: 0, reported: 0, findings: [] },
   ...over,
 });
 const outcome = (
@@ -152,10 +153,10 @@ describe('xlsxScoreboard', () => {
       ])
     );
     expect(row(rows, 'L8')).toMatchObject({ status: 'not-measured' });
-    expect(row(rows, 'L8')?.measured).toBe(
+    expect(row(rows, 'L8')?.measured).toContain(
       '0 of 7 parts unaccounted in 0 of 2 files (3 mapped, 0 opaque, 0 dropped); refused 4 parts in 1 file (edge-no-workbook, refused by design); ' +
         'loss report states: 1 of 1 items start with their state word (lost, approximated or kept); ' +
-        'every lost or kept item appears in the loss report: not measured, the ledger shows it for parts (a part counts as dropped only when the report holds an id that covers it) and no check lists the items of a file against its source'
+        'every lost or kept item appears in the loss report with its state: not measured (no file has a construct the check looks for); scope: only the constructs'
     );
   });
 
@@ -184,6 +185,54 @@ describe('xlsxScoreboard', () => {
     expect(row(rows, 'L8')?.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
   });
 
+  describe('the per-item loss check of L8', () => {
+    const clean = ledger({});
+    const found = (checked: number, reported: number, findings: NonNullable<ReportFile['lossCheck']>['findings'] = []) => ({ checked, reported, findings });
+    const CATALOGUE = ['xlsx.charts', 'xlsx.pivotTables', 'xlsx.formulas.array'];
+    const unclaimed = { id: 'xlsx.formulas.array', label: 'Array formulas', count: 2, effect: 'lost: x' };
+    const finding = (problem: 'absent' | 'state' | 'phantom', construct = 'a pivot table part') => ({ id: 'xlsx.pivotTables', construct, problem, detail: 'kept' });
+
+    it('meets L8 only when every construct found in a source is in its report with a state word and no item lacks its construct', () => {
+      const rows = xlsxScoreboard(files([['a', { ledger: clean, loss: stated, lossCheck: found(3, 3) }], ['b', { ledger: clean, loss: stated, lossCheck: found(2, 2) }]]), CATALOGUE);
+      expect(row(rows, 'L8')?.status).toBe('met');
+      expect(row(rows, 'L8')?.measured).toContain('2 of 3 loss ids are checked (5 of 5 constructs found in the source packages of 2 files are in the loss report of their file with a state word the catalogue gives them; 0 missing from the report, 0 with another state, 0 items in a report with no such construct in the source); every loss id that occurs on the corpus is checked; scope: only the constructs');
+    });
+
+    it.each([
+      ['absent', '1 missing from the report (a: a pivot table part (kept)), 0 with another state, 0 items'],
+      ['state', '0 missing from the report, 1 with another state (a: a pivot table part (kept)), 0 items'],
+      ['phantom', '0 missing from the report, 0 with another state, 1 items in a report with no such construct in the source (a: a pivot table part (kept))'],
+    ] as const)('does not meet L8 for one construct %s, and names the file and the construct', (problem, text) => {
+      const rows = xlsxScoreboard(files([['a', { ledger: clean, loss: stated, lossCheck: found(2, problem === 'phantom' ? 2 : 1, [finding(problem)]) }]]), CATALOGUE);
+      expect(row(rows, 'L8')?.status).toBe('not-met');
+      expect(row(rows, 'L8')?.measured).toContain(text);
+      expect(row(rows, 'L8')?.measured).toContain('; 1 findings); every loss id');
+    });
+
+    it('reads L8 as not measured when a loss id occurs on the corpus without a claim, with the measured part and the gap printed', () => {
+      const rows = xlsxScoreboard(files([['a', { ledger: clean, loss: [...stated, unclaimed], lossCheck: found(3, 3) }], ['b', { ledger: clean, loss: stated, lossCheck: found(2, 2) }]]), CATALOGUE);
+      expect(row(rows, 'L8')?.status).toBe('not-measured');
+      expect(row(rows, 'L8')?.measured).toContain('2 of 3 loss ids are checked (5 of 5 constructs found in the source packages of 2 files are in the loss report of their file with a state word the catalogue gives them; 0 missing from the report, 0 with another state, 0 items in a report with no such construct in the source); 1 loss ids occur on the corpus without a claim (1 of 3 report items): xlsx.formulas.array; scope');
+    });
+
+    it('keeps L8 not met by a finding even with an unclaimed id on the corpus', () => {
+      const rows = xlsxScoreboard(files([['a', { ledger: clean, loss: [...stated, unclaimed], lossCheck: found(2, 1, [finding('absent')]) }]]), CATALOGUE);
+      expect(row(rows, 'L8')?.status).toBe('not-met');
+    });
+
+    it('reads the catalogue from the code when none is given, and the ids of the claims all belong to it', () => {
+      const rows = xlsxScoreboard(files([['a', { ledger: clean, loss: stated, lossCheck: found(1, 1) }]]));
+      expect(row(rows, 'L8')?.status).toBe('met');
+      expect(row(rows, 'L8')?.measured).toMatch(/ 32 of \d+ loss ids are checked /);
+    });
+
+    it('keeps L8 not met by a finding even when no unaccounted part and every state word are fine, and carries the check into the report file', () => {
+      const file = toReportFile(outcome('a', result({ lossCheck: found(1, 0, [finding('absent')]) })));
+      expect(file.lossCheck).toEqual(found(1, 0, [finding('absent')]));
+      expect(row(xlsxScoreboard([{ ...file, ledger: clean, loss: stated }]), 'L8')?.status).toBe('not-met');
+    });
+  });
+
   it('marks rows met when the numbers reach the target', () => {
     const perfect = {
       status: 'ok',
@@ -206,7 +255,7 @@ describe('xlsxScoreboard', () => {
         ['b', { values: perfect, ledger: clean, loss: [] }],
       ])
     );
-    // L8 is never met by the harness rows: part of its bar (every lost or kept item in the loss report) is not measured
+    // L8 is not measured here: no file of this run has a construct the per-item loss check looks for
     expect(rows.map((r) => r.status)).toEqual(['met', 'met', 'not-measured', 'met', 'not-measured']);
     expect(row(rows, 'L4')?.measured).toBe('0 of 2 files');
   });

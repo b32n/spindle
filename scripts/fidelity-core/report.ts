@@ -35,6 +35,34 @@ export interface ParitySummary {
   extra: number;
 }
 
+/** What the element mapping check of a harness found for one file (slide elements counted in the source package against the model's). */
+export interface MappingSummary {
+  /** Elements in the source slides. */
+  source: number;
+  /** Of them, held by the model as an editable element of the kind. */
+  editable: number;
+  /** Of them, held by the model as a kept opaque element. */
+  opaque: number;
+  /** The rest, by source kind. */
+  unmapped: Record<string, number>;
+  /** The alternate content blocks the source count walked, and how many have a fallback branch. */
+  alternate: { blocks: number; withFallback: number };
+  /** The warnings of the import of the file (a warning is not an item of the loss report). */
+  warnings: number;
+  /** False for a file with no model (refused by design, or damaged beyond reading): it is counted on its own, outside the share. */
+  hasModel: boolean;
+}
+
+/** What the per-item loss check of a harness found for one file: the constructs of the source package against its loss report. */
+export interface LossCheckSummary {
+  /** Constructs of the claims found in the package. */
+  checked: number;
+  /** Of them, in the report with a state word the catalogue gives them. */
+  reported: number;
+  /** The rest: absent from the report, in it with another state, or told by the report with no construct behind them. */
+  findings: Array<{ id: string; construct: string; problem: 'absent' | 'state' | 'phantom'; detail: string }>;
+}
+
 export interface ValueMismatch {
   sheet: string;
   cell: string;
@@ -66,6 +94,10 @@ export interface ReportFile {
   ledger?: LedgerSummary;
   /** Set by a format that has a text parity check (PPTX), for a file that imported. */
   textParity?: ParitySummary;
+  /** Set by a format that counts the source elements against the model's (PPTX). */
+  elementMapping?: MappingSummary;
+  /** Set by a format that checks its source constructs against the loss report (XLSX). */
+  lossCheck?: LossCheckSummary;
   values?: ValuesSummary;
 }
 

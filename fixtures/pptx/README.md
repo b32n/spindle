@@ -138,7 +138,19 @@ PPTX_FIDELITY_UPDATE=1 npm test -w @b32nio/spindle-slides-core -- fidelity   # s
 
 The report ends with the launch-bar scoreboard (plan 7.3): L12 (no uncaught exception; every edge file ends as its
 manifest says) is measured, L11 only covers the stub files and L14 says "not measurable yet" until the writer exists, L13
-shows the ledger (today 0 of 1,156 parts unaccounted, and 26 parts refused by design in `edge-no-presentation`, the package that has no presentation part and is rejected).
+shows the ledger (today 0 of 1,156 parts unaccounted, and 26 parts refused by design in `edge-no-presentation`, the package that has no presentation part and is rejected), the text parity and the element mapping.
+
+The element mapping (`scripts/pptx-fidelity/elements.ts`) counts the elements of every slide part of the source package with a walker
+of its own, not the importer's: `p:sp`, `p:pic`, `p:cxnSp`, `p:graphicFrame` (a table, a chart, SmartArt, an OLE object, or other content),
+`p:contentPart`, and each `p:grpSp` and every element in it at any depth (the group is one element, as in the model); `mc:AlternateContent`
+is walked by the branch the importer's own tree walk takes, so the content counts once (the choice of branch is therefore not independent of the importer; the row
+prints the number of such blocks, 2 today, 1 of them with a fallback). Slides only, not layouts, masters or notes. Each is set against the model
+of the same slide (by part name), by the count of each element kind on the slide and not element by element (a dropped shape and an invented one of the same kind balance):
+a model element of the same kind is editable, a kept `opaque` element is opaque (a picture, chart, SmartArt, OLE
+object or content part may become one, and a picture counts as editable or opaque interchangeably), anything else is unmapped. The share is (editable + opaque) / source over the files with a model;
+every file with no model (the four expected import errors: `edge-encrypted`, `edge-truncated-zip`, `edge-legacy-ppt`, `edge-no-presentation`) is left out of the denominator and printed with its source elements.
+The 2 unmapped shapes of `edge-invalid-xml` are warned on import (one warning) and are not an item of the loss report. The bar is 95%. It is measured on every
+run and has no golden.
 
 ## Review pack and benchmark (K17, local only)
 

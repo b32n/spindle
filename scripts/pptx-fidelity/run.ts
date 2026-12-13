@@ -12,6 +12,7 @@ import type { HarnessAdapter } from '../fidelity-core/harness';
 import { readParts } from '../fidelity-core/ooxml-package';
 import type { Json, LossSnapshot, RoundtripSnapshot } from '../fidelity-core/types';
 import { NO_IMPORTER, type PptxEditorApi } from './api';
+import { elementMapping, type ElementMapping } from './elements';
 import { buildLedger, type LedgerSnapshot } from './ledger';
 import { countPresentation, diffField, elementSignatures, normalizePresentation, positionTolerance, scrubMessage } from './normalize';
 import { textParity, type TextParity } from './parity';
@@ -32,6 +33,8 @@ export interface PptxResult {
   model: ModelSnapshot;
   roundtrip: RoundtripSnapshot;
   ledger: LedgerSnapshot;
+  /** Source slide elements against the model's (launch row L13): measured on every run, not a snapshot kind, so it has no golden. */
+  elementMapping: ElementMapping;
 }
 
 /** Repository root and working directory, removed from error messages so the goldens do not depend on the checkout. */
@@ -183,6 +186,7 @@ export async function runPptxFixture(api: PptxEditorApi, bytes: Uint8Array, refu
       refusedByDesign,
       isOpaque: (name) => opaque.has(name),
     }),
+    elementMapping: elementMapping(parts, model.presentation),
   };
 }
 
@@ -209,6 +213,7 @@ export function crashedResult(message: string): PptxResult {
       totals: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, total: 0 },
       parts: [],
     },
+    elementMapping: { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } },
   };
 }
 

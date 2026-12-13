@@ -8,6 +8,7 @@ import type { HarnessAdapter } from '../fidelity-core/harness';
 import { readParts } from '../fidelity-core/ooxml-package';
 import type { Json, LossSnapshot, RoundtripSnapshot } from '../fidelity-core/types';
 import type { WorkbookLike, XlsxEditorApi } from './api';
+import { lossCheck, type LossCheck } from './loss-claims';
 import { buildLedger, notesDrawings, unreferencedComments, type LedgerSnapshot } from './ledger';
 import {
   countWorkbook,
@@ -34,6 +35,8 @@ export interface XlsxResult {
   roundtrip: RoundtripSnapshot;
   ledger: LedgerSnapshot;
   values: ValuesSnapshot;
+  /** The constructs of the source package against the loss report (launch row L8): measured on every run, not a snapshot kind, so it has no golden. */
+  lossCheck: LossCheck;
 }
 
 /** Repository root and working directory, removed from error messages so the goldens do not depend on the checkout. */
@@ -157,6 +160,7 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array, refu
       parts.kind === 'zip'
         ? compareValues(readFileFormulas(parts), recalculated, importFailed)
         : unreadableValues(),
+    lossCheck: lossCheck(parts, loss.items),
   };
 }
 
@@ -183,6 +187,7 @@ export function crashedResult(message: string): XlsxResult {
       parts: [],
     },
     values: unreadableValues(),
+    lossCheck: { checked: 0, reported: 0, findings: [] },
   };
 }
 
