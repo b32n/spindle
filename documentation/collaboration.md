@@ -10,8 +10,8 @@ transport interface and an `attachCollab` call.
 Every collaborative session has a **Y.Doc** (the merge-conflict-free shared
 state) and a **`CollabProvider`** (a transport that moves opaque bytes
 between peers). The library owns the Y.Doc; you supply the provider. The
-provider never inspects payloads — which is what makes encryption a clean
-wrapping concern (see [End-to-end encryption](#end-to-end-encryption)).
+provider never inspects payloads, so a host can wrap a provider to encrypt
+them (see [An example encrypting provider](#an-example-encrypting-provider)).
 
 ```
 DocumentImpl / WorkbookImpl
@@ -117,17 +117,18 @@ reconnect cycle. The demos render this as a colored dot in the header.
 If two users would reasonably want different values for something at the
 same time, it's view state — keep it local.
 
-## End-to-end encryption
+## An example encrypting provider
 
-Because a `CollabProvider` only ever handles opaque `Uint8Array` payloads,
-**encryption is a decorator** — wrap any provider with one that encrypts
-on `send` and decrypts on `onMessage`. The relay server then sees only
-ciphertext: it stays a zero-knowledge hub.
+A `CollabProvider` only ever handles opaque `Uint8Array` payloads, and the
+relay passes them on without reading them (see the `connect` comment in
+`packages/shared/src/collaboration/types.ts`). A host that encrypts before
+`send` and decrypts in `onMessage` therefore keeps the relay from reading
+the content it carries.
 
-The library deliberately does **not** ship a built-in encrypted provider —
-key derivation, exchange, and rotation are application concerns. Here is a
-complete, copy-pasteable recipe using the WebCrypto AES-GCM primitives
-that browsers provide.
+The packages do **not** ship an encrypting provider, and the example below
+is **not tested**: it is a sketch using the WebCrypto AES-GCM primitives
+that browsers provide, to adapt and review before any use. Key derivation,
+exchange, and rotation are application concerns.
 
 ### `EncryptingProvider`
 
@@ -250,8 +251,8 @@ await workbook.attachCollab(provider, identity, { roomId: 'quarterly-plan' });
 
 ### Key management is yours
 
-The recipe handles *transport* encryption. The hard parts remain the
-application's responsibility:
+The example covers only encryption of the payloads in transit. These parts
+remain the application's responsibility:
 
 - **Key derivation** — from a passphrase (as above), or a per-document key
   unwrapped from the user's key.
@@ -260,7 +261,7 @@ application's responsibility:
 - **Rotation & membership** — revoking access means re-keying.
 
 Awareness payloads (cursors) flow through the same wrapper, so presence
-is encrypted too — a cursor position can leak structure, so this matters.
+is encrypted too, since a cursor position can leak structure.
 
 ## Undo / redo
 
