@@ -512,11 +512,14 @@ describe('public claims (plan X9)', () => {
       /\befficient style management\b/i,
       /\bcomplete guide to\b/i,
       /\boptional heavy dependencies\b/i,
+      // privacy and recipe claims for an example that is neither shipped nor tested
+      /\bzero[- ]knowledge\b/i,
+      /\bcopy-pasteable\b/i,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
-    // end-to-end encryption is not a feature of the packages: the collaboration guide describes an example provider
-    for (const f of surfaces.filter((x) => x !== 'documentation/collaboration.md'))
+    // end-to-end encryption is not a feature of the packages, and no surface (the collaboration guide included) claims it
+    for (const f of surfaces)
       expect({ f, hit: /end-to-end encrypt/i.test(text(f)) }).toEqual({ f, hit: false });
   });
 
