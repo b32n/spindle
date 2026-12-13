@@ -17,6 +17,6 @@ module.exports = {
   roots: ['<rootDir>/packages/sheets-core/src/fidelity'],
   moduleNameMapper: { '^@b32nio/spindle-sheets-core$': here('./src/index.ts') },
   transform: { [pattern]: ['ts-jest', { ...options, tsconfig: { ...options.tsconfig, paths } }] },
-  collectCoverageFrom: ['scripts/fidelity-core/**/*.ts', 'scripts/xlsx-fidelity/**/*.ts', 'scripts/compat-page/**/*.ts'],
+  collectCoverageFrom: ['scripts/fidelity-core/**/*.ts', 'scripts/xlsx-fidelity/**/*.ts', 'scripts/compat-page/**/*.ts', 'scripts/launch/**/*.ts'],
   coverageDirectory: '<rootDir>/packages/sheets-core/coverage',
 };

@@ -1,0 +1,433 @@
+/**
+ * The launch-bar scoreboard (plan section 7.3, rows L1 to L20), printed from what the repository can measure and nothing else.
+ *
+ *   npm run launch:scoreboard                   run the three fidelity harnesses (needs `npm run build`) and print the table
+ *   npm run launch:scoreboard -- --write        rewrite documentation/launch-readiness.md
+ *   npm run launch:scoreboard -- --check        the same, into memory: exit 1 when the committed page differs
+ *   npm run launch:scoreboard -- --xlsx f.json --pptx g.json --docx h.json    use reports a harness already wrote (`--report json --report-out`)
+ *                                               instead of running it (CI passes the files of its own fidelity steps)
+ *
+ * A row that needs a real application (Excel, PowerPoint, Word, the Google apps) or a decision of the maintainer is printed as
+ * `pending: Bharat`; a row this command cannot measure is `not measured`. Neither is ever filled in by a guess, and a row that misses its
+ * target says so with its number: `not met`. No timestamps and no run ids: the same tree gives the same text.
+ */
+import { spawnSync } from 'node:child_process';
+import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { runHarness, type FormatKey } from '../compat-page/cli';
+import { getAllFunctionDocs } from '../../packages/sheets-core/src/formula-parser/functions/catalog';
+import type { FidelityReport, ReportFile } from '../fidelity-core/report';
+import { percent, roundtripStats } from '../fidelity-core/scoreboard';
+import { readConformance, type Conformance } from './conformance';
+import { auditLicences, readPublished, readRuntime, type LicenceAudit } from './licences';
+import { reconcileRepository, type LossReconciliation } from './loss-ids';
+
+export const LAUNCH_PAGE_PATH = 'documentation/launch-readiness.md';
+export const BASELINE_PATH = 'scripts/launch/runtime-dependencies.json';
+export const SCENARIOS_PATH = 'docs/testing/scenarios.md';
+
+export type LaunchStatus = 'met' | 'not met' | 'not measured' | 'pending: Bharat';
+
+export interface LaunchRow {
+  id: string;
+  area: string;
+  criterion: string;
+  target: string;
+  measured: string;
+  status: LaunchStatus;
+  /** For a pending row: what Bharat does. */
+  next?: string;
+}
+
+export interface Inputs {
+  reports: Record<FormatKey, FidelityReport>;
+  conformance: Conformance;
+  licences: LicenceAudit;
+  loss: LossReconciliation;
+  /** The catalog's function count (what the engine has, whatever the tables cover). */
+  functions: number;
+  playwright: { range: string; installed: string; images: string[] };
+  /** Rows `*-GAP-01` of the scenario map: id and title. */
+  scenarioGaps: Array<{ id: string; title: string }>;
+  networkCheckOk: boolean;
+  version: string;
+}
+
+const KEYS: FormatKey[] = ['xlsx', 'pptx', 'docx'];
+
+const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+
+const named = (files: ReportFile[], pick: (f: ReportFile) => boolean): string =>
+  files.filter(pick).map((f) => f.id).join(', ');
+
+/** A row the harness measures, passed on as it says it (its target and criterion are the plan's wording for that format). */
+function fromHarness(
+  report: FidelityReport,
+  id: string,
+  area: string,
+  target: string,
+  /** The files a missed row is about, appended to what the harness says. */
+  culprits?: (f: ReportFile) => boolean
+): LaunchRow {
+  const row = report.scoreboard.find((r) => r.id === id);
+  if (!row)
+    return { id, area, criterion: '', target, measured: 'the harness gave no row for this', status: 'not measured' };
+  return {
+    id,
+    area,
+    criterion: row.criterion,
+    target,
+    measured: row.measured + (row.status === 'not-met' && culprits && report.files.some(culprits) ? ` (${named(report.files, culprits)})` : ''),
+    status: row.status === 'met' ? 'met' : row.status === 'not-met' ? 'not met' : 'not measured',
+  };
+}
+
+function docxRows(report: FidelityReport): LaunchRow[] {
+  const files = report.files;
+  const withLoss = files.filter((f) => f.loss.length > 0);
+  const stats = roundtripStats(files);
+  return [
+    {
+      id: 'L1',
+      area: 'Docs',
+      criterion: "DOCX corpus: every file's loss report is within the accepted list of the DOCX plan (D7)",
+      target: 'accepted list only',
+      measured: `the harness is ${report.ok ? 'green' : 'RED'}: the loss reports of ${plural(files.length, 'file')} equal their goldens (${plural(withLoss.length, 'file')} with any loss, ${files.reduce((n, f) => n + f.loss.length, 0)} items); whether each item is on the accepted list cannot be judged here: the list (D7) is not confirmed`,
+      status: 'pending: Bharat',
+      next: 'Confirm the accepted-loss list (DOCX plan D7), then read the loss column of the DOCX table of the compatibility page against it.',
+    },
+    {
+      id: 'L2',
+      area: 'Docs',
+      criterion: 'DOCX round-trip diff empty on the corpus (accepted exceptions listed)',
+      target: '0',
+      measured: `${plural(stats.diffs, 'difference')} in ${stats.filesWithDiffs} of ${stats.roundTripped} round-tripped files${stats.filesWithDiffs > 0 ? ` (${named(files, (f) => (f.roundtrip.diff?.total ?? 0) > 0)})` : ''}; ${stats.failed} failed, ${stats.skipped} skipped (import error)`,
+      status: stats.diffs === 0 && stats.failed === 0 ? 'met' : 'not met',
+    },
+  ];
+}
+
+function conformanceRows(c: Conformance, functions: number, harness: LaunchRow): LaunchRow[] {
+  const f = c.formula;
+  const fMet = f.matched / f.cases >= 0.98 && f.cases >= 400 && f.functions >= 200;
+  const n = c.numberFormat;
+  const nMet = n.matched / n.cases >= 0.98;
+  return [
+    {
+      id: 'L5',
+      area: 'Sheets',
+      criterion: 'Conformance suite: cases over functions match the LibreOffice values; unsupported functions are listed, never `#NAME?`',
+      target: '>= 400 cases, >= 98%, >= 200 functions',
+      measured: `${f.matched} of ${f.cases} cases match (${percent(f.matched, f.cases)}) over ${f.functions} functions with a matching case (the engine has ${functions}); the cases that do not match: ${[...new Set(f.failing)].join(', ')}. Cached-value probe of the harness: ${harness.measured}`,
+      status: fMet ? 'met' : 'not met',
+    },
+    {
+      id: 'L6',
+      area: 'Sheets',
+      criterion: 'Number-format suite: display match; codes survive a round trip',
+      target: '>= 98%; >= 95%',
+      measured: `display: ${n.matched} of ${n.cases} cases match (${percent(n.matched, n.cases)}) over ${n.codes} codes; codes that survive a round trip: not measured by this command`,
+      status: nMet ? 'not measured' : 'not met',
+    },
+  ];
+}
+
+const SAFETY: Array<{ format: FormatKey; id: string; what: string; rejected: boolean }> = [
+  { format: 'xlsx', id: 'edge-encrypted', what: 'encrypted XLSX', rejected: true },
+  { format: 'xlsx', id: 'edge-legacy-xls', what: 'legacy .xls', rejected: true },
+  { format: 'xlsx', id: 'edge-xml-entities', what: 'XLSX with XML entities', rejected: false },
+  { format: 'pptx', id: 'edge-encrypted', what: 'encrypted PPTX', rejected: true },
+  { format: 'pptx', id: 'edge-legacy-ppt', what: 'legacy .ppt', rejected: true },
+  { format: 'docx', id: 'edge-zip-bomb', what: 'DOCX zip bomb', rejected: true },
+  { format: 'docx', id: 'edge-entity-bomb', what: 'DOCX entity bomb', rejected: false },
+];
+
+function safetyRow(reports: Record<FormatKey, FidelityReport>): LaunchRow {
+  const bad: string[] = [];
+  for (const s of SAFETY) {
+    const file = reports[s.format].files.find((f) => f.id === s.id);
+    const ok =
+      file !== undefined &&
+      file.importExpectation === 'as-expected' &&
+      (s.rejected ? file.importError !== null && file.importError !== '' : file.importError === null);
+    if (!ok) bad.push(`${s.what} (${s.format}/${s.id})`);
+  }
+  const done = SAFETY.length - bad.length;
+  return {
+    id: 'L11',
+    area: 'Sheets/Slides',
+    criterion: 'Safety: bomb, entity, traversal, encrypted and legacy files rejected with a named message under the limits',
+    target: 'all rejected',
+    measured:
+      `${done} of ${SAFETY.length} probes of the corpora end as expected (rejected with a named message, or read without expanding the entities)${bad.length > 0 ? `; not as expected: ${bad.join(', ')}` : ''}; ` +
+      'not in any corpus: a zip bomb for XLSX (a run-time file, `npm run sheets:xlsx-fidelity -- --runtime`) and for PPTX, and a path-traversal package',
+    status: bad.length > 0 ? 'not met' : 'not measured',
+  };
+}
+
+function benchmarkRow(id: string, area: string, criterion: string, target: string): LaunchRow {
+  return {
+    id,
+    area,
+    criterion,
+    target,
+    measured: 'not measured by this command: a timing on one machine, never the same twice; the commands and the figures of the run are in documentation/release-notes-draft.md',
+    status: 'not measured',
+  };
+}
+
+const pending = (id: string, area: string, criterion: string, target: string, measured: string, next: string): LaunchRow => ({
+  id,
+  area,
+  criterion,
+  target,
+  measured,
+  status: 'pending: Bharat',
+  next,
+});
+
+function ciRow(i: Inputs): LaunchRow {
+  const problems: string[] = [];
+  const reds = KEYS.filter((k) => !i.reports[k].ok);
+  if (reds.length > 0) problems.push(`the fidelity harness is red for ${reds.join(', ')}`);
+  if (!i.networkCheckOk) problems.push('`npm run check:network` fails');
+  const pinned = i.playwright.range.replace(/^[\^~]/, '');
+  const images = i.playwright.images;
+  const playwrightOk = pinned === i.playwright.installed && images.length > 0 && images.every((m) => m === `v${pinned}-noble`);
+  if (!playwrightOk) problems.push(`Playwright is ${i.playwright.range} (installed ${i.playwright.installed}) with the images ${images.join(', ') || 'none'}`);
+  if (i.scenarioGaps.length > 0)
+    problems.push(`the scenario map still has ${i.scenarioGaps.map((g) => `${g.id} (${g.title})`).join('; ')}`);
+  return {
+    id: 'L19',
+    area: 'CI',
+    criterion: 'The three fidelity harnesses green; `check:network` green; Playwright 1.64.1 and its image; no remaining `*-GAP-01` for file I/O in the scenario map',
+    target: 'green',
+    measured:
+      `harnesses ${KEYS.map((k) => `${k} ${i.reports[k].ok ? 'green' : 'red'}`).join(', ')}; check:network ${i.networkCheckOk ? 'green' : 'red'}; Playwright ${i.playwright.range} (installed ${i.playwright.installed}), CI images ${images.join(', ')}; ` +
+      `scenario map: ${i.scenarioGaps.length === 0 ? 'no `*-GAP-01`' : i.scenarioGaps.map((g) => `${g.id} "${g.title}" is still there`).join('; ')}; ` +
+      'Node 22 and 24 are the CI matrix and are not both observable in one local run',
+    status: problems.length === 0 ? 'met' : 'not met',
+  };
+}
+
+function licenceRow(a: LicenceAudit): LaunchRow {
+  const failed = a.checks.filter((c) => !c.ok);
+  return {
+    id: 'L20',
+    area: 'Supply chain',
+    criterion: 'Licence audit: no GPL-only runtime dependency (jszip under MIT), exceljs removed, no new runtime dependency',
+    target: 'recorded',
+    measured: `${a.packages} runtime packages; ${a.checks.map((c) => `${c.ok ? 'yes' : 'NO'}: ${c.text}`).join('; ')}`,
+    status: failed.length === 0 ? 'met' : 'not met',
+  };
+}
+
+/** The rows L1 to L20, in order. */
+export function buildRows(i: Inputs): LaunchRow[] {
+  const { xlsx, pptx, docx } = i.reports;
+  const l5 = fromHarness(xlsx, 'L5', 'Sheets', '>= 98%');
+  const byId = new Map<string, LaunchRow>(
+    [
+      ...docxRows(docx),
+      fromHarness(xlsx, 'L4', 'Sheets', '0'),
+      ...conformanceRows(i.conformance, i.functions, l5),
+      fromHarness(xlsx, 'L7', 'Sheets', '0 diffs', (f) => (f.roundtrip.diff?.total ?? 0) > 0),
+      fromHarness(xlsx, 'L8', 'Sheets', '0', (f) => (f.ledger?.unaccounted ?? 0) > 0),
+      safetyRow(i.reports),
+      fromHarness(pptx, 'L12', 'Slides', '0'),
+      fromHarness(pptx, 'L13', 'Slides', '0 unaccounted; text parity 100%; mapping >= 95%', (f) => (f.ledger?.unaccounted ?? 0) > 0),
+      fromHarness(pptx, 'L14', 'Slides', '0 diffs', (f) => (f.roundtrip.diff?.total ?? 0) > 0),
+      ciRow(i),
+      licenceRow(i.licences),
+      benchmarkRow('L10', 'Sheets', '1M-cell / 10 MB import: longest main-thread task, end to end, peak memory', 'longest task <= 200 ms; <= 5 s; <= 600 MB'),
+      benchmarkRow('L17', 'Slides', '100-slide deck import and filmstrip render; 200-slide benchmark recorded', 'recorded; budget set in K17'),
+      pending('L3', 'Docs', '8 Spindle-exported DOCX open in Word and Google Docs with no repair prompt; 8 real Word/Docs files import with loss within the accepted list', 'all pass', 'not run: needs Word, Google Docs and real files', 'Fill fixtures/docx/real-app-checks.md (the files and the steps are in it).'),
+      pending('L9', 'Sheets', '10 Spindle-exported XLSX: Excel opens without repair; Google Sheets imports; LibreOffice converts (local)', 'all pass', 'LibreOffice (local): see fixtures/xlsx/real-app-checks.md; Excel and Google Sheets: not run', 'Fill fixtures/xlsx/real-app-checks.md (the files and the steps are in it).'),
+      pending('L15', 'Slides', '10 Spindle-exported decks: PowerPoint opens without repair; Google Slides imports; LibreOffice page count = slide count', 'all pass', 'LibreOffice (local): see fixtures/pptx/real-app-checks.md; PowerPoint and Google Slides: not run', 'Fill fixtures/pptx/real-app-checks.md (the files and the steps are in it).'),
+      pending('L16', 'Slides', 'Visual ledger: 10 decks side by side with the LibreOffice render, signed off by the maintainer', '10 of 10 acceptable or listed', 'not run: a manual sign-off', 'Open the exported decks and the PNGs of the LibreOffice render side by side (fixtures/pptx/real-app-checks.md) and note each deck acceptable or listed.'),
+      pending('L18', 'Release', 'Version cut by the maintainer (0.6.0 recommended, SD10); CHANGELOG, import-loss.md, per-app TODO and docs updated; compatibility page generated from the harness', 'done', `the cut is not done: package.json says ${i.version}; the ids of the code and of import-loss.md ${i.loss.missingFromPage.length + i.loss.missingFromCode.length === 0 ? `agree (${i.loss.codeCount} in the code)` : `DIFFER (not in the page: ${i.loss.missingFromPage.join(', ') || 'none'}; not in the code: ${i.loss.missingFromCode.join(', ') || 'none'})`}`, 'Follow documentation/release-checklist.md.'),
+    ].map((r) => [r.id, r])
+  );
+  // every row of the bar has an evaluator above (the tests assert the twenty ids)
+  return Array.from({ length: 20 }, (_, n) => byId.get(`L${n + 1}`) as LaunchRow);
+}
+
+const cell = (text: string): string => text.replace(/\|/g, '\\|').replace(/\n/g, ' ');
+
+export function renderScoreboard(rows: LaunchRow[]): string {
+  const tally = (status: LaunchStatus): number => rows.filter((r) => r.status === status).length;
+  const out = [
+    '| Row | Area | Criterion | Target | Measured | Status |',
+    '|---|---|---|---|---|---|',
+    ...rows.map((r) => `| ${r.id} | ${r.area} | ${cell(r.criterion)} | ${cell(r.target)} | ${cell(r.measured)} | ${r.status} |`),
+    '',
+    `${tally('met')} met, ${tally('not met')} not met, ${tally('not measured')} not measured, ${tally('pending: Bharat')} pending: Bharat (of ${rows.length}).`,
+  ];
+  return out.join('\n');
+}
+
+export function renderPage(rows: LaunchRow[], audit: LicenceAudit): string {
+  const pendingRows = rows.filter((r) => r.next !== undefined);
+  return [
+    '# Launch readiness',
+    '',
+    '<!-- Generated by `npm run launch:scoreboard -- --write`; do not edit by hand. -->',
+    '',
+    'The launch-ready bar of the fidelity plan (section 7.3), as the repository measures it today. It is evidence, not a claim: a row is **met** only when a command in this repository measured it against its target, **not met** when it measured and missed (the number is next to the target), **not measured** when this command cannot measure it, and **pending: Bharat** when it needs a real application (Excel, PowerPoint, Word, the Google apps) or a decision that is the maintainer\'s. A script never fills in a pending row.',
+    '',
+    '- Regenerate: `npm run build && npm run launch:scoreboard -- --write`. Read the table without writing: `npm run launch:scoreboard`.',
+    '- The rows of the three fidelity harnesses (L2, L4, L7, L8, L12 to L14), the conformance tables (L5, L6) and the checks of L11, L19 and L20 are measured by that command on the committed goldens and the committed tables. The timings (L10, L17) are not: see [the release notes draft](release-notes-draft.md#performance).',
+    '- The checks of the release cut are in [the release checklist](release-checklist.md); the ledgers a person fills are `fixtures/xlsx/real-app-checks.md`, `fixtures/pptx/real-app-checks.md` and `fixtures/docx/real-app-checks.md`.',
+    '',
+    renderScoreboard(rows),
+    '',
+    '## Pending for Bharat',
+    '',
+    ...pendingRows.map((r) => `- **${r.id}**: ${r.next}`),
+    '',
+    '## Licence audit',
+    '',
+    'The method is in [dependency-licences.md](dependency-licences.md). The packages by licence, as each package says it:',
+    '',
+    '| Licence | Packages |',
+    '|---|---|',
+    ...audit.byLicence.map(([licence, n]) => `| ${cell(licence)} | ${n} |`),
+    '',
+  ].join('\n');
+}
+
+export interface LaunchIo {
+  log(line: string): void;
+  error(line: string): void;
+  readFile(file: string): string;
+  readDir(dir: string): string[];
+  writeFile(file: string, text: string): void;
+  /** The report of a harness run now, as the `--report json` of its command. */
+  runHarness(key: FormatKey): FidelityReport;
+  /** Run a command in the checkout and give its standard output and exit status. */
+  run(command: string, args: string[]): { stdout: string; status: number };
+}
+
+export function realIo(root: string): LaunchIo {
+  return {
+    log: (l) => console.log(l),
+    error: (l) => console.error(l),
+    readFile: (f) => readFileSync(f, 'utf8'),
+    readDir: (d) => readdirSync(d),
+    writeFile: (f, t) => writeFileSync(f, t),
+    runHarness: (key) => runHarness(key, root),
+    run: (command, args) => {
+      const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+      return { stdout: r.stdout ?? '', status: r.status ?? 1 };
+    },
+  };
+}
+
+export interface LaunchArgs {
+  check: boolean;
+  write: boolean;
+  reports: Partial<Record<FormatKey, string>>;
+}
+
+export function parseLaunchArgs(argv: string[]): LaunchArgs {
+  const args: LaunchArgs = { check: false, write: false, reports: {} };
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i];
+    const key = arg.replace(/^--/, '') as FormatKey;
+    if (arg === '--check') args.check = true;
+    else if (arg === '--write') args.write = true;
+    else if (arg.startsWith('--') && KEYS.includes(key)) {
+      const file = argv[++i];
+      if (!file || file.startsWith('--')) throw new Error(`${arg} needs the path of a JSON report`);
+      args.reports[key] = file;
+    } else throw new Error(`Unknown argument: ${arg}`);
+  }
+  if (args.check && args.write) throw new Error('--check and --write cannot be used together');
+  return args;
+}
+
+/** The scenario rows `X-GAP-01`: id and the title (the second cell). */
+export function scenarioGaps(map: string): Array<{ id: string; title: string }> {
+  return [...map.matchAll(/^\| ([A-Z]+-GAP-01) \| ([^|]*) \|/gm)].map((m) => ({ id: m[1], title: m[2].trim() }));
+}
+
+/** Every Playwright image tag the workflows use, e.g. `v1.64.1-noble`. */
+export function playwrightImages(workflows: string[]): string[] {
+  return [...new Set(workflows.flatMap((w) => [...w.matchAll(/mcr\.microsoft\.com\/playwright:(v[\w.-]+)/g)].map((m) => m[1])))].sort();
+}
+
+export function gather(root: string, args: LaunchArgs, io: LaunchIo): Inputs {
+  const file = (rel: string): string => io.readFile(path.join(root, rel));
+  const report = (key: FormatKey): FidelityReport => {
+    const given = args.reports[key];
+    return given === undefined ? io.runHarness(key) : (JSON.parse(io.readFile(given)) as FidelityReport);
+  };
+  const manifest = JSON.parse(file('package.json')) as { version: string; devDependencies: Record<string, string> };
+  const published = readPublished(root);
+  const runtime = readRuntime(published, (npmArgs) => io.run('npm', npmArgs).stdout);
+  const workflows = io.readDir(path.join(root, '.github/workflows')).filter((f) => f.endsWith('.yml'));
+  return {
+    reports: { xlsx: report('xlsx'), pptx: report('pptx'), docx: report('docx') },
+    conformance: readConformance(),
+    licences: auditLicences(runtime, published, JSON.parse(file(BASELINE_PATH)) as string[]),
+    loss: reconcileRepository(root),
+    functions: getAllFunctionDocs().length,
+    playwright: {
+      range: manifest.devDependencies['@playwright/test'],
+      installed: (JSON.parse(file('node_modules/@playwright/test/package.json')) as { version: string }).version,
+      images: playwrightImages(workflows.map((w) => file(`.github/workflows/${w}`))),
+    },
+    scenarioGaps: scenarioGaps(file(SCENARIOS_PATH)),
+    networkCheckOk: io.run('node', ['scripts/check-no-network.mjs']).status === 0,
+    version: manifest.version,
+  };
+}
+
+/** Returns the process exit code. */
+export function main(argv: string[], root: string, io: LaunchIo): number {
+  let args: LaunchArgs;
+  try {
+    args = parseLaunchArgs(argv);
+  } catch (e) {
+    io.error((e as Error).message);
+    return 2;
+  }
+  let rows: LaunchRow[];
+  let page: string;
+  try {
+    const inputs = gather(root, args, io);
+    rows = buildRows(inputs);
+    page = renderPage(rows, inputs.licences);
+  } catch (e) {
+    io.error((e as Error).message);
+    return 2;
+  }
+  const target = path.join(root, LAUNCH_PAGE_PATH);
+  if (args.check) {
+    let committed: string | null = null;
+    try {
+      committed = io.readFile(target);
+    } catch {
+      // a missing page is as stale as a changed one
+    }
+    if (committed === page) {
+      io.log(`${LAUNCH_PAGE_PATH} is up to date.`);
+      return 0;
+    }
+    io.error(`${LAUNCH_PAGE_PATH} is stale; run 'npm run launch:scoreboard -- --write' and commit it.`);
+    return 1;
+  }
+  if (args.write) {
+    io.writeFile(target, page);
+    io.log(`Wrote ${LAUNCH_PAGE_PATH}.`);
+    return 0;
+  }
+  io.log(renderScoreboard(rows));
+  return 0;
+}
+
+/* istanbul ignore next -- process bootstrap: runs only when the file is executed (tsx), not when Jest imports it */
+if (require.main === module) {
+  const root = path.resolve(__dirname, '../..');
+  process.exit(main(process.argv.slice(2), root, realIo(root)));
+}
