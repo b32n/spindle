@@ -8,15 +8,18 @@
  *   (`p:spTree`) or of a group, at any depth, is one element;
  * - a group is one element and so is each element it holds (the model has the group and its children);
  * - `mc:AlternateContent` is not an element: the branch the reader takes is walked in its place, so the content counts once. The
- *   branch is the `mc:Choice`, except for a Choice that requires the `a14` math extension when a `mc:Fallback` exists (the Fallback then);
+ *   branch is the `mc:Choice`, except for a Choice that requires the `a14` math extension when a `mc:Fallback` exists (the Fallback then).
+ *   That is the branch the reader's own tree walk takes, so for the choice of branch this count is not independent of the reader (a Choice
+ *   that PowerPoint would skip for its Fallback is counted as the reader reads it); `alternate` counts the blocks, so the weight is visible;
  * - a `p:graphicFrame` is a table, a chart, a SmartArt diagram, an OLE object (by the URI of its `a:graphicData`) or `graphicFrameOther`
  *   (any other content): the last is never kept by the reader, so it is always unmapped.
  *
  * What the model holds for it: editable = an element of the kind itself (`shape`, `connector`, `group`, `table`, and a `picture` for
  * a `p:pic`); opaque = a kept `opaque` element (a chart, SmartArt, OLE object, media clip, ink or an image the editor does not draw), which a
- * `p:pic`, a chart, SmartArt, OLE or `p:contentPart` may become. The match is by count per slide (found by part name) and pool:
- * the pool of `p:pic` and the opaque frames is mapped against the model's `picture` and `opaque` elements together. Anything the model
- * has fewer of than the source is unmapped, by the source kind.
+ * `p:pic`, a chart, SmartArt, OLE or `p:contentPart` may become. The match is per slide (found by part name) by the counts of each
+ * element kind, not per element: a dropped shape and an invented one of the same kind on a slide balance. The pool of `p:pic` and the
+ * opaque frames is mapped against the model's `picture` and `opaque` elements together, so a picture counts as editable or opaque
+ * interchangeably. Anything the model has fewer of than the source is unmapped, by the source kind.
  */
 import type { OoxmlParts } from '../fidelity-core/ooxml-package';
 import type { Json } from '../fidelity-core/types';
@@ -44,6 +47,8 @@ export interface ElementMapping {
   unmapped: Partial<Record<SourceKind, number>>;
   /** Model elements beyond the source's count (an invented element); not part of the share. */
   extra: number;
+  /** The `mc:AlternateContent` blocks walked in the slides, and how many of them have a `mc:Fallback`. */
+  alternate: { blocks: number; withFallback: number };
 }
 
 const SLIDE = /^ppt\/slides\/slide\d+\.xml$/;
@@ -99,14 +104,16 @@ function branchOf(alt: Node): Node | undefined {
   return choice && !(fallback && /\ba14\b/.test(attr(choice, 'Requires') ?? '')) ? choice : fallback;
 }
 
-/** The kinds of the elements of one slide part, in document order of discovery. */
-export function sourceElements(xml: string): SourceKind[] {
+/** The kinds of the elements of one slide part, in document order of discovery; the alternate content blocks met are added to `alternate`. */
+export function sourceElements(xml: string, alternate = { blocks: 0, withFallback: 0 }): SourceKind[] {
   const out: SourceKind[] = [];
   const tree = child(child(parse(xml).children[0], 'cSld'), 'spTree');
   const containers: Node[] = tree ? [tree] : [];
   for (let c = containers.pop(); c; c = containers.pop()) {
     for (const e of c.children) {
       if (e.name === 'AlternateContent') {
+        alternate.blocks++;
+        if (child(e, 'Fallback')) alternate.withFallback++;
         const branch = branchOf(e);
         if (branch) containers.push(branch);
       } else if (e.name in LEAF) {
@@ -183,11 +190,11 @@ function mapSlide(source: SourceKind[], held: Partial<Record<ModelKind, number>>
  * nothing mapped.
  */
 export function elementMapping(parts: OoxmlParts, model: Json | null): ElementMapping {
-  const mapping: ElementMapping = { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0 };
+  const mapping: ElementMapping = { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } };
   const slides = new Map<string, unknown>();
   for (const s of ((model as { slides?: unknown[] } | null)?.slides ?? []) as Array<{ partName?: string; elements?: unknown }>)
     if (s?.partName) slides.set(s.partName, s.elements);
   for (const name of Object.keys(parts.xml).sort())
-    if (SLIDE.test(name)) mapSlide(sourceElements(parts.xml[name]), modelElementCounts(slides.get(name)), mapping);
+    if (SLIDE.test(name)) mapSlide(sourceElements(parts.xml[name], mapping.alternate), modelElementCounts(slides.get(name)), mapping);
   return mapping;
 }

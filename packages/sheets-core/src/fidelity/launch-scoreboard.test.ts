@@ -33,9 +33,11 @@ import {
   docIds,
   isRetired,
   reconcileLossIds,
+  formatLossIds,
   reconcileRepository,
   sourceFiles,
 } from '../../../../scripts/launch/loss-ids';
+import { LOSS_CLAIMS } from '../../../../scripts/xlsx-fidelity/loss-claims';
 import {
   LAUNCH_PAGE_PATH,
   buildRows,
@@ -264,6 +266,15 @@ describe('loss id reconciliation', () => {
     expect(result.missingFromPage).toEqual([]);
     expect(result.missingFromCode).toEqual([]);
     expect(result.codeCount).toBeGreaterThan(100);
+  });
+
+  it('lists the ids of one format, sorted, from the code of the repository, and every id of the claims is one of them', () => {
+    const ids = formatLossIds(root, 'xlsx');
+    expect(ids.length).toBeGreaterThan(60);
+    expect(ids.every((id) => id.startsWith('xlsx.'))).toBe(true);
+    expect([...ids].sort()).toEqual(ids);
+    expect(formatLossIds(root, 'xls')).toEqual([]);
+    for (const c of LOSS_CLAIMS) for (const id of c.ids) expect(ids).toContain(id);
   });
 
   it('skips a package with no src and a file that is not a directory', () => {

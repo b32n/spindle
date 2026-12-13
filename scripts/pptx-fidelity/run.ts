@@ -213,7 +213,7 @@ export function crashedResult(message: string): PptxResult {
       totals: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, total: 0 },
       parts: [],
     },
-    elementMapping: { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0 },
+    elementMapping: { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } },
   };
 }
 

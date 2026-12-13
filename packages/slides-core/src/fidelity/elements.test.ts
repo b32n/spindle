@@ -77,6 +77,18 @@ describe('sourceElements: what one source element is', () => {
   });
 });
 
+describe('the alternate content blocks of the source', () => {
+  it('counts the blocks walked and those with a fallback, over every slide, and leaves a block outside the shape tree out', () => {
+    const alt = (fallback: boolean) => `<mc:AlternateContent><mc:Choice Requires="p14"><p:sp/></mc:Choice>${fallback ? '<mc:Fallback><p:pic/></mc:Fallback>' : ''}</mc:AlternateContent>`;
+    const mapping = elementMapping(parts({ 'ppt/slides/slide1.xml': slide(alt(true) + alt(false)), 'ppt/slides/slide2.xml': slide(`<p:grpSp>${alt(true)}</p:grpSp>`) }), model());
+    expect(mapping.alternate).toEqual({ blocks: 3, withFallback: 2 });
+    const counted = { blocks: 5, withFallback: 1 };
+    sourceElements(slide(alt(false)), counted);
+    expect(counted).toEqual({ blocks: 6, withFallback: 1 });
+    expect(elementMapping(parts({ 'ppt/slides/slide1.xml': '<p:sld><mc:AlternateContent/></p:sld>' }), model()).alternate).toEqual({ blocks: 0, withFallback: 0 });
+  });
+});
+
 describe('modelElementCounts', () => {
   it('counts each kind, following groups at any depth', () => {
     const tree = [{ kind: 'shape' }, { kind: 'group', children: [{ kind: 'picture' }, { kind: 'group', children: [{ kind: 'shape' }, { kind: 'opaque' }] }] }, { kind: 'table' }, { kind: 'connector' }];
@@ -94,12 +106,12 @@ describe('elementMapping', () => {
   const one = (tree: string, ...held: string[]) => elementMapping(parts({ 'ppt/slides/slide1.xml': slide(tree) }), model({ elements: els(...held) }));
 
   it('maps each element the model holds as an element of its kind to editable', () => {
-    expect(one('<p:sp/><p:cxnSp/><p:grpSp/>' + frame(TABLE) + '<p:pic/>', 'shape', 'connector', 'group', 'table', 'picture')).toEqual({ source: 5, editable: 5, opaque: 0, unmapped: {}, extra: 0 });
+    expect(one('<p:sp/><p:cxnSp/><p:grpSp/>' + frame(TABLE) + '<p:pic/>', 'shape', 'connector', 'group', 'table', 'picture')).toEqual({ source: 5, editable: 5, opaque: 0, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
   });
 
   it('maps a chart, SmartArt, OLE object, content part and a picture the model keeps to opaque', () => {
     const tree = frame(CHART) + frame(DIAGRAM) + frame(OLE) + '<p:contentPart/><p:pic/>';
-    expect(one(tree, 'opaque', 'opaque', 'opaque', 'opaque', 'opaque')).toEqual({ source: 5, editable: 0, opaque: 5, unmapped: {}, extra: 0 });
+    expect(one(tree, 'opaque', 'opaque', 'opaque', 'opaque', 'opaque')).toEqual({ source: 5, editable: 0, opaque: 5, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
     // a picture is editable when the model has a picture for it
     expect(one(tree, 'opaque', 'opaque', 'opaque', 'opaque', 'picture')).toMatchObject({ editable: 1, opaque: 4, unmapped: {} });
   });
@@ -111,53 +123,54 @@ describe('elementMapping', () => {
       opaque: 0,
       unmapped: { shape: 1, connector: 1, group: 1, table: 1 },
       extra: 0,
+      alternate: { blocks: 0, withFallback: 0 },
     });
     // the picture has the first of the opaque elements, so the chart and the OLE object are the ones left
-    expect(one(frame(CHART) + frame(OLE) + '<p:pic/>', 'opaque')).toEqual({ source: 3, editable: 0, opaque: 1, unmapped: { chart: 1, ole: 1 }, extra: 0 });
+    expect(one(frame(CHART) + frame(OLE) + '<p:pic/>', 'opaque')).toEqual({ source: 3, editable: 0, opaque: 1, unmapped: { chart: 1, ole: 1 }, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
   });
 
   it('never counts an element as editable that is of another kind than the source', () => {
     // a source shape against a model picture, and a source table against a model shape: nothing maps
-    expect(one('<p:sp/>' + frame(TABLE), 'picture', 'shape')).toEqual({ source: 2, editable: 1, opaque: 0, unmapped: { table: 1 }, extra: 1 });
+    expect(one('<p:sp/>' + frame(TABLE), 'picture', 'shape')).toEqual({ source: 2, editable: 1, opaque: 0, unmapped: { table: 1 }, extra: 1, alternate: { blocks: 0, withFallback: 0 } });
     // the table's one is the shape (the exact pool), the source shape has none
-    expect(one(frame(TABLE), 'shape')).toMatchObject({ editable: 0, unmapped: { table: 1 }, extra: 1 });
+    expect(one(frame(TABLE), 'shape')).toMatchObject({ editable: 0, unmapped: { table: 1 }, extra: 1, alternate: { blocks: 0, withFallback: 0 } });
     expect(one('<p:cxnSp/>', 'group')).toMatchObject({ editable: 0, unmapped: { connector: 1 }, extra: 1 });
   });
 
   it('leaves content the reader never keeps (another graphic frame) unmapped, whatever the model holds', () => {
-    expect(one(frame('urn:other'), 'shape', 'opaque', 'picture')).toMatchObject({ source: 1, editable: 0, opaque: 0, unmapped: { graphicFrameOther: 1 }, extra: 3 });
+    expect(one(frame('urn:other'), 'shape', 'opaque', 'picture')).toMatchObject({ source: 1, editable: 0, opaque: 0, unmapped: { graphicFrameOther: 1 }, extra: 3, alternate: { blocks: 0, withFallback: 0 } });
   });
 
   it('counts model elements beyond the source as extra, not as mapped', () => {
-    expect(one('<p:sp/>', 'shape', 'shape', 'picture', 'opaque')).toEqual({ source: 1, editable: 1, opaque: 0, unmapped: {}, extra: 3 });
+    expect(one('<p:sp/>', 'shape', 'shape', 'picture', 'opaque')).toEqual({ source: 1, editable: 1, opaque: 0, unmapped: {}, extra: 3, alternate: { blocks: 0, withFallback: 0 } });
   });
 
   it('matches slides by part name and counts a slide the model lacks as unmapped', () => {
     const pkg = parts({ 'ppt/slides/slide1.xml': slide('<p:sp/>'), 'ppt/slides/slide2.xml': slide('<p:sp/><p:sp/>'), 'ppt/slideLayouts/slideLayout1.xml': slide('<p:sp/><p:sp/><p:sp/>'), 'ppt/slides/slideX.xml': slide('<p:sp/>') });
     const m = model({ part: 'ppt/slides/slide2.xml', elements: els('shape', 'shape') }, { part: 'ppt/slides/slide9.xml', elements: els('shape') });
     // (a model slide with no source slide has no source elements to count)
-    expect(elementMapping(pkg, m)).toEqual({ source: 3, editable: 2, opaque: 0, unmapped: { shape: 1 }, extra: 0 });
+    expect(elementMapping(pkg, m)).toEqual({ source: 3, editable: 2, opaque: 0, unmapped: { shape: 1 }, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
   });
 
   it('adds the slides of a deck, each against its own model slide', () => {
     const pkg = parts({ 'ppt/slides/slide1.xml': slide('<p:sp/>'), 'ppt/slides/slide2.xml': slide('<p:sp/><p:pic/>') });
     const m = model({ part: 'ppt/slides/slide1.xml', elements: els('shape') }, { part: 'ppt/slides/slide2.xml', elements: els('picture') });
     // one slide's spare model element does not pay for the other slide's missing one
-    expect(elementMapping(pkg, m)).toEqual({ source: 3, editable: 2, opaque: 0, unmapped: { shape: 1 }, extra: 0 });
+    expect(elementMapping(pkg, m)).toEqual({ source: 3, editable: 2, opaque: 0, unmapped: { shape: 1 }, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
   });
 
   it('treats a missing or empty model as nothing mapped, and an error slide as having no elements', () => {
     const pkg = parts({ 'ppt/slides/slide1.xml': slide('<p:sp/><p:pic/>') });
-    expect(elementMapping(pkg, null)).toEqual({ source: 2, editable: 0, opaque: 0, unmapped: { shape: 1, picture: 1 }, extra: 0 });
+    expect(elementMapping(pkg, null)).toEqual({ source: 2, editable: 0, opaque: 0, unmapped: { shape: 1, picture: 1 }, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
     expect(elementMapping(pkg, {} as Json).source).toBe(2);
     expect(elementMapping(pkg, { slides: [{ partName: 'ppt/slides/slide1.xml', error: 'damaged' }, { elements: els('shape') }, null] } as Json)).toMatchObject({ editable: 0, unmapped: { shape: 1, picture: 1 } });
-    expect(elementMapping(parts({}), model())).toEqual({ source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0 });
+    expect(elementMapping(parts({}), model())).toEqual({ source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
   });
 
   it('counts the elements of a group and the group itself against the model groups children', () => {
     const tree = '<p:grpSp><p:sp/><p:grpSp><p:pic/></p:grpSp></p:grpSp>';
     const held = [{ kind: 'group', children: [{ kind: 'shape' }, { kind: 'group', children: [{ kind: 'picture' }] }] }];
-    expect(elementMapping(parts({ 'ppt/slides/slide1.xml': slide(tree) }), model({ elements: held }))).toEqual({ source: 4, editable: 4, opaque: 0, unmapped: {}, extra: 0 });
+    expect(elementMapping(parts({ 'ppt/slides/slide1.xml': slide(tree) }), model({ elements: held }))).toEqual({ source: 4, editable: 4, opaque: 0, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } });
     // a group the importer drops (too deep) takes its children with it
     expect(elementMapping(parts({ 'ppt/slides/slide1.xml': slide(tree) }), model({ elements: [{ kind: 'group', children: [{ kind: 'shape' }] }] }))).toMatchObject({ editable: 2, unmapped: { group: 1, picture: 1 } });
   });

@@ -1,3 +1,4 @@
+import path from 'node:path';
 import type { HarnessReport } from '../fidelity-core/harness';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
 import {
@@ -15,12 +16,14 @@ import {
   valuesStats,
   type ScoreRow,
 } from '../fidelity-core/scoreboard';
+import { formatLossIds } from '../launch/loss-ids';
 import { LOSS_CLAIMS } from './loss-claims';
 import { XLSX_KINDS, type XlsxResult } from './run';
 
 /** The fixture that holds the plan's 159 probe formulas (row L5's baseline). */
 export const FORMULA_PROBE_IDS = ['formulas-core'];
 
+const ROOT = path.resolve(__dirname, '..', '..');
 const MAX_UNACCOUNTED_LISTED = 12;
 
 export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): ReportFile {
@@ -57,12 +60,12 @@ export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): 
 }
 
 /** The launch-bar rows (plan 7.3) an XLSX run can measure. L9 to L11 need other tools and are not listed. */
-export function xlsxScoreboard(files: ReportFile[]): ScoreRow[] {
+export function xlsxScoreboard(files: ReportFile[], catalogue: readonly string[] = formatLossIds(ROOT, 'xlsx')): ScoreRow[] {
   const ex = exceptionStats(files);
   const rt = roundtripStats(files);
   const lg = ledgerStats(files);
   const st = stateStats(files);
-  const lc = lossCheckStats(files);
+  const lc = lossCheckStats(files, LOSS_CLAIMS.flatMap((c) => c.ids), catalogue);
   const all = valuesStats(files);
   const probe = valuesStats(files, FORMULA_PROBE_IDS);
   const area = 'Sheets';
@@ -111,7 +114,7 @@ export function xlsxScoreboard(files: ReportFile[]): ScoreRow[] {
       'L8',
       area,
       'Ledger: 0 unaccounted package parts on every file (parts of a package the importer refuses by design are counted as refused and reported on their own); every lost or kept item appears in the loss report with its state',
-      `${ledgerMeasured(lg)}; loss report states: ${st.withState} of ${st.items} items start with their state word (lost, approximated or kept); ${lossCheckMeasured(lc, LOSS_CLAIMS.length)}`,
+      `${ledgerMeasured(lg)}; loss report states: ${st.withState} of ${st.items} items start with their state word (lost, approximated or kept); ${lossCheckMeasured(lc)}`,
       '0 unaccounted; every item in the loss report with its state',
       [lg.unaccounted === 0, st.items > 0 ? st.withState === st.items : undefined, lc.met]
     ),

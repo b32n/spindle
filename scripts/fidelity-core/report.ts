@@ -45,6 +45,10 @@ export interface MappingSummary {
   opaque: number;
   /** The rest, by source kind. */
   unmapped: Record<string, number>;
+  /** The alternate content blocks the source count walked, and how many have a fallback branch. */
+  alternate: { blocks: number; withFallback: number };
+  /** The warnings of the import of the file (a warning is not an item of the loss report). */
+  warnings: number;
   /** False for a file with no model (refused by design, or damaged beyond reading): it is counted on its own, outside the share. */
   hasModel: boolean;
 }

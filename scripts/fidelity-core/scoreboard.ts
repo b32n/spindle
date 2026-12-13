@@ -184,7 +184,9 @@ export function mappingStats(files: ReportFile[]) {
     mapped,
     unmapped: [...unmapped.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([kind, where]) => ({ kind, where, count: where.reduce((n, w) => n + w.count, 0) })),
     worst: shares[0],
-    noModel: checked.filter((c) => !c.m.hasModel && c.m.source > 0).map((c) => ({ id: c.id, source: c.m.source })),
+    alternate: { blocks: counted.reduce((n, c) => n + c.m.alternate.blocks, 0), withFallback: counted.reduce((n, c) => n + c.m.alternate.withFallback, 0) },
+    warned: counted.filter((c) => Object.keys(c.m.unmapped).length > 0 && c.m.warnings > 0).map((c) => ({ id: c.id, warnings: c.m.warnings })),
+    noModel: checked.filter((c) => !c.m.hasModel).map((c) => ({ id: c.id, source: c.m.source })),
     met: source === 0 ? undefined : mapped * 100 >= source * MAPPING_BAR_PERCENT,
   };
 }
@@ -199,19 +201,29 @@ export function mappingMeasured(m: ReturnType<typeof mappingStats>): string {
     `element mapping ${percent(m.mapped, m.source)} (bar >= ${MAPPING_BAR_PERCENT}%): ${m.mapped} of ${m.source} slide elements of ${m.files} files are editable (${m.editable}) or kept opaque (${m.opaque}); ` +
     `unmapped ${m.source - m.mapped}${unmapped.length > 0 ? `: ${unmapped.slice(0, MAPPING_LISTED).join('; ')}${more(unmapped.length)}` : ''}; ` +
     `worst file ${worst.id} at ${percent(worst.mapped, worst.source)}; ` +
-    `not counted, no model (${m.noModel.length} ${m.noModel.length === 1 ? 'file' : 'files'}): ${m.noModel.length > 0 ? `${m.noModel.slice(0, MAPPING_LISTED).map((n) => `${n.id} ${n.source} elements`).join(', ')}${more(m.noModel.length)}` : 'none'}; ` +
-    'the source elements are counted from the slide XML by a walker of the harness, not by the importer (shapes, pictures, tables, charts, SmartArt, OLE objects, connectors, content parts, and each group and every element in it; alternate content once, by the branch the importer takes; slides only, not layouts, masters or notes)'
+    `not counted, outside the share, no model (${m.noModel.length} ${m.noModel.length === 1 ? 'file' : 'files'}): ${m.noModel.length > 0 ? `${m.noModel.slice(0, MAPPING_LISTED).map((n) => `${n.id} ${n.source} elements`).join(', ')}${more(m.noModel.length)}` : 'none'}; ` +
+    `${m.warned.length > 0 ? `the unmapped elements of ${m.warned.map((w) => `${w.id} (${w.warnings} ${w.warnings === 1 ? 'warning' : 'warnings'})`).join(', ')} are warned on import and are not items of the loss report; ` : ''}` +
+    'the source elements are counted from the slide XML by a walker of the harness, not by the importer (shapes, pictures, tables, charts, SmartArt, OLE objects, connectors, content parts, and each group and every element in it; slides only, not layouts, masters or notes); ' +
+    'the match is per slide by the count of each element kind, not per element (a dropped shape and an invented one of the same kind on a slide balance), and a picture counts as editable or opaque interchangeably; ' +
+    `alternate content is counted once, by the branch the importer's own tree walk takes (${m.alternate.blocks} alternate content blocks on the corpus, ${m.alternate.withFallback} with a fallback), so for that choice the count is not independent of the importer`
   );
 }
 
 /**
- * Per-item loss check tallies (launch row L8). Any finding makes `met` false; with none it is undefined when no file had a construct to check, and
- * otherwise true. A finding is a construct missing from its file's report, one in it with the wrong state word, or an item with no construct behind it.
+ * Per-item loss check tallies (launch row L8). Any finding makes `met` false. With none, `met` is true only when every loss id that occurs in
+ * the loss reports of the files has a claim (`claimed`): an id that occurs and has none is a report item nothing checks against its source, and
+ * the row is then not measured (`met` undefined), as it is when no file had a construct to check. A finding is a construct missing from its
+ * file's report, one in it with the wrong state word, or an item with no construct behind it.
+ *
+ * `catalogue` is every loss id the code can report for the format and `claimed` the ids the claims cover; both are given, not typed here.
  */
-export function lossCheckStats(files: ReportFile[]) {
+export function lossCheckStats(files: ReportFile[], claimed: readonly string[], catalogue: readonly string[]) {
   const checks = files.flatMap((f) => (f.lossCheck ? [{ id: f.id, c: f.lossCheck }] : []));
   const findings = checks.flatMap(({ id, c }) => c.findings.map((f) => ({ file: id, ...f })));
   const checked = checks.reduce((n, { c }) => n + c.checked, 0);
+  const covered = new Set(claimed);
+  const items = files.flatMap((f) => f.loss);
+  const unclaimed = [...new Set(items.map((i) => i.id))].filter((id) => !covered.has(id)).sort();
   return {
     files: checks.length,
     checked,
@@ -219,21 +231,30 @@ export function lossCheckStats(files: ReportFile[]) {
     absent: findings.filter((f) => f.problem === 'absent'),
     wrongState: findings.filter((f) => f.problem === 'state'),
     phantom: findings.filter((f) => f.problem === 'phantom'),
-    met: findings.length > 0 ? false : checked === 0 ? undefined : true,
+    catalogue: catalogue.length,
+    claimed: catalogue.filter((id) => covered.has(id)).length,
+    reportItems: items.length,
+    unclaimed,
+    unclaimedItems: items.filter((i) => !covered.has(i.id)).length,
+    met: findings.length > 0 ? false : checked === 0 || unclaimed.length > 0 ? undefined : true,
   };
 }
 
-export function lossCheckMeasured(lc: ReturnType<typeof lossCheckStats>, claims: number): string {
+export function lossCheckMeasured(lc: ReturnType<typeof lossCheckStats>): string {
   const scope =
-    `scope: only the ${claims} constructs of the loss catalogue that the harness finds in the package by rules of its own (part names, element and attribute names: macros, external links, pivot tables, tables, slicers, charts, pictures the editor cannot draw, embedded objects, form controls, ActiveX, threaded comments, data connections, sheet and workbook protection, sparklines, groups, right-to-left sheets, custom views, page breaks, headers and footers, print setup, Excel 2010 validations, data bars and icon sets, rule and validation types the file format does not define, internal links, filters by colour, icon, top 10 or date rule, text boxes, calculation settings, encrypted and legacy packages); ` +
-    'the items whose state depends on what the editor can calculate or draw (conditional format and validation rules kept as written, formulas the engine lacks, number formats, styles in use) and the names and pictures the editor imports without loss are not checked item by item';
-  if (lc.met === undefined) return `every lost or kept item appears in the loss report with its state: not measured (no file has a construct the check looks for); ${scope}`;
+    'scope: only the constructs of the loss catalogue that the harness finds in the package by rules of its own (part names, element and attribute names: macros, external links, pivot tables, tables, slicers, charts, pictures the editor cannot draw, embedded objects, form controls, ActiveX, threaded comments, data connections, sheet and workbook protection, sparklines, outlines (grouped rows and columns), right-to-left sheets, custom views, page breaks, headers and footers, print setup, Excel 2010 validations, data bars and icon sets, rule and validation types the file format does not define, internal links, filters by colour, icon, top 10 or date rule, text boxes, calculation settings, encrypted and legacy packages); ' +
+    'the report items of the loss ids without a claim are not checked item by item against their source';
+  if (lc.checked === 0 && lc.met === undefined) return `every lost or kept item appears in the loss report with its state: not measured (no file has a construct the check looks for); ${scope}`;
   const list = (items: Array<{ file: string; construct: string; detail: string }>): string => items.slice(0, MAPPING_LISTED).map((f) => `${f.file}: ${f.construct} (${f.detail})`).join('; ') + (items.length > MAPPING_LISTED ? `; and ${items.length - MAPPING_LISTED} more` : '');
   const bad = lc.absent.length + lc.wrongState.length + lc.phantom.length;
+  const gap =
+    lc.unclaimed.length === 0
+      ? 'every loss id that occurs on the corpus is checked'
+      : `${lc.unclaimed.length} loss ids occur on the corpus without a claim (${lc.unclaimedItems} of ${lc.reportItems} report items): ${lc.unclaimed.join(', ')}`;
   return (
-    `every lost or kept item appears in the loss report with its state: ${lc.reported} of ${lc.checked} constructs found in the source packages of ${lc.files} files are in the loss report of their file with a state word the catalogue gives them; ` +
+    `every lost or kept item appears in the loss report with its state: ${lc.claimed} of ${lc.catalogue} loss ids are checked (${lc.reported} of ${lc.checked} constructs found in the source packages of ${lc.files} files are in the loss report of their file with a state word the catalogue gives them; ` +
     `${lc.absent.length} missing from the report${lc.absent.length > 0 ? ` (${list(lc.absent)})` : ''}, ${lc.wrongState.length} with another state${lc.wrongState.length > 0 ? ` (${list(lc.wrongState)})` : ''}, ` +
-    `${lc.phantom.length} items in a report with no such construct in the source${lc.phantom.length > 0 ? ` (${list(lc.phantom)})` : ''}${bad === 0 ? '' : `; ${bad} findings`}; ${scope}`
+    `${lc.phantom.length} items in a report with no such construct in the source${lc.phantom.length > 0 ? ` (${list(lc.phantom)})` : ''}${bad === 0 ? '' : `; ${bad} findings`}); ${gap}; ${scope}`
   );
 }
 

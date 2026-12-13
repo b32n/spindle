@@ -16,7 +16,7 @@ const result = (over: Partial<PptxResult> = {}): PptxResult => ({
       ...Array.from({ length: 14 }, (_, i) => ({ name: `u${String(i).padStart(2, '0')}`, status: 'unaccounted' as const, rule: 'none' })),
     ],
   },
-  elementMapping: { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0 },
+  elementMapping: { source: 0, editable: 0, opaque: 0, unmapped: {}, extra: 0, alternate: { blocks: 0, withFallback: 0 } },
   ...over,
 });
 const outcome = (id: string, r: PptxResult, over: Partial<FixtureOutcome<PptxResult>> = {}): FixtureOutcome<PptxResult> => ({
@@ -46,9 +46,9 @@ describe('toReportFile', () => {
 
 describe('toReportFile with an element mapping', () => {
   it('carries the counts of the element mapping, and whether the file has a model', () => {
-    const elementMapping = { source: 5, editable: 3, opaque: 1, unmapped: { shape: 1 }, extra: 2 };
-    const model = { importError: null, warnings: [], presentation: {} };
-    expect(toReportFile(outcome('a', result({ model, elementMapping }))).elementMapping).toEqual({ source: 5, editable: 3, opaque: 1, unmapped: { shape: 1 }, hasModel: true });
+    const elementMapping = { source: 5, editable: 3, opaque: 1, unmapped: { shape: 1 }, extra: 2, alternate: { blocks: 2, withFallback: 1 } };
+    const model = { importError: null, warnings: ['w1', 'w2'], presentation: {} };
+    expect(toReportFile(outcome('a', result({ model, elementMapping }))).elementMapping).toEqual({ source: 5, editable: 3, opaque: 1, unmapped: { shape: 1 }, alternate: { blocks: 2, withFallback: 1 }, warnings: 2, hasModel: true });
     expect(toReportFile(outcome('a', result({ elementMapping }))).elementMapping).toMatchObject({ source: 5, hasModel: false });
   });
 });
@@ -110,7 +110,7 @@ describe('pptxScoreboard', () => {
   });
 
   describe('the element mapping of L13', () => {
-    const mapped = (source: number, editable: number, opaque = 0, hasModel = true) => ({ source, editable, opaque, unmapped: (source > editable + opaque ? { shape: source - editable - opaque } : {}) as Record<string, number>, hasModel });
+    const mapped = (source: number, editable: number, opaque = 0, hasModel = true) => ({ source, editable, opaque, unmapped: (source > editable + opaque ? { shape: source - editable - opaque } : {}) as Record<string, number>, alternate: { blocks: 0, withFallback: 0 }, warnings: 0, hasModel });
     const fine = { ledger: ledger({}), textParity: parity(10, 10) };
 
     it('meets L13 with every part met, at exactly 95% and above, and prints the figure beside the parts', () => {
@@ -133,7 +133,7 @@ describe('pptxScoreboard', () => {
       const rows = pptxScoreboard(files([['a', { ...fine, elementMapping: mapped(100, 100) }], ['refused', { ledger: ledger({}), elementMapping: mapped(50, 0, 0, false) }]]));
       expect(rows[2].status).toBe('met');
       expect(rows[2].measured).toContain('100 of 100 slide elements of 1 files');
-      expect(rows[2].measured).toContain('not counted, no model (1 file): refused 50 elements');
+      expect(rows[2].measured).toContain('not counted, outside the share, no model (1 file): refused 50 elements');
     });
 
     it('does not meet L13 on the mapping alone: a text run missing or a part unaccounted still fails it', () => {

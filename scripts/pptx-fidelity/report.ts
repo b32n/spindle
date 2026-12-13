@@ -21,7 +21,7 @@ export function toReportFile(o: HarnessReport<PptxResult>['fixtures'][number]): 
     ...(r.model.textParity
       ? { textParity: { sourceRuns: r.model.textParity.sourceRuns, modelRuns: r.model.textParity.modelRuns, missing: r.model.textParity.missing.length, extra: r.model.textParity.extra.length } }
       : {}),
-    elementMapping: { source: r.elementMapping.source, editable: r.elementMapping.editable, opaque: r.elementMapping.opaque, unmapped: r.elementMapping.unmapped, hasModel: r.model.presentation !== null },
+    elementMapping: { source: r.elementMapping.source, editable: r.elementMapping.editable, opaque: r.elementMapping.opaque, unmapped: r.elementMapping.unmapped, alternate: r.elementMapping.alternate, warnings: r.model.warnings.length, hasModel: r.model.presentation !== null },
     ledger: {
       ...r.ledger.totals,
       refused: r.ledger.totals.refused ?? 0,
