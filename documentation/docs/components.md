@@ -1,12 +1,12 @@
 # Docs Component Reference
 
-Complete guide to all React components in the `@b32nio/spindle-docs-react` package.
+Guide to the React components in the `@b32nio/spindle-docs-react` package.
 
 ## High-Level Components
 
 ### DocumentEditor
 
-The main document editor component providing a complete editing experience with toolbar, rulers, and paginated content.
+The main document editor component with toolbar, rulers, and paginated content.
 
 ```tsx
 import { DocumentEditor } from '@b32nio/spindle-docs-react';
@@ -58,7 +58,7 @@ two people with the same display name are one author to Suggesting mode (it remo
 
 #### Features
 
-- Full formatting toolbar with all text and paragraph options
+- Formatting toolbar with text and paragraph options
 - Horizontal ruler for margins and indentation
 - Vertical ruler for page position
 - Zoom controls
@@ -69,7 +69,7 @@ two people with the same display name are one author to Suggesting mode (it remo
 
 ### TrueLayoutEditor
 
-The core editor component with true line-level pagination. This is the recommended component for custom implementations.
+The core editor component with line-level pagination. This is the recommended component for custom implementations.
 
 ```tsx
 import { TrueLayoutEditor } from '@b32nio/spindle-docs-react';
@@ -115,7 +115,7 @@ const editorRef = useRef<TrueLayoutEditorHandle>(null);
 | `height` | `number \| string` | `'100%'` | Container height |
 | `pageGap` | `number` | `24` | Gap between pages in pixels |
 | `minLinesAtBreak` | `number` | `2` | Minimum lines at page break (widow/orphan control) |
-| `textStylePool` | `TextStylePool` | - | Shared style pool for efficiency |
+| `textStylePool` | `TextStylePool` | - | Style pool shared across the document |
 | `header` | `HeaderFooterContent` | - | Header configuration |
 | `footer` | `HeaderFooterContent` | - | Footer configuration |
 | `documentTitle` | `string` | - | Title for dynamic fields |

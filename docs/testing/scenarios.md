@@ -239,7 +239,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-GAP-02 | Ctrl/Cmd-click multi-range selection | n/a | | The grid supports a single selection range only. | |
 | S-GAP-03 | HTML clipboard paste | n/a | | Sheets reads/writes plain text (TSV) only; there is no HTML clipboard path. | |
 | S-GAP-04 | Touch gestures beyond tap / double-tap (pinch zoom, long-press menu, touch drag-select) | not covered | | Tap and double-tap are covered (M-SHEETS-*). | |
-| S-GAP-05 | Formula engine semantics (146 functions) | n/a | | Deliberately kept in fast unit tests (sheets-core). | |
+| S-GAP-05 | Formula engine semantics (229 functions) | n/a | | Deliberately kept in fast unit tests (sheets-core). | |
 
 ## Docs
 

@@ -1,6 +1,6 @@
 # Collaboration
 
-Real-time editing is opt-in and lives behind `deck.attachCollab()`. The base engine never imports Yjs — the binding is a lazily-loaded chunk, so consumers who don't collaborate never pay for it.
+Real-time editing is opt-in and lives behind `deck.attachCollab()`. The base engine never imports Yjs — the binding is a lazily-loaded chunk, so a consumer that does not collaborate does not load it.
 
 ```ts
 import { InMemoryProvider } from '@b32nio/spindle-shared';

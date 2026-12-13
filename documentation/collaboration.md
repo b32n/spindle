@@ -127,7 +127,7 @@ ciphertext: it stays a zero-knowledge hub.
 The library deliberately does **not** ship a built-in encrypted provider —
 key derivation, exchange, and rotation are application concerns. Here is a
 complete, copy-pasteable recipe using the WebCrypto AES-GCM primitives
-every modern browser ships.
+that browsers provide.
 
 ### `EncryptingProvider`
 

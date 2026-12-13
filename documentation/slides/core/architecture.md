@@ -4,7 +4,7 @@
 
 ## The scene layer
 
-Pure, fully unit-tested, and free of any notion of a slide or a viewport.
+Pure, and free of any notion of a slide or a viewport.
 
 - **`scene/types.ts`** — the element union (`text` · `shape` · `image` · `line`), `Frame`, the `Color`/`Fill`/`Stroke` unions, and `PlaceholderMeta`. Every element extends `ElementBase` with an `id`, a `containerId`, a fractional `index` (z-order), and optional `groupId` / `parentGroupId` (nested groups) / `locked` / `opacity`.
 - **`scene/fractional-index.ts`** — ordering keys. A base-62 lexicographic midpoint plus a 2-char random jitter suffix, so an item can be placed between two neighbours without moving anyone else (Yjs has no move op) and concurrent inserts into the same gap converge instead of colliding. Ties break by id.
@@ -26,7 +26,7 @@ Pure, fully unit-tested, and free of any notion of a slide or a viewport.
 
 ## React reactivity
 
-The load-bearing performance decision. `DeckProvider` owns an **`ElementStore`** — a keyed listener registry rather than a single trigger counter. Hooks use `useSyncExternalStore` with the engine's immutable records as snapshots, so:
+How updates reach React. `DeckProvider` owns an **`ElementStore`** — a keyed listener registry rather than a single trigger counter. Hooks use `useSyncExternalStore` with the engine's immutable records as snapshots, so:
 
 - `useElement(id)` re-renders exactly one `ElementView`.
 - `useSlideElementIds(slideId)` returns a stable array identity unless membership or z-order changes.

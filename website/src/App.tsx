@@ -45,7 +45,7 @@ const SURFACES = [
 
 const PACKAGES = [
   ['spindle-shared', 'Framework-agnostic utilities: events, collaboration primitives'],
-  ['spindle-io', 'XLSX, DOCX and PPTX import/export · optional heavy dependencies'],
+  ['spindle-io', 'XLSX, DOCX and PPTX import/export · a separate package for file import and export'],
   ['spindle-sheets-core', 'Spreadsheet engine · sparse store · formulas · zero React'],
   ['spindle-sheets-react', 'React canvas grid, formula bar, toolbar & dialogs'],
   ['spindle-docs-core', 'Document engine · line-level layout · zero React'],

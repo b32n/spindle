@@ -111,7 +111,7 @@ const { canUndo, canRedo, undo, redo } = useHistory();
 - No find & replace or word count, and no PDF export (DOCX import/export is supported)
 - Multi-section documents are shown section by section (own page setup, headers, page numbers); columns are laid out as one column, and there is no UI yet to insert or delete a section break
 
-Real-time collaboration, comments, and image upload (file / drag-drop / URL)
+Real-time collaboration, comments, and image upload (file / drag-drop; by URL only when the host passes `resolveImage`)
 **are** supported. See
 [`documentation/docs/TODO.md`](../../documentation/docs/TODO.md) for the full
 remaining-work list.
