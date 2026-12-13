@@ -23,6 +23,18 @@ export interface LedgerSummary extends Omit<LedgerTotals, 'refused'> {
   unaccountedParts: string[];
 }
 
+/** What the text parity check of a harness found for one file (counts only; the lists are in the model snapshot). */
+export interface ParitySummary {
+  /** Runs in the source slides the model must hold. */
+  sourceRuns: number;
+  /** Runs the model holds. */
+  modelRuns: number;
+  /** Source runs the model lacks (the adapter lists at most 20, so a larger count is a lower bound). */
+  missing: number;
+  /** Model runs the source lacks (same cap). */
+  extra: number;
+}
+
 export interface ValueMismatch {
   sheet: string;
   cell: string;
@@ -50,6 +62,8 @@ export interface ReportFile {
   loss: LossItem[];
   roundtrip: RoundtripSnapshot;
   ledger?: LedgerSummary;
+  /** Set by a format that has a text parity check (PPTX), for a file that imported. */
+  textParity?: ParitySummary;
   values?: ValuesSummary;
 }
 

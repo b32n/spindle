@@ -15,7 +15,7 @@
  *
  * Rules are the first-match table below, keyed by part name. A `dropped` rule only holds when the file's loss
  * report really contains one of the rule's loss ids; otherwise the part is `unaccounted`. If the import threw,
- * nothing reached the model, so `mapped` parts become `unaccounted` as well (dropped parts keep their status:
+ * nothing reached the model, so `mapped` parts become `refused` (the manifest expects the error) or `unaccounted` (dropped parts keep their status:
  * the loss report is produced independently of the import).
  */
 import { relationshipTargets, type OoxmlParts } from '../fidelity-core/ooxml-package';
@@ -169,7 +169,7 @@ export interface LedgerInput {
   importFailed: boolean;
   /** The manifest expects the import to fail (`expectImportError`): the parts of that package are `refused` rather than `unaccounted`. A file that fails without being expected to keeps `unaccounted`. */
   refusedByDesign?: boolean;
-  /** Part names stored in the opaque part store (none today). */
+  /** Part names kept in the workbook's graph of opaque parts. */
   isOpaque?: (name: string) => boolean;
   /** Notes and threaded comment parts that no sheet's relationships name: the importer never reads them (see `unreferencedComments`). */
   unreferenced?: ReadonlySet<string>;

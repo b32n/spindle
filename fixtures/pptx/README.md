@@ -102,7 +102,9 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
   over the K9 PRs, and the loss ids say what is still not carried.
   Rules are path-based, so a comments part or notes page that no slide points at (an orphan) is `mapped` here while the
   loss detector reports it as `lost`; the loss report is the authority for those parts.
-- `opaque`: kept byte for byte and written back on export. Always zero until the opaque part store (plan X5) exists.
+- `opaque`: kept byte for byte in the opaque part store and written back on export (charts, SmartArt, OLE objects and
+  controls, audio and video, ink and their relationship parts). The reader names them in its result and the ledger counts them
+  before any rule.
 - `dropped`: not imported, and the loss report covers it. A rule only applies when the file's loss report contains one
   of the rule's ids (`pptx.masters.handoutMaster`, `pptx.charts`,
   `pptx.smartArt`, `pptx.media` for audio and video, `pptx.images.unsupportedFormat` for EMF and WMF,

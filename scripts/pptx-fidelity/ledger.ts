@@ -19,7 +19,7 @@
  *
  * Rules are the first-match table below, keyed by part name. A `dropped` rule only holds when the file's loss
  * report really contains one of the rule's loss ids; otherwise the part is `unaccounted`. If the import threw (it
- * fails, as for a file that is not a presentation), `mapped` parts become `unaccounted` as well; dropped parts keep their status, because the loss
+ * fails, as for a file that is not a presentation), `mapped` parts become `refused` (the manifest expects the error) or `unaccounted`; dropped parts keep their status, because the loss
  * report is produced independently of the import.
  */
 import type { OoxmlParts } from '../fidelity-core/ooxml-package';

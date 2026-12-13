@@ -3,9 +3,15 @@ import {
   exceptionStats,
   ledgerMeasured,
   ledgerStats,
+  parityMeasured,
+  parityStats,
+  partsMappedMeasured,
+  partsMappedShare,
+  partsRow,
   percent,
   roundtripStats,
   scoreRow,
+  stateStats,
   unmeasuredRow,
   valuesStats,
 } from '../../../../../scripts/fidelity-core/scoreboard';
@@ -188,5 +194,102 @@ describe('scoreboard helpers', () => {
       matched: 0,
       mismatched: 0,
     });
+  });
+});
+
+describe('rows with several parts of the bar', () => {
+  const row = (parts: (boolean | undefined)[]) => partsRow('L0', 'A', 'c', 'm', 't', parts).status;
+
+  it('is met only when every part is measured and met', () => {
+    expect(row([true, true, true])).toBe('met');
+    expect(row([])).toBe('met');
+  });
+
+  it('reads not-measured when a part is met and another is not measured', () => {
+    expect(row([true, undefined])).toBe('not-measured');
+    expect(row([undefined, true, true])).toBe('not-measured');
+  });
+
+  it('reads not-met when a part is missed, even beside a part that is not measured', () => {
+    expect(row([true, false])).toBe('not-met');
+    expect(row([undefined, false])).toBe('not-met');
+  });
+
+  it('keeps the row fields', () => {
+    expect(partsRow('L13', 'Slides', 'crit', 'meas', 'tgt', [true, undefined])).toEqual({
+      id: 'L13',
+      area: 'Slides',
+      criterion: 'crit',
+      measured: 'meas',
+      target: 'tgt',
+      status: 'not-measured',
+    });
+  });
+});
+
+describe('parts mapped', () => {
+  const ledger = (over: Partial<NonNullable<ReportFile['ledger']>>) => ({
+    mapped: 0,
+    opaque: 0,
+    dropped: 0,
+    unaccounted: 0,
+    refused: 0,
+    total: 0,
+    unaccountedParts: [],
+    ...over,
+  });
+
+  it('counts mapped and opaque parts over the parts read, and over all parts with the refused ones as not mapped', () => {
+    const lg = ledgerStats([
+      file('a', { ledger: ledger({ mapped: 90, opaque: 5, dropped: 5, total: 100 }) }),
+      file('edge-no-presentation', { ledger: ledger({ refused: 26, total: 26 }) }),
+    ]);
+    expect(partsMappedShare(lg)).toEqual({ mapped: 95, ofRead: 100, ofAll: 126, refused: 26 });
+    expect(partsMappedMeasured(lg)).toBe(
+      'parts mapped (parts read or kept opaque; a count of package parts, not of slide elements): 95 of 100 parts (95.0%) with the 26 refused parts left out; 95 of 126 (75.4%) counting them as not mapped'
+    );
+  });
+
+  it('prints n/a for a corpus without parts', () => {
+    expect(partsMappedMeasured(ledgerStats([]))).toContain('0 of 0 parts (n/a)');
+  });
+});
+
+describe('text parity', () => {
+  const parity = (sourceRuns: number, modelRuns: number, missing = 0, extra = 0) => ({ sourceRuns, modelRuns, missing, extra });
+
+  it('is full when every source run is in the model and nothing else is', () => {
+    const p = parityStats([file('a', { textParity: parity(60, 60) }), file('b', { textParity: parity(40, 40) }), file('c')]);
+    expect(p).toEqual({ files: 2, sourceRuns: 100, modelRuns: 100, missing: 0, extra: 0, full: true });
+    expect(parityMeasured(p)).toBe(
+      'text parity 100.0%: 100 of 100 source text runs of 2 files are in the model, 0 runs in the model that the source lacks (read from the model snapshots)'
+    );
+  });
+
+  it('is not full for one missing run of a hundred, or one extra run, or a different count', () => {
+    const missing = parityStats([file('a', { textParity: parity(100, 99, 1) })]);
+    expect(missing.full).toBe(false);
+    expect(parityMeasured(missing)).toContain('text parity 99.0%: 99 of 100');
+    expect(parityStats([file('a', { textParity: parity(100, 101, 0, 1) })]).full).toBe(false);
+    expect(parityStats([file('a', { textParity: parity(100, 99) })]).full).toBe(false);
+  });
+
+  it('is not measured without a file that carries the check', () => {
+    const p = parityStats([file('a')]);
+    expect(p.full).toBeUndefined();
+    expect(parityMeasured(p)).toBe('text parity 100%: not measured (no file carries a text parity check)');
+  });
+});
+
+describe('loss report states', () => {
+  const item = (effect: string) => ({ id: 'x.y', label: 'l', count: 1, effect });
+
+  it('counts the items whose effect starts with a state word', () => {
+    const files = [
+      file('a', { loss: [item('lost: a'), item('approximated: b'), item('kept: c')] }),
+      file('b', { loss: [item('kept:'), item('Kept: c'), item('gone: d'), item('e')] }),
+    ];
+    expect(stateStats(files)).toEqual({ items: 7, withState: 3 });
+    expect(stateStats([])).toEqual({ items: 0, withState: 0 });
   });
 });

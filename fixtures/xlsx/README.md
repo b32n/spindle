@@ -94,8 +94,8 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
 - `mapped`: the part's content flows into the model (workbook, worksheets, shared strings, styles) or it is package
   plumbing the export rebuilds (`[Content_Types].xml`, every `.rels`, `docProps/`, the calculation chain). A mapped
   part can still hold features the model lacks; those are reported through loss ids, not here.
-- `opaque`: the part is kept byte for byte and written back on export. Always zero until the opaque part store (plan
-  X5) exists; the runner already has the hook.
+- `opaque`: the part is kept byte for byte and written back on export (S15): the workbook's graph of kept parts names it,
+  and it wins over every rule below.
 - `dropped`: not imported, and the loss report covers it. A rule only applies when the file's loss report contains
   one of the rule's ids (`xlsx.charts` for charts and chart sheets, `xlsx.images` and the `xlsx.objects.*` ids for
   media and drawings; notes, threaded comments and their persons are `mapped` since S9 (as is the VML drawing of notes, unless the file reports form controls or pictures, which drop it),

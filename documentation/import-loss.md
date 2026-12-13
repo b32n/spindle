@@ -150,7 +150,7 @@ Full-only ids:
 | Package | `xlsx.package.unaccountedParts` (parts nothing reads or reports, named in `where`), `.encrypted` and `.legacyBinary` (an OLE container: password-protected package, or a legacy `.xls`; also a binary `.xlsb`), `.sizeLimit` (parts over the size limit, 64 MiB each or 256 MiB in total, and, from the importer and not the detector, what the import limits cut from the file: see "What the import limits cut" below, and cell data past 48 MiB of one sheet, are not scanned; a file over the importers' 100 MB package limit is not scanned at all) |
 
 The XLSX loss counts grow with each fidelity change that keeps a construct: a feature that becomes preserved leaves the table or changes state. The package ledger
-in `fixtures/xlsx/` maps every part of a file to a mapped, dropped or unaccounted status using these ids.
+in `fixtures/xlsx/` maps every part of a file to one of five statuses: `mapped` (the importer reads it), `opaque` (kept byte for byte and written back), `dropped` (not imported, and one of these ids covers it), `refused` (the package is refused on import by design, the manifest expects the error, so nothing was read) or `unaccounted` (nothing reads it and no id covers it). The PPTX ledger in `fixtures/pptx/` uses the same five.
 
 `inspectDocx(bytes)` / `detectDocxLoss(bytes)` return the table above (the report the confirmation dialog uses). Pass `{ detail: 'full' }` for the
 complete measurement, which adds ids for things the importer flattens or ignores rather than drops: `docx.listFormatting` (other number formats) and `docx.sectionProperties` (chapter numbers in page numbers), and a `where` breakdown by field kind on

@@ -424,7 +424,7 @@ describe('the scoreboard', () => {
       ...base,
       reports: { ...base.reports, xlsx: report(xlsxFiles, xlsxScoreboard(xlsxFiles)) },
     });
-    expect(rows.L8.status).toBe('met');
+    expect(rows.L8.status).toBe('not measured');
     expect(rows.L8.measured).toContain('0 of 7 parts unaccounted');
     expect(rows.L8.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
     expect(renderScoreboard([rows.L8])).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
