@@ -88,8 +88,12 @@ The round-trip goldens keep every difference as it is. The harness names two kin
 (`scripts/docx-fidelity/exceptions.ts`; the markdown report and the launch scoreboard print each hit with its file): a link run
 that had no explicit style gets `{"underline":true,"color":"#0563c1"}` after export and re-import (`edge-malformed`: its package
 has no styles part, so the first read has nothing to resolve the `Hyperlink` style to, and the reader does not invent it), and a
-table with no column grid gets the grid the writer derives (`edge-odd-valid`). Only an *added* entry of exactly that shape
-counts; a changed or removed entry, another style value, a text run or any other difference stays a difference, and launch row
+table with no column grid gets the grid the export derives (`edge-odd-valid`). The derivation is an equal split of the section's
+text width over the table's columns (each share rounded to whole twips, read back in px with two decimals: 624, 312 + 312,
+208 x 3, 124.8 x 5 on one page). The text width depends on the page and its margins, so the rule accepts only what the corpus
+sections (Letter, 1 inch margins, 624 px) produce; a grid that is not that equal split (`[1,623]`) or a table on another page
+stays a difference, and a cell's `colwidth` must be its own columns' share (its position and span in its row). Only an *added*
+entry of exactly that shape counts; a changed or removed entry, another style value, a text run or any other difference stays a difference, and launch row
 L2 reads met only with none left.
 
 Table structure (`tables.nested`, `tables.mergeH`, `tables.mergeV`) is imported: a cell of several paragraphs, a list, a

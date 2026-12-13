@@ -7,8 +7,11 @@
  *   after export and re-import (the writer gives every external link Word's `Hyperlink` character style, which the second read
  *   resolves). The reader is not changed to produce it on the first read: a package without that style (`edge-malformed` has no
  *   styles part) would then be imported as blue and underlined, formatting its source does not define.
- * - `derived-table-grid`: a table that had no column grid (`w:tblGrid` empty) gets the grid the writer derives, `colWidths` on the
- *   table and `colwidth` on its cells.
+ * - `derived-table-grid`: a table that had no column grid (`w:tblGrid` empty) gets the grid the export derives, `colWidths` on the
+ *   table and `colwidth` on its cells. The derivation is an equal split of the section's text width over the table's columns (the
+ *   writer passes no widths and the `docx` library splits the text width, in twips rounded to a whole number, read back in px with
+ *   two decimals). The text width depends on the page and its margins: the rule accepts only the Letter page with 1 inch margins
+ *   of the harness corpus (9360 twips, 624 px), so a table on another page shows as a difference (the safe direction).
  *
  * The matching is on the entry (kind, path, value) and, for a link and a table, on the model the first import produced.
  */
@@ -41,8 +44,12 @@ export const ROUNDTRIP_EXCEPTIONS: readonly RoundtripExceptionName[] = [
 
 /** The style value of exception 1, as the diff prints it. */
 export const HYPERLINK_STYLE_VALUE = '{"underline":true,"color":"#0563c1"}';
-/** The width of the text area the writer derives a grid from (6.5 in at 96 dpi), in px. */
-export const DERIVED_GRID_TOTAL = 624;
+/** The text width the export splits over the columns (Letter, 1 inch margins: 6.5 in), in twips; 624 px. */
+export const DERIVED_GRID_TWIPS = 9360;
+
+/** The width of one column of the derived grid of `columns` columns, as the second read prints it (px, two decimals). */
+export const derivedColumnWidth = (columns: number): number =>
+  Math.round(((Math.round(DERIVED_GRID_TWIPS / columns) * 96) / 1440) * 100) / 100;
 
 export interface ExceptionHit {
   name: string;
@@ -79,6 +86,9 @@ export function nodeAt(model: Json, path: string): Json | undefined {
   return node;
 }
 
+const spanOf = (cell: Json): number =>
+  isObj(cell) && typeof cell.colspan === 'number' && cell.colspan > 0 ? cell.colspan : 1;
+
 /** How many grid columns a table of the first-import model spans: the widest row, counting a spanning cell for its span. */
 function columnCount(table: Json | undefined): number {
   if (!isObj(table) || !Array.isArray(table.rows)) return 0;
@@ -86,15 +96,15 @@ function columnCount(table: Json | undefined): number {
     0,
     ...table.rows.map((row) =>
       isObj(row) && Array.isArray(row.cells)
-        ? row.cells.reduce(
-            (n: number, c) =>
-              n + (isObj(c) && typeof c.colspan === 'number' && c.colspan > 0 ? c.colspan : 1),
-            0
-          )
+        ? row.cells.reduce((n: number, c) => n + spanOf(c), 0)
         : 0
     )
   );
 }
+
+/** Whether widths are the derived grid of their own count of columns: every column the equal share. */
+const isEqualSplit = (widths: number[]): boolean =>
+  widths.every((w) => w === derivedColumnWidth(widths.length));
 
 const tablePathOfCell = (path: string): string => path.replace(CELL_GRID_PATH, '');
 
@@ -105,10 +115,7 @@ function derivedGrid(entry: DiffEntry | undefined, before: Json): number[] | nul
   const widths = parseWidths(entry.after);
   if (!isObj(table) || table.type !== 'table' || table.colWidths !== undefined || !widths)
     return null;
-  return widths.length === columnCount(table) &&
-    widths.reduce((a, b) => a + b, 0) === DERIVED_GRID_TOTAL
-    ? widths
-    : null;
+  return widths.length === columnCount(table) && isEqualSplit(widths) ? widths : null;
 }
 
 /**
@@ -142,12 +149,15 @@ export function matchException(
     const cell = nodeAt(before, entry.path.replace(/\.colwidth$/, ''));
     const widths = parseWidths(entry.after);
     if (!grid || !widths || !isObj(cell) || cell.colwidth !== undefined) return null;
-    const span = typeof cell.colspan === 'number' && cell.colspan > 0 ? cell.colspan : 1;
-    const fits = grid.some(
-      (_, from) =>
-        from + span <= grid.length && grid.slice(from, from + span).join() === widths.join()
-    );
-    return fits ? DERIVED_TABLE_GRID : null;
+    // The cell's own columns: from the spans of the cells before it in its row, `colspan` of them.
+    const rowPath = entry.path.replace(/\.cells\[\d+\]\.colwidth$/, '');
+    const index = Number(/\.cells\[(\d+)\]\.colwidth$/.exec(entry.path)![1]);
+    const from = (nodeAt(before, rowPath) as { cells: Json[] }).cells
+      .slice(0, index)
+      .reduce((n: number, c) => n + spanOf(c), 0);
+    // The columns are inside the grid: no row has more columns than the widest row the grid was counted from.
+    const own = grid.slice(from, from + spanOf(cell));
+    return own.join() === widths.join() ? DERIVED_TABLE_GRID : null;
   }
   return null;
 }
@@ -172,10 +182,16 @@ export function hitIsValid(hit: ExceptionHit, entries: DiffEntry[]): boolean {
   if (!entry || entry.kind !== 'added') return false;
   if (hit.name === HYPERLINK_RUN_STYLE)
     return LINK_STYLE_PATH.test(entry.path) && entry.after === HYPERLINK_STYLE_VALUE;
-  if (TABLE_GRID_PATH.test(entry.path)) return parseWidths(entry.after) !== null;
-  if (!CELL_GRID_PATH.test(entry.path) || parseWidths(entry.after) === null) return false;
-  return entries.some(
+  const widths = parseWidths(entry.after);
+  if (!widths) return false;
+  if (TABLE_GRID_PATH.test(entry.path)) return isEqualSplit(widths);
+  if (!CELL_GRID_PATH.test(entry.path)) return false;
+  const tableEntry = entries.find(
     (e) => e.kind === 'added' && e.path === `${tablePathOfCell(entry.path)}.colWidths`
+  );
+  const grid = tableEntry && parseWidths(tableEntry.after);
+  return (
+    grid !== null && grid !== undefined && isEqualSplit(grid) && widths.every((w) => w === grid[0])
   );
 }
 
@@ -194,7 +210,11 @@ export interface ExceptionStats {
 
 /** The raw differences of a report, the part the named exceptions cover, and the rest. */
 export function exceptionStats(files: ReportFile[]): ExceptionStats {
-  const byName = ROUNDTRIP_EXCEPTIONS.map((e) => ({ name: e.name, hits: 0, files: [] as Array<{ id: string; hits: number }> }));
+  const byName = ROUNDTRIP_EXCEPTIONS.map((e) => ({
+    name: e.name,
+    hits: 0,
+    files: [] as Array<{ id: string; hits: number }>,
+  }));
   let raw = 0;
   let hits = 0;
   let invalid = 0;
@@ -205,13 +225,13 @@ export function exceptionStats(files: ReportFile[]): ExceptionStats {
     const seen = new Set<string>();
     for (const hit of f.roundtripExceptions ?? []) {
       // A path counts once: a hit listed twice covers one difference.
-      if (!hitIsValid(hit, entries) || seen.has(hit.path)) {
+      const row = byName.find((r) => r.name === hit.name);
+      if (!row || !hitIsValid(hit, entries) || seen.has(hit.path)) {
         invalid++;
         continue;
       }
       seen.add(hit.path);
       hits++;
-      const row = byName.find((r) => r.name === hit.name)!;
       row.hits++;
       const file = row.files.find((x) => x.id === f.id);
       if (file) file.hits++;
