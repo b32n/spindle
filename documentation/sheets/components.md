@@ -1,6 +1,6 @@
 # React Components Reference
 
-The sheets package provides a comprehensive set of React components for building spreadsheet interfaces.
+The sheets package provides a set of React components for building spreadsheet interfaces.
 
 ## Core Components
 
@@ -582,7 +582,7 @@ updateWorkbook(wb => {
 
 ### Ref-Based Communication
 
-Performance-critical communication uses refs:
+Some communication uses refs:
 
 ```typescript
 const editOverlayRef = useRef<EditOverlayRef>(null);
