@@ -75,6 +75,10 @@ jobs:
       # (scripts/compat-page); fail when the committed page is stale ('npm run compat' rewrites it).
       - name: Compatibility page is current
         run: npm run compat:check -- --xlsx xlsx-fidelity-report.json --pptx pptx-fidelity-report.json --docx docx-fidelity-report.json
+      # docs/launch/launch-readiness.md is the launch-bar scoreboard (scripts/launch), measured from the same
+      # reports, the conformance tables and the licence audit; fail when it is stale ('npm run launch:scoreboard -- --write').
+      - name: Launch scoreboard is current
+        run: npm run launch:scoreboard:check -- --xlsx xlsx-fidelity-report.json --pptx pptx-fidelity-report.json --docx docx-fidelity-report.json
       - run: npm run lint
       # Library source must not fetch anything or hard-code third-party hosts (docs/testing: privacy).
       - run: npm run check:network

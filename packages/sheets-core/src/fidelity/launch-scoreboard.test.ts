@@ -1,0 +1,769 @@
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import type { FidelityReport, ReportFile } from '../../../../scripts/fidelity-core/report';
+import {
+  formulaConformance,
+  normalise,
+  numberFormatConformance,
+  readConformance,
+  sameValue,
+  type Conformance,
+  type FormulaOracle,
+} from '../../../../scripts/launch/conformance';
+import {
+  BENCHMARK_PATH,
+  l10Row,
+  l17Row,
+  parseBenchmarkRecord,
+  REQUIRED_FIGURES,
+  type BenchmarkRecord,
+} from '../../../../scripts/launch/benchmark';
+import {
+  auditLicences,
+  classifyLicence,
+  collectRuntime,
+  readPublished,
+  readRuntime,
+  type LsNode,
+  type RuntimePackage,
+} from '../../../../scripts/launch/licences';
+import {
+  codeIds,
+  docIds,
+  isRetired,
+  reconcileLossIds,
+  reconcileRepository,
+  sourceFiles,
+} from '../../../../scripts/launch/loss-ids';
+import {
+  LAUNCH_PAGE_PATH,
+  buildRows,
+  gather,
+  main,
+  parseLaunchArgs,
+  playwrightImages,
+  realIo,
+  renderPage,
+  renderScoreboard,
+  scenarioGaps,
+  type Inputs,
+  type LaunchIo,
+} from '../../../../scripts/launch/scoreboard';
+
+const root = path.resolve(__dirname, '../../../..');
+
+const file = (id: string, over: Partial<ReportFile> = {}): ReportFile => ({
+  id,
+  title: id,
+  producer: 'test',
+  snapshots: {},
+  problems: [],
+  importError: null,
+  importExpectation: 'as-expected',
+  warnings: [],
+  loss: [],
+  roundtrip: { status: 'ok', diff: { total: 0 } } as ReportFile['roundtrip'],
+  ...over,
+});
+
+const report = (
+  files: ReportFile[],
+  scoreboard: FidelityReport['scoreboard'] = [],
+  ok = true
+): FidelityReport => ({
+  format: 'X',
+  updateCommand: 'x',
+  ok,
+  kinds: [],
+  orphanGoldens: [],
+  files,
+  scoreboard,
+});
+
+const board = (id: string, status: 'met' | 'not-met' | 'not-measured', measured = 'm') => ({
+  id,
+  area: 'a',
+  criterion: `criterion ${id}`,
+  measured,
+  target: 't',
+  status,
+});
+
+describe('licences', () => {
+  it('classifies licence expressions', () => {
+    expect(classifyLicence('MIT')).toBe('permissive');
+    expect(classifyLicence('(MIT AND Zlib)')).toBe('permissive');
+    expect(classifyLicence('(MIT OR GPL-3.0-or-later)')).toBe('dual-elected');
+    expect(classifyLicence('GPL-3.0-only')).toBe('copyleft-only');
+    expect(classifyLicence('(GPL-2.0 OR LGPL-3.0)')).toBe('copyleft-only');
+    expect(classifyLicence('(MIT AND GPL-2.0)')).toBe('copyleft-only');
+    expect(classifyLicence('')).toBe('unread');
+    expect(classifyLicence(' ( ) ')).toBe('unread');
+  });
+
+  it('collects each name@version once, leaves out the repository packages and what is not installed, and reads an object licence', () => {
+    const tree = (): Record<string, LsNode> => ({
+      '@b32nio/spindle-shared': { version: '1.0.0', dependencies: { hidden: { version: '9.9.9', license: 'MIT' } } },
+      a: { version: '1.0.0', license: 'MIT', dependencies: { b: { version: '2.0.0', license: { type: 'ISC' } } } },
+      missing: {},
+    });
+    expect(collectRuntime([tree(), tree(), { b: { version: '2.0.0' } }])).toEqual([
+      { name: 'a', version: '1.0.0', license: 'MIT' },
+      { name: 'b', version: '2.0.0', license: 'ISC' },
+    ]);
+    expect(collectRuntime([{ x: { version: '1.0.0' } }])).toEqual([{ name: 'x', version: '1.0.0', license: '' }]);
+  });
+
+  const pkg = (name: string, license: string, version = '1.0.0'): RuntimePackage => ({ name, version, license });
+
+  it('passes a clean tree and names each way it can fail', () => {
+    const clean = auditLicences(
+      [pkg('a', 'MIT'), pkg('jszip', '(MIT OR GPL-3.0-or-later)'), pkg('c', 'ISC'), pkg('d', 'MIT')],
+      [{ name: 'p', dependencies: ['a'] }],
+      ['a', 'jszip', 'c', 'd']
+    );
+    expect(clean.checks.every((c) => c.ok)).toBe(true);
+    expect(clean.packages).toBe(4);
+    expect(clean.byLicence).toEqual([
+      ['MIT', 2],
+      ['(MIT OR GPL-3.0-or-later)', 1],
+      ['ISC', 1],
+    ]);
+
+    const failing = auditLicences(
+      [pkg('g', 'GPL-3.0-only'), pkg('nolicence', ''), pkg('exceljs', 'MIT'), pkg('jszip', 'GPL-3.0-only'), pkg('fresh', 'MIT')],
+      [{ name: 'p', dependencies: ['exceljs'] }],
+      ['g', 'nolicence', 'exceljs', 'jszip', 'old']
+    );
+    const by = Object.fromEntries(failing.checks.map((c) => [c.id, c]));
+    expect(by.noCopyleftOnly.ok).toBe(false);
+    expect(by.noCopyleftOnly.text).toContain('g@1.0.0');
+    expect(by.allRead.ok).toBe(false);
+    expect(by.allRead.text).toContain('nolicence@1.0.0');
+    expect(by.exceljsAbsent.ok).toBe(false);
+    expect(by.exceljsAbsent.text).toContain('declared by: p');
+    expect(by.exceljsAbsent.text).toContain('exceljs@1.0.0');
+    expect(by.jszipMit.ok).toBe(false);
+    expect(by.noNewDependency.ok).toBe(false);
+    expect(by.noNewDependency.text).toContain('new: fresh');
+    expect(by.noNewDependency.text).toContain('gone since: old');
+    expect(auditLicences([], [], []).checks.find((c) => c.id === 'jszipMit')).toMatchObject({
+      ok: false,
+      text: expect.stringContaining('is not in the runtime tree'),
+    });
+    // a package with no licence field is counted under "(none)"
+    expect(failing.byLicence.map(([l]) => l)).toContain('(none)');
+  });
+
+  it('reads the published workspaces of this repository and none of them has exceljs', () => {
+    const published = readPublished(root);
+    expect(published.map((m) => m.name)).toContain('@b32nio/spindle-io');
+    expect(published.every((m) => !m.dependencies.includes('exceljs'))).toBe(true);
+    expect(published.find((m) => m.name === '@b32nio/spindle-io')?.dependencies).toContain('jszip');
+  });
+
+  it('skips private and unreadable workspaces', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'launch-pub-'));
+    try {
+      mkdirSync(path.join(dir, 'packages/a'), { recursive: true });
+      mkdirSync(path.join(dir, 'packages/b'), { recursive: true });
+      mkdirSync(path.join(dir, 'packages/c'), { recursive: true });
+      writeFileSync(path.join(dir, 'packages/a/package.json'), JSON.stringify({ name: 'a', optionalDependencies: { o: '1' }, peerDependencies: { p: '1' } }));
+      writeFileSync(path.join(dir, 'packages/b/package.json'), JSON.stringify({ name: 'b', private: true }));
+      expect(readPublished(dir)).toEqual([{ name: 'a', dependencies: ['o', 'p'] }]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('asks npm for each workspace and reads the tree below it', () => {
+    const asked: string[][] = [];
+    const out = readRuntime([{ name: 'w1', dependencies: [] }, { name: 'w2', dependencies: [] }, { name: 'w3', dependencies: [] }], (args) => {
+      asked.push(args);
+      if (args[args.length - 1] === 'w1')
+        return JSON.stringify({ dependencies: { w1: { dependencies: { x: { version: '1.0.0', license: 'MIT' } } } } });
+      if (args[args.length - 1] === 'w2') return JSON.stringify({ dependencies: { w2: {} } });
+      return JSON.stringify({});
+    });
+    expect(out).toEqual([{ name: 'x', version: '1.0.0', license: 'MIT' }]);
+    expect(asked[0]).toEqual(['ls', '--omit=dev', '--all', '--long', '--json', '-w', 'w1']);
+  });
+});
+
+describe('loss id reconciliation', () => {
+  it('reads quoted ids of the four formats and nothing else', () => {
+    expect(
+      [
+        ...codeIds([
+          "a('xlsx.cf.unsupported', \"pptx.charts\"); `docx.fields` csv.delimiter 'xlsx' 'notaformat.x' 'xlsx.'",
+          "'csv.delimiter'",
+        ]),
+      ].sort()
+    ).toEqual(['csv.delimiter', 'docx.fields', 'pptx.charts', 'xlsx.cf.unsupported']);
+  });
+
+  it('resolves short ids against the id before them, the way the page writes them', () => {
+    const known = new Set(['xlsx.sheet.rtl', 'xlsx.sheet.zoom', 'xlsx.dv.unsupported', 'xlsx.dataValidation', 'pptx.text.tabStops', 'xlsx.objects.shapes', 'xlsx.objects.textBoxes']);
+    const page = [
+      'Ids `xlsx.sheet.rtl`, `.zoom` and `.dataValidation`, then `.dv.unsupported`.',
+      'Same paragraph: `.nothing`.',
+      '',
+      'Another `.orphan` has no id before it, and the file extensions xlsx.xls and csv.tsv are not ids.',
+      '`pptx.text.bullets.*` and `.tabStops` follow; also `xlsx.objects.shapes`, `.textBoxes` and `.csv`.',
+      'Call `.toString()` or `.map(` are not ids.',
+    ].join('\n');
+    expect([...docIds(page, known)].sort()).toEqual([
+      'pptx.text.tabStops',
+      'xlsx.dataValidation',
+      'xlsx.dv.nothing',
+      'xlsx.dv.unsupported',
+      'xlsx.objects.shapes',
+      'xlsx.objects.textBoxes',
+      'xlsx.sheet.rtl',
+      'xlsx.sheet.zoom',
+    ]);
+  });
+
+  it('accepts an id the page names as gone, and only that', () => {
+    const page = [
+      'The id `xlsx.comments` is gone. Another `xlsx.kept` is reported.',
+      'Table | `docx.bookmarks`: there is no `docx.bookmarks` id any more | and `xlsx.sheet.tabColor`, `.zoom` are no longer reported',
+      'A `.zoom` that is only mentioned.',
+    ].join('\n');
+    expect(isRetired(page, 'xlsx.comments')).toBe(true);
+    expect(isRetired(page, 'docx.bookmarks')).toBe(true);
+    expect(isRetired(page, 'xlsx.sheet.zoom')).toBe(true);
+    expect(isRetired(page, 'xlsx.kept')).toBe(false);
+    expect(isRetired(page, 'xlsx.unknown')).toBe(false);
+  });
+
+  it('reports the ids that only one side has', () => {
+    const result = reconcileLossIds(["'xlsx.a'; 'xlsx.b'"], 'The ids `xlsx.a` and `xlsx.c`.\nThe old `xlsx.d` is gone.');
+    expect(result).toEqual({ missingFromPage: ['xlsx.b'], missingFromCode: ['xlsx.c'], codeCount: 2, pageCount: 3 });
+  });
+
+  it('lists product sources only', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'launch-src-'));
+    try {
+      mkdirSync(path.join(dir, 'sub'));
+      mkdirSync(path.join(dir, 'node_modules'));
+      mkdirSync(path.join(dir, 'dist'));
+      for (const f of ['a.ts', 'b.tsx', 'sub/c.ts', 'a.test.ts', 'b.spec.tsx', 'd.d.ts', 'e.js', 'node_modules/x.ts', 'dist/y.ts'])
+        writeFileSync(path.join(dir, f), '');
+      expect(sourceFiles(dir).map((f) => path.relative(dir, f))).toEqual(['a.ts', 'b.tsx', 'sub/c.ts']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('finds no difference between the code and documentation/import-loss.md of this repository', () => {
+    const result = reconcileRepository(root);
+    expect(result.missingFromPage).toEqual([]);
+    expect(result.missingFromCode).toEqual([]);
+    expect(result.codeCount).toBeGreaterThan(100);
+  });
+
+  it('skips a package with no src and a file that is not a directory', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'launch-repo-'));
+    try {
+      mkdirSync(path.join(dir, 'packages/with/src'), { recursive: true });
+      mkdirSync(path.join(dir, 'packages/without'), { recursive: true });
+      mkdirSync(path.join(dir, 'documentation'));
+      writeFileSync(path.join(dir, 'packages/with/src/a.ts'), "'xlsx.a'");
+      writeFileSync(path.join(dir, 'packages/stray.txt'), '');
+      writeFileSync(path.join(dir, 'documentation/import-loss.md'), '`xlsx.a`');
+      expect(reconcileRepository(dir)).toMatchObject({ missingFromPage: [], missingFromCode: [], codeCount: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('conformance', () => {
+  it('compares numbers to 1e-9, arrays element by element, and the rest exactly', () => {
+    expect(sameValue(1, 1 + 1e-12)).toBe(true);
+    expect(sameValue(1e20, 1e20 * (1 + 1e-10))).toBe(true);
+    expect(sameValue(1, 1.001)).toBe(false);
+    expect(sameValue('a', 'a')).toBe(true);
+    expect(sameValue('a', 'b')).toBe(false);
+    expect(sameValue(1, '1')).toBe(false);
+    expect(sameValue([1, [2]], [1, [2]])).toBe(true);
+    expect(sameValue([1, 2], [1])).toBe(false);
+    expect(sameValue(5, [5])).toBe(false);
+    expect(sameValue([1, 3], [1, 2])).toBe(false);
+  });
+
+  it('reads a missing value as an empty text and an error by its code', () => {
+    expect(normalise(null)).toBe('');
+    expect(normalise(undefined)).toBe('');
+    expect(normalise('#NAME? Function X not found')).toBe('#NAME?');
+    expect(normalise([['#N/A x', 1, null]])).toEqual([['#N/A', 1, '']]);
+    expect(normalise('plain')).toBe('plain');
+    expect(normalise(0)).toBe(0);
+  });
+
+  const oracle: FormulaOracle = {
+    probeData: { cells: { A1: 1, A2: 2 } },
+    rows: [
+      { function: 'SUM', formula: 'SUM(A1:A2)', sheet: null, cell: 'C1', cells: {}, group: 'probe', expected: 3 },
+      { function: 'SUM', formula: 'SUM(A1:A2)', sheet: 'S', cell: 'C1', cells: { A1: 4, A2: '=A1+1' }, group: 'batch-a', expected: 9 },
+      { function: 'SUM', formula: 'SUM(A1:A2)', sheet: null, cell: 'C1', cells: { A1: 4 }, group: 'batch-a', expected: 99 },
+      { function: 'ZZZ', formula: 'ZZZ(1)', sheet: null, cell: 'C1', cells: {}, group: 'batch-a', expected: 1 },
+      { function: '(operator)', formula: '1+1', sheet: null, cell: 'C1', cells: {}, group: 'batch-a', expected: 2 },
+      { function: 'SEQUENCE', formula: 'SEQUENCE(2,2)', sheet: null, cell: 'C1', cells: {}, group: 'batch-a', expected: [[1, 2], [3, 4]], spill: [2, 2] },
+      { function: 'BADREF', formula: 'SUM(', sheet: null, cell: 'C1', cells: {}, group: 'batch-a', expected: 0 },
+      { function: 'THROWS', formula: '1', sheet: null, cell: 'not a cell', cells: {}, group: 'batch-a', expected: 1 },
+      { function: 'T', formula: 'T(1)', sheet: null, cell: 'C1', cells: {}, group: 'batch-a', expected: '' },
+    ],
+  };
+
+  it('counts matching cases and the functions with a matching case, an operator row not being one', () => {
+    const result = formulaConformance(oracle);
+    expect(result.cases).toBe(9);
+    expect(result.functions).toBe(3);
+    expect(result.failing).toContain('THROWS');
+    expect(result.failing).toContain('ZZZ');
+    expect(result.matched).toBe(9 - result.failing.length);
+    expect(result.failing).not.toContain('(operator)');
+    expect(result.failing).not.toContain('SEQUENCE');
+    expect(result.failing.filter((f) => f === 'SUM')).toHaveLength(1);
+  });
+
+  it('counts the number-format cases that show what the table expects', () => {
+    expect(
+      numberFormatConformance([
+        { code: '0.00', value: 1.5, expected: '1.50' },
+        { code: '0.00', value: 2, expected: 'wrong' },
+        { code: 'yyyy', value: 0, expected: '1900' },
+        { code: 'yyyy', value: 0, expected: '1904', dateSystem: 1904 },
+        { code: '0', value: { toString: () => { throw new Error('boom'); } } as unknown as number, expected: 'x' },
+      ])
+    ).toEqual({ cases: 5, matched: 3, codes: 3 });
+  });
+
+  it('reads the tables of sheets-core: the engine matches nearly all of them', () => {
+    const c = readConformance();
+    expect(c.formula.cases).toBeGreaterThanOrEqual(400);
+    expect(c.formula.matched / c.formula.cases).toBeGreaterThan(0.98);
+    expect(c.numberFormat.matched).toBe(c.numberFormat.cases);
+  });
+});
+
+describe('the scoreboard', () => {
+  const conformance = (over: Partial<Conformance['formula']> = {}, matchedFormats = 100): Conformance => ({
+    formula: { cases: 500, matched: 495, functions: 210, failing: ['A', 'A', 'B'], ...over },
+    numberFormat: { cases: 100, matched: matchedFormats, codes: 60 },
+  });
+  const audit = (ok = true) => ({
+    packages: 3,
+    byLicence: [['MIT', 3]] as Array<[string, number]>,
+    checks: [{ id: 'noCopyleftOnly' as const, ok, text: 't' }],
+  });
+  const record = (): BenchmarkRecord => parseBenchmarkRecord(readFileSync(path.join(__dirname, '../../../../', BENCHMARK_PATH), 'utf8'));
+  const inputs = (over: Partial<Inputs> = {}): Inputs => ({
+    reports: {
+      xlsx: report(
+        [file('f', { roundtrip: { status: 'ok', diff: { total: 1 } } as ReportFile['roundtrip'], ledger: { total: 2, mapped: 1, opaque: 0, dropped: 0, unaccounted: 1, unaccountedParts: ['p'] } }), file('g'), file('h', { roundtrip: { status: 'skipped-import-error', diff: null } as ReportFile['roundtrip'], ledger: { total: 1, mapped: 1, opaque: 0, dropped: 0, unaccounted: 0, unaccountedParts: [] } })],
+        [board('L4', 'met'), board('L5', 'met', 'probe'), board('L7', 'not-met', '1 differences'), board('L8', 'not-met', '1 unaccounted')]
+      ),
+      pptx: report(
+        [
+          file('p', { ledger: { total: 2, mapped: 2, opaque: 0, dropped: 0, unaccounted: 2, unaccountedParts: [] } }),
+          file('q', { roundtrip: { status: 'ok', diff: { total: 1 } } as ReportFile['roundtrip'] }),
+          file('r', { roundtrip: { status: 'skipped-import-error', diff: null } as ReportFile['roundtrip'] }),
+        ],
+        [board('L12', 'not-measured'), board('L13', 'not-met'), board('L14', 'not-met')]
+      ),
+      docx: report([
+        file('d1', { loss: [{ id: 'docx.x', label: 'x', count: 1, effect: 'e' }] }),
+        file('d2', { roundtrip: { status: 'ok', diff: { total: 2 } } as ReportFile['roundtrip'] }),
+        file('d3', { importError: 'refused', roundtrip: { status: 'skipped-import-error', diff: null } as ReportFile['roundtrip'] }),
+      ]),
+    },
+    conformance: conformance(),
+    licences: audit(),
+    loss: { missingFromPage: [], missingFromCode: [], codeCount: 10, pageCount: 12 },
+    benchmarks: record(),
+    functions: 229,
+    playwright: { range: '^1.64.1', installed: '1.64.1', images: ['v1.64.1-noble'] },
+    scenarioGaps: [],
+    networkCheckOk: true,
+    version: '0.4.1',
+    ...over,
+  });
+  const byId = (i: Inputs) => Object.fromEntries(buildRows(i).map((r) => [r.id, r]));
+
+  it('has twenty rows in order, with a status for each and a next step for each pending one', () => {
+    const rows = buildRows(inputs());
+    expect(rows.map((r) => r.id)).toEqual(Array.from({ length: 20 }, (_, n) => `L${n + 1}`));
+    expect(rows.filter((r) => r.status === 'pending: Bharat').map((r) => r.id)).toEqual(['L1', 'L3', 'L9', 'L15', 'L16', 'L18']);
+    for (const r of rows.filter((x) => x.status === 'pending: Bharat')) expect(r.next).toBeTruthy();
+    for (const r of rows.filter((x) => x.status !== 'pending: Bharat')) expect(r.next).toBeUndefined();
+    expect(rows.find((r) => r.id === 'L10')?.status).toBe('not met');
+    expect(rows.find((r) => r.id === 'L17')?.status).toBe('met');
+  });
+
+  it('passes the harness rows on and names the files of a missed row', () => {
+    const rows = byId(inputs());
+    expect(rows.L4.status).toBe('met');
+    expect(rows.L7).toMatchObject({ status: 'not met', measured: '1 differences (f)' });
+    expect(rows.L8.measured).toBe('1 unaccounted (f)');
+    expect(rows.L12).toMatchObject({ status: 'not measured', measured: 'm' });
+    expect(rows.L13.measured).toBe('m (p)');
+    expect(rows.L14).toMatchObject({ status: 'not met', measured: 'm (q)' });
+  });
+
+  it('says a harness row is missing rather than guessing it', () => {
+    const rows = byId(inputs({ reports: { ...inputs().reports, xlsx: report([], []) } }));
+    expect(rows.L4).toMatchObject({ status: 'not measured', measured: 'the harness gave no row for this' });
+  });
+
+  it('judges the DOCX round trip and leaves the accepted list to the maintainer', () => {
+    const rows = byId(inputs());
+    expect(rows.L2).toMatchObject({ status: 'not met' });
+    expect(rows.L2.measured).toBe('2 differences in 1 of 2 round-tripped files (d2); 0 failed, 1 skipped (import error)');
+    expect(rows.L1.measured).toContain('the harness is green');
+    expect(rows.L1.measured).toContain('1 file with any loss, 1 items');
+    const red = byId(inputs({ reports: { ...inputs().reports, docx: report([file('d')], [], false) } }));
+    expect(red.L1.measured).toContain('RED');
+    expect(red.L2.status).toBe('met');
+    expect(red.L2.measured).toBe('0 differences in 0 of 1 round-tripped files; 0 failed, 0 skipped (import error)');
+    const broken = byId(inputs({ reports: { ...inputs().reports, docx: report([file('d', { roundtrip: { status: 'export-error', diff: null } as ReportFile['roundtrip'] })]) } }));
+    expect(broken.L2.status).toBe('not met');
+  });
+
+  it('meets L5 only on the cases, the percentage and the functions together', () => {
+    expect(byId(inputs()).L5.status).toBe('met');
+    expect(byId(inputs()).L5.measured).toContain('495 of 500 cases match (99.0%) over 210 functions');
+    expect(byId(inputs()).L5.measured).toContain('the cases that do not match: A, B');
+    expect(byId(inputs({ conformance: conformance({ functions: 194 }) })).L5.status).toBe('not met');
+    expect(byId(inputs({ conformance: conformance({ cases: 300, matched: 300 }) })).L5.status).toBe('not met');
+    expect(byId(inputs({ conformance: conformance({ matched: 400 }) })).L5.status).toBe('not met');
+  });
+
+  it('never meets L6 from the display alone', () => {
+    expect(byId(inputs()).L6.status).toBe('not measured');
+    expect(byId(inputs({ conformance: conformance({}, 90) })).L6.status).toBe('not met');
+    expect(byId(inputs()).L6.measured).toContain('display: 100 of 100 cases match (100.0%) over 60 codes');
+  });
+
+  it('checks the safety probes against the reports and never calls the row met while two kinds are not in a corpus', () => {
+    const ok = (id: string, rejected: boolean) => file(id, { importError: rejected ? 'a named message' : null });
+    const reports = (xlsxFiles: ReportFile[]) => ({
+      xlsx: report(xlsxFiles),
+      pptx: report([ok('edge-encrypted', true), ok('edge-legacy-ppt', true)]),
+      docx: report([ok('edge-zip-bomb', true), ok('edge-entity-bomb', false)]),
+    });
+    const good = byId(inputs({ reports: reports([ok('edge-encrypted', true), ok('edge-legacy-xls', true), ok('edge-xml-entities', false)]) }));
+    expect(good.L11.status).toBe('not measured');
+    expect(good.L11.measured).toContain('7 of 7 probes');
+    const bad = byId(
+      inputs({
+        reports: reports([
+          file('edge-encrypted', { importError: '' }),
+          file('edge-legacy-xls', { importError: 'x', importExpectation: 'unexpected-success' }),
+          file('edge-xml-entities', { importError: 'it threw' }),
+        ]),
+      })
+    );
+    expect(bad.L11.status).toBe('not met');
+    expect(bad.L11.measured).toContain('4 of 7 probes');
+    expect(bad.L11.measured).toContain('encrypted XLSX (xlsx/edge-encrypted)');
+    expect(bad.L11.measured).toContain('legacy .xls (xlsx/edge-legacy-xls)');
+    expect(bad.L11.measured).toContain('XLSX with XML entities (xlsx/edge-xml-entities)');
+    const missing = byId(inputs({ reports: reports([]) }));
+    expect(missing.L11.measured).toContain('encrypted XLSX (xlsx/edge-encrypted)');
+  });
+
+  it('meets L19 only when every part holds, and says which does not', () => {
+    expect(byId(inputs()).L19.status).toBe('met');
+    expect(byId(inputs()).L19.measured).toContain('scenario map: no `*-GAP-01`');
+    const worse = byId(
+      inputs({
+        reports: { ...inputs().reports, pptx: report([], [], false) },
+        networkCheckOk: false,
+        playwright: { range: '^1.65.0', installed: '1.64.1', images: ['v1.64.1-noble', 'v1.63.0-noble'] },
+        scenarioGaps: [{ id: 'S-GAP-01', title: 'Import / export' }],
+      })
+    ).L19;
+    expect(worse.status).toBe('not met');
+    expect(worse.measured).toContain('pptx red');
+    expect(worse.measured).toContain('check:network red');
+    expect(worse.measured).toContain('S-GAP-01 "Import / export" is still there');
+    expect(byId(inputs({ playwright: { range: '1.64.1', installed: '1.64.1', images: [] } })).L19.status).toBe('not met');
+    expect(byId(inputs({ playwright: { range: '1.64.1', installed: '1.64.1', images: ['v1.64.1-noble'] } })).L19.status).toBe('met');
+  });
+
+  it('meets L20 from the audit and reports the reconciliation of the ids under L18', () => {
+    expect(byId(inputs()).L20.status).toBe('met');
+    expect(byId(inputs({ licences: audit(false) })).L20.status).toBe('not met');
+    expect(byId(inputs({ licences: audit(false) })).L20.measured).toContain('NO: t');
+    expect(byId(inputs()).L18.measured).toContain('agree (10 in the code)');
+    const differ = byId(inputs({ loss: { missingFromPage: ['xlsx.a'], missingFromCode: [], codeCount: 3, pageCount: 3 } })).L18;
+    expect(differ.measured).toContain('DIFFER (not in the page: xlsx.a; not in the code: none)');
+    expect(byId(inputs({ loss: { missingFromPage: [], missingFromCode: ['xlsx.b'], codeCount: 3, pageCount: 3 } })).L18.measured).toContain('not in the page: none; not in the code: xlsx.b');
+  });
+
+  it('prints a table with a tally, escapes pipes and renders the page with the pending steps and the licences', () => {
+    const rows = buildRows(inputs());
+    const table = renderScoreboard([{ ...rows[0], criterion: 'a | b\nc' }, ...rows.slice(1)]);
+    expect(table.split('\n')[0]).toBe('| Row | Area | Criterion | Target | Measured | Status |');
+    expect(table).toContain('a \\| b c');
+    expect(table).toMatch(/\n\d+ met, \d+ not met, \d+ not measured, 6 pending: Bharat \(of 20\)\.$/);
+    const page = renderPage(rows, audit());
+    expect(page).toContain('# Launch readiness');
+    expect(page).toContain('- **L3**: Fill fixtures/docx/real-app-checks.md');
+    expect(page).toContain('| MIT | 3 |');
+    expect(page).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
+  });
+});
+
+describe('the benchmark record (L10 and L17)', () => {
+  const text = readFileSync(path.join(__dirname, '../../../../', BENCHMARK_PATH), 'utf8');
+  const withFigure = (id: string, value: number | string): BenchmarkRecord => {
+    const r = JSON.parse(text) as BenchmarkRecord;
+    (r.figures[id] as { value: unknown }).value = value;
+    return r;
+  };
+  const mutated = (edit: (r: BenchmarkRecord) => void): string => {
+    const r = JSON.parse(text) as BenchmarkRecord;
+    edit(r);
+    return JSON.stringify(r);
+  };
+
+  it('has every figure the two rows need, each with its unit, statistic and command, and the machine class in words', () => {
+    const r = parseBenchmarkRecord(text);
+    expect(r.machine).toBe('shared 8 vCPU box, not CI');
+    expect(Object.keys(r.figures).sort()).toEqual([...REQUIRED_FIGURES].sort());
+    expect(text).not.toMatch(/20\d\d-\d\d-\d\d|\/tmp|\/home|\/workspace/);
+  });
+  it('refuses a record with a figure missing, not a positive number, or without its words', () => {
+    for (const id of REQUIRED_FIGURES) expect(() => parseBenchmarkRecord(mutated((r) => delete r.figures[id]))).toThrow(`the figure ${id} is missing`);
+    expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'] as { value: unknown }).value = '6.2')))).toThrow('l10.openMs is not a positive number');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].value = 0)))).toThrow('l10.openMs is not a positive number');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].value = Infinity)))).toThrow('l10.openMs is not a positive number');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].command = '')))).toThrow('needs its unit, statistic and command');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].unit = '')))).toThrow('needs its unit, statistic and command');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].statistic = '')))).toThrow('needs its unit, statistic and command');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.machine = '')))).toThrow('machine class');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.provenance = '')))).toThrow('provenance');
+    expect(() => parseBenchmarkRecord(mutated((r) => ((r as { machine: unknown }).machine = 8)))).toThrow('machine class');
+    expect(() => parseBenchmarkRecord(JSON.stringify({ machine: 'm', provenance: 'p' }))).toThrow('l10.longestTaskMs is missing');
+  });
+  it('L10 is not met on the recorded figures: the longest task is, the open and the memory are not', () => {
+    const row = l10Row(parseBenchmarkRecord(text));
+    expect(row.status).toBe('not met');
+    expect(row.measured).toContain('longest main-thread task 64 ms against 200 ms: met');
+    expect(row.measured).toContain('open end to end 6.2 s against 5 s: not met');
+    expect(row.measured).toContain('peak process RSS 790 MB against 600 MB: not met');
+    expect(row.measured).toContain('the memory bar is the peak resident size of the measuring process');
+    expect(row.measured).not.toMatch(/memory-budget|maintainer/);
+    expect(row.measured).toContain('recorded from the benchmark commands on a shared 8 vCPU box, not CI; rerun to refresh; orders of magnitude only');
+  });
+  it('L10 is met only when all three parts are, and each threshold decides its own part', () => {
+    const verdicts = (id: string, value: number): string => l10Row(withFigure(id, value)).measured;
+    const allIn = (r: BenchmarkRecord): BenchmarkRecord => {
+      r.figures['l10.longestTaskMs'].value = 200;
+      r.figures['l10.openMs'].value = 5000;
+      r.figures['l10.peakRssMb'].value = 600;
+      return r;
+    };
+    const edge = allIn(JSON.parse(text) as BenchmarkRecord);
+    expect(l10Row(edge).status).toBe('met');
+    for (const [id, over] of [['l10.longestTaskMs', 201], ['l10.openMs', 5001], ['l10.peakRssMb', 601]] as const) {
+      const r = allIn(JSON.parse(text) as BenchmarkRecord);
+      r.figures[id].value = over;
+      expect(l10Row(r).status).toBe('not met');
+      expect(l10Row(r).measured.match(/: not met/g)).toHaveLength(1);
+    }
+    expect(verdicts('l10.longestTaskMs', 300)).toContain('longest main-thread task 300 ms against 200 ms: not met');
+  });
+  it('L17 is met inside the K17 budget (scaled with the slide count) and not met over it, for each figure of each deck', () => {
+    const row = l17Row(parseBenchmarkRecord(text));
+    expect(row.status).toBe('met');
+    expect(row.measured).toContain('100 slides: import 268 ms (budget 1,500), filmstrip 579 ms (budget 5,000), memory 247 MiB (budget 400)');
+    expect(row.measured).toContain('200 slides: import 428 ms (budget 3,000), filmstrip 967 ms (budget 10,000), memory 281 MiB (budget 800)');
+    expect(row.measured).toContain('within the K17 budget');
+    for (const [id, over] of [
+      ['l17.100.importMs', 1501],
+      ['l17.100.filmstripMs', 5001],
+      ['l17.100.rssMiB', 401],
+      ['l17.200.importMs', 3001],
+      ['l17.200.filmstripMs', 10001],
+      ['l17.200.rssMiB', 801],
+    ] as const) {
+      const bad = l17Row(withFigure(id, over));
+      expect(bad.status).toBe('not met');
+      expect(bad.measured).toContain('over the K17 budget');
+      expect(l17Row(withFigure(id, over - 1)).status).toBe('met');
+    }
+  });
+});
+
+describe('the command', () => {
+  it('parses its arguments', () => {
+    expect(parseLaunchArgs([])).toEqual({ check: false, write: false, reports: {} });
+    expect(parseLaunchArgs(['--check', '--xlsx', 'a.json', '--pptx', 'b.json', '--docx', 'c.json'])).toEqual({
+      check: true,
+      write: false,
+      reports: { xlsx: 'a.json', pptx: 'b.json', docx: 'c.json' },
+    });
+    expect(parseLaunchArgs(['--write']).write).toBe(true);
+    expect(() => parseLaunchArgs(['--bogus'])).toThrow('Unknown argument: --bogus');
+    expect(() => parseLaunchArgs(['--xlsx'])).toThrow('--xlsx needs the path of a JSON report');
+    expect(() => parseLaunchArgs(['--xlsx', '--check'])).toThrow('needs the path');
+    expect(() => parseLaunchArgs(['--check', '--write'])).toThrow('cannot be used together');
+  });
+
+  it('reads the gaps of the scenario map and the images of the workflows', () => {
+    expect(
+      scenarioGaps('| S-GAP-01 | Import | not covered | | n |\n| S-GAP-02 | Multi | n/a |\n| D-GAP-01 | Docx | x |\nS-GAP-01 in prose')
+    ).toEqual([
+      { id: 'S-GAP-01', title: 'Import' },
+      { id: 'D-GAP-01', title: 'Docx' },
+    ]);
+    expect(playwrightImages(['image: mcr.microsoft.com/playwright:v1.64.1-noble\n', 'x mcr.microsoft.com/playwright:v1.64.1-noble y', 'none'])).toEqual(['v1.64.1-noble']);
+    expect(playwrightImages([])).toEqual([]);
+  });
+
+  /** A repository in a directory, with every file `gather` reads. */
+  const fakeRepo = (): string => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'launch-repo-'));
+    const put = (rel: string, text: string): void => {
+      mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true });
+      writeFileSync(path.join(dir, rel), text);
+    };
+    put('package.json', JSON.stringify({ version: '9.9.9', devDependencies: { '@playwright/test': '^1.64.1' } }));
+    put('node_modules/@playwright/test/package.json', JSON.stringify({ version: '1.64.1' }));
+    put('.github/workflows/ci.yml', 'image: mcr.microsoft.com/playwright:v1.64.1-noble\n');
+    put('.github/workflows/notes.txt', 'ignored');
+    put('scripts/launch/runtime-dependencies.json', JSON.stringify(['x']));
+    put(BENCHMARK_PATH, readFileSync(path.join(__dirname, '../../../../', BENCHMARK_PATH), 'utf8'));
+    put('docs/testing/scenarios.md', '| S-GAP-01 | Import | not covered |\n');
+    put('packages/a/package.json', JSON.stringify({ name: 'a', dependencies: { x: '1' } }));
+    put('packages/a/src/a.ts', "'xlsx.a'");
+    put('documentation/import-loss.md', '`xlsx.a`');
+    return dir;
+  };
+
+  const fakeIo = (dir: string, over: Partial<LaunchIo> = {}) => {
+    const logs: string[] = [];
+    const errors: string[] = [];
+    const written: Record<string, string> = {};
+    const reports: Record<string, FidelityReport> = {
+      xlsx: report([], [board('L4', 'met')]),
+      pptx: report([]),
+      docx: report([]),
+    };
+    const io: LaunchIo = {
+      log: (l) => logs.push(l),
+      error: (l) => errors.push(l),
+      readFile: (f) => readFileSync(f, 'utf8'),
+      readDir: (d) => readdirSync(d),
+      writeFile: (f, t) => {
+        written[f] = t;
+      },
+      runHarness: (key) => reports[key],
+      run: (command, args) =>
+        command === 'npm'
+          ? { stdout: JSON.stringify({ dependencies: { a: { dependencies: { x: { version: '1.0.0', license: 'MIT' } } } } }), status: 0 }
+          : { stdout: args.join(' '), status: 0 },
+      ...over,
+    };
+    return { io, logs, errors, written, dir };
+  };
+
+  it('gathers every input from the repository, a report file or a harness run', () => {
+    const dir = fakeRepo();
+    try {
+      const jsonFile = path.join(dir, 'x.json');
+      writeFileSync(jsonFile, JSON.stringify(report([file('from-file')])));
+      const { io } = fakeIo(dir);
+      const inputs = gather(dir, { check: false, write: false, reports: { docx: jsonFile } }, io);
+      expect(inputs.reports.docx.files[0].id).toBe('from-file');
+      expect(inputs.reports.xlsx.scoreboard[0].id).toBe('L4');
+      expect(inputs.version).toBe('9.9.9');
+      expect(inputs.playwright).toEqual({ range: '^1.64.1', installed: '1.64.1', images: ['v1.64.1-noble'] });
+      expect(inputs.scenarioGaps).toEqual([{ id: 'S-GAP-01', title: 'Import' }]);
+      expect(inputs.networkCheckOk).toBe(true);
+      expect(inputs.licences.packages).toBe(1);
+      expect(inputs.licences.checks.find((c) => c.id === 'noNewDependency')?.ok).toBe(true);
+      expect(inputs.loss).toMatchObject({ missingFromPage: [], missingFromCode: [] });
+      expect(inputs.functions).toBeGreaterThan(200);
+      expect(inputs.benchmarks.figures['l10.openMs'].value).toBeGreaterThan(0);
+      expect(fakeIo(dir, { run: () => ({ stdout: '', status: 1 }) }).io.run('node', [])).toEqual({ stdout: '', status: 1 });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('prints, writes and checks the page, and says why it cannot', () => {
+    const dir = fakeRepo();
+    try {
+      const run = (argv: string[], over: Partial<LaunchIo> = {}) => {
+        const f = fakeIo(dir, over);
+        return { ...f, code: main(argv, dir, f.io) };
+      };
+      const printed = run([]);
+      expect(printed.code).toBe(0);
+      expect(printed.logs[0]).toContain('| L1 |');
+
+      const wrote = run(['--write']);
+      expect(wrote.code).toBe(0);
+      const target = path.join(dir, LAUNCH_PAGE_PATH);
+      expect(Object.keys(wrote.written)).toEqual([target]);
+      expect(wrote.logs).toEqual([`Wrote ${LAUNCH_PAGE_PATH}.`]);
+
+      const missing = run(['--check']);
+      expect(missing.code).toBe(1);
+      expect(missing.errors[0]).toContain('is stale');
+
+      mkdirSync(path.dirname(target), { recursive: true });
+      writeFileSync(target, wrote.written[target]);
+      const current = run(['--check']);
+      expect(current.code).toBe(0);
+      expect(current.logs).toEqual([`${LAUNCH_PAGE_PATH} is up to date.`]);
+
+      writeFileSync(target, 'old');
+      expect(run(['--check']).code).toBe(1);
+
+      const bad = run(['--nope']);
+      expect(bad.code).toBe(2);
+      expect(bad.errors).toEqual(['Unknown argument: --nope']);
+
+      const broken = run([], { runHarness: () => { throw new Error('the xlsx fidelity run failed'); } });
+      expect(broken.code).toBe(2);
+      expect(broken.errors).toEqual(['the xlsx fidelity run failed']);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('the real io runs a harness of the repository', () => {
+    expect(realIo(root).runHarness('docx').files.length).toBeGreaterThan(10);
+  }, 120_000);
+
+  it('the real io reads, writes, lists and runs', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'launch-io-'));
+    try {
+      const io = realIo(dir);
+      io.writeFile(path.join(dir, 'a.txt'), 'hello');
+      expect(io.readFile(path.join(dir, 'a.txt'))).toBe('hello');
+      expect(io.readDir(dir)).toEqual(['a.txt']);
+      expect(io.run('node', ['-e', 'console.log(process.cwd() === process.argv[1] ? "same" : "other")', dir]).stdout).toBe('same\n');
+      expect(io.run('node', ['-e', 'process.exit(3)']).status).toBe(3);
+      expect(io.run('definitely-not-a-command', []).status).toBe(1);
+      const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+      const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      io.log('l');
+      io.error('e');
+      expect(log).toHaveBeenCalledWith('l');
+      expect(error).toHaveBeenCalledWith('e');
+      log.mockRestore();
+      error.mockRestore();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

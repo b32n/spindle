@@ -7,10 +7,11 @@
 // NOT part of CI (the Playwright image has no LibreOffice): a developer or an agent runs it in a checkout that has `soffice`.
 // It says nothing about Excel: Excel is stricter than LibreOffice, and nothing here has been opened by it (D8 of the plan).
 //
-//   npx tsx scripts/xlsx-fidelity/lo-check.mts [--out <dir>] [--only id,id] [--artifacts <dir>]
+//   npx tsx scripts/xlsx-fidelity/lo-check.mts [--out <dir>] [--only id,id] [--artifacts <dir>] [--edge]
 //
 // `--artifacts <dir>` also writes the re-exports of the ten files D8 asks Bharat to open in Excel (`fixtures/xlsx/real-app-checks.md`) and a
-// generated 20,000 x 10 one (never committed), named as that ledger names them.
+// generated 20,000 x 10 one (never committed), named as that ledger names them. `--edge` (with `--artifacts`) also writes the seven edge workbooks
+// the importer reads, written again (`<id>.reexport.xlsx`), and opens them and the generated file: the last eight of the 93 files the ledger counts.
 // Exit status 1 when any file is refused by LibreOffice or shows other values after the round trip; 2 when soffice is missing.
 //
 // This file is the glue only: it starts `soffice`, reads and writes files and prints. What decides anything (the files chosen, the options, the comparison
@@ -20,7 +21,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { artifactName, chooseFiles, D8_EDITED, editedArtifactName, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from '../../packages/sheets-core/src/fidelity/lo-check-logic';
+import { artifactName, chooseFiles, D8_EDITED, EDGE_REEXPORTS, edgeArtifactName, editedArtifactName, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from '../../packages/sheets-core/src/fidelity/lo-check-logic';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const options = parseOptions(process.argv.slice(2));
@@ -99,7 +100,22 @@ if (options.artifacts !== undefined) {
   // the tenth: a generated 20,000 x 10 workbook with styles, formulas, text and dates (built here, never committed)
   const wb = new core.WorkbookImpl('big', 'big');
   fillBigWorkbook(wb, 20_000);
-  writeFileSync(path.join(options.artifacts, '10-generated-20k-x-10.xlsx'), await core.exportToXlsx(wb));
+  const bigFile = path.join(options.artifacts, '10-generated-20k-x-10.xlsx');
+  writeFileSync(bigFile, await core.exportToXlsx(wb));
+  if (options.edge) {
+    // the seven edge workbooks the importer reads, written again, and the generated file: LibreOffice must open them (no comparison: they are hostile or generated)
+    const extra = EDGE_REEXPORTS.map((id) => ({ name: edgeArtifactName(id), from: id }));
+    for (const { name, from } of extra) {
+      const { bytes, warnings } = await reexport(from, path.join(root, 'fixtures/xlsx', `${from}.xlsx`));
+      writeFileSync(path.join(options.artifacts, name), bytes);
+      const shown = csvOf(path.join(options.artifacts, name), path.join(out, `edge-${from}`));
+      if (shown === undefined) failed++;
+      console.log(`${shown === undefined ? 'FAIL' : 'ok  '} ${name}: edge workbook written again; ${warnings.length} export warning(s)`);
+    }
+    const shownBig = csvOf(bigFile, path.join(out, 'edge-generated-20k'));
+    if (shownBig === undefined) failed++;
+    console.log(`${shownBig === undefined ? 'FAIL' : 'ok  '} 10-generated-20k-x-10.xlsx: generated, opened`);
+  }
   console.log(`artifacts in ${path.resolve(options.artifacts)}`);
 }
 console.log(summaryLine(chosen.length, failed, out));

@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { artifactName, chooseFiles, D8, D8_AFTER, D8_EDITED, editedArtifactName, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
+import { artifactName, EDGE_REEXPORTS, edgeArtifactName, chooseFiles, D8, D8_AFTER, D8_EDITED, editedArtifactName, EXPECTED, fileLine, fillBigWorkbook, judge, outputDirName, parseOptions, sheetsOf, summaryLine } from './lo-check-logic';
 import JSZip from 'jszip';
 import { exportToXlsx } from '../export/xlsx';
 import { WorkbookImpl } from '../workbook';
@@ -12,12 +12,16 @@ const csv = (entries: Array<[string, string]>): Map<string, string> => new Map(e
 
 describe('parseOptions', () => {
   it('reads --out, --only (a list) and --artifacts, wherever they are', () => {
-    expect(parseOptions(['--only', 'a,b', '--out', '/tmp/o', '--artifacts', '/tmp/a'])).toEqual({ out: '/tmp/o', only: ['a', 'b'], artifacts: '/tmp/a' });
-    expect(parseOptions(['--artifacts', 'x'])).toEqual({ out: undefined, only: undefined, artifacts: 'x' });
+    expect(parseOptions(['--only', 'a,b', '--out', '/tmp/o', '--artifacts', '/tmp/a'])).toEqual({ out: '/tmp/o', only: ['a', 'b'], artifacts: '/tmp/a', edge: false });
+    expect(parseOptions(['--artifacts', 'x'])).toEqual({ out: undefined, only: undefined, artifacts: 'x', edge: false });
+  });
+  it('reads --edge as a flag, wherever it is, and not as an option with a value', () => {
+    expect(parseOptions(['--edge', '--artifacts', 'x'])).toEqual({ out: undefined, only: undefined, artifacts: 'x', edge: true });
+    expect(parseOptions(['--artifacts', 'x', '--edge']).edge).toBe(true);
   });
   it('gives nothing for what is not there, and does not change its argument', () => {
     const argv = ['--out', 'o'];
-    expect(parseOptions([])).toEqual({ out: undefined, only: undefined, artifacts: undefined });
+    expect(parseOptions([])).toEqual({ out: undefined, only: undefined, artifacts: undefined, edge: false });
     parseOptions(argv);
     expect(argv).toEqual(['--out', 'o']);
   });
@@ -295,5 +299,21 @@ describe('the D8 files that are a fixture edited and written again (S15)', () =>
     expect(warnings.filter((w) => w.startsWith('xlsx.charts.overBudget'))).toHaveLength(entry.name === 'charts-cached' ? 1 : 0);
     expect(warnings.filter((w) => w.startsWith('xlsx.objects.hidden'))).toHaveLength(entry.name === 'svg-budget' ? 3 : 0);
     expect(warnings.some((w) => w.startsWith('xlsx.package.keptAnchor'))).toBe(entry.name === 'sparklines-deleted' || entry.name === 'objects-deleted' || entry.name === 'objects-onecell-deleted');
+  });
+});
+
+describe('the edge re-exports', () => {
+  it('are the seven edge workbooks the importer reads, each a file of the corpus that is not refused or run-time', () => {
+    const manifest = JSON.parse(readFileSync(path.join(__dirname, '../../../../fixtures/xlsx/manifest.json'), 'utf8')).fixtures as Array<{ id: string; generatedAtRuntime?: boolean; expectImportError?: boolean }>;
+    expect(EDGE_REEXPORTS).toHaveLength(7);
+    for (const id of EDGE_REEXPORTS) {
+      const entry = manifest.find((f) => f.id === id);
+      expect(entry).toBeDefined();
+      expect(entry?.generatedAtRuntime).toBeFalsy();
+      expect(entry?.expectImportError).toBeFalsy();
+    }
+  });
+  it('are named by their id', () => {
+    expect(edgeArtifactName('edge-bad-rels')).toBe('edge-bad-rels.reexport.xlsx');
   });
 });
