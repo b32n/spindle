@@ -84,6 +84,14 @@ header and banded rows of `tables-advanced`), `repeatHeader` on rows, and the ta
 `edge-odd-valid` shows two added entries (`colWidths` and one cell `colwidth`) for its table with an empty grid, which the writer
 gives a derived grid.
 
+The round-trip goldens keep every difference as it is. The harness names two kinds of difference as accepted exceptions
+(`scripts/docx-fidelity/exceptions.ts`; the markdown report and the launch scoreboard print each hit with its file): a link run
+that had no explicit style gets `{"underline":true,"color":"#0563c1"}` after export and re-import (`edge-malformed`: its package
+has no styles part, so the first read has nothing to resolve the `Hyperlink` style to, and the reader does not invent it), and a
+table with no column grid gets the grid the writer derives (`edge-odd-valid`). Only an *added* entry of exactly that shape
+counts; a changed or removed entry, another style value, a text run or any other difference stays a difference, and launch row
+L2 reads met only with none left.
+
 Table structure (`tables.nested`, `tables.mergeH`, `tables.mergeV`) is imported: a cell of several paragraphs, a list, a
 heading or a nested table keeps all of it in `blocks` (the model goldens show them next to the cell's `content`, which stays
 the first paragraph with text), nested tables up to three deep in `tables-advanced`, `kitchen-sink` and `word-compat-kitchen`,

@@ -48,6 +48,20 @@ describe('toDocxReport', () => {
     expect(r.files[0].values).toBeUndefined();
   });
 
+  it('names the round-trip differences that are instances of a named exception, and only then', () => {
+    const base = run();
+    expect(toDocxReport(base).files[0]).not.toHaveProperty('roundtripExceptions');
+    const before = { sections: [{ blocks: [{ type: 'paragraph', content: [{ type: 'link', text: 'a', href: 'https://e.com' }] }] }] };
+    const after = { sections: [{ blocks: [{ type: 'paragraph', content: [{ type: 'link', text: 'a', href: 'https://e.com', style: { underline: true, color: '#0563c1' } }] }] }] };
+    const fixture = { ...base.fixtures[0], result: { ...base.fixtures[0].result, model: { importError: null, warnings: [], document: before }, roundtrip: { ...base.fixtures[0].result.roundtrip, diff: diffModels(before, after) } } };
+    const report = toDocxReport({ ...base, fixtures: [fixture] });
+    expect(report.files[0].roundtripExceptions).toEqual([{ name: 'hyperlink-run-style', path: 'sections[0].blocks[0].content[0].style' }]);
+    const md = formatMarkdown(report);
+    expect(md).toContain('Named exceptions among these differences (1 of 1):');
+    expect(md).toContain("- `hyperlink-run-style` at `sections[0].blocks[0].content[0].style`");
+    expect(JSON.parse(formatJson(report)).files[0].roundtripExceptions).toHaveLength(1);
+  });
+
   it('carries failures, problems and orphans through', () => {
     const base = run();
     const failed = toDocxReport({ ...base, ok: false, orphanGoldens: ['gone.model.json'], fixtures: [{ ...base.fixtures[0], problems: ['boom'], importExpectation: 'unexpected-error' }] });
