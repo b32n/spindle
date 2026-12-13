@@ -118,6 +118,20 @@ describe('formatMarkdown', () => {
     expect(md).toContain('| L6 | Sheets | c3 | why | t | not measured here |');
   });
 
+  it('lists the round-trip differences that are named exceptions, and nothing when there are none', () => {
+    const rt = (d: DiffReport): ReportFile['roundtrip'] => ({ status: 'ok', exportWarnings: [], reimportWarnings: [], diff: d });
+    const md = formatMarkdown(
+      report([
+        file('a', { roundtrip: rt(diff()), roundtripExceptions: [{ name: 'derived-table-grid', path: 'b' }] }),
+        file('b', { roundtrip: rt(diff()) }),
+      ])
+    );
+    expect(md).toContain('Named exceptions among these differences (1 of 3):');
+    expect(md).toContain('- `derived-table-grid` at `b`');
+    expect(md.match(/Named exceptions among/g)).toHaveLength(1);
+    expect(formatMarkdown(report([file('c', { roundtrip: { status: 'ok', exportWarnings: [], reimportWarnings: [], diff: null }, roundtripExceptions: [{ name: 'x', path: 'p' }] })]))).toContain('(1 of 0)');
+  });
+
   it('explains a failed run, orphans, problems and unchecked files', () => {
     const md = formatMarkdown(
       report(

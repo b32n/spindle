@@ -61,6 +61,8 @@ export interface ReportFile {
   warnings: string[];
   loss: LossItem[];
   roundtrip: RoundtripSnapshot;
+  /** Round-trip differences that are instances of a named, committed exception (DOCX); left out when there are none. */
+  roundtripExceptions?: Array<{ name: string; path: string }>;
   ledger?: LedgerSummary;
   /** Set by a format that has a text parity check (PPTX), for a file that imported. */
   textParity?: ParitySummary;
@@ -237,6 +239,13 @@ function fileDetails(f: ReportFile, kinds: string[], o: Required<FormatOptions>)
       ...(rt.diff.total === 0
         ? [`No differences (${countsText(rt.diff.before)}).`]
         : diffLines(rt.diff, o)),
+      ''
+    );
+  if (f.roundtripExceptions?.length)
+    lines.push(
+      `Named exceptions among these differences (${f.roundtripExceptions.length} of ${rt.diff?.total ?? 0}):`,
+      '',
+      ...f.roundtripExceptions.map((x) => `- ${code(x.name)} at ${code(x.path)}`),
       ''
     );
   if (f.ledger) {

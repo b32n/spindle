@@ -450,15 +450,77 @@ describe('the scoreboard', () => {
   it('judges the DOCX round trip and leaves the accepted list to the maintainer', () => {
     const rows = byId(inputs());
     expect(rows.L2).toMatchObject({ status: 'not met' });
-    expect(rows.L2.measured).toBe('2 differences in 1 of 2 round-tripped files (d2); 0 failed, 1 skipped (import error)');
+    expect(rows.L2.measured).toBe(
+      '2 raw differences in 1 of 2 round-tripped files (d2); covered by the 2 named exceptions (hyperlink-run-style, derived-table-grid): none; exception hits 0, invalid hits 0; 2 differences remaining; 0 failed, 1 skipped (import error)'
+    );
     expect(rows.L1.measured).toContain('the harness is green');
     expect(rows.L1.measured).toContain('1 file with any loss, 1 items');
     const red = byId(inputs({ reports: { ...inputs().reports, docx: report([file('d')], [], false) } }));
     expect(red.L1.measured).toContain('RED');
     expect(red.L2.status).toBe('met');
-    expect(red.L2.measured).toBe('0 differences in 0 of 1 round-tripped files; 0 failed, 0 skipped (import error)');
+    expect(red.L2.measured).toBe(
+      '0 raw differences in 0 of 1 round-tripped files; covered by the 2 named exceptions (hyperlink-run-style, derived-table-grid): none; exception hits 0, invalid hits 0; 0 differences remaining; 0 failed, 0 skipped (import error)'
+    );
     const broken = byId(inputs({ reports: { ...inputs().reports, docx: report([file('d', { roundtrip: { status: 'export-error', diff: null } as ReportFile['roundtrip'] })]) } }));
     expect(broken.L2.status).toBe('not met');
+  });
+
+  describe('the DOCX round-trip exceptions', () => {
+    const entry = (path: string, after: string, kind: 'added' | 'changed' = 'added') => ({ path, kind, after, ...(kind === 'changed' && { before: '"x"' }) });
+    const styled = (id: string, extra: Array<ReturnType<typeof entry>> = []): ReportFile => {
+      const entries = [entry('sections[0].blocks[2].content[1].style', '{"underline":true,"color":"#0563c1"}'), ...extra];
+      return file(id, {
+        roundtrip: { status: 'ok', diff: { total: entries.length, entries } } as unknown as ReportFile['roundtrip'],
+        roundtripExceptions: [{ name: 'hyperlink-run-style', path: 'sections[0].blocks[2].content[1].style' }],
+      });
+    };
+    const gridded = (id: string): ReportFile => {
+      const entries = [entry('sections[0].blocks[12].colWidths', '[624]'), entry('sections[0].blocks[12].rows[0].cells[0].colwidth', '[624]')];
+      return file(id, {
+        roundtrip: { status: 'ok', diff: { total: 2, entries } } as unknown as ReportFile['roundtrip'],
+        roundtripExceptions: entries.map((e) => ({ name: 'derived-table-grid', path: e.path })),
+      });
+    };
+    const l2 = (files: ReportFile[]) => byId(inputs({ reports: { ...inputs().reports, docx: report(files) } })).L2;
+
+    it('is met when every difference is an instance of a named exception, and prints the raw count, each exception with its files and the hit count', () => {
+      const row = l2([styled('edge-a'), gridded('edge-b'), file('clean'), file('nodiff', { roundtrip: { status: 'ok', diff: null } as ReportFile['roundtrip'] })]);
+      expect(row.status).toBe('met');
+      expect(row.measured).toBe(
+        '3 raw differences in 2 of 4 round-tripped files (edge-a, edge-b); covered by the 2 named exceptions (hyperlink-run-style, derived-table-grid): hyperlink-run-style 1 (edge-a); derived-table-grid 2 (edge-b); exception hits 3, invalid hits 0; 0 differences remaining; 0 failed, 0 skipped (import error)'
+      );
+    });
+
+    it('is not met when a new kind of difference sits beside the exceptions, and prints it as remaining', () => {
+      const row = l2([styled('edge-a', [entry('sections[0].blocks[0].text', '"b"', 'changed')]), gridded('edge-b')]);
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('4 raw differences');
+      expect(row.measured).toContain('exception hits 3, invalid hits 0; 1 difference remaining');
+    });
+
+    it('is not met for a hit that is not a named exception or has not its shape', () => {
+      const bad = styled('edge-a');
+      bad.roundtripExceptions = [{ name: 'something-new', path: 'sections[0].blocks[2].content[1].style' }];
+      const row = l2([bad]);
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('exception hits 0, invalid hits 1; 1 difference remaining');
+      const wrongValue = styled('edge-a');
+      wrongValue.roundtrip.diff!.entries[0].after = '{"color":"#ff0000"}';
+      expect(l2([wrongValue]).status).toBe('not met');
+    });
+
+    it('is not met when a hit is listed twice for one difference, though nothing remains', () => {
+      const twice = styled('edge-a');
+      twice.roundtripExceptions = [...twice.roundtripExceptions!, ...twice.roundtripExceptions!];
+      const row = l2([twice]);
+      expect(row.measured).toContain('exception hits 1, invalid hits 1; 0 differences remaining');
+      expect(row.status).toBe('not met');
+    });
+
+    it('is not met when a file failed, whatever the exceptions cover', () => {
+      const failed = file('x', { roundtrip: { status: 'reimport-error', diff: null } as ReportFile['roundtrip'] });
+      expect(l2([styled('edge-a'), failed]).status).toBe('not met');
+    });
   });
 
   it('meets L5 only on the cases, the percentage and the functions together', () => {

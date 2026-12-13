@@ -18,6 +18,7 @@ import { runHarness, type FormatKey } from '../compat-page/cli';
 import { getAllFunctionDocs } from '../../packages/sheets-core/src/formula-parser/functions/catalog';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
 import { percent, roundtripStats } from '../fidelity-core/scoreboard';
+import { ROUNDTRIP_EXCEPTIONS, exceptionStats as roundtripExceptionStats } from '../docx-fidelity/exceptions';
 import { BENCHMARK_PATH, l10Row, l17Row, parseBenchmarkRecord, type BenchmarkRecord } from './benchmark';
 import { readConformance, type Conformance } from './conformance';
 import { auditLicences, readPublished, readRuntime, type LicenceAudit } from './licences';
@@ -89,6 +90,7 @@ function docxRows(report: FidelityReport): LaunchRow[] {
   const files = report.files;
   const withLoss = files.filter((f) => f.loss.length > 0);
   const stats = roundtripStats(files);
+  const ex = roundtripExceptionStats(files);
   return [
     {
       id: 'L1',
@@ -103,11 +105,25 @@ function docxRows(report: FidelityReport): LaunchRow[] {
       id: 'L2',
       area: 'Docs',
       criterion: 'DOCX round-trip diff empty on the corpus (accepted exceptions listed)',
-      target: '0',
-      measured: `${plural(stats.diffs, 'difference')} in ${stats.filesWithDiffs} of ${stats.roundTripped} round-tripped files${stats.filesWithDiffs > 0 ? ` (${named(files, (f) => (f.roundtrip.diff?.total ?? 0) > 0)})` : ''}; ${stats.failed} failed, ${stats.skipped} skipped (import error)`,
-      status: stats.diffs === 0 && stats.failed === 0 ? 'met' : 'not met',
+      target: '0 remaining differences; every exception one of the named list',
+      measured: l2Measured(stats, ex, files),
+      status: ex.remaining === 0 && ex.invalid === 0 && stats.failed === 0 ? 'met' : 'not met',
     },
   ];
+}
+
+/**
+ * The L2 text: the raw differences, the part each named exception covers (with its files), the hit count, the invalid hits and the
+ * remaining differences, so a new kind of difference is printed as remaining and never hides behind the list.
+ */
+function l2Measured(stats: ReturnType<typeof roundtripStats>, ex: ReturnType<typeof roundtripExceptionStats>, files: ReportFile[]): string {
+  const withDiffs = named(files, (f) => f.roundtrip.status === 'ok' && (f.roundtrip.diff?.total ?? 0) > 0);
+  const covered = ex.byName.map((r) => `${r.name} ${r.hits} (${r.files.map((f) => f.id).join(', ')})`).join('; ');
+  return (
+    `${plural(ex.raw, 'raw difference')} in ${stats.filesWithDiffs} of ${stats.roundTripped} round-tripped files${stats.filesWithDiffs > 0 ? ` (${withDiffs})` : ''}; ` +
+    `covered by the ${plural(ROUNDTRIP_EXCEPTIONS.length, 'named exception')} (${ROUNDTRIP_EXCEPTIONS.map((e) => e.name).join(', ')}): ${covered || 'none'}; ` +
+    `exception hits ${ex.hits}, invalid hits ${ex.invalid}; ${plural(ex.remaining, 'difference')} remaining; ${stats.failed} failed, ${stats.skipped} skipped (import error)`
+  );
 }
 
 function conformanceRows(c: Conformance, functions: number, harness: LaunchRow): LaunchRow[] {
