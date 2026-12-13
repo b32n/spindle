@@ -175,7 +175,8 @@ timeline.
   supported.
 - **Thread content is last-writer-wins** — two replies to the *same* thread
   within one sync window can collide (consistent with cell-level LWW).
-  Edits to *different* threads always merge cleanly.
+  Edits to *different* threads in a Sheets workbook are tested to survive on every peer in both release orders, and for a peer that joins afterwards
+  (`packages/sheets-core/src/collab/comments-mirror.test.ts`, "different threads": resolve, reply and delete on three peers); that case is not tested for document comments.
 - **Overlapping comments** on the same span of document text are deferred.
 - `onCommentEvent` covers local actions only; client-side toasts for
   remote comments would need separate wiring.
