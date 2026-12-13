@@ -45,7 +45,7 @@ const SURFACES = [
 
 const PACKAGES = [
   ['spindle-shared', 'Framework-agnostic utilities: events, collaboration primitives'],
-  ['spindle-io', 'XLSX and DOCX import/export · optional heavy dependencies'],
+  ['spindle-io', 'XLSX, DOCX and PPTX import/export · optional heavy dependencies'],
   ['spindle-sheets-core', 'Spreadsheet engine · sparse store · formulas · zero React'],
   ['spindle-sheets-react', 'React canvas grid, formula bar, toolbar & dialogs'],
   ['spindle-docs-core', 'Document engine · True Layout · zero React'],
@@ -103,7 +103,7 @@ function Hero() {
         <div>
           <div className="eyebrow">Open source · MIT · React</div>
           <h1>Spreadsheets, documents &amp; slides, <em>woven into</em> your app.</h1>
-          <p className="lede">Spindle is the full editing experience of a commercial office suite, as forever-free React libraries you own outright.</p>
+          <p className="lede">Spindle is a set of forever-free React libraries for spreadsheets, documents and slides that open and save Excel, PowerPoint and Word files, and that you own outright.</p>
           <div className="cta">
             <button className="install" onClick={copy} title="Copy to clipboard">
               <span className="dollar">$</span>

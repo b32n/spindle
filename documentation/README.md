@@ -1,6 +1,6 @@
 # Spindle Documentation
 
-Spindle is a suite of high-performance productivity components for React, providing Google Docs-like document editing and Google Sheets-like spreadsheet functionality.
+Spindle is a suite of high-performance productivity components for React, for documents, spreadsheets and presentations that open and save Word, Excel and PowerPoint files. What was measured is on the [compatibility page](compatibility.md).
 
 ## Packages
 
@@ -13,7 +13,7 @@ Spindle is a suite of high-performance productivity components for React, provid
 | `@b32nio/spindle-slides-core` | Framework-agnostic presentation engine |
 | `@b32nio/spindle-slides-react` | React slides editor with DOM rendering |
 | `@b32nio/spindle-shared` | Shared utilities, types, and React UI |
-| `@b32nio/spindle-io` | XLSX and DOCX import/export (own XLSX reader and writer on jszip + fast-xml-parser; docx) |
+| `@b32nio/spindle-io` | XLSX, DOCX and PPTX import/export (own XLSX and PPTX readers and writers on jszip + fast-xml-parser; docx for DOCX) |
 | `@b32nio/spindle-transport-websocket` | WebSocket `CollabProvider` for real-time collaboration |
 
 ---
@@ -44,7 +44,7 @@ No image URL is fetched by the library; hosts opt in with `resolveImage` / `uplo
 
 ## 📥 Import loss report
 
-Find out what an .xlsx / .docx / .csv import cannot preserve before it replaces the open document.
+Find out what an .xlsx / .docx / .pptx / .csv / .tsv import cannot preserve before it replaces the open document. The [compatibility page](compatibility.md) is generated from the fidelity harness and lists the corpus sizes, the loss counts per feature, the limits and the function list.
 
 - **[Import Loss Guide](import-loss.md)** — `inspectWorkbookFile`, `inspectDocumentFile`, `ImportLossReport`
 - **[Opening an .xlsx off the page's thread](import-worker.md)** — the worker that is the editor's default, `createImportWorker` (and its opt-out), the scan and the read in the worker, the model built in slices, the chunk protocol, `memoryBudget`, how the 200 ms bar and the memory are measured
@@ -61,7 +61,7 @@ Comment threads on spreadsheet cells and document text — replies, resolve, and
 
 ## 📄 Document Editor (Docs)
 
-A Google Docs-like document editor with true page-based layout and real-time pagination.
+A document editor with true page-based layout and real-time pagination.
 
 ### Documentation
 
@@ -101,7 +101,7 @@ function App() {
 
 ## 📊 Spreadsheet (Sheets)
 
-A Google Sheets-like spreadsheet with high-performance canvas rendering.
+A spreadsheet with high-performance canvas rendering.
 
 ### Documentation
 
@@ -135,11 +135,11 @@ function App() {
 ### Key Features
 
 - **Canvas Rendering**: 60fps performance for large datasets
-- **Formula Engine**: 146 functions, dynamic arrays, topological recalculation, autocomplete
+- **Formula Engine**: 229 functions ([the list](sheets/core/functions.md)), dynamic arrays, topological recalculation, autocomplete
 - **Sparse Storage**: Efficient memory usage
 - **Freeze Panes**: Lock rows/columns while scrolling
 - **Sorting & Filtering**: Column operations
-- **CSV & XLSX Export/Import**: Data interchange, with Open / Download in the toolbar (`fileActions`)
+- **CSV, TSV & XLSX Export/Import**: Data interchange, with Open / Download in the toolbar (`fileActions`)
 
 See the [issue tracker](https://github.com/b32n/spindle/issues) for planned work.
 

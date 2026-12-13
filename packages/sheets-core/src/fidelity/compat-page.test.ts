@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FidelityReport, ReportFile } from '../../../../scripts/fidelity-core/report';
@@ -437,5 +437,51 @@ describe('the command', () => {
     it('has a committed page for the check to compare with', () => {
       expect(existsSync(path.join(root, COMPAT_PAGE_PATH))).toBe(true);
     });
+  });
+});
+
+describe('public claims (plan X9)', () => {
+  const walk = (dir: string): string[] =>
+    readdirSync(path.join(root, dir), { withFileTypes: true }).flatMap((e) => {
+      const rel = path.join(dir, e.name);
+      return e.isDirectory() ? walk(rel) : rel.endsWith('.md') && e.name !== 'TODO.md' ? [rel] : [];
+    });
+  const surfaces = [
+    'README.md',
+    'package.json',
+    'website/index.html',
+    'website/src/App.tsx',
+    ...walk('documentation'),
+  ];
+  const text = (f: string): string => readFileSync(path.join(root, f), 'utf8');
+
+  it('never promise what the compatibility page does not measure', () => {
+    const banned = [
+      /full editing experience/i,
+      /commercial (office )?suites?/i,
+      /(Office|Workspace) parity/i,
+      /full (Microsoft )?Office/i,
+      /100 ?% fidelity/i,
+      /pixel[- ]perfect/i,
+      /drop-in replacement/i,
+      /supports all (Excel )?functions/i,
+      /opens any file/i,
+    ];
+    for (const f of surfaces)
+      for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
+  });
+
+  it('say the number of functions the engine registers, not an older one', () => {
+    const n = getRegisteredFunctionNames().size;
+    for (const f of ['README.md', 'documentation/README.md']) {
+      expect(text(f)).toContain(`${n} functions`);
+      expect(text(f)).not.toMatch(/\b146 functions/);
+    }
+  });
+
+  it('claim no PDF export for the slides packages', () => {
+    expect(text('documentation/slides/overview.md')).toContain(
+      'there is no PDF export in the packages'
+    );
   });
 });

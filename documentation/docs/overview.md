@@ -1,6 +1,6 @@
 # Spindle Docs — Overview
 
-Spindle Docs is a high-performance document editor library for React, providing a Google Docs-like editing experience with true page-based layout and real-time pagination.
+Spindle Docs is a high-performance document editor library for React, with true page-based layout and real-time pagination, and Open / Download of `.docx` files (what it keeps and what it loses is on the [compatibility page](../compatibility.md)).
 
 ## Architecture
 
