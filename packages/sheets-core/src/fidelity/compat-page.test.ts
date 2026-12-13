@@ -502,6 +502,16 @@ describe('public claims (plan X9)', () => {
       // extension points: none is a registration API
       /\bplugin architecture\b/i,
       /\bcustom block types\b/i,
+      // layout, extension and cost wording with no test or benchmark behind it
+      /\btrue page(-based)? layout\b/i,
+      /\breal-time pagination\b/i,
+      /\bclear extension points\b/i,
+      /\bmemory efficiency\b/i,
+      /\bfast (lookups|comparison)\b/i,
+      /\bO\(1\) access\b/i,
+      /\befficient style management\b/i,
+      /\bcomplete guide to\b/i,
+      /\boptional heavy dependencies\b/i,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
