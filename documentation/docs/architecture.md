@@ -1,6 +1,6 @@
 # Spindle Docs — Architecture
 
-Spindle Docs is a document editor library for React with true page-based layout and real-time pagination. For a high-level tour of the two packages and the design principles behind them, start with the **[Overview](overview.md)**; this page covers the internals of each package.
+Spindle Docs is a document editor library for React with page-based layout, with pagination computed by the layout engine. For a high-level tour of the two packages and the design principles behind them, start with the **[Overview](overview.md)**; this page covers the internals of each package.
 
 ## Core Package (@b32nio/spindle-docs-core)
 
@@ -67,7 +67,7 @@ The following block types are supported:
 
 ### Style Pools
 
-Efficient style management through pooling:
+Styles are deduplicated in a pool:
 
 ```typescript
 // Text styles are deduplicated
@@ -166,7 +166,7 @@ The React package implements a sophisticated layout engine for paginated documen
 
 1. **Hidden ProseMirror Editor**: A hidden editor instance handles all text editing, providing text input handling, undo/redo, and cursor management.
 
-2. **FlowBlocks Converter**: Converts ProseMirror document nodes into FlowBlocks - an intermediate representation optimized for layout.
+2. **FlowBlocks Converter**: Converts ProseMirror document nodes into FlowBlocks - an intermediate representation that the layout engine reads.
 
 3. **DOM Measurer**: Measures each block's dimensions by rendering to a hidden container. Captures line-level measurements for precise pagination.
 
@@ -317,6 +317,6 @@ No benchmark is published for these.
 
 ## Related Documentation
 
-- [Component Reference](./components.md) - Complete guide to React components
+- [Component Reference](./components.md) - Guide to the React components
 - [Data Structures](./data-structures.md) - Type definitions and interfaces
 - [Contributing](../sheets/contributing/extending.md) - Guide for extending the library

@@ -7,7 +7,7 @@ Spindle is a suite of productivity components for React, for documents, spreadsh
 | Package | Description |
 |---------|-------------|
 | `@b32nio/spindle-docs-core` | Framework-agnostic document engine |
-| `@b32nio/spindle-docs-react` | React document editor with true page layout |
+| `@b32nio/spindle-docs-react` | React document editor with page-based layout |
 | `@b32nio/spindle-sheets-core` | Framework-agnostic spreadsheet engine |
 | `@b32nio/spindle-sheets-react` | React spreadsheet with canvas rendering |
 | `@b32nio/spindle-slides-core` | Framework-agnostic presentation engine |

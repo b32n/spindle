@@ -182,12 +182,8 @@ await importFromXlsx(xlsxBytes, workbook);        // replaces the workbook's con
 
 ## Extension Points
 
-The modular architecture provides clear extension points:
+There is no registration API: formula functions, export formats, rendering and features are added in the package source (see the contributing documentation). What a host can pass in without changing the source:
 
-- **Formula functions**: Add new functions to the formula parser
-- **Export formats**: Implement new export formats
-- **Collaboration providers**: Add new real-time sync backends
-- **Rendering customization**: Extend or replace rendering components
-- **Features**: Add new spreadsheet features
-
-See the contributing documentation for implementation details.
+- **`WorkbookCanvas` props**: `readOnly`, `fontSource`, `fileActions`, `exportFormats` (which of the built-in formats the Download menu offers), `fileName`, `importConfirmation`, `importLimits` and the other import limits, `createImportWorker`
+- **`WorkbookCanvas` callbacks**: `onFileOpened`, `onExportWarning`, `onFileError`
+- **Collaboration provider**: any object that implements the `CollabProvider` interface can be passed to `attachCollab` (see [Collaboration](../collaboration.md))

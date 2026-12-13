@@ -255,7 +255,7 @@ private transformOperation(
 
 ### Extending CanvasRenderer
 
-Add custom rendering by extending the canvas renderer:
+There is no prop that supplies a renderer: `CanvasGrid` creates its `CanvasRenderer` itself, so using a subclass means changing the source. A sketch of such a subclass:
 
 ```typescript
 // packages/sheets-core/src/canvas/my-renderer.ts
