@@ -485,9 +485,30 @@ describe('public claims (plan X9)', () => {
       /encryption-ready/i,
       /offline merge/i,
       /AI-native/i,
+      /high-performance/i,
+      /blazing/i,
+      /nothing leaves your device/i,
+      /fully offline/i,
+      /offline-first/i,
+      /real-time collaboration on/i,
+      // what the editors do with charts and pivot tables is told on the compatibility page
+      /\bedit(s|ing)? (charts|pivot)/i,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
+    // end-to-end encryption is not a feature of the packages: the collaboration guide describes an example provider
+    for (const f of surfaces.filter((x) => x !== 'documentation/collaboration.md'))
+      expect({ f, hit: /end-to-end encrypt/i.test(text(f)) }).toEqual({ f, hit: false });
+  });
+
+  it('claim no PDF export, except in a line that says the packages have none', () => {
+    const claim = /\bPDF export|\bexports? (to )?PDF\b/i;
+    // a line that denies the feature, and the website's own print helper (host demo code, not a package)
+    const denies = /\bno\b[^.]*\bPDF export|\bPDF export[^.]*\b(not provide|left to the host|in the packages)|\bPDF\/PNG export is intentionally left/i;
+    const planning = /(^|\/)(PLAN|TODO)\.md$/;
+    for (const f of surfaces.filter((x) => x !== 'website/src/demo/export-pdf.tsx' && !planning.test(x)))
+      for (const line of text(f).split('\n'))
+        expect({ f, line, hit: claim.test(line) && !denies.test(line) }).toEqual({ f, line, hit: false });
   });
 
   it('say the number of functions the engine registers, not an older one', () => {
