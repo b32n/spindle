@@ -499,6 +499,9 @@ describe('public claims (plan X9)', () => {
       /\blightweight\b/i,
       /\bExcel[- ]compatible\b/i,
       /\bExcel fidelity\b/i,
+      // extension points: none is a registration API
+      /\bplugin architecture\b/i,
+      /\bcustom block types\b/i,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
