@@ -10,9 +10,9 @@ What the repository tests: the Playwright scenarios S-COL-01 to S-COL-08
 (sheets), D-COL-01 to D-COL-07 and D-COL-10 to D-COL-14 (docs) and
 SL-COL-01 to SL-COL-07 (slides) in `e2e/*/collab.spec.ts` and
 `e2e/docs/revisions-collab.spec.ts` (two browsers in one room: edits appear on
-the other side, concurrent edits to different places and to the same place end
-in one identical state, a late joiner receives the current state, rooms are
-isolated), and the unit tests in each core's `src/collab/` folder. Those are the evidence; nothing here is a proof of the
+the other side; for the sheets, separate rooms are isolated (S-COL-07); for the
+slides, concurrent moves of different elements converge (SL-COL-06); the
+scenario table in `docs/testing/scenarios.md` lists what each id covers), and the unit tests in each core's `src/collab/` folder. Those are the evidence; nothing here is a proof of the
 merge rules beyond them.
 
 ## Design in one paragraph

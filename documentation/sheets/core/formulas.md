@@ -273,7 +273,7 @@ an operand like a range (`ROUND(Col,0)` is `ROUND(@Col,0)`); structured (table) 
 
 An array formula read from an .xlsx file carries `arraySpan` (`{ rows, cols, spill? }`): a legacy (CSE) array formula keeps that
 extent (its result is cut to it or padded with `#N/A`), a dynamic one (`spill: true`) spills freely and keeps `arraySpan` at the extent
-it spilled. A blank source cell inside the result of a legacy array reads 0 (as the plan's Excel values have it for `=A1:A3`), and so does one in a dynamic array whose whole result is a plain
+it spilled. A blank source cell inside the result of a legacy array reads 0 (the values of the `=A1:A3` case are hand-authored, not checked in Excel), and so does one in a dynamic array whose whole result is a plain
 reference (S8b: `=A1:A3`, `=Data!A:A`, a name that is a range): `=A1:A3` over a blank cell spills 0 there and `=C2&"x"` on that spill gives `"0x"`. A range inside an operator or a call keeps blank as the
 engine returns it (`=A1:A3*1` is 0 for the blank cell by arithmetic; `SORT` and `UNIQUE` spill it blank; `TRANSPOSE` already gave 0): Excel's rule for those is not established here (see the sheets TODO). See [import-loss](../../import-loss.md#formula-interchange-and-cached-values-s4) for how files are read and written.
 

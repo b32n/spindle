@@ -50,7 +50,7 @@ workbook.detachCollab();
 
 ## Reloading remote changes (v1)
 
-When a remote `'doc'` update lands, the current strategy re-serializes the **whole** `Y.Doc` back to `WorkbookData` and calls the workbook's internal reload path. This is `O(workbook size)` per remote update — simple and always correct. Granular `Y.Map.observe` per type, to touch only the changed cells, is a planned optimization for very large sheets.
+When a remote `'doc'` update lands, the current strategy re-serializes the **whole** `Y.Doc` back to `WorkbookData` and calls the workbook's internal reload path. This is `O(workbook size)` per remote update, because the whole document is reloaded each time. Granular `Y.Map.observe` per type, to touch only the changed cells, is a planned optimization for very large sheets.
 
 ## Undo, redo, and presence
 

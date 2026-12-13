@@ -83,7 +83,7 @@ This approach provides:
 
 - **Sparse storage**: Only non-empty cells have an entry
 - **Lookups by key**: cells are read through `BlockedMap`, a blocked sparse store that has a bounded fallback for hostile keys
-- **Serialization compatibility**: String keys work well with JSON
+- **Serialization compatibility**: cell keys are strings, which JSON can hold as object keys
 - **Range operations**: Cell ranges are iterated by row and column
 
 ### Cell Structure
@@ -317,7 +317,7 @@ interface SheetData {
 - **Compact**: Only non-empty cells are stored
 - **Deduplicated styles**: Style/format objects are stored once in a pool (`style-pool.ts`)
 - **Compatible**: Plain JSON format works across platforms
-- **Version safe**: Optional fields allow backward compatibility
+- **Version safe**: fields added later are optional
 
 ## Core Systems Integration
 

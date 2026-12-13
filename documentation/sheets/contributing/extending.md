@@ -461,7 +461,7 @@ Follow existing patterns:
 - Use TypeScript strict mode
 - Follow existing naming conventions
 - Use JSDoc comments for public APIs
-- Handle the errors your code can raise (advice)
+- Handle the errors your code can raise
 - Write tests for all new functionality
 
 ### Pull Request Process
