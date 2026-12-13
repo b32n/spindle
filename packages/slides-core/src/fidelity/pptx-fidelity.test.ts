@@ -157,12 +157,23 @@ describe('PPTX fidelity corpus (io source)', () => {
     }
   });
 
+  it('counts the parts of the refused no-presentation zip as refused, and of no other file', () => {
+    const o = run.fixtures.find((f) => f.entry.id === 'edge-no-presentation');
+    expect(o?.entry.expectImportError).toBe(true);
+    expect(o?.result.ledger.totals).toMatchObject({ refused: 26, unaccounted: 0, mapped: 0, total: 26 });
+    for (const other of run.fixtures.filter((f) => f.entry.id !== 'edge-no-presentation'))
+      expect({ id: other.entry.id, refused: other.result.ledger.totals.refused }).toEqual({ id: other.entry.id, refused: undefined });
+  });
+
   it('builds a report whose scoreboard rows are the plan rows this run can speak to', () => {
     const report = toPptxReport(run);
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L11', 'L12', 'L13', 'L14']);
-    // L12 holds (every file ends as its manifest says); L13 does not: the rejected no-presentation package has 26 parts
-    // that nothing accounts for, which is correct (nothing was imported) and recorded
-    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'not-met', 'not-met']);
+    // L12 holds (every file ends as its manifest says); L13 is not measured: nothing is unaccounted (the rejected no-presentation package has
+    // 26 parts, counted as refused by design) and the text parity is full, but the bar's element mapping is not derivable from the part ledger
+    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'not-measured', 'not-met']);
+    expect(report.scoreboard[2].measured).toMatch(/text parity 100\.0%: (\d+) of \1 source text runs of \d+ files are in the model, 0 runs/);
+    expect(report.scoreboard[2].measured).toMatch(/0 of \d+ parts unaccounted in 0 of \d+ files/);
+    expect(report.scoreboard[2].measured).toContain('refused 26 parts in 1 file (edge-no-presentation, refused by design)');
     expect(report.files).toHaveLength(committed.length);
   });
 

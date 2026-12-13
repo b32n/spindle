@@ -16,9 +16,23 @@ import {
   type ValuesTotals,
 } from './types';
 
-export interface LedgerSummary extends LedgerTotals {
+export interface LedgerSummary extends Omit<LedgerTotals, 'refused'> {
+  /** Parts of a package refused on import by design (0 when the file imports). */
+  refused: number;
   /** Names of the parts nothing accounts for (capped by the adapter). */
   unaccountedParts: string[];
+}
+
+/** What the text parity check of a harness found for one file (counts only; the lists are in the model snapshot). */
+export interface ParitySummary {
+  /** Runs in the source slides the model must hold. */
+  sourceRuns: number;
+  /** Runs the model holds. */
+  modelRuns: number;
+  /** Source runs the model lacks (the adapter lists at most 20, so a larger count is a lower bound). */
+  missing: number;
+  /** Model runs the source lacks (same cap). */
+  extra: number;
 }
 
 export interface ValueMismatch {
@@ -48,6 +62,8 @@ export interface ReportFile {
   loss: LossItem[];
   roundtrip: RoundtripSnapshot;
   ledger?: LedgerSummary;
+  /** Set by a format that has a text parity check (PPTX), for a file that imported. */
+  textParity?: ParitySummary;
   values?: ValuesSummary;
 }
 
@@ -226,7 +242,7 @@ function fileDetails(f: ReportFile, kinds: string[], o: Required<FormatOptions>)
   if (f.ledger) {
     const l = f.ledger;
     lines.push(
-      `Package ledger: ${l.mapped} mapped, ${l.opaque} opaque, ${l.dropped} dropped, **${l.unaccounted} unaccounted** of ${l.total} parts.`,
+      `Package ledger: ${l.mapped} mapped, ${l.opaque} opaque, ${l.dropped} dropped, ${l.refused} refused by design, **${l.unaccounted} unaccounted** of ${l.total} parts.`,
       ''
     );
     if (l.unaccountedParts.length)

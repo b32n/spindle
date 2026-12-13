@@ -124,13 +124,14 @@ function corpusRows(report: FidelityReport): string[][] {
   ];
   const ledgers = files.flatMap((f) => (f.ledger ? [f.ledger] : []));
   if (ledgers.length > 0) {
-    const sum = (k: 'total' | 'mapped' | 'opaque' | 'dropped' | 'unaccounted'): number =>
+    const sum = (k: 'total' | 'mapped' | 'opaque' | 'dropped' | 'refused' | 'unaccounted'): number =>
       ledgers.reduce((n, l) => n + l[k], 0);
     rows.push(
       ['Package parts in the corpus', num(sum('total'))],
       ['…mapped to the model', num(sum('mapped'))],
       ['…kept as written (opaque)', num(sum('opaque'))],
       ['…dropped on purpose', num(sum('dropped'))],
+      ['…refused with the package, by design', num(sum('refused'))],
       ['…accounted for by nothing', num(sum('unaccounted'))]
     );
   }

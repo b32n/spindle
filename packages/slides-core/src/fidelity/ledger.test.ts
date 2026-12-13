@@ -143,6 +143,37 @@ describe('classifyPart', () => {
   });
 });
 
+describe('refused parts (the manifest expects the import error)', () => {
+  it('counts a mapped part as refused when the import failed and the refusal is by design, as unaccounted when it is not', () => {
+    expect(classifyPart('ppt/slides/slide1.xml', { ...base, importFailed: true, refusedByDesign: true })).toEqual({
+      name: 'ppt/slides/slide1.xml',
+      status: 'refused',
+      rule: 'slide',
+    });
+    expect(classifyPart('ppt/slides/slide1.xml', { ...base, importFailed: true, refusedByDesign: false }).status).toBe('unaccounted');
+    expect(classifyPart('ppt/slides/slide1.xml', { ...base, importFailed: true }).status).toBe('unaccounted');
+  });
+
+  it('leaves a part alone when the import did not fail, whatever the manifest expects', () => {
+    expect(classifyPart('ppt/slides/slide1.xml', { ...base, refusedByDesign: true }).status).toBe('mapped');
+  });
+
+  it('still drops a covered part and leaves an uncovered one unaccounted: refused is not a way to hide the rest', () => {
+    expect(classifyPart('ppt/media/a.mp3', { lossIds: ['pptx.media'], importFailed: true, refusedByDesign: true }).status).toBe('dropped');
+    expect(classifyPart('ppt/media/a.mp3', { lossIds: [], importFailed: true, refusedByDesign: true }).status).toBe('unaccounted');
+    expect(classifyPart('', { ...base, importFailed: true, refusedByDesign: true }).status).toBe('unaccounted');
+  });
+
+  it('totals the refused parts, and leaves the key out of a ledger that has none', () => {
+    const names = ['[Content_Types].xml', '_rels/.rels', 'docProps/app.xml'];
+    const refused = buildLedger({ parts: { kind: 'zip', names }, lossIds: [], importFailed: true, refusedByDesign: true });
+    expect(refused.totals).toEqual({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 3, total: 3 });
+    const unexpected = buildLedger({ parts: { kind: 'zip', names }, lossIds: [], importFailed: true });
+    expect(unexpected.totals).toEqual({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 3, total: 3 });
+    expect('refused' in unexpected.totals).toBe(false);
+  });
+});
+
 describe('buildLedger', () => {
   it('sorts parts and totals the statuses', () => {
     const ledger = buildLedger({

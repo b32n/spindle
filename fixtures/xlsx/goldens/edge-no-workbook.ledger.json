@@ -5,29 +5,30 @@
     {
       "name": "[Content_Types].xml",
       "rule": "package.contentTypes",
-      "status": "unaccounted"
+      "status": "refused"
     },
     {
       "name": "_rels/.rels",
       "rule": "package.relationships",
-      "status": "unaccounted"
+      "status": "refused"
     },
     {
       "name": "docProps/app.xml",
       "rule": "docProps",
-      "status": "unaccounted"
+      "status": "refused"
     },
     {
       "name": "docProps/core.xml",
       "rule": "docProps",
-      "status": "unaccounted"
+      "status": "refused"
     }
   ],
   "totals": {
     "dropped": 0,
     "mapped": 0,
     "opaque": 0,
+    "refused": 4,
     "total": 4,
-    "unaccounted": 4
+    "unaccounted": 0
   }
 }

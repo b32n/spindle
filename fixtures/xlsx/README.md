@@ -94,8 +94,8 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
 - `mapped`: the part's content flows into the model (workbook, worksheets, shared strings, styles) or it is package
   plumbing the export rebuilds (`[Content_Types].xml`, every `.rels`, `docProps/`, the calculation chain). A mapped
   part can still hold features the model lacks; those are reported through loss ids, not here.
-- `opaque`: the part is kept byte for byte and written back on export. Always zero until the opaque part store (plan
-  X5) exists; the runner already has the hook.
+- `opaque`: the part is kept byte for byte and written back on export (S15): the workbook's graph of kept parts names it,
+  and it wins over every rule below.
 - `dropped`: not imported, and the loss report covers it. A rule only applies when the file's loss report contains
   one of the rule's ids (`xlsx.charts` for charts and chart sheets, `xlsx.images` and the `xlsx.objects.*` ids for
   media and drawings; notes, threaded comments and their persons are `mapped` since S9 (as is the VML drawing of notes, unless the file reports form controls or pictures, which drop it),
@@ -106,9 +106,13 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
 - `unaccounted`: nothing accounts for the part. It is not read and no reported loss covers it: a printer
   settings part in a file whose reported losses do not mention it, or any part of a file the importer could not read
   (below). The number is recorded as is (launch-bar row L8 wants 0; the plan's S2, S6 and X5 take it there).
+- `refused`: the importer refuses the package by design and the manifest entry expects the error (`expectImportError`:
+  `edge-no-workbook`, 4 parts). Nothing was read, so the parts are counted apart from `unaccounted` and the scoreboard
+  prints the refused count and the file names beside the unaccounted count. The goldens carry a `refused` total only
+  for such a file.
 
-If the import throws, nothing reached the model, so `mapped` parts count as `unaccounted` for that file (`dropped`
-stays: the loss report is produced independently). A package that cannot be read at all (truncated zip, OLE stub)
+If the import throws, nothing reached the model, so `mapped` parts count as `refused` for a file whose manifest expects
+the error, and as `unaccounted` for any other file that fails (`dropped` stays: the loss report is produced independently). A package that cannot be read at all (truncated zip, OLE stub)
 has an empty ledger and `package` set to `unreadable` or `ole`.
 
 ### Running and updating

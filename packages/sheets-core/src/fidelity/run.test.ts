@@ -98,6 +98,46 @@ describe('runXlsxFixture with the real engine', () => {
   });
 });
 
+describe('runXlsxFixture and the refusal the manifest expects', () => {
+  const noWorkbook = async () => {
+    const zip = new JSZip();
+    zip.file('[Content_Types].xml', '<Types/>');
+    zip.file('docProps/app.xml', '<a/>');
+    return zip.generateAsync({ type: 'uint8array' });
+  };
+
+  it('counts the parts of a refused package as refused when the manifest expects the error', async () => {
+    const result = await runXlsxFixture(sourceApi, await noWorkbook(), true);
+    expect(result.model.importError).toEqual(expect.any(String));
+    expect(result.ledger.totals).toEqual({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 2, total: 2 });
+  });
+
+  it('keeps the parts unaccounted for a file that fails without being expected to', async () => {
+    const result = await runXlsxFixture(sourceApi, await noWorkbook());
+    expect(result.ledger.totals).toMatchObject({ unaccounted: 2, total: 2 });
+    expect(result.ledger.totals.refused).toBeUndefined();
+  });
+
+  it('gives the adapter the manifest entry: only a file that expects the error is refused', async () => {
+    const adapter = xlsxAdapter(sourceApi);
+    const entry = (expectImportError?: boolean) =>
+      ({ id: 'x', filename: 'x.xlsx', title: 't', source: { tool: 't', os: 'o' }, license: 'l', constructs: [], notes: '', expectImportError }) as Parameters<typeof adapter.run>[1];
+    const expected = await adapter.run(await noWorkbook(), entry(true));
+    const other = await adapter.run(await noWorkbook(), entry(false));
+    const unset = await adapter.run(await noWorkbook(), entry());
+    expect(expected.ledger.totals).toMatchObject({ refused: 2, unaccounted: 0 });
+    expect(other.ledger.totals).toMatchObject({ unaccounted: 2 });
+    expect(unset.ledger.totals).toMatchObject({ unaccounted: 2 });
+  });
+
+  it('does not refuse anything in a file that imports, even when the manifest expects an error', async () => {
+    const result = await runXlsxFixture(sourceApi, await sampleWorkbook(), true);
+    expect(result.model.importError).toBeNull();
+    expect(result.ledger.totals.refused).toBeUndefined();
+    expect(result.ledger.totals.unaccounted).toBe(0);
+  });
+});
+
 describe('runXlsxFixture with a scripted API', () => {
   it('sorts the loss items and keeps the warnings', async () => {
     const result = await runXlsxFixture(api(), bytes);

@@ -224,7 +224,7 @@ export function buildRows(i: Inputs): LaunchRow[] {
       fromHarness(xlsx, 'L4', 'Sheets', '0'),
       ...conformanceRows(i.conformance, i.functions, l5),
       fromHarness(xlsx, 'L7', 'Sheets', '0 diffs', (f) => (f.roundtrip.diff?.total ?? 0) > 0),
-      fromHarness(xlsx, 'L8', 'Sheets', '0', (f) => (f.ledger?.unaccounted ?? 0) > 0),
+      fromHarness(xlsx, 'L8', 'Sheets', '0 unaccounted; every item in the loss report with its state', (f) => (f.ledger?.unaccounted ?? 0) > 0),
       safetyRow(i.reports),
       fromHarness(pptx, 'L12', 'Slides', '0'),
       fromHarness(pptx, 'L13', 'Slides', '0 unaccounted; text parity 100%; mapping >= 95%', (f) => (f.ledger?.unaccounted ?? 0) > 0),
