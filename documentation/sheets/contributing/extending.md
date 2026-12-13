@@ -59,6 +59,8 @@ interface SheetConfig {
 
 ### Function Registration
 
+There is no public registration API: a new function is added to the source of the package, as below.
+
 Add functions to the formula parser:
 
 ```typescript

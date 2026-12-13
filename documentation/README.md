@@ -241,7 +241,9 @@ spindle/
 
 ## Design Principles
 
-### Performance-Oriented
+### Design choices
+These are design choices; no benchmark is published for them.
+
 - Canvas rendering for spreadsheets
 - Virtual rendering for documents
 - Sparse storage: cells are stored only where non-empty
@@ -254,10 +256,9 @@ spindle/
 ### Type Safety
 - TypeScript with strict mode
 
-### Extensibility
-- Plugin architecture
-- Custom block types
-- Custom formula functions
+### Extending
+- The ProseMirror schema and plugins of the document editor are exported (`docsSchema`, `createPlugins`, `createCommands` from `@b32nio/spindle-docs-core`)
+- There is no registration API for formula functions or block types: new formula functions are added in the source (see Contributing)
 
 ---
 

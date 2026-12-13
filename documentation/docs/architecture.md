@@ -247,9 +247,9 @@ const header: HeaderFooterContent = {
    - React handles rendering and interaction
    - Layout engine handles pagination
 
-4. **Performance-Oriented**:
-   - Measurements are cached
-   - Only visible pages are painted
+4. **Design choices** (no benchmark is published):
+   - Measurements are cached (`measurer.ts`)
+   - Only the visible pages plus a small buffer are painted (`dom-painter.ts`)
 
 5. **Page layout**: text is laid out in page-sized pages. How a page prints is left to the browser and is not compared with Word.
 
@@ -305,24 +305,15 @@ function Editor({ blocks }: { blocks: Block[] }) {
 
 ## Extension Points
 
-### Custom Block Rendering
+There is no plugin or registration API for new block types, renderers or dynamic fields; adding one means changing the source. What the package exports is the ProseMirror schema, plugins and commands (`docsSchema`, `createPlugins`, `createCommands`), shown above.
 
-The DOM Painter can be extended to handle custom block types.
+## Implementation notes
 
-### Custom Commands
+No benchmark is published for these.
 
-Add new ProseMirror commands for custom formatting or block types.
-
-### Custom Dynamic Fields
-
-Extend the dynamic field system for headers/footers with custom field types.
-
-## Performance Considerations
-
-- **Lazy Measurement**: Blocks are only measured when content changes
-- **Virtual Rendering**: Only visible pages are fully rendered
-- **Debounced Layout**: Layout computation is debounced during rapid typing
-- **Style Pooling**: Shared styles reduce memory usage
+- **Measurement cache**: the measurer keeps a cache of measured text (`measurer.ts`)
+- **Virtual rendering**: the DOM painter renders the visible pages plus a small buffer (`dom-painter.ts`)
+- **Style pooling**: styles are shared through a pool (`style-pool.ts`)
 
 ## Related Documentation
 
