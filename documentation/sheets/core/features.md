@@ -78,7 +78,7 @@ static sortRows(sheet: Sheet, sortOrder: SortOrder[], dataRange) {
 
 ### Sort Toggle Logic
 
-Column sorting follows Excel-like behavior:
+Column sorting toggles as follows:
 
 ```typescript
 static toggleColumnSort(column: number, currentSortOrder: SortOrder[], multiColumn: boolean) {

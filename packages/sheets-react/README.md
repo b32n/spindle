@@ -4,8 +4,8 @@ React components for Spindle Sheets with Canvas-based rendering.
 
 ## Features
 
-- **Canvas-based rendering**: High-performance grid rendering with pixel-perfect scroll synchronization
-- **Optimized React components**: Minimal re-renders with memoization
+- **Canvas-based rendering**: Grid rendering with synchronized scrolling
+- **Memoized components**: several components are wrapped in `memo`
 - **Context-based state management**: Clean separation of state and UI
 - **TypeScript strict mode**: Full type safety
 - **Retina display support**: Crisp rendering on high-DPI displays

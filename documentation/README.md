@@ -1,6 +1,6 @@
 # Spindle Documentation
 
-Spindle is a suite of high-performance productivity components for React, for documents, spreadsheets and presentations that open and save Word, Excel and PowerPoint files. What was measured is on the [compatibility page](compatibility.md).
+Spindle is a suite of productivity components for React, for documents, spreadsheets and presentations that open and save Word, Excel and PowerPoint files. What was measured is on the [compatibility page](compatibility.md).
 
 ## Packages
 
@@ -22,13 +22,13 @@ Spindle is a suite of high-performance productivity components for React, for do
 
 Documents and spreadsheets sync live between users via Yjs CRDTs.
 
-- **[Collaboration Guide](collaboration.md)** — `attachCollab`, transports, offline persistence, connection status, and an end-to-end encryption recipe
+- **[Collaboration Guide](collaboration.md)** — `attachCollab`, transports, offline persistence, connection status, and an example encrypting provider
 
 ---
 
 ## 🔤 Fonts and privacy
 
-No third-party font requests by default; choose where web fonts load from, or none at all.
+By default the editors request web fonts from one host, the Spindle font mirror (`fonts.b32n.io`); choose another source, or `{ kind: 'local' }` for no font requests.
 
 - **[Fonts Guide](fonts.md)** — the `fontSource` option (`local`, `css`, custom loader), the default mirror, and self-hosting
 
@@ -36,7 +36,7 @@ No third-party font requests by default; choose where web fonts load from, or no
 
 ## 🖼️ Images and privacy
 
-No image URL is fetched by the library; hosts opt in with `resolveImage` / `uploadImage`.
+The library has no code that fetches an image URL (`npm run check:network`); inserting by URL is off unless the host passes `resolveImage`, and `uploadImage` stores local files.
 
 - **[Images Guide](images.md)** — `resolveImage`, `uploadImage`, `maxImageBytes`
 
@@ -101,14 +101,14 @@ function App() {
 
 ## 📊 Spreadsheet (Sheets)
 
-A spreadsheet with high-performance canvas rendering.
+A spreadsheet with canvas rendering.
 
 ### Documentation
 
 - **[Overview](sheets/overview.md)** - High-level architecture and design principles
 - **[Architecture](sheets/core/architecture.md)** - Workbook & Sheet models, sparse storage, and the React layer
-- **[Rendering](sheets/core/rendering.md)** - Canvas rendering, viewport optimization
-- **[Formula Engine](sheets/core/formulas.md)** - Formula parser, dependency graph, 146 built-in functions
+- **[Rendering](sheets/core/rendering.md)** - Canvas rendering, drawing only the visible range
+- **[Formula Engine](sheets/core/formulas.md)** - Formula parser, dependency graph, 229 functions ([the list](sheets/core/functions.md))
 - **[Features](sheets/core/features.md)** - Sorting, filtering, freeze panes
 - **[Collaboration](sheets/core/collaboration.md)** - Sheet-specific real-time sync internals
 - **[Components](sheets/components.md)** - All React components
@@ -134,9 +134,9 @@ function App() {
 
 ### Key Features
 
-- **Canvas Rendering**: 60fps performance for large datasets
+- **Canvas Rendering**: the grid draws only the visible rows and columns
 - **Formula Engine**: 229 functions ([the list](sheets/core/functions.md)), dynamic arrays, topological recalculation, autocomplete
-- **Sparse Storage**: Efficient memory usage
+- **Sparse Storage**: only non-empty cells are stored
 - **Freeze Panes**: Lock rows/columns while scrolling
 - **Sorting & Filtering**: Column operations
 - **CSV, TSV & XLSX Export/Import**: Data interchange, with Open / Download in the toolbar (`fileActions`)
@@ -180,7 +180,7 @@ function App() {
 
 - **Element Model**: text, shapes (76 SVG presets), images, lines/connectors, and **tables**
 - **Tables**: per-cell rich text, cell/row/column/range selection, paste a spreadsheet range as a table
-- **Interactions**: drag/resize/rotate at 60fps, smart-guide snapping, align/distribute, groups, z-order
+- **Interactions**: drag/resize/rotate, smart-guide snapping, align/distribute, groups, z-order
 - **Themes & Layouts**: symbolic PPTX color slots, layout gallery with placeholder materialization
 - **Present Mode**: fullscreen 16:9, keyboard nav, cross-fade, and presenter view (timer, notes, next-slide preview)
 - **Comments & Collaboration**: element-anchored threads and Yjs real-time sync
@@ -241,14 +241,14 @@ spindle/
 
 ## Design Principles
 
-### Performance-First
-- Canvas rendering for spreadsheets at 60fps
+### Performance-Oriented
+- Canvas rendering for spreadsheets
 - Virtual rendering for documents
-- Sparse storage for memory efficiency
+- Sparse storage: cells are stored only where non-empty
 
 ### Framework-Agnostic Core
 - Core packages work without React
-- Easy to port to Vue, Angular, etc.
+- No other framework binding is provided
 - Clear separation of concerns
 
 ### Type Safety

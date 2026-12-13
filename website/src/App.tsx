@@ -29,12 +29,12 @@ const NPM_ORG = 'https://www.npmjs.com/org/b32nio';
 const INSTALL = 'npm i @b32nio/spindle-sheets-react';
 
 const FEATURES = [
-  { fi: 'Rendering', h: 'Painted to canvas', p: 'Cells and glyphs draw straight to a canvas with virtual scrolling, so tens of thousands of rows stay smooth.' },
-  { fi: 'Footprint', h: 'Sparse by design', p: 'A sparse cell store keeps memory and bundle size lean, so you ship only the cells you actually use.' },
+  { fi: 'Rendering', h: 'Painted to canvas', p: 'Cells and glyphs draw straight to a canvas with virtual scrolling: only the visible rows and columns are drawn.' },
+  { fi: 'Footprint', h: 'Sparse by design', p: 'A sparse cell store: only non-empty cells are stored.' },
   { fi: 'Architecture', h: 'Portable cores', p: 'sheets-core and docs-core carry zero React. React is just the first loom; the engine goes anywhere.' },
-  { fi: 'Collaboration', h: 'Real-time, offline-ready', p: 'CRDT editing over Yjs. Presence, remote cursors, and conflict-free offline merge come standard.' },
-  { fi: 'AI-native', h: 'Pure-JSON model', p: 'Documents and workbooks are plain JSON — easy for an LLM to generate and validate directly.' },
-  { fi: 'License', h: 'Forever free', p: 'MIT-licensed. No tiers, no seats, no asterisks. The entire suite is yours to fork and reshape.' },
+  { fi: 'Collaboration', h: 'Real-time collaboration', p: 'CRDT editing over Yjs, with presence and remote cursors. Peers who edit apart converge when they reconnect.' },
+  { fi: 'Data model', h: 'Plain data', p: 'Documents and workbooks are plain data structures that you can read and write from code.' },
+  { fi: 'License', h: 'Free', p: 'MIT-licensed: free to use, fork and change.' },
 ];
 
 const SURFACES = [
@@ -103,7 +103,7 @@ function Hero() {
         <div>
           <div className="eyebrow">Open source · MIT · React</div>
           <h1>Spreadsheets, documents &amp; slides, <em>woven into</em> your app.</h1>
-          <p className="lede">Spindle is a set of forever-free React libraries for spreadsheets, documents and slides that open and save Excel, PowerPoint and Word files, and that you own outright.</p>
+          <p className="lede">Spindle is a set of free, MIT-licensed React libraries for spreadsheets, documents and slides that open and save Excel, PowerPoint and Word files, and that you own outright.</p>
           <div className="cta">
             <button className="install" onClick={copy} title="Copy to clipboard">
               <span className="dollar">$</span>
@@ -117,7 +117,7 @@ function Hero() {
             <span><i />Canvas rendering</span>
             <span><i />Sparse storage</span>
             <span><i />CRDT collaboration</span>
-            <span><i />AI-native JSON</span>
+            <span><i />Plain-data model</span>
           </div>
         </div>
         <div>
@@ -165,8 +165,8 @@ function Features() {
   return (
     <section className="sec" id="features"><div className="wrap">
       <SecLabel n="02 · THE WEAVE" />
-      <h2>Built like a loom: precise, fast, and yours to re-thread.</h2>
-      <p className="intro" style={{ marginBottom: 38 }}>Every design goal points the same way: performance, portability, and complete control over the tools.</p>
+      <h2>Built like a loom: precise, portable, and yours to re-thread.</h2>
+      <p className="intro" style={{ marginBottom: 38 }}>Every design goal points the same way: portability and control over the tools.</p>
       <div className="weavegrid">
         {FEATURES.map((f) => (
           <div className="cell-f" key={f.h}>
@@ -230,9 +230,9 @@ function Collab() {
       <div className="collab">
         <div>
           <h2>Everyone weaves the same thread.</h2>
-          <p className="intro">Collaboration is built into the core, not bolted on. Edits merge conflict-free over a CRDT; presence and remote cursors travel with them. Bring the bundled WebSocket provider or wire your own transport.</p>
+          <p className="intro">Collaboration is built into the core, not bolted on. Edits merge over a CRDT; presence and remote cursors travel with them. Bring the bundled WebSocket provider or wire your own transport.</p>
           <div className="metaline" style={{ marginTop: 26 }}>
-            <span><i />Yjs CRDT</span><span><i />Live presence</span><span><i />Offline merge</span><span><i />Pluggable transport</span>
+            <span><i />Yjs CRDT</span><span><i />Live presence</span><span><i />Merge after reconnect</span><span><i />Pluggable transport</span>
           </div>
         </div>
         <div className="threads"><ThreadsCanvas /></div>

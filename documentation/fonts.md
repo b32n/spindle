@@ -1,6 +1,6 @@
 # Fonts and privacy
 
-Spindle never loads fonts from Google (or any third party) on its own. The three editors take a
+Spindle never loads fonts from Google on its own; by default it requests them from one host, the Spindle font mirror. The three editors take a
 `fontSource` prop that says where web fonts come from:
 
 ```tsx

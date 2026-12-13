@@ -556,7 +556,7 @@ export const FormulaReferenceOverlay = memo(function FormulaReferenceOverlay(pro
 
 ### Memoization
 
-All components use `React.memo` for performance:
+Several components are wrapped in `memo`:
 
 ```typescript
 export const WorkbookCanvas = memo(function WorkbookCanvas(props) {

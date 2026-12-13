@@ -2,7 +2,7 @@
 
 Optional XLSX, DOCX and PPTX import/export for Spindle. It holds the format-level
 readers and writers (and their heavy dependencies: `docx`, `jszip`,
-`fast-xml-parser`) so `@b32nio/spindle-shared` stays light. Everything runs
+`fast-xml-parser`) so `@b32nio/spindle-shared` does not depend on them. Everything runs
 locally; there are no network calls.
 
 `@b32nio/spindle-sheets-core` and `@b32nio/spindle-docs-core` depend on this

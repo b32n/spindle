@@ -1,6 +1,6 @@
 # Spindle Docs — Architecture
 
-Spindle Docs is a high-performance document editor library for React, providing a Google Docs-like editing experience with true page-based layout and real-time pagination. For a high-level tour of the two packages and the design principles behind them, start with the **[Overview](overview.md)**; this page covers the internals of each package.
+Spindle Docs is a document editor library for React with true page-based layout and real-time pagination. For a high-level tour of the two packages and the design principles behind them, start with the **[Overview](overview.md)**; this page covers the internals of each package.
 
 ## Core Package (@b32nio/spindle-docs-core)
 
@@ -247,12 +247,11 @@ const header: HeaderFooterContent = {
    - React handles rendering and interaction
    - Layout engine handles pagination
 
-4. **Performance-First**:
+4. **Performance-Oriented**:
    - Measurements are cached
    - Only visible pages are painted
-   - Selection overlay is efficient
 
-5. **Print Fidelity**: What you see is what you print - true WYSIWYG editing.
+5. **Page layout**: text is laid out in page-sized pages. How a page prints is left to the browser and is not compared with Word.
 
 ## Basic Usage
 

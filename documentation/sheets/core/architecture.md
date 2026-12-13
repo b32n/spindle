@@ -907,7 +907,7 @@ Rapid events are debounced to improve performance:
 const debouncedScroll = useMemo(
   () => debounce((scrollTop: number, scrollLeft: number) => {
     handleScroll(scrollTop, scrollLeft);
-  }, 16), // ~60fps
+  }, 16), // one 16 ms tick
   [handleScroll]
 );
 ```

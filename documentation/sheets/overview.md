@@ -1,6 +1,6 @@
 # Spindle Sheets — Architecture Overview
 
-Spindle Sheets is a high-performance spreadsheet library for React, designed with a modular architecture that separates core functionality from framework-specific implementations.
+Spindle Sheets is a spreadsheet library for React, designed with a modular architecture that separates core functionality from framework-specific implementations.
 
 ## Architecture
 
@@ -46,15 +46,14 @@ The core package is completely framework-agnostic, containing all business logic
 - Easier testing of core functionality
 - Clear boundaries between UI and business logic
 
-### Performance-First Design
+### Performance-Oriented Design
 
-All architectural decisions prioritize performance:
+These are design choices; no benchmark is published for them:
 
-- **Canvas rendering**: Hardware-accelerated graphics for smooth scrolling
-- **Sparse storage**: Only non-empty cells consume memory
-- **Style pooling**: Shared style objects reduce memory usage
-- **Incremental updates**: Only changed regions are re-rendered
-- **Formula optimization**: Dependency graph enables efficient recalculation
+- **Canvas rendering**: the grid is drawn to a canvas, only for the visible rows and columns
+- **Sparse storage**: cells are stored only where they are non-empty (`CellMap`, `packages/sheets-core/src/sheet.ts`)
+- **Style pooling**: cells refer to shared style objects (`StylePool`, `packages/sheets-core/src/style-pool.ts`)
+- **Dependency graph**: formulas are recalculated through a dependency graph (`formula-graph.ts`)
 
 ### Type Safety
 
