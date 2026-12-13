@@ -12,6 +12,14 @@ import {
   type FormulaOracle,
 } from '../../../../scripts/launch/conformance';
 import {
+  BENCHMARK_PATH,
+  l10Row,
+  l17Row,
+  parseBenchmarkRecord,
+  REQUIRED_FIGURES,
+  type BenchmarkRecord,
+} from '../../../../scripts/launch/benchmark';
+import {
   auditLicences,
   classifyLicence,
   collectRuntime,
@@ -352,6 +360,7 @@ describe('the scoreboard', () => {
     byLicence: [['MIT', 3]] as Array<[string, number]>,
     checks: [{ id: 'noCopyleftOnly' as const, ok, text: 't' }],
   });
+  const record = (): BenchmarkRecord => parseBenchmarkRecord(readFileSync(path.join(__dirname, '../../../../', BENCHMARK_PATH), 'utf8'));
   const inputs = (over: Partial<Inputs> = {}): Inputs => ({
     reports: {
       xlsx: report(
@@ -375,6 +384,7 @@ describe('the scoreboard', () => {
     conformance: conformance(),
     licences: audit(),
     loss: { missingFromPage: [], missingFromCode: [], codeCount: 10, pageCount: 12 },
+    benchmarks: record(),
     functions: 229,
     playwright: { range: '^1.64.1', installed: '1.64.1', images: ['v1.64.1-noble'] },
     scenarioGaps: [],
@@ -390,8 +400,8 @@ describe('the scoreboard', () => {
     expect(rows.filter((r) => r.status === 'pending: Bharat').map((r) => r.id)).toEqual(['L1', 'L3', 'L9', 'L15', 'L16', 'L18']);
     for (const r of rows.filter((x) => x.status === 'pending: Bharat')) expect(r.next).toBeTruthy();
     for (const r of rows.filter((x) => x.status !== 'pending: Bharat')) expect(r.next).toBeUndefined();
-    expect(rows.find((r) => r.id === 'L10')?.status).toBe('not measured');
-    expect(rows.find((r) => r.id === 'L17')?.status).toBe('not measured');
+    expect(rows.find((r) => r.id === 'L10')?.status).toBe('not met');
+    expect(rows.find((r) => r.id === 'L17')?.status).toBe('met');
   });
 
   it('passes the harness rows on and names the files of a missed row', () => {
@@ -509,6 +519,86 @@ describe('the scoreboard', () => {
   });
 });
 
+describe('the benchmark record (L10 and L17)', () => {
+  const text = readFileSync(path.join(__dirname, '../../../../', BENCHMARK_PATH), 'utf8');
+  const withFigure = (id: string, value: number | string): BenchmarkRecord => {
+    const r = JSON.parse(text) as BenchmarkRecord;
+    (r.figures[id] as { value: unknown }).value = value;
+    return r;
+  };
+  const mutated = (edit: (r: BenchmarkRecord) => void): string => {
+    const r = JSON.parse(text) as BenchmarkRecord;
+    edit(r);
+    return JSON.stringify(r);
+  };
+
+  it('has every figure the two rows need, each with its unit, statistic and command, and the machine class in words', () => {
+    const r = parseBenchmarkRecord(text);
+    expect(r.machine).toBe('shared 8 vCPU box, not CI');
+    expect(Object.keys(r.figures).sort()).toEqual([...REQUIRED_FIGURES].sort());
+    expect(text).not.toMatch(/20\d\d-\d\d-\d\d|\/tmp|\/home|\/workspace/);
+  });
+  it('refuses a record with a figure missing, not a positive number, or without its words', () => {
+    for (const id of REQUIRED_FIGURES) expect(() => parseBenchmarkRecord(mutated((r) => delete r.figures[id]))).toThrow(`the figure ${id} is missing`);
+    expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'] as { value: unknown }).value = '6.2')))).toThrow('l10.openMs is not a positive number');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].value = 0)))).toThrow('l10.openMs is not a positive number');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].value = Infinity)))).toThrow('l10.openMs is not a positive number');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].command = '')))).toThrow('needs its unit, statistic and command');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].unit = '')))).toThrow('needs its unit, statistic and command');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.figures['l10.openMs'].statistic = '')))).toThrow('needs its unit, statistic and command');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.machine = '')))).toThrow('machine class');
+    expect(() => parseBenchmarkRecord(mutated((r) => (r.provenance = '')))).toThrow('provenance');
+    expect(() => parseBenchmarkRecord(mutated((r) => ((r as { machine: unknown }).machine = 8)))).toThrow('machine class');
+    expect(() => parseBenchmarkRecord(JSON.stringify({ machine: 'm', provenance: 'p' }))).toThrow('l10.longestTaskMs is missing');
+  });
+  it('L10 is not met on the recorded figures: the longest task is, the open and the memory are not', () => {
+    const row = l10Row(parseBenchmarkRecord(text));
+    expect(row.status).toBe('not met');
+    expect(row.measured).toContain('longest main-thread task 64 ms against 200 ms: met');
+    expect(row.measured).toContain('open end to end 6.2 s against 5 s: not met');
+    expect(row.measured).toContain('peak memory 790 MB against 600 MB: not met');
+    expect(row.measured).toContain('recorded from the benchmark commands on a shared 8 vCPU box, not CI; rerun to refresh; orders of magnitude only');
+  });
+  it('L10 is met only when all three parts are, and each threshold decides its own part', () => {
+    const verdicts = (id: string, value: number): string => l10Row(withFigure(id, value)).measured;
+    const allIn = (r: BenchmarkRecord): BenchmarkRecord => {
+      r.figures['l10.longestTaskMs'].value = 200;
+      r.figures['l10.openMs'].value = 5000;
+      r.figures['l10.peakRssMb'].value = 600;
+      return r;
+    };
+    const edge = allIn(JSON.parse(text) as BenchmarkRecord);
+    expect(l10Row(edge).status).toBe('met');
+    for (const [id, over] of [['l10.longestTaskMs', 201], ['l10.openMs', 5001], ['l10.peakRssMb', 601]] as const) {
+      const r = allIn(JSON.parse(text) as BenchmarkRecord);
+      r.figures[id].value = over;
+      expect(l10Row(r).status).toBe('not met');
+      expect(l10Row(r).measured.match(/: not met/g)).toHaveLength(1);
+    }
+    expect(verdicts('l10.longestTaskMs', 300)).toContain('longest main-thread task 300 ms against 200 ms: not met');
+  });
+  it('L17 is met inside the K17 budget (scaled with the slide count) and not met over it, for each figure of each deck', () => {
+    const row = l17Row(parseBenchmarkRecord(text));
+    expect(row.status).toBe('met');
+    expect(row.measured).toContain('100 slides: import 268 ms (budget 1,500), filmstrip 579 ms (budget 5,000), memory 247 MiB (budget 400)');
+    expect(row.measured).toContain('200 slides: import 428 ms (budget 3,000), filmstrip 967 ms (budget 10,000), memory 281 MiB (budget 800)');
+    expect(row.measured).toContain('within the K17 budget');
+    for (const [id, over] of [
+      ['l17.100.importMs', 1501],
+      ['l17.100.filmstripMs', 5001],
+      ['l17.100.rssMiB', 401],
+      ['l17.200.importMs', 3001],
+      ['l17.200.filmstripMs', 10001],
+      ['l17.200.rssMiB', 801],
+    ] as const) {
+      const bad = l17Row(withFigure(id, over));
+      expect(bad.status).toBe('not met');
+      expect(bad.measured).toContain('over the K17 budget');
+      expect(l17Row(withFigure(id, over - 1)).status).toBe('met');
+    }
+  });
+});
+
 describe('the command', () => {
   it('parses its arguments', () => {
     expect(parseLaunchArgs([])).toEqual({ check: false, write: false, reports: {} });
@@ -547,6 +637,7 @@ describe('the command', () => {
     put('.github/workflows/ci.yml', 'image: mcr.microsoft.com/playwright:v1.64.1-noble\n');
     put('.github/workflows/notes.txt', 'ignored');
     put('scripts/launch/runtime-dependencies.json', JSON.stringify(['x']));
+    put(BENCHMARK_PATH, readFileSync(path.join(__dirname, '../../../../', BENCHMARK_PATH), 'utf8'));
     put('docs/testing/scenarios.md', '| S-GAP-01 | Import | not covered |\n');
     put('packages/a/package.json', JSON.stringify({ name: 'a', dependencies: { x: '1' } }));
     put('packages/a/src/a.ts', "'xlsx.a'");
@@ -598,6 +689,7 @@ describe('the command', () => {
       expect(inputs.licences.checks.find((c) => c.id === 'noNewDependency')?.ok).toBe(true);
       expect(inputs.loss).toMatchObject({ missingFromPage: [], missingFromCode: [] });
       expect(inputs.functions).toBeGreaterThan(200);
+      expect(inputs.benchmarks.figures['l10.openMs'].value).toBeGreaterThan(0);
       expect(fakeIo(dir, { run: () => ({ stdout: '', status: 1 }) }).io.run('node', [])).toEqual({ stdout: '', status: 1 });
     } finally {
       rmSync(dir, { recursive: true, force: true });

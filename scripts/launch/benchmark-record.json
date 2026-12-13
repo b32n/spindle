@@ -1,0 +1,60 @@
+{
+  "machine": "shared 8 vCPU box, not CI",
+  "provenance": "Recorded by hand from the benchmark commands of each figure on the machine above; nothing here is measured by the scoreboard. Rerun the command to refresh a figure: a timing is never the same twice, so read the orders of magnitude, not the digits.",
+  "figures": {
+    "l10.longestTaskMs": {
+      "value": 64,
+      "unit": "ms",
+      "statistic": "largest of three runs (48, 64, 57), the editor's open in the worker, Node",
+      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts DIR/perf-100k-x-10.xlsx worker"
+    },
+    "l10.openMs": {
+      "value": 6213,
+      "unit": "ms",
+      "statistic": "median of three runs (6213, 6160, 6415), the editor's open in the worker, Node",
+      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts DIR/perf-100k-x-10.xlsx worker"
+    },
+    "l10.peakRssMb": {
+      "value": 790,
+      "unit": "MB",
+      "statistic": "largest of three runs (739, 757, 790), peak resident size of the whole process, the editor's open in the worker, Node",
+      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts DIR/perf-100k-x-10.xlsx worker"
+    },
+    "l17.100.importMs": {
+      "value": 268,
+      "unit": "ms",
+      "statistic": "median of five runs, 100 slides",
+      "command": "npm run slides:bench -- --runs 5"
+    },
+    "l17.100.filmstripMs": {
+      "value": 579,
+      "unit": "ms",
+      "statistic": "median of five runs, 100 slides",
+      "command": "npm run slides:bench -- --runs 5"
+    },
+    "l17.100.rssMiB": {
+      "value": 247,
+      "unit": "MiB",
+      "statistic": "median of five runs, 100 slides, peak resident size of the import",
+      "command": "npm run slides:bench -- --runs 5"
+    },
+    "l17.200.importMs": {
+      "value": 428,
+      "unit": "ms",
+      "statistic": "median of five runs, 200 slides",
+      "command": "npm run slides:bench -- --runs 5"
+    },
+    "l17.200.filmstripMs": {
+      "value": 967,
+      "unit": "ms",
+      "statistic": "median of five runs, 200 slides",
+      "command": "npm run slides:bench -- --runs 5"
+    },
+    "l17.200.rssMiB": {
+      "value": 281,
+      "unit": "MiB",
+      "statistic": "median of five runs, 200 slides, peak resident size of the import",
+      "command": "npm run slides:bench -- --runs 5"
+    }
+  }
+}
