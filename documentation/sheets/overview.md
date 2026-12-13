@@ -40,28 +40,24 @@ The sheets package provides React components that use the core package:
 
 ### Separation of Concerns
 
-The core package is completely framework-agnostic, containing all business logic. The sheets package provides the React interface. This allows:
+The core package does not depend on React and holds the business logic. The sheets package provides the React interface. This allows:
 
-- Framework portability (future support for Vue, Angular, etc.)
-- Easier testing of core functionality
-- Clear boundaries between UI and business logic
+- A core with no React dependency (no other framework binding is provided)
+- Testing the core on its own
+- A boundary between the UI and the business logic
 
 ### Performance-Oriented Design
 
 These are design choices; no benchmark is published for them:
 
-- **Canvas rendering**: the grid is drawn to a canvas, only for the visible rows and columns
+- **Canvas rendering**: the grid is drawn to a canvas, only for the visible range plus a small margin
 - **Sparse storage**: cells are stored only where they are non-empty (`CellMap`, `packages/sheets-core/src/sheet.ts`)
 - **Style pooling**: cells refer to shared style objects (`StylePool`, `packages/sheets-core/src/style-pool.ts`)
 - **Dependency graph**: formulas are recalculated through a dependency graph (`formula-graph.ts`)
 
 ### Type Safety
 
-TypeScript strict mode is enforced throughout:
-
-- Comprehensive type definitions in `packages/sheets-core/src/types.ts`
-- Generic constraints for type safety
-- Interface segregation for clean APIs
+TypeScript strict mode is on (`tsconfig.json`); the types are in `packages/sheets-core/src/types.ts`.
 
 ## Package Structure
 

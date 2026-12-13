@@ -1,6 +1,6 @@
 # Canvas Rendering System
 
-The rendering system uses HTML5 Canvas to draw the spreadsheet grid. Only the visible range of rows and columns is drawn (virtual scrolling, `widenedVisibleRange` in `CanvasGrid.tsx`); no benchmark is published.
+The rendering system uses HTML5 Canvas to draw the spreadsheet grid. Only the visible range of rows and columns plus a small margin is drawn (virtual scrolling, `widenedVisibleRange` in `CanvasGrid.tsx`); no benchmark is published.
 
 ## Architecture Overview
 

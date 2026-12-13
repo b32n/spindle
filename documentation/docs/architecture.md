@@ -164,7 +164,7 @@ The React package implements a sophisticated layout engine for paginated documen
 
 ### Component Flow
 
-1. **Hidden ProseMirror Editor**: A hidden editor instance handles all text editing, providing battle-tested text input handling, undo/redo, and cursor management.
+1. **Hidden ProseMirror Editor**: A hidden editor instance handles all text editing, providing text input handling, undo/redo, and cursor management.
 
 2. **FlowBlocks Converter**: Converts ProseMirror document nodes into FlowBlocks - an intermediate representation optimized for layout.
 

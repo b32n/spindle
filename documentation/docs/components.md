@@ -450,7 +450,7 @@ export type { HeaderFooterTextRun, DynamicFieldRun, DynamicFieldType, DynamicFie
 Components use inline styles with CSS variables for theming. The toolbar uses a modern glass-morphism design with:
 
 - Backdrop blur effects
-- Smooth hover transitions
+- Hover transitions
 - Tooltip support
 - Dropdown menus with animations
 

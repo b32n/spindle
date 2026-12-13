@@ -206,22 +206,22 @@ export default MyDocumentEditor;
 ### Features Included
 
 **Spreadsheets:**
-- ✅ Virtual scrolling: the grid draws only the visible rows and columns
+- ✅ Virtual scrolling: the grid draws the visible range plus a small margin
 - ✅ Cell editing with keyboard navigation
 - ✅ Formula engine — 229 functions ([the list](documentation/sheets/core/functions.md)), dynamic arrays (spill), and topological recalculation
 - ✅ Formula autocomplete with parameter help
 - ✅ Customizable dimensions and styling
 - ✅ Sparse data storage (only stores non-empty cells)
-- ✅ CSV, TSV and XLSX import/export, with Open / Download in the toolbar (`fileActions`). Reads and writes `.xlsx`: values, formulas (229 functions), number formats, styles, merged cells, frozen panes, named ranges, comments, filters, conditional formatting and data validation. Pivot tables, slicers, sparklines, images and charts are kept when you save, with one exception: a chart that no drawing holds is lost (the [compatibility page](documentation/compatibility.md) has the counts). Charts cannot be edited; images are shown, simple charts are drawn read only from their saved values, and the rest appear as placeholders.
+- ✅ CSV, TSV and XLSX import/export, with Open / Download in the toolbar (`fileActions`). Reads and writes `.xlsx`: values, formulas (229 functions), number formats, styles, merged cells, frozen panes, named ranges (kept, not calculated), comments, filters (some are kept but not applied), conditional formatting and data validation; the [compatibility page](documentation/compatibility.md) lists what is left out. Pivot tables, slicers, sparklines, images and charts are kept when you save, with one exception: a chart that no drawing holds is lost (the [compatibility page](documentation/compatibility.md) has the counts). Charts cannot be edited; images are shown, simple charts are drawn read only from their saved values, and the rest appear as placeholders.
 
 **Documents:**
-- ✅ True page layout with line-level pagination
+- ✅ Page layout with line-level pagination
 - ✅ Rich text formatting (bold, italic, fonts, colors)
 - ✅ Headers & footers with dynamic fields (page numbers, date)
 - ✅ Tables with cell formatting
 - ✅ Images (block and inline)
 - ✅ Undo/redo history
-- ✅ DOCX import/export, with Open / Download in the toolbar (`fileActions`). Reads and writes `.docx`: text, styles, lists, tables, inline images, headers and footers, comments, tracked changes, footnotes and endnotes, tables of contents and fields. Floating images, text boxes, charts, SmartArt, equations, repeating, data-bound and group content controls, right-to-left direction, tab stops and list number formats are not kept: the import dialog lists them, and they are lost when you save.
+- ✅ DOCX import/export, with Open / Download in the toolbar (`fileActions`). Reads and writes `.docx`: text, styles, lists, tables, inline images, headers and footers, comments, tracked changes (changes inside a field result or around an image or note reference are not recorded), footnotes and endnotes, tables of contents and fields. Floating images, text boxes, charts, SmartArt, equations, repeating, data-bound and group content controls, right-to-left direction, tab stops and list number formats are not kept: the import dialog lists them, and they are lost when you save.
 
 **Slides:**
 - ✅ Element model: text, shapes, images, lines/connectors, and tables
@@ -260,7 +260,7 @@ await workbook.attachCollab(
 );
 ```
 
-Documents work identically (`document.attachCollab(...)`). The React
+Documents attach the same way (`document.attachCollab(...)`). The React
 editors render remote cursors and selections automatically — no extra
 wiring. `CollabProvider` payloads are opaque byte arrays, so a provider can be
 wrapped; the Collaboration Guide has an example that encrypts them.

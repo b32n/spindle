@@ -4,7 +4,7 @@ React components for Spindle Docs with paginated document rendering.
 
 ## Features
 
-- **Paginated rendering**: True page-based layout with headers, footers, and page breaks
+- **Paginated rendering**: Page-based layout with headers, footers, and page breaks
 - **ProseMirror-based editing**: Rich text editing with formatting toolbar
 - **Line-level pagination**: Content breaks at line boundaries, not block boundaries
 - **Header/footer support**: Dynamic fields for page numbers, total pages, document title
@@ -108,7 +108,7 @@ const { canUndo, canRedo, undo, redo } = useHistory();
 - No spell-check (browser spellcheck is disabled)
 - No track changes / suggestions mode (comment threads are supported)
 - Tables support column & row resize but not cell merge/split
-- No find & replace, word count, or PDF export (DOCX import/export is supported)
+- No find & replace or word count, and no PDF export (DOCX import/export is supported)
 - Multi-section documents are shown section by section (own page setup, headers, page numbers); columns are laid out as one column, and there is no UI yet to insert or delete a section break
 
 Real-time collaboration, comments, and image upload (file / drag-drop / URL)

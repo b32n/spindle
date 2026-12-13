@@ -1,6 +1,6 @@
 # @b32nio/spindle-slides-react
 
-React components and hooks for [Spindle Slides](https://spindle.b32n.io) — a full presentation editor over the [`@b32nio/spindle-slides-core`](https://www.npmjs.com/package/@b32nio/spindle-slides-core) engine.
+React components and hooks for [Spindle Slides](https://spindle.b32n.io) — a presentation editor over the [`@b32nio/spindle-slides-core`](https://www.npmjs.com/package/@b32nio/spindle-slides-core) engine.
 
 ```tsx
 import { DeckImpl } from '@b32nio/spindle-slides-core';

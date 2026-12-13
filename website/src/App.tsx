@@ -29,17 +29,17 @@ const NPM_ORG = 'https://www.npmjs.com/org/b32nio';
 const INSTALL = 'npm i @b32nio/spindle-sheets-react';
 
 const FEATURES = [
-  { fi: 'Rendering', h: 'Painted to canvas', p: 'Cells and glyphs draw straight to a canvas with virtual scrolling: only the visible rows and columns are drawn.' },
+  { fi: 'Rendering', h: 'Painted to canvas', p: 'Cells and glyphs draw straight to a canvas with virtual scrolling: the visible range plus a small margin is drawn.' },
   { fi: 'Footprint', h: 'Sparse by design', p: 'A sparse cell store: only non-empty cells are stored.' },
-  { fi: 'Architecture', h: 'Portable cores', p: 'sheets-core and docs-core carry zero React. React is just the first loom; the engine goes anywhere.' },
+  { fi: 'Architecture', h: 'Portable cores', p: 'sheets-core and docs-core carry zero React. The React packages sit on top of them.' },
   { fi: 'Collaboration', h: 'Real-time collaboration', p: 'CRDT editing over Yjs, with presence and remote cursors. Peers who edit apart converge when they reconnect.' },
   { fi: 'Data model', h: 'Plain data', p: 'Documents and workbooks are plain data structures that you can read and write from code.' },
   { fi: 'License', h: 'Free', p: 'MIT-licensed: free to use, fork and change.' },
 ];
 
 const SURFACES = [
-  { kind: 'sheet' as const, h: 'Sheets', pkg: '@b32nio/spindle-sheets-react', soon: false, demo: '/demo/sheets', p: 'Formulas, filters, cell formatting, frozen panes, and a canvas grid that scrolls like native.' },
-  { kind: 'doc' as const, h: 'Docs', pkg: '@b32nio/spindle-docs-react', soon: false, demo: '/demo/docs', p: 'Paginated, print-true documents on a ProseMirror engine with a line-level “True Layout” paginator.' },
+  { kind: 'sheet' as const, h: 'Sheets', pkg: '@b32nio/spindle-sheets-react', soon: false, demo: '/demo/sheets', p: 'Formulas, filters, cell formatting, frozen panes, drawn on a canvas grid.' },
+  { kind: 'doc' as const, h: 'Docs', pkg: '@b32nio/spindle-docs-react', soon: false, demo: '/demo/docs', p: 'Paginated documents with line-level layout, on a ProseMirror engine.' },
   { kind: 'slide' as const, h: 'Slides', pkg: '@b32nio/spindle-slides-react', soon: false, demo: '/demo/slides', p: 'Positioned elements, shapes, and rich text on a standalone scene engine. Drag, present, and co-edit in real time.' },
 ];
 
@@ -48,7 +48,7 @@ const PACKAGES = [
   ['spindle-io', 'XLSX, DOCX and PPTX import/export · optional heavy dependencies'],
   ['spindle-sheets-core', 'Spreadsheet engine · sparse store · formulas · zero React'],
   ['spindle-sheets-react', 'React canvas grid, formula bar, toolbar & dialogs'],
-  ['spindle-docs-core', 'Document engine · True Layout · zero React'],
+  ['spindle-docs-core', 'Document engine · line-level layout · zero React'],
   ['spindle-docs-react', 'React document editor components'],
   ['spindle-slides-core', 'Presentation engine · scene layer · fractional index · zero React'],
   ['spindle-slides-react', 'React slide editor: stage, gestures, present mode'],
@@ -103,7 +103,7 @@ function Hero() {
         <div>
           <div className="eyebrow">Open source · MIT · React</div>
           <h1>Spreadsheets, documents &amp; slides, <em>woven into</em> your app.</h1>
-          <p className="lede">Spindle is a set of free, MIT-licensed React libraries for spreadsheets, documents and slides that open and save Excel, PowerPoint and Word files, and that you own outright.</p>
+          <p className="lede">Spindle is a set of free, MIT-licensed React libraries for spreadsheets, documents and slides that open and save Excel, PowerPoint and Word files, and that you can fork and change.</p>
           <div className="cta">
             <button className="install" onClick={copy} title="Copy to clipboard">
               <span className="dollar">$</span>
@@ -139,7 +139,7 @@ function Install() {
       <div className="quick">
         <div>
           <h2>Mount an editor in three lines.</h2>
-          <p className="intro">Install a package, wrap your data in a provider, drop in the canvas. The React layer is a thin skin over a framework-agnostic core, so the same engine can move to any loom later.</p>
+          <p className="intro">Install a package, wrap your data in a provider, drop in the canvas. The React layer sits on a core that does not depend on React.</p>
         </div>
         <div className="code">
           <div className="cap"><i /><i /><i /></div>
@@ -165,8 +165,8 @@ function Features() {
   return (
     <section className="sec" id="features"><div className="wrap">
       <SecLabel n="02 · THE WEAVE" />
-      <h2>Built like a loom: precise, portable, and yours to re-thread.</h2>
-      <p className="intro" style={{ marginBottom: 38 }}>Every design goal points the same way: portability and control over the tools.</p>
+      <h2>Built like a loom: portable cores, plain data, and yours to re-thread.</h2>
+      <p className="intro" style={{ marginBottom: 38 }}>The design goals are portability and control over the tools.</p>
       <div className="weavegrid">
         {FEATURES.map((f) => (
           <div className="cell-f" key={f.h}>
@@ -206,7 +206,7 @@ function Packages() {
   return (
     <section className="sec" id="packages"><div className="wrap">
       <SecLabel n="04 · EVERY THREAD" />
-      <h2 style={{ marginBottom: 30 }}>Eight packages, one scope.</h2>
+      <h2 style={{ marginBottom: 30 }}>Nine packages, one scope.</h2>
       <div className="tblwrap"><table className="tbl">
         <thead><tr><th>Package</th><th>Role</th><th style={{ textAlign: 'right' }}>Version</th></tr></thead>
         <tbody>
@@ -214,7 +214,7 @@ function Packages() {
             <tr key={name}>
               <td className="p">@b32nio/<b>{name}</b></td>
               <td className="d">{role}</td>
-              <td className="v">0.4.0</td>
+              <td className="v">0.4.1</td>
             </tr>
           ))}
         </tbody>
@@ -230,7 +230,7 @@ function Collab() {
       <div className="collab">
         <div>
           <h2>Everyone weaves the same thread.</h2>
-          <p className="intro">Collaboration is built into the core, not bolted on. Edits merge over a CRDT; presence and remote cursors travel with them. Bring the bundled WebSocket provider or wire your own transport.</p>
+          <p className="intro">Collaboration lives in the core packages (opt-in, through `attachCollab`). Edits merge over a CRDT; presence and remote cursors travel with them. Bring the bundled WebSocket provider or wire your own transport.</p>
           <div className="metaline" style={{ marginTop: 26 }}>
             <span><i />Yjs CRDT</span><span><i />Live presence</span><span><i />Merge after reconnect</span><span><i />Pluggable transport</span>
           </div>
@@ -247,7 +247,7 @@ function Footer() {
       <div className="foot">
         <div className="about">
           <div className="fbrand">Spindle</div>
-          The open-source editing layer for the modern web: spreadsheets, documents, and slides as React libraries.
+          Open-source spreadsheets, documents and slides as React libraries.
           Built by <strong style={{ color: 'var(--linen)' }}>b32n</strong>.
         </div>
         <div>

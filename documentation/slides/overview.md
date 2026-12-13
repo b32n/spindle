@@ -19,7 +19,7 @@ The document model is a single flowing sequence of blocks; a slide is a bag of a
 - Rich text per element via ProseMirror (a single live editor mounts on the element being edited)
 - Present mode (fullscreen, letterboxed, cross-fade) with presenter view (timer, notes, next-slide preview); there is no PDF export in the packages (a host app can add one through `headerActions`; the website demo prints the deck through the browser's print dialog); Open and Download of `.pptx` are built in (`fileActions`)
 - Real-time collaboration over Yjs with element-anchored comments
-- A pure-JSON data model — `getData()` / `setData()` — that's easy to author by hand or generate
+- A pure-JSON data model — `getData()` / `setData()` — that you can read and write from code
 
 ## Quick start
 

@@ -61,13 +61,13 @@ Comment threads on spreadsheet cells and document text — replies, resolve, and
 
 ## 📄 Document Editor (Docs)
 
-A document editor with true page-based layout and real-time pagination.
+A document editor with page-based layout and line-level pagination.
 
 ### Documentation
 
 - **[Overview](docs/overview.md)** - High-level tour of the two packages and design principles
 - **[Architecture](docs/architecture.md)** - Core and React package internals, extension points
-- **[Components](docs/components.md)** - Complete guide to React components
+- **[Components](docs/components.md)** - Guide to the React components
 - **[Data Structures](docs/data-structures.md)** - Type definitions and interfaces
 
 ### Quick Start
@@ -90,12 +90,12 @@ function App() {
 
 ### Key Features
 
-- **True Page Layout**: Line-level pagination for accurate print preview
-- **Rich Text Editing**: Full formatting with ProseMirror-powered editing
+- **Page Layout**: Line-level pagination
+- **Rich Text Editing**: formatting with ProseMirror-powered editing
 - **Headers & Footers**: Dynamic fields (page numbers, date, title)
-- **Tables**: Full table support with cell formatting
+- **Tables**: with cell formatting
 - **Images**: Block and inline images with resizing
-- **Undo/Redo**: Complete history management
+- **Undo/Redo**: history
 
 ---
 
@@ -107,7 +107,7 @@ A spreadsheet with canvas rendering.
 
 - **[Overview](sheets/overview.md)** - High-level architecture and design principles
 - **[Architecture](sheets/core/architecture.md)** - Workbook & Sheet models, sparse storage, and the React layer
-- **[Rendering](sheets/core/rendering.md)** - Canvas rendering, drawing only the visible range
+- **[Rendering](sheets/core/rendering.md)** - Canvas rendering, drawing the visible range plus a small margin
 - **[Formula Engine](sheets/core/formulas.md)** - Formula parser, dependency graph, 229 functions ([the list](sheets/core/functions.md))
 - **[Features](sheets/core/features.md)** - Sorting, filtering, freeze panes
 - **[Collaboration](sheets/core/collaboration.md)** - Sheet-specific real-time sync internals
@@ -134,7 +134,7 @@ function App() {
 
 ### Key Features
 
-- **Canvas Rendering**: the grid draws only the visible rows and columns
+- **Canvas Rendering**: the grid draws the visible range plus a small margin
 - **Formula Engine**: 229 functions ([the list](sheets/core/functions.md)), dynamic arrays, topological recalculation, autocomplete
 - **Sparse Storage**: only non-empty cells are stored
 - **Freeze Panes**: Lock rows/columns while scrolling
@@ -252,9 +252,7 @@ spindle/
 - Clear separation of concerns
 
 ### Type Safety
-- Full TypeScript with strict mode
-- Comprehensive type definitions
-- No `any` types
+- TypeScript with strict mode
 
 ### Extensibility
 - Plugin architecture
@@ -286,9 +284,9 @@ npm run dev
 
 ## Examples
 
-- **[Docs Demo](../examples/docs-demo/)** - Complete document editor
-- **[Sheets Demo](../examples/sheets-demo/)** - Complete spreadsheet
-- **[Slides Demo](../examples/slides-demo/)** - Complete presentation editor
+- **[Docs Demo](../examples/docs-demo/)** - A document editor
+- **[Sheets Demo](../examples/sheets-demo/)** - A spreadsheet
+- **[Slides Demo](../examples/slides-demo/)** - A presentation editor
 
 ---
 
@@ -299,4 +297,4 @@ npm run dev
 ---
 
 **Last Updated**: July 2026  
-**Version**: 0.4.0
+**Version**: 0.4.1
