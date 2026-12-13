@@ -48,6 +48,8 @@
     "docs:docx-fidelity:update": "tsx scripts/docx-fidelity/cli.ts --update",
     "sheets:xlsx-fidelity": "tsx scripts/xlsx-fidelity/cli.ts",
     "sheets:xlsx-fidelity:update": "tsx scripts/xlsx-fidelity/cli.ts --update",
+    "compat": "tsx scripts/compat-page/cli.ts",
+    "compat:check": "tsx scripts/compat-page/cli.ts --check",
     "slides:pptx-fidelity": "tsx scripts/pptx-fidelity/cli.ts",
     "slides:pptx-fidelity:update": "tsx scripts/pptx-fidelity/cli.ts --update",
     "slides:bench": "tsx scripts/review-pack/benchmark.ts",

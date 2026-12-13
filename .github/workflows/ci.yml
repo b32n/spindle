@@ -60,7 +60,7 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
       # PPTX fidelity corpus against the built packages (goldens in fixtures/pptx/goldens): same contract as the
-      # XLSX step above. No PPTX importer exists yet, so the model and round-trip goldens record "no importer".
+      # XLSX step above.
       - name: PPTX fidelity corpus
         run: npm run slides:pptx-fidelity -- --report md --report-out "$GITHUB_STEP_SUMMARY" --report json --report-out pptx-fidelity-report.json
       - name: Upload PPTX fidelity report
@@ -71,6 +71,10 @@ jobs:
           path: pptx-fidelity-report.json
           if-no-files-found: ignore
           retention-days: 14
+      # documentation/compatibility.md is generated from the three reports written above and from the code
+      # (scripts/compat-page); fail when the committed page is stale ('npm run compat' rewrites it).
+      - name: Compatibility page is current
+        run: npm run compat:check -- --xlsx xlsx-fidelity-report.json --pptx pptx-fidelity-report.json --docx docx-fidelity-report.json
       - run: npm run lint
       # Library source must not fetch anything or hard-code third-party hosts (docs/testing: privacy).
       - run: npm run check:network
