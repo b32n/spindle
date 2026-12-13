@@ -16,6 +16,8 @@ Measured by the repository's own benchmark scripts and end-to-end specs, **on a 
 
 ### Opening a workbook of a million cells (launch-bar row L10)
 
+The scoreboard reads rows L10 and L17 from `scripts/launch/benchmark-record.json`, which holds the figures below that the bar names, each with its command. It is recorded by hand from the benchmark commands on a shared box; rerun them to refresh it; orders of magnitude only.
+
 The file is the corpus generator's `perf-100k-x-10` (100,000 rows of 10 columns = 1,000,000 cells, 5.3 MB; the bar names 10 MB, and a 10 MB file was not measured):
 
 ```
@@ -38,9 +40,9 @@ Against the launch bar (target: longest task at most 200 ms; end to end at most 
 
 - **Longest task: met** (57 ms in the browser, 64 ms at most in Node, with the worker).
 - **End to end: not met for the editor's open**: 6.2 s with the worker in Node (6.96 s from choosing the file to the end of the window the browser spec watches). The read alone takes 3.4 s in the worker (met), but a user waits for the whole open.
-- **Peak memory: not met as the process's peak resident size** (739 to 790 MB against 600 MB); the open's own part of it (the peak minus the benchmark process's baseline) is about 500 to 550 MB. The memory budget as the code implements it (`memoryBudget`, 600 MiB at 512 bytes a cell = 1,228,800 cells) is a cap on cells that a file of 1,000,000 cells does not reach. Which of the two readings the bar means is for Bharat to say; this draft does not choose.
+- **Peak memory: not met as the process's peak resident size** (739 to 790 MB against 600 MB); the open's own part of it (the peak minus the benchmark process's baseline) is about 500 to 550 MB. The memory budget as the code implements it (`memoryBudget`, 600 MiB at 512 bytes a cell = 1,228,800 cells) is a cap on cells that a file of 1,000,000 cells does not reach. Which of the two readings the bar means is for Bharat to say; this draft does not choose (it is a decision of [the release checklist](release-checklist.md#decisions-for-bharat)).
 
-Against what was recorded when the bar was written (5.4 s and 1.08 GB for the read on the calling thread): the read is 1.97 s and 419 MB today, so nothing here is worse than the baseline. The worker trades time for the page's responsiveness (the editor's open takes about 1.35 times as long as on the calling thread and keeps the page's thread free: 64 ms against 1.9 s).
+No earlier figure of the read is recorded in this repository (a search of the CHANGELOG, `documentation/`, the fixtures and the benchmark scripts finds none), so these figures are a first record, not a comparison: nothing here says whether they are better or worse than before. The worker trades time for the page's responsiveness: the editor's open takes about 1.35 times as long as on the calling thread (6.2 s against 4.6 s) and keeps the page's thread free (64 ms against 1.9 s).
 
 ### Writing, the cell store and the chart paint
 

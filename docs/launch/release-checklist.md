@@ -15,8 +15,10 @@ npm run launch:scoreboard
 
 - **met**: a command in the repository measured it against its target. Nothing to do.
 - **not met**: it was measured and missed; the number is next to the target. A claim of the plan's section 7.4 that rests on the row is not made until the row is met, or you waive the row yourself (write the waiver where you will find it again: the release notes, and the pull request that cuts the version). A script never waives a row.
-- **not measured**: the command cannot measure it (the timings L10 and L17 are in [release-notes-draft.md](release-notes-draft.md#performance); the number-format round trip of L6 and the zip bomb and traversal probes of L11 are in no corpus yet). Decide whether you accept them as unmeasured.
+- **not measured**: the command cannot measure it (the number-format round trip of L6 and the zip bomb and traversal probes of L11 are in no corpus yet). Decide whether you accept them as unmeasured.
 - **pending: Bharat**: only you can close it (below).
+
+The timings L10 and L17 are read from `scripts/launch/benchmark-record.json`, recorded by hand from the benchmark commands on a shared box (rerun them to refresh it; orders of magnitude only); the commands are in [release-notes-draft.md](release-notes-draft.md#performance). On that record L10 is **not met** (open end to end and peak memory) and L17 is **met**.
 
 ## 2. Fill the real-application ledgers (D8)
 
@@ -73,6 +75,10 @@ With 2FA, one package at a time (`npm stage list` finds the stage ids, `npm stag
 - [ ] `npm view @b32nio/spindle-io@0.6.0 version` for each package; install them in an empty directory and open a workbook and a deck (a smoke test of what a host gets).
 - [ ] The website redeploys on a push to `master` that touches `website/**` or `documentation/**`; `deploy-website.yml` can be run by hand. Check the compatibility page on the site.
 - [ ] Say in the release notes which rows were waived, if any, and that the real-application checks are the ledgers' (so a user knows what has been verified by whom).
+
+## Decisions for Bharat
+
+- **What the 600 MB of row L10 means.** The bar says "peak memory within the S20 budget, initially proposed as 600 MB RSS-equivalent". Two readings are possible and nobody here has chosen: (a) the peak resident size of the process that opens the file, which the benchmark records at 739 to 790 MB for the million-cell file (the benchmark process itself holds 234 to 245 MB before it opens anything); or (b) the editor's memory budget as the code implements it (`memoryBudget`: 600 MiB at 512 bytes a cell = 1,228,800 cells), a cap on cells that a file of 1,000,000 cells does not reach. Row L10 says not met under (a). Say which reading the bar means, and whether the bar, the benchmark or the code is to change; until then the row stays as the scoreboard prints it.
 
 ## What the X10 pull request did and did not do
 
