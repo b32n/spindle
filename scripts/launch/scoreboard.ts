@@ -2,7 +2,7 @@
  * The launch-bar scoreboard (plan section 7.3, rows L1 to L20), printed from what the repository can measure and nothing else.
  *
  *   npm run launch:scoreboard                   run the three fidelity harnesses (needs `npm run build`) and print the table
- *   npm run launch:scoreboard -- --write        rewrite documentation/launch-readiness.md
+ *   npm run launch:scoreboard -- --write        rewrite docs/launch/launch-readiness.md
  *   npm run launch:scoreboard -- --check        the same, into memory: exit 1 when the committed page differs
  *   npm run launch:scoreboard -- --xlsx f.json --pptx g.json --docx h.json    use reports a harness already wrote (`--report json --report-out`)
  *                                               instead of running it (CI passes the files of its own fidelity steps)
@@ -22,7 +22,7 @@ import { readConformance, type Conformance } from './conformance';
 import { auditLicences, readPublished, readRuntime, type LicenceAudit } from './licences';
 import { reconcileRepository, type LossReconciliation } from './loss-ids';
 
-export const LAUNCH_PAGE_PATH = 'documentation/launch-readiness.md';
+export const LAUNCH_PAGE_PATH = 'docs/launch/launch-readiness.md';
 export const BASELINE_PATH = 'scripts/launch/runtime-dependencies.json';
 export const SCENARIOS_PATH = 'docs/testing/scenarios.md';
 
@@ -171,7 +171,7 @@ function benchmarkRow(id: string, area: string, criterion: string, target: strin
     area,
     criterion,
     target,
-    measured: 'not measured by this command: a timing on one machine, never the same twice; the commands and the figures of the run are in documentation/release-notes-draft.md',
+    measured: 'not measured by this command: a timing on one machine, never the same twice; the commands and the figures of the run are in docs/launch/release-notes-draft.md',
     status: 'not measured',
   };
 }
@@ -245,7 +245,7 @@ export function buildRows(i: Inputs): LaunchRow[] {
       pending('L9', 'Sheets', '10 Spindle-exported XLSX: Excel opens without repair; Google Sheets imports; LibreOffice converts (local)', 'all pass', 'LibreOffice (local): see fixtures/xlsx/real-app-checks.md; Excel and Google Sheets: not run', 'Fill fixtures/xlsx/real-app-checks.md (the files and the steps are in it).'),
       pending('L15', 'Slides', '10 Spindle-exported decks: PowerPoint opens without repair; Google Slides imports; LibreOffice page count = slide count', 'all pass', 'LibreOffice (local): see fixtures/pptx/real-app-checks.md; PowerPoint and Google Slides: not run', 'Fill fixtures/pptx/real-app-checks.md (the files and the steps are in it).'),
       pending('L16', 'Slides', 'Visual ledger: 10 decks side by side with the LibreOffice render, signed off by the maintainer', '10 of 10 acceptable or listed', 'not run: a manual sign-off', 'Open the exported decks and the PNGs of the LibreOffice render side by side (fixtures/pptx/real-app-checks.md) and note each deck acceptable or listed.'),
-      pending('L18', 'Release', 'Version cut by the maintainer (0.6.0 recommended, SD10); CHANGELOG, import-loss.md, per-app TODO and docs updated; compatibility page generated from the harness', 'done', `the cut is not done: package.json says ${i.version}; the ids of the code and of import-loss.md ${i.loss.missingFromPage.length + i.loss.missingFromCode.length === 0 ? `agree (${i.loss.codeCount} in the code)` : `DIFFER (not in the page: ${i.loss.missingFromPage.join(', ') || 'none'}; not in the code: ${i.loss.missingFromCode.join(', ') || 'none'})`}`, 'Follow documentation/release-checklist.md.'),
+      pending('L18', 'Release', 'Version cut by the maintainer (0.6.0 recommended, SD10); CHANGELOG, import-loss.md, per-app TODO and docs updated; compatibility page generated from the harness', 'done', `the cut is not done: package.json says ${i.version}; the ids of the code and of import-loss.md ${i.loss.missingFromPage.length + i.loss.missingFromCode.length === 0 ? `agree (${i.loss.codeCount} in the code)` : `DIFFER (not in the page: ${i.loss.missingFromPage.join(', ') || 'none'}; not in the code: ${i.loss.missingFromCode.join(', ') || 'none'})`}`, 'Follow docs/launch/release-checklist.md.'),
     ].map((r) => [r.id, r])
   );
   // every row of the bar has an evaluator above (the tests assert the twenty ids)
@@ -287,7 +287,7 @@ export function renderPage(rows: LaunchRow[], audit: LicenceAudit): string {
     '',
     '## Licence audit',
     '',
-    'The method is in [dependency-licences.md](dependency-licences.md). The packages by licence, as each package says it:',
+    'The method is in [documentation/dependency-licences.md](../../documentation/dependency-licences.md). The packages by licence, as each package says it:',
     '',
     '| Licence | Packages |',
     '|---|---|',

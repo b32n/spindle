@@ -19,7 +19,7 @@ Development tools (jest, eslint, playwright, rollup, python libraries that autho
 
 ## Checked again for the launch (X10)
 
-`npm run launch:scoreboard` takes the audit below with a script (`scripts/launch/licences.ts`) and prints it as row L20 of the launch bar ([launch-readiness.md](launch-readiness.md)). On the head of the X10 pull request it finds:
+`npm run launch:scoreboard` takes the audit below with a script (`scripts/launch/licences.ts`) and prints it as row L20 of the launch bar (`docs/launch/launch-readiness.md`, an internal page that is not part of these docs). On the head of the X10 pull request it finds:
 
 - **50 runtime packages**, as at the S14 audit, with the same licences: MIT 46, ISC 2, `(MIT AND Zlib)` 1 (`pako`), `(MIT OR GPL-3.0-or-later)` 1 (`jszip` 3.10.2).
 - **No GPL-only runtime dependency** (the one GPL option is `jszip`'s, an `OR` with MIT: the licence is elected, MIT, and the GPL option is not taken). Every package gives a licence in its own `package.json`.
