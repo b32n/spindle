@@ -556,7 +556,9 @@ describe('the benchmark record (L10 and L17)', () => {
     expect(row.status).toBe('not met');
     expect(row.measured).toContain('longest main-thread task 64 ms against 200 ms: met');
     expect(row.measured).toContain('open end to end 6.2 s against 5 s: not met');
-    expect(row.measured).toContain('peak memory 790 MB against 600 MB: not met');
+    expect(row.measured).toContain('peak process RSS 790 MB against 600 MB: not met');
+    expect(row.measured).toContain('the memory bar is the peak resident size of the measuring process');
+    expect(row.measured).not.toMatch(/memory-budget|maintainer/);
     expect(row.measured).toContain('recorded from the benchmark commands on a shared 8 vCPU box, not CI; rerun to refresh; orders of magnitude only');
   });
   it('L10 is met only when all three parts are, and each threshold decides its own part', () => {

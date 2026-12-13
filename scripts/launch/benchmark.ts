@@ -65,7 +65,7 @@ export function l10Row(r: BenchmarkRecord): LaunchRow {
   const parts = [
     { what: 'longest main-thread task', figure: f['l10.longestTaskMs'], limit: L10_TARGETS.longestTaskMs, shown: (n: number) => `${fmt(n)} ms` },
     { what: 'open end to end', figure: f['l10.openMs'], limit: L10_TARGETS.openMs, shown: (n: number) => `${fmt(Math.round(n / 100) / 10)} s` },
-    { what: 'peak memory', figure: f['l10.peakRssMb'], limit: L10_TARGETS.peakRssMb, shown: (n: number) => `${fmt(n)} MB` },
+    { what: 'peak process RSS', figure: f['l10.peakRssMb'], limit: L10_TARGETS.peakRssMb, shown: (n: number) => `${fmt(n)} MB` },
   ];
   const ok = parts.map((p) => p.figure.value <= p.limit);
   const text = parts.map((p, i) => `${p.what} ${p.shown(p.figure.value)} against ${p.shown(p.limit)}: ${verdict(ok[i])}`).join('; ');
@@ -74,7 +74,7 @@ export function l10Row(r: BenchmarkRecord): LaunchRow {
     area: 'Sheets',
     criterion: '1M-cell / 10 MB import: longest main-thread task, end to end, peak memory',
     target: 'longest task <= 200 ms; <= 5 s; <= 600 MB',
-    measured: `${text} (a file of 1,000,000 cells, 5.3 MB; the memory figure is the peak resident size of the process: whether the bar means that or the memory-budget cap is the maintainer's question); ${NOTE(r)}`,
+    measured: `${text} (a file of 1,000,000 cells, 5.3 MB; the memory bar is the peak resident size of the measuring process, the figure printed here); ${NOTE(r)}`,
     status: ok.every(Boolean) ? 'met' : 'not met',
   };
 }

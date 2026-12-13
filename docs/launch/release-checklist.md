@@ -76,9 +76,9 @@ With 2FA, one package at a time (`npm stage list` finds the stage ids, `npm stag
 - [ ] The website redeploys on a push to `master` that touches `website/**` or `documentation/**`; `deploy-website.yml` can be run by hand. Check the compatibility page on the site.
 - [ ] Say in the release notes which rows were waived, if any, and that the real-application checks are the ledgers' (so a user knows what has been verified by whom).
 
-## Decisions for Bharat
+## Blocking items
 
-- **What the 600 MB of row L10 means.** The bar says "peak memory within the S20 budget, initially proposed as 600 MB RSS-equivalent". Two readings are possible and nobody here has chosen: (a) the peak resident size of the process that opens the file, which the benchmark records at 739 to 790 MB for the million-cell file (the benchmark process itself holds 234 to 245 MB before it opens anything); or (b) the editor's memory budget as the code implements it (`memoryBudget`: 600 MiB at 512 bytes a cell = 1,228,800 cells), a cap on cells that a file of 1,000,000 cells does not reach. Row L10 says not met under (a). Say which reading the bar means, and whether the bar, the benchmark or the code is to change; until then the row stays as the scoreboard prints it.
+- **PERF-L10-MILLION-CELL (known launch blocker for 0.6.0).** Row L10 is not met on two of its three parts, for the million-cell file (`perf-100k-x-10`, 1,000,000 cells, 5.3 MB): the open end to end takes 6.2 s against 5 s, and the peak resident size (RSS) of the measured process is 739 to 790 MB against 600 MB (the longest main-thread task, 64 ms at most, meets its 200 ms bar). The 600 MB is the peak process RSS, including the process's own baseline; it is not the editor's cell-count cap (`memoryBudget`). The follow-up is to bring the open time and the peak RSS of that file inside their bars. **Do not cut 0.6.0 until row L10 is met, or you change the bar yourself.** This pull request does not change the bar, the benchmark or the code; it reports.
 
 ## What the X10 pull request did and did not do
 

@@ -36,11 +36,12 @@ node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts
 
 The benchmark process itself holds 234 to 245 MB before it opens anything (the figure `baselineRssMb` of the script), which is inside every peak above. In a browser (Chromium, the end-to-end specs S-IMP-06 and S-IMP-07, `npx playwright test -g "S-IMP-0[67]"`): the 100,000-row file (300,000 cells) opens with a longest gap of the page's thread of **45.8 ms**, the million-cell file with **56.9 ms** (the bar and the asserted limit: 200 ms, in three engines in CI).
 
-Against the launch bar (target: longest task at most 200 ms; end to end at most 5 s; peak memory within the S20 budget, initially proposed as 600 MB RSS-equivalent):
+Against the launch bar (target: longest task at most 200 ms; end to end at most 5 s; peak memory within the S20 budget, initially proposed as 600 MB RSS-equivalent; the bar means the peak resident size (RSS) of the measured process):
 
 - **Longest task: met** (57 ms in the browser, 64 ms at most in Node, with the worker).
 - **End to end: not met for the editor's open**: 6.2 s with the worker in Node (6.96 s from choosing the file to the end of the window the browser spec watches). The read alone takes 3.4 s in the worker (met), but a user waits for the whole open.
-- **Peak memory: not met as the process's peak resident size** (739 to 790 MB against 600 MB); the open's own part of it (the peak minus the benchmark process's baseline) is about 500 to 550 MB. The memory budget as the code implements it (`memoryBudget`, 600 MiB at 512 bytes a cell = 1,228,800 cells) is a cap on cells that a file of 1,000,000 cells does not reach. Which of the two readings the bar means is for Bharat to say; this draft does not choose (it is a decision of [the release checklist](release-checklist.md#decisions-for-bharat)).
+- **Peak process RSS: not met** (739 to 790 MB against 600 MB); the open's own part of it (the peak minus the benchmark process's baseline) is about 500 to 550 MB. The bar is the peak resident size of the measured process, so the baseline counts. The editor's `memoryBudget` (600 MiB at 512 bytes a cell = 1,228,800 cells) is a cap on cells, a different thing that a file of 1,000,000 cells does not reach; it does not stand in for the bar.
+- **Row L10 is not met** (open time and peak process RSS); it is a known launch blocker, follow-up PERF-L10-MILLION-CELL ([the release checklist](release-checklist.md#blocking-items)).
 
 No earlier figure of the read is recorded in this repository (a search of the CHANGELOG, `documentation/`, the fixtures and the benchmark scripts finds none), so these figures are a first record, not a comparison: nothing here says whether they are better or worse than before. The worker trades time for the page's responsiveness: the editor's open takes about 1.35 times as long as on the calling thread (6.2 s against 4.6 s) and keeps the page's thread free (64 ms against 1.9 s).
 
