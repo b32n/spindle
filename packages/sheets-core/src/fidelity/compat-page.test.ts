@@ -490,9 +490,15 @@ describe('public claims (plan X9)', () => {
       /nothing leaves your device/i,
       /fully offline/i,
       /offline-first/i,
-      /real-time collaboration on/i,
+      /real-time collaboration (on|for)\b/i,
       // what the editors do with charts and pivot tables is told on the compatibility page
       /\bedit(s|ing)? (charts|pivot)/i,
+      /\bpivot tables? editing/i,
+      // adjectives with no benchmark or comparison behind them, in public copy
+      /\bsmooth(ly)?\b/i,
+      /\blightweight\b/i,
+      /\bExcel[- ]compatible\b/i,
+      /\bExcel fidelity\b/i,
     ];
     for (const f of surfaces)
       for (const re of banned) expect({ f, hit: re.test(text(f)) }).toEqual({ f, hit: false });
@@ -504,7 +510,7 @@ describe('public claims (plan X9)', () => {
   it('claim no PDF export, except in a line that says the packages have none', () => {
     const claim = /\bPDF export|\bexports? (to )?PDF\b/i;
     // a line that denies the feature, and the website's own print helper (host demo code, not a package)
-    const denies = /\bno\b[^.]*\bPDF export|\bPDF export[^.]*\b(not provide|left to the host|in the packages)|\bPDF\/PNG export is intentionally left/i;
+    const denies = /\bno PDF export\b|\bdoes not provide .{0,40}PDF export|\bPDF export, which the packages do not provide/i;
     const planning = /(^|\/)(PLAN|TODO)\.md$/;
     for (const f of surfaces.filter((x) => x !== 'website/src/demo/export-pdf.tsx' && !planning.test(x)))
       for (const line of text(f).split('\n'))
