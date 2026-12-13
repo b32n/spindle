@@ -86,6 +86,9 @@ test.describe('visual', () => {
     await sl.goto();
     await sl.gotoSlide(2);
     await repaint(page);
-    await expect(sl.slide).toHaveScreenshot('slides-shapes.png');
+    await expect(sl.slide).toHaveScreenshot('slides-shapes.png', {
+      maxDiffPixelRatio: 0,
+      threshold: 0,
+    });
   });
 });
