@@ -17,7 +17,7 @@ This is launch-bar row **L9**: files 1 to 10 are the ten it names (the rest are 
 
 ## What the LibreOffice column is (filled by X10, local, not in CI)
 
-`npx tsx scripts/xlsx-fidelity/lo-check.mts --artifacts <dir>` with LibreOffice 26.8.3.1 on the build of this branch, then the same open check on the seven edge workbooks the importer reads (`edge-opaque-hostile`, `edge-bad-rels`, `edge-xml-entities`, `edge-invalid-xml`, `edge-duplicate-sheet-names`, `edge-index-out-of-range`, `edge-empty-workbook`: written again by the editor) and on the generated 20,000 x 10 file:
+`npx tsx scripts/xlsx-fidelity/lo-check.mts --artifacts <dir> --edge` with LibreOffice 26.8.3.1 on the build of this branch (one command: `--edge` adds the open check of the seven edge workbooks the importer reads (`edge-opaque-hostile`, `edge-bad-rels`, `edge-xml-entities`, `edge-invalid-xml`, `edge-duplicate-sheet-names`, `edge-index-out-of-range`, `edge-empty-workbook`: written again by the editor, as `<id>.reexport.xlsx` in `<dir>`) and of the generated 20,000 x 10 file); it prints 93 `ok` lines and no `FAIL`:
 
 - **93 files opened, 0 failed.** 53 are the re-exports of the importable fixtures of the corpus and of `e2e/fixtures` (not the four files the importer refuses): each was opened by LibreOffice beside the original, both saved as CSV, and **all 53 show what the original shows**, except three differences that are known and explained (the `ok*` lines of the run, each expected by `lo-check-logic.ts`: in `cell-types` an error value typed into a plain cell is held as text, so LibreOffice shows `#REF!` where the file's `t="e"` cell showed `#NAME?`; in `formula-too-long` the 8,193-character formula, which LibreOffice cannot compile either (`Err:513`), is written as its value, which it shows; in `xlsxwriter-rich` the file spells `SORT` as `_xlfn.SORT`, which LibreOffice does not know (`#NAME?`), and the writer spells it `_xlfn._xlws.SORT`, so the re-export shows the sorted results). 32 are the written files 22 to 53 of the table (an edit before the export, or a kept-content file), opened and converted to CSV without an error. 7 are the edge re-exports and 1 the generated file (row 10), opened and converted.
 - It says nothing about Excel. A row whose LibreOffice cell says "opens" is not a row that Excel opens.
@@ -27,6 +27,7 @@ This is launch-bar row **L9**: files 1 to 10 are the ten it names (the rest are 
 ```
 npm run build
 npx tsx scripts/xlsx-fidelity/lo-check.mts --artifacts <dir>          # also runs the LibreOffice comparison of every fixture
+npx tsx scripts/xlsx-fidelity/lo-check.mts --artifacts <dir> --edge   # and opens the seven edge re-exports and the generated file too (93 files in all)
 ```
 
 `<dir>` gets the files below (`1-styles-theme.xlsx` ... `9-names-scopes.xlsx`, the generated `10-generated-20k-x-10.xlsx`, which is never committed, `11-filters-icons-x14.xlsx`, `12` to `21` for the kept content of S15, and `22` to `26`, `27` to `40` (S16, X11c), `41` to `47` (S17) and `48` to `53` (S18), a fixture opened, **edited** (rows and columns inserted or deleted) and written again).

@@ -128,17 +128,25 @@ export interface Options {
   only: string[] | undefined;
   /** Where to write the ten files of the D8 ledger, or not. */
   artifacts: string | undefined;
+  /** Also write and open the edge re-exports (`EDGE_REEXPORTS`) and the generated file, in the artifacts directory. */
+  edge: boolean;
 }
 
-/** The options of the command line: `--out <dir>`, `--only id,id`, `--artifacts <dir>` (an option with no value after it is not given). */
+/** The options of the command line: `--out <dir>`, `--only id,id`, `--artifacts <dir>` (an option with no value after it is not given), `--edge` (a flag). */
 export function parseOptions(argv: readonly string[]): Options {
   const args = [...argv];
   const option = (name: string): string | undefined => {
     const i = args.indexOf(name);
     return i === -1 ? undefined : args.splice(i, 2)[1];
   };
-  return { out: option('--out'), only: option('--only')?.split(','), artifacts: option('--artifacts') };
+  return { out: option('--out'), only: option('--only')?.split(','), artifacts: option('--artifacts'), edge: args.includes('--edge') };
 }
+
+/** The edge workbooks the importer reads (the others of the corpus are refused or generated at run time): read and written again by `lo-check.mts --edge`, to be opened by LibreOffice too. */
+export const EDGE_REEXPORTS = ['edge-opaque-hostile', 'edge-bad-rels', 'edge-xml-entities', 'edge-invalid-xml', 'edge-duplicate-sheet-names', 'edge-index-out-of-range', 'edge-empty-workbook'];
+
+/** The name of the written-again edge workbook `id` in the artifacts directory. */
+export const edgeArtifactName = (id: string): string => `${id}.reexport.xlsx`;
 
 export interface CheckedFile {
   id: string;
