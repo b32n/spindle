@@ -34,8 +34,8 @@ await workbook.attachCollab(
 
 The `roomId` is appended to the base `url` as a path segment. The provider
 reconnects automatically with exponential backoff, and queued edits flush once
-the socket reopens. Because payloads are opaque byte arrays, wrapping them for
-end-to-end encryption is a thin layer on top.
+the socket reopens. Because payloads are opaque byte arrays, a provider that
+encrypts them can wrap this one (the collaboration guide has an example; none ships).
 
 ### Options
 
@@ -49,7 +49,7 @@ end-to-end encryption is a thin layer on top.
 A reference relay server lives in
 [`examples/collab-server`](https://github.com/b32n/spindle/tree/master/examples/collab-server).
 See the [Collaboration Guide](https://github.com/b32n/spindle/blob/master/documentation/collaboration.md)
-for transports, offline persistence, and an end-to-end encryption recipe.
+for transports, offline persistence, and an example encrypting provider.
 
 ## License
 

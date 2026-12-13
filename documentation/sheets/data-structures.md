@@ -666,4 +666,4 @@ type ContextMenuType =
   | { type: 'column'; index: number; x: number; y: number };
 ```
 
-These data structures provide the foundation for the entire Spindle architecture, enabling efficient storage, rendering, and manipulation of spreadsheet data.
+These data structures provide the foundation for the entire Spindle architecture, for storing, rendering and manipulating spreadsheet data.

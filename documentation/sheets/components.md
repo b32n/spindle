@@ -607,4 +607,4 @@ useEffect(() => {
 }, [workbook]);
 ```
 
-The component library provides a complete, performant React interface for spreadsheet functionality with consistent patterns and comprehensive features.
+The component library provides a React interface for the spreadsheet engine; the sections above describe each component.

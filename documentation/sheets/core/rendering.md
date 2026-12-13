@@ -1,6 +1,6 @@
 # Canvas Rendering System
 
-The rendering system uses HTML5 Canvas for high-performance spreadsheet visualization, optimized for large datasets and smooth scrolling.
+The rendering system uses HTML5 Canvas to draw the spreadsheet grid. Only the visible range of rows and columns is drawn (virtual scrolling, `widenedVisibleRange` in `CanvasGrid.tsx`); no benchmark is published.
 
 ## Architecture Overview
 
@@ -504,4 +504,4 @@ getFontKey(style: TextStyle): string {
 }
 ```
 
-The canvas rendering system provides the foundation for smooth, scalable spreadsheet rendering with support for advanced features like freeze panes, filtering, and high-DPI displays.
+The canvas rendering system provides the foundation for drawing the grid, with support for advanced features like freeze panes, filtering, and high-DPI displays.

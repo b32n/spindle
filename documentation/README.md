@@ -36,7 +36,7 @@ By default the editors request web fonts from one host, the Spindle font mirror 
 
 ## 🖼️ Images and privacy
 
-The library has no code that fetches an image URL (`npm run check:network`); inserting by URL is off unless the host passes `resolveImage`, and `uploadImage` stores local files.
+Inserting an image by URL is off unless the host passes `resolveImage`, and `uploadImage` hands a local file to your callback. `npm run check:network` scans the library for network APIs (`fetch`, `XMLHttpRequest`, `WebSocket` and the like), not for `<img src>`: an http(s) image already inside a document is loaded by the browser (see [images](images.md)).
 
 - **[Images Guide](images.md)** — `resolveImage`, `uploadImage`, `maxImageBytes`
 

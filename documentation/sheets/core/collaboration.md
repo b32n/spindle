@@ -1,6 +1,6 @@
 # Sheets Collaboration Internals
 
-This page explains how a spreadsheet is wired for real-time collaboration under the hood. For the user-facing API — `attachCollab`, providers, offline persistence, connection status, and end-to-end encryption — start with the general **[Real-time Collaboration](../../collaboration.md)** guide. Everything here is sheet-specific detail on top of that.
+This page explains how a spreadsheet is wired for real-time collaboration under the hood. For the user-facing API — `attachCollab`, providers, offline persistence, connection status, and an example encrypting provider — start with the general **[Real-time Collaboration](../../collaboration.md)** guide. Everything here is sheet-specific detail on top of that.
 
 ## The binding
 
@@ -63,5 +63,5 @@ Pass a `persistenceKey` in the options and the `Y.Doc` is mirrored to IndexedDB.
 
 ## See also
 
-- **[Real-time Collaboration](../../collaboration.md)** — the full API, transports, connection status, and end-to-end encryption
+- **[Real-time Collaboration](../../collaboration.md)** — the full API, transports, connection status, and an example encrypting provider
 - **[Architecture](architecture.md)** — the core data model these Y types mirror

@@ -2,7 +2,7 @@
 
 This page covers the spreadsheet architecture end to end: first the framework-agnostic **core package** — the data model, storage, and business logic — and then the **React layer** that renders it. For a high-level tour and the design principles, start with the **[Overview](../overview.md)**.
 
-The core package implements the fundamental spreadsheet data model and business logic, designed to be framework-agnostic and optimized for performance.
+The core package implements the fundamental spreadsheet data model and business logic, designed to be framework-agnostic. Cells are stored sparsely (`CellMap` over `BlockedMap`); no benchmark is published.
 
 ## Workbook and Sheet Models
 
@@ -133,7 +133,7 @@ Benefits:
 - **Memory sharing**: Identical styles share the same object
 - **Serialization efficiency**: Style objects are not duplicated
 - **Fast comparison**: Style keys enable quick equality checks
-- **Render optimization**: Style pooling reduces DOM/CSS operations
+- **Shared styles**: cells refer to pooled style objects
 
 ### Format Pool
 
@@ -281,7 +281,7 @@ undo(): boolean {
 
 ### WorkbookData Format
 
-The serialization format is optimized for size and compatibility:
+The serialization format:
 
 ```typescript
 interface WorkbookData {
@@ -351,7 +351,7 @@ Each system is designed for specific responsibilities while maintaining clean in
 
 The sheets package provides React components that create the spreadsheet UI, bridging the framework-agnostic core with React's component model.
 
-At its core, the sheets implementation combines the efficiency of HTML5 canvas rendering with the flexibility of DOM-based editing. The canvas element handles the heavy lifting of drawing the spreadsheet grid, cell borders, text content, and visual formatting for thousands of cells simultaneously, providing smooth scrolling and high performance even with large datasets. When a user double-clicks a cell or starts typing, a DOM-based edit overlay appears positioned exactly over that cell, providing the familiar text input experience that browsers excel at.
+At its core, the sheets implementation combines HTML5 canvas rendering with the flexibility of DOM-based editing. The canvas element handles the heavy lifting of drawing the spreadsheet grid, cell borders, text content, and visual formatting for the visible range of cells (no benchmark is published). When a user double-clicks a cell or starts typing, a DOM-based edit overlay appears positioned exactly over that cell, providing the familiar text input experience that browsers excel at.
 
 All spreadsheet state is managed through a central workbook object that acts as the single source of truth, containing sheets, cells, formulas, and metadata. This workbook uses an event-driven approach, emitting notifications whenever data changes, which triggers React components to update their displays and keeps the entire UI synchronized. The workbook also manages complex features like multi-sheet navigation, cell references, and calculation dependencies.
 
@@ -944,4 +944,4 @@ const updateWorkbook = useCallback((updater: (wb: WorkbookImpl) => void) => {
 }, [workbook]);
 ```
 
-The sheets package provides a clean React interface to the core spreadsheet engine, with optimized rendering and comprehensive user interactions.
+The sheets package provides a clean React interface to the core spreadsheet engine, with canvas rendering of the visible range and the user interactions described above.

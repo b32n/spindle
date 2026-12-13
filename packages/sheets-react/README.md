@@ -85,4 +85,4 @@ WorkbookCanvas (React)
 └── SheetTabs (DOM)
 ```
 
-Canvas handles all grid rendering for optimal performance, while DOM is used for interactive elements like inputs and buttons.
+Canvas draws the grid (the visible range only; no benchmark is published), while DOM is used for interactive elements like inputs and buttons.
