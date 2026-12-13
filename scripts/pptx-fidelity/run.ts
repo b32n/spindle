@@ -163,7 +163,7 @@ export function opaquePartNames(presentation: unknown): Set<string> {
 }
 
 /** Run one file through inspect -> import -> export -> re-import, plus the ledger. Never throws. */
-export async function runPptxFixture(api: PptxEditorApi, bytes: Uint8Array): Promise<PptxResult> {
+export async function runPptxFixture(api: PptxEditorApi, bytes: Uint8Array, refusedByDesign = false): Promise<PptxResult> {
   const loss = await inspect(api, bytes);
   const { model, raw } = await importModel(api, bytes);
   const parts = await readParts(bytes);
@@ -180,6 +180,7 @@ export async function runPptxFixture(api: PptxEditorApi, bytes: Uint8Array): Pro
       parts,
       lossIds: loss.items.map((i) => i.id),
       importFailed: model.importError !== null,
+      refusedByDesign,
       isOpaque: (name) => opaque.has(name),
     }),
   };
@@ -214,7 +215,7 @@ export function crashedResult(message: string): PptxResult {
 export function pptxAdapter(api: PptxEditorApi): HarnessAdapter<PptxResult> {
   return {
     kinds: PPTX_KINDS,
-    run: (bytes) => runPptxFixture(api, bytes),
+    run: (bytes, entry) => runPptxFixture(api, bytes, entry.expectImportError === true),
     crashed: crashedResult,
     snapshot: (result, kind) => result[kind as PptxKind],
     importError: (result) => result.model.importError,

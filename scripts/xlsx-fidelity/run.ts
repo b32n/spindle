@@ -120,7 +120,7 @@ async function recalculatedModel(api: XlsxEditorApi, bytes: Uint8Array): Promise
 }
 
 /** Run one file through inspect -> import -> export -> re-import, plus the ledger and the values comparison. Never throws. */
-export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array): Promise<XlsxResult> {
+export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array, refusedByDesign = false): Promise<XlsxResult> {
   const loss = await inspect(api, bytes);
 
   const workbook = api.createWorkbook();
@@ -147,6 +147,7 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array): Pro
       parts,
       lossIds: loss.items.map((i) => i.id),
       importFailed,
+      refusedByDesign,
       unreferenced: unreferencedComments(parts),
       notesDrawings: notesDrawings(parts),
       // the parts the workbook keeps as written (S15)
@@ -188,7 +189,7 @@ export function crashedResult(message: string): XlsxResult {
 export function xlsxAdapter(api: XlsxEditorApi): HarnessAdapter<XlsxResult> {
   return {
     kinds: XLSX_KINDS,
-    run: (bytes) => runXlsxFixture(api, bytes),
+    run: (bytes, entry) => runXlsxFixture(api, bytes, entry.expectImportError === true),
     crashed: crashedResult,
     snapshot: (result, kind) => result[kind as XlsxKind],
     importError: (result) => result.model.importError,

@@ -2,6 +2,7 @@ import type { HarnessReport } from '../fidelity-core/harness';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
 import {
   exceptionStats,
+  ledgerMeasured,
   ledgerStats,
   percent,
   roundtripStats,
@@ -32,6 +33,7 @@ export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): 
     roundtrip: r.roundtrip,
     ledger: {
       ...r.ledger.totals,
+      refused: r.ledger.totals.refused ?? 0,
       unaccountedParts: r.ledger.parts
         .filter((p) => p.status === 'unaccounted')
         .map((p) => p.name)
@@ -100,8 +102,8 @@ export function xlsxScoreboard(files: ReportFile[]): ScoreRow[] {
     scoreRow(
       'L8',
       area,
-      'Ledger: 0 unaccounted package parts on every file',
-      `${lg.unaccounted} of ${lg.total} parts unaccounted in ${lg.filesWithUnaccounted} of ${lg.files} files (${lg.mapped} mapped, ${lg.opaque} opaque, ${lg.dropped} dropped)`,
+      'Ledger: 0 unaccounted package parts on every file (parts of a package the importer refuses by design are counted as refused and reported on their own)',
+      ledgerMeasured(lg),
       '0',
       lg.unaccounted === 0
     ),

@@ -16,7 +16,9 @@ import {
   type ValuesTotals,
 } from './types';
 
-export interface LedgerSummary extends LedgerTotals {
+export interface LedgerSummary extends Omit<LedgerTotals, 'refused'> {
+  /** Parts of a package refused on import by design (0 when the file imports). */
+  refused: number;
   /** Names of the parts nothing accounts for (capped by the adapter). */
   unaccountedParts: string[];
 }
@@ -226,7 +228,7 @@ function fileDetails(f: ReportFile, kinds: string[], o: Required<FormatOptions>)
   if (f.ledger) {
     const l = f.ledger;
     lines.push(
-      `Package ledger: ${l.mapped} mapped, ${l.opaque} opaque, ${l.dropped} dropped, **${l.unaccounted} unaccounted** of ${l.total} parts.`,
+      `Package ledger: ${l.mapped} mapped, ${l.opaque} opaque, ${l.dropped} dropped, ${l.refused} refused by design, **${l.unaccounted} unaccounted** of ${l.total} parts.`,
       ''
     );
     if (l.unaccountedParts.length)

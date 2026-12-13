@@ -37,6 +37,14 @@ describe('toReportFile', () => {
   });
 });
 
+describe('toReportFile with a refused package', () => {
+  it('carries the refused count of the ledger', () => {
+    const refused = result({ ledger: { ...result().ledger, totals: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 26, total: 26 }, parts: [] } });
+    expect(toReportFile(outcome('edge-no-presentation', refused)).ledger).toMatchObject({ refused: 26, unaccounted: 0 });
+    expect(toReportFile(outcome('a', result())).ledger?.refused).toBe(0);
+  });
+});
+
 describe('pptxScoreboard', () => {
   const files = (list: Array<[string, Partial<ReportFile>]>): ReportFile[] => list.map(([id, over]) => ({ ...toReportFile(outcome(id, result())), ...over }));
 
@@ -46,7 +54,7 @@ describe('pptxScoreboard', () => {
     // both files threw although the manifest does not say they should: L12 is not met
     expect(rows.map((r) => r.status)).toEqual(['not-measured', 'not-met', 'not-met', 'met']);
     expect(rows[1].measured).toBe('2 of 2 files: a threw, b threw');
-    expect(rows[2].measured).toBe('4 of 6 parts unaccounted in 2 of 2 files (0 mapped, 0 opaque, 2 dropped)');
+    expect(rows[2].measured).toBe('4 of 6 parts unaccounted in 2 of 2 files (0 mapped, 0 opaque, 2 dropped); refused 0 parts in 0 files; text parity 100% is checked in the model goldens and mapping >= 95% is not measured: this row\'s verdict rests on the unaccounted count alone');
     expect(rows[0].measured).toMatch(/^only the stub files are covered so far/);
     expect(rows[3].measured).toMatch(/^0 differences in 0 of 0 round-tripped files; 0 failed, 2 skipped/);
   });
@@ -69,8 +77,24 @@ describe('pptxScoreboard', () => {
     expect(pptxScoreboard(files([['a', {}]]))[0].measured).toContain('encrypted: not reported, legacy .ppt: not reported');
   });
 
+  it('meets L13 with refused parts, prints both counts and the file, and says what the verdict does not cover', () => {
+    const ledger = (over: Partial<ReportFile['ledger'] & object>) => ({ mapped: 3, opaque: 0, dropped: 0, unaccounted: 0, refused: 0, total: 3, unaccountedParts: [], ...over });
+    const rows = pptxScoreboard(files([['a', { ledger: ledger({}) }], ['edge-no-presentation', { ledger: ledger({ mapped: 0, refused: 26, total: 26 }) }]]));
+    expect(rows[2].status).toBe('met');
+    expect(rows[2].measured).toContain('0 of 29 parts unaccounted in 0 of 2 files (3 mapped, 0 opaque, 0 dropped); refused 26 parts in 1 file (edge-no-presentation, refused by design)');
+    expect(rows[2].measured).toContain('text parity 100% is checked in the model goldens and mapping >= 95% is not measured');
+  });
+
+  it('does not meet L13 for a file that failed without being expected to: its parts stay unaccounted beside the refused ones', () => {
+    const ledger = (over: Partial<ReportFile['ledger'] & object>) => ({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 0, total: 0, unaccountedParts: [], ...over });
+    const rows = pptxScoreboard(files([['edge-no-presentation', { ledger: ledger({ refused: 26, total: 26 }) }], ['broken', { ledger: ledger({ unaccounted: 5, total: 5 }) }]]));
+    expect(rows[2].status).toBe('not-met');
+    expect(rows[2].measured).toContain('5 of 31 parts unaccounted in 1 of 2 files');
+    expect(rows[2].measured).toContain('refused 26 parts in 1 file (edge-no-presentation, refused by design)');
+  });
+
   it('meets L13 when nothing is unaccounted', () => {
-    const clean = { mapped: 3, opaque: 0, dropped: 0, unaccounted: 0, total: 3, unaccountedParts: [] };
+    const clean = { mapped: 3, opaque: 0, dropped: 0, unaccounted: 0, total: 3, refused: 0, unaccountedParts: [] };
     expect(pptxScoreboard(files([['a', { ledger: clean }]]))[2].status).toBe('met');
   });
 });

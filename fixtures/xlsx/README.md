@@ -106,9 +106,13 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
 - `unaccounted`: nothing accounts for the part. It is not read and no reported loss covers it: a printer
   settings part in a file whose reported losses do not mention it, or any part of a file the importer could not read
   (below). The number is recorded as is (launch-bar row L8 wants 0; the plan's S2, S6 and X5 take it there).
+- `refused`: the importer refuses the package by design and the manifest entry expects the error (`expectImportError`:
+  `edge-no-workbook`, 4 parts). Nothing was read, so the parts are counted apart from `unaccounted` and the scoreboard
+  prints the refused count and the file names beside the unaccounted count. The goldens carry a `refused` total only
+  for such a file.
 
-If the import throws, nothing reached the model, so `mapped` parts count as `unaccounted` for that file (`dropped`
-stays: the loss report is produced independently). A package that cannot be read at all (truncated zip, OLE stub)
+If the import throws, nothing reached the model, so `mapped` parts count as `refused` for a file whose manifest expects
+the error, and as `unaccounted` for any other file that fails (`dropped` stays: the loss report is produced independently). A package that cannot be read at all (truncated zip, OLE stub)
 has an empty ledger and `package` set to `unreadable` or `ole`.
 
 ### Running and updating

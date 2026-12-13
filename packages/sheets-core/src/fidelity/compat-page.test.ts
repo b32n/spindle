@@ -68,7 +68,7 @@ const richFiles = (): ReportFile[] => [
       opaque: 2,
       dropped: 1,
       unaccounted: 1,
-      unaccountedParts: ['p'],
+      refused: 0, unaccountedParts: ['p'],
     },
     values: {
       status: 'ok',
@@ -84,7 +84,7 @@ const richFiles = (): ReportFile[] => [
       { id: 'xlsx.b', label: 'b', count: 2, effect: 'lost: dropped' },
       { id: 'xlsx.c', label: 'c', count: 1, effect: 'no state word at all' },
     ],
-    ledger: { total: 4, mapped: 4, opaque: 0, dropped: 0, unaccounted: 0, unaccountedParts: [] },
+    ledger: { total: 4, mapped: 2, opaque: 0, dropped: 0, unaccounted: 0, refused: 2, unaccountedParts: [] },
     values: { status: 'ok', compared: 1, matched: 1, mismatched: 0, firstMismatches: [] },
   }),
   file('refused', {
@@ -196,6 +196,7 @@ describe('renderCompatPage', () => {
     expect(page).toContain('| Files with a problem the harness flags | 1 |');
     expect(page).toContain('| Loss items recorded, in all files | 4 |');
     expect(page).toContain('| Package parts in the corpus | 14 |');
+    expect(page).toContain('| …refused with the package, by design | 2 |');
     expect(page).toContain('| …accounted for by nothing | 1 |');
     expect(page).toContain('| Formula results compared with the values saved in the files | 6 |');
     expect(page).toContain('| …different | 1 |');

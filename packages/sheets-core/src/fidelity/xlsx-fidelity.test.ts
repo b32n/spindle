@@ -53,9 +53,22 @@ describe('XLSX fidelity corpus (sheets-core source)', () => {
       });
   });
 
+  it('counts the parts of a refused zip as refused (the manifest expects the error), never as unaccounted, and every other file has none refused', () => {
+    const noWorkbook = run.fixtures.find((f) => f.entry.id === 'edge-no-workbook');
+    expect(noWorkbook?.entry.expectImportError).toBe(true);
+    expect(noWorkbook?.result.ledger.totals).toMatchObject({ refused: 4, unaccounted: 0, mapped: 0, total: 4 });
+    for (const o of run.fixtures) {
+      expect({ id: o.entry.id, unaccounted: o.result.ledger.totals.unaccounted }).toEqual({ id: o.entry.id, unaccounted: 0 });
+      if (o.entry.id !== 'edge-no-workbook') expect(o.result.ledger.totals.refused).toBeUndefined();
+    }
+  });
+
   it('builds a report whose scoreboard rows are the plan rows this run measures', () => {
     const report = toXlsxReport(run);
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L4', 'L5', 'L6', 'L7', 'L8']);
+    const l8 = report.scoreboard.find((r) => r.id === 'L8');
+    expect(l8?.status).toBe('met');
+    expect(l8?.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
     expect(report.files).toHaveLength(committed.length);
   });
 

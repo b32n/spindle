@@ -68,17 +68,29 @@ export function roundtripStats(files: ReportFile[]) {
 /** Ledger tallies over the files that have one. */
 export function ledgerStats(files: ReportFile[]) {
   const ledgers = files.flatMap((f) => (f.ledger ? [f.ledger] : []));
-  const sum = (key: 'mapped' | 'opaque' | 'dropped' | 'unaccounted' | 'total') =>
+  const sum = (key: 'mapped' | 'opaque' | 'dropped' | 'unaccounted' | 'refused' | 'total') =>
     ledgers.reduce((n, l) => n + l[key], 0);
   return {
     files: ledgers.length,
     filesWithUnaccounted: ledgers.filter((l) => l.unaccounted > 0).length,
+    /** The files whose parts are refused by design, by id. */
+    refusedFiles: files.filter((f) => f.ledger && f.ledger.refused > 0).map((f) => f.id),
     mapped: sum('mapped'),
     opaque: sum('opaque'),
     dropped: sum('dropped'),
     unaccounted: sum('unaccounted'),
+    refused: sum('refused'),
     total: sum('total'),
   };
+}
+
+/** The ledger half of a scoreboard row's "measured" text: the unaccounted count and, beside it, the refused count with the files. */
+export function ledgerMeasured(lg: ReturnType<typeof ledgerStats>): string {
+  const refusedIn = lg.refusedFiles.length;
+  return (
+    `${lg.unaccounted} of ${lg.total} parts unaccounted in ${lg.filesWithUnaccounted} of ${lg.files} files (${lg.mapped} mapped, ${lg.opaque} opaque, ${lg.dropped} dropped); ` +
+    `refused ${lg.refused} parts in ${refusedIn} ${refusedIn === 1 ? 'file' : 'files'}${refusedIn > 0 ? ` (${lg.refusedFiles.join(', ')}, refused by design)` : ''}`
+  );
 }
 
 /** Values tallies, over every file or only the given fixture ids. */

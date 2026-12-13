@@ -77,6 +77,7 @@ describe('toReportFile', () => {
     expect(f.ledger).toMatchObject({ mapped: 1, unaccounted: 2, total: 4 });
     expect(f.ledger?.unaccountedParts).toHaveLength(12);
     expect(f.ledger?.unaccountedParts[0]).toBe('u00');
+    expect(f.ledger?.refused).toBe(0);
     expect(f.values).toEqual({
       status: 'ok',
       compared: 3,
@@ -85,6 +86,13 @@ describe('toReportFile', () => {
       cachedOnly: 0,
       firstMismatches: [{ sheet: 'S', cell: 'A1', expected: '1', actual: '2' }],
     });
+  });
+});
+
+describe('toReportFile with a refused package', () => {
+  it('carries the refused count of the ledger, and 0 for a ledger without the key', () => {
+    const refused = result({ ledger: { ...result().ledger, importError: true, totals: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 4, total: 4 }, parts: [] } });
+    expect(toReportFile(outcome('edge-no-workbook', refused)).ledger).toMatchObject({ refused: 4, unaccounted: 0, total: 4 });
   });
 });
 
@@ -129,8 +137,34 @@ describe('xlsxScoreboard', () => {
     });
     expect(row(rows, 'L8')).toMatchObject({ status: 'not-met' });
     expect(row(rows, 'L8')?.measured).toBe(
-      '6 of 12 parts unaccounted in 3 of 3 files (3 mapped, 0 opaque, 3 dropped)'
+      '6 of 12 parts unaccounted in 3 of 3 files (3 mapped, 0 opaque, 3 dropped); refused 0 parts in 0 files'
     );
+  });
+
+  it('meets L8 with refused parts, and prints the unaccounted and the refused counts with the file name', () => {
+    const ledger = (over: Partial<ReportFile['ledger'] & object>) => ({ mapped: 3, opaque: 0, dropped: 0, unaccounted: 0, refused: 0, total: 3, unaccountedParts: [], ...over });
+    const rows = xlsxScoreboard(
+      files([
+        ['a', { ledger: ledger({}) }],
+        ['edge-no-workbook', { importError: 'x', ledger: ledger({ mapped: 0, refused: 4, total: 4 }) }],
+      ])
+    );
+    expect(row(rows, 'L8')).toMatchObject({ status: 'met' });
+    expect(row(rows, 'L8')?.measured).toBe(
+      '0 of 7 parts unaccounted in 0 of 2 files (3 mapped, 0 opaque, 0 dropped); refused 4 parts in 1 file (edge-no-workbook, refused by design)'
+    );
+  });
+
+  it('does not meet L8 for a file that failed without being expected to: its parts stay unaccounted, and the refused file does not hide them', () => {
+    const rows = xlsxScoreboard(
+      files([
+        ['edge-no-workbook', { ledger: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 4, total: 4, unaccountedParts: [] } }],
+        ['broken', { importError: 'boom', ledger: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 5, refused: 0, total: 5, unaccountedParts: ['x'] } }],
+      ])
+    );
+    expect(row(rows, 'L8')?.status).toBe('not-met');
+    expect(row(rows, 'L8')?.measured).toContain('5 of 9 parts unaccounted in 1 of 2 files');
+    expect(row(rows, 'L8')?.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
   });
 
   it('marks rows met when the numbers reach the target', () => {
@@ -147,7 +181,7 @@ describe('xlsxScoreboard', () => {
       dropped: 0,
       unaccounted: 0,
       total: 3,
-      unaccountedParts: [],
+      refused: 0, unaccountedParts: [],
     };
     const rows = xlsxScoreboard(
       files([

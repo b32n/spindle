@@ -1,6 +1,6 @@
 import type { HarnessReport } from '../fidelity-core/harness';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
-import { exceptionStats, ledgerStats, roundtripStats, scoreRow, unmeasuredRow, type ScoreRow } from '../fidelity-core/scoreboard';
+import { exceptionStats, ledgerMeasured, ledgerStats, roundtripStats, scoreRow, unmeasuredRow, type ScoreRow } from '../fidelity-core/scoreboard';
 import { PPTX_KINDS, type PptxResult } from './run';
 
 const MAX_UNACCOUNTED_LISTED = 12;
@@ -20,6 +20,7 @@ export function toReportFile(o: HarnessReport<PptxResult>['fixtures'][number]): 
     roundtrip: r.roundtrip,
     ledger: {
       ...r.ledger.totals,
+      refused: r.ledger.totals.refused ?? 0,
       unaccountedParts: r.ledger.parts
         .filter((p) => p.status === 'unaccounted')
         .map((p) => p.name)
@@ -60,8 +61,8 @@ export function pptxScoreboard(files: ReportFile[]): ScoreRow[] {
     scoreRow(
       'L13',
       area,
-      'Ledger: 0 unaccounted package parts on every file (the text parity check is in the model goldens; element mapping arrives with the picture, table and group readers)',
-      `${lg.unaccounted} of ${lg.total} parts unaccounted in ${lg.filesWithUnaccounted} of ${lg.files} files (${lg.mapped} mapped, ${lg.opaque} opaque, ${lg.dropped} dropped)`,
+      'Ledger: 0 unaccounted package parts on every file (parts of a package the importer refuses by design are counted as refused and reported on their own; the text parity check is in the model goldens; element mapping arrives with the picture, table and group readers)',
+      `${ledgerMeasured(lg)}; text parity 100% is checked in the model goldens and mapping >= 95% is not measured: this row's verdict rests on the unaccounted count alone`,
       '0',
       lg.unaccounted === 0
     ),

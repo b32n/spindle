@@ -1,6 +1,7 @@
 import type { ReportFile } from '../../../../../scripts/fidelity-core/report';
 import {
   exceptionStats,
+  ledgerMeasured,
   ledgerStats,
   percent,
   roundtripStats,
@@ -111,20 +112,58 @@ describe('scoreboard helpers', () => {
       dropped: 2,
       unaccounted: u,
       total: 8 + u,
-      unaccountedParts: [],
+      refused: 0, unaccountedParts: [],
     });
     expect(
       ledgerStats([file('a', { ledger: ledger(0) }), file('b', { ledger: ledger(3) }), file('c')])
     ).toEqual({
       files: 2,
       filesWithUnaccounted: 1,
+      refusedFiles: [],
       mapped: 10,
       opaque: 2,
       dropped: 4,
       unaccounted: 3,
+      refused: 0,
       total: 19,
     });
     expect(ledgerStats([])).toMatchObject({ files: 0, unaccounted: 0 });
+  });
+
+  it('tallies the refused parts and names the files that hold them', () => {
+    const ledger = (refused: number, unaccounted = 0) => ({
+      mapped: 4,
+      opaque: 0,
+      dropped: 0,
+      unaccounted,
+      refused,
+      total: 4 + refused + unaccounted,
+      unaccountedParts: [],
+    });
+    const files = [file('a', { ledger: ledger(0) }), file('r1', { ledger: ledger(4) }), file('r2', { ledger: ledger(2) }), file('c')];
+    expect(ledgerStats(files)).toMatchObject({ files: 3, refused: 6, refusedFiles: ['r1', 'r2'], unaccounted: 0, filesWithUnaccounted: 0, total: 18 });
+    expect(ledgerStats([file('a', { ledger: ledger(0) })]).refusedFiles).toEqual([]);
+  });
+
+  it('prints the unaccounted count and the refused count with the file names, one file or several', () => {
+    const ledger = (refused: number, unaccounted = 0) => ({
+      mapped: 4,
+      opaque: 1,
+      dropped: 2,
+      unaccounted,
+      refused,
+      total: 7 + refused + unaccounted,
+      unaccountedParts: [],
+    });
+    expect(ledgerMeasured(ledgerStats([file('a', { ledger: ledger(0) }), file('edge-no-workbook', { ledger: ledger(4) })]))).toBe(
+      '0 of 18 parts unaccounted in 0 of 2 files (8 mapped, 2 opaque, 4 dropped); refused 4 parts in 1 file (edge-no-workbook, refused by design)'
+    );
+    expect(ledgerMeasured(ledgerStats([file('x', { ledger: ledger(3) }), file('y', { ledger: ledger(2, 1) })]))).toBe(
+      '1 of 20 parts unaccounted in 1 of 2 files (8 mapped, 2 opaque, 4 dropped); refused 5 parts in 2 files (x, y, refused by design)'
+    );
+    expect(ledgerMeasured(ledgerStats([file('a', { ledger: ledger(0) })]))).toBe(
+      '0 of 7 parts unaccounted in 0 of 1 files (4 mapped, 1 opaque, 2 dropped); refused 0 parts in 0 files'
+    );
   });
 
   it('tallies values over all files or a chosen few', () => {

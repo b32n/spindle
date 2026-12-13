@@ -34,7 +34,8 @@ Text files: the delimiter is one of comma, semicolon, tab. Encodings read: UTF-8
 | …mapped to the model | 623 |
 | …kept as written (opaque) | 75 |
 | …dropped on purpose | 13 |
-| …accounted for by nothing | 4 |
+| …refused with the package, by design | 4 |
+| …accounted for by nothing | 0 |
 | Formula results compared with the values saved in the files | 245 |
 | …equal | 245 |
 | …different | 0 |
@@ -48,7 +49,7 @@ Launch-bar rows the harness measures for this format:
 | L5 | Formulas match the file's cached values (probe: the 159 formulas of formulas-core; all files below) | >= 98% | probe 153 of 153 (100.0%); corpus 245 of 245 over 62 files (100.0%) | met |
 | L6 | Number-format display match, codes survive a round trip | >= 98%; >= 95% | needs display strings (the number-format suite); not measurable from the values kind | not-measured |
 | L7 | Round trip: no differences on the corpus | 0 | 1 differences in 1 of 58 round-tripped files; 0 failed, 4 skipped (import error) | not-met |
-| L8 | Ledger: 0 unaccounted package parts on every file | 0 | 4 of 715 parts unaccounted in 1 of 62 files (623 mapped, 75 opaque, 13 dropped) | not-met |
+| L8 | Ledger: 0 unaccounted package parts on every file (parts of a package the importer refuses by design are counted as refused and reported on their own) | 0 | 0 of 715 parts unaccounted in 0 of 62 files (623 mapped, 75 opaque, 13 dropped); refused 4 parts in 1 file (edge-no-workbook, refused by design) | met |
 
 ### PowerPoint (.pptx)
 
@@ -66,7 +67,8 @@ Launch-bar rows the harness measures for this format:
 | …mapped to the model | 1,095 |
 | …kept as written (opaque) | 32 |
 | …dropped on purpose | 3 |
-| …accounted for by nothing | 26 |
+| …refused with the package, by design | 26 |
+| …accounted for by nothing | 0 |
 
 Launch-bar rows the harness measures for this format:
 
@@ -74,7 +76,7 @@ Launch-bar rows the harness measures for this format:
 |---|---|---|---|---|
 | L11 | Safety: bomb, entity, traversal, encrypted, legacy files rejected with a named message under the limits | all rejected | only the stub files are covered so far (the reader rejects them with a named message; the detector reports encrypted: reported, legacy .ppt: reported); the bomb, entity and traversal probes are not in the corpus | not-measured |
 | L12 | Corpus and edge: 0 uncaught exceptions; every edge file ends as its manifest says | 0 | 0 of 39 files | met |
-| L13 | Ledger: 0 unaccounted package parts on every file (the text parity check is in the model goldens; element mapping arrives with the picture, table and group readers) | 0 | 26 of 1156 parts unaccounted in 1 of 39 files (1095 mapped, 32 opaque, 3 dropped) | not-met |
+| L13 | Ledger: 0 unaccounted package parts on every file (parts of a package the importer refuses by design are counted as refused and reported on their own; the text parity check is in the model goldens; element mapping arrives with the picture, table and group readers) | 0 | 0 of 1156 parts unaccounted in 0 of 39 files (1095 mapped, 32 opaque, 3 dropped); refused 26 parts in 1 file (edge-no-presentation, refused by design); text parity 100% is checked in the model goldens and mapping >= 95% is not measured: this row's verdict rests on the unaccounted count alone | met |
 | L14 | Round trip: counts, positions, text, theme equal; opaque parts hash-identical | 0 diffs | 5 differences in 3 of 35 round-tripped files; 0 failed, 4 skipped (import error) | not-met |
 
 ### Word (.docx)

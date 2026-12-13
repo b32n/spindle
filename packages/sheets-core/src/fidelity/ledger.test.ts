@@ -234,3 +234,38 @@ describe('notesDrawings with a relationship that has no type', () => {
     expect([...notesDrawings({ names, xml })]).toEqual([]);
   });
 });
+
+describe('refused parts (the manifest expects the import error)', () => {
+  it('counts a mapped part as refused when the import failed and the refusal is by design, as unaccounted when it is not', () => {
+    expect(classifyPart('xl/workbook.xml', { ...base, importFailed: true, refusedByDesign: true })).toEqual({
+      name: 'xl/workbook.xml',
+      status: 'refused',
+      rule: 'workbook',
+    });
+    expect(classifyPart('xl/workbook.xml', { ...base, importFailed: true, refusedByDesign: false }).status).toBe('unaccounted');
+    expect(classifyPart('xl/workbook.xml', { ...base, importFailed: true }).status).toBe('unaccounted');
+  });
+
+  it('leaves a part alone when the import did not fail, whatever the manifest expects', () => {
+    expect(classifyPart('xl/workbook.xml', { ...base, refusedByDesign: true }).status).toBe('mapped');
+  });
+
+  it('refuses the VML drawing of notes with the package, and still drops or leaves unaccounted what a rule needs a loss id for', () => {
+    const notes = new Set(['xl/drawings/vmlDrawing1.vml']);
+    expect(classifyPart('xl/drawings/vmlDrawing1.vml', { lossIds: [], importFailed: true, refusedByDesign: true, notesDrawings: notes }).status).toBe('refused');
+    expect(classifyPart('xl/media/a.png', { lossIds: ['xlsx.images'], importFailed: true, refusedByDesign: true }).status).toBe('dropped');
+    // nothing covers it: refused is for the parts a successful import would have read, not a way to hide the rest
+    expect(classifyPart('xl/media/a.png', { lossIds: [], importFailed: true, refusedByDesign: true }).status).toBe('unaccounted');
+    expect(classifyPart('', { ...base, importFailed: true, refusedByDesign: true }).status).toBe('unaccounted');
+  });
+
+  it('totals the refused parts, and leaves the key out of a ledger that has none', () => {
+    const names = ['[Content_Types].xml', '_rels/.rels', 'docProps/app.xml'];
+    const refused = buildLedger({ parts: { kind: 'zip', names }, lossIds: [], importFailed: true, refusedByDesign: true });
+    expect(refused.totals).toEqual({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 3, total: 3 });
+    expect(refused.parts.every((p) => p.status === 'refused')).toBe(true);
+    const unexpected = buildLedger({ parts: { kind: 'zip', names }, lossIds: [], importFailed: true });
+    expect(unexpected.totals).toEqual({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 3, total: 3 });
+    expect('refused' in unexpected.totals).toBe(false);
+  });
+});

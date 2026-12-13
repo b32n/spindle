@@ -116,6 +116,8 @@ export interface LedgerTotals {
   opaque: number;
   dropped: number;
   unaccounted: number;
+  /** Parts of a package the importer refuses by design (the manifest expects the import error). Left out of a snapshot when 0, so the goldens of the files that import do not change. */
+  refused?: number;
   total: number;
 }
 

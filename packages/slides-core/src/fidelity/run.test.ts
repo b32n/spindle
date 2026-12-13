@@ -91,6 +91,30 @@ describe('runPptxFixture without an importer', () => {
   });
 });
 
+describe('runPptxFixture and the refusal the manifest expects', () => {
+  it('counts the parts of a refused package as refused when the manifest expects the error, and as unaccounted when it does not', async () => {
+    const refused = await runPptxFixture(detectOnlyApi, await minimalDeck(), true);
+    expect(refused.ledger.totals).toEqual({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 1, refused: 2, total: 3 }); // the media part has no covering loss id: still unaccounted
+    const other = await runPptxFixture(detectOnlyApi, await minimalDeck());
+    expect(other.ledger.totals).toEqual({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 3, total: 3 });
+  });
+
+  it('gives the adapter the manifest entry: only a file that expects the error is refused', async () => {
+    const adapter = pptxAdapter(detectOnlyApi);
+    const entry = (expectImportError?: boolean) =>
+      ({ id: 'x', filename: 'x.pptx', title: 't', source: { tool: 't', os: 'o' }, license: 'l', constructs: [], notes: '', expectImportError }) as Parameters<typeof adapter.run>[1];
+    expect((await adapter.run(await minimalDeck(), entry(true))).ledger.totals).toMatchObject({ refused: 2, unaccounted: 1 });
+    expect((await adapter.run(await minimalDeck(), entry(false))).ledger.totals).toMatchObject({ unaccounted: 3 });
+    expect((await adapter.run(await minimalDeck(), entry())).ledger.totals).toMatchObject({ unaccounted: 3 });
+  });
+
+  it('does not refuse anything in a deck that imports, even when the manifest expects an error', async () => {
+    const result = await runPptxFixture(withImporter(), await minimalDeck(), true);
+    expect(result.model.importError).toBeNull();
+    expect(result.ledger.totals.refused).toBeUndefined();
+  });
+});
+
 describe('runPptxFixture with the io reader', () => {
   it('imports a deck and round-trips it through the writer', async () => {
     const result = await runPptxFixture(sourceApi, await minimalDeck());

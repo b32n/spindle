@@ -285,7 +285,7 @@ describe('formatMarkdown', () => {
             dropped: 2,
             unaccounted: 3,
             total: 10,
-            unaccountedParts: ['docProps/app.xml'],
+            refused: 0, unaccountedParts: ['docProps/app.xml'],
           },
           values: {
             status: 'ok',
@@ -305,7 +305,7 @@ describe('formatMarkdown', () => {
             dropped: 0,
             unaccounted: 0,
             total: 0,
-            unaccountedParts: [],
+            refused: 0, unaccountedParts: [],
           },
           values: {
             status: 'skipped-import-error',
@@ -324,9 +324,11 @@ describe('formatMarkdown', () => {
     expect(md).toContain('| 0/0 | skipped-import-error |');
     expect(md).toContain('| `plain` | ok | 0 | 0 | clean |  |  | match | match |');
     expect(md).toContain(
-      'Package ledger: 5 mapped, 0 opaque, 2 dropped, **3 unaccounted** of 10 parts.'
+      'Package ledger: 5 mapped, 0 opaque, 2 dropped, 0 refused by design, **3 unaccounted** of 10 parts.'
     );
     expect(md).toContain('Unaccounted: `docProps/app.xml`');
+    const refusedMd = formatMarkdown(report([file('r', { ledger: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 4, total: 4, unaccountedParts: [] } })]), { maxMismatches: 1 });
+    expect(refusedMd).toContain('Package ledger: 0 mapped, 0 opaque, 0 dropped, 4 refused by design, **0 unaccounted** of 4 parts.');
     expect(md).toContain(
       'Values (engine recalculation vs cached values): ok; 4 compared, 3 matched, **1 mismatched**.'
     );
@@ -350,7 +352,7 @@ describe('formatMarkdown', () => {
             dropped: 0,
             unaccounted: 0,
             total: 1,
-            unaccountedParts: [],
+            refused: 0, unaccountedParts: [],
           },
         }),
       ])

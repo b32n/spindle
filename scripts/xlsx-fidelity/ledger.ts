@@ -7,6 +7,8 @@
  *   opaque       the part is kept byte-for-byte and written back on export (S15): the workbook's graph of kept parts names it
  *                (`isOpaque`), and it wins over every rule below.
  *   dropped      the part is not imported and the loss report says so: a loss id covers it (`loss` lists the ids).
+ *   refused      the package is refused on import by design (the manifest expects the import error): nothing was read, so its parts
+ *                are counted apart from `unaccounted` and reported on their own line. Only a file whose manifest entry expects the error.
  *   unaccounted  nothing accounts for the part: it is not read and no reported loss covers it. The count is
  *                recorded as is (plan row L8 wants 0). A part no rule knows is covered by the detector's
  *                catch-all `xlsx.package.unaccountedParts`, so it is `dropped` rather than silent.
@@ -19,7 +21,7 @@
 import { relationshipTargets, type OoxmlParts } from '../fidelity-core/ooxml-package';
 import type { LedgerTotals } from '../fidelity-core/types';
 
-export type PartStatus = 'mapped' | 'opaque' | 'dropped' | 'unaccounted';
+export type PartStatus = 'mapped' | 'opaque' | 'dropped' | 'refused' | 'unaccounted';
 
 export interface LedgerRule {
   /** Stable name of the rule, recorded next to each part so a golden diff says why a status changed. */
@@ -165,6 +167,8 @@ export interface LedgerInput {
   /** Ids of the loss items reported for the file. */
   lossIds: string[];
   importFailed: boolean;
+  /** The manifest expects the import to fail (`expectImportError`): the parts of that package are `refused` rather than `unaccounted`. A file that fails without being expected to keeps `unaccounted`. */
+  refusedByDesign?: boolean;
   /** Part names stored in the opaque part store (none today). */
   isOpaque?: (name: string) => boolean;
   /** Notes and threaded comment parts that no sheet's relationships name: the importer never reads them (see `unreferencedComments`). */
@@ -173,9 +177,15 @@ export interface LedgerInput {
   notesDrawings?: ReadonlySet<string>;
 }
 
+/** The status of a part that would be `mapped` when the import threw: nothing reached the model, so it is `refused` when the manifest expects the refusal, `unaccounted` when it does not. */
+function readStatus(input: Pick<LedgerInput, 'importFailed' | 'refusedByDesign'>): PartStatus {
+  if (!input.importFailed) return 'mapped';
+  return input.refusedByDesign === true ? 'refused' : 'unaccounted';
+}
+
 export function classifyPart(
   name: string,
-  input: Pick<LedgerInput, 'lossIds' | 'importFailed' | 'isOpaque' | 'unreferenced' | 'notesDrawings'>
+  input: Pick<LedgerInput, 'lossIds' | 'importFailed' | 'refusedByDesign' | 'isOpaque' | 'unreferenced' | 'notesDrawings'>
 ): LedgerPart {
   if (input.isOpaque?.(name)) return { name, status: 'opaque', rule: 'opaque' };
   const rule = LEDGER_RULES.find((r) => r.match.test(name));
@@ -186,9 +196,9 @@ export function classifyPart(
       ? { name, status: 'dropped', rule: rule.id, loss: [CATCH_ALL] }
       : { name, status: 'unaccounted', rule: rule.id };
   }
-  if (rule.id === 'vmlDrawing' && input.notesDrawings?.has(name)) return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
+  if (rule.id === 'vmlDrawing' && input.notesDrawings?.has(name)) return { name, status: readStatus(input), rule: rule.id };
   if (rule.outcome === 'mapped')
-    return { name, status: input.importFailed ? 'unaccounted' : 'mapped', rule: rule.id };
+    return { name, status: readStatus(input), rule: rule.id };
   const covering = rule.outcome.dropped.filter((id) => input.lossIds.includes(id));
   if (covering.length === 0) return { name, status: 'unaccounted', rule: rule.id };
   return { name, status: 'dropped', rule: rule.id, loss: [covering[0]] };
@@ -224,6 +234,7 @@ export function notesDrawings(parts: Pick<OoxmlParts, 'names' | 'xml'>): Set<str
 export function buildLedger(input: LedgerInput): LedgerSnapshot {
   const parts = [...input.parts.names].sort().map((n) => classifyPart(n, input));
   const count = (s: PartStatus) => parts.filter((p) => p.status === s).length;
+  const refused = count('refused');
   return {
     package: input.parts.kind,
     importError: input.importFailed,
@@ -232,6 +243,8 @@ export function buildLedger(input: LedgerInput): LedgerSnapshot {
       opaque: count('opaque'),
       dropped: count('dropped'),
       unaccounted: count('unaccounted'),
+      // only when there is one: the goldens of the files that import carry no `refused` key
+      ...(refused > 0 ? { refused } : {}),
       total: parts.length,
     },
     parts,

@@ -98,7 +98,7 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
 - `mapped`: the part is something the importer will read (presentation, slides, layouts, masters, themes, pictures) or
   package plumbing the export rebuilds (`[Content_Types].xml`, every `.rels`, `docProps/`, presentation and view
   properties, the table style list, printer settings). When the import fails (the four rejected files) the `mapped`
-  parts turn into `unaccounted`. A `mapped` part is one the reader reads; what it takes from a slide or layout grows
+  parts turn into `refused` (the manifest expects the error) or, for a file that fails without that expectation, `unaccounted`. A `mapped` part is one the reader reads; what it takes from a slide or layout grows
   over the K9 PRs, and the loss ids say what is still not carried.
   Rules are path-based, so a comments part or notes page that no slide points at (an orphan) is `mapped` here while the
   loss detector reports it as `lost`; the loss report is the authority for those parts.
@@ -109,8 +109,12 @@ Every part (zip entry) of the input gets exactly one status, decided by the firs
   `pptx.embeddedObjects`, `pptx.ink`, `pptx.macros`, `pptx.signatures`); the covering id is listed. A
   part no rule names (custom XML, tags, embedded fonts) is covered by the detector's catch-all
   `pptx.package.unaccountedParts`, which lists it.
+- `refused`: the importer refuses the package by design and the manifest entry expects the error
+  (`edge-no-presentation`, 26 parts). Nothing was read, so the parts are counted apart from `unaccounted` and the
+  scoreboard prints the refused count and the file names beside the unaccounted count. The goldens carry a `refused`
+  total only for such a file.
 - `unaccounted`: nothing accounts for the part (launch-bar row L13 wants 0; the plan's K9 to K15 take it there). Today
-  that is every part of the rejected files, plus any covered part whose loss id the detector did not report (for
+  that is any covered part whose loss id the detector did not report (for
   example a chart part when the detector found no chart).
 
 A package that cannot be read at all (truncated zip) has an empty ledger and `package` set to `unreadable`; an OLE
@@ -132,7 +136,7 @@ PPTX_FIDELITY_UPDATE=1 npm test -w @b32nio/spindle-slides-core -- fidelity   # s
 
 The report ends with the launch-bar scoreboard (plan 7.3): L12 (no uncaught exception; every edge file ends as its
 manifest says) is measured, L11 only covers the stub files and L14 says "not measurable yet" until the writer exists, L13
-shows the ledger (today 26 of 1,156 parts unaccounted: the package that has no presentation part and is rejected).
+shows the ledger (today 0 of 1,156 parts unaccounted, and 26 parts refused by design in `edge-no-presentation`, the package that has no presentation part and is rejected).
 
 ## Review pack and benchmark (K17, local only)
 

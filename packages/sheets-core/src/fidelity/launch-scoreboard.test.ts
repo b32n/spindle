@@ -51,6 +51,8 @@ import {
   type LaunchIo,
 } from '../../../../scripts/launch/scoreboard';
 
+import { xlsxScoreboard } from '../../../../scripts/xlsx-fidelity/report';
+
 const root = path.resolve(__dirname, '../../../..');
 
 const file = (id: string, over: Partial<ReportFile> = {}): ReportFile => ({
@@ -364,12 +366,12 @@ describe('the scoreboard', () => {
   const inputs = (over: Partial<Inputs> = {}): Inputs => ({
     reports: {
       xlsx: report(
-        [file('f', { roundtrip: { status: 'ok', diff: { total: 1 } } as ReportFile['roundtrip'], ledger: { total: 2, mapped: 1, opaque: 0, dropped: 0, unaccounted: 1, unaccountedParts: ['p'] } }), file('g'), file('h', { roundtrip: { status: 'skipped-import-error', diff: null } as ReportFile['roundtrip'], ledger: { total: 1, mapped: 1, opaque: 0, dropped: 0, unaccounted: 0, unaccountedParts: [] } })],
+        [file('f', { roundtrip: { status: 'ok', diff: { total: 1 } } as ReportFile['roundtrip'], ledger: { total: 2, mapped: 1, opaque: 0, dropped: 0, unaccounted: 1, refused: 0, unaccountedParts: ['p'] } }), file('g'), file('h', { roundtrip: { status: 'skipped-import-error', diff: null } as ReportFile['roundtrip'], ledger: { total: 1, mapped: 1, opaque: 0, dropped: 0, unaccounted: 0, refused: 0, unaccountedParts: [] } })],
         [board('L4', 'met'), board('L5', 'met', 'probe'), board('L7', 'not-met', '1 differences'), board('L8', 'not-met', '1 unaccounted')]
       ),
       pptx: report(
         [
-          file('p', { ledger: { total: 2, mapped: 2, opaque: 0, dropped: 0, unaccounted: 2, unaccountedParts: [] } }),
+          file('p', { ledger: { total: 2, mapped: 2, opaque: 0, dropped: 0, unaccounted: 2, refused: 0, unaccountedParts: [] } }),
           file('q', { roundtrip: { status: 'ok', diff: { total: 1 } } as ReportFile['roundtrip'] }),
           file('r', { roundtrip: { status: 'skipped-import-error', diff: null } as ReportFile['roundtrip'] }),
         ],
@@ -412,6 +414,32 @@ describe('the scoreboard', () => {
     expect(rows.L12).toMatchObject({ status: 'not measured', measured: 'm' });
     expect(rows.L13.measured).toBe('m (p)');
     expect(rows.L14).toMatchObject({ status: 'not met', measured: 'm (q)' });
+  });
+
+  it('prints the unaccounted count and the refused count with the file names for L8, from the harness rows themselves', () => {
+    const ledger = (over: Partial<NonNullable<ReportFile['ledger']>>) => ({ mapped: 3, opaque: 0, dropped: 0, unaccounted: 0, refused: 0, total: 3, unaccountedParts: [], ...over });
+    const xlsxFiles = [file('a', { ledger: ledger({}) }), file('edge-no-workbook', { importError: 'x', ledger: ledger({ mapped: 0, refused: 4, total: 4 }) })];
+    const base = inputs();
+    const rows = byId({
+      ...base,
+      reports: { ...base.reports, xlsx: report(xlsxFiles, xlsxScoreboard(xlsxFiles)) },
+    });
+    expect(rows.L8.status).toBe('met');
+    expect(rows.L8.measured).toContain('0 of 7 parts unaccounted');
+    expect(rows.L8.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
+    expect(renderScoreboard([rows.L8])).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
+  });
+
+  it('keeps L8 not met, and names the file, when a file that was not expected to fail has unaccounted parts', () => {
+    const ledger = (over: Partial<NonNullable<ReportFile['ledger']>>) => ({ mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 0, total: 0, unaccountedParts: [], ...over });
+    const xlsxFiles = [file('edge-no-workbook', { ledger: ledger({ refused: 4, total: 4 }) }), file('broken', { ledger: ledger({ unaccounted: 2, total: 2 }) })];
+    const base = inputs();
+    const rows = byId({
+      ...base,
+      reports: { ...base.reports, xlsx: report(xlsxFiles, xlsxScoreboard(xlsxFiles)) },
+    });
+    expect(rows.L8.status).toBe('not met');
+    expect(rows.L8.measured).toMatch(/\(broken\)$/);
   });
 
   it('says a harness row is missing rather than guessing it', () => {
