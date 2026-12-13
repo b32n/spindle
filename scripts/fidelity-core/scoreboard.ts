@@ -218,27 +218,36 @@ export interface CitedTest {
 }
 
 /**
- * Per-item loss check tallies (launch row L8). Any finding makes `met` false. With none, `met` is true only when every loss id that occurs in
- * the loss reports of the files is covered by evidence: `claimed` (a claim reads its construct from the package) or a cited unit test that is found
- * in its file (`tests`). An id that occurs and has neither is a report item nothing checks against its source, and the row is then not measured
- * (`met` undefined), as it is when no file had a construct to check or when a cited test is gone. A finding is a construct missing from its file's
- * report, one in it with the wrong state word, or an item with no construct behind it.
+ * Per-item loss check tallies (launch row L8), over the two reports a file has: the inspect report (`loss`, the one of the goldens) and the import
+ * report (`importLoss`, what the import itself returns: the detector's items and the ones only the import tells). Any finding in either makes `met`
+ * false. With none, `met` is true only when every loss id that occurs in either report of the files is covered by evidence: `claimed` (a claim reads
+ * its construct from the package) or a cited unit test that is found in its file (`tests`). An id that occurs and has neither is a report item
+ * nothing checks against its source, and the row is then not measured (`met` undefined), as it is when no file had a construct to check or when a
+ * cited test is gone. A finding is a construct missing from its file's report, one in it with the wrong state word, or an item with no construct
+ * behind it. `candidateOnly` lists the items (file and id) that were read against a candidate in the package and not against the construct itself.
  *
- * `catalogue` is every loss id the code can report for the format, `claimed` the ids the claims cover and `tests` the cited tests; all are given, not typed here.
+ * `catalogue` is every loss id the code can report for the format, `claimed` the ids the claims cover, `tests` the cited tests and `importClaimed` the ids whose construct is also looked up in the import report; all are given, not typed here.
  */
-export function lossCheckStats(files: ReportFile[], claimed: readonly string[], catalogue: readonly string[], tests: readonly CitedTest[] = []) {
-  const checks = files.flatMap((f) => (f.lossCheck ? [{ id: f.id, c: f.lossCheck }] : []));
+export function lossCheckStats(files: ReportFile[], claimed: readonly string[], catalogue: readonly string[], tests: readonly CitedTest[] = [], importClaimed: readonly string[] = []) {
+  const checks = files.flatMap((f) => [
+    ...(f.lossCheck ? [{ id: f.id, c: f.lossCheck }] : []),
+    ...(f.importLossCheck ? [{ id: `${f.id} (import report)`, c: f.importLossCheck }] : []),
+  ]);
   const findings = checks.flatMap(({ id, c }) => c.findings.map((f) => ({ file: id, ...f })));
   const checked = checks.reduce((n, { c }) => n + c.checked, 0);
   const byClaim = new Set(claimed);
   const cited = tests.filter((t) => t.found);
   const byTest = new Set(cited.map((t) => t.id));
   const covered = new Set([...byClaim, ...byTest]);
-  const items = files.flatMap((f) => f.loss);
+  const inspectItems = files.flatMap((f) => f.loss);
+  const importItems = files.flatMap((f) => f.importLoss ?? []);
+  const items = [...inspectItems, ...importItems];
   const occurring = [...new Set(items.map((i) => i.id))].sort();
+  const inspectIds = new Set(inspectItems.map((i) => i.id));
   const unclaimed = occurring.filter((id) => !covered.has(id));
   return {
-    files: checks.length,
+    files: files.filter((f) => f.lossCheck).length,
+    importFiles: files.filter((f) => f.importLossCheck).length,
     checked,
     reported: checks.reduce((n, { c }) => n + c.reported, 0),
     absent: findings.filter((f) => f.problem === 'absent'),
@@ -247,11 +256,18 @@ export function lossCheckStats(files: ReportFile[], claimed: readonly string[], 
     catalogue: catalogue.length,
     claimed: catalogue.filter((id) => covered.has(id)).length,
     occurring: occurring.length,
+    /** The ids whose construct is looked up in the import report as well (the claims made for it). */
+    importClaimed: [...importClaimed],
+    /** The occurring ids that only the import report has. */
+    importOnly: occurring.filter((id) => !inspectIds.has(id)),
     /** The occurring ids by the kind of evidence that covers each (a claim first). */
     byClaim: occurring.filter((id) => byClaim.has(id)),
     byTest: cited.filter((t) => !byClaim.has(t.id) && occurring.includes(t.id)),
     missingTests: tests.filter((t) => !t.found),
+    inspectItems: inspectItems.length,
+    importItems: importItems.length,
     reportItems: items.length,
+    candidateOnly: [...new Set(checks.flatMap(({ id, c }) => (c.candidateOnly ?? []).map((i) => `${id.replace(' (import report)', '')}: ${i}`)))].sort(),
     unclaimed,
     unclaimedItems: items.filter((i) => !covered.has(i.id)).length,
     met: findings.length > 0 ? false : checked === 0 || unclaimed.length > 0 ? undefined : true,
@@ -260,7 +276,9 @@ export function lossCheckStats(files: ReportFile[], claimed: readonly string[], 
 
 export function lossCheckMeasured(lc: ReturnType<typeof lossCheckStats>): string {
   const scope =
-    'scope: every loss id that occurs on the corpus has one kind of evidence. A corpus claim finds the construct in the package by rules of the harness\'s own (part names, element and attribute names, the cell formats the sheets use, the function names of formulas against the editor\'s function catalogue, the limits the catalogue documents), and not by the loss detector, and looks it up in the report of its file; ' +
+    'scope: two reports are read for each file, the inspect report (inspectXlsx with every detail: the one of the goldens) and the import report (what importFromXlsx returns: the detector\'s items of the import dialog and the items only the import tells). ' +
+    'Every loss id that occurs in either has one kind of evidence. A corpus claim finds the construct in the package by rules of the harness\'s own (part names, element and attribute names, the relationships between parts, the cell formats the sheets use, the function names of formulas against the editor\'s function catalogue, the limits the catalogue documents), and not by the loss detector or the importer, and looks it up in the report; ' +
+    'for the inspect report both ways (a construct in the package must be in the report, an item in the report must have a construct or a candidate in the package), for the import report the ids of the claims made for it (' + `${lc.importClaimed.join(', ')}; ${lc.importOnly.length > 0 ? `of them ${lc.importOnly.join(', ')} occur only in the import reports` : 'none of them occurs only in the import reports'}` + ') both ways and every other item of it one way (it must have its construct and its state word), because the import report does not carry the ids the inspect report adds at full detail; ' +
     'where an item depends on what the editor\'s parser accepts (a formula nested deeper than it reads, a name that uses a name it cannot calculate) the claim finds the cases the file shows (an unknown function, a table reference, another workbook) and reads the other items against a candidate in the package (a rule, a validation, a name, a formula) only; ' +
     'a unit test is cited where the decision is a cost model the package cannot show (what an SVG or a chart costs to paint), the scoreboard finds the named test in its file, and a corpus check still tells an item for which the package holds no candidate';
   if (lc.checked === 0 && lc.met === undefined) return `every lost or kept item appears in the loss report with its state: not measured (no file has a construct the check looks for); ${scope}`;
@@ -274,16 +292,18 @@ export function lossCheckMeasured(lc: ReturnType<typeof lossCheckStats>): string
       ? `every loss id that occurs on the corpus has evidence; ${evidence}`
       : `${lc.unclaimed.length} loss ids occur on the corpus without evidence (${lc.unclaimedItems} of ${lc.reportItems} report items): ${lc.unclaimed.join(', ')}; ${evidence}`;
   const gone = lc.missingTests.length > 0 ? `; ${lc.missingTests.length} cited unit tests not found in their file: ${lc.missingTests.map((t) => `${t.id}: ${t.file}, "${t.test}"`).join('; ')}` : '';
+  const weak = `${lc.candidateOnly.length} report items are checked only against a candidate in the package and not against an exact construct (${lc.candidateOnly.join(', ')})`;
   return (
-    `every lost or kept item appears in the loss report with its state: ${lc.claimed} of ${lc.catalogue} loss ids are covered by a check (${lc.reported} of ${lc.checked} constructs found in the source packages of ${lc.files} files are in the loss report of their file with a state word the catalogue gives them; ` +
+    `every lost or kept item appears in the loss report with its state: ${lc.claimed} of ${lc.catalogue} loss ids are covered by a check, and ${lc.occurring} loss ids occur in the reports of the corpus (${lc.inspectItems} items of the inspect reports and ${lc.importItems} items of the import reports, ${lc.reportItems} in all); ` +
+    `${lc.reported} of ${lc.checked} constructs found in the source packages of ${lc.files} files are in the loss report of their file with a state word the catalogue gives them (` +
     `${lc.absent.length} missing from the report${lc.absent.length > 0 ? ` (${list(lc.absent)})` : ''}, ${lc.wrongState.length} with another state${lc.wrongState.length > 0 ? ` (${list(lc.wrongState)})` : ''}, ` +
-    `${lc.phantom.length} items in a report with no such construct in the source${lc.phantom.length > 0 ? ` (${list(lc.phantom)})` : ''}${bad === 0 ? '' : `; ${bad} findings`}); ${gap}${gone}; ${scope}`
+    `${lc.phantom.length} items in a report with no such construct in the source${lc.phantom.length > 0 ? ` (${list(lc.phantom)})` : ''}${bad === 0 ? '' : `; ${bad} findings`}); ${gap}${gone}; ${weak}; ${scope}`
   );
 }
 
 /** Loss report items whose effect starts with its state word (`lost`, `approximated` or `kept`), over every file. */
 export function stateStats(files: ReportFile[]) {
-  const items = files.flatMap((f) => f.loss);
+  const items = files.flatMap((f) => [...f.loss, ...(f.importLoss ?? [])]);
   return { items: items.length, withState: items.filter((i) => /^(lost|approximated|kept): \S/.test(i.effect)).length };
 }
 

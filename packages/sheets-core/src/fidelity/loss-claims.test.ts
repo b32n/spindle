@@ -4,7 +4,7 @@ import type { OoxmlParts } from '../../../../scripts/fidelity-core/ooxml-package
 import type { LossItem } from '../../../../scripts/fidelity-core/types';
 import { codeIds, sourceFiles } from '../../../../scripts/launch/loss-ids';
 import { XLSX_FIXTURES_DIR, loadXlsxManifest } from '../../../../scripts/xlsx-fidelity';
-import { CLAIMED_IDS, LOSS_CLAIMS, LOSS_TESTS, SIZE_LIMITS, citedTests, hasTest, lossCheck, stateOf, type LossClaim } from '../../../../scripts/xlsx-fidelity/loss-claims';
+import { CLAIMED_IDS, IMPORT_CLAIMS, LOSS_CLAIMS, LOSS_TESTS, SIZE_LIMITS, citedTests, hasTest, lossCheck, stateOf, type LossClaim } from '../../../../scripts/xlsx-fidelity/loss-claims';
 import { readRepositoryFile } from '../../../../scripts/xlsx-fidelity/report';
 import { LIMITS } from '../../../io/src/xlsx/loss';
 import { MAX_CF_FORMULA_CHARS } from '../conditional-format';
@@ -237,7 +237,7 @@ describe('every claim against a loss report', () => {
   describe.each(CASES)('$id', ({ id, yes, no }) => {
     const c = claimOf(id);
     it('counts the construct as reported when the report has the item with a state the catalogue gives', () => {
-      for (const state of c.states) expect(lossCheck(yes[0], [item(id, `${state}: x`)], ENV, [c])).toEqual({ checked: 1, reported: 1, findings: [] });
+      for (const state of c.states) expect(lossCheck(yes[0], [item(id, `${state}: x`)], ENV, [c])).toEqual({ checked: 1, reported: 1, candidateOnly: [], findings: [] });
     });
 
     it('finds the construct missing from a report without the item, and another state in an item that has one', () => {
@@ -253,7 +253,7 @@ describe('every claim against a loss report', () => {
       const empty = lossCheck(parts(), [item(id, `${c.states[0]}: x`)], ENV, [c]).findings.map((f) => f.problem);
       if (c.exact) expect([phantom, empty]).toEqual([['phantom'], ['phantom']]);
       else expect(empty).toEqual(c.reportable === undefined ? [] : ['phantom']);
-      expect(lossCheck(no[0], [], ENV, [c])).toEqual({ checked: 0, reported: 0, findings: [] });
+      expect(lossCheck(no[0], [], ENV, [c])).toEqual({ checked: 0, reported: 0, candidateOnly: [], findings: [] });
     });
   });
 });
@@ -268,8 +268,8 @@ describe('the ids the package cannot decide', () => {
     for (const [c, p] of [[svg, withSvg], [chart, withChart]] as const) {
       expect(c.necessaryOnly).toBe(true);
       expect(c.found(p, ENV)).toBe(0);
-      expect(lossCheck(p, [], ENV, [c])).toEqual({ checked: 0, reported: 0, findings: [] });
-      expect(lossCheck(p, [item(c.ids[0], 'kept: x')], ENV, [c])).toEqual({ checked: 0, reported: 0, findings: [] });
+      expect(lossCheck(p, [], ENV, [c])).toEqual({ checked: 0, reported: 0, candidateOnly: [], findings: [] });
+      expect(lossCheck(p, [item(c.ids[0], 'kept: x')], ENV, [c])).toEqual({ checked: 0, reported: 0, candidateOnly: [c.ids[0]], findings: [] });
     }
     expect([svg.reportable?.(withSvg, ENV), chart.reportable?.(withChart, ENV)]).toEqual([2, 1]);
   });
@@ -292,7 +292,7 @@ describe('the evidence of the loss ids', () => {
   };
 
   it('is a claim for each id that reads its construct, a cited test for the others, and never twice', () => {
-    expect(CLAIMED_IDS).toEqual(LOSS_CLAIMS.filter((c) => c.necessaryOnly !== true).map((c) => c.ids[0]));
+    expect(CLAIMED_IDS).toEqual([...new Set([...LOSS_CLAIMS, ...IMPORT_CLAIMS].filter((c) => c.necessaryOnly !== true).map((c) => c.ids[0]))]);
     expect(new Set(CLAIMED_IDS).size).toBe(CLAIMED_IDS.length);
     expect(LOSS_TESTS.map((t) => t.id)).toEqual(['xlsx.images.svgOverBudget', 'xlsx.charts.overBudget']);
     expect(LOSS_TESTS.filter((t) => CLAIMED_IDS.includes(t.id))).toEqual([]);
@@ -303,21 +303,91 @@ describe('the evidence of the loss ids', () => {
     expect(citedTests(read).filter((t) => !t.found)).toEqual([]);
   });
 
-  it('finds a test by the start of its title, with any quote, and no other call', () => {
-    const src = ["  it('tells an SVG over the budget, once', async () => {", '  test("a double-quoted one", () => {', '  it(`a template one`, () => {', "  it.skip('a skipped one', () => {", "  // it('a commented one'", "  describe('a described one', () => {", "  it('a (title) with [marks] and a.dot', () => {", "  xit('wrong call', () => {"].join('\n');
-    for (const t of ['tells an SVG over the budget', 'a double-quoted one', 'a template one', 'a (title) with [marks] and a.dot']) expect(hasTest(src, t)).toBe(true);
-    for (const t of ['a skipped one', 'a described one', 'wrong call', 'tells an SVG over the budget, twice', 'a title with marks', 'budget']) expect(hasTest(src, t)).toBe(false);
+  describe('finds a test by its exact title', () => {
+    const src = ["  it('tells an SVG over the budget, once', async () => {", '  test("a double-quoted one", () => {', '  it(`a template one`, () => {', "  describe('a described one', () => {", "  it('a (title) with [marks] and a.dot', () => {", "  it(\n    'a title on its own line', () => {", "  it('it\\'s escaped', () => {"].join('\n');
+
+    it('with any quote, any marks in the title and a break before it', () => {
+      for (const t of ['tells an SVG over the budget, once', 'a double-quoted one', 'a template one', 'a (title) with [marks] and a.dot', 'a title on its own line', "it\\'s escaped"]) expect(hasTest(src, t)).toBe(true);
+    });
+
+    it('and not a title that only starts with the one cited, one that ends with it, or one with other marks', () => {
+      for (const t of ['tells an SVG over the budget', 'tells an SVG over the budget, once, twice', 'over the budget, once', 'a title with marks', 'budget', '']) expect(hasTest(src, t)).toBe(false);
+    });
+
+    it('and no call but `it` and `test`: not it.skip, it.todo, xit, a describe, a method of another name', () => {
+      const other = ["it.skip('a', () => {})", "it.todo('b')", "xit('c', () => {})", "describe('d', () => {})", "obj.it('e', () => {})", "split('f')", "it('g' + 'h')", 'it(variable)', "it('i"].join('\n');
+      for (const t of ['a', 'b', 'c', 'd', 'e', 'f', 'i']) expect(hasTest(other, t)).toBe(false);
+      // a literal that is not closed is no title, a title followed by more text in the literal is no title
+      expect(hasTest("it('i", 'i')).toBe(false);
+      expect(hasTest("it('g' + 'h')", 'g')).toBe(true);
+    });
+
+    it('and not a test that is commented out, by a line comment or a block comment, at the start of a line or after code', () => {
+      const commented = ["// it('line commented', () => {", "  // it('indented line commented', () => {", "foo(); // it('after code', () => {", "/* it('block commented', () => {", "   it('inside a block', () => {}) */", "/** it('doc commented', () => {}) */", "it('the live one', () => {});"].join('\n');
+      for (const t of ['line commented', 'indented line commented', 'after code', 'block commented', 'inside a block', 'doc commented']) expect(hasTest(commented, t)).toBe(false);
+      expect(hasTest(commented, 'the live one')).toBe(true);
+      // a comment that is not closed runs to the end of the text, and a line comment on the last line has no newline
+      expect(hasTest("/* it('open', () => {})", 'open')).toBe(false);
+      expect(hasTest("it('a', 1); // it('last', 2)", 'last')).toBe(false);
+      // a comment that is closed ends there
+      expect(hasTest("/* x */ it('after the block', () => {})", 'after the block')).toBe(true);
+    });
+
+    it('and not a title that is only inside a string, a template or the body text of another test', () => {
+      const text = [
+        "it('the first', () => {",
+        "  const a = \"it('in a double-quoted string', 1)\";",
+        "  const b = 'it(\\'in a quoted string\\', 1)';",
+        "  const c = `it('in a template', 1) ${`it('in a nested template', 1)`} ${{ a: 1 }.a} it('after the code', 1)`;",
+        "  const d = '// it(\\'a comment in a string\\')';",
+        "  const e = '/* it(\\'a block in a string\\') */';",
+        "});",
+        "it('the second', () => {});",
+      ].join('\n');
+      for (const t of ['in a double-quoted string', 'in a quoted string', 'in a template', 'in a nested template', 'after the code', 'a comment in a string', 'a block in a string']) expect(hasTest(text, t)).toBe(false);
+      for (const t of ['the first', 'the second']) expect(hasTest(text, t)).toBe(true);
+      // a template whose code is not closed ends the text
+      expect(hasTest('const s = `a ${ b', 'a')).toBe(false);
+      // a `}` of a block in the code of a template does not close it
+      expect(hasTest("`${ { a: 1 } } it('x', 1)` it('y', 2)", 'y')).toBe(true);
+      expect(hasTest("`${ { a: 1 } } it('x', 1)` it('y', 2)", 'x')).toBe(false);
+    });
+
+    it('as written in the repository: the two tests the scoreboard cites are found, and the same file with either one commented out is not', () => {
+      const file = readFileSync(path.join(__dirname, '../../../../', LOSS_TESTS[0].file), 'utf8');
+      for (const t of LOSS_TESTS) {
+        expect(hasTest(file, t.test)).toBe(true);
+        expect(hasTest(file.replace(`it('${t.test}'`, `// it('${t.test}'`), t.test)).toBe(false);
+        expect(hasTest(file.replace(`it('${t.test}'`, `it.skip('${t.test}'`), t.test)).toBe(false);
+        expect(hasTest(file.replace(`it('${t.test}'`, `it('${t.test} (changed)'`), t.test)).toBe(false);
+      }
+    });
   });
 
   it('marks a cited test that is gone, or whose file is gone, as not found', () => {
     const tests = [{ id: 'a.b', file: 'x/one.test.ts', test: 'does this' }, { id: 'a.c', file: 'x/gone.test.ts', test: 'does that' }, { id: 'a.d', file: 'x/one.test.ts', test: 'does the other' }];
-    const files: Record<string, string> = { 'x/one.test.ts': "it('does this and more', () => {})" };
+    const files: Record<string, string> = { 'x/one.test.ts': "it('does this', () => {})\n// it('does the other', () => {})" };
     expect(citedTests((f) => files[f], tests).map((t) => [t.id, t.found])).toEqual([['a.b', true], ['a.c', false], ['a.d', false]]);
   });
 
   it('has the limits of the catalogue that the editor and the importer apply', () => {
     expect(SIZE_LIMITS).toEqual({ ruleFormulaChars: MAX_DV_FORMULA_CHARS, partBytes: LIMITS.partBytes, cellDataBytes: LIMITS.cellBytes, packageBytes: DEFAULT_IMPORT_LIMITS.maxPackageBytes });
     expect(MAX_CF_FORMULA_CHARS).toBe(MAX_DV_FORMULA_CHARS);
+  });
+
+  it('counts what is over a limit, and what is exactly at it is no item: the package, the cell data of a sheet, the formula of a rule', () => {
+    const size = claimOf('xlsx.package.sizeLimit');
+    const pack = (bytes: number): OoxmlParts => parts({}, [], { raw: { length: bytes } as Uint8Array });
+    expect([size.found(pack(SIZE_LIMITS.packageBytes - 1), ENV), size.found(pack(SIZE_LIMITS.packageBytes), ENV), size.found(pack(SIZE_LIMITS.packageBytes + 1), ENV)]).toEqual([0, 0, 1]);
+    // the cell data of a sheet is read by the report only as what may be told (the sheet is not scanned past it), and the same at the limit
+    const sheet = (bytes: number): OoxmlParts => parts({ [SHEET]: '<worksheet/>' }, [], { sizes: { [SHEET]: { compressed: 1, uncompressed: bytes } } });
+    const may = (p: OoxmlParts): number => size.reportable?.(p, ENV) as number;
+    expect([may(sheet(SIZE_LIMITS.cellDataBytes - 1)), may(sheet(SIZE_LIMITS.cellDataBytes)), may(sheet(SIZE_LIMITS.cellDataBytes + 1))]).toEqual([0, 0, 1]);
+    expect(lossCheck(sheet(SIZE_LIMITS.cellDataBytes), [item('xlsx.package.sizeLimit', 'lost: x')], ENV, [size]).findings.map((f) => f.problem)).toEqual(['phantom']);
+    expect(lossCheck(sheet(SIZE_LIMITS.cellDataBytes + 1), [item('xlsx.package.sizeLimit', 'lost: x')], ENV, [size]).findings).toEqual([]);
+    // a rule formula of exactly the limit is kept, one over is not
+    const rule = (n: number): OoxmlParts => dv('type="custom" sqref="A1"', `<formula1>${'1'.repeat(n)}</formula1>`);
+    expect([size.found(rule(SIZE_LIMITS.ruleFormulaChars), ENV), size.found(rule(SIZE_LIMITS.ruleFormulaChars + 1), ENV)]).toEqual([0, 1]);
   });
 
   it('reads a file of the repository for the scoreboard, and nothing for one that is not there', () => {
@@ -355,12 +425,12 @@ describe('lossCheck', () => {
   const claims = [claimOf('xlsx.pivotTables'), claimOf('xlsx.charts'), claimOf('xlsx.images'), claimOf('xlsx.print.setup')];
 
   it('counts a construct found and reported with its state word as reported', () => {
-    expect(lossCheck(pivots, [item('xlsx.pivotTables', 'kept: stored')], ENV, claims)).toEqual({ checked: 1, reported: 1, findings: [] });
+    expect(lossCheck(pivots, [item('xlsx.pivotTables', 'kept: stored')], ENV, claims)).toEqual({ checked: 1, reported: 1, candidateOnly: [], findings: [] });
   });
 
   it('accepts any of the states the catalogue gives an item', () => {
     const chart = parts({}, ['xl/charts/chart1.xml']);
-    for (const state of ['kept', 'lost']) expect(lossCheck(chart, [item('xlsx.charts', `${state}: x`)], ENV, claims)).toMatchObject({ checked: 1, reported: 1, findings: [] });
+    for (const state of ['kept', 'lost']) expect(lossCheck(chart, [item('xlsx.charts', `${state}: x`)], ENV, claims)).toMatchObject({ checked: 1, reported: 1, candidateOnly: [], findings: [] });
     expect(lossCheck(chart, [item('xlsx.charts', 'approximated: x')], ENV, claims).findings).toHaveLength(1);
   });
 
@@ -368,6 +438,7 @@ describe('lossCheck', () => {
     expect(lossCheck(pivots, [], ENV, claims)).toEqual({
       checked: 1,
       reported: 0,
+      candidateOnly: [],
       findings: [{ construct: 'a pivot table part', id: 'xlsx.pivotTables', problem: 'absent', detail: 'kept' }],
     });
     // another id in the report is no help
@@ -385,22 +456,34 @@ describe('lossCheck', () => {
     expect(lossCheck(parts(), [item('xlsx.pivotTables')], ENV, claims)).toEqual({
       checked: 0,
       reported: 0,
+      candidateOnly: [],
       findings: [{ construct: 'a pivot table part', id: 'xlsx.pivotTables', problem: 'phantom', detail: 'the package has no such construct' }],
     });
-    // print setup is told for settings the rule does not look at (margins, paper size): not exact, so no finding
-    expect(lossCheck(parts(), [item('xlsx.print.setup')], ENV, claims)).toEqual({ checked: 0, reported: 0, findings: [] });
+    // print setup is told for settings the rule does not look at (margins, paper size): not exact, so it is read against the elements that hold them
+    expect(lossCheck(parts({ [SHEET]: '<pageMargins left="1"/>' }), [item('xlsx.print.setup')], ENV, claims)).toEqual({ checked: 0, reported: 0, candidateOnly: ['xlsx.print.setup'], findings: [] });
+    expect(lossCheck(parts(), [item('xlsx.print.setup')], ENV, claims).findings.map((f) => f.problem)).toEqual(['phantom']);
   });
 
   it('reads a picture the editor draws as no loss, and an item for pictures with no image part as a phantom', () => {
     const png = parts({}, ['xl/media/a.png']);
-    expect(lossCheck(png, [], ENV, claims)).toEqual({ checked: 0, reported: 0, findings: [] });
+    expect(lossCheck(png, [], ENV, claims)).toEqual({ checked: 0, reported: 0, candidateOnly: [], findings: [] });
     expect(lossCheck(png, [item('xlsx.images')], ENV, claims).findings).toEqual([]);
     expect(lossCheck(parts(), [item('xlsx.images')], ENV, claims).findings.map((f) => f.problem)).toEqual(['phantom']);
     expect(lossCheck(parts({}, ['xl/media/a.emf']), [], ENV, claims).findings.map((f) => f.problem)).toEqual(['absent']);
   });
 
+  it('names an item read against a candidate and not the construct, and no other', () => {
+    const png = parts({}, ['xl/media/a.png']);
+    expect(lossCheck(png, [item('xlsx.images')], ENV, claims).candidateOnly).toEqual(['xlsx.images']);
+    expect(lossCheck(parts({}, ['xl/media/a.emf']), [item('xlsx.images')], ENV, claims).candidateOnly).toEqual([]);
+    expect(lossCheck(parts(), [item('xlsx.print.setup')], ENV, claims).candidateOnly).toEqual([]);
+    expect(lossCheck(parts({ [SHEET]: '<pageSetup paperSize="9"/>' }), [item('xlsx.print.setup')], ENV, claims).candidateOnly).toEqual(['xlsx.print.setup']);
+    expect(lossCheck(pivots, [item('xlsx.pivotTables')], ENV, claims).candidateOnly).toEqual([]);
+    expect(lossCheck(png, [], ENV, claims).candidateOnly).toEqual([]);
+  });
+
   it('finds nothing in a package with none of the constructs and no items, and does not read other ids', () => {
-    expect(lossCheck(parts(), [item('xlsx.formulas.volatile', 'approximated: x')], ENV, claims)).toEqual({ checked: 0, reported: 0, findings: [] });
+    expect(lossCheck(parts(), [item('xlsx.formulas.volatile', 'approximated: x')], ENV, claims)).toEqual({ checked: 0, reported: 0, candidateOnly: [], findings: [] });
   });
 
   it('reads the first present id of a claim with several, and looks no further', () => {
@@ -411,7 +494,7 @@ describe('lossCheck', () => {
   });
 
   it('is run with every claim by default', () => {
-    expect(lossCheck(ole(true), [item('xlsx.package.encrypted', 'lost: cannot be opened')], ENV)).toEqual({ checked: 1, reported: 1, findings: [] });
+    expect(lossCheck(ole(true), [item('xlsx.package.encrypted', 'lost: cannot be opened')], ENV)).toEqual({ checked: 1, reported: 1, candidateOnly: [], findings: [] });
     expect(lossCheck(ole(true), [], ENV).findings.map((f) => f.id)).toEqual(['xlsx.package.encrypted']);
   });
 });

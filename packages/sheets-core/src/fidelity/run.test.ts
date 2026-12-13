@@ -203,6 +203,18 @@ describe('runXlsxFixture with a scripted API', () => {
     expect(re.roundtrip).toMatchObject({ status: 'reimport-error', error: 'second import broke' });
   });
 
+  it('keeps the loss report the import returns, checks it as well as the inspect report, and has none when the import throws', async () => {
+    const importLoss = { format: 'xlsx', items: [{ id: 'xlsx.hiddenSheets', label: 'H', count: 1, effect: 'approximated: x' }] };
+    const told = await runXlsxFixture(api({ importFromXlsx: async () => ({ warnings: [], loss: importLoss }) }), bytes);
+    expect(told.importLoss).toEqual(importLoss.items);
+    expect(told.loss.items.map((i) => i.id)).toEqual(['xlsx.a', 'xlsx.b']);
+    // the package is no zip, so the claim for the item finds no construct: a phantom, in the import report's check and not the inspect report's
+    expect(told.importLossCheck.findings.map((f) => f.id)).toEqual(['xlsx.hiddenSheets']);
+    expect(told.lossCheck.findings).toEqual([]);
+    const broke = await runXlsxFixture(api({ importFromXlsx: () => Promise.reject(new Error('no')) }), bytes);
+    expect(broke.importLoss).toEqual([]);
+  });
+
   it('carries re-import warnings and an empty diff when the second import matches', async () => {
     let calls = 0;
     const result = await runXlsxFixture(

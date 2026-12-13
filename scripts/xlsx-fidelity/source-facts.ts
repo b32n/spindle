@@ -5,7 +5,7 @@
  * calls the importer or its loss detector. The one thing that is not in the file is the editor's function table, which comes in as an
  * argument (`LossEnv`): it is looked up in the editor's catalogue of functions, a list of its own and not the importer's report.
  */
-import type { OoxmlParts } from '../fidelity-core/ooxml-package';
+import { isWellFormed, type OoxmlParts } from '../fidelity-core/ooxml-package';
 import { unescapeXml } from './values';
 
 /** What the editor knows that a package cannot say: the names of the functions its formula engine has (upper case). */
@@ -229,3 +229,114 @@ export function problemNames(parts: OoxmlParts, env: LossEnv): { leftOut: number
   }
   return out;
 }
+
+// ---- the sheets of the workbook ---------------------------------------------------------------------------------------------------
+
+/** One relationship of the package: the part it is of, its type and target as written, and the part it names (`null` for an external target). */
+interface Relation {
+  id: string;
+  from: string;
+  type: string;
+  target: string;
+  resolved: string | null;
+}
+
+/** A relationship target resolved against the folder of the part its `.rels` describes (an absolute target from the package root; `null` when it climbs out of the package). */
+function resolveTarget(folder: string[], target: string): string | null {
+  const segs = target.startsWith('/') ? [] : [...folder];
+  for (const seg of target.split('/')) {
+    if (seg === '..') {
+      if (segs.pop() === undefined) return null;
+    } else if (seg !== '.' && seg !== '') segs.push(seg);
+  }
+  return segs.join('/');
+}
+
+/** Every relationship of every `.rels` part of the package. */
+function relations(parts: OoxmlParts): Relation[] {
+  const out: Relation[] = [];
+  for (const [name, xml] of Object.entries(parts.xml)) {
+    const m = /^(.*?)_rels\/([^/]*)\.rels$/.exec(name);
+    if (m === null) continue;
+    const from = m[2] === '' ? '' : `${m[1]}${m[2]}`;
+    for (const r of xml.matchAll(/<Relationship\b([^>]*)>/g)) {
+      const target = attrOf(r[1], 'Target') ?? '';
+      const external = attrOf(r[1], 'TargetMode') === 'External';
+      out.push({ id: attrOf(r[1], 'Id') ?? '', from, type: attrOf(r[1], 'Type') ?? '', target, resolved: external ? null : resolveTarget(m[1].split('/').filter(Boolean), target) });
+    }
+  }
+  return out;
+}
+
+const typeEnd = (r: Relation): string => r.type.slice(r.type.lastIndexOf('/') + 1);
+
+/**
+ * Whether every worksheet of the workbook is hidden or the only visible sheets are chart sheets (a workbook needs a worksheet to show): the sheets
+ * of `xl/workbook.xml` by the type of their relationship, a sheet visible unless its `state` says `hidden` or `veryHidden`. A workbook with no
+ * worksheet at all is not this case.
+ */
+export function noVisibleWorksheet(parts: OoxmlParts): boolean {
+  const workbook = parts.xml['xl/workbook.xml'] ?? '';
+  const ids = new Map(relations(parts).filter((r) => r.from === 'xl/workbook.xml').map((r) => [r.id, typeEnd(r)] as const));
+  const worksheets = [...workbook.matchAll(new RegExp(`<${NS}sheet\\b([^>]*)>`, 'g'))]
+    .map((m) => ({ type: ids.get(/\br:id\s*=\s*["']([^"']*)["']/.exec(m[1])?.[1] ?? '') ?? '', hidden: ['hidden', 'veryHidden'].includes(attrOf(m[1], 'state') ?? '') }))
+    .filter((s) => s.type === 'worksheet');
+  return worksheets.length > 0 && worksheets.every((s) => s.hidden);
+}
+
+// ---- kept content that is not valid -----------------------------------------------------------------------------------------------
+
+/** The parts of the kinds the workbook keeps as written: a drawing, a chart, a picture, a table, a pivot table or its cache, an external link, a control. */
+const KEPT_PART = /^xl\/(?:drawings\/[^/]+\.xml|charts\/chart\d*\.xml|media\/[^/]+|tables\/table\d*\.xml|pivotTables\/pivotTable\d*\.xml|pivotCache\/[^/]+\.xml|externalLinks\/externalLink\d*\.xml|ctrlProps\/[^/]+\.xml)$/;
+/** The relationship types (the last word of the type) of the kept kinds. */
+const KEPT_TYPES = new Set(['drawing', 'chart', 'image', 'table', 'pivotTable', 'pivotCacheDefinition', 'pivotCacheRecords', 'externalLink', 'ctrlProp']);
+
+/**
+ * How many kept parts and relationships of a package are not valid, by the rules the catalogue names: a part of a kept kind that no relationship names, a
+ * relationship of a kept kind to a part the package does not have, a drawing that two parts claim, a kept part that is not well-formed, an address a
+ * drawing's relationship gives that is not a safe one, and what needs a macro, an ActiveX control or a data connection (a table with a query table, a
+ * control that is an ActiveX part).
+ */
+export function invalidParts(parts: OoxmlParts): number {
+  const rels = relations(parts);
+  const named = new Set(rels.flatMap((r) => (r.resolved === null ? [] : [r.resolved])));
+  let n = parts.names.filter((name) => KEPT_PART.test(name) && !named.has(name)).length;
+  n += rels.filter((r) => KEPT_TYPES.has(typeEnd(r)) && r.resolved !== null && !parts.names.includes(r.resolved)).length;
+  const claims = new Map<string, Set<string>>();
+  for (const r of rels.filter((r) => typeEnd(r) === 'drawing' && r.resolved !== null)) claims.set(r.resolved as string, (claims.get(r.resolved as string) ?? new Set()).add(r.from));
+  n += [...claims.values()].filter((from) => from.size > 1).length;
+  n += Object.entries(parts.xml).filter(([name, xml]) => KEPT_PART.test(name) && !isWellFormed(xml)).length;
+  n += rels.filter((r) => r.resolved === null && /^xl\/drawings\//.test(r.from) && typeEnd(r) === 'hyperlink' && addressKind(r.target) === 'unsafe').length;
+  n += rels.filter((r) => (typeEnd(r) === 'queryTable' && /^xl\/tables\//.test(r.from)) || (typeEnd(r) === 'control' && /^xl\/activeX\//.test(r.resolved ?? ''))).length;
+  return n;
+}
+
+// ---- kept ranges and anchors ------------------------------------------------------------------------------------------------------
+
+/** Everything that could be what the report tells as invalid: a part of a kept kind or one that holds executable content or a data connection, and a relationship of a kept kind. */
+export const invalidCandidates = (parts: OoxmlParts): number =>
+  parts.names.filter((name) => KEPT_PART.test(name) || /^xl\/(?:activeX|queryTables)\//.test(name)).length + relations(parts).filter((r) => KEPT_TYPES.has(typeEnd(r))).length;
+
+/** The form controls and embedded objects of the sheets (a control whose relationship is a control properties part, an object whose relationship is an embedded part): their anchors stay where the file put them when rows or columns are inserted or deleted. An ActiveX control is not kept and has no anchor. */
+export function controlAnchors(parts: OoxmlParts): number {
+  const rels = relations(parts);
+  let n = 0;
+  for (const [name, xml] of sheetParts(parts)) {
+    const own = new Map(rels.filter((r) => r.from === name).map((r) => [r.id, r] as const));
+    for (const m of xml.matchAll(new RegExp(`<${NS}(control|oleObject)\\b([^>]*)>`, 'g'))) {
+      const rel = own.get(/\br:id\s*=\s*["']([^"']*)["']/.exec(m[2])?.[1] ?? '');
+      if (rel !== undefined && rel.resolved !== null && typeEnd(rel) === (m[1] === 'control' ? 'ctrlProp' : 'oleObject')) n++;
+    }
+  }
+  return n;
+}
+
+/** The kept content a range or an anchor may be told for: controls and embedded objects, and every kind of kept part and range (tables, pivot tables, drawings, sparklines, custom views, protected ranges, extensions). */
+export const keptContent = (parts: OoxmlParts): number =>
+  controlAnchors(parts) +
+  parts.names.filter((name) => KEPT_PART.test(name) && !/^xl\/(?:media|externalLinks)\//.test(name)).length +
+  sheetParts(parts).reduce((n, [, xml]) => n + (xml.match(new RegExp(`<${NS}(?:sparklineGroup|customSheetView|protectedRange)\\b`, 'g'))?.length ?? 0), 0);
+
+/** The formulas of the sheets over the 8,192 characters the importer keeps (the formula is left out and the value kept). */
+export const MAX_FORMULA_CHARS = 8192;
+export const longFormulas = (parts: OoxmlParts): number => sourceFormulas(parts).filter((f) => f.text.length > MAX_FORMULA_CHARS).length;

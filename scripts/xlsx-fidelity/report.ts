@@ -18,7 +18,7 @@ import {
   type ScoreRow,
 } from '../fidelity-core/scoreboard';
 import { formatLossIds } from '../launch/loss-ids';
-import { CLAIMED_IDS, citedTests } from './loss-claims';
+import { CLAIMED_IDS, IMPORT_CLAIMED_IDS, citedTests } from './loss-claims';
 import { XLSX_KINDS, type XlsxResult } from './run';
 
 /** The fixture that holds the plan's 159 probe formulas (row L5's baseline). */
@@ -50,6 +50,8 @@ export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): 
     loss: r.loss.items,
     roundtrip: r.roundtrip,
     lossCheck: r.lossCheck,
+    importLoss: r.importLoss,
+    importLossCheck: r.importLossCheck,
     ledger: {
       ...r.ledger.totals,
       refused: r.ledger.totals.refused ?? 0,
@@ -79,7 +81,7 @@ export function xlsxScoreboard(
   const rt = roundtripStats(files);
   const lg = ledgerStats(files);
   const st = stateStats(files);
-  const lc = lossCheckStats(files, CLAIMED_IDS, catalogue, tests);
+  const lc = lossCheckStats(files, CLAIMED_IDS, catalogue, tests, IMPORT_CLAIMED_IDS);
   const all = valuesStats(files);
   const probe = valuesStats(files, FORMULA_PROBE_IDS);
   const area = 'Sheets';

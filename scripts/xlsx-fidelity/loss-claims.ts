@@ -22,12 +22,18 @@ import type { OoxmlParts } from '../fidelity-core/ooxml-package';
 import type { LossItem } from '../fidelity-core/types';
 import {
   attrOf,
+  controlAnchors,
   functionsOf,
   hasExternalReference,
   hasTableReference,
+  invalidCandidates,
+  invalidParts,
   isOn,
   isUncalculable,
+  keptContent,
   linkAddresses,
+  longFormulas,
+  noVisibleWorksheet,
   problemNames,
   sheetParts,
   sourceFormulas,
@@ -217,8 +223,10 @@ export const LOSS_CLAIMS: readonly LossClaim[] = [
   ),
   claim('xlsx.print.breaks', 'a manual page break', ['kept'], true, (p) => inParts(p, SHEET, /<brk\b/g)),
   claim('xlsx.print.headersFooters', 'a sheet header or footer with text', ['kept'], true, (p) => (inParts(p, SHEET, MAIN_HEADERS) > 0 ? 1 : 0)),
+  // (the item is told too for a paper size, a scale, print options or margins that differ from the model's defaults: the candidate is any of the elements that hold them)
   claim('xlsx.print.setup', 'a landscape or fit-to-page print setup', ['kept'], false, (p) =>
-    inParts(p, SHEET, /<pageSetup\b[^>]*?\borientation\s*=\s*["']landscape["']/g) + inParts(p, SHEET, new RegExp(`<pageSetUpPr\\b[^>]*?${on('fitToPage')}`, 'g'))
+    inParts(p, SHEET, /<pageSetup\b[^>]*?\borientation\s*=\s*["']landscape["']/g) + inParts(p, SHEET, new RegExp(`<pageSetUpPr\\b[^>]*?${on('fitToPage')}`, 'g')),
+    (p) => inParts(p, SHEET, /<(?:pageSetup|pageMargins|printOptions)\b/g)
   ),
   claim('xlsx.dv.crossSheet', 'a data validation in the Excel 2010 form (x14)', ['kept'], true, (p) => inParts(p, SHEET, /<x14:dataValidation\b/g)),
   claim('xlsx.cf.dataBarExt', 'a data bar with Excel 2010 extensions (x14)', ['approximated'], false, (p) => inParts(p, SHEET, /<x14:dataBar\b/g)),
@@ -266,6 +274,29 @@ export const LOSS_CLAIMS: readonly LossClaim[] = [
   candidate('xlsx.charts.overBudget', 'a chart part (the drawing budget decides which are drawn)', ['kept'], partsNamed(/^xl\/charts\/chart\d*\.xml$/)),
 ];
 
+/**
+ * The claims for the loss ids that the import report has and the inspect report does not (`importFromXlsx` returns the detector's items and adds what only the
+ * import knows: a file with every sheet hidden, kept content left out, ranges and anchors that stay, what a limit cut). Each reads the package with rules of
+ * its own (`source-facts.ts`: the relationships between the parts, the sheets of the workbook, the formulas), never the importer.
+ */
+export const IMPORT_CLAIMS: readonly LossClaim[] = [
+  claim('xlsx.hiddenSheets', 'a workbook in which every worksheet is hidden (or the only visible sheets are chart sheets)', ['approximated'], true, (p) => (noVisibleWorksheet(p) ? 1 : 0)),
+  claim(
+    'xlsx.package.invalidParts',
+    'kept content that is not valid: a part no relationship names, a relationship to a part the package lacks, a drawing two parts claim, a kept part that is not well-formed, an unsafe address of a drawing, a table with a query table or a control that is ActiveX',
+    ['lost'],
+    false,
+    invalidParts,
+    (p) => invalidParts(p) + invalidCandidates(p)
+  ),
+  claim('xlsx.package.keptAnchor', 'a form control or an embedded object (its anchor stays where the file put it)', ['kept'], false, controlAnchors, keptContent),
+  // (the formula of a rule over 2,048 characters, a part or a package over its limit, and a formula over 8,192 characters the importer keeps as its value)
+  claim('xlsx.package.sizeLimit', 'a rule formula over 2,048 characters, a formula over 8,192, a part over 64 MiB, a package over 100 MiB', ['lost', 'approximated'], false, (p) => overLimits(p) + longFormulas(p), (p) => overLimits(p) + longFormulas(p) + bigSheets(p)),
+];
+
+/** The claims read against the import report: those of the inspect report, but for the size limit (the import tells more of it), and the ones made for the import. */
+export const IMPORT_CHECKED: readonly LossClaim[] = [...LOSS_CLAIMS.filter((c) => !IMPORT_CLAIMS.some((i) => i.ids[0] === c.ids[0])), ...IMPORT_CLAIMS];
+
 export interface LossFinding {
   /** The construct as the page names it. */
   construct: string;
@@ -282,6 +313,8 @@ export interface LossCheck {
   checked: number;
   /** Of them, in the report with a state word the catalogue gives it. */
   reported: number;
+  /** The ids of the report items that were read against a candidate in the package and not against the construct (an item of a claim that found none, with a candidate behind it). */
+  candidateOnly: string[];
   /** Findings: constructs missing from the report, in it with the wrong state, and items of the report with no construct behind them. */
   findings: LossFinding[];
 }
@@ -289,28 +322,44 @@ export interface LossCheck {
 /** The state word an item starts with: `kept: stored ...` gives `kept`; `undefined` when it starts with none of the three. */
 export const stateOf = (item: LossItem): LossState | undefined => /^(lost|kept|approximated)\b/.exec(item.effect)?.[1] as LossState | undefined;
 
-/** The claims against one file: its package parts and its loss report. */
-export function lossCheck(parts: OoxmlParts, report: readonly LossItem[], env: LossEnv, claims: readonly LossClaim[] = LOSS_CLAIMS): LossCheck {
-  const result: LossCheck = { checked: 0, reported: 0, findings: [] };
+/**
+ * The claims against one report of one file: its package parts and a loss report. `reads` are the claims whose construct is looked up in the report
+ * whether or not it has an item (a construct with no item is a finding); for any other claim an item that is there is read (its state, its construct)
+ * and one that is not is not asked for.
+ */
+export function lossCheck(parts: OoxmlParts, report: readonly LossItem[], env: LossEnv, claims: readonly LossClaim[] = LOSS_CLAIMS, reads: readonly LossClaim[] = claims): LossCheck {
+  const result: LossCheck = { checked: 0, reported: 0, candidateOnly: [], findings: [] };
   for (const c of claims) {
     const items = report.filter((i) => c.ids.includes(i.id));
-    if (c.found(parts, env) > 0) {
+    const present = c.found(parts, env) > 0;
+    if (present && (items.length > 0 || reads.includes(c))) {
       result.checked++;
       const item = items[0];
       const state = item && stateOf(item);
       if (!item) result.findings.push({ construct: c.construct, id: c.ids[0], problem: 'absent', detail: c.states.join(' or ') });
       else if (state === undefined || !c.states.includes(state)) result.findings.push({ construct: c.construct, id: item.id, problem: 'state', detail: `${state ?? 'no state word'} (expected ${c.states.join(' or ')})` });
       else result.reported++;
-    } else if ((c.reportable ?? (c.exact ? c.found : () => 1))(parts, env) === 0 && items.length > 0) result.findings.push({ construct: c.construct, id: items[0].id, problem: 'phantom', detail: 'the package has no such construct' });
+    } else if (!present && items.length > 0) {
+      if ((c.reportable ?? (c.exact ? c.found : () => 1))(parts, env) === 0) result.findings.push({ construct: c.construct, id: items[0].id, problem: 'phantom', detail: 'the package has no such construct' });
+      else result.candidateOnly.push(items[0].id);
+    }
   }
   return result;
 }
+
+/** Both reports of one file against the claims: the inspect report (every claim, both ways) and the import report (the claims made for it both ways, the others for the items it has). */
+export const lossChecks = (parts: OoxmlParts, inspect: readonly LossItem[], imported: readonly LossItem[], env: LossEnv) => ({
+  inspect: lossCheck(parts, inspect, env),
+  import: lossCheck(parts, imported, env, IMPORT_CHECKED, IMPORT_CLAIMS),
+});
 
 /** The kind of evidence that covers a loss id: a claim that reads its construct from the package, or a unit test that exercises it end to end (`LOSS_TESTS`). */
 export type Evidence = 'claim' | 'test';
 
 /** The ids whose claim reads the construct itself (not only a candidate of it). */
-export const CLAIMED_IDS: readonly string[] = LOSS_CLAIMS.filter((c) => c.necessaryOnly !== true).flatMap((c) => c.ids);
+export const CLAIMED_IDS: readonly string[] = [...new Set([...LOSS_CLAIMS, ...IMPORT_CLAIMS].filter((c) => c.necessaryOnly !== true).flatMap((c) => c.ids))];
+/** The ids whose construct is also looked up in the import report. */
+export const IMPORT_CLAIMED_IDS: readonly string[] = IMPORT_CLAIMS.flatMap((c) => c.ids);
 
 /**
  * The loss ids whose decision is a cost model and not a construct of the file (what an SVG or a chart costs to paint, against a budget calibrated on
@@ -318,13 +367,58 @@ export const CLAIMED_IDS: readonly string[] = LOSS_CLAIMS.filter((c) => c.necess
  * and read the report. The scoreboard looks each one up in its file (`citedTests`), so that a test that is renamed or deleted leaves its id uncovered.
  */
 export const LOSS_TESTS: ReadonlyArray<{ id: string; file: string; test: string }> = [
-  { id: 'xlsx.images.svgOverBudget', file: 'packages/io/src/xlsx/loss.test.ts', test: 'tells an SVG over the paint budget at the extent the file gives it' },
-  { id: 'xlsx.charts.overBudget', file: 'packages/io/src/xlsx/loss.test.ts', test: 'tells a chart that the editor would draw read only but whose drawing is over the paint budget' },
+  { id: 'xlsx.images.svgOverBudget', file: 'packages/io/src/xlsx/loss.test.ts', test: 'tells an SVG over the paint budget at the extent the file gives it once for its part, as xlsx.images.svgOverBudget, kept, and counts it as a picture that is not drawn (a small one, a hidden one and a part used twice are not told twice)' },
+  { id: 'xlsx.charts.overBudget', file: 'packages/io/src/xlsx/loss.test.ts', test: 'tells a chart that the editor would draw read only but whose drawing is over the paint budget at the extent the file gives it, once for its part, as xlsx.charts.overBudget, kept (a small chart, a hidden one, a chart the editor does not draw at all and a part used twice are not told twice)' },
 ];
 
-/** Whether a test file has a test (`it` or `test`, with a string title) whose title starts with `title`. */
-export const hasTest = (source: string, title: string): boolean =>
-  new RegExp(`\\b(?:it|test)\\(\\s*(['"\`])${title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).test(source);
+/** The index after the comment or string literal that starts at `from`; `undefined` when what starts there is neither. */
+function skipped(source: string, from: number): number | undefined {
+  const two = source.slice(from, from + 2);
+  if (two === '//') return source.indexOf('\n', from) < 0 ? source.length : source.indexOf('\n', from);
+  if (two === '/*') return source.indexOf('*/', from + 2) < 0 ? source.length : source.indexOf('*/', from + 2) + 2;
+  if (!/['"`]/.test(source[from])) return undefined;
+  for (let i = from + 1; i < source.length; i++) {
+    if (source[i] === '\\') i++;
+    else if (source[i] === source[from]) return i + 1;
+    // the code of a `${}` in a template can hold strings and templates of its own
+    else if (source[from] === '`' && source.slice(i, i + 2) === '${') i = codeEnd(source, i + 2) - 1;
+  }
+  return source.length;
+}
+
+/** The index after the `}` that closes a `${` whose code starts at `from`. */
+function codeEnd(source: string, from: number): number {
+  for (let i = from, depth = 0; i < source.length; ) {
+    const next = skipped(source, i);
+    if (next !== undefined) i = next;
+    else if (source[i] === '}' && depth === 0) return i + 1;
+    else {
+      depth += source[i] === '{' ? 1 : source[i] === '}' ? -1 : 0;
+      i++;
+    }
+  }
+  return source.length;
+}
+
+/**
+ * Whether a test file has a test whose title is exactly `title`: a call of `it` or `test` (not `it.skip`, `it.todo`, `xit` or a method of another name) in the code, with a
+ * string literal for its first argument. Comments and the text of string literals are skipped as the file is read, so a title in a comment, in a string or in the body
+ * of another test is not a test; a title that only starts with `title` is not it either. (A quote inside a regular expression literal is read as the start of a string.)
+ */
+export function hasTest(source: string, title: string): boolean {
+  for (let i = 0; i < source.length; ) {
+    const next = skipped(source, i);
+    const call = next === undefined ? /^(?:it|test)\(\s*(?=['"`])/.exec(source.slice(i, i + 40)) : null;
+    if (next !== undefined) i = next;
+    else if (call !== null && !/[\w$.]/.test(source[i - 1] ?? ' ')) {
+      const start = i + call[0].length;
+      const end = skipped(source, start) as number;
+      if (source.slice(start + 1, end - 1) === title && source[end - 1] === source[start]) return true;
+      i = end;
+    } else i++;
+  }
+  return false;
+}
 
 /** The cited tests with whether each is found in its file (`read` gives the text of a file of the repository, `undefined` when it is not there). */
 export function citedTests(read: (file: string) => string | undefined, tests: typeof LOSS_TESTS = LOSS_TESTS): Array<{ id: string; file: string; test: string; found: boolean }> {

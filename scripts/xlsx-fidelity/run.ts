@@ -6,9 +6,9 @@ import path from 'node:path';
 import { diffValues } from '../fidelity-core/diff';
 import type { HarnessAdapter } from '../fidelity-core/harness';
 import { readParts } from '../fidelity-core/ooxml-package';
-import type { Json, LossSnapshot, RoundtripSnapshot } from '../fidelity-core/types';
+import type { Json, LossItem, LossSnapshot, RoundtripSnapshot } from '../fidelity-core/types';
 import type { WorkbookLike, XlsxEditorApi } from './api';
-import { lossCheck, type LossCheck } from './loss-claims';
+import { lossChecks, type LossCheck } from './loss-claims';
 import { buildLedger, notesDrawings, unreferencedComments, type LedgerSnapshot } from './ledger';
 import {
   countWorkbook,
@@ -37,6 +37,10 @@ export interface XlsxResult {
   values: ValuesSnapshot;
   /** The constructs of the source package against the loss report (launch row L8): measured on every run, not a snapshot kind, so it has no golden. */
   lossCheck: LossCheck;
+  /** The items of the loss report the import returns (the first import of the run: the detector's items and the ones only the import tells), not a snapshot kind. */
+  importLoss: LossItem[];
+  /** The constructs of the source package against the import report: the claims made for what only the import tells both ways, the others for the items it has. */
+  importLossCheck: LossCheck;
 }
 
 /** Repository root and working directory, removed from error messages so the goldens do not depend on the checkout. */
@@ -128,8 +132,10 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array, refu
 
   const workbook = api.createWorkbook();
   let model: ModelSnapshot;
+  let importLoss: LossItem[] = [];
   try {
-    const { warnings } = await api.importFromXlsx(bytes, workbook);
+    const { warnings, loss: told } = await api.importFromXlsx(bytes, workbook);
+    importLoss = told.items;
     model = { importError: null, warnings, workbook: normalizeWorkbook(workbook.getData()) };
   } catch (e) {
     model = { importError: errorMessage(e), warnings: [], workbook: null };
@@ -160,7 +166,7 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array, refu
       parts.kind === 'zip'
         ? compareValues(readFileFormulas(parts), recalculated, importFailed)
         : unreadableValues(),
-    lossCheck: lossCheck(parts, loss.items, { functions: api.functionNames() }),
+    ...((checks) => ({ lossCheck: checks.inspect, importLoss, importLossCheck: checks.import }))(lossChecks(parts, loss.items, importLoss, { functions: api.functionNames() })),
   };
 }
 
@@ -187,7 +193,9 @@ export function crashedResult(message: string): XlsxResult {
       parts: [],
     },
     values: unreadableValues(),
-    lossCheck: { checked: 0, reported: 0, findings: [] },
+    lossCheck: { checked: 0, reported: 0, candidateOnly: [], findings: [] },
+    importLoss: [],
+    importLossCheck: { checked: 0, reported: 0, candidateOnly: [], findings: [] },
   };
 }
 

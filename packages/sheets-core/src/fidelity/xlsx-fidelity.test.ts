@@ -68,16 +68,24 @@ describe('XLSX fidelity corpus (sheets-core source)', () => {
     const report = toXlsxReport(run);
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L4', 'L5', 'L6', 'L7', 'L8']);
     const l8 = report.scoreboard.find((r) => r.id === 'L8');
-    // every part is met: no unaccounted part, a state word on every item, every construct found in a source is in its report, and every loss id that occurs on the corpus has evidence
+    // every part is met: no unaccounted part, a state word on every item, every construct found in a source is in its report, and every loss id that occurs in the inspect report or the import report of the corpus has evidence
     const covered = new Set([...CLAIMED_IDS, ...LOSS_TESTS.map((t) => t.id)]);
-    const occurring = [...new Set(report.files.flatMap((f) => f.loss.map((i) => i.id)))].sort();
+    const inspectIds = new Set(report.files.flatMap((f) => f.loss.map((i) => i.id)));
+    const occurring = [...new Set([...inspectIds, ...report.files.flatMap((f) => (f.importLoss ?? []).map((i) => i.id))])].sort();
     expect(occurring.filter((id) => !covered.has(id))).toEqual([]);
+    // the ids that only the import report tells are the ones the claims for it were made for
+    expect(occurring.filter((id) => !inspectIds.has(id))).toEqual(['xlsx.hiddenSheets', 'xlsx.package.invalidParts', 'xlsx.package.keptAnchor']);
     expect(l8?.status).toBe('met');
     expect(l8?.measured).toContain(`every loss id that occurs on the corpus has evidence; evidence of the ${occurring.length} loss ids that occur on the corpus: ${occurring.filter((id) => CLAIMED_IDS.includes(id)).length} by a corpus claim (`);
-    expect(l8?.measured).toContain('2 by a cited unit test (xlsx.images.svgOverBudget: packages/io/src/xlsx/loss.test.ts, "tells an SVG over the paint budget at the extent the file gives it"; xlsx.charts.overBudget: packages/io/src/xlsx/loss.test.ts, "tells a chart');
+    const items = report.files.reduce((n, f) => n + f.loss.length + (f.importLoss ?? []).length, 0);
+    expect(l8?.measured).toContain(`and ${occurring.length} loss ids occur in the reports of the corpus (`);
+    expect(l8?.measured).toContain(`${items} in all)`);
+    expect(l8?.measured).toMatch(/(\d+) report items are checked only against a candidate in the package and not against an exact construct \(cf-hostile: xlsx\.conditionalFormatting, /);
+    expect(l8?.measured).toContain('names-scopes: xlsx.formulas.cachedOnly');
+    expect(l8?.measured).toContain('2 by a cited unit test (xlsx.images.svgOverBudget: packages/io/src/xlsx/loss.test.ts, "tells an SVG over the paint budget at the extent the file gives it once for its part, as xlsx.images.svgOverBudget, kept, and counts it as a picture that is not drawn (a small one, a hidden one and a part used twice are not told twice)"; xlsx.charts.overBudget: packages/io/src/xlsx/loss.test.ts, "tells a chart');
     expect(l8?.measured).toContain('0 by none');
     expect(l8?.measured).toMatch(/loss report states: (\d+) of \1 items start with their state word/);
-    expect(l8?.measured).toMatch(/\((\d+) of \1 constructs found in the source packages of 62 files are in the loss report of their file with a state word the catalogue gives them; 0 missing from the report, 0 with another state, 0 items in a report with no such construct/);
+    expect(l8?.measured).toMatch(/; (\d+) of \1 constructs found in the source packages of 62 files are in the loss report of their file with a state word the catalogue gives them \(0 missing from the report, 0 with another state, 0 items in a report with no such construct/);
     expect(l8?.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
     expect(report.files).toHaveLength(committed.length);
   });

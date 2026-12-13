@@ -440,7 +440,7 @@ describe('per-item loss check', () => {
     expect(stats([withCheck('a', check(0, 0))]).met).toBeUndefined();
     expect(stats([file('a')]).files).toBe(0);
     expect(lossCheckMeasured(stats([withCheck('a', check(0, 0))]))).toContain(
-      'with its state: not measured (no file has a construct the check looks for); scope: every loss id that occurs on the corpus has one kind of evidence'
+      'with its state: not measured (no file has a construct the check looks for); scope: two reports are read for each file'
     );
   });
 
@@ -452,16 +452,16 @@ describe('per-item loss check', () => {
 
   it('prints the measured part, the findings by file and construct, the gap and the scope', () => {
     const text = lossCheckMeasured(stats([withCheck('a', check(4, 1, [finding('absent', 'a pivot table part'), finding('state'), finding('phantom', 'a slicer part')]), ['xlsx.charts', 'xlsx.richText'])]));
-    expect(text).toContain('2 of 4 loss ids are covered by a check (1 of 4 constructs found in the source packages of 1 files are in the loss report of their file with a state word the catalogue gives them; ');
+    expect(text).toContain('2 of 4 loss ids are covered by a check, and 2 loss ids occur in the reports of the corpus (2 items of the inspect reports and 0 items of the import reports, 2 in all); 1 of 4 constructs found in the source packages of 1 files are in the loss report of their file with a state word the catalogue gives them (');
     expect(text).toContain('1 missing from the report (a: a pivot table part (kept)), 1 with another state (a: a chart part (kept)), 1 items in a report with no such construct in the source (a: a slicer part (kept)); 3 findings); ');
-    expect(text).toContain('1 loss ids occur on the corpus without evidence (1 of 2 report items): xlsx.richText; evidence of the 2 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 0 by a cited unit test, 1 by none; scope: every loss id that occurs on the corpus has one kind of evidence');
+    expect(text).toContain('1 loss ids occur on the corpus without evidence (1 of 2 report items): xlsx.richText; evidence of the 2 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 0 by a cited unit test, 1 by none; 0 report items are checked only against a candidate in the package and not against an exact construct (); scope: two reports are read for each file');
     expect(text).toContain("the function names of formulas against the editor's function catalogue");
     expect(text).toContain('a unit test is cited where the decision is a cost model');
   });
 
   it('says that every id is checked when none is left', () => {
     expect(lossCheckMeasured(stats([withCheck('a', check(1, 1))]))).toContain(
-      '); every loss id that occurs on the corpus has evidence; evidence of the 1 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 0 by a cited unit test, 0 by none; scope'
+      '); every loss id that occurs on the corpus has evidence; evidence of the 1 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 0 by a cited unit test, 0 by none; 0 report items are checked only against a candidate in the package and not against an exact construct (); scope'
     );
   });
 
@@ -474,7 +474,7 @@ describe('per-item loss check', () => {
       expect(lc).toMatchObject({ met: true, unclaimed: [], byClaim: ['xlsx.charts'], missingTests: [] });
       expect(lc.byTest).toEqual([cited('xlsx.images.svgOverBudget')]);
       expect(lossCheckMeasured(lc)).toContain(
-        'evidence of the 2 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 1 by a cited unit test (xlsx.images.svgOverBudget: x/a.test.ts, "tells xlsx.images.svgOverBudget"), 0 by none; scope'
+        'evidence of the 2 loss ids that occur on the corpus: 1 by a corpus claim (xlsx.charts), 1 by a cited unit test (xlsx.images.svgOverBudget: x/a.test.ts, "tells xlsx.images.svgOverBudget"), 0 by none; 0 report items are checked only against a candidate in the package and not against an exact construct (); scope'
       );
     });
 
@@ -482,7 +482,7 @@ describe('per-item loss check', () => {
       const lc = stats(files, [cited('xlsx.images.svgOverBudget', false)]);
       expect(lc).toMatchObject({ met: undefined, unclaimed: ['xlsx.images.svgOverBudget'], byTest: [] });
       expect(lc.missingTests).toEqual([cited('xlsx.images.svgOverBudget', false)]);
-      expect(lossCheckMeasured(lc)).toContain('; 1 cited unit tests not found in their file: xlsx.images.svgOverBudget: x/a.test.ts, "tells xlsx.images.svgOverBudget"; scope');
+      expect(lossCheckMeasured(lc)).toContain('; 1 cited unit tests not found in their file: xlsx.images.svgOverBudget: x/a.test.ts, "tells xlsx.images.svgOverBudget"; 0 report items are checked only against a candidate');
     });
 
     it('lists a cited test only for an id that occurs and has no claim, and counts an id it covers in the catalogue', () => {
@@ -493,6 +493,48 @@ describe('per-item loss check', () => {
 
     it('is not met by a finding, whatever the tests', () => {
       expect(stats([withCheck('a', check(2, 1, [finding('absent')]), ['xlsx.charts', 'xlsx.images.svgOverBudget'])], [cited('xlsx.images.svgOverBudget', false)]).met).toBe(false);
+    });
+  });
+
+  describe('with the import report of each file', () => {
+    const told = (id: string): ReportFile['loss'][number] => ({ id, label: id, count: 1, effect: 'kept: x', where: [] }) as ReportFile['loss'][number];
+    const both = (id: string, inspect: Check, imported: Check, importIds: string[], ids: string[] = ['xlsx.charts']) => ({ ...withCheck(id, inspect, ids), importLossCheck: imported, importLoss: importIds.map(told) });
+    const withImport = (files: ReportFile[]) => lossCheckStats(files, [...CLAIMED, 'xlsx.richText'], CATALOGUE, [], ['xlsx.richText']);
+
+    it('counts the constructs, the items and the ids of both reports, and tells the ids only the import report has', () => {
+      const lc = withImport([both('a', check(3, 3), check(1, 1), ['xlsx.richText', 'xlsx.charts']), both('b', check(2, 2), check(0, 0), [], ['xlsx.tables']), withCheck('c', check(1, 1))]);
+      expect(lc).toMatchObject({ files: 3, importFiles: 2, checked: 7, reported: 7, met: true, occurring: 3, importOnly: ['xlsx.richText'], inspectItems: 3, importItems: 2, reportItems: 5, importClaimed: ['xlsx.richText'], unclaimed: [] });
+      expect(lc.byClaim).toEqual(['xlsx.charts', 'xlsx.richText', 'xlsx.tables']);
+    });
+
+    it('is not measured for an id that only the import report has and nothing covers, and has the id and its items in the gap', () => {
+      const lc = lossCheckStats([both('a', check(3, 3), check(1, 1), ['xlsx.richText'])], CLAIMED, CATALOGUE);
+      expect(lc).toMatchObject({ met: undefined, unclaimed: ['xlsx.richText'], unclaimedItems: 1, reportItems: 2 });
+    });
+
+    it('is not met by a finding of the import report, which names the report with the file', () => {
+      const lc = withImport([both('a', check(3, 3), check(1, 0, [finding('absent')]), ['xlsx.richText'])]);
+      expect(lc.met).toBe(false);
+      expect(lc.absent).toEqual([{ file: 'a (import report)', ...finding('absent') }]);
+      expect(lossCheckMeasured(lc)).toContain('1 missing from the report (a (import report): a chart part (kept))');
+    });
+
+    it('counts an item read against a candidate once per file and id whichever report it is in, and says so on the row', () => {
+      const weak = (c: Check, ids: string[]): Check => ({ ...c, candidateOnly: ids });
+      const lc = withImport([
+        both('a', weak(check(1, 1), ['xlsx.images', 'xlsx.charts']), weak(check(0, 0), ['xlsx.images']), ['xlsx.richText']),
+        both('b', check(1, 1), weak(check(0, 0), ['xlsx.charts']), ['xlsx.richText']),
+      ]);
+      expect(lc.candidateOnly).toEqual(['a: xlsx.charts', 'a: xlsx.images', 'b: xlsx.charts']);
+      expect(lossCheckMeasured(lc)).toContain('3 report items are checked only against a candidate in the package and not against an exact construct (a: xlsx.charts, a: xlsx.images, b: xlsx.charts)');
+    });
+
+    it('prints both reports and the claims made for the import report on the row, and counts the import items in the state words', () => {
+      const text = lossCheckMeasured(withImport([both('a', check(3, 3), check(1, 1), ['xlsx.richText'])]));
+      expect(text).toContain('(1 items of the inspect reports and 1 items of the import reports, 2 in all)');
+      expect(text).toContain('for the import report the ids of the claims made for it (xlsx.richText; of them xlsx.richText occur only in the import reports) both ways');
+      expect(lossCheckMeasured(stats([withCheck('a', check(1, 1))]))).toContain('for the import report the ids of the claims made for it (; none of them occurs only in the import reports) both ways');
+      expect(stateStats([both('a', check(1, 1), check(1, 1), ['xlsx.richText'])])).toEqual({ items: 1 + 1, withState: 2 });
     });
   });
 
