@@ -189,7 +189,7 @@ const sampleDocumentData: DocumentData = {
             { type: 'text', text: 'Spindle Docs', styleId: 'style_code' },
             { type: 'text', text: ' document editor library. It provides a ' },
             { type: 'text', text: 'rich text editing', styleId: 'style_bold' },
-            { type: 'text', text: ' experience.' },
+            { type: 'text', text: ' experience similar to Google Docs.' },
           ],
         },
         // Heading 2
