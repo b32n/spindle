@@ -38,7 +38,7 @@ async function write(sheet: SpreadsheetSheet | SpreadsheetSheet[]): Promise<Writ
 const filterOf = (xml: string): string => /<autoFilter[\s\S]*?<\/autoFilter>/.exec(xml)?.[0] ?? '';
 const column = (c: unknown, extra: Record<string, unknown> = {}) => ({ column: 0, criteria: c, ...extra });
 const filtered = async (columns: unknown[], r: unknown = A1D5) => write(sheetOf({ autoFilter: filter(columns, r) }));
-const COLUMNS_WARNING = (n: number) => `${n} filter column(s) or sort condition(s) were not written (a colour filter, a sort by colour or by a custom list, or a setting the file format cannot hold).`;
+const COLUMNS_WARNING = (n: number) => `${n} filter column(s) or sort condition(s) were not written (a sort across columns, or a setting the file format cannot hold).`;
 const LINKS_WARNING = (n: number) => `${n} hyperlink(s) were not written: an address other than http, https, mailto or tel, a location that is not valid, or more than ${MAX_LINKS} on a sheet.`;
 
 describe('exportXlsx: autoFilter criteria', () => {
@@ -204,11 +204,52 @@ describe('exportXlsx: autoFilter criteria', () => {
     expect(back.sheets[0].autoFilter?.incomplete).toBeUndefined();
   });
 
-  it('does not write a colour filter (it has no style to point to), counts it, and still writes the filter and the other columns', async () => {
-    const w = await filtered([column({ kind: 'color', cellColor: true }), column(values('a'), { column: 2 })]);
+  const dxfsOf = async (w: Written): Promise<string> => /<dxfs[\s\S]*?<\/dxfs>/.exec(await (w.zip.file('xl/styles.xml') as JSZip.JSZipObject).async('string'))?.[0] ?? '';
+
+  it('writes a colour filter on the fill of a cell as a colorFilter with the dxfId of a differential format of that fill, and reads the colour back', async () => {
+    const w = await filtered([column({ kind: 'color', cellColor: true, color: '#ff0000' }), column(values('a'), { column: 2 })]);
+    expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"><filterColumn colId="0"><colorFilter dxfId="0"/></filterColumn><filterColumn colId="2"><filters><filter val="a"/></filters></filterColumn></autoFilter>');
+    expect(await dxfsOf(w)).toBe('<dxfs count="1"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor rgb="FFFF0000"/></patternFill></fill></dxf></dxfs>');
+    expect(w.warnings).toEqual([]);
+    expect((await importXlsx(w.bytes)).sheets[0].autoFilter?.columns[0]).toEqual({ column: 0, criteria: { kind: 'color', cellColor: true, color: '#ff0000' } });
+  });
+
+  it('writes a colour filter on the font colour with cellColor="0" and a differential format of the font, shared by equal colours', async () => {
+    const w = await filtered([column({ kind: 'color', cellColor: false, color: '#00AA11' }), column({ kind: 'color', cellColor: false, color: '#00AA11' }, { column: 1 }), column({ kind: 'color', cellColor: true, color: '#00AA11' }, { column: 2 })]);
+    expect(filterOf(w.xml)).toBe(
+      '<autoFilter ref="A1:D5"><filterColumn colId="0"><colorFilter dxfId="0" cellColor="0"/></filterColumn><filterColumn colId="1"><colorFilter dxfId="0" cellColor="0"/></filterColumn><filterColumn colId="2"><colorFilter dxfId="1"/></filterColumn></autoFilter>'
+    );
+    expect(await dxfsOf(w)).toMatch(/^<dxfs count="2"><dxf><font><color rgb="FF00AA11"\/><\/font><\/dxf><dxf><fill>/);
+    const back = (await importXlsx(w.bytes)).sheets[0].autoFilter?.columns.map((c) => c.criteria);
+    expect(back).toEqual([
+      { kind: 'color', cellColor: false, color: '#00aa11' },
+      { kind: 'color', cellColor: false, color: '#00aa11' },
+      { kind: 'color', cellColor: true, color: '#00aa11' },
+    ]);
+  });
+
+  it('writes a colour filter whose file named no colour without a dxfId (the attribute is optional: no style is made up), and writes no differential format', async () => {
+    const w = await filtered([column({ kind: 'color', cellColor: true }), column({ kind: 'color', cellColor: false }, { column: 1 })]);
+    expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"><filterColumn colId="0"><colorFilter/></filterColumn><filterColumn colId="1"><colorFilter cellColor="0"/></filterColumn></autoFilter>');
+    expect(await dxfsOf(w)).toBe('<dxfs count="0"></dxfs>');
+    expect(w.warnings).toEqual([]);
+    expect((await importXlsx(w.bytes)).sheets[0].autoFilter?.columns.map((c) => c.criteria)).toEqual([{ kind: 'color', cellColor: true }, { kind: 'color', cellColor: false }]);
+  });
+
+  it.each([['not a colour', 'red'], ['a number', 12], ['a short hex', '#fff'], ['a hex too long', '#ff0000ff'], ['a hex after text', 'x#ff0000'], ['a colour with a bracket', '#ff00zz'], ['null', null]])('does not write a colour filter whose colour is %s, counts it, and still writes the other columns', async (_why, color) => {
+    const w = await filtered([column({ kind: 'color', cellColor: true, color }), column(values('a'), { column: 2 })]);
     expect(filterOf(w.xml)).toBe('<autoFilter ref="A1:D5"><filterColumn colId="2"><filters><filter val="a"/></filters></filterColumn></autoFilter>');
-    expect(w.xml).not.toContain('colorFilter');
     expect(w.warnings).toEqual([COLUMNS_WARNING(1)]);
+  });
+
+  it('does not write a colour filter when the workbook holds the most differential formats there are (64,000), and counts it', () => {
+    const styles = new StyleTable();
+    for (let i = 0; i < 64_000; i++) styles.addDxf({ style: { backgroundColor: `#${i.toString(16).padStart(6, '0')}` } });
+    const report = { links: 0, filters: 0 };
+    const out = filterXml(sheetOf({ autoFilter: filter([column({ kind: 'color', cellColor: true, color: '#ffffff' }), column({ kind: 'color', cellColor: true, color: '#000001' }, { column: 1 })]) }), report, styles);
+    // (a colour the table has already is shared and written; a new one has no place)
+    expect(out.autoFilter).toBe('<autoFilter ref="A1:D5"><filterColumn colId="1"><colorFilter dxfId="1"/></filterColumn></autoFilter>');
+    expect(report.filters).toBe(1);
   });
 
   it('writes hiddenButton', async () => {
@@ -372,26 +413,76 @@ describe('exportXlsx: sortState', () => {
     expect(w.xml).not.toContain('<autoFilter');
   });
 
-  it('does not write conditions by colour, icon or custom list, or a sort across columns, and counts them', async () => {
-    const w = await write(
-      sheetOf({
-        sortState: sort([{ column: 0, sortBy: 'cellColor' }, { column: 1, sortBy: 'fontColor' }, { column: 2, sortBy: 'icon' }, { column: 3, customList: true }, { column: 1, descending: true }]),
-      })
+  it('writes the conditions by cell colour and font colour with the dxfId of a differential format of that colour, and reads them back', async () => {
+    const conditions = [{ column: 0, sortBy: 'cellColor', color: '#ff0000' }, { column: 1, sortBy: 'fontColor', color: '#0000ff', descending: true }, { column: 2, sortBy: 'cellColor', color: '#ff0000' }];
+    const w = await write(sheetOf({ sortState: sort(conditions) }));
+    expect(sortOf(w.xml)).toBe(
+      '<sortState ref="A1:D5"><sortCondition ref="A1:A5" sortBy="cellColor" dxfId="0"/><sortCondition descending="1" ref="B1:B5" sortBy="fontColor" dxfId="1"/><sortCondition ref="C1:C5" sortBy="cellColor" dxfId="0"/></sortState>'
     );
+    const styles = await (w.zip.file('xl/styles.xml') as JSZip.JSZipObject).async('string');
+    expect(styles).toContain('<dxfs count="2"><dxf><fill>');
+    expect(w.warnings).toEqual([]);
+    expect((await importXlsx(w.bytes)).sheets[0].sortState).toEqual({ range: A1D5, conditions: [{ column: 0, sortBy: 'cellColor', color: '#ff0000' }, { column: 1, descending: true, sortBy: 'fontColor', color: '#0000ff' }, { column: 2, sortBy: 'cellColor', color: '#ff0000' }] });
+  });
+
+  it('writes a sort by colour whose file named no colour without a dxfId', async () => {
+    const w = await write(sheetOf({ sortState: sort([{ column: 0, sortBy: 'cellColor' }, { column: 1, sortBy: 'fontColor' }]) }));
+    expect(sortOf(w.xml)).toBe('<sortState ref="A1:D5"><sortCondition ref="A1:A5" sortBy="cellColor"/><sortCondition ref="B1:B5" sortBy="fontColor"/></sortState>');
+    expect((await importXlsx(w.bytes)).sheets[0].sortState?.conditions).toEqual([{ column: 0, sortBy: 'cellColor' }, { column: 1, sortBy: 'fontColor' }]);
+  });
+
+  it('writes a sort by an icon with its set and id, and one by a custom list with its text, and reads them back', async () => {
+    const conditions = [{ column: 0, sortBy: 'icon', iconSet: '3Arrows', iconId: 2 }, { column: 1, sortBy: 'icon' }, { column: 2, customList: 'Low,"Medium",High & <more>' }, { column: 3, descending: true, customList: 'a,b' }];
+    const w = await write(sheetOf({ sortState: sort(conditions) }));
+    expect(sortOf(w.xml)).toBe(
+      '<sortState ref="A1:D5"><sortCondition ref="A1:A5" sortBy="icon" iconSet="3Arrows" iconId="2"/><sortCondition ref="B1:B5" sortBy="icon"/><sortCondition ref="C1:C5" customList="Low,&quot;Medium&quot;,High &amp; &lt;more&gt;"/><sortCondition descending="1" ref="D1:D5" customList="a,b"/></sortState>'
+    );
+    expect(w.warnings).toEqual([]);
+    expect((await importXlsx(w.bytes)).sheets[0].sortState?.conditions).toEqual([
+      { column: 0, sortBy: 'icon', iconSet: '3Arrows', iconId: 2 },
+      { column: 1, sortBy: 'icon' },
+      { column: 2, customList: 'Low,"Medium",High & <more>' },
+      { column: 3, descending: true, customList: 'a,b' },
+    ]);
+  });
+
+  it.each([
+    ['a sortBy that is not a kind', { column: 0, sortBy: 'shape' }],
+    ['a colour that is not one', { column: 0, sortBy: 'cellColor', color: 'blue' }],
+    ['an icon set the base attribute has no value for (3Stars)', { column: 0, sortBy: 'icon', iconSet: '3Stars', iconId: 1 }],
+    ['an icon id past its set', { column: 0, sortBy: 'icon', iconSet: '3Arrows', iconId: 3 }],
+    ['an icon id below 0', { column: 0, sortBy: 'icon', iconSet: '3Arrows', iconId: -1 }],
+    ['an icon id that is not a whole number', { column: 0, sortBy: 'icon', iconSet: '3Arrows', iconId: 0.5 }],
+    ['an icon set that is not one', { column: 0, sortBy: 'icon', iconSet: 7, iconId: 0 }],
+    ['an empty custom list', { column: 0, customList: '' }],
+    ['a custom list over 255 characters', { column: 0, customList: 'x'.repeat(256) }],
+    ['a custom list that is not text', { column: 0, customList: true }],
+    ['a custom list with a character XML cannot hold', { column: 0, customList: 'a\u0001b' }],
+  ])('does not write a condition with %s, counts it, and writes the others', async (_why, bad) => {
+    const w = await write(sheetOf({ sortState: sort([bad, { column: 1, descending: true }]) }));
     expect(sortOf(w.xml)).toBe('<sortState ref="A1:D5"><sortCondition descending="1" ref="B1:B5"/></sortState>');
-    expect(w.warnings).toEqual([COLUMNS_WARNING(4)]);
+    expect(w.warnings).toEqual([COLUMNS_WARNING(1)]);
   });
 
   it('does not write a columnSort, and one with no condition left writes no element', async () => {
     const across = await write(sheetOf({ sortState: sort([{ column: 0 }], A1D5, { columnSort: true }) }));
     expect(across.xml).not.toContain('sortState');
     expect(across.warnings).toEqual([COLUMNS_WARNING(1)]);
-    const none = await write(sheetOf({ sortState: sort([{ column: 0, sortBy: 'icon' }]) }));
+    const none = await write(sheetOf({ sortState: sort([{ column: 0, sortBy: 'icon', iconSet: '3Stars', iconId: 0 }]) }));
     expect(none.xml).not.toContain('sortState');
     expect(none.warnings).toEqual([COLUMNS_WARNING(1)]);
     const empty = await write(sheetOf({ sortState: sort([]) }));
     expect(empty.xml).not.toContain('sortState');
     expect(empty.warnings).toEqual([]);
+  });
+
+  it('does not write a sort by colour when the workbook holds the most differential formats there are, and counts it', () => {
+    const styles = new StyleTable();
+    for (let i = 0; i < 64_000; i++) styles.addDxf({ style: { backgroundColor: `#${i.toString(16).padStart(6, '0')}` } });
+    const report = { links: 0, filters: 0 };
+    const out = filterXml(sheetOf({ sortState: sort([{ column: 0, sortBy: 'cellColor', color: '#ffffff' }]) }), report, styles);
+    expect(out.sortState).toBeUndefined();
+    expect(report.filters).toBe(1);
   });
 
   it('drops a condition whose column is outside the sort range, or is not a whole number', async () => {
@@ -581,7 +672,7 @@ describe('exportXlsx: the order of the elements', () => {
   it('puts the three children where CT_Worksheet has them among every later sibling, each before the first of its successors', () => {
     const sheet = sheetOf({ autoFilter: filter([column(values('a'))]), sortState: { range: range(1, 0, 9, 3), conditions: [{ column: 0 }] } }, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]);
     const rels = new Relationships();
-    const found = filtersAndLinks(sheet, rels, { links: 0, filters: 0 });
+    const found = filtersAndLinks(sheet, rels, { links: 0, filters: 0 }, new StyleTable());
     // the sheet writer is given every sibling the schema has after sheetData, and puts the three where they belong
     const siblings: Partial<Record<WorksheetChild, string>> = {
       sheetProtection: '<sheetProtection sheet="1"/>', dataConsolidate: '<dataConsolidate/>', customSheetViews: '<customSheetViews/>', phoneticPr: '<phoneticPr/>',
@@ -605,7 +696,7 @@ describe('exportXlsx: the order of the elements', () => {
   it('names a link by the next relationship id of the sheet, after the relationships it has', () => {
     const rels = new Relationships();
     rels.add('http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments', '../comments1.xml');
-    const found = filtersAndLinks(sheetOf({}, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]), rels, { links: 0, filters: 0 });
+    const found = filtersAndLinks(sheetOf({}, [['0:0', { value: null, hyperlink: 'https://a.example/' }]]), rels, { links: 0, filters: 0 }, new StyleTable());
     expect(found).toEqual({ hyperlinks: '<hyperlinks><hyperlink ref="A1" r:id="rId2"/></hyperlinks>' });
     expect(rels.xml()).toMatch(/<Relationship Id="rId1"[^>]*\/><Relationship Id="rId2"[^>]*Target="https:\/\/a.example\/" TargetMode="External"\/>/);
   });
@@ -613,14 +704,14 @@ describe('exportXlsx: the order of the elements', () => {
   it('a sheet with nothing to write gives nothing and adds no relationship', () => {
     const rels = new Relationships();
     const report = { links: 0, filters: 0 };
-    expect(filtersAndLinks(sheetOf(), rels, report)).toEqual({});
+    expect(filtersAndLinks(sheetOf(), rels, report, new StyleTable())).toEqual({});
     expect(rels.list).toEqual([]);
     expect(report).toEqual({ links: 0, filters: 0 });
   });
 
   it('filterXml puts the sort inside only when the sort range is the filter range', () => {
     const report = { links: 0, filters: 0 };
-    const out = filterXml(sheetOf({ autoFilter: filter([]), sortState: { range: A1D5, conditions: [{ column: 0 }] } }), report);
+    const out = filterXml(sheetOf({ autoFilter: filter([]), sortState: { range: A1D5, conditions: [{ column: 0 }] } }), report, new StyleTable());
     expect(out.sortState).toBeUndefined();
     expect(out.autoFilter).toContain('<sortState ref="A1:D5">');
     expect(report).toEqual({ links: 0, filters: 0 });

@@ -484,6 +484,37 @@ def filters_sort(path):
     b.write(path)
 
 
+def filters_colour(path):
+    b = X.Book(title="Filters and sorts by colour")
+    st = b.styles
+    red, green = st.xf(fill=st.solid("FF0000")), st.xf(fill=st.solid("00B050"))
+    blue = st.xf(font='<font><sz val="11"/><color rgb="FF0000FF"/><name val="Calibri"/></font>')
+    # the colours the filters and the sorts name are differential formats of the file's styles (a `dxfId` points to one): a fill, and a font colour
+    fill_dxf = st.dxf('<fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor rgb="FFFF0000"/></patternFill></fill>')
+    font_dxf = st.dxf('<font><color rgb="FF0000FF"/></font>')
+    sh = b.sheet("By colour")
+    sh.row(1, ["Name", "Status", "Score", "Note"])
+    # (rows 3, 5 and 7 are the rows the file hid: not a red fill in Status, or not a blue font in Note)
+    for i, (nme, fill, score, note) in enumerate([("North", red, 10, True), ("East", green, 7, True), ("South", red, 5, True), ("Centre", red, 4, False), ("West", red, 1, True), ("Far", green, 9, False)], 2):
+        sh.set(i, 1, nme).set(i, 2, "Red" if fill == red else "Green", fill).set(i, 3, score)
+        sh.set(i, 4, "note", blue if note else 0)
+    for r in (3, 5, 7):
+        sh.rowattrs[r] = 'hidden="1"'
+    sh.x["autoFilter"] = ('<autoFilter ref="A1:D7">'
+                          f'<filterColumn colId="1"><colorFilter dxfId="{fill_dxf}"/></filterColumn>'
+                          f'<filterColumn colId="3"><colorFilter cellColor="0" dxfId="{font_dxf}"/></filterColumn>'
+                          f'<sortState ref="A2:D7"><sortCondition ref="B2:B7" sortBy="cellColor" dxfId="{fill_dxf}"/>'
+                          f'<sortCondition descending="1" ref="D2:D7" sortBy="fontColor" dxfId="{font_dxf}"/></sortState></autoFilter>')
+    # a sort with no filter (sheet-level sortState) by an icon and by a custom list, case sensitive
+    so = b.sheet("By icon and list")
+    so.row(1, ["Level", "Rank"])
+    for i, (lvl, q) in enumerate([("Low", 3), ("High", 2), ("Medium", 1)], 2):
+        so.set(i, 1, lvl).set(i, 2, q)
+    so.x["sortState"] = ('<sortState caseSensitive="1" ref="A2:B4"><sortCondition ref="B2:B4" sortBy="icon" iconSet="3Arrows" iconId="0"/>'
+                         '<sortCondition descending="1" ref="A2:A4" customList="High,Medium,Low"/></sortState>')
+    b.write(path)
+
+
 def filters_icons_x14(path):
     b = X.Book(title="Filters by the icon sets of Excel 2010")
     # filters by the icon sets of Excel 2010 (3Stars, 3Triangles, 5Boxes) and NoIcons ("No icon set"; iconId 0 and a record to be ignored: [MS-XLSX] CT_IconFilter, "If iconSet is 'NoIcons', this value MUST be 0 and this record does not specify a filter and MUST be ignored."), in the form [MS-XLSX] 2.2.4 gives: an mc:AlternateContent in the filterColumn, its Choice

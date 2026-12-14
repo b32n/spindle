@@ -174,6 +174,15 @@ export interface SortOrder {
   direction: 'asc' | 'desc';
 }
 
+/**
+ * The sort a file recorded that the editor cannot apply (by cell or font colour, by icon, by a custom list), kept as the file had it so an export writes it back. It is
+ * inert, never a `sortOrder` (the editor does not run it), its range is the sheet's `sortRegion`, and a sort the editor runs (or clears) replaces it.
+ */
+export interface SortExtra {
+  caseSensitive?: true;
+  conditions: import('@b32nio/spindle-shared/export/xlsx').SpreadsheetSortCondition[];
+}
+
 export interface ColumnFilter {
   column: number;
   type: 'text' | 'number' | 'date';
@@ -240,6 +249,8 @@ export interface SheetConfig {
   autoFilter?: AutoFilterRegion;
   /** The range the `sortOrder` was applied to, when the file recorded one (S10). */
   sortRegion?: MergedRegion;
+  /** The sort the file recorded that the editor cannot apply, over `sortRegion` (inert, written back; see `SortExtra`). */
+  sortExtra?: SortExtra;
   filters?: Map<string, ColumnFilter>; // colId -> filter
   mergedRegions?: MergedRegion[];    // merged cell regions, keyed by stable IDs
   colStyles?: Map<string, LineFormat>; // colId -> default format of the column
@@ -329,6 +340,8 @@ export interface Sheet {
   hasFrozenPanes(): boolean;
   setSortOrder(sortOrder: SortOrder[]): void;
   getSortOrder(): SortOrder[];
+  getSortExtra(): SortExtra | undefined;
+  setSortExtra(extra: SortExtra | undefined): void;
   clearSort(): void;
   hasSort(): boolean;
   /** The range of the filter (header row first) and whether its criteria are complete, or `undefined` (S10). */
@@ -511,6 +524,7 @@ export interface SheetData {
     /** The filter's range and the sort's, always keyed by stable IDs (S10). */
     autoFilter?: AutoFilterRegion;
     sortRegion?: MergedRegion;
+    sortExtra?: SortExtra;
     colStyles?: Array<[number | string, LineFormat]>;
     rowStyles?: Array<[number | string, LineFormat]>;
     /** Merged regions, always keyed by stable IDs (no numeric legacy form). */

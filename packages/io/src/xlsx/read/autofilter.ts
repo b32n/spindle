@@ -112,7 +112,14 @@ export class FilterReader {
   private sortCurrent: SpreadsheetSortState | undefined;
   readonly leftOut: FilterLeftOut = { overBudget: 0, invalid: 0 };
 
-  constructor(private readonly budget: FilterBudget) {}
+  /**
+   * `dxfColour` is the colour a differential format gives (its fill for `fill`, its font colour for `font`), for the `dxfId` of a colour filter or of a sort by colour;
+   * `undefined` for one the file lacks or one without that colour.
+   */
+  constructor(
+    private readonly budget: FilterBudget,
+    private readonly dxfColour: (dxfId: number, part: 'fill' | 'font') => string | undefined,
+  ) {}
 
   /** Take one item from the budget; `false` (and counted) when it is spent. */
   private take(): boolean {
@@ -234,7 +241,10 @@ export class FilterReader {
       }
     } else if (tag === 'colorFilter') {
       p.kind = 'color';
-      p.criteria = { kind: 'color', cellColor: xsdBoolAttr(attrs.cellColor) !== false };
+      const cellColor = xsdBoolAttr(attrs.cellColor) !== false;
+      const id = intAttr(attrs.dxfId);
+      const color = id === undefined ? undefined : this.dxfColour(id, cellColor ? 'fill' : 'font');
+      p.criteria = { kind: 'color', cellColor, ...(color === undefined ? {} : { color }) };
     } else if (tag === 'iconFilter') {
       p.kind = 'icon';
       const id = intAttr(attrs.iconId);
@@ -293,7 +303,7 @@ export class FilterReader {
     if (state === undefined) return;
     const range = rangeOf(attrs.ref);
     const sortBy = attrs.sortBy ?? 'value';
-    if (range === undefined || range.startCol !== range.endCol || !SORT_BY.has(sortBy) || state.conditions.length >= MAX_SORT_CONDITIONS) {
+    if (range === undefined || range.startCol !== range.endCol || !SORT_BY.has(sortBy) || (attrs.customList ?? '').length > MAX_FILTER_TEXT || state.conditions.length >= MAX_SORT_CONDITIONS) {
       this.leftOut.invalid++;
       return;
     }
@@ -301,7 +311,19 @@ export class FilterReader {
     const condition: SpreadsheetSortCondition = { column: range.startCol };
     if (xsdBoolAttr(attrs.descending) === true) condition.descending = true;
     if (sortBy !== 'value') condition.sortBy = sortBy as 'cellColor' | 'fontColor' | 'icon';
-    if (attrs.customList !== undefined && attrs.customList !== '') condition.customList = true;
+    if (sortBy === 'cellColor' || sortBy === 'fontColor') {
+      const id = intAttr(attrs.dxfId);
+      const color = id === undefined ? undefined : this.dxfColour(id, sortBy === 'cellColor' ? 'fill' : 'font');
+      if (color !== undefined) condition.color = color;
+    }
+    if (sortBy === 'icon') {
+      const id = intAttr(attrs.iconId);
+      if (attrs.iconSet !== undefined && ICON_SETS.has(attrs.iconSet) && id !== undefined && id >= 0 && id <= (maxIconId(attrs.iconSet) as number)) {
+        condition.iconSet = attrs.iconSet;
+        condition.iconId = id;
+      }
+    }
+    if (attrs.customList !== undefined && attrs.customList !== '') condition.customList = flat(attrs.customList);
     state.conditions.push(condition);
   }
 

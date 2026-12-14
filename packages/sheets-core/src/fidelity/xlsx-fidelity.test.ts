@@ -85,7 +85,7 @@ describe('XLSX fidelity corpus (sheets-core source)', () => {
     expect(l8?.measured).toContain('2 by a cited unit test (xlsx.images.svgOverBudget: packages/io/src/xlsx/loss.test.ts, "tells an SVG over the paint budget at the extent the file gives it once for its part, as xlsx.images.svgOverBudget, kept, and counts it as a picture that is not drawn (a small one, a hidden one and a part used twice are not told twice)"; xlsx.charts.overBudget: packages/io/src/xlsx/loss.test.ts, "tells a chart');
     expect(l8?.measured).toContain('0 by none');
     expect(l8?.measured).toMatch(/loss report states: (\d+) of \1 items start with their state word/);
-    expect(l8?.measured).toMatch(/; (\d+) of \1 constructs found in the source packages of 62 files are in the loss report of their file with a state word the catalogue gives them \(0 missing from the report, 0 with another state, 0 items in a report with no such construct/);
+    expect(l8?.measured).toMatch(/; (\d+) of \1 constructs found in the source packages of 63 files are in the loss report of their file with a state word the catalogue gives them \(0 missing from the report, 0 with another state, 0 items in a report with no such construct/);
     expect(l8?.measured).toContain('refused 4 parts in 1 file (edge-no-workbook, refused by design)');
     expect(report.files).toHaveLength(committed.length);
   });

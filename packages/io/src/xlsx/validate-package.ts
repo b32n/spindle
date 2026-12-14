@@ -2,7 +2,7 @@ import JSZip from 'jszip';
 import { scanXml } from './read/sax';
 import { decodeStringEscapes } from './read/shared-strings';
 import { parseXml, NOT_XML, type XmlElement } from './xml';
-import { checkFiltersAndLinks } from './validate-filter-links';
+import { checkFilterDxfs, checkFiltersAndLinks } from './validate-filter-links';
 import { checkConditionalFormatting } from './validate-conditional-format';
 import { checkDataValidations } from './validate-data-validation';
 import { checkSchema } from './schema/check-schema';
@@ -645,6 +645,7 @@ export async function validateXlsxPackage(bytes: Uint8Array): Promise<string[]> 
 
     const sheetRels = rels.get(part.replace(/([^/]+)$/, '_rels/$1.rels')) ?? [];
     checkFiltersAndLinks(part, root, sheetRels, problems);
+    checkFilterDxfs(part, root, dxfs, problems);
     // (an external relationship is a hyperlink, or one a kept element names (a linked object): the address is one that is kept, never a script)
     for (const r of sheetRels) if (r.external && !r.type.endsWith('/hyperlink') && !safeExternalTarget(r.target)) problems.push(`${part}: an external relationship to an address that is not kept (${r.type})`);
     const comments = sheetRels.filter((r) => r.type.endsWith('/comments'));

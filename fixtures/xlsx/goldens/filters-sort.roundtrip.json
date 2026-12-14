@@ -17,24 +17,14 @@
       "sheets": 5,
       "styles": 1
     },
-    "byField": {
-      "removed sheets[].config.filters.*": 1
-    },
+    "byField": {},
     "changed": 0,
-    "entries": [
-      {
-        "before": "{\"column\":4,\"type\":\"text\",\"criteria\":{\"type\":\"extra\",\"spec\":{\"kind\":\"color\",\"...",
-        "kind": "removed",
-        "path": "sheets[2].config.filters.E"
-      }
-    ],
-    "removed": 1,
-    "total": 1,
+    "entries": [],
+    "removed": 0,
+    "total": 0,
     "truncated": false
   },
-  "exportWarnings": [
-    "1 filter column(s) or sort condition(s) were not written (a colour filter, a sort by colour or by a custom list, or a setting the file format cannot hold)."
-  ],
+  "exportWarnings": [],
   "reimportWarnings": [],
   "status": "ok"
 }

@@ -559,6 +559,14 @@
           "merges": [],
           "rowHeights": {},
           "showGridLines": true,
+          "sortExtra": {
+            "conditions": [
+              {
+                "column": 1,
+                "sortBy": "cellColor"
+              }
+            ]
+          },
           "sortOrder": []
         },
         "name": "Extras",

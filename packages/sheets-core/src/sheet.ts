@@ -11,7 +11,7 @@
 import { BlockedMap } from '@b32nio/spindle-shared';
 import { isInertFilter } from './filters';
 import { sanitizeLineFormat } from './line-format';
-import type { Sheet, SheetConfig, Cell, Range, SortOrder, MergedRegion, LineFormat, SheetVisibility } from './types';
+import type { Sheet, SheetConfig, Cell, Range, SortOrder, SortExtra, MergedRegion, LineFormat, SheetVisibility } from './types';
 import { sanitizeSize, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from './sheet-properties';
 import { CommentStore } from './comments';
 import type { SheetOpaqueData } from './opaque';
@@ -567,6 +567,7 @@ export class SheetImpl implements Sheet {
       const region = this.config[key];
       if (region && (isRow ? ids.has(region.startRowId) || ids.has(region.endRowId) : ids.has(region.startColId) || ids.has(region.endColId))) this.config[key] = undefined;
     }
+    if (this.config.sortRegion === undefined) this.config.sortExtra = undefined;
     // Drop merged regions whose removed corner row/col no longer exists.
     if (this.config.mergedRegions) {
       this.config.mergedRegions = this.config.mergedRegions.filter((region) =>
@@ -798,8 +799,9 @@ export class SheetImpl implements Sheet {
 
   setSortOrder(sortOrder: SortOrder[]): void {
     this.config.sortOrder = [...sortOrder];
-    // (a new order is not the sort the file recorded a range for: the filter's data rows, or the rows the next sort runs over, are its range)
+    // (a new order is not the sort the file recorded a range for: the filter's data rows, or the rows the next sort runs over, are its range; nor is it the sort by colour the file recorded)
     this.config.sortRegion = undefined;
+    this.config.sortExtra = undefined;
     this.notifyStructureChange();
   }
 
@@ -810,6 +812,7 @@ export class SheetImpl implements Sheet {
   clearSort(): void {
     this.config.sortOrder = undefined;
     this.config.sortRegion = undefined;
+    this.config.sortExtra = undefined;
     this.notifyStructureChange();
   }
 
@@ -830,6 +833,16 @@ export class SheetImpl implements Sheet {
   getSortRegion(): Range | undefined {
     const region = this.config.sortRegion;
     return (region && this.regionToRange(region)) || undefined;
+  }
+
+  /** The sort the file recorded that the editor cannot apply (by colour, icon or a custom list), kept to be written back; over `getSortRegion`. */
+  getSortExtra(): SortExtra | undefined {
+    return this.config.sortExtra;
+  }
+
+  setSortExtra(extra: SortExtra | undefined): void {
+    this.config.sortExtra = extra;
+    this.notifyStructureChange();
   }
 
   setSortRegion(range: Range | undefined): void {

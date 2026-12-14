@@ -786,6 +786,24 @@
       "generator": "generators/build_objects.py"
     },
     {
+      "id": "filters-colour",
+      "filename": "filters-colour.xlsx",
+      "title": "Filters and sorts by colour",
+      "source": {
+        "tool": "programmatic: hand-authored OOXML (Python 3 zipfile via fixtures/xlsx/generators/xlsxbuilder.py)",
+        "os": "Debian GNU/Linux 13 (trixie), Linux x86_64 container"
+      },
+      "license": "Original content authored for this repository (MIT, same as the repo)",
+      "constructs": [
+        "filters.autoFilter",
+        "filters.criteria",
+        "filters.sort",
+        "layout.hidden"
+      ],
+      "notes": "Two sheets for the colours a filter or a sort names: filters by the colour of a cell fill and by the colour of a font, each pointing (`dxfId`) at a differential format of the file's styles, with the rows they hide and a sort of the filter's range by cell colour and by font colour; and a sheet-level sort (case sensitive) by an icon of the set 3Arrows and by a custom list.",
+      "generator": "generators/build_objects.py"
+    },
+    {
       "id": "pivots-slicers",
       "filename": "pivots-slicers.xlsx",
       "title": "Pivot table and slicer",

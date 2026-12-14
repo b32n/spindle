@@ -1,10 +1,10 @@
 import type { SpreadsheetAutoFilter, SpreadsheetFilterCriteria, SpreadsheetMergedRange, SpreadsheetSheet, SpreadsheetSortState } from '@b32nio/spindle-shared/export/xlsx';
 import { FilterManager, filterDisplayText, filterRowLimit, filterRowsPast, type FilterDisplay } from '../features/filter';
 import { formatValue, type DateSystem } from '../number-format';
-import { criteriaFromSpec, isInertFilter, specFromCriteria } from '../filters';
+import { criteriaFromSpec, isInertFilter, sanitizeSortExtra, specFromCriteria } from '../filters';
 import { fromExcelNumberFormatCode } from './xlsx-number-format';
 import { MAX_SORT_KEYS } from '../sheet-properties';
-import type { ColumnFilter, Range, Sheet, SortOrder } from '../types';
+import type { ColumnFilter, Range, Sheet, SortExtra, SortOrder } from '../types';
 
 // ---------------------------------------------------------------------------
 // The filter, the sort and the rows a filter hides, between a file's sheet and the editor's (S10).
@@ -32,7 +32,9 @@ export interface FiltersIn {
   hiddenRows: Set<number> | undefined;
   sortOrder?: SortOrder[];
   sortRegion?: Range;
-  /** Sort conditions the editor does not keep (by colour, icon or custom list, or across columns): none of the sort is kept then. */
+  /** A sort by colour, icon or a custom list: not run by the editor, kept whole over `sortRegion` and written back. */
+  sortExtra?: SortExtra;
+  /** Sort conditions the editor does not keep (a sort across columns): none of the sort is kept then. */
   sortDropped: number;
 }
 
@@ -65,14 +67,23 @@ export function filtersIn(sheet: SpreadsheetSheet, rowCount: number, colCount: n
   }
   const sort = sheet.sortState;
   if (sort) {
-    const plain = !sort.columnSort && sort.conditions.every((c) => c.sortBy === undefined && c.customList !== true);
-    if (!plain) out.sortDropped = sort.conditions.length === 0 ? 1 : sort.conditions.filter((c) => c.sortBy !== undefined || c.customList === true).length + (sort.columnSort ? 1 : 0);
-    else {
-      const region = clamp(sort.range, rowCount, colCount);
-      const order: SortOrder[] = sort.conditions.slice(0, MAX_SORT_KEYS).map((c) => ({ column: c.column, direction: c.descending ? 'desc' : 'asc' }));
-      if (region && order.length > 0) {
-        out.sortOrder = order;
-        out.sortRegion = region;
+    const plain = !sort.columnSort && sort.conditions.every((c) => c.sortBy === undefined && c.customList === undefined);
+    const region = clamp(sort.range, rowCount, colCount);
+    if (sort.columnSort) out.sortDropped = Math.max(sort.conditions.length, 1);
+    else if (region) {
+      if (plain) {
+        const order: SortOrder[] = sort.conditions.slice(0, MAX_SORT_KEYS).map((c) => ({ column: c.column, direction: c.descending ? 'desc' : 'asc' }));
+        if (order.length > 0) {
+          out.sortOrder = order;
+          out.sortRegion = region;
+        }
+      } else {
+        // (a sort by colour, icon or a custom list is not run by the editor: it is kept whole, over its range, and written back)
+        const extra = sanitizeSortExtra({ conditions: sort.conditions, ...(sort.caseSensitive ? { caseSensitive: true } : {}) });
+        if (extra) {
+          out.sortExtra = extra;
+          out.sortRegion = region;
+        }
       }
     }
   }
@@ -153,8 +164,12 @@ export function filtersOut(sheet: Sheet, display?: FilterDisplay): { autoFilter?
   const order = sheet.getSortOrder();
   // the sort of a sheet that never recorded its region is the filter's data rows: a file's `sortState ref` leaves the header row out (`A2:D6` under `A1:D6`)
   const sortRange = sheet.getSortRegion() ?? (range && range.endRow > range.startRow ? { ...range, startRow: range.startRow + 1 } : undefined);
+  const extra = sheet.getSortExtra();
+  const extraRange = sheet.getSortRegion();
   if (order.length > 0 && sortRange) {
     out.sortState = { range: { ...sortRange }, conditions: order.map((o) => ({ column: o.column, ...(o.direction === 'desc' ? { descending: true as const } : {}) })) };
+  } else if (extra && extraRange) {
+    out.sortState = { range: { ...extraRange }, ...(extra.caseSensitive ? { caseSensitive: true as const } : {}), conditions: extra.conditions.map((c) => ({ ...c })) };
   }
   return out;
 }
