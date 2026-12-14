@@ -8,8 +8,10 @@ How to read the **Excel parity** column:
 
 - *N oracle rows, LibreOffice-verified*: the formula conformance suite (`packages/sheets-core/src/formula-conformance-oracle.json`,
   see [Conformance suite](formulas.md#conformance-suite)) runs N formulas for the function through the engine and compares them with the
-  values LibreOffice 25.2 computes. LibreOffice is the available oracle, not Excel itself.
-- *Excel-documented (unverified)*: LibreOffice 25.2 lacks the function or differs from Excel, so the row carries the behaviour Excel's
+  values LibreOffice computes: 25.2.3.2 for the original rows, 26.8.3.1 for the rows tagged `oracleVersion` (batch C, the functions that had no case). The
+  recompute of all 776 original rows under 26.8 differed in no value. LibreOffice is the available oracle, not Excel itself; the volatile functions
+  (`NOW`, `TODAY`, `RAND`, `RANDBETWEEN`) have property rows only (`ISNUMBER(NOW())`, `RAND()<1`).
+- *Excel-documented (unverified)*: LibreOffice lacks the function (25.2) or differs from Excel, so the row carries the behaviour Excel's
   documentation gives (tagged `excel: true, unverified: true` in the table) until a real Excel file confirms it (plan decision D8).
   This covers the rows where LibreOffice's error code or calendar differs from Excel's.
 - *unit tests*: older functions covered by their module's unit tests (a few also appear in the 159-formula probe).
@@ -22,7 +24,7 @@ Notes that apply to the whole list:
 - Functions that return arrays spill into the cells below and to the right (see [Dynamic arrays](formulas.md#dynamic-arrays-spill)).
 - The regular-expression functions (`REGEXMATCH`, `REGEXEXTRACT`, `REGEXREPLACE`) are Google Sheets only: they are not Excel functions and are
   outside the Excel parity set.
-- Deferred until Excel-computed files exist (plan S12, D8; LibreOffice has no oracle): `TEXTBEFORE`, `TEXTAFTER`, `TEXTSPLIT`.
+- Not implemented, though LibreOffice 26.8 computes them (an oracle exists now; the engine does not register them yet): `TEXTBEFORE`, `TEXTAFTER`, `TEXTSPLIT`, `HSTACK`, `VSTACK`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `EXPAND`, `TOCOL`, `TOROW`, `WRAPROWS`, `WRAPCOLS`, `LET`. Their probe rows (066, 067, 132 to 135) keep the Excel-documented values and are in `KNOWN_FAILING`; no new rows are added before the functions exist.
 - Not implemented: `LET`, `LAMBDA` and its helpers (`MAP`, `REDUCE`, `SCAN`, `BYROW`, `BYCOL`), which need names in scope in the evaluator (post-launch).
 
 ## Math and aggregation (72)
@@ -40,7 +42,7 @@ Notes that apply to the whole list:
 | `ATANH(number)` | Returns the inverse hyperbolic tangent of a number (between -1 and 1). | 4 oracle rows, 2 Excel-documented (unverified) |
 | `AVERAGE(number1, [number2, ...])` | Returns the arithmetic mean of the arguments. | 1 oracle rows, LibreOffice-verified |
 | `AVERAGEIF(range, criterion, [average_range])` | Averages the cells that meet a criterion. | 1 oracle rows, LibreOffice-verified |
-| `AVERAGEIFS(average_range, criteria_range1, criterion1, [criteria_range, criterion, ...])` | Averages the cells that meet multiple criteria. | unit tests |
+| `AVERAGEIFS(average_range, criteria_range1, criterion1, [criteria_range, criterion, ...])` | Averages the cells that meet multiple criteria. | 4 oracle rows, LibreOffice-verified |
 | `CEILING(number, [significance])` | Rounds a number up to the nearest multiple of significance. | 1 oracle rows, LibreOffice-verified |
 | `CEILING.MATH(number, [significance], [mode])` | Rounds a number up to the nearest multiple of significance. | 10 oracle rows, LibreOffice-verified |
 | `COMBIN(number, number_chosen)` | Returns the number of combinations for a number of items. | 7 oracle rows, 2 Excel-documented (unverified) |
@@ -65,7 +67,7 @@ Notes that apply to the whole list:
 | `LCM(number1, [number2, ...])` | Returns the least common multiple. | 1 oracle rows, LibreOffice-verified |
 | `LN(number)` | Returns the natural logarithm of a number. | 1 oracle rows, LibreOffice-verified |
 | `LOG(number, [base])` | Returns the logarithm of a number to a given base. | 1 oracle rows, LibreOffice-verified |
-| `LOG10(number)` | Returns the base-10 logarithm of a number. | unit tests |
+| `LOG10(number)` | Returns the base-10 logarithm of a number. | 5 oracle rows, 2 Excel-documented (unverified) |
 | `MAX(number1, [number2, ...])` | Returns the largest of the arguments. | 1 oracle rows, LibreOffice-verified |
 | `MAXIFS(max_range, criteria_range1, criterion1, [criteria_range, criterion, ...])` | Returns the largest value among the cells that meet multiple criteria. | 11 oracle rows, 1 Excel-documented (unverified) |
 | `MIN(number1, [number2, ...])` | Returns the smallest of the arguments. | 1 oracle rows, LibreOffice-verified |
@@ -79,8 +81,8 @@ Notes that apply to the whole list:
 | `PRODUCT(number1, [number2, ...])` | Multiplies all the numbers given as arguments. | 1 oracle rows, LibreOffice-verified |
 | `QUOTIENT(numerator, denominator)` | Returns the integer part of a division. | 7 oracle rows, 1 Excel-documented (unverified) |
 | `RADIANS(angle)` | Converts degrees to radians. | 4 oracle rows, LibreOffice-verified |
-| `RAND()` | Returns a random number between 0 and 1. | unit tests |
-| `RANDBETWEEN(low, high)` | Returns a random integer between two values. | unit tests |
+| `RAND()` | Returns a random number between 0 and 1. | 3 oracle rows, LibreOffice-verified |
+| `RANDBETWEEN(low, high)` | Returns a random integer between two values. | 3 oracle rows, 1 Excel-documented (unverified) |
 | `ROUND(number, [digits])` | Rounds a number to a number of digits. | 1 oracle rows, LibreOffice-verified |
 | `ROUNDDOWN(number, [digits])` | Rounds a number toward zero. | 1 oracle rows, LibreOffice-verified |
 | `ROUNDUP(number, [digits])` | Rounds a number away from zero. | 1 oracle rows, LibreOffice-verified |
@@ -107,15 +109,15 @@ Notes that apply to the whole list:
 | Function | Description | Excel parity |
 |---|---|---|
 | `AND(logical1, [logical2, ...])` | Returns TRUE if all arguments are TRUE. | 1 oracle rows, LibreOffice-verified |
-| `FALSE()` | Returns the logical value FALSE. | unit tests |
+| `FALSE()` | Returns the logical value FALSE. | 3 oracle rows, LibreOffice-verified |
 | `IF(condition, value_if_true, [value_if_false])` | Returns one value if a condition is true and another if it is false. | 1 oracle rows, LibreOffice-verified |
 | `IFERROR(value, value_if_error)` | Returns a fallback value if the first argument is an error. | 1 oracle rows, LibreOffice-verified |
-| `IFNA(value, value_if_na)` | Returns a fallback value if the first argument is #N/A. | unit tests |
+| `IFNA(value, value_if_na)` | Returns a fallback value if the first argument is #N/A. | 4 oracle rows, LibreOffice-verified |
 | `IFS(condition1, value1, [condition, value, ...])` | Returns the value for the first condition that is true. | 1 oracle rows, LibreOffice-verified |
-| `NOT(logical)` | Reverses the logic of its argument. | unit tests |
-| `OR(logical1, [logical2, ...])` | Returns TRUE if any argument is TRUE. | unit tests |
+| `NOT(logical)` | Reverses the logic of its argument. | 4 oracle rows, LibreOffice-verified |
+| `OR(logical1, [logical2, ...])` | Returns TRUE if any argument is TRUE. | 5 oracle rows, LibreOffice-verified |
 | `SWITCH(expression, case1, value1, [case, value / default, ...])` | Compares an expression against cases and returns the first match. | 1 oracle rows, LibreOffice-verified |
-| `TRUE()` | Returns the logical value TRUE. | unit tests |
+| `TRUE()` | Returns the logical value TRUE. | 3 oracle rows, LibreOffice-verified |
 | `XOR(logical1, [logical2, ...])` | Returns TRUE if an odd number of arguments are TRUE. | 1 oracle rows, LibreOffice-verified |
 
 ## Text (32)
@@ -124,11 +126,11 @@ Notes that apply to the whole list:
 |---|---|---|
 | `ARABIC(text)` | Converts a Roman numeral to a number. | 7 oracle rows, 1 Excel-documented (unverified) |
 | `BASE(number, radix, [min_length])` | Writes a number as text in another base (2 to 36). | 11 oracle rows, 4 Excel-documented (unverified) |
-| `CHAR(number)` | Returns the character for a character code. | unit tests |
+| `CHAR(number)` | Returns the character for a character code. | 5 oracle rows, 1 Excel-documented (unverified) |
 | `CLEAN(text)` | Removes the non-printing characters (codes 0-31) from text. | 8 oracle rows, 1 Excel-documented (unverified) |
-| `CODE(text)` | Returns the character code of the first character. | unit tests |
+| `CODE(text)` | Returns the character code of the first character. | 4 oracle rows, 1 Excel-documented (unverified) |
 | `CONCAT(text1, [text2, ...])` | Joins several text values into one. | 1 oracle rows, LibreOffice-verified |
-| `CONCATENATE(text1, [text2, ...])` | Joins several text values into one. | unit tests |
+| `CONCATENATE(text1, [text2, ...])` | Joins several text values into one. | 4 oracle rows, 1 Excel-documented (unverified) |
 | `DECIMAL(text, radix)` | Converts text in another base (2 to 36) to a number. | 8 oracle rows, 3 Excel-documented (unverified) |
 | `DOLLAR(number, [decimals])` | Rounds a number and returns it as dollar-formatted text. | 6 oracle rows, 2 Excel-documented (unverified) |
 | `EXACT(text1, text2)` | Returns TRUE if two text values are exactly equal. | 1 oracle rows, LibreOffice-verified |
@@ -140,7 +142,7 @@ Notes that apply to the whole list:
 | `MID(text, start, num_chars)` | Returns characters from the middle of a text value. | 1 oracle rows, LibreOffice-verified |
 | `NUMBERVALUE(text, [decimal_separator], [group_separator])` | Converts text to a number with the separators you give, whatever the locale. | 18 oracle rows, 4 Excel-documented (unverified) |
 | `PROPER(text)` | Capitalizes the first letter of each word. | 1 oracle rows, LibreOffice-verified |
-| `REPLACE(old_text, start, num_chars, new_text)` | Replaces part of a text value by position. | unit tests |
+| `REPLACE(old_text, start, num_chars, new_text)` | Replaces part of a text value by position. | 5 oracle rows, LibreOffice-verified |
 | `REPT(text, count)` | Repeats text a given number of times. | 1 oracle rows, LibreOffice-verified |
 | `RIGHT(text, [num_chars])` | Returns the last characters of a text value. | 1 oracle rows, LibreOffice-verified |
 | `ROMAN(number, [form])` | Writes a number as a Roman numeral (1 to 3999). | 14 oracle rows, LibreOffice-verified |
@@ -163,7 +165,7 @@ Notes that apply to the whole list:
 | `CHOOSE(index, value1, [value2, ...])` | Returns one of a list of values, chosen by index. | 1 oracle rows, LibreOffice-verified |
 | `COLUMNS(range)` | Returns the number of columns in a range. | 1 oracle rows, LibreOffice-verified |
 | `HLOOKUP(lookup_value, table, row_index, [is_sorted])` | Searches a range's first row and returns a value from a row. | 1 oracle rows, LibreOffice-verified |
-| `HYPERLINK(url, [label])` | Creates a hyperlink with optional display text. | unit tests |
+| `HYPERLINK(url, [label])` | Creates a hyperlink with optional display text. | 3 oracle rows, LibreOffice-verified |
 | `INDEX(array, [row], [column])` | Returns the value at a position in a range, or a whole row or column when an index is 0. | 17 oracle rows, LibreOffice-verified |
 | `LOOKUP(lookup_value, lookup_vector, [result_vector])` | Looks up a value in a vector and returns a corresponding result. | 1 oracle rows, LibreOffice-verified |
 | `MATCH(lookup_value, lookup_array, [match_type])` | Returns the position of a value within a range. | 1 oracle rows, LibreOffice-verified |
@@ -177,7 +179,7 @@ Notes that apply to the whole list:
 | Function | Description | Excel parity |
 |---|---|---|
 | `CORREL(array1, array2)` | Returns the correlation coefficient of two ranges. | 1 oracle rows, LibreOffice-verified |
-| `COVAR(array1, array2)` | Returns the population covariance of two ranges. | unit tests |
+| `COVAR(array1, array2)` | Returns the population covariance of two ranges. | 4 oracle rows, 1 Excel-documented (unverified) |
 | `FORECAST(x, known_ys, known_xs)` | Predicts a value along a linear trend. | 7 oracle rows, 1 Excel-documented (unverified) |
 | `FORECAST.LINEAR(x, known_ys, known_xs)` | Predicts a value along a linear trend. | 3 oracle rows, 1 Excel-documented (unverified) |
 | `FREQUENCY(data_array, bins_array)` | Counts values per interval, as a column (spills). | 7 oracle rows, LibreOffice-verified |
@@ -201,11 +203,11 @@ Notes that apply to the whole list:
 | `STDEV(number1, [number2, ...])` | Estimates standard deviation from a sample. | 1 oracle rows, LibreOffice-verified |
 | `STDEV.P(number1, [number2, ...])` | Calculates standard deviation of an entire population. | 4 oracle rows, LibreOffice-verified |
 | `STDEV.S(number1, [number2, ...])` | Estimates standard deviation from a sample. | 7 oracle rows, 1 Excel-documented (unverified) |
-| `STDEVP(number1, [number2, ...])` | Calculates standard deviation of an entire population. | unit tests |
-| `VAR(number1, [number2, ...])` | Estimates variance from a sample. | unit tests |
+| `STDEVP(number1, [number2, ...])` | Calculates standard deviation of an entire population. | 3 oracle rows, LibreOffice-verified |
+| `VAR(number1, [number2, ...])` | Estimates variance from a sample. | 3 oracle rows, LibreOffice-verified |
 | `VAR.P(number1, [number2, ...])` | Calculates variance of an entire population. | 6 oracle rows, 1 Excel-documented (unverified) |
 | `VAR.S(number1, [number2, ...])` | Estimates variance from a sample. | 5 oracle rows, LibreOffice-verified |
-| `VARP(number1, [number2, ...])` | Calculates variance of an entire population. | unit tests |
+| `VARP(number1, [number2, ...])` | Calculates variance of an entire population. | 3 oracle rows, LibreOffice-verified |
 
 ## Date and time (25)
 
@@ -219,17 +221,17 @@ Notes that apply to the whole list:
 | `DAYS360(start_date, end_date, [method])` | Returns the days between two dates on a 360-day year (US or European method). | 14 oracle rows, 2 Excel-documented (unverified) |
 | `EDATE(start_date, months)` | Returns the date a number of months from a start date. | 6 oracle rows, 1 Excel-documented (unverified) |
 | `EOMONTH(start_date, months)` | Returns the last day of the month a number of months away. | 1 oracle rows, LibreOffice-verified |
-| `HOUR(time)` | Returns the hour of a time. | unit tests |
+| `HOUR(time)` | Returns the hour of a time. | 4 oracle rows, LibreOffice-verified |
 | `ISOWEEKNUM(date)` | Returns the ISO 8601 week number of a date. | 11 oracle rows, 1 Excel-documented (unverified) |
-| `MINUTE(time)` | Returns the minute of a time. | unit tests |
+| `MINUTE(time)` | Returns the minute of a time. | 4 oracle rows, LibreOffice-verified |
 | `MONTH(date)` | Returns the month of a date. | 1 oracle rows, LibreOffice-verified |
 | `NETWORKDAYS(start_date, end_date, [holidays])` | Counts the working days between two dates. | 1 oracle rows, LibreOffice-verified |
 | `NETWORKDAYS.INTL(start_date, end_date, [weekend], [holidays])` | Counts the working days between two dates, with a custom weekend. | 16 oracle rows, 1 Excel-documented (unverified) |
-| `NOW()` | Returns the current date and time. | unit tests |
-| `SECOND(time)` | Returns the second of a time. | unit tests |
-| `TIME(hour, minute, second)` | Builds a time from hour, minute and second. | unit tests |
-| `TIMEVALUE(time_text)` | Converts a time written as text to a time. | unit tests |
-| `TODAY()` | Returns the current date. | unit tests |
+| `NOW()` | Returns the current date and time. | 4 oracle rows, LibreOffice-verified |
+| `SECOND(time)` | Returns the second of a time. | 4 oracle rows, LibreOffice-verified |
+| `TIME(hour, minute, second)` | Builds a time from hour, minute and second. | 5 oracle rows, 1 Excel-documented (unverified) |
+| `TIMEVALUE(time_text)` | Converts a time written as text to a time. | 4 oracle rows, LibreOffice-verified |
+| `TODAY()` | Returns the current date. | 3 oracle rows, LibreOffice-verified |
 | `WEEKDAY(date, [type])` | Returns the day of the week of a date. | 1 oracle rows, LibreOffice-verified |
 | `WEEKNUM(date, [type])` | Returns the week number of a date. | 1 oracle rows, LibreOffice-verified |
 | `WORKDAY(start_date, days, [holidays])` | Returns a date a number of working days away. | 1 oracle rows, LibreOffice-verified |
@@ -241,17 +243,17 @@ Notes that apply to the whole list:
 
 | Function | Description | Excel parity |
 |---|---|---|
-| `ERROR.TYPE(value)` | Returns a number identifying an error value. | unit tests |
+| `ERROR.TYPE(value)` | Returns a number identifying an error value. | 5 oracle rows, 1 Excel-documented (unverified) |
 | `ISBLANK(value)` | Returns TRUE if the value is empty. | 1 oracle rows, LibreOffice-verified |
-| `ISERR(value)` | Returns TRUE if the value is an error other than #N/A. | unit tests |
+| `ISERR(value)` | Returns TRUE if the value is an error other than #N/A. | 4 oracle rows, LibreOffice-verified |
 | `ISERROR(value)` | Returns TRUE if the value is any error. | 1 oracle rows, LibreOffice-verified |
-| `ISLOGICAL(value)` | Returns TRUE if the value is a boolean. | unit tests |
+| `ISLOGICAL(value)` | Returns TRUE if the value is a boolean. | 4 oracle rows, LibreOffice-verified |
 | `ISNA(value)` | Returns TRUE if the value is the #N/A error. | 1 oracle rows, LibreOffice-verified |
 | `ISNONTEXT(value)` | Returns TRUE if the value is not text. | 7 oracle rows, LibreOffice-verified |
 | `ISNUMBER(value)` | Returns TRUE if the value is a number. | 1 oracle rows, LibreOffice-verified |
 | `ISTEXT(value)` | Returns TRUE if the value is text. | 1 oracle rows, LibreOffice-verified |
 | `N(value)` | Converts a value to a number. | 1 oracle rows, LibreOffice-verified |
-| `NA()` | Returns the #N/A error value. | unit tests |
+| `NA()` | Returns the #N/A error value. | 4 oracle rows, LibreOffice-verified |
 | `TYPE(value)` | Returns a number indicating the type of a value. | 1 oracle rows, LibreOffice-verified |
 
 ## Financial (21)
@@ -262,7 +264,7 @@ Notes that apply to the whole list:
 | `EFFECT(nominal_rate, npery)` | Returns the effective annual interest rate. | 7 oracle rows, 3 Excel-documented (unverified) |
 | `FV(rate, nper, pmt, [pv], [type])` | Returns the future value of an investment. | 1 oracle rows, LibreOffice-verified |
 | `FVSCHEDULE(principal, schedule)` | Returns the future value of a principal after a series of interest rates. | 4 oracle rows, 1 Excel-documented (unverified) |
-| `IPMT(rate, per, nper, pv, [fv], [type])` | Returns the interest portion of a given payment. | unit tests |
+| `IPMT(rate, per, nper, pv, [fv], [type])` | Returns the interest portion of a given payment. | 4 oracle rows, 1 Excel-documented (unverified) |
 | `IRR(values, [guess])` | Returns the internal rate of return for a series of cash flows. | 1 oracle rows, LibreOffice-verified |
 | `ISPMT(rate, per, nper, pv)` | Returns the interest paid in a period of a loan with even principal payments. | 5 oracle rows, 1 Excel-documented (unverified) |
 | `MIRR(values, finance_rate, reinvest_rate)` | Returns the modified internal rate of return. | 7 oracle rows, 2 Excel-documented (unverified) |
@@ -271,7 +273,7 @@ Notes that apply to the whole list:
 | `NPV(rate, value1, [value2, ...])` | Returns the net present value of a series of cash flows. | 1 oracle rows, LibreOffice-verified |
 | `PDURATION(rate, pv, fv)` | Returns the periods an investment needs to reach a value. | 5 oracle rows, 2 Excel-documented (unverified) |
 | `PMT(rate, nper, pv, [fv], [type])` | Returns the periodic payment for a loan or annuity. | 1 oracle rows, LibreOffice-verified |
-| `PPMT(rate, per, nper, pv, [fv], [type])` | Returns the principal portion of a given payment. | unit tests |
+| `PPMT(rate, per, nper, pv, [fv], [type])` | Returns the principal portion of a given payment. | 4 oracle rows, 1 Excel-documented (unverified) |
 | `PV(rate, nper, pmt, [fv], [type])` | Returns the present value of an investment. | 1 oracle rows, LibreOffice-verified |
 | `RATE(nper, pmt, pv, [fv], [type], [guess])` | Returns the interest rate per period of an annuity. | 1 oracle rows, LibreOffice-verified |
 | `RRI(nper, pv, fv)` | Returns the equivalent interest rate for the growth of an investment. | 5 oracle rows, 1 Excel-documented (unverified) |
@@ -284,11 +286,11 @@ Notes that apply to the whole list:
 
 | Function | Description | Excel parity |
 |---|---|---|
-| `CELL(info_type, [reference])` | Returns information about a cell. | unit tests |
+| `CELL(info_type, [reference])` | Returns information about a cell. | 5 oracle rows, LibreOffice-verified |
 | `COLUMN([reference])` | Returns the column number of a reference. | 1 oracle rows, LibreOffice-verified |
 | `INDIRECT(ref_text, [a1])` | Returns the reference specified by a text string. | 1 oracle rows, LibreOffice-verified |
-| `ISFORMULA(reference)` | Returns TRUE if the referenced cell contains a formula. | unit tests |
-| `ISREF(value)` | Returns TRUE if the value is a reference. | unit tests |
+| `ISFORMULA(reference)` | Returns TRUE if the referenced cell contains a formula. | 3 oracle rows, LibreOffice-verified |
+| `ISREF(value)` | Returns TRUE if the value is a reference. | 4 oracle rows, LibreOffice-verified |
 | `OFFSET(reference, rows, cols, [height], [width])` | Returns a reference shifted from a starting reference. | 1 oracle rows, LibreOffice-verified |
 | `ROW([reference])` | Returns the row number of a reference. | 1 oracle rows, LibreOffice-verified |
 
