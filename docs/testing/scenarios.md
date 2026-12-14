@@ -240,6 +240,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-GAP-04 | Touch gestures beyond tap / double-tap (pinch zoom, long-press menu, touch drag-select) | not covered | | Tap and double-tap are covered (M-SHEETS-*). | |
 | S-GAP-05 | Formula engine semantics (229 functions) | n/a | | Deliberately kept in fast unit tests (sheets-core). | |
 | S-GAP-06 | CSV export of the displayed (formatted) text | n/a | | Not offered: the CSV export writes the stored values (a date as its serial number, a percentage as its fraction, a formula as its computed value), and S-FIO-10 and S-FIO-14 assert that. There is no option to write the text a cell shows. | |
+| S-GAP-07 | Painted result of conditional-format rules on the grid | not covered | | The painted result is covered by the unit tests of the reader, writer and evaluator and by the corpus (cf-*), and in the browser only as kept, not lost (S-FIO-16 and S-FIO-18: the dialog and the loss count); nothing asserts a style on a painted cell. | |
 
 ## Docs
 
@@ -577,5 +578,5 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 - covered: 511
 - fixme + bug: 7
-- not covered: 6
+- not covered: 7
 - n/a: 7

@@ -127,6 +127,7 @@ test.describe('docs: import loss report and confirmation', () => {
     await expect
       .poll(async () => (await lastOpened(page))?.loss.items)
       .toEqual([expect.objectContaining({ id: 'docx.floatingImages', count: 5 })]);
+    await expect(doc.editor).toContainText('Inline, floating, wrapped and cropped pictures');
 
     await openViaChooser(page, OPEN, path.join(CORPUS, 'shapes-textboxes-smartart.docx'));
     await expect(dialog(page)).toBeVisible();
@@ -141,5 +142,9 @@ test.describe('docs: import loss report and confirmation', () => {
         (await lastOpened(page))?.loss.items.map((i) => `${i.id}:${i.count}`).sort()
       )
       .toEqual(['docx.charts:1', 'docx.textBoxes:5']);
+    await expect(doc.editor).toContainText(
+      'A paragraph that wraps around an anchored shape containing text.'
+    );
+    await expect(doc.editor).not.toContainText('Inline, floating, wrapped and cropped pictures');
   });
 });
