@@ -364,6 +364,14 @@ describe('the evidence of the loss ids', () => {
       expect(hasTest("describe.skip('d', () => {\n  describe('e', () => {});\n  it('after', () => {});\n});", 'after')).toBe(false);
       // a call that has no braces of its own, and a statement before it that ended
       expect(hasTest("if (false) it('bare', () => {});", 'bare')).toBe(false);
+      // an unbraced `if` over a wrapper, whatever the callback form, on one line and across lines
+      for (const cb of ["() => {", "function () {", "async () => {", "async function () {", "(done) => {"]) {
+        for (const gap of [' ', '\n  ']) {
+          const src = `if (false)${gap}describe('a', ${cb}${gap}it('cited', () => {});\n});\nit('live', () => {});`;
+          expect([cb, gap, hasTest(src, 'cited'), hasTest(src, 'live')]).toEqual([cb, gap, false, true]);
+          expect(hasTest(src.replace('if (false)', 'if (true)'), 'cited')).toBe(true);
+        }
+      }
       expect(hasTest("describe.skip('d', () => it('arrow', () => {}));", 'arrow')).toBe(false);
       expect(hasTest("describe.skip('d', () => {});\nit('next', () => {});", 'next')).toBe(true);
       expect(hasTest("describe.skip('d', () => { const a = 1; });\nit('next', () => {});", 'next')).toBe(true);

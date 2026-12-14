@@ -400,8 +400,8 @@ function codeEnd(source: string, from: number): number {
   return source.length;
 }
 
-/** A wrapper that does not run what is in it: a skipped, todo or conditional `describe`/`it`/`test`, an `xdescribe`/`xit`/`xtest`, an `if` whose condition is not the literal `true` or `1`, an `else`. */
-const DISABLED = /\b(?:(?:describe|context|suite|it|test)\.(?:skip|todo|skipIf|runIf)|x(?:describe|context|it|test))\b|\bif\s*\((?!\s*(?:true|1)\s*\))[^]*\)\s*$|\belse\s*$/;
+/** A wrapper that does not run what is in it: a skipped, todo or conditional `describe`/`it`/`test`, an `xdescribe`/`xit`/`xtest`, an `if (…)` whose condition is not the literal `true` or `1` earlier in the statement (whatever form the callback takes), an `else`. */
+const DISABLED = /\b(?:(?:describe|context|suite|it|test)\.(?:skip|todo|skipIf|runIf)|x(?:describe|context|it|test))\b|\bif\s*\((?!\s*(?:true|1)\s*\))|\belse\s*$/;
 
 /**
  * Whether a test file has a test whose title is exactly `title`: a call of `it` or `test` (not `it.skip`, `it.todo`, `xit` or a method of another name) in the code, with a
@@ -409,6 +409,7 @@ const DISABLED = /\b(?:(?:describe|context|suite|it|test)\.(?:skip|todo|skipIf|r
  * of another test is not a test; a title that only starts with `title` is not it either. A test inside a wrapper that does not run it is not found either: the text
  * before each `{` and before the call (back to the last `;`, `{` or `}`) is read for `describe.skip`, `.todo`, `.skipIf`, `.runIf`, `xdescribe`, an `if` whose condition is not
  * literally `true` or `1` (so `if (false)` and `if (0)`, and also `if (flag)`, which cannot be decided here) and an `else`. The limits of a lexical reading: a wrapper under another name (`const d = describe.skip; d(...)`) is not seen and its tests read as live, and a condition that is computed elsewhere is not evaluated (`if (flag)` is read as disabled whatever `flag` is); a quote inside a regular expression literal is read as the start of a string.
+ * Forms it does not detect, and whose tests read as live: `describe.concurrent.skip`, `describe.sequential.skip`, `describe.each(…).skip` and `describe?.skip`; bracket access (`describe['skip']`) and a space before the dot (`describe .skip`); `while (false)`, `for (;false;)`, `false && it(…)` and a ternary statement; an early `return;`; a wrapper function that is never called; an aliased wrapper. These are limits and are not chased in code. The two tests cited in `LOSS_TESTS` are live today because CI runs them; the scoreboard cannot prove that they ran.
  */
 export function hasTest(source: string, title: string): boolean {
   const open: boolean[] = [];
