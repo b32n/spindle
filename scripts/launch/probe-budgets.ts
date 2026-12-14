@@ -467,7 +467,7 @@ export const BUDGETS: BudgetSpec[] = [
     what: 'one drawing of 20,001 shapes (the limit is 20,000 objects the editor draws and moves)',
     cut: 'drawing object(s) not modelled',
     kept: [{ name: 'objects', limit: 'maxObjects' }],
-    cost: { bytes: 1024, times: 4, unit: 'objects', basis: '1 KB for each (an object of the result with its anchor and its places in the drawing)' },
+    cost: { bytes: 2048, times: 4, unit: 'objects', basis: '2 KB for each (an object of the result with its anchor and its places in the drawing, and the anchor in the text of the drawing)' },
     build: (l) =>
       workbook([drawingSheet(1)], [{ name: 'xl/drawings/drawing1.xml', data: drawingOf(() => items(l.maxObjects + 1, shapeAnchor)) }], [drawingType(1)]),
   },

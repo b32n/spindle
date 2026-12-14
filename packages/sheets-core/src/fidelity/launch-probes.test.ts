@@ -95,6 +95,8 @@ describe('the runner of a probe in a process of its own', () => {
   it('is an end of its own, an error that is not an ImportError, when the process fails: it exits with a status, prints nothing readable, is killed, or does not start', async () => {
     const ended = async (reply: Record<string, unknown>) => ((await isolatedRunner(fake(reply).spawn, 7_000)(new Uint8Array([1]))).value as { threw: { name: string; code: unknown; message: string } }).threw;
     expect(await ended({ status: 1, signal: null, stdout: '', stderr: 'first\nthe last line\n' })).toEqual({ name: 'Error', code: undefined, message: 'the probe process did not give an end (exit status 1: the last line; bound 7 s)' });
+    // (a line a process printed before it failed is not its end)
+    expect((await ended({ status: 3, signal: null, stdout: `${JSON.stringify(given)}\n`, stderr: 'it broke afterwards' })).message).toBe('the probe process did not give an end (exit status 3: it broke afterwards; bound 7 s)');
     expect((await ended({ status: 0, signal: null, stdout: 'not json\n', stderr: '' })).message).toBe('the probe process did not give an end (exit status 0; bound 7 s)');
     expect((await ended({ status: null, signal: 'SIGKILL', stdout: '' })).message).toBe('the probe process did not give an end (killed by SIGKILL; bound 7 s)');
     expect((await ended({ status: null, signal: 'SIGKILL', error: new Error('spawnSync node ETIMEDOUT'), stdout: null, stderr: null })).message).toBe('the probe process did not give an end (spawnSync node ETIMEDOUT; bound 7 s)');
