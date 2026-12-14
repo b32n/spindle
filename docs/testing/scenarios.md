@@ -235,11 +235,12 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | S-CTX-03 | header context menu keeps selection and hides a column | covered |  |  | `e2e/sheets/structure.spec.ts` |
 | S-CTX-04 | context menu Delete clears the selected cells | covered |  |  | `e2e/sheets/structure.spec.ts` |
 | S-TAB-01 | add a sheet tab and switch between tabs | covered |  |  | `e2e/sheets/structure.spec.ts` |
-| S-GAP-01 | Import / export (CSV, XLSX) UI: formatted-value CSV export, XLSX features beyond the fixtures (data validation, conditional formats, charts, images) | not covered | | Open / Download are covered (S-FIO-*, S-ERR-*). Delimiter choice, encodings and the export options are covered (S-FIO-12, S-FIO-20, S-FIO-40, S-FIO-41). Not covered: OOXML features the importer does not read. | |
 | S-GAP-02 | Ctrl/Cmd-click multi-range selection | n/a | | The grid supports a single selection range only. | |
 | S-GAP-03 | HTML clipboard paste | n/a | | Sheets reads/writes plain text (TSV) only; there is no HTML clipboard path. | |
 | S-GAP-04 | Touch gestures beyond tap / double-tap (pinch zoom, long-press menu, touch drag-select) | not covered | | Tap and double-tap are covered (M-SHEETS-*). | |
 | S-GAP-05 | Formula engine semantics (229 functions) | n/a | | Deliberately kept in fast unit tests (sheets-core). | |
+| S-GAP-06 | CSV export of the displayed (formatted) text | n/a | | Not offered: the CSV export writes the stored values (a date as its serial number, a percentage as its fraction, a formula as its computed value), and S-FIO-10 and S-FIO-14 assert that. There is no option to write the text a cell shows. | |
+| S-GAP-07 | Painted result of conditional-format rules on the grid | not covered | | The painted result is covered by the unit tests of the reader, writer and evaluator and by the corpus (cf-*), and in the browser only as kept, not lost (S-FIO-16 and S-FIO-18: the dialog and the loss count); nothing asserts a style on a painted cell. | |
 
 ## Docs
 
@@ -335,6 +336,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | D-FIO-08 | Cancel keeps the open document; Import anyway replaces it and reports the loss | covered |  |  | `e2e/docs/import-loss.spec.ts` |
 | D-FIO-09 | a document that loses nothing opens without a dialog | covered |  |  | `e2e/docs/import-loss.spec.ts` |
 | D-FIO-10 | Escape cancels, and a host callback can decide instead of the dialog | covered |  |  | `e2e/docs/import-loss.spec.ts` |
+| D-FIO-11 | floating images and text boxes are listed before the file replaces the open one, and Import anyway opens the rest and reports them | covered |  |  | `e2e/docs/import-loss.spec.ts` |
 | D-LNK-01 | clicking a table-of-contents entry scrolls to the bookmarked heading | covered |  |  | `e2e/docs/internal-links.spec.ts` |
 | D-KBD-01 | Tab reaches the toolbar and then the editor; the focused control has a visible indicator | covered |  |  | `e2e/docs/keyboard.spec.ts` |
 | D-KBD-02 | write text, a bullet list and a link using only the keyboard | covered |  |  | `e2e/docs/keyboard.spec.ts` |
@@ -396,11 +398,11 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 | D-TOC-05 | Remove deletes the table of contents | covered |  |  | `e2e/docs/toc.spec.ts` |
 | D-TOC-06 | a table of contents in a .docx shows its entries with the numbers it was saved with, and opening does not change them | covered | yes |  | `e2e/docs/toc.spec.ts` |
 | D-TOC-07 | Update rewrites the numbers of an imported table of contents from the editor’s pages, and the download has the field Word can refresh | covered |  |  | `e2e/docs/toc.spec.ts` |
-| D-GAP-01 | DOCX fidelity beyond the fixtures: floating images, comments, tracked changes, multiple sections, footnotes, text boxes | not covered | | Open / Download are covered (D-FIO-*, D-ERR-*, D-IMG-*). The importer drops floating images and the rest with a warning; none of that is exercised end to end yet. | |
 | D-GAP-02 | Triple-click paragraph selection and mouse drag selection | not covered | | Needs a stable way to read the ProseMirror selection; double-click is covered (D-SEL-02). | |
 | D-GAP-03 | Ruler margin handles, table column resize, image resize handles | not covered | | Pointer gestures on the canvas-like page layer; to add. | |
 | D-GAP-04 | Headers/footers in additional sections, odd/even pages | n/a | | Not supported by the product yet. | |
 | D-GAP-05 | Suggestion / review mode | n/a | | Not implemented (missing everywhere). | |
+| D-GAP-06 | Floating images and text boxes in a .docx | n/a | | Not imported: the importer skips them with a warning and lists them as lost before the file opens (D-FIO-11); nothing of them is shown or written back. | |
 
 ## Slides
 
@@ -574,7 +576,7 @@ Status: **covered** (test exists and passes), **fixme + bug** (test written, `te
 
 ## Summary
 
-- covered: 510
+- covered: 511
 - fixme + bug: 7
-- not covered: 8
-- n/a: 5
+- not covered: 7
+- n/a: 7

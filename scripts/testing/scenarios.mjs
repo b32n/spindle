@@ -25,16 +25,17 @@ const EDITORS = {
 
 /** Scenarios with no E2E test: status is `n/a` (nothing to test) or `not covered` (todo). */
 const GAPS = [
-  ['sheets', 'S-GAP-01', 'Import / export (CSV, XLSX) UI: formatted-value CSV export, XLSX features beyond the fixtures (data validation, conditional formats, charts, images)', 'not covered', 'Open / Download are covered (S-FIO-*, S-ERR-*). Delimiter choice, encodings and the export options are covered (S-FIO-12, S-FIO-20, S-FIO-40, S-FIO-41). Not covered: OOXML features the importer does not read.'],
   ['sheets', 'S-GAP-02', 'Ctrl/Cmd-click multi-range selection', 'n/a', 'The grid supports a single selection range only.'],
   ['sheets', 'S-GAP-03', 'HTML clipboard paste', 'n/a', 'Sheets reads/writes plain text (TSV) only; there is no HTML clipboard path.'],
   ['sheets', 'S-GAP-04', 'Touch gestures beyond tap / double-tap (pinch zoom, long-press menu, touch drag-select)', 'not covered', 'Tap and double-tap are covered (M-SHEETS-*).'],
   ['sheets', 'S-GAP-05', 'Formula engine semantics (229 functions)', 'n/a', 'Deliberately kept in fast unit tests (sheets-core).'],
-  ['docs', 'D-GAP-01', 'DOCX fidelity beyond the fixtures: floating images, comments, tracked changes, multiple sections, footnotes, text boxes', 'not covered', 'Open / Download are covered (D-FIO-*, D-ERR-*, D-IMG-*). The importer drops floating images and the rest with a warning; none of that is exercised end to end yet.'],
+  ['sheets', 'S-GAP-06', 'CSV export of the displayed (formatted) text', 'n/a', 'Not offered: the CSV export writes the stored values (a date as its serial number, a percentage as its fraction, a formula as its computed value), and S-FIO-10 and S-FIO-14 assert that. There is no option to write the text a cell shows.'],
+  ['sheets', 'S-GAP-07', 'Painted result of conditional-format rules on the grid', 'not covered', 'The painted result is covered by the unit tests of the reader, writer and evaluator and by the corpus (cf-*), and in the browser only as kept, not lost (S-FIO-16 and S-FIO-18: the dialog and the loss count); nothing asserts a style on a painted cell.'],
   ['docs', 'D-GAP-02', 'Triple-click paragraph selection and mouse drag selection', 'not covered', 'Needs a stable way to read the ProseMirror selection; double-click is covered (D-SEL-02).'],
   ['docs', 'D-GAP-03', 'Ruler margin handles, table column resize, image resize handles', 'not covered', 'Pointer gestures on the canvas-like page layer; to add.'],
   ['docs', 'D-GAP-04', 'Headers/footers in additional sections, odd/even pages', 'n/a', 'Not supported by the product yet.'],
   ['docs', 'D-GAP-05', 'Suggestion / review mode', 'n/a', 'Not implemented (missing everywhere).'],
+  ['docs', 'D-GAP-06', 'Floating images and text boxes in a .docx', 'n/a', 'Not imported: the importer skips them with a warning and lists them as lost before the file opens (D-FIO-11); nothing of them is shown or written back.'],
   ['slides', 'SL-GAP-02', 'Presenter view in a separate window', 'not covered', 'Opens a popup window; only the S-key notes panel is covered (SL-PRS-06).'],
   ['slides', 'SL-GAP-03', 'Connector snapping to anchors, table cell selection gestures', 'not covered', 'Complex pointer gestures; to add.'],
   ['slides', 'SL-GAP-04', 'Slide drag-reorder in the filmstrip', 'not covered', 'To add.'],
