@@ -34,6 +34,40 @@ describe('buildZip', () => {
     expect(await zip.file('empty.xml')?.async('string')).toBe('');
   });
 
+  it('writes a part given as pieces: more than one block, an independent reader opens it with the real size and checksum, and it is the same bytes every time', async () => {
+    const piece = (i: number): string => `<row r="${i}"><c r="A${i}"><v>${i}</v></c></row>`;
+    // about 1.8 MB of text: a block of a megabyte and a rest, each ended on a byte boundary
+    const count = 40_000;
+    const pieces = (): Iterable<string> => ({
+      *[Symbol.iterator]() {
+        for (let i = 0; i < count; i++) yield piece(i);
+      },
+    });
+    const bytes = buildZip([{ name: 'big.xml', data: { pieces } }, { name: 'after.txt', data: 'tail' }]);
+    expect(buildZip([{ name: 'big.xml', data: { pieces } }, { name: 'after.txt', data: 'tail' }])).toEqual(bytes);
+    const zip = await JSZip.loadAsync(bytes, { checkCRC32: true });
+    const text = (await zip.file('big.xml')?.async('string')) as string;
+    expect(text.length).toBeGreaterThan(1024 * 1024 + 1);
+    expect(text.startsWith(piece(0))).toBe(true);
+    expect(text.endsWith(piece(count - 1))).toBe(true);
+    expect(text.length).toBe(Array.from({ length: count }, (_, i) => piece(i).length).reduce((a, b) => a + b, 0));
+    expect(await zip.file('after.txt')?.async('string')).toBe('tail');
+    expect(readZipText(bytes).get('big.xml') === text).toBe(true);
+  }, 30_000);
+
+  it('writes pieces that hold no text as an empty entry, and one block when the text is small', async () => {
+    const zip = await JSZip.loadAsync(buildZip([{ name: 'none.xml', data: { pieces: () => [] } }, { name: 'blank.xml', data: { pieces: () => ['', ''] } }, { name: 'small.xml', data: { pieces: () => ['a', 'é'] } }]), { checkCRC32: true });
+    expect(await zip.file('none.xml')?.async('string')).toBe('');
+    expect(await zip.file('blank.xml')?.async('string')).toBe('');
+    expect(await zip.file('small.xml')?.async('string')).toBe('aé');
+  });
+
+  it('declares what it is told to for a part given as pieces, like any other part', () => {
+    const bytes = Buffer.from(buildZip([{ name: 'f.xml', data: { pieces: () => ['abc'] }, declaredSize: 99, declaredCompressed: 7 }]));
+    const central = bytes.indexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+    expect([bytes.readUInt32LE(central + 20), bytes.readUInt32LE(central + 24)]).toEqual([7, 99]);
+  });
+
   it('gives the same bytes for the same call', () => {
     const parts = [{ name: 'a.txt', data: 'x' }];
     expect(buildZip(parts)).toEqual(buildZip(parts));
