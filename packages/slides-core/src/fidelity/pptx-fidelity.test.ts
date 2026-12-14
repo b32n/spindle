@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describeOutcome, runHarness } from '../../../../scripts/fidelity-core/harness';
 import { PPTX_KINDS, comparable, pptxAdapter, runPptxFixture } from '../../../../scripts/pptx-fidelity/run';
 import { toPptxReport } from '../../../../scripts/pptx-fidelity/report';
+import { DESIGNED_REFUSALS } from '../../../../scripts/pptx-fidelity/refusals';
 import {
   PPTX_FIXTURES_DIR,
   PPTX_MANIFEST_OPTIONS,
@@ -155,6 +156,25 @@ describe('PPTX fidelity corpus (io source)', () => {
       }
       expect(o.result.ledger.totals.unaccounted).toBe(0);
     }
+  });
+
+  it('refuses each file the manifest expects to fail for the reason the table of designed refusals names: the ImportError code and a fragment of its message', () => {
+    const expecting = run.fixtures.filter((f) => f.entry.expectImportError).map((f) => f.entry.id).sort();
+    expect(expecting).toEqual(Object.keys(DESIGNED_REFUSALS).sort());
+    for (const o of run.fixtures.filter((f) => f.entry.expectImportError)) {
+      const want = DESIGNED_REFUSALS[o.entry.id];
+      expect({ id: o.entry.id, code: o.result.importErrorCode }).toEqual({ id: o.entry.id, code: want.code });
+      expect({ id: o.entry.id, fragment: o.result.model.importError?.includes(want.fragment) }).toEqual({ id: o.entry.id, fragment: true });
+    }
+    for (const o of run.fixtures.filter((f) => !f.entry.expectImportError)) expect(o.result.importErrorCode).toBeUndefined();
+  });
+
+  it('reads L14 as met: 0 differences, nothing failed, no skip but the four refusals by design, which it names', () => {
+    const l14 = toPptxReport(run).scoreboard.find((r) => r.id === 'L14');
+    expect(l14?.status).toBe('met');
+    expect(l14?.measured).toBe(
+      '0 differences in 0 of 35 round-tripped files; 4 refused by design (edge-truncated-zip, edge-no-presentation, edge-encrypted, edge-legacy-ppt), 0 skipped (import error), 0 failed; inclusive: 0 differences over all 39 files with 4 refused'
+    );
   });
 
   it('counts the parts of the refused no-presentation zip as refused, and of no other file', () => {

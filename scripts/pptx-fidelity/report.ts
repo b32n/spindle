@@ -1,6 +1,7 @@
 import type { HarnessReport } from '../fidelity-core/harness';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
-import { exceptionStats, ledgerMeasured, ledgerStats, mappingMeasured, mappingStats, parityMeasured, parityStats, partsMappedMeasured, partsRow, roundtripStats, scoreRow, unmeasuredRow, type ScoreRow } from '../fidelity-core/scoreboard';
+import { exceptionStats, ledgerMeasured, ledgerStats, mappingMeasured, mappingStats, parityMeasured, parityStats, partsMappedMeasured, partsRow, roundtripMeasured, roundtripMet, roundtripStats, scoreRow, unmeasuredRow, type ScoreRow } from '../fidelity-core/scoreboard';
+import { DESIGNED_REFUSALS } from './refusals';
 import { PPTX_KINDS, type PptxResult } from './run';
 
 const MAX_UNACCOUNTED_LISTED = 12;
@@ -14,6 +15,7 @@ export function toReportFile(o: HarnessReport<PptxResult>['fixtures'][number]): 
     snapshots: o.status,
     problems: o.problems,
     importError: r.model.importError,
+    ...(r.importErrorCode === undefined ? {} : { importErrorCode: r.importErrorCode }),
     importExpectation: o.importExpectation,
     warnings: r.model.warnings,
     loss: r.loss.items,
@@ -46,7 +48,7 @@ export function pptxScoreboard(files: ReportFile[]): ScoreRow[] {
   const parity = parityStats(files);
   const mapping = mappingStats(files);
   const ex = exceptionStats(files);
-  const rt = roundtripStats(files);
+  const rt = roundtripStats(files, DESIGNED_REFUSALS);
   const bad = ex.unexpectedErrors.length + ex.unexpectedSuccesses.length;
   return [
     unmeasuredRow(
@@ -75,10 +77,10 @@ export function pptxScoreboard(files: ReportFile[]): ScoreRow[] {
     scoreRow(
       'L14',
       area,
-      'Round trip: counts, positions, text, theme equal; opaque parts hash-identical',
-      `${rt.diffs} differences in ${rt.filesWithDiffs} of ${rt.roundTripped} round-tripped files; ${rt.failed} failed, ${rt.skipped} skipped (import error)`,
+      'Round trip: counts, positions, text, theme equal; opaque parts hash-identical (a file the importer refuses by design is counted as refused, for its tested reason, and named; any other skip or failure blocks the row)',
+      roundtripMeasured(rt),
       '0 diffs',
-      rt.diffs === 0 && rt.failed === 0
+      roundtripMet(rt)
     ),
   ];
 }

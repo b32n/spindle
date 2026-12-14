@@ -35,6 +35,8 @@ export interface PptxResult {
   ledger: LedgerSnapshot;
   /** Source slide elements against the model's (launch row L13): measured on every run, not a snapshot kind, so it has no golden. */
   elementMapping: ElementMapping;
+  /** The `code` of the error the import threw (not a snapshot kind: the accounting of a refusal by design reads it). */
+  importErrorCode?: string;
 }
 
 /** Repository root and working directory, removed from error messages so the goldens do not depend on the checkout. */
@@ -130,10 +132,14 @@ async function roundtrip(
   }
 }
 
+/** The `code` of an `ImportError`; none for any other error. */
+const errorCode = (e: unknown): string | undefined =>
+  typeof (e as { code?: unknown } | null)?.code === 'string' ? (e as { code: string }).code : undefined;
+
 async function importModel(
   api: PptxEditorApi,
   bytes: Uint8Array
-): Promise<{ model: ModelSnapshot; raw: unknown }> {
+): Promise<{ model: ModelSnapshot; raw: unknown; code?: string }> {
   if (!api.importPptx)
     return { model: { importError: NO_IMPORTER, warnings: [], presentation: null }, raw: null };
   try {
@@ -146,6 +152,7 @@ async function importModel(
     return {
       model: { importError: errorMessage(e), warnings: [], presentation: null },
       raw: null,
+      code: errorCode(e),
     };
   }
 }
@@ -168,13 +175,14 @@ export function opaquePartNames(presentation: unknown): Set<string> {
 /** Run one file through inspect -> import -> export -> re-import, plus the ledger. Never throws. */
 export async function runPptxFixture(api: PptxEditorApi, bytes: Uint8Array, refusedByDesign = false): Promise<PptxResult> {
   const loss = await inspect(api, bytes);
-  const { model, raw } = await importModel(api, bytes);
+  const { model, raw, code } = await importModel(api, bytes);
   const parts = await readParts(bytes);
   const opaque = opaquePartNames(raw);
   if (model.presentation !== null) model.textParity = textParity(parts, model.presentation);
   return {
     loss,
     model,
+    ...(code === undefined ? {} : { importErrorCode: code }),
     roundtrip:
       model.presentation === null
         ? roundtripOf('skipped-import-error')

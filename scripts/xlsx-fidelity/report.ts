@@ -10,6 +10,8 @@ import {
   lossCheckStats,
   percent,
   partsRow,
+  roundtripMeasured,
+  roundtripMet,
   roundtripStats,
   scoreRow,
   stateStats,
@@ -19,6 +21,7 @@ import {
 } from '../fidelity-core/scoreboard';
 import { formatLossIds } from '../launch/loss-ids';
 import { CLAIMED_IDS, IMPORT_CLAIMED_IDS, citedTests } from './loss-claims';
+import { DESIGNED_REFUSALS } from './refusals';
 import { XLSX_KINDS, type XlsxResult } from './run';
 
 /** The fixture that holds the plan's 159 probe formulas (row L5's baseline). */
@@ -45,6 +48,7 @@ export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): 
     snapshots: o.status,
     problems: o.problems,
     importError: r.model.importError,
+    ...(r.importErrorCode === undefined ? {} : { importErrorCode: r.importErrorCode }),
     importExpectation: o.importExpectation,
     warnings: r.model.warnings,
     loss: r.loss.items,
@@ -78,7 +82,7 @@ export function xlsxScoreboard(
   tests: ReturnType<typeof citedTests> = citedTests(readRepositoryFile)
 ): ScoreRow[] {
   const ex = exceptionStats(files);
-  const rt = roundtripStats(files);
+  const rt = roundtripStats(files, DESIGNED_REFUSALS);
   const lg = ledgerStats(files);
   const st = stateStats(files);
   const lc = lossCheckStats(files, CLAIMED_IDS, catalogue, tests, IMPORT_CLAIMED_IDS);
@@ -121,10 +125,10 @@ export function xlsxScoreboard(
     scoreRow(
       'L7',
       area,
-      'Round trip: no differences on the corpus',
-      `${rt.diffs} differences in ${rt.filesWithDiffs} of ${rt.roundTripped} round-tripped files; ${rt.failed} failed, ${rt.skipped} skipped (import error)`,
+      'Round trip: no differences on the corpus (a file the importer refuses by design is counted as refused, for its tested reason, and named; any other skip or failure blocks the row)',
+      roundtripMeasured(rt),
       '0',
-      rt.diffs === 0 && rt.failed === 0 && rt.skipped === 0
+      roundtripMet(rt)
     ),
     partsRow(
       'L8',

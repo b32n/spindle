@@ -87,6 +87,8 @@ export interface ReportFile {
   /** Problems other than snapshot drift (for example an unexpected import error under `strictImport`). */
   problems: string[];
   importError: string | null;
+  /** The `code` of the `ImportError` the import threw, for the accounting of a refusal by design; not a snapshot. */
+  importErrorCode?: string;
   importExpectation: ImportExpectation;
   warnings: string[];
   loss: LossItem[];
