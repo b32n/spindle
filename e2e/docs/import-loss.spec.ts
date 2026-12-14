@@ -2,8 +2,10 @@ import { test, expect, type Page } from '@playwright/test';
 import JSZip from 'jszip';
 import { DocsPage } from '../support/docs';
 import { openViaChooser, fixture } from '../support/file-io';
+import path from 'node:path';
 
 const OPEN = 'Open file (.docx)';
+const CORPUS = path.resolve(__dirname, '..', '..', 'fixtures', 'docx');
 
 type Opened = { fileName: string; loss: { items: Array<{ id: string; count: number }> } };
 const lastOpened = (page: Page) =>
@@ -107,5 +109,37 @@ test.describe('docs: import loss report and confirmation', () => {
     await openViaChooser(page, OPEN, await lossyDocx());
     await expect(doc.editor.locator('h1')).toHaveText('Fixture Title');
     await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test('D-FIO-11 floating images and text boxes are listed before the file replaces the open one, and Import anyway opens the rest and reports them', async ({
+    page,
+  }) => {
+    await doc.goto();
+    // images-wrap-crop.docx: five anchored pictures; shapes-textboxes-smartart.docx: five text boxes or shapes and a chart (the corpus files, as the loss goldens count them)
+    await openViaChooser(page, OPEN, path.join(CORPUS, 'images-wrap-crop.docx'));
+    await expect(dialog(page)).toBeVisible();
+    const floating = dialog(page).getByTestId('import-loss-list').locator('li');
+    await expect(floating).toHaveCount(1);
+    await expect(floating.filter({ hasText: 'floating image' })).toHaveCount(1);
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+    await expect
+      .poll(async () => (await lastOpened(page))?.loss.items)
+      .toEqual([expect.objectContaining({ id: 'docx.floatingImages', count: 5 })]);
+
+    await openViaChooser(page, OPEN, path.join(CORPUS, 'shapes-textboxes-smartart.docx'));
+    await expect(dialog(page)).toBeVisible();
+    await expect(
+      dialog(page).getByTestId('import-loss-list').locator('li').filter({ hasText: 'text box' })
+    ).toHaveCount(1);
+    await dialog(page)
+      .getByRole('button', { name: /^Import( anyway)?$/ })
+      .click();
+    await expect
+      .poll(async () =>
+        (await lastOpened(page))?.loss.items.map((i) => `${i.id}:${i.count}`).sort()
+      )
+      .toEqual(['docx.charts:1', 'docx.textBoxes:5']);
   });
 });
