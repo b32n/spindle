@@ -9,7 +9,7 @@ import type { SpillRegion } from './spill';
 import { StylePool } from './style-pool';
 import { FormatPool } from './format-pool';
 import { SortManager } from './features/sort';
-import { getCellKey, getStableCellKey, parseCellKey, parseStableCellKey } from './utils/cell-key';
+import { getCellKey, getStableCellKey, parseCellKeyInto, parseStableCellKey } from './utils/cell-key';
 import { FormulaParser } from './formula-parser';
 import type { ParseResult, ParsedFormulaNode, RangeReference, StableFormulaNode, SheetResolver } from './formula-parser';
 import { getRegisteredFunctionNames } from './formula-parser/functions';
@@ -2781,6 +2781,7 @@ export class WorkbookImpl implements Workbook {
 
       // 3. Restore cells.
       let restored = 0;
+      const at = { row: 0, col: 0 };
       const given = sheetData.cells;
       for (const [index, entry] of given.entries()) {
         if (++restored % SLICE_CELLS === 0) {
@@ -2809,9 +2810,9 @@ export class WorkbookImpl implements Workbook {
         if (useStable) {
           stableKey = key; // already "rowId:colId"
         } else {
-          const { row, col } = parseCellKey(key);
-          if (!Number.isFinite(row) || !Number.isFinite(col)) continue;
-          stableKey = getStableCellKey(sheet.ensureRowId(row), sheet.ensureColId(col));
+          parseCellKeyInto(key, at);
+          if (!Number.isFinite(at.row) || !Number.isFinite(at.col)) continue;
+          stableKey = getStableCellKey(sheet.ensureRowId(at.row), sheet.ensureColId(at.col));
         }
         sheet.cells.set(stableKey, cellToStore);
       }
@@ -3023,6 +3024,8 @@ export class WorkbookImpl implements Workbook {
     // (a cell costs a turn of the loop, a formula that is parsed and registered about sixteen: the slice is cut by that weight)
     let weight = 0;
     for (const [sheetId, sheet] of this.sheets.entries()) {
+      // (a sheet whose store never took a formula has nothing to register: the flag is never stale-low, see `CellMap.maybeFormulas`)
+      if (!(sheet as SheetImpl).cells.maybeFormulas) continue;
       for (const [row, col, cell] of sheet.entries()) {
         if ((weight += 1) >= SLICE_CELLS) {
           weight = 0;

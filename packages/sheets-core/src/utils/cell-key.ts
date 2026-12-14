@@ -17,6 +17,43 @@ export function parseCellKey(key: string): { row: number; col: number } {
   return { row, col };
 }
 
+/** The most digits a part may have for the digit loop to be exact (a number of 15 digits is below 2^53). */
+const MAX_EXACT_DIGITS = 15;
+
+/**
+ * `parseCellKey` for the open of a million cells: the row and the column of an "r:c" key are written to `out`, and nothing is allocated (no
+ * split, no array, no `Number` of a substring) for the keys a file has, `\d+:\d+` with at most 15 digits a part. Every other key (an empty part,
+ * a sign, a letter, an exponent, a space, `0x`, a third part, more digits than a number holds exactly) is parsed as the open did before: the first
+ * two parts of the split, each by `Number`, so a missing or unreadable part is `NaN` and a key such as '1e3:2' or ' 1:2' gives what `Number` gives.
+ */
+export function parseCellKeyInto(key: string, out: { row: number; col: number }): void {
+  const n = key.length;
+  let i = 0;
+  let row = 0;
+  for (; i < n; i++) {
+    const d = key.charCodeAt(i) - 48;
+    if (d < 0 || d > 9) break;
+    row = row * 10 + d;
+  }
+  if (i > 0 && i <= MAX_EXACT_DIGITS && i < n && key.charCodeAt(i) === 58) {
+    const start = ++i;
+    let col = 0;
+    for (; i < n; i++) {
+      const d = key.charCodeAt(i) - 48;
+      if (d < 0 || d > 9) break;
+      col = col * 10 + d;
+    }
+    if (i === n && i > start && i - start <= MAX_EXACT_DIGITS) {
+      out.row = row;
+      out.col = col;
+      return;
+    }
+  }
+  const [rowText, colText] = key.split(':');
+  out.row = Number(rowText);
+  out.col = Number(colText);
+}
+
 export function isValidCellKey(key: string): boolean {
   const parts = key.split(':');
   if (parts.length !== 2) return false;
