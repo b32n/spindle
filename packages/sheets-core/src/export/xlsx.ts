@@ -16,7 +16,7 @@ import type { Cell, LineFormat, Range, SheetData, Sheet, WorkbookData } from '..
 import { sanitizeHyperlink } from '../filters';
 import { filtersIn, filtersOut, type FiltersIn } from './xlsx-filters';
 import { MAX_FILTER_EVALUATIONS } from '../features/filter';
-import { MAX_DEFINED_NAMES, isKeptBuiltinName, usableDefinedNames, type DefinedNameSupport } from '@b32nio/spindle-shared';
+import { MAX_DEFINED_NAMES, cellCountOf, isKeptBuiltinName, takeCellChunks, usableDefinedNames, type DefinedNameSupport } from '@b32nio/spindle-shared';
 import type { DefinedNameData } from '../defined-names';
 import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoom } from '../sheet-properties';
 import type { WorkbookImpl } from '../workbook';
@@ -26,6 +26,7 @@ import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
 import { generateId } from '../utils/id';
+import { parseCellKeyInto } from '../utils/cell-key';
 import { toExcelNumberFormatCode } from './xlsx-number-format';
 import type { DateSystem } from '../number-format';
 import { resolveMaxStyles, StyleImport, toDefaultFormat, toSpreadsheetStyle } from './xlsx-style';
@@ -512,7 +513,7 @@ export async function importFromXlsx(
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
   // the model is built in slices (the page paints and takes input between them) and a cancel stops it between two: nothing of the workbook has been touched until the last step
-  const meter: BuildMeter = { done: 0, total: result.sheets.reduce((n, sheet) => n + sheet.cells.size, 0) };
+  const meter: BuildMeter = { done: 0, total: result.sheets.reduce((n, sheet) => n + cellCountOf(sheet), 0) };
   let stage: ImportBuildProgress['stage'] = 'model';
   const pace = openPace(
     () => {
@@ -862,64 +863,72 @@ function* toSheetData(
   // (a cell is a turn of the loop and a formula, which is parsed to see whether the engine can calculate it, about sixteen: the slice is cut by that weight)
   let weight = 0;
   const consume = letGo && sheet.autoFilter === undefined;
+  // (the row and column of the key being converted: one object for the sheet, not one array and two numbers for each cell)
+  const at = { row: 0, col: 0 };
 
-  for (const [key, spreadsheetCell] of sheet.cells) {
-    weight += spreadsheetCell.formula ? 16 : 1;
-    if (weight >= SLICE_CELLS) {
-      weight = 0;
-      yield;
-    }
-    meter.done++;
-    const [rowStr, colStr] = key.split(':');
-    maxRow = Math.max(maxRow, Number(rowStr));
-    maxCol = Math.max(maxCol, Number(colStr));
+  // (a sheet the worker handed over in chunks is read from them, one chunk at a time, and each is let go when it is done; any other sheet is its map, a key let go as its cell is made)
+  const chunks = consume ? takeCellChunks(sheet) : undefined;
+  const groups: Array<Iterable<[string, SpreadsheetCell]>> = chunks ?? [sheet.cells];
+  for (let g = 0; g < groups.length; g++) {
+    for (const [key, spreadsheetCell] of groups[g]) {
+      weight += spreadsheetCell.formula ? 16 : 1;
+      if (weight >= SLICE_CELLS) {
+        weight = 0;
+        yield;
+      }
+      meter.done++;
+      parseCellKeyInto(key, at);
+      maxRow = Math.max(maxRow, at.row);
+      maxCol = Math.max(maxCol, at.col);
 
-    const cell: Cell = { value: spreadsheetCell.value };
-    if (spreadsheetCell.formula) {
-      // the editor form of the text (no `_xlfn.` and friends) when the engine can evaluate it; otherwise the file's text as it is
-      const text = io.fromFileFormula(spreadsheetCell.formula);
-      // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
-      if (isFormulaEvaluable(text, usable)) {
-        const array = spreadsheetCell.formulaInfo?.type === 'array';
-        // (with its `@` the text would pass the parser's limit: the formula is kept as saved, like one over the limit as it is)
-        let overLimit = false;
-        cell.formula = `=${array ? text : withImplicitIntersection(text, multi, () => (overLimit = true))}`;
-        if (overLimit) {
+      const cell: Cell = { value: spreadsheetCell.value };
+      if (spreadsheetCell.formula) {
+        // the editor form of the text (no `_xlfn.` and friends) when the engine can evaluate it; otherwise the file's text as it is
+        const text = io.fromFileFormula(spreadsheetCell.formula);
+        // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
+        if (isFormulaEvaluable(text, usable)) {
+          const array = spreadsheetCell.formulaInfo?.type === 'array';
+          // (with its `@` the text would pass the parser's limit: the formula is kept as saved, like one over the limit as it is)
+          let overLimit = false;
+          cell.formula = `=${array ? text : withImplicitIntersection(text, multi, () => (overLimit = true))}`;
+          if (overLimit) {
+            cell.formula = `=${spreadsheetCell.formula}`;
+            cell.cachedOnly = true;
+            limited++;
+          }
+          // a legacy formula that uses a name that can be a range (in a call too: `ROUND(Col,0)`) is held to the result the file saved once the engine has evaluated it
+          else if (!array && spreadsheetCell.value != null && usesMultiCellName(text, multi)) named.push({ row: at.row, col: at.col, formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
+        } else {
           cell.formula = `=${spreadsheetCell.formula}`;
           cell.cachedOnly = true;
-          limited++;
         }
-        // a legacy formula that uses a name that can be a range (in a call too: `ROUND(Col,0)`) is held to the result the file saved once the engine has evaluated it
-        else if (!array && spreadsheetCell.value != null && usesMultiCellName(text, multi)) named.push({ row: Number(rowStr), col: Number(colStr), formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
-      } else {
-        cell.formula = `=${spreadsheetCell.formula}`;
-        cell.cachedOnly = true;
+        const info = spreadsheetCell.formulaInfo;
+        const range = info?.type === 'array' && info.ref !== undefined ? parseRange(info.ref) : undefined;
+        if (range) {
+          const row = at.row;
+          const col = at.col;
+          if (range.row === row && range.col === col) {
+            const span = { rows: range.rows, cols: range.cols };
+            cell.arraySpan = info?.dynamic ? { ...span, spill: true } : span;
+            arrays.push({ row, col, ...span, cell, formula: spreadsheetCell.formula });
+          } else warn(`${sheet.name.slice(0, 64)}!${spanRef(row, col, 1, 1)}: the array formula's range ${info?.ref} does not start at the cell, so it is read as a one-cell formula.`);
+        }
       }
-      const info = spreadsheetCell.formulaInfo;
-      const range = info?.type === 'array' && info.ref !== undefined ? parseRange(info.ref) : undefined;
-      if (range) {
-        const row = Number(rowStr);
-        const col = Number(colStr);
-        if (range.row === row && range.col === col) {
-          const span = { rows: range.rows, cols: range.cols };
-          cell.arraySpan = info?.dynamic ? { ...span, spill: true } : span;
-          arrays.push({ row, col, ...span, cell, formula: spreadsheetCell.formula });
-        } else warn(`${sheet.name.slice(0, 64)}!${spanRef(row, col, 1, 1)}: the array formula's range ${info?.ref} does not start at the cell, so it is read as a one-cell formula.`);
+      const link = sanitizeHyperlink(spreadsheetCell.hyperlink);
+      if (link !== undefined) cell.hyperlink = link;
+      if (spreadsheetCell.style) {
+        const styleId = styles.style(spreadsheetCell.style);
+        if (styleId) cell.styleId = styleId;
       }
+      if (spreadsheetCell.numberFormat) {
+        const formatId = styles.format(spreadsheetCell.numberFormat);
+        if (formatId) cell.formatId = formatId;
+      }
+      cells.push({ key, cell });
+      // (the file's cell is not needed again: it is let go as the editor's is made, so the two are not held whole together; a sheet with a filter keeps them, the filter reads them below)
+      if (consume && chunks === undefined) sheet.cells.delete(key);
     }
-    const link = sanitizeHyperlink(spreadsheetCell.hyperlink);
-    if (link !== undefined) cell.hyperlink = link;
-    if (spreadsheetCell.style) {
-      const styleId = styles.style(spreadsheetCell.style);
-      if (styleId) cell.styleId = styleId;
-    }
-    if (spreadsheetCell.numberFormat) {
-      const formatId = styles.format(spreadsheetCell.numberFormat);
-      if (formatId) cell.formatId = formatId;
-    }
-    cells.push({ key, cell });
-    // (the file's cell is not needed again: it is let go as the editor's is made, so the two are not held whole together; a sheet with a filter keeps them, the filter reads them below)
-    if (consume) sheet.cells.delete(key);
+    if (chunks !== undefined) chunks[g] = [];
   }
 
   // a comment's cell is part of the sheet's extent too (a note on an empty cell far from the data)
