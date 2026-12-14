@@ -7,10 +7,12 @@ import {
   isEvaluableCriteria,
   parseWildcard,
 } from '@b32nio/spindle-shared';
-import type { SpreadsheetFilterCriteria, SpreadsheetFilterOperator } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetFilterCriteria, SpreadsheetFilterOperator, SpreadsheetSortCondition } from '@b32nio/spindle-shared/export/xlsx';
 import { frozenValues } from './features/filter';
 import { isLineId } from './line-format';
-import type { AutoFilterRegion, CellHyperlink, ColumnFilter, FilterCriteria, MergedRegion } from './types';
+import { MAX_SHEET_COLS } from './formula-parser/types';
+import { MAX_SORT_KEYS, sanitizeCount } from './sheet-properties';
+import type { AutoFilterRegion, CellHyperlink, ColumnFilter, FilterCriteria, MergedRegion, SortExtra } from './types';
 
 // ---------------------------------------------------------------------------
 // Filters and links as the editor holds them (S10). A value reaches the model from a file, a collaborator or a saved document, so each
@@ -81,6 +83,8 @@ export function sanitizePlainRegion(value: unknown): MergedRegion | undefined {
 
 const text = (v: unknown): v is string => typeof v === 'string' && v.length <= MAX_FILTER_TEXT;
 const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/** A colour as `#rrggbb` (the colour of a differential format that a colour filter or a sort by colour names), or `undefined`. */
+const colour = (v: unknown): string | undefined => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v) ? v : undefined);
 
 /** The values of a multi-select filter from a Set or an array (the shared document holds an array: a Set does not survive its encoding). */
 function valuesOf(value: unknown): Set<string | number> | undefined {
@@ -124,7 +128,7 @@ export function sanitizeSpec(value: unknown): SpreadsheetFilterCriteria | undefi
       if (typeof v.type !== 'string' || !/^[A-Za-z0-9]{1,24}$/.test(v.type)) return undefined;
       return { kind: 'dynamic', type: v.type, ...(num(v.value) ? { value: v.value } : {}), ...(num(v.maxValue) ? { maxValue: v.maxValue } : {}) };
     case 'color':
-      return { kind: 'color', cellColor: v.cellColor !== false };
+      return { kind: 'color', cellColor: v.cellColor !== false, ...(colour(v.color) === undefined ? {} : { color: colour(v.color) as string }) };
     case 'icon':
       // (the sets are `3Arrows`.. and `NoIcons`, whose one id is 0 as [MS-XLSX] CT_IconFilter says; an id of another is any unsigned int, as it types it: whether a set has it is for the writer to say)
       return typeof v.iconSet === 'string' && /^(?:[0-9][A-Za-z0-9]{1,24}|NoIcons)$/.test(v.iconSet) && typeof v.iconId === 'number' && Number.isInteger(v.iconId) && v.iconId >= 0 && v.iconId <= 4_294_967_295
@@ -289,3 +293,37 @@ export function specFromCriteria(criteria: FilterCriteria): SpreadsheetFilterCri
 /** Whether a region value is one of two corners of a rectangle of ids (the shape checked by `sanitizeRegion`), for callers that hold a `MergedRegion`. */
 export const sameRegion = (a: MergedRegion, b: MergedRegion): boolean =>
   a.startRowId === b.startRowId && a.startColId === b.startColId && a.endRowId === b.endRowId && a.endColId === b.endColId;
+
+const SORT_BY: ReadonlySet<string> = new Set(['cellColor', 'fontColor', 'icon']);
+
+/**
+ * A sort the editor cannot apply (by colour, icon or a custom list), as a file records it: up to {@link MAX_SORT_KEYS} conditions, each with a valid column and only the fields the
+ * file format holds for its kind; `undefined` when no condition is valid. Fresh objects: nothing is spread.
+ */
+export function sanitizeSortExtra(value: unknown): SortExtra | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const v = value as { conditions?: unknown; caseSensitive?: unknown };
+  if (!Array.isArray(v.conditions)) return undefined;
+  const conditions: SpreadsheetSortCondition[] = [];
+  for (let i = 0; i < v.conditions.length && conditions.length < MAX_SORT_KEYS; i++) {
+    const c: unknown = v.conditions[i];
+    if (typeof c !== 'object' || c === null) continue;
+    const { column, descending, sortBy, color, iconSet, iconId, customList } = c as Record<string, unknown>;
+    const col = sanitizeCount(column, MAX_SHEET_COLS - 1);
+    if (col === undefined) continue;
+    const out: SpreadsheetSortCondition = { column: col };
+    if (descending === true) out.descending = true;
+    if (typeof sortBy === 'string' && SORT_BY.has(sortBy)) out.sortBy = sortBy as 'cellColor' | 'fontColor' | 'icon';
+    if (out.sortBy === 'cellColor' || out.sortBy === 'fontColor') {
+      const rgb = colour(color);
+      if (rgb !== undefined) out.color = rgb;
+    }
+    if (out.sortBy === 'icon' && typeof iconSet === 'string' && /^(?:[0-9][A-Za-z0-9]{1,24}|NoIcons)$/.test(iconSet) && num(iconId) && Number.isInteger(iconId) && iconId >= 0 && iconId <= 4_294_967_295) {
+      out.iconSet = iconSet;
+      out.iconId = iconId;
+    }
+    if (text(customList) && customList !== '') out.customList = customList;
+    conditions.push(out);
+  }
+  return conditions.length === 0 ? undefined : { ...(v.caseSensitive === true ? { caseSensitive: true as const } : {}), conditions };
+}

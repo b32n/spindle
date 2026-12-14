@@ -90,12 +90,12 @@ const ids = (wb: WorkbookImpl): string[] => sheetOf(wb).getDvRules().map((r) => 
 afterEach(() => __resetInMemoryRooms());
 
 describe('schema 10: the rules in the Y layout', () => {
-  it('is version 10; a hydrated room holds each rule as a flat key of its sheet’s meta, a version 9 client refuses it, and nothing is a nested map', () => {
-    expect(COLLAB_SCHEMA_VERSION).toBe(10);
+  it('is version 11; a hydrated room holds each rule as a flat key of its sheet’s meta, a version 9 client refuses it, and nothing is a nested map', () => {
+    expect(COLLAB_SCHEMA_VERSION).toBe(11);
     const wb = book();
     const ydoc = new Y.Doc();
     hydrateYDocFromData(ydoc, wb.getData());
-    expect(readSchemaVersion(ydoc)).toBe(10);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     expect(() => assertSchemaVersion(ydoc, 9)).toThrow(CollabSchemaVersionError);
     const meta = metaOf(ydoc, wb);
     expect(dvKeys(meta)).toEqual(['dv:v00001', 'dv:v00002', 'dv:v00003']);
@@ -190,7 +190,7 @@ describe('schema 10: the rules in the Y layout', () => {
     await same([a, b]);
     expect(sheetOf(b).getDvRules().map((r) => r.id)).toEqual(['v00001', 'v00002', 'v00003']);
     expect(sheetOf(b).getDvSettings()).toEqual({ disablePrompts: true });
-    expect(readSchemaVersion(ha.ydoc)).toBe(10);
+    expect(readSchemaVersion(ha.ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     // (not an edit: nothing to undo)
     expect(ha.undoManager.undoStack).toHaveLength(steps);
     expect(a.setDataValidations(sheetOf(a).id, rules.slice(0, 2))).toBe(2);
@@ -210,13 +210,13 @@ describe('schema 10: the rules in the Y layout', () => {
     ydoc.getMap('meta').set('schemaVersion', 9);
     const wb = book();
     replaceYDocFromData(ydoc, wb.getData(), 'origin');
-    expect(readSchemaVersion(ydoc)).toBe(10);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
     const first = serializeYDocToData(ydoc).sheets[0].config.dvRules;
     replaceYDocFromData(ydoc, wb.getData(), 'origin');
     expect(serializeYDocToData(ydoc).sheets[0].config.dvRules).toEqual(first);
     stampSchemaVersion(ydoc);
     stampSchemaVersion(ydoc);
-    expect(readSchemaVersion(ydoc)).toBe(10);
+    expect(readSchemaVersion(ydoc)).toBe(COLLAB_SCHEMA_VERSION);
   });
 });
 

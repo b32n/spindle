@@ -282,7 +282,7 @@ describe('hyperlinks', () => {
     const first = slide({ elements: [shape({ link: jump }), shape({ pptxId: '3', link: { kind: 'action', target: 'ppaction://hlinksldjump', slidePart: 'ppt/slides/gone.xml' } }), shape({ pptxId: '4', link: { kind: 'action', target: 'ppaction://hlinkshowjump?jump=nextslide' } }), shape({ pptxId: '5', link: { kind: 'action', target: 'file:///tmp/x.txt' } }), shape({ pptxId: '6', link: { kind: 'action', target: 'ppaction://macro?name=Evil' } }), shape({ pptxId: '7', link: { kind: 'action', target: 'ppaction://hlinkfile' } }), shape({ pptxId: '8', link: { kind: 'action', target: 'ppaction://hlinksldjumpX' } })] });
     const second = slide({ pptxId: '257', partName: 'ppt/slides/slide2.xml' });
     const { bytes, warnings } = await exportPptx(deck([first, second]));
-    expect(warnings).toEqual(['Changed on export: hyperlinks with an address the editor does not allow left out (3).']);
+    expect(warnings).toEqual(['Changed on export: hyperlinks with an address the editor does not allow left out (2).']);
     expect(await lintPptxPackage(bytes)).toEqual([]);
     const back = await importPptx(bytes);
     expect((back.slides[0].elements as PptxShape[]).map((s) => s.link)).toEqual([
@@ -290,10 +290,53 @@ describe('hyperlinks', () => {
       { kind: 'action', target: 'ppaction://hlinksldjump' },
       { kind: 'action', target: 'ppaction://hlinkshowjump?jump=nextslide' },
       undefined,
-      undefined,
+      { kind: 'action', target: 'ppaction://macro?name=Evil' },
       { kind: 'action', target: 'ppaction://hlinkfile' },
       undefined,
     ]);
+  });
+
+  describe('a macro action', () => {
+    const macro = { kind: 'action' as const, target: 'ppaction://macro?name=Module1.Hello&x=1', tooltip: 'Say "hi"' };
+
+    it('is written back as read, on a shape and on a run, and reads back as the same model', async () => {
+      const s = shape({ link: macro, text: { props: {}, paragraphs: [para([text('go', { link: macro })])] } });
+      const { xml, rels, warnings, shapes, back } = await write([s]);
+      expect(xml.match(/<a:hlinkClick[^>]*>/g)).toEqual([
+        '<a:hlinkClick action="ppaction://macro?name=Module1.Hello&amp;x=1" tooltip="Say &quot;hi&quot;"/>',
+        '<a:hlinkClick action="ppaction://macro?name=Module1.Hello&amp;x=1" tooltip="Say &quot;hi&quot;"/>',
+      ]);
+      expect(rels).not.toContain('Target="ppaction');
+      expect(warnings).toEqual([]);
+      expect(shapes).toEqual([s]);
+      expect(back.warnings).not.toContain('hyperlinks');
+    });
+
+    it('is written whatever the case of the scheme, and not when the action only starts like it', async () => {
+      const upper = { kind: 'action' as const, target: 'PPACTION://MACRO?name=A' };
+      const lookalike = { kind: 'action' as const, target: 'ppaction://macroX?name=A' };
+      const { xml, warnings } = await write([shape({ link: upper }), shape({ pptxId: '3', link: lookalike })]);
+      expect(xml).toContain('action="PPACTION://MACRO?name=A"');
+      expect(xml).not.toContain('macroX');
+      expect(warnings).toEqual(['Changed on export: hyperlinks with an address the editor does not allow left out (1).']);
+    });
+
+    it('stays data: the package has no macro project, no macro or .pptm content type and no relationship to the action', async () => {
+      const { bytes } = await exportPptx(deck([slide({ elements: [shape({ link: macro })] })]));
+      const zip = await JSZip.loadAsync(bytes);
+      const names = Object.keys(zip.files);
+      expect(names.filter((n) => /vba|macro|\.bin$|\.pptm$/i.test(n))).toEqual([]);
+      const types = (await zip.file('[Content_Types].xml')?.async('string')) as string;
+      expect(types).not.toMatch(/macroEnabled|vbaProject|pptm|ms-office\.vbaProject/i);
+      for (const n of names.filter((f) => f.endsWith('.rels'))) expect((await zip.file(n)?.async('string')) as string).not.toMatch(/macro|vba/i);
+    });
+
+    it('is written the same way on a second round trip', async () => {
+      const first = await exportPptx(deck([slide({ elements: [shape({ link: macro })] })]));
+      const second = await exportPptx(await importPptx(first.bytes));
+      const slideXml = async (b: Uint8Array) => (await (await JSZip.loadAsync(b)).file('ppt/slides/slide1.xml')?.async('string')) as string;
+      expect(await slideXml(second.bytes)).toBe(await slideXml(first.bytes));
+    });
   });
 });
 

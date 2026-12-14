@@ -153,6 +153,15 @@ describe('runPptxFixture with a scripted importer (what the importer PRs will se
     expect(result.roundtrip.diff).toMatchObject({ total: 1, added: 1, byField: { 'added slides[].elements[]': 1 } });
   });
 
+  it('records the code of the error the import threw, and none for an error that has no code', async () => {
+    const coded = await runPptxFixture(withImporter({ importPptx: () => Promise.reject(Object.assign(new Error('gone'), { code: 'corrupt' })) }), bytes);
+    expect(coded.importErrorCode).toBe('corrupt');
+    for (const thrown of [new Error('plain'), null, 'text', Object.assign(new Error('x'), { code: 7 })]) {
+      const r = await runPptxFixture(withImporter({ importPptx: () => Promise.reject(thrown) }), bytes);
+      expect('importErrorCode' in r).toBe(false);
+    }
+  });
+
   it('records an import failure and normalises the model it gets', async () => {
     const imp = await runPptxFixture(withImporter({ importPptx: () => Promise.reject(new Error('import broke')) }), bytes);
     expect(imp.model).toEqual({ importError: 'import broke', warnings: [], presentation: null });

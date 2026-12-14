@@ -2,7 +2,7 @@ import { cleanLocation } from '@b32nio/spindle-shared';
 import { checkLinkAddress } from './links';
 import { MAX_COL, MAX_ROW, parseRangeRef } from './read/cell-ref';
 import { MAX_LINKS } from './write-filter-links';
-import type { XmlElement } from './xml';
+import { descendants, type XmlElement } from './xml';
 
 // ---------------------------------------------------------------------------
 // The structural check of what the writer produces for filters, sorts and links (S10), part of the package validator (`validate-package.ts`).
@@ -28,6 +28,7 @@ const X14_ICON_SET = /^(?:3Stars|3Triangles|5Boxes|NoIcons)$/;
 
 /** Whether `id` is one an icon set has (0 to the number in its name less one; `NoIcons` has 0 only), as the writer writes it. */
 const iconIdOk = (set: string, id: string): boolean => /^(?:0|[1-9]\d?)$/.test(id) && Number(id) <= (set === 'NoIcons' ? 0 : Number(set[0]) - 1);
+const BOOLEAN = new Set(['0', '1', 'true', 'false']);
 const GROUPS = ['year', 'month', 'day', 'hour', 'minute', 'second'];
 const FIELD: Record<string, [number, number]> = { year: [1, 9999], month: [1, 12], day: [1, 31], hour: [0, 23], minute: [0, 59], second: [0, 59] };
 const isInt = (v: string): boolean => /^\d{1,9}$/.test(v);
@@ -45,6 +46,10 @@ function checkSort(part: string, sort: XmlElement, problems: string[]): void {
     const r = parseRangeRef(attr(c, 'ref'));
     if (r === undefined || r.startCol !== r.endCol || r.startCol < range.startCol || r.startCol > range.endCol) problems.push(`${part}: sortCondition ref="${attr(c, 'ref')}" is not one column of the sort range`);
     if (c.attrs.sortBy !== undefined && !SORT_BY.has(c.attrs.sortBy)) problems.push(`${part}: sortBy="${c.attrs.sortBy}" is not a sort kind`);
+    if (c.attrs.dxfId !== undefined && !isInt(c.attrs.dxfId)) problems.push(`${part}: sortCondition dxfId="${c.attrs.dxfId}" is not a number`);
+    // (a sort by icon names its set and id together, from the sets of the base schema)
+    if ((c.attrs.iconSet !== undefined || c.attrs.iconId !== undefined) && (!ICON_SET.test(attr(c, 'iconSet')) || !iconIdOk(attr(c, 'iconSet'), attr(c, 'iconId')))) problems.push(`${part}: sortCondition iconSet="${attr(c, 'iconSet')}" iconId="${attr(c, 'iconId')}" is not an icon`);
+    if ((c.attrs.customList ?? '').length > 255) problems.push(`${part}: a sortCondition customList is over 255 characters`);
   }
 }
 
@@ -113,6 +118,10 @@ function checkCriteria(part: string, c: XmlElement, problems: string[]): void {
     if (!DYNAMIC.test(attr(c, 'type'))) problems.push(`${part}: dynamicFilter type="${attr(c, 'type')}" is not a dynamic filter type`);
   } else if (c.name === 'iconFilter') {
     if (!ICON_SET.test(attr(c, 'iconSet')) || !iconIdOk(attr(c, 'iconSet'), attr(c, 'iconId'))) problems.push(`${part}: iconFilter iconSet="${attr(c, 'iconSet')}" iconId="${attr(c, 'iconId')}" is not an icon`);
+  } else if (c.name === 'colorFilter') {
+    // (the `dxfId` is optional; a number it has is the index of a `dxf` of styles.xml, which the package validator checks against that part)
+    if (c.attrs.dxfId !== undefined && !isInt(c.attrs.dxfId)) problems.push(`${part}: colorFilter dxfId="${c.attrs.dxfId}" is not a number`);
+    if (c.attrs.cellColor !== undefined && !BOOLEAN.has(c.attrs.cellColor)) problems.push(`${part}: colorFilter cellColor="${c.attrs.cellColor}" is not a boolean`);
   }
 }
 
@@ -172,6 +181,16 @@ export function checkFiltersAndLinks(part: string, root: XmlElement, rels: reado
       }
       if (location !== undefined && cleanLocation(location) === undefined) problems.push(`${part}: hyperlink ${ref} has a location that is not valid`);
       if ((h.attrs.tooltip ?? '').length > 255) problems.push(`${part}: hyperlink ${ref} has a tooltip over 255 characters`);
+    }
+  }
+}
+
+/** The `dxfId` of a colour filter or of a sort condition against the differential formats of the styles part (`dxfCount`): one it names must be one the part has. */
+export function checkFilterDxfs(part: string, root: XmlElement, dxfCount: number, problems: string[]): void {
+  for (const name of ['colorFilter', 'sortCondition']) {
+    for (const el of descendants(root, name, 'main')) {
+      const id = el.attrs.dxfId;
+      if (id !== undefined && isInt(id) && !(Number(id) < dxfCount)) problems.push(`${part}: ${name} dxfId="${id}" but the styles part has ${dxfCount} differential formats`);
     }
   }
 }

@@ -156,13 +156,10 @@ test.describe('sheets: filters and links of a file', () => {
         })
         .toEqual(first.map((s) => s.filter.hiddenRows));
       const again = await dumpWorkbook(page, 12, 8);
-      // (the colour filter has no style to point to and is not written: the one column of the file that does not come back)
+      // (every filter comes back, the filter by colour included: it is written with the colour the file's own format named, or with none when the file named none)
       expect(again.map((s) => s.filter.range)).toEqual(first.map((s) => s.filter.range));
-      expect(again[0].filter).toEqual(first[0].filter);
-      expect(again[1].filter).toEqual(first[1].filter);
-      expect(again[3].filter).toEqual(first[3].filter);
-      expect(again[4].filter).toEqual(first[4].filter);
-      expect(again[2].filter.columns.map((c) => c.column)).toEqual(['B', 'C', 'D', 'F', 'G']);
+      expect(again.map((s) => s.filter)).toEqual(first.map((s) => s.filter));
+      expect(again[2].filter.columns.map((c) => c.column)).toEqual(['B', 'C', 'D', 'E', 'F', 'G']);
     });
   });
 

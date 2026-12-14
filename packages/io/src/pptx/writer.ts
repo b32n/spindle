@@ -1,12 +1,12 @@
 import JSZip from 'jszip';
 import { relsPart } from '../common/ooxml-package';
 import { baseName } from './parts';
-import type { PptxSlide, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
+import type { PptxCommentThread, PptxElement, PptxSlide, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
 import { BLANK_LAYOUT, layoutXml, MASTER_ID, masterXml } from './writer-layouts';
 import { BUILT_IN_TABLE_STYLES } from './table-styles';
 import { LOSSY, PartRels, type LossyKey, type WriteContext } from './writer-context';
-import { CommentAuthors, commentsXml } from './writer-comments';
-import { elementIds, elementsXml } from './writer-elements';
+import { CommentAuthors, commentsXml, ModernAuthors, modernCommentsXml } from './writer-comments';
+import { elementIds, elementsXml, type ElementIds } from './writer-elements';
 import { OpaqueParts, slideFragmentsXml } from './writer-opaque';
 import { notesMasterXml, notesSlideXml } from './writer-notes';
 import { allocateElementIds, fillXml } from './writer-shapes';
@@ -37,12 +37,17 @@ const TYPE = {
   notesSlide: `${CT_ROOT}.notesSlide+xml`,
   comments: `${CT_ROOT}.comments+xml`,
   commentAuthors: `${CT_ROOT}.commentAuthors+xml`,
+  modernComments: 'application/vnd.ms-powerpoint.comments+xml',
+  modernAuthors: 'application/vnd.ms-powerpoint.authors+xml',
   theme: 'application/vnd.openxmlformats-officedocument.theme+xml',
   core: 'application/vnd.openxmlformats-package.core-properties+xml',
   app: 'application/vnd.openxmlformats-officedocument.extended-properties+xml',
 };
 const NS_CORE = 'http://schemas.openxmlformats.org/package/2006/metadata/core-properties';
 const NS_APP = 'http://schemas.openxmlformats.org/officeDocument/2006/extended-properties';
+/** The relationship types of modern comments and their authors ([MS-PPTX]), whole URIs. */
+const REL_MODERN_COMMENTS = 'http://schemas.microsoft.com/office/2018/10/relationships/comments';
+const REL_MODERN_AUTHORS = 'http://schemas.microsoft.com/office/2018/10/relationships/authors';
 const NS_P14 = 'http://schemas.microsoft.com/office/powerpoint/2010/main';
 const SECTION_EXT = '{521415D9-36F7-43E2-AB2F-B90AF26B5E84}';
 /** DOS time of every entry: the zip format cannot go earlier, and a fixed value keeps the bytes the same from one run to the next. */
@@ -156,7 +161,7 @@ function presentationXml(p: PresentationImportResult, slideIds: string[], slideR
   );
 }
 
-function slideXml(slide: PptxSlide, ctx: WriteContext): string {
+function slideXml(slide: PptxSlide, ctx: WriteContext): { xml: string; ids: ElementIds } {
   const elements = slide.elements ?? [];
   const ids = allocateElementIds(elements);
   // the diagrams of the slide name a relationship of it by id: those ids are taken before any other relationship takes one
@@ -164,10 +169,10 @@ function slideXml(slide: PptxSlide, ctx: WriteContext): string {
   const all = elementIds(ids, ctx);
   const bg = slide.background ? fillXml(slide.background, ctx) : '';
   const background = bg === '' ? '' : `<p:bg><p:bgPr>${bg}<a:effectLst/></p:bgPr></p:bg>`;
-  return (
+  const xml =
     `${XML_DECLARATION}<p:sld ${ROOT_NS}${attrs({ show: slide.hidden ? 0 : undefined })}><p:cSld${attrs({ name: slide.name })}>${background}<p:spTree>${TREE_HEADER}${elementsXml(elements, ctx, all)}</p:spTree></p:cSld>` +
-    `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${slideFragmentsXml(slide.opaque, all.bySource, ctx.lossy)}</p:sld>`
-  );
+    `<p:clrMapOvr><a:masterClrMapping/></p:clrMapOvr>${slideFragmentsXml(slide.opaque, all.bySource, ctx.lossy)}</p:sld>`;
+  return { xml, ids: all };
 }
 
 function corePropertiesXml(m: PptxExportMetadata | undefined): string {
@@ -259,9 +264,13 @@ export async function exportPptx(presentation: PresentationImportResult, options
   const hasNotes = presentation.slides.some((s) => s.notes);
   const notesMasterRel = hasNotes ? `rId${n++}` : undefined;
   if (notesMasterRel) presentationRels.push({ id: notesMasterRel, type: 'notesMaster', target: 'notesMasters/notesMaster1.xml' });
+  const isModern = (t: PptxCommentThread): boolean => t.format === 'modern';
   const authors = new CommentAuthors();
-  const authorsRel = presentation.slides.some((s) => s.threads?.length) ? `rId${n++}` : undefined;
+  const authorsRel = presentation.slides.some((s) => s.threads?.some((t) => !isModern(t))) ? `rId${n++}` : undefined;
   if (authorsRel) presentationRels.push({ id: authorsRel, type: 'commentAuthors', target: 'commentAuthors.xml' });
+  const modernAuthors = new ModernAuthors();
+  const modernAuthorsRel = presentation.slides.some((s) => s.threads?.some((t) => isModern(t) && t.comments.length > 0)) ? `rId${n++}` : undefined;
+  if (modernAuthorsRel) presentationRels.push({ id: modernAuthorsRel, type: 'authors', target: 'authors.xml', typeUri: REL_MODERN_AUTHORS });
 
   add('_rels/.rels', relsXml([
     { id: 'rId1', type: 'officeDocument', target: 'ppt/presentation.xml' },
@@ -297,7 +306,8 @@ export async function exportPptx(presentation: PresentationImportResult, options
     const layout = (slide.layoutPart !== undefined ? byPart.get(slide.layoutPart) : undefined) ?? layoutParts[0];
     const rels = new PartRels({ id: 'rId1', type: 'slideLayout', target: `../slideLayouts/${baseName(layout)}` }, true);
     const ctx = context(rels, slideTarget(''), `ppt/slides/slide${i + 1}.xml`);
-    add(`ppt/slides/slide${i + 1}.xml`, slideXml(slide, ctx), TYPE.slide);
+    const written = slideXml(slide, ctx);
+    add(`ppt/slides/slide${i + 1}.xml`, written.xml, TYPE.slide);
     if (slide.notes) {
       const part = `ppt/notesSlides/notesSlide${++notesCount}.xml`;
       const notesRels = new PartRels({ id: 'rId1', type: 'notesMaster', target: '../notesMasters/notesMaster1.xml' });
@@ -306,11 +316,26 @@ export async function exportPptx(presentation: PresentationImportResult, options
       add(relsPart(part), relsXml(notesRels.entries));
       rels.add('notesSlide', `../notesSlides/${baseName(part)}`);
     }
-    if (slide.threads?.length) {
+    const legacy = slide.threads?.filter((t) => !isModern(t)) ?? [];
+    if (legacy.length > 0) {
       const part = `ppt/comments/comment${++commentCount}.xml`;
-      for (const t of slide.threads) if (t.format === 'modern') ctx.lossy('modernComment');
-      add(part, commentsXml(slide.threads, authors), TYPE.comments);
+      add(part, commentsXml(legacy, authors), TYPE.comments);
       rels.add('comments', `../comments/${baseName(part)}`);
+    }
+    const modern = slide.threads?.filter((t) => isModern(t) && t.comments.length > 0) ?? [];
+    if (modern.length > 0) {
+      const part = `ppt/comments/modernComment_${Number(slideIds[i]).toString(16).toUpperCase()}_0.xml`;
+      // the element a thread names, as the slide is written (its id in the file; one the slide does not write has none)
+      const anchorOf = (pptxId: string): { id: number; element: PptxElement } | undefined => {
+        const id = written.ids.bySource.get(pptxId);
+        for (const [element, at] of written.ids.ids) if (at === id) return { id: at, element };
+        return undefined;
+      };
+      const comments = modernCommentsXml(modern, { sldId: slideIds[i], pptxId: slide.pptxId, anchorOf }, modernAuthors);
+      for (let k = 0; k < comments.positioned; k++) ctx.lossy('modernCommentPosition');
+      for (let k = 0; k < comments.unanchored; k++) ctx.lossy('modernCommentAnchor');
+      add(part, comments.xml, TYPE.modernComments);
+      rels.add(REL_MODERN_COMMENTS, `../comments/${baseName(part)}`);
     }
     add(`ppt/slides/_rels/slide${i + 1}.xml.rels`, relsXml(rels.entries));
   });
@@ -320,6 +345,7 @@ export async function exportPptx(presentation: PresentationImportResult, options
     add(`ppt/theme/theme${masters.length + 1}.xml`, themeXml(presentation.theme), TYPE.theme);
   }
   if (authorsRel) add('ppt/commentAuthors.xml', authors.xml(), TYPE.commentAuthors);
+  if (modernAuthorsRel) add('ppt/authors.xml', modernAuthors.xml(), TYPE.modernAuthors);
   const defs = [...tableStyles].filter(([id]) => !BUILT_IN_TABLE_STYLES.has(id.toUpperCase())).map(([id, name]) => `<a:tblStyle${attrs({ styleId: id, styleName: name ?? '' })}/>`).join('');
   tableStylesEntry.data = `${XML_DECLARATION}<a:tblStyleLst xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" def="{5C22544A-7EE6-4342-B048-85BDC9FD1C3A}">${defs}</a:tblStyleLst>`;
   for (const image of media.values()) if (image) entries.push({ name: image.name, data: image.bytes });

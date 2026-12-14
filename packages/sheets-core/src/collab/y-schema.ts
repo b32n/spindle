@@ -34,7 +34,7 @@
 
 import * as Y from 'yjs';
 import { isLineId, sanitizeLineFormat } from '../line-format';
-import { filterToJson, sanitizeColumnFilter, sanitizePlainRegion, sanitizeRegion } from '../filters';
+import { filterToJson, sanitizeColumnFilter, sanitizePlainRegion, sanitizeRegion, sanitizeSortExtra } from '../filters';
 import { MAX_DEFINED_NAMES } from '@b32nio/spindle-shared';
 import { nameKey, sanitizeNameData } from '../defined-names';
 import type { DefinedNameData } from '../defined-names';
@@ -148,8 +148,14 @@ import { MAX_DV_RANGES_SHEET, MAX_DV_RULES_PER_SHEET, capDvForRoom, sanitizeDvRu
  * ranges of a rule are now is read from the order maps and the heirs every peer has, so an insert, a delete or a hidden row needs no write of them. Every key is flat in a map every sheet already has (no lazily created
  * nested map). Each value read from a peer is rebuilt by `sanitizeDvRule` and `sanitizeDvSettings` (nothing is spread, the id must be the key's, at most `MAX_DV_RULES_PER_SHEET` are read per sheet and `MAX_DV_RULES_ROOM` over the
  * room, in the order of their keys by code unit, every tree bounded in nodes and depth and every function name checked against the catalog).
+ *
+ * 11: filters and sorts the editor keeps and writes back. A sheet's `meta` may carry the flat key `sortExtra` (`{ caseSensitive?, conditions: [...] }`: the sort the file recorded that the editor cannot apply, by cell or font colour, by an icon or by a
+ * custom list, over the range of `sortRegion`), and the spec of an `extra` column filter of colour may carry `color` (`#rrggbb`, the colour of the differential format the file names). A v10 client would not read the key
+ * (it would write the sheet back without the sort) and would rebuild an `extra` spec without `color` on its next write of the filter, so it must not join a room holding them: a v11 client stamps the version when it
+ * attaches and in the same transaction as its first write of a filter or a sort range (`hasFilterConstructs`). The key is flat in a map every sheet already has, so two peers writing the first of it at the same time both keep theirs;
+ * a sort run in the editor replaces it. Each value read from a peer is rebuilt by `sanitizeSortExtra` (nothing is spread, at most `MAX_SORT_KEYS` conditions).
  */
-export const COLLAB_SCHEMA_VERSION = 10;
+export const COLLAB_SCHEMA_VERSION = 11;
 
 /** Thrown when a room was written with a newer Y workbook layout than this client understands. */
 export class CollabSchemaVersionError extends Error {
@@ -823,6 +829,8 @@ function hydrateSheetYMap(sheetMap: Y.Map<unknown>, data: SheetData): void {
   writeSheetDvSettings(t.meta, data.config.dvSettings);
   if (data.config.autoFilter) t.meta.set('autoFilter', { ...data.config.autoFilter });
   if (data.config.sortRegion) t.meta.set('sortRegion', { ...data.config.sortRegion });
+  const sortExtra = sanitizeSortExtra(data.config.sortExtra);
+  if (sortExtra) t.meta.set('sortExtra', sortExtra);
   if (data.config.colStyles) {
     for (const [key, format] of data.config.colStyles) {
       const clean = sanitizeLineFormat(format);
@@ -1096,6 +1104,7 @@ function serializeSheetYMap(sheetMap: Y.Map<unknown>): SheetData {
       filters: filters.length ? filters : undefined,
       autoFilter: sanitizeRegion(t.meta.get('autoFilter')),
       sortRegion: sanitizePlainRegion(t.meta.get('sortRegion')),
+      sortExtra: sanitizeSortExtra(t.meta.get('sortExtra')),
       colStyles: colStyles.length ? colStyles : undefined,
       rowStyles: rowStyles.length ? rowStyles : undefined,
       mergedRegions: mergedRegions.length ? mergedRegions : undefined,

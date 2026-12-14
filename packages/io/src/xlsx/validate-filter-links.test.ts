@@ -45,6 +45,12 @@ describe('checkFiltersAndLinks: a valid sheet', () => {
     expect(check(af(col(0, '<iconFilter iconSet="5Quarters" iconId="4"/>') + col(1, '<colorFilter cellColor="0"/>')))).toEqual([]);
   });
 
+  it('reports a colorFilter whose dxfId is not a number or whose cellColor is not a boolean, and accepts one with neither or both right', () => {
+    expect(check(af(col(0, '<colorFilter/>') + col(1, '<colorFilter dxfId="4" cellColor="false"/>')))).toEqual([]);
+    expect(check(af(col(0, '<colorFilter dxfId="-1"/>')))).toEqual(['P: colorFilter dxfId="-1" is not a number']);
+    expect(check(af(col(0, '<colorFilter cellColor="yes"/>')))).toEqual(['P: colorFilter cellColor="yes" is not a boolean']);
+  });
+
   it('accepts a filter with no columns, extLst in the filter and in a column, and a sheet-level sort', () => {
     expect(check('<autoFilter ref="A1"/>')).toEqual([]);
     expect(check(af('<extLst/>' + col(0, '<filters/><extLst/>')))).toEqual([]);
@@ -232,6 +238,15 @@ describe('checkFiltersAndLinks: sortState', () => {
     expect(s(cond('B1:B9') + cond('D1:D9'))).toEqual([]);
   });
 
+  it('reports a dxfId, an icon or a custom list of a sort condition that the format does not have', () => {
+    expect(s(cond('B1:B9', ' sortBy="cellColor" dxfId="3"') + cond('C1:C9', ' sortBy="icon" iconSet="3Arrows" iconId="2"') + cond('D1:D9', ' customList="a,b"'))).toEqual([]);
+    expect(s(cond('B1:B9', ' sortBy="cellColor" dxfId="x"'))).toEqual(['P: sortCondition dxfId="x" is not a number']);
+    expect(s(cond('B1:B9', ' sortBy="icon" iconSet="3Arrows" iconId="3"'))).toEqual(['P: sortCondition iconSet="3Arrows" iconId="3" is not an icon']);
+    expect(s(cond('B1:B9', ' sortBy="icon" iconSet="3Stars" iconId="0"'))).toEqual(['P: sortCondition iconSet="3Stars" iconId="0" is not an icon']);
+    expect(s(cond('B1:B9', ' sortBy="icon" iconId="0"'))).toEqual(['P: sortCondition iconSet="" iconId="0" is not an icon']);
+    expect(s(cond('B1:B9', ` customList="${'x'.repeat(256)}"`))).toEqual(['P: a sortCondition customList is over 255 characters']);
+  });
+
   it('reports a sortBy that is not a sort kind', () => {
     for (const by of ['value', 'cellColor', 'fontColor', 'icon']) expect(s(cond('B1:B9', ` sortBy="${by}"`))).toEqual([]);
     expect(s(cond('B1:B9', ' sortBy="smell"'))).toEqual(['P: sortBy="smell" is not a sort kind']);
@@ -364,5 +379,27 @@ describe('validateXlsxPackage on a written package that is then damaged', () => 
     expect(await changed(RELS_PART, (t) => t.replace('Target="https://a.example/"', 'Target="javascript:alert(1)"'))).toEqual([`${SHEET}: hyperlink A1 points at an address that is not http, https, mailto or tel`]);
     expect(await changed(RELS_PART, (t) => t.replace(' TargetMode="External"', ''))).toEqual([`${RELS_PART}: relationship rId1 points at https://a.example/, which is not a part of the package`, `${SHEET}: hyperlink A1 names rId1, which is not an external hyperlink relationship of the sheet`]);
     expect(await changed(SHEET, (t) => t.replace('tooltip="tip"', 'tooltip="' + 'x'.repeat(300) + '"'))).toEqual([expect.stringMatching(/hyperlink A2 has a tooltip over 255 characters/)]);
+  });
+});
+
+describe('validateXlsxPackage: the dxfId of a colour filter and of a sort by colour', () => {
+  const sheet: SpreadsheetSheet = {
+    name: 'S',
+    cells: new Map([['0:0', { value: 'a' }]]),
+    autoFilter: { range: { startRow: 0, startCol: 0, endRow: 4, endCol: 3 }, columns: [{ column: 1, criteria: { kind: 'color', cellColor: true, color: '#ff0000' } }] },
+    sortState: { range: { startRow: 0, startCol: 0, endRow: 4, endCol: 3 }, conditions: [{ column: 2, sortBy: 'fontColor', color: '#00ff00' }] },
+  };
+  async function changed(edit: (text: string) => string): Promise<string[]> {
+    const zip = await JSZip.loadAsync(await exportXlsx({ sheets: [sheet] }));
+    const text = await (zip.file('xl/worksheets/sheet1.xml') as JSZip.JSZipObject).async('string');
+    const edited = edit(text);
+    zip.file('xl/worksheets/sheet1.xml', edited, { createFolders: false });
+    return validateXlsxPackage(await zip.generateAsync({ type: 'uint8array' }));
+  }
+
+  it('accepts the dxfIds as written (0 and 1 of 2 differential formats) and reports one the styles part has no format for', async () => {
+    expect(await changed((t) => t)).toEqual([]);
+    expect(await changed((t) => t.replace('<colorFilter dxfId="1"/>', '<colorFilter dxfId="2"/>'))).toEqual(['xl/worksheets/sheet1.xml: colorFilter dxfId="2" but the styles part has 2 differential formats']);
+    expect(await changed((t) => t.replace('sortBy="fontColor" dxfId="0"', 'sortBy="fontColor" dxfId="9"'))).toEqual(['xl/worksheets/sheet1.xml: sortCondition dxfId="9" but the styles part has 2 differential formats']);
   });
 });

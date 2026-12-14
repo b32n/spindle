@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describeOutcome, runHarness } from '../../../../scripts/fidelity-core/harness';
 import { PPTX_KINDS, comparable, pptxAdapter, runPptxFixture } from '../../../../scripts/pptx-fidelity/run';
 import { toPptxReport } from '../../../../scripts/pptx-fidelity/report';
+import { DESIGNED_REFUSALS } from '../../../../scripts/pptx-fidelity/refusals';
 import {
   PPTX_FIXTURES_DIR,
   PPTX_MANIFEST_OPTIONS,
@@ -157,6 +158,25 @@ describe('PPTX fidelity corpus (io source)', () => {
     }
   });
 
+  it('refuses each file the manifest expects to fail for the reason the table of designed refusals names: the ImportError code and a fragment of its message', () => {
+    const expecting = run.fixtures.filter((f) => f.entry.expectImportError).map((f) => f.entry.id).sort();
+    expect(expecting).toEqual(Object.keys(DESIGNED_REFUSALS).sort());
+    for (const o of run.fixtures.filter((f) => f.entry.expectImportError)) {
+      const want = DESIGNED_REFUSALS[o.entry.id];
+      expect({ id: o.entry.id, code: o.result.importErrorCode }).toEqual({ id: o.entry.id, code: want.code });
+      expect({ id: o.entry.id, fragment: o.result.model.importError?.includes(want.fragment) }).toEqual({ id: o.entry.id, fragment: true });
+    }
+    for (const o of run.fixtures.filter((f) => !f.entry.expectImportError)) expect(o.result.importErrorCode).toBeUndefined();
+  });
+
+  it('reads L14 as met: 0 differences, nothing failed, no skip but the four refusals by design, which it names', () => {
+    const l14 = toPptxReport(run).scoreboard.find((r) => r.id === 'L14');
+    expect(l14?.status).toBe('met');
+    expect(l14?.measured).toBe(
+      '0 differences in 0 of 35 round-tripped files; 4 refused by design (edge-truncated-zip, edge-no-presentation, edge-encrypted, edge-legacy-ppt), 0 skipped (import error), 0 failed; inclusive: 0 differences over all 39 files with 4 refused'
+    );
+  });
+
   it('counts the parts of the refused no-presentation zip as refused, and of no other file', () => {
     const o = run.fixtures.find((f) => f.entry.id === 'edge-no-presentation');
     expect(o?.entry.expectImportError).toBe(true);
@@ -170,7 +190,7 @@ describe('PPTX fidelity corpus (io source)', () => {
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L11', 'L12', 'L13', 'L14']);
     // L12 holds (every file ends as its manifest says); L13 holds: nothing is unaccounted (the rejected no-presentation package has
     // 26 parts, counted as refused by design), the text parity is full and the element mapping is above the bar
-    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'met', 'not-met']);
+    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'met', 'met']);
     expect(report.scoreboard[2].measured).toMatch(/element mapping 99\.8% \(bar >= 95%\): 813 of 815 slide elements of 35 files are editable \(798\) or kept opaque \(15\); unmapped 2: 2 shape \(edge-invalid-xml: 2\); worst file edge-invalid-xml at 66\.7%; /);
     // every file the manifest expects to fail on import is outside the share and named with its source elements, not only the one that has some
     const outside = run.fixtures.filter((f) => f.entry.expectImportError).map((f) => `${f.entry.id} ${f.result.elementMapping.source} elements`);
@@ -207,17 +227,11 @@ describe('PPTX fidelity corpus (io source)', () => {
     expect(comparable({ a: 1 }, { a: 1 })).toEqual([{ a: 1 }, { a: 1 }]);
   });
 
-  it('leaves only the accepted differences in the round trips: modern comments written as legacy (3) and macro actions dropped (2)', () => {
+  it('leaves nothing in the round trips: modern comments come back as modern with their ids, status and anchors, and a macro action comes back as the inert link it was', () => {
     const left = run.fixtures.flatMap((o) => {
       const diff = o.result.roundtrip.diff;
       return (diff?.entries ?? []).map((e) => `${o.entry.id}: ${e.path.replace(/\[\d+\]/g, '[]')}`);
     });
-    expect(left.sort()).toEqual([
-      'comments-modern: slides[].threads[].format',
-      'comments-modern: slides[].threads[].id',
-      'comments-modern: slides[].threads[].position',
-      'macro-enabled: slides[].elements[].link',
-      'wordart-ink-ole-equations: slides[].elements[].link',
-    ]);
+    expect(left).toEqual([]);
   });
 });

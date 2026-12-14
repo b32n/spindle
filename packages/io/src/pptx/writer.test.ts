@@ -288,7 +288,6 @@ describe('exportPptx: what is not exported yet', () => {
     const { warnings } = await exportPptx(deck({ slides, layouts: [layout({ elements: [shape] })] }));
     expect(warnings).toEqual([
       '1 slide could not be read at import and is written empty.',
-      'Changed on export: modern comments written as legacy comments on the slide (status and the shape a comment was anchored to are not kept) (1).',
       'Changed on export: charts, diagrams, objects, media and ink left out because the parts they are made of are missing (2).',
       'Changed on export: picture fills left out (no embedded image PowerPoint can show, or an outline, which has no picture fill) (1).',
     ]);

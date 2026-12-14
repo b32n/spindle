@@ -1,6 +1,6 @@
 {
   "diff": {
-    "added": 1,
+    "added": 0,
     "after": {
       "elements": 2,
       "slides": 2
@@ -9,38 +9,14 @@
       "elements": 2,
       "slides": 2
     },
-    "byField": {
-      "added slides[].threads[].position": 1,
-      "changed slides[].threads[].format": 1,
-      "changed slides[].threads[].id": 1
-    },
-    "changed": 2,
-    "entries": [
-      {
-        "after": "\"legacy\"",
-        "before": "\"modern\"",
-        "kind": "changed",
-        "path": "slides[0].threads[0].format"
-      },
-      {
-        "after": "\"256-0.1\"",
-        "before": "\"256-{00000000-0000-4000-8000-0000000000C1}\"",
-        "kind": "changed",
-        "path": "slides[0].threads[0].id"
-      },
-      {
-        "after": "{\"x\":0,\"y\":0}",
-        "kind": "added",
-        "path": "slides[0].threads[0].position"
-      }
-    ],
+    "byField": {},
+    "changed": 0,
+    "entries": [],
     "removed": 0,
-    "total": 3,
+    "total": 0,
     "truncated": false
   },
-  "exportWarnings": [
-    "Changed on export: modern comments written as legacy comments on the slide (status and the shape a comment was anchored to are not kept) (1)."
-  ],
+  "exportWarnings": [],
   "reimportWarnings": [],
   "status": "ok"
 }

@@ -106,10 +106,8 @@ describe('open -> export -> re-open', () => {
     expect(corpusFixtures.length).toBeGreaterThan(10);
   });
 
-  // Every file is the same model after the round trip (a threaded comment too, since S14), but the one with a filter by colour: it has no style to point to (S10): it is not written, and its rows stay hidden (see the test after the threaded one).
-  const COLOUR_FILTER = new Set(['fixtures/xlsx/filters-sort.xlsx']);
-
-  it.each(cases.filter(([name]) => !COLOUR_FILTER.has(name)))('%s: the re-opened model equals the first open (what S-FIO-04 asserts in the browser)', async (_name, bytes) => {
+  // Every file is the same model after the round trip (a threaded comment too, since S14, and the filters and sorts by colour, since L7).
+  it.each(cases)('%s: the re-opened model equals the first open (what S-FIO-04 asserts in the browser)', async (_name, bytes) => {
     const wb = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(bytes(), wb);
     const first = dumpWorkbook(wb);
@@ -139,7 +137,7 @@ describe('open -> export -> re-open', () => {
     expect(dumpWorkbook(third)).toEqual(again);
   });
 
-  it('filters-sort.xlsx: the filter, its criteria, the sort and the hidden rows come back, but the colour filter, and the model is stable from then on', async () => {
+  it('filters-sort.xlsx: the filter, its criteria (the filter by a colour whose format the file lacks among them), the sort by colour and the hidden rows come back, and the model is stable from then on', async () => {
     const wb = new WorkbookImpl('wb', 'WB');
     await importFromXlsx(read('fixtures/xlsx/filters-sort.xlsx'), wb);
     const first = dumpWorkbook(wb) as Array<{ filter: { columns: Array<{ column: string }> } }>;
@@ -148,16 +146,47 @@ describe('open -> export -> re-open', () => {
     expect(await validateXlsxPackage(exported)).toEqual([]);
     await importFromXlsx(exported, second);
     const again = dumpWorkbook(second) as typeof first;
-    // the Extras sheet lost its colour filter (column E) and nothing else
     expect(first[2].filter.columns.map((c) => c.column)).toEqual(['B', 'C', 'D', 'E', 'F', 'G']);
-    expect(again[2].filter.columns.map((c) => c.column)).toEqual(['B', 'C', 'D', 'F', 'G']);
-    const without = (d: typeof first) => d.map((sheet, i) => (i === 2 ? { ...sheet, filter: { ...sheet.filter, columns: sheet.filter.columns.filter((c) => c.column !== 'E') } } : sheet));
-    expect(without(again)).toEqual(without(first));
+    expect(again).toEqual(first);
+    const extras = (w: WorkbookImpl) => w.getSheet(w.getSheetIdByName('Extras') as string);
+    expect(extras(second).getSortExtra()).toEqual({ conditions: [{ column: 1, sortBy: 'cellColor' }] });
     const third = new WorkbookImpl('wb', 'WB');
     const reexported = await exportToXlsx(second);
     expect(await validateXlsxPackage(reexported)).toEqual([]);
     await importFromXlsx(reexported, third);
     expect(dumpWorkbook(third)).toEqual(again);
+  });
+
+  it('filters-colour.xlsx: the filters by the colour of a fill and of a font, the sorts by colour, icon and custom list, with their colours, come back, and the model is stable from then on', async () => {
+    const wb = new WorkbookImpl('wb', 'WB');
+    await importFromXlsx(read('fixtures/xlsx/filters-colour.xlsx'), wb);
+    const second = new WorkbookImpl('wb', 'WB');
+    const exported = await exportToXlsx(wb);
+    expect(await validateXlsxPackage(exported)).toEqual([]);
+    await importFromXlsx(exported, second);
+    expect(dumpWorkbook(second)).toEqual(dumpWorkbook(wb));
+    const sheet = (w: WorkbookImpl, name: string) => w.getSheet(w.getSheetIdByName(name) as string);
+    const colours = [...sheet(second, 'By colour').getFilters()].map(([c, f]) => [c, f.criteria.type === 'extra' ? f.criteria.spec : undefined]);
+    expect(colours).toEqual([[1, { kind: 'color', cellColor: true, color: '#ff0000' }], [3, { kind: 'color', cellColor: false, color: '#0000ff' }]]);
+    expect(sheet(second, 'By colour').getSortExtra()).toEqual({
+      conditions: [
+        { column: 1, sortBy: 'cellColor', color: '#ff0000' },
+        { column: 3, descending: true, sortBy: 'fontColor', color: '#0000ff' },
+      ],
+    });
+    expect(sheet(second, 'By icon and list').getSortExtra()).toEqual({
+      caseSensitive: true,
+      conditions: [
+        { column: 1, sortBy: 'icon', iconSet: '3Arrows', iconId: 0 },
+        { column: 0, descending: true, customList: 'High,Medium,Low' },
+      ],
+    });
+    expect(sheet(second, 'By icon and list').getSortRegion()).toEqual({ startRow: 1, startCol: 0, endRow: 3, endCol: 1 });
+    const third = new WorkbookImpl('wb', 'WB');
+    const reexported = await exportToXlsx(second);
+    expect(await validateXlsxPackage(reexported)).toEqual([]);
+    await importFromXlsx(reexported, third);
+    expect(dumpWorkbook(third)).toEqual(dumpWorkbook(second));
   });
 
   it('keeps no explicit default text rotation (a file that says textRotation="0" is the same style as one that says nothing)', async () => {

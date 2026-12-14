@@ -128,8 +128,11 @@ export type SpreadsheetFilterCriteria =
   | { kind: 'top10'; top: boolean; percent: boolean; value: number }
   /** `dynamicFilter`: a rule over the data or the date (`aboveAverage`, `thisMonth`, `Q1`...). */
   | { kind: 'dynamic'; type: string; value?: number; maxValue?: number }
-  /** `colorFilter`: the cells with the colour the file names (the colour itself is a style of the file and is not kept). */
-  | { kind: 'color'; cellColor: boolean }
+  /**
+   * `colorFilter`: the cells with a colour, the cell's fill (`cellColor`) or its font's. `color` is the colour of the `dxf` the file names (`#rrggbb`: its fill, or its font colour);
+   * absent when the file names no `dxf`, one the file lacks or one with no such colour.
+   */
+  | { kind: 'color'; cellColor: boolean; color?: string }
   /** `iconFilter`. */
   | { kind: 'icon'; iconSet: string; iconId: number };
 
@@ -153,10 +156,15 @@ export interface SpreadsheetAutoFilter {
 export interface SpreadsheetSortCondition {
   column: number;
   descending?: true;
-  /** Other than by value: the editor keeps only value sorts. */
+  /** Other than by value (the editor does not apply these: it keeps the sort as the file had it and writes it back). */
   sortBy?: 'cellColor' | 'fontColor' | 'icon';
-  /** Sorted by a custom list (`customList`), which the editor does not keep. */
-  customList?: true;
+  /** Of `sortBy` `cellColor` or `fontColor`: the colour of the `dxf` the file names (`#rrggbb`), absent when the file names none or it has no such colour. */
+  color?: string;
+  /** Of `sortBy` `icon`: the icon set and the id in it (`iconSet`, `iconId`). */
+  iconSet?: string;
+  iconId?: number;
+  /** Sorted by a custom list: the list as the file writes it, comma separated (`customList`). */
+  customList?: string;
 }
 
 /** The sheet's `sortState` (or the one inside its `autoFilter`): the sort last applied to `range` (S10). */

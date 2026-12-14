@@ -153,30 +153,52 @@ describe('import: sort state', () => {
     expect(loss.items.map((i) => i.id)).not.toContain('xlsx.autoFilter');
   });
 
-  it('unsupported sort conditions (colour, icon, custom list, across columns) drop all of the sort', () => {
+  it('a sort by colour, icon or custom list is kept whole over its range, inert: no sort order', () => {
+    const sheetOf = (sortState: SpreadsheetSortState): SpreadsheetSheet => ({ name: 'S', cells: new Map(), sortState });
+    const range = R(1, 0, 6, 1);
+    for (const conditions of [
+      [{ column: 0 }, { column: 1, sortBy: 'cellColor' as const, color: '#ff0000' }],
+      [{ column: 0, sortBy: 'icon' as const, iconSet: '3Arrows', iconId: 1 }],
+      [{ column: 0, sortBy: 'fontColor' as const }, { column: 1, customList: 'a,b' }],
+      [{ column: 0, descending: true as const, customList: 'a,b,c' }],
+    ]) {
+      const out = filtersIn(sheetOf({ range, conditions }), 100, 10);
+      expect(out.sortOrder).toBeUndefined();
+      expect(out.sortRegion).toEqual(range);
+      expect(out.sortExtra).toEqual({ conditions });
+      expect(out.sortDropped).toBe(0);
+    }
+    const flagged = filtersIn(sheetOf({ range, caseSensitive: true, conditions: [{ column: 0, customList: 'x' }] }), 100, 10);
+    expect(flagged.sortExtra).toEqual({ caseSensitive: true, conditions: [{ column: 0, customList: 'x' }] });
+  });
+
+  it('a sort across columns is not kept (counted), and neither is one with no condition, or a region outside the sheet', () => {
     const sheetOf = (sortState: SpreadsheetSortState): SpreadsheetSheet => ({ name: 'S', cells: new Map(), sortState });
     const range = R(1, 0, 6, 1);
     for (const [sort, dropped] of [
-      [{ range, conditions: [{ column: 0 }, { column: 1, sortBy: 'cellColor' as const }] }, 1],
-      [{ range, conditions: [{ column: 0, sortBy: 'icon' as const }] }, 1],
-      [{ range, conditions: [{ column: 0, sortBy: 'fontColor' as const }, { column: 1, customList: true as const }] }, 2],
-      [{ range, conditions: [{ column: 0, customList: true as const }] }, 1],
       [{ range, columnSort: true as const, conditions: [{ column: 0 }] }, 1],
+      [{ range, columnSort: true as const, conditions: [{ column: 0 }, { column: 1 }, { column: 0, sortBy: 'cellColor' as const }] }, 3],
+      [{ range, columnSort: true as const, conditions: [] }, 1],
       [{ range, conditions: [] }, 0],
+      [{ range: R(500, 0, 600, 1), conditions: [{ column: 0, sortBy: 'cellColor' as const }] }, 0],
+      [{ range, conditions: [{ column: 99999, customList: 'a' }] }, 0],
     ] as Array<[SpreadsheetSortState, number]>) {
       const out = filtersIn(sheetOf(sort), 100, 10);
       expect(out.sortOrder).toBeUndefined();
+      expect(out.sortExtra).toBeUndefined();
       expect(out.sortRegion).toBeUndefined();
-      expect(out.sortDropped).toBe(sort.conditions.length === 0 ? 0 : dropped);
+      expect(out.sortDropped).toBe(dropped);
     }
   });
 
-  it('the fixture\'s sort by colour is dropped on import and reported', async () => {
+  it('the fixture\'s sort by colour (its format is not in the file) is kept whole over its range (inert) and written back; the filter column of colour is still reported as one the editor does not apply', async () => {
     const wb = new WorkbookImpl('w', 'W');
     const { loss } = await importFromXlsx(fixture('filters-sort.xlsx'), wb);
     const extras = wb.getSheet(wb.getSheetIdByName('Extras') as string);
     expect(extras.getSortOrder()).toEqual([]);
-    expect(extras.getSortRegion()).toBeUndefined();
+    expect(extras.getSortRegion()).toEqual(R(1, 0, 8, 6));
+    // (the fixture's `dxfId` names a differential format its styles part does not have: the sort is kept with no colour)
+    expect(extras.getSortExtra()).toEqual({ conditions: [{ column: 1, sortBy: 'cellColor' }] });
     expect(loss.items.find((i) => i.id === 'xlsx.autoFilter')?.where).toContain('Extras');
   });
 
@@ -303,7 +325,7 @@ describe('the fixtures', () => {
 });
 
 /** What a re-import must equal: the values, the hidden rows (by hand and by the filters), the filters, the ranges and the sort. */
-function dump(wb: WorkbookImpl, skipColourExtras = false): unknown {
+function dump(wb: WorkbookImpl): unknown {
   return wb.getData().sheets.map((sd) => {
     const sheet = wb.getSheet(sd.id) as SheetImpl;
     const cells: Record<string, unknown> = {};
@@ -315,7 +337,6 @@ function dump(wb: WorkbookImpl, skipColourExtras = false): unknown {
     }
     const filters = [...sheet.getFilters()]
       .sort((a, b) => a[0] - b[0])
-      .filter(([, f]) => !(skipColourExtras && f.criteria.type === 'extra' && f.criteria.spec.kind === 'color'))
       .map(([c, f]: [number, ColumnFilter]) => [c, f.type, f.criteria.type === 'custom' ? { type: 'custom', values: [...f.criteria.values].sort() } : f.criteria]);
     return {
       name: sd.name,
@@ -326,6 +347,7 @@ function dump(wb: WorkbookImpl, skipColourExtras = false): unknown {
       autoFilter: sheet.getAutoFilter() ?? null,
       sortRegion: sheet.getSortRegion() ?? null,
       sortOrder: sheet.getSortOrder(),
+      sortExtra: sheet.getSortExtra() ?? null,
     };
   });
 }
@@ -503,10 +525,10 @@ describe('re-import of the export equals the first import', () => {
     }
   });
 
-  it('for the fixtures filters-sort.xlsx (a colour filter is not written: it is the one difference) and links.xlsx', async () => {
+  it('for the fixtures filters-sort.xlsx (its colour filter and sort by colour are written back) and links.xlsx', async () => {
     const first = await load(fixture('filters-sort.xlsx'));
     const second = await load(await exportToXlsx(first.wb));
-    expect(dump(second.wb)).toEqual(dump(first.wb, true));
+    expect(dump(second.wb)).toEqual(dump(first.wb));
     const links = await load(fixture('links.xlsx'));
     const again = await load(await exportToXlsx(links.wb));
     expect(dump(again.wb)).toEqual(dump(links.wb));

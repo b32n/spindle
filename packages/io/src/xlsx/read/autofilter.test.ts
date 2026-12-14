@@ -9,14 +9,14 @@ import { el, MAIN_NS, REL_NS, relsXml } from './test-support';
 
 // The autoFilter and sortState of a sheet, as readSheet gives them (FilterReader): every criteria kind, what is not valid, the budget.
 
-function read(tail: string, limits: Partial<ImportLimits> = {}, rootAttrs = ''): { sheet: SpreadsheetSheet; warnings: string[] } {
+function read(tail: string, limits: Partial<ImportLimits> = {}, rootAttrs = '', stylesInner = ''): { sheet: SpreadsheetSheet; warnings: string[] } {
   const warnings: string[] = [];
   const xml = `<worksheet ${MAIN_NS} ${REL_NS}${rootAttrs}><sheetData><row r="1"><c r="A1"><v>1</v></c></row></sheetData>${tail}</worksheet>`;
   const sheet = readSheet(
     xml,
     { name: 'S', sheetId: 1, state: 'visible', relId: 'rId1', kind: 'worksheet', part: 'xl/worksheets/sheet1.xml', rels: [], commentParts: { threadedComments: [] } },
     {
-      styles: parseStyles(el(`<styleSheet ${MAIN_NS}/>`), DEFAULT_THEME_COLORS),
+      styles: parseStyles(el(`<styleSheet ${MAIN_NS}>${stylesInner}</styleSheet>`), DEFAULT_THEME_COLORS),
       sharedStrings: [],
       colors: { themeColors: DEFAULT_THEME_COLORS },
       budget: readBudget({ ...DEFAULT_IMPORT_LIMITS, ...limits }),
@@ -25,6 +25,10 @@ function read(tail: string, limits: Partial<ImportLimits> = {}, rootAttrs = ''):
   );
   return { sheet, warnings };
 }
+
+const DXFS =
+  '<dxfs count="3"><dxf><fill><patternFill patternType="solid"><fgColor rgb="FFFF0000"/><bgColor rgb="FFFF0000"/></patternFill></fill></dxf><dxf><font><color rgb="FF00AA11"/></font></dxf><dxf><font><b/></font></dxf></dxfs>';
+const colourOf = (tail: string) => read(tail, {}, '', DXFS).sheet;
 
 const af = (inner: string, ref = 'A1:D5') => `<autoFilter ref="${ref}">${inner}</autoFilter>`;
 const col = (id: number | string, inner: string, attrs = '') => `<filterColumn colId="${id}"${attrs}>${inner}</filterColumn>`;
@@ -213,6 +217,25 @@ describe('autoFilter: top 10, dynamic, colour and icon', () => {
 
   it('drops the column for a dynamic filter with no type', () => {
     expect(one('<dynamicFilter/>').sheet.autoFilter).toMatchObject({ columns: [], incomplete: true });
+  });
+
+
+  it('reads the colour of the differential format a colour filter names: the fill for a cell colour, the font colour for a font colour', () => {
+    const sheet = colourOf(af(col(0, '<colorFilter dxfId="0"/>') + col(1, '<colorFilter cellColor="0" dxfId="1"/>')));
+    expect(sheet.autoFilter?.columns.map((c) => c.criteria)).toEqual([{ kind: 'color', cellColor: true, color: '#ff0000' }, { kind: 'color', cellColor: false, color: '#00aa11' }]);
+  });
+
+  it.each([
+    ['no dxfId', '<colorFilter/>'],
+    ['a dxfId the file has no format for', '<colorFilter dxfId="9"/>'],
+    ['a dxfId that is not a number', '<colorFilter dxfId="x"/>'],
+    ['a format with no fill for a cell colour', '<colorFilter dxfId="1"/>'],
+    ['a format with no font colour for a font colour', '<colorFilter cellColor="0" dxfId="0"/>'],
+    ['a format that sets neither', '<colorFilter dxfId="2"/>'],
+  ])('reads a colour filter with %s without a colour', (_why, inner) => {
+    const criteria = colourOf(af(col(0, inner))).autoFilter?.columns[0].criteria;
+    expect(criteria).not.toHaveProperty('color');
+    expect(criteria).toMatchObject({ kind: 'color' });
   });
 
   it('reads colorFilter with cellColor true by default and false when it says so', () => {
@@ -546,8 +569,40 @@ describe('sortState', () => {
       range: { startRow: 0, startCol: 0, endRow: 8, endCol: 3 },
       columnSort: true,
       caseSensitive: true,
-      conditions: [{ column: 0, sortBy: 'cellColor' }, { column: 1, descending: true, sortBy: 'fontColor' }, { column: 2, sortBy: 'icon' }, { column: 3, customList: true }],
+      conditions: [{ column: 0, sortBy: 'cellColor' }, { column: 1, descending: true, sortBy: 'fontColor' }, { column: 2, sortBy: 'icon' }, { column: 3, customList: 'a,b,c' }],
     });
+  });
+
+  it('reads the colour of the differential format a sort by colour names, and the set and id of a sort by icon', () => {
+    const sheet = colourOf(
+      sort('A1:D9', cond('A1:A9', ' sortBy="cellColor" dxfId="0"') + cond('B1:B9', ' sortBy="fontColor" dxfId="1"') + cond('C1:C9', ' sortBy="cellColor" dxfId="7"') + cond('D1:D9', ' sortBy="icon" iconSet="3Arrows" iconId="2"'))
+    );
+    expect(sheet.sortState?.conditions).toEqual([
+      { column: 0, sortBy: 'cellColor', color: '#ff0000' },
+      { column: 1, sortBy: 'fontColor', color: '#00aa11' },
+      { column: 2, sortBy: 'cellColor' },
+      { column: 3, sortBy: 'icon', iconSet: '3Arrows', iconId: 2 },
+    ]);
+  });
+
+  it.each([
+    ['no set', ' sortBy="icon" iconId="1"'],
+    ['a set that is not one', ' sortBy="icon" iconSet="9Stars" iconId="1"'],
+    ['no id', ' sortBy="icon" iconSet="3Arrows"'],
+    ['an id past the set', ' sortBy="icon" iconSet="3Arrows" iconId="3"'],
+    ['a negative id', ' sortBy="icon" iconSet="3Arrows" iconId="-1"'],
+  ])('reads a sort by icon with %s without a set and an id', (_why, attrs) => {
+    expect(read(sort('A1:A9', cond('A1:A9', attrs))).sheet.sortState?.conditions).toEqual([{ column: 0, sortBy: 'icon' }]);
+  });
+
+  it('keeps a custom list of 255 characters and drops one of 256', () => {
+    const sheet = read(sort('A1:B9', cond('A1:A9', ` customList="${'x'.repeat(255)}"`) + cond('B1:B9', ` customList="${'x'.repeat(256)}"`)));
+    expect(sheet.sheet.sortState?.conditions).toEqual([{ column: 0, customList: 'x'.repeat(255) }]);
+  });
+
+  it('does not take a colour, an icon or a custom list from a condition of another kind, and drops a custom list over 255 characters', () => {
+    const sheet = colourOf(sort('A1:D9', cond('A1:A9', ' dxfId="0" iconSet="3Arrows" iconId="1"') + cond('B1:B9', ` customList="${'x'.repeat(256)}"`) + cond('C1:C9', ' sortBy="fontColor" iconSet="3Arrows" iconId="1" dxfId="1"')));
+    expect(sheet.sortState?.conditions).toEqual([{ column: 0 }, { column: 2, sortBy: 'fontColor', color: '#00aa11' }]);
   });
 
   it('an empty customList is no custom list; false flags are not set', () => {

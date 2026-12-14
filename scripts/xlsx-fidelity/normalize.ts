@@ -234,6 +234,8 @@ export function normalizeWorkbook(data: unknown): JsonObject {
       filters: byCol(config.filters),
       sortOrder: digestBinaries(config.sortOrder ?? []),
     };
+    // the sort the file recorded that the editor does not run (by colour, icon or custom list): only when the sheet has one, so a sheet without is dumped as before
+    if (config.sortExtra !== undefined) outConfig.sortExtra = config.sortExtra as Json;
     // default formats of columns and rows (S6): by column letter / row number, the style and format as pool ordinals
     const lineFormat = (v: unknown): Json => {
       const line = asObj(v);

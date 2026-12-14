@@ -111,7 +111,7 @@ export async function exportXlsx(raw: SpreadsheetExportInput): Promise<Uint8Arra
     const found = commentsOf(sheet.threads, number, (author, authorId) => persons.idOf(author, authorId));
     const keptSheet = opaque.sheet(sheet, rels, part, found.notes.length > 0);
     Object.assign(children, keptSheet.children);
-    const linked = filtersAndLinks(sheet, rels, filterReport);
+    const linked = filtersAndLinks(sheet, rels, filterReport, styles);
     Object.assign(children, linked);
     if (linked.autoFilter !== undefined) {
       const range = (sheet.autoFilter as { range: SpreadsheetMergedRange }).range;

@@ -61,6 +61,13 @@ describe('toReportFile with a refused package', () => {
   });
 });
 
+describe('toReportFile and the import error code', () => {
+  it('carries the code of the error the import threw, and none when it did not throw', () => {
+    expect(toReportFile(outcome('a', result({ importErrorCode: 'encrypted' }))).importErrorCode).toBe('encrypted');
+    expect('importErrorCode' in toReportFile(outcome('a', result()))).toBe(false);
+  });
+});
+
 describe('pptxScoreboard', () => {
   const files = (list: Array<[string, Partial<ReportFile>]>): ReportFile[] => list.map(([id, over]) => ({ ...toReportFile(outcome(id, result())), ...over }));
 
@@ -68,13 +75,48 @@ describe('pptxScoreboard', () => {
     const rows = pptxScoreboard(files([['a', {}], ['b', {}]]));
     expect(rows.map((r) => r.id)).toEqual(['L11', 'L12', 'L13', 'L14']);
     // both files threw although the manifest does not say they should: L12 is not met
-    expect(rows.map((r) => r.status)).toEqual(['not-measured', 'not-met', 'not-met', 'met']);
+    expect(rows.map((r) => r.status)).toEqual(['not-measured', 'not-met', 'not-met', 'not-met']);
     expect(rows[1].measured).toBe('2 of 2 files: a threw, b threw');
     expect(rows[2].measured).toContain('4 of 6 parts unaccounted in 2 of 2 files (0 mapped, 0 opaque, 2 dropped); refused 0 parts in 0 files; parts mapped');
     expect(rows[2].measured).toContain('text parity 100%: not measured (no file carries a text parity check)');
     expect(rows[0].measured).toMatch(/^the corpus covers the stub files only/);
     expect(rows[0].measured).toContain('read through the importer by `npm run launch:scoreboard` (row L11), not by this harness');
-    expect(rows[3].measured).toMatch(/^0 differences in 0 of 0 round-tripped files; 0 failed, 2 skipped/);
+    expect(rows[3].measured).toMatch(/^0 differences in 0 of 0 round-tripped files; 0 refused by design, 2 skipped \(import error\), 0 failed; inclusive: 0 differences over all 2 files with 0 refused$/);
+  });
+
+  describe('L14 and the files the importer refuses by design', () => {
+    const refusal = (id: string, over: Partial<ReportFile> = {}): [string, Partial<ReportFile>] => [
+      id,
+      { importError: 'This file is password-protected.', importErrorCode: 'encrypted', importExpectation: 'as-expected', ...over },
+    ];
+    const ok = (id: string, total = 0): [string, Partial<ReportFile>] => [
+      id,
+      { importExpectation: 'as-expected', roundtrip: { status: 'ok', exportWarnings: [], reimportWarnings: [], diff: { total } as never } },
+    ];
+    const l14 = (list: Array<[string, Partial<ReportFile>]>) => pptxScoreboard(files(list))[3];
+
+    it('names the refused files and the inclusive figure, and meets the bar', () => {
+      expect(l14([ok('a'), refusal('edge-encrypted')])).toMatchObject({
+        status: 'met',
+        measured:
+          '0 differences in 0 of 1 round-tripped files; 1 refused by design (edge-encrypted), 0 skipped (import error), 0 failed; inclusive: 0 differences over all 2 files with 1 refused',
+      });
+    });
+
+    it.each([
+      ['another code', { importErrorCode: 'corrupt' }],
+      ['another message', { importError: 'The file is damaged (it is not a complete zip archive).' }],
+      ['an import the manifest does not expect to fail', { importExpectation: 'unexpected-error' as const }],
+    ])('counts a file refused for %s as skipped and does not meet the bar', (_, over) => {
+      const r = l14([ok('a'), refusal('edge-encrypted', over)]);
+      expect(r.status).toBe('not-met');
+      expect(r.measured).toContain('0 refused by design, 1 skipped (import error)');
+    });
+
+    it('does not meet the bar for a skipped file that is not in the table, or a difference, beside a refused file', () => {
+      expect(l14([ok('a'), refusal('edge-encrypted'), refusal('other')]).status).toBe('not-met');
+      expect(l14([ok('a', 1), refusal('edge-encrypted')]).status).toBe('not-met');
+    });
   });
 
   it('meets L12 when every file ends as its manifest says, and names a file that imported but should have failed', () => {
