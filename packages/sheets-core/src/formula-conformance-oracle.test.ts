@@ -1,13 +1,15 @@
 // The formula conformance suite (plan S11/S12, L5): every row of formula-conformance-oracle.json (the 159-formula
-// probe plus the batch-A and batch-B cases, values recalculated by LibreOffice by fixtures/xlsx/generators/build_conformance_oracle.py)
-// is run through the engine. Numbers match to a relative 1e-9, text and booleans exactly, errors by code.
+// probe plus the batch-A, batch-B and batch-C cases, values recalculated by LibreOffice by fixtures/xlsx/generators/build_conformance_oracle.py;
+// the batch-C rows by LibreOffice 26.8.3.1, each tagged `oracleVersion`) is run through the engine. Numbers match to a relative 1e-9, text and booleans exactly, errors by code.
 //
 // Rows the engine cannot pass yet (functions of later batches, text and date functions, syntax S4 handles) are in
 // `KNOWN_FAILING` with the reason. The suite asserts that each of them still fails, so the list has to shrink as
 // functions land.
 
+import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import { formulaConformance, type FormulaOracle } from '../../../scripts/launch/conformance';
 import { WorkbookImpl } from './workbook';
 
 interface OracleRow {
@@ -17,7 +19,7 @@ interface OracleRow {
   sheet: string | null;
   cell: string;
   cells: Record<string, unknown>;
-  group: 'probe' | 'batch-a' | 'batch-b';
+  group: 'probe' | 'batch-a' | 'batch-b' | 'batch-c';
   expectation: 'value' | 'error' | 'array';
   expected: unknown;
   oracle: 'libreoffice';
@@ -26,10 +28,12 @@ interface OracleRow {
   unverified?: true;
   libreoffice?: unknown;
   note?: string;
+  oracleVersion?: string;
 }
 
 interface Oracle {
   libreoffice: string;
+  libreofficeAdded?: string[];
   probeData: { sheet: string; cells: Record<string, unknown> };
   rows: OracleRow[];
 }
@@ -38,8 +42,16 @@ const oracle = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'formula-conformance-oracle.json'), 'utf8')
 ) as Oracle;
 
-/** Probe rows the engine fails today, with the reason, until the PR that fixes them lands. */
+/** Rows the engine fails today, with the reason, until the PR that fixes them lands. */
 const KNOWN_FAILING: Record<string, string> = {
+  'hyperlink-03':
+    'HYPERLINK keeps the type of its friendly name (5); the engine returns the text "5" (follow-up L5-ENGINE-FIXES)',
+  'ipmt-04':
+    'a period below 1 is #NUM! in Excel (LibreOffice #VALUE!); the engine computes a payment (follow-up L5-ENGINE-FIXES)',
+  'not-03':
+    'NOT of a text argument is #VALUE! in LibreOffice and Excel; the engine returns FALSE (follow-up L5-ENGINE-FIXES)',
+  'ppmt-04':
+    'a period above nper is #NUM! in Excel (LibreOffice #VALUE!); the engine computes a payment (follow-up L5-ENGINE-FIXES)',
   'probe-066': 'deferred until Excel-computed files (D8), plan S12: LibreOffice has no TEXTBEFORE',
   'probe-067': 'deferred until Excel-computed files (D8), plan S12: LibreOffice has no TEXTSPLIT',
   'probe-132': 'LET is post-launch (LET and the LAMBDA family)',
@@ -164,6 +176,39 @@ describe('conformance oracle table', () => {
     }
   });
 
+  it('has the 133 batch-C rows for the 34 functions that had no case, two or more each, tagged with the LibreOffice that computed them', () => {
+    const batchC = oracle.rows.filter((r) => r.group === 'batch-c');
+    expect(batchC).toHaveLength(133);
+    const perFunction = new Map<string, OracleRow[]>();
+    for (const r of batchC)
+      perFunction.set(r.function, [...(perFunction.get(r.function) ?? []), r]);
+    expect([...perFunction.keys()].sort()).toEqual(BATCH_C.slice().sort());
+    expect([...perFunction].filter(([, rows]) => rows.length < 2).map(([f]) => f)).toEqual([]);
+    // an Excel-documented row never backs a function alone: each has a row whose value LibreOffice computed
+    expect(
+      [...perFunction].filter(([, rows]) => rows.every((r) => r.excel)).map(([f]) => f)
+    ).toEqual([]);
+    expect(batchC.filter((r) => r.excel)).toHaveLength(11);
+    for (const r of batchC) expect(r.oracleVersion).toBe('26.8.3.1');
+    expect(oracle.libreofficeAdded).toEqual(['26.8.3.1']);
+  });
+
+  it('leaves the 776 original rows as the 25.2 oracle wrote them, without a version of their own', () => {
+    const original = oracle.rows.filter((r) => r.group !== 'batch-c');
+    expect(original).toHaveLength(776);
+    expect(original.filter((r) => r.oracleVersion !== undefined)).toEqual([]);
+    expect(oracle.libreoffice).toBe('25.2.3.2');
+    expect(createHash('sha256').update(JSON.stringify(original)).digest('hex')).toBe(
+      'c53c98b3c4b13cdf617d3a3778db63e60cd2553d3d4f6458c4c7a5ea581cece8'
+    );
+  });
+
+  it('agrees with the count of the launch scoreboard: every row matches but the known failing', () => {
+    const counted = formulaConformance(oracle as unknown as FormulaOracle);
+    expect(counted.cases).toBe(oracle.rows.length);
+    expect(counted.cases - counted.matched).toBe(Object.keys(KNOWN_FAILING).length);
+  });
+
   it('knownFailing lists only rows of the table, each with a reason', () => {
     const ids = new Set(oracle.rows.map((r) => r.id));
     for (const [id, reason] of Object.entries(KNOWN_FAILING)) {
@@ -262,6 +307,43 @@ const BATCH_B = [
   'ISPMT',
   'FVSCHEDULE',
   'TRANSPOSE',
+];
+
+const BATCH_C = [
+  'AVERAGEIFS',
+  'CELL',
+  'CHAR',
+  'CODE',
+  'CONCATENATE',
+  'COVAR',
+  'ERROR.TYPE',
+  'FALSE',
+  'HOUR',
+  'HYPERLINK',
+  'IFNA',
+  'IPMT',
+  'ISERR',
+  'ISFORMULA',
+  'ISLOGICAL',
+  'ISREF',
+  'LOG10',
+  'MINUTE',
+  'NA',
+  'NOT',
+  'NOW',
+  'OR',
+  'PPMT',
+  'RAND',
+  'RANDBETWEEN',
+  'REPLACE',
+  'SECOND',
+  'STDEVP',
+  'TIME',
+  'TIMEVALUE',
+  'TODAY',
+  'TRUE',
+  'VAR',
+  'VARP',
 ];
 
 describe('conformance rows the engine passes', () => {

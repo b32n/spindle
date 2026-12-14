@@ -65,14 +65,18 @@ statistical, date/time, information, financial, reference and array categories
 - [ ] **`#SPILL!` auto-recovery** — a blocked anchor does not re-spill when the
       blocking cell is cleared; the anchor isn't a dependency of the blocker, so
       it's never marked dirty. The formula must be re-entered (`workbook.ts`).
-- [ ] **`TEXTBEFORE`, `TEXTAFTER`, `TEXTSPLIT`** — deferred until Excel-computed files exist (plan S12, D8): LibreOffice 25.2 has no
-      such function, so there is no trustworthy oracle. Their probe rows are in `KNOWN_FAILING`. (`omittable.ts` is where
+- [ ] **`TEXTBEFORE`, `TEXTAFTER`, `TEXTSPLIT`** — not registered yet. LibreOffice 26.8 computes all three (25.2 did not), so an oracle exists; add the
+      functions, then add their rows with `conformance_cases_*.py` and flip probe rows 066 and 067 to LibreOffice values. Their probe rows are in `KNOWN_FAILING`. (`omittable.ts` is where
       `TEXTSPLIT(a,,";")` would need its blank argument kept.)
 - [ ] **Missing functions** — `HSTACK`, `VSTACK`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`, `EXPAND`, `TOCOL`, `TOROW`, `WRAPROWS`,
-      `WRAPCOLS`, `ARRAYTOTEXT`, `VALUETOTEXT` (no LibreOffice oracle and outside plan S12: S13 / post-launch); `LET` and `LAMBDA`
+      `WRAPCOLS` (LibreOffice 26.8 computes them, so an oracle exists; not implemented, S13 / post-launch), `ARRAYTOTEXT`, `VALUETOTEXT` (no LibreOffice oracle: `#NAME?` there); `LET` (LibreOffice 26.8 computes it) and `LAMBDA`
       with its helpers need names in scope in the evaluator (post-launch). The unprefixed names work; the `_xlfn.` spellings
       Excel writes into files are mapped on import and export (plan S4), and a formula the engine cannot evaluate keeps its saved
       result (`cachedOnly`) until its function exists.
+- [ ] **L5-ENGINE-FIXES** — four batch-C conformance rows fail against the oracle and sit in `KNOWN_FAILING` (`formula-conformance-oracle.test.ts`): `NOT("x")` returns
+      FALSE where LibreOffice and Excel give `#VALUE!`; `IPMT(0.05,0,5,1000)` and `PPMT(0.05,6,5,1000)` compute a payment where Excel gives `#NUM!` for a period outside 1 to `nper`
+      (LibreOffice `#VALUE!`; the rows hold Excel's value); `HYPERLINK(A1,B1)` with a number in B1 returns the text "5" where LibreOffice and Excel keep the number.
+      Fix each in the engine, then take the row out of `KNOWN_FAILING` (the suite asserts the list is current).
 - [x] **Text and date, batch B** — `CLEAN`, `NUMBERVALUE`, `UNICHAR`, `UNICODE`, `T`,
       `FIXED`, `DOLLAR`, `BASE`, `DECIMAL`, `ROMAN`, `ARABIC`, `ISNONTEXT`, `DAYS`, `DAYS360`,
       `YEARFRAC` (all five bases), `ISOWEEKNUM`, `WORKDAY.INTL`, `NETWORKDAYS.INTL`, and `INDEX(range,0,col)` /

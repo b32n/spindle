@@ -302,10 +302,16 @@ stable AST already references cells by ID.
 
 `packages/sheets-core/src/formula-conformance-oracle.json` holds one row per
 formula (the 159-formula probe of `fixtures/xlsx/formulas-core.xlsx` plus the
-batch-A cases of `fixtures/xlsx/generators/conformance_cases.py` and the batch-B cases of `conformance_cases_b.py`) with the value
-LibreOffice 25.2 computes when it recalculates the authored workbook.
-`python3 -I fixtures/xlsx/generators/build_conformance_oracle.py` regenerates it
-(run locally; CI never runs LibreOffice). Where LibreOffice differs from Excel
+batch-A cases of `fixtures/xlsx/generators/conformance_cases.py`, the batch-B cases of `conformance_cases_b.py` and the 133 batch-C cases of
+`conformance_cases_c.py`, the 34 registered functions that had no case) with the value LibreOffice computes when it recalculates the authored
+workbook: 25.2.3.2 for the probe and batches A and B (the top-level `libreoffice`), 26.8.3.1 for batch C (the row's `oracleVersion`; the
+top-level `libreofficeAdded` lists it). Recomputing all 776 original rows under 26.8 changed no value. The generator runs locally (CI never runs LibreOffice):
+`python3 -I fixtures/xlsx/generators/build_conformance_oracle.py --append batch-c` recalculates the batch-C cases only and writes them back
+after the other rows, which are kept exactly as committed (re-running it replaces the batch-C rows with the same values).
+The plain run (no argument) rewrites the whole table from the probe workbook, and does **not** work on this checkout: since the probe workbook
+moved its dynamic-array formulas into columns of their own, it stops at probe row 126, and it would label every row with the LibreOffice it runs on; it also
+refuses to run once the table holds batch-C rows. The append mode does not read the probe workbook, does not regenerate older rows and cannot add a row for a
+function LibreOffice lacks. Where LibreOffice differs from Excel
 (for example it reports an invalid argument as `#VALUE!` where Excel is
 believed to give `#NUM!`) the row carries the documented Excel value, tagged `excel: true,
 unverified: true`, with LibreOffice's value and the reason in `note`.
@@ -315,8 +321,11 @@ sit in an explicit `KNOWN_FAILING` list with a reason, and the suite asserts tha
 they still fail, so the list shrinks as functions land.
 
 Where LibreOffice differs from Excel the row carries Excel's documented value, tagged `excel: true, unverified: true`, until real Excel files (plan D8) confirm it.
-`TEXTBEFORE`, `TEXTAFTER` and `TEXTSPLIT` are deferred until such files exist (plan S12 does them only with a trustworthy oracle: LibreOffice 25.2 has none); their
-probe rows are in `KNOWN_FAILING`. A row tagged `unverified` without `excel` keeps LibreOffice's value but flags that Excel's behaviour is not known to agree.
+`TEXTBEFORE`, `TEXTAFTER` and `TEXTSPLIT` are not registered yet (LibreOffice 26.8 computes them, and the array family `HSTACK`, `VSTACK`, `TAKE`, `DROP`, `CHOOSECOLS`, `CHOOSEROWS`,
+`EXPAND`, `TOCOL`, `TOROW`, `WRAPROWS`, `WRAPCOLS`, and `LET`; 25.2 did not, so their probe rows 066, 067 and 132 to 135 still carry the Excel-documented values); those probe rows are in `KNOWN_FAILING`,
+and no batch-C row names a function the engine lacks, so the percentage is not lowered by functions that do not exist. Four batch-C rows are in `KNOWN_FAILING` because the engine is wrong against the
+oracle: `NOT("x")` (`#VALUE!`), `IPMT` with period 0 and `PPMT` with a period above `nper` (`#NUM!` in Excel, `#VALUE!` in LibreOffice: the Excel-documented rows), and `HYPERLINK` with a number as its friendly name (the number); the follow-up is L5-ENGINE-FIXES.
+"Verified" means LibreOffice computed the value, not Excel: the Excel-documented rows (125 of 909) are unverified. A row tagged `unverified` without `excel` keeps LibreOffice's value but flags that Excel's behaviour is not known to agree.
 
 ### Omitted arguments
 
@@ -335,7 +344,7 @@ endpoints (`INDEX(A1:C3,0,2):INDEX(A1:C3,0,3)`). A negative index is `#VALUE!`, 
 
 ### Array and finance, batch B
 
-`TRANSPOSE` (`array-ext.ts`) is the one dynamic-array shaper with a LibreOffice oracle; an empty cell passing through reads 0 (the LibreOffice oracle row; Excel not checked). In the
+`TRANSPOSE` (`array-ext.ts`) is the one dynamic-array shaper registered with a LibreOffice oracle; an empty cell passing through reads 0 (the LibreOffice oracle row; Excel not checked). In the
 `formulas-core` fixture each dynamic-array probe sits in a column of its own, so its spill has room (the first version put them in one column, where each
 spill was blocked by the next probe and the values golden counted that as a mismatch).
 
