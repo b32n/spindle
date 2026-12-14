@@ -58,14 +58,17 @@ export const FONT_LINKS = 'link[data-spindle-fonts]';
  * that started (any origin) has finished or failed, with no new one starting for `quietMs`. Needs
  * `trackExternalRequests(page)` registered before `goto`.
  *
- * This replaces `waitForLoadState('networkidle')`, which asks the same question (no request for 500 ms)
- * but is counted by the browser: on Firefox it never fires for the docs demo even though every request
- * it made has finished and the document is complete (see e2e/privacy/no-third-party.spec.ts). Here the
- * count comes from the same `request` events that fill the list `trackExternalRequests` returns, so for
- * "did the page ask an external host" it is at least as strong: an external request is recorded the
- * moment it starts, and any request that starts before the quiet window ends (also one started by an
- * earlier response) restarts the window, exactly as with networkidle. It never ends early on a pending
- * request, and a request that never ends fails the wait loudly (listing the URLs) instead of passing.
+ * This replaces `waitForLoadState('networkidle')`, which asks a similar question (no request for 500 ms)
+ * through Playwright's frame-level idle timer: on Firefox that timer never fires for the docs demo even
+ * though every request Playwright reports has finished and the document is complete (see
+ * e2e/privacy/no-third-party.spec.ts); why it does not fire is not confirmed. Here the count comes from
+ * the same `request` events that fill the list `trackExternalRequests` returns, so for "did the page
+ * ask an external host" it is at least as strong: an external request is recorded the moment it
+ * starts, and any request that starts before the quiet window ends (also one started by an earlier
+ * response) restarts the window. It is a superset of networkidle: it also counts worker requests and
+ * EventSource, which networkidle ignores, so a request that never finishes fails the wait after
+ * `maxMs` (listing the URLs) instead of being ignored. The quiet window starts at the last request
+ * start or finish.
  */
 export async function settleNetwork(
   page: Page,

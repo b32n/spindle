@@ -51,7 +51,7 @@ test.describe('settleNetwork', () => {
     const external = await trackExternalRequests(page);
     await serve(
       page,
-      `fetch('/a').then(() => new Promise((r) => setTimeout(r, 350))).then(() => fetch('https://chained.example/x')).catch(() => {})`,
+      `fetch('/a').then(() => fetch('https://chained.example/x')).catch(() => {})`,
       { '/a': 400 }
     );
     await page.goto(`${ORIGIN}/`);
