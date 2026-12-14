@@ -170,7 +170,7 @@ describe('PPTX fidelity corpus (io source)', () => {
     expect(report.scoreboard.map((r) => r.id)).toEqual(['L11', 'L12', 'L13', 'L14']);
     // L12 holds (every file ends as its manifest says); L13 holds: nothing is unaccounted (the rejected no-presentation package has
     // 26 parts, counted as refused by design), the text parity is full and the element mapping is above the bar
-    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'met', 'not-met']);
+    expect(report.scoreboard.map((r) => r.status)).toEqual(['not-measured', 'met', 'met', 'met']);
     expect(report.scoreboard[2].measured).toMatch(/element mapping 99\.8% \(bar >= 95%\): 813 of 815 slide elements of 35 files are editable \(798\) or kept opaque \(15\); unmapped 2: 2 shape \(edge-invalid-xml: 2\); worst file edge-invalid-xml at 66\.7%; /);
     // every file the manifest expects to fail on import is outside the share and named with its source elements, not only the one that has some
     const outside = run.fixtures.filter((f) => f.entry.expectImportError).map((f) => `${f.entry.id} ${f.result.elementMapping.source} elements`);
@@ -207,14 +207,11 @@ describe('PPTX fidelity corpus (io source)', () => {
     expect(comparable({ a: 1 }, { a: 1 })).toEqual([{ a: 1 }, { a: 1 }]);
   });
 
-  it('leaves only the macro actions the writer drops on purpose (2) in the round trips: modern comments come back as modern, with their ids, status and anchors', () => {
+  it('leaves nothing in the round trips: modern comments come back as modern with their ids, status and anchors, and a macro action comes back as the inert link it was', () => {
     const left = run.fixtures.flatMap((o) => {
       const diff = o.result.roundtrip.diff;
       return (diff?.entries ?? []).map((e) => `${o.entry.id}: ${e.path.replace(/\[\d+\]/g, '[]')}`);
     });
-    expect(left.sort()).toEqual([
-      'macro-enabled: slides[].elements[].link',
-      'wordart-ink-ole-equations: slides[].elements[].link',
-    ]);
+    expect(left).toEqual([]);
   });
 });
