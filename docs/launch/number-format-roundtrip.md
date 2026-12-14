@@ -4,7 +4,7 @@
 
 The round-trip half of launch row L6 (see [the launch readiness page](launch-readiness.md)). Each distinct code of the number-format conformance table is put on a cell of a workbook written by `scripts/launch/roundtrip.ts`, read by the importer, written by the exporter, read again and written again (the harness API, the real code paths). The code is read back from each export's `styles.xml`. A code **survives** when the first export carries it and the second export carries the same one, and it is identical to the source code (character for character) or an equivalent by a normalisation (a listed pair counts only when the editor's own formatter shows the same text for both on the sample values 45000.5, 1234.5, -1234.5, 0.25, 0: `mm-dd-yy` shows 03-15-23 and `m/d/yyyy` shows 3/15/2023 for 45000.5). The normalised ones are counted apart from the identical ones.
 
-151 codes: 149 identical (98.6%), 0 by normalisation, 2 did not survive. Survived: 149 of 151 (98.6%); the bar is 95%.
+151 codes: 149 identical (98.7%), 0 by normalisation, 2 did not survive. Survived: 149 of 151 (98.7%); the bar is 95%.
 
 ## Codes that did not survive
 

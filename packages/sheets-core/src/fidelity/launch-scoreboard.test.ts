@@ -1,5 +1,5 @@
 import { spawnSync, type SpawnSyncOptions, type SpawnSyncReturns } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FidelityReport, ReportFile } from '../../../../scripts/fidelity-core/report';
@@ -598,7 +598,7 @@ describe('the scoreboard', () => {
 
     it('counts the normalised codes apart from the identical ones', () => {
       const roundtrip = cleanProbes().roundtrip.map((r, i): CodeResult => (i < 2 ? { ...r, status: 'normalised' } : r));
-      expect(l6({ probes: { ...cleanProbes(), roundtrip } }).measured).toContain('60 of 60 (100.0%), 58 identical to the source code (96.6%) and 2 by a normalisation');
+      expect(l6({ probes: { ...cleanProbes(), roundtrip } }).measured).toContain('60 of 60 (100.0%), 58 identical to the source code (96.7%) and 2 by a normalisation');
     });
 
     it('names at most ten codes and counts the rest', () => {
@@ -675,7 +675,7 @@ describe('the scoreboard', () => {
       expect(row.status).toBe('not met');
       expect(row.measured).toContain('replaced the real part that precedes it in xlsx, pptx, docx (its content reached the model)');
       expect(row.measured).toContain('a bypass of the part-name check, not a new write capability');
-      expect(row.measured).toContain('xlsx/part-rels wrong-error');
+      expect(row.measured).toContain('xlsx wrong-error');
       expect(row.measured).toContain('xlsx/traversal-shadow-part-rels (wrong-error)');
       expect(l11().measured).not.toContain('bypass of the part-name check');
     });
@@ -1049,6 +1049,10 @@ describe('the command', () => {
       expect(PROBES_TIMEOUT_MS).toBe(300_000);
       expect(given?.options).toMatchObject({ cwd: root, timeout: 300_000, killSignal: 'SIGKILL' });
       expect(given?.command).toBe(process.execPath);
+      // the child's temporary files live under the parent's directory, which is removed with it
+      const tmp = (given?.options.env as Record<string, string>).TMPDIR;
+      expect(path.basename(tmp)).toMatch(/^launch-probes-/);
+      expect(existsSync(tmp)).toBe(false);
       expect(given?.args.slice(0, 3)).toEqual(['--import', 'tsx', 'scripts/launch/probes.ts']);
       expect(probes.roundtrip).toHaveLength(3);
       expect(probes.notMeasured).toBeUndefined();

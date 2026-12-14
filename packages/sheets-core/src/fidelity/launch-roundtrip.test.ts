@@ -121,10 +121,11 @@ describe('roundtripStats', () => {
     expect([below.identical, below.normalised, below.met]).toEqual([16, 2, false]);
   });
 
-  it('is not met with nothing measured, and rounds down so a figure never reads better than the count', () => {
+  it('is not met with nothing measured, and prints the shared one-decimal rounding', () => {
     const none = roundtripStats([]);
-    expect([none.met, none.percent, none.percentIdentical]).toEqual([false, '0.0%', '0.0%']);
-    expect(roundtripStats(share(3000, 2999)).percent).toBe('99.9%');
+    expect([none.met, none.percent, none.percentIdentical]).toEqual([false, 'n/a', 'n/a']);
+    expect(roundtripStats(share(3000, 2999)).percent).toBe('100.0%');
+    expect(roundtripStats(share(3000, 2999)).met).toBe(true);
   });
 });
 
@@ -188,7 +189,7 @@ describe('roundtripCodes', () => {
       ['mm-dd-yy', 'm/d/yyyy', 'changed'],
       ['\\$0.00', '$0.00', 'changed'],
     ]);
-    expect([s.total, s.identical, s.normalised, s.percent]).toEqual([151, 149, 0, '98.6%']);
+    expect([s.total, s.identical, s.normalised, s.percent]).toEqual([151, 149, 0, '98.7%']);
   });
 });
 

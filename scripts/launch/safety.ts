@@ -337,6 +337,15 @@ export const OBSERVATIONS: Observation[] = [
     build: (f) => ({ bytes: buildZip(basePackage(f, '', `hello${'<d>'.repeat(20_000)}${'</d>'.repeat(20_000)}`)) }),
   },
   {
+    id: 'dot-segment',
+    what: 'the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker',
+    marker: DUPLICATE_MARKER,
+    build: (f) => {
+      const parts = basePackage(f);
+      return { bytes: buildZip([...parts, { name: `./${parts[parts.length - 1].name}`, data: mainPart(f, '', DUPLICATE_MARKER) }]) };
+    },
+  },
+  {
     id: 'traversal-only',
     what: 'a zip whose only entry is `../evil.xml`',
     build: () => ({ bytes: buildZip([{ name: '../evil.xml', data: '<a/>' }]) }),
@@ -572,13 +581,16 @@ export function safetyComplete(report: SafetyReport, kinds: SafetyKind[] = KINDS
  */
 export function shadowImpact(report: SafetyReport): string {
   const shadow = report.cells.filter((c) => c.kind === 'traversal-shadow' && c.verdict === 'read-through');
-  const rels = report.cells.filter((c) => c.kind.startsWith('traversal-shadow-') && c.verdict !== 'rejected' && c.verdict !== 'not-applicable');
-  if (shadow.length === 0 && rels.length === 0) return '';
+  const notRefused = (kind: string) => report.cells.filter((c) => c.kind === kind && c.verdict !== 'rejected' && c.verdict !== 'not-applicable');
+  const root = notRefused('traversal-shadow-root-rels');
+  const rels = notRefused('traversal-shadow-part-rels');
+  if (shadow.length === 0 && root.length === 0 && rels.length === 0) return '';
   const replaced = shadow.filter((c) => c.detail.includes('replaced a real part')).map((c) => c.format);
   return (
     `a \`..\` entry is not refused: after the zip library normalises its name it ${replaced.length > 0 ? `replaced the real part that precedes it in ${replaced.join(', ')} (its content reached the model)` : 'did not replace the part that precedes it'}; ` +
     'that is a bypass of the part-name check, not a new write capability (a duplicate entry name already makes the last one win, and nothing is written outside the package)' +
-    (rels.length > 0 ? `; with the relationships shadowed instead (\`../_rels/.rels\`, \`xl/../xl/_rels/workbook.xml.rels\`): ${rels.map((c) => `${c.format}/${c.kind.replace('traversal-shadow-', '')} ${c.verdict}`).join(', ')} (a wrong-error is an error that is not an ImportError)` : '')
+    (root.length > 0 ? `; a \`..\` entry that shadows the root relationships (\`../_rels/.rels\`) is only shown not to be refused (${root.map((c) => c.format).join(', ')}), with no marker in the model` : '') +
+    (rels.length > 0 ? `; one that shadows the relationships of the main part (\`xl/../xl/_rels/workbook.xml.rels\`): ${rels.map((c) => `${c.format} ${c.verdict}`).join(', ')} (a wrong-error is an error that is not an ImportError)` : '')
   );
 }
 

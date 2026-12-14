@@ -452,8 +452,8 @@ describe('the stats and the page', () => {
 });
 
 describe('the observations', () => {
-  it.each(SAFETY_FORMATS)('%s: build the five files the bar does not name', (f) => {
-    expect(OBSERVATIONS.map((o) => o.id)).toEqual(['duplicate-names', 'symlink-entry', 'nested-zip', 'deep-xml', 'traversal-only']);
+  it.each(SAFETY_FORMATS)('%s: build the six files the bar does not name', (f) => {
+    expect(OBSERVATIONS.map((o) => o.id)).toEqual(['duplicate-names', 'symlink-entry', 'nested-zip', 'deep-xml', 'dot-segment', 'traversal-only']);
     expect(new Set(OBSERVATIONS.map((o) => o.what)).size).toBe(OBSERVATIONS.length);
     const parts = (id: string) => readZipText((OBSERVATIONS.find((o) => o.id === id) as (typeof OBSERVATIONS)[number]).build(f).bytes);
     const main = basePackage(f).slice(-1)[0].name;
@@ -471,6 +471,9 @@ describe('the observations', () => {
     const inner = [...parts('nested-zip').entries()].find(([n]) => n.endsWith('inner.zip')) as [string, string];
     expect(Buffer.from(inner[1], 'latin1').subarray(0, 2).toString()).toBe('PK');
     expect(parts('deep-xml').get(main)?.match(/<d>/g)).toHaveLength(20_000);
+    const dotted = parts('dot-segment');
+    expect(dotted.get(`./${main}`)).toContain(DUPLICATE_MARKER);
+    expect(dotted.get(main)).not.toContain(DUPLICATE_MARKER);
     expect([...parts('traversal-only').keys()]).toEqual(['../evil.xml']);
   });
 
@@ -520,14 +523,15 @@ describe('the full impact of the traversal finding', () => {
     expect(text).toContain('replaced the real part that precedes it in xlsx, pptx (its content reached the model)');
     expect(text).toContain('a bypass of the part-name check, not a new write capability');
     expect(text).toContain('nothing is written outside the package');
-    expect(text).not.toContain('relationships shadowed');
+    expect(text).not.toContain('relationships');
   });
 
   it('says so when no entry replaced a part, and lists the relationships cells that were not refused, a wrong error with its verdict', () => {
     const none = shadowImpact({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'read-through', 'read')] });
     expect(none).toContain('did not replace the part that precedes it');
     const rels = shadowImpact({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'rejected'), c('xlsx', 'traversal-shadow-part-rels', 'wrong-error'), c('pptx', 'traversal-shadow-root-rels', 'read-through'), c('docx', 'traversal-shadow-part-rels', 'rejected')] });
-    expect(rels).toContain('xlsx/part-rels wrong-error, pptx/root-rels read-through');
+    expect(rels).toContain('one that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`): xlsx wrong-error');
+    expect(rels).toContain('the root relationships (`../_rels/.rels`) is only shown not to be refused (pptx), with no marker in the model');
     expect(rels).not.toContain('docx/part-rels');
   });
 
@@ -559,6 +563,8 @@ describe('the real importers, through the built packages', () => {
     }
     expect(safety.cells.filter((x) => x.kind === 'traversal-shadow').every((x) => x.detail.includes('it replaced a real part'))).toBe(true);
     expect(safety.observed?.map((o) => `${o.format}/${o.observation}`).filter((k) => k.endsWith('/deep-xml') || k.endsWith('/traversal-only'))).toHaveLength(6);
+    // a dot-segment name is read and replaces the real part in all three formats (observed, not judged)
+    expect(safety.observed?.filter((o) => o.observation === 'dot-segment').map((o) => o.result)).toEqual(SAFETY_FORMATS.map(() => 'read; the later entry is the one in the model'));
     for (const x of safety.cells) {
       expect(x.elapsedMs).toBeLessThan(30_000);
       expect(x.growthBytes).toBeLessThan(512 * MB);

@@ -68,7 +68,7 @@ The hostile files of launch row L11, built at run time by `scripts/launch/probe-
 
 ## Full impact of the path-traversal finding
 
-a `..` entry is not refused: after the zip library normalises its name it replaced the real part that precedes it in xlsx, pptx, docx (its content reached the model); that is a bypass of the part-name check, not a new write capability (a duplicate entry name already makes the last one win, and nothing is written outside the package); with the relationships shadowed instead (`../_rels/.rels`, `xl/../xl/_rels/workbook.xml.rels`): xlsx/root-rels read-through, pptx/root-rels read-through, docx/root-rels read-through, xlsx/part-rels wrong-error, pptx/part-rels read-through (a wrong-error is an error that is not an ImportError)
+a `..` entry is not refused: after the zip library normalises its name it replaced the real part that precedes it in xlsx, pptx, docx (its content reached the model); that is a bypass of the part-name check, not a new write capability (a duplicate entry name already makes the last one win, and nothing is written outside the package); a `..` entry that shadows the root relationships (`../_rels/.rels`) is only shown not to be refused (xlsx, pptx, docx), with no marker in the model; one that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`): xlsx wrong-error, pptx read-through (a wrong-error is an error that is not an ImportError)
 
 ## Observed, not judged
 
@@ -88,6 +88,9 @@ Files the bar does not name. What each importer does with them is recorded here;
 | the main part with 20,000 nested elements | xlsx | read |
 | the main part with 20,000 nested elements | pptx | read |
 | the main part with 20,000 nested elements | docx | refused: ImportError corrupt: The file could not be read (Maximum nested tags exceeded). |
+| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | xlsx | read; the later entry is the one in the model |
+| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | pptx | read; the later entry is the one in the model |
+| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | docx | read; the later entry is the one in the model |
 | a zip whose only entry is `../evil.xml` | xlsx | refused: ImportError not-a-package: This is not an Excel workbook (.xlsx) (it has no [Content_Types].xml). |
 | a zip whose only entry is `../evil.xml` | pptx | refused: ImportError not-a-package: This is not a PowerPoint presentation (.pptx) (it has no [Content_Types].xml). |
 | a zip whose only entry is `../evil.xml` | docx | refused: ImportError not-a-package: This is not a Word document (.docx) (it has no [Content_Types].xml). |

@@ -17,6 +17,7 @@
  */
 import type { XlsxEditorApi } from '../xlsx-fidelity/api';
 import { formatValue } from '../../packages/sheets-core/src/number-format';
+import { percent } from '../fidelity-core/scoreboard';
 import { buildZip, readZipText } from './probe-zip';
 
 /**
@@ -147,8 +148,6 @@ export interface RoundtripStats {
   met: boolean;
 }
 
-const tenth = (n: number, total: number): string => (total === 0 ? '0.0%' : `${(Math.floor((n * 1000) / total) / 10).toFixed(1)}%`);
-
 export function roundtripStats(results: CodeResult[]): RoundtripStats {
   const identical = results.filter((r) => r.status === 'identical').length;
   const norm = results.filter((r) => r.status === 'normalised').length;
@@ -158,8 +157,8 @@ export function roundtripStats(results: CodeResult[]): RoundtripStats {
     identical,
     normalised: norm,
     failed: results.filter((r) => r.status !== 'identical' && r.status !== 'normalised'),
-    percent: tenth(survived, results.length),
-    percentIdentical: tenth(identical, results.length),
+    percent: percent(survived, results.length),
+    percentIdentical: percent(identical, results.length),
     met: results.length > 0 && survived * 100 >= ROUNDTRIP_BAR_PERCENT * results.length,
   };
 }

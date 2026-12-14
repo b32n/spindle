@@ -213,7 +213,7 @@ function safetyRow(reports: Record<FormatKey, FidelityReport>, probes: Probes): 
     `${s.findings.length === 0 ? 'none read through or refused with an unnamed error' : `${s.findings.length} ${s.findings.length === 1 ? 'does' : 'do'} not: ${s.findings.join(', ')}`}; ` +
     `controls ${s.controlsOk} of ${s.controls} (a small valid package of each format is read); ${bounds(s)}; ` +
     (impact === '' ? '' : `${impact}; `) +
-    `files the bar does not name are observed, not judged, and do not change the row (${s.observed} kinds: duplicate names, a symbolic link, a nested zip, 20,000 nested elements, a lone \`..\` entry); ` +
+    `files the bar does not name are observed, not judged, and do not change the row (${s.observed} kinds: duplicate names, a symbolic link, a nested zip, 20,000 nested elements, a lone \`..\` entry, a dot-segment name \`./<main part>\`); ` +
     'every cell in [the page of the safety probes](safety-probes.md)';
   return { ...base, measured: `${corpus}; ${matrix}`, status: bad.length > 0 || s.findings.length > 0 ? 'not met' : 'met' };
 }
@@ -386,8 +386,9 @@ export function runProbes(root: string, spawn: typeof spawnSync = spawnSync, tim
   const dir = mkdtempSync(path.join(tmpdir(), 'launch-probes-'));
   try {
     const out = path.join(dir, 'probes.json');
-    // node with the tsx loader, not `npx tsx`: one process, so the kill at the bound reaches the code that is running
-    const run = spawn(process.execPath, ['--import', 'tsx', 'scripts/launch/probes.ts', '--out', out], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: timeoutMs, killSignal: 'SIGKILL' });
+    // node with the tsx loader, not `npx tsx`: one process, so the kill at the bound reaches the code that is running; its temporary files
+    // (the scratch directory of the probes) go under `dir`, so they are removed with it even when the child is killed
+    const run = spawn(process.execPath, ['--import', 'tsx', 'scripts/launch/probes.ts', '--out', out], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: timeoutMs, killSignal: 'SIGKILL', env: { ...process.env, TMPDIR: dir } });
     if (run.status === null)
       return { safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: `the run-time probes did not finish (${run.error?.message ?? `killed by ${String(run.signal)}`}; bound ${timeoutMs / 1000} s)` };
     if (run.status !== 0) throw new Error(`The run-time probes failed (exit ${run.status}); run npm run build first, then npx tsx scripts/launch/probes.ts --out probes.json, to see why:\n${run.stdout}${run.stderr}`);
