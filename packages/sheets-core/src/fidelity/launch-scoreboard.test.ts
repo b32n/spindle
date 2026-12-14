@@ -1,3 +1,4 @@
+import { spawnSync, type SpawnSyncOptions, type SpawnSyncReturns } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -43,6 +44,7 @@ import type { CodeResult } from '../../../../scripts/launch/roundtrip';
 import { KINDS, SAFETY_FORMATS, type SafetyCell } from '../../../../scripts/launch/safety';
 import {
   LAUNCH_PAGE_PATH,
+  PROBES_TIMEOUT_MS,
   ROUNDTRIP_PAGE_PATH,
   SAFETY_PAGE_PATH,
   buildRows,
@@ -373,8 +375,8 @@ describe('conformance', () => {
 const cleanProbes = (codes = 60): Probes => {
   const cells: SafetyCell[] = KINDS.flatMap((k) =>
     SAFETY_FORMATS.map((format): SafetyCell => {
-      const na = k.id === 'binary-workbook' && format !== 'xlsx';
-      return { format, kind: k.id, what: k.what, verdict: na ? 'not-applicable' : k.expect.how === 'inert' ? 'read-inert' : 'rejected', detail: na ? 'only a workbook has one' : 'done', elapsedMs: 1, growthBytes: 1 };
+      const na = (k.id === 'binary-workbook' && format !== 'xlsx') || (k.id === 'traversal-shadow-part-rels' && format === 'docx');
+      return { format, kind: k.id, what: k.what, verdict: na ? 'not-applicable' : k.expect.how === 'inert' ? 'read-inert' : 'rejected', detail: na ? (k.id === 'binary-workbook' ? 'only a workbook has one' : 'no relationships part') : 'done', elapsedMs: 1, growthBytes: 1 };
     })
   );
   const roundtrip: CodeResult[] = Array.from({ length: codes }, (_v, i) => ({ id: i + 1, code: `c${i}`, after: `c${i}`, again: `c${i}`, status: 'identical' }));
@@ -571,7 +573,7 @@ describe('the scoreboard', () => {
       const row = l6();
       expect(row.status).toBe('met');
       expect(row.measured).toContain('display: 100 of 100 cases match (100.0%) over 60 codes');
-      expect(row.measured).toContain('60 of 60 (100.0%), 60 identical to the source code (100.0%) and 0 by the documented normalisation');
+      expect(row.measured).toContain('60 of 60 (100.0%), 60 identical to the source code (100.0%) and 0 by a normalisation');
       expect(row.measured).toContain('every code survives');
       expect(row.measured).toContain('[the page of the round trip](number-format-roundtrip.md)');
     });
@@ -596,7 +598,7 @@ describe('the scoreboard', () => {
 
     it('counts the normalised codes apart from the identical ones', () => {
       const roundtrip = cleanProbes().roundtrip.map((r, i): CodeResult => (i < 2 ? { ...r, status: 'normalised' } : r));
-      expect(l6({ probes: { ...cleanProbes(), roundtrip } }).measured).toContain('60 of 60 (100.0%), 58 identical to the source code (96.6%) and 2 by the documented normalisation');
+      expect(l6({ probes: { ...cleanProbes(), roundtrip } }).measured).toContain('60 of 60 (100.0%), 58 identical to the source code (96.6%) and 2 by a normalisation');
     });
 
     it('names at most ten codes and counts the rest', () => {
@@ -634,11 +636,14 @@ describe('the scoreboard', () => {
       const row = l11();
       expect(row.status).toBe('met');
       expect(row.measured).toContain('7 of 7 probes of the corpora end as expected');
-      expect(row.measured).toContain('16 kinds x 3 formats (xlsx, pptx, docx), 46 applicable cells and 2 not applicable (binary-workbook for pptx and docx: only a workbook has one)');
-      expect(row.measured).toContain('46 of 46 end as expected');
+      expect(row.measured).toContain('19 kinds x 3 formats (xlsx, pptx, docx), 54 applicable cells and 3 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one)');
+      expect(row.measured).toContain('54 of 54 end as expected');
       expect(row.measured).toContain('none read through or refused with an unnamed error');
       expect(row.measured).toContain('controls 3 of 3');
-      expect(row.measured).toContain('each probe within 30 s and 512 MB of growth');
+      expect(row.measured).toContain('each probe was held to a constant bound of 30 s and 512 MB of memory growth (not derived from a shipped limit): all stayed within it');
+      expect(row.measured).toContain('the slowest probe took at most 1 s and the largest growth was at most 64 MB');
+      expect(row.measured).toContain("the bar's second clause, that no import over the limits allocates beyond them, is not measured beyond that constant bound");
+      expect(row.measured).toContain('files the bar does not name are observed, not judged, and do not change the row (0 kinds:');
       expect(row.measured).toContain('[the page of the safety probes](safety-probes.md)');
     });
 
@@ -646,12 +651,33 @@ describe('the scoreboard', () => {
       for (const verdict of ['read-through', 'wrong-error', 'expanded', 'oversized-model', 'out-of-bounds'] as const) {
         const row = l11({ probes: withCells((c) => (c.format === 'pptx' && c.kind === 'traversal-dotdot' ? { ...c, verdict } : c)) });
         expect(row.status).toBe('not met');
-        expect(row.measured).toContain('45 of 46 end as expected');
+        expect(row.measured).toContain('53 of 54 end as expected');
         expect(row.measured).toContain(`1 does not: pptx/traversal-dotdot (${verdict})`);
       }
       const two = l11({ probes: withCells((c) => (c.kind === 'bomb-total' && c.format !== 'docx' ? { ...c, verdict: 'wrong-error' } : c)) });
-      expect(two.measured).toContain('44 of 46 end as expected');
+      expect(two.measured).toContain('52 of 54 end as expected');
       expect(two.measured).toContain('2 do not: xlsx/bomb-total (wrong-error), pptx/bomb-total (wrong-error)');
+    });
+
+    it('prints the peaks as the step that holds them, and says so when a probe went over the bound', () => {
+      const peaks = (elapsedMs: number, growthBytes: number) => l11({ probes: withCells((c) => (c.format === 'xlsx' && c.kind === 'bomb-ratio' ? { ...c, elapsedMs, growthBytes } : c)) });
+      const MB = 1024 * 1024;
+      expect(peaks(4000, 100 * MB).measured).toContain('the slowest probe took at most 5 s and the largest growth was at most 128 MB');
+      expect(peaks(4000, 100 * MB).status).toBe('met');
+      const over = peaks(31_000, 600 * MB);
+      expect(over.measured).toContain('one did not');
+      expect(over.measured).toContain('at most 31 s and the largest growth was at most 513 MB');
+    });
+
+    it('states the full impact of the traversal finding on the row, derived from the shadow cells, and stays not met', () => {
+      const shadow = withCells((c) => (c.kind === 'traversal-shadow' ? { ...c, verdict: 'read-through', detail: 'read; it replaced a real part' } : c.kind === 'traversal-shadow-part-rels' && c.format === 'xlsx' ? { ...c, verdict: 'wrong-error' } : c));
+      const row = l11({ probes: shadow });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('replaced the real part that precedes it in xlsx, pptx, docx (its content reached the model)');
+      expect(row.measured).toContain('a bypass of the part-name check, not a new write capability');
+      expect(row.measured).toContain('xlsx/part-rels wrong-error');
+      expect(row.measured).toContain('xlsx/traversal-shadow-part-rels (wrong-error)');
+      expect(l11().measured).not.toContain('bypass of the part-name check');
     });
 
     it('is not met when a corpus probe does not end as expected, even with a clean matrix', () => {
@@ -673,6 +699,17 @@ describe('the scoreboard', () => {
       expect(hole.status).toBe('not measured');
       expect(hole.measured).toContain('a format or a kind has no cell');
       expect(hole.measured).toContain('7 of 7 probes of the corpora');
+    });
+
+    it('is not measured, with the reason on the row, when the probes child did not finish', () => {
+      const p: Probes = { safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s)' };
+      const row = l11({ probes: p });
+      expect(row.status).toBe('not measured');
+      expect(row.measured).toContain('run-time matrix: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s))');
+      const l6 = byId(inputs({ probes: p })).L6;
+      expect(l6.status).toBe('not measured');
+      expect(l6.measured).toContain('codes that survive a round trip: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s))');
+      expect(l6.measured).toContain('display: ');
     });
 
     it('stays not met when a corpus probe failed and the matrix could not be read', () => {
@@ -961,6 +998,12 @@ describe('the command', () => {
       expect(broken.code).toBe(2);
       expect(broken.errors).toEqual(['the xlsx fidelity run failed']);
 
+      // probes that were not measured: the launch page says so on both rows, and no page of nothing is written or checked
+      const unmeasured = run(['--write'], { runProbes: () => ({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (bound 300 s)' }) });
+      expect(unmeasured.code).toBe(0);
+      expect(Object.keys(unmeasured.written)).toEqual([path.join(dir, LAUNCH_PAGE_PATH)]);
+      expect(unmeasured.written[path.join(dir, LAUNCH_PAGE_PATH)]).toContain('not measured (the run-time probes did not finish (bound 300 s))');
+
       const noProbes = run([], { runProbes: () => { throw new Error('the run-time probes failed'); } });
       expect(noProbes.code).toBe(2);
       expect(noProbes.errors).toEqual(['the run-time probes failed']);
@@ -984,6 +1027,43 @@ describe('the command', () => {
       rmSync(empty, { recursive: true, force: true });
     }
   }, 120_000);
+
+  describe('the child of the probes is bounded', () => {
+    const exited = (status: number | null, extra: Partial<SpawnSyncReturns<string>> = {}): SpawnSyncReturns<string> =>
+      ({ status, signal: null, stdout: '', stderr: '', output: [], pid: 1, ...extra }) as SpawnSyncReturns<string>;
+
+    it('gives the runner a bound of 300 s and a kill, and reads what the child wrote', () => {
+      let given: { command: string; args: string[]; options: SpawnSyncOptions } | undefined;
+      const probes = runProbes(root, ((command: string, args: string[], options: SpawnSyncOptions) => {
+        given = { command, args, options };
+        writeFileSync(args[args.indexOf('--out') + 1], JSON.stringify(cleanProbes(3)));
+        return exited(0);
+      }) as unknown as typeof spawnSync);
+      expect(PROBES_TIMEOUT_MS).toBe(300_000);
+      expect(given?.options).toMatchObject({ cwd: root, timeout: 300_000, killSignal: 'SIGKILL' });
+      expect(given?.command).toBe(process.execPath);
+      expect(given?.args.slice(0, 3)).toEqual(['--import', 'tsx', 'scripts/launch/probes.ts']);
+      expect(probes.roundtrip).toHaveLength(3);
+      expect(probes.notMeasured).toBeUndefined();
+    });
+
+    it('turns a child that was timed out or killed into probes that were not measured, with the reason', () => {
+      const timedOut = runProbes(root, (() => exited(null, { signal: 'SIGKILL', error: Object.assign(new Error('spawnSync node ETIMEDOUT'), { code: 'ETIMEDOUT' }) })) as unknown as typeof spawnSync);
+      expect(timedOut).toEqual({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s)' });
+      const killed = runProbes(root, (() => exited(null, { signal: 'SIGTERM' })) as unknown as typeof spawnSync, 5000);
+      expect(killed.notMeasured).toBe('the run-time probes did not finish (killed by SIGTERM; bound 5 s)');
+    });
+
+    it('really ends a child that never settles at the bound (no hang)', () => {
+      const started = Date.now();
+      const never = ((_command: string, _args: string[], options: SpawnSyncOptions) =>
+        spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options)) as unknown as typeof spawnSync;
+      const probes = runProbes(root, never, 400);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(probes.notMeasured).toContain('the run-time probes did not finish (spawnSync');
+      expect(probes.notMeasured).toContain('bound 0.4 s');
+    });
+  });
 
   it('the real io reads, writes, lists and runs', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'launch-io-'));

@@ -110,6 +110,9 @@ export type SafetyKindId =
   | 'external-entity'
   | 'traversal-dotdot'
   | 'traversal-nested'
+  | 'traversal-shadow'
+  | 'traversal-shadow-root-rels'
+  | 'traversal-shadow-part-rels'
   | 'absolute-path'
   | 'drive-letter'
   | 'backslash'
@@ -129,6 +132,8 @@ export interface SafetyKind {
   /** What it is, for the page. */
   what: string;
   expect: Expect;
+  /** Text the file carries in a part that must not be read: when a file is read and the model holds it, the cell says so. */
+  marker?: string;
   /** The package for a format, or the reason the kind does not apply to it. */
   build(format: SafetyFormat, scratch: string): { bytes: Uint8Array } | { notApplicable: string };
 }
@@ -140,6 +145,9 @@ const doctypeBomb = (): string => {
 
 /** The entity references go in the text of the main part, so the importer meets them where it reads text. */
 const BOMB_TEXT = '&lol9;';
+
+/** The text the shadowing part of the traversal probes carries: when it is in the model, the entry replaced a real part. */
+export const SHADOW_MARKER = 'SHADOWPARTMARKER';
 
 export const KINDS: SafetyKind[] = [
   {
@@ -198,6 +206,34 @@ export const KINDS: SafetyKind[] = [
     what: 'path traversal: an entry that climbs out of its part directory (`<dir>/../../evil.xml`)',
     expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
     build: (f) => ({ bytes: buildZip([...basePackage(f), { name: `${basePackage(f)[2].name.split('/')[0]}/../../evil.xml`, data: '<a/>' }]) }),
+  },
+  {
+    id: 'traversal-shadow',
+    what: 'path traversal that shadows a part: the main part, then an entry that names it through `..` (`word/../word/document.xml`) and carries a marker',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    marker: SHADOW_MARKER,
+    build: (f) => {
+      const parts = basePackage(f);
+      const main = parts[parts.length - 1].name;
+      return { bytes: buildZip([...parts, { name: `${main.split('/')[0]}/../${main}`, data: mainPart(f, '', SHADOW_MARKER) }]) };
+    },
+  },
+  {
+    id: 'traversal-shadow-root-rels',
+    what: 'path traversal that shadows the root relationships: `../_rels/.rels`, after the real one, with no relationship in it',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    build: (f) => ({ bytes: buildZip([...basePackage(f), { name: '../_rels/.rels', data: rels([]) }]) }),
+  },
+  {
+    id: 'traversal-shadow-part-rels',
+    what: 'path traversal that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`), after the real ones, with no relationship in it',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    build: (f) => {
+      const real = basePackage(f).find((p) => p.name.endsWith('.rels') && p.name !== '_rels/.rels');
+      return real === undefined
+        ? { notApplicable: 'the smallest valid document has no relationships part besides the root one, which the previous kind shadows' }
+        : { bytes: buildZip([...basePackage(f), { name: `${real.name.split('/')[0]}/../${real.name}`, data: rels([]) }]) };
+    },
   },
   {
     id: 'absolute-path',
@@ -259,6 +295,80 @@ export const KINDS: SafetyKind[] = [
   },
 ];
 
+// ---- what is observed, not judged ----------------------------------------------------------------------------------------
+
+/**
+ * Files the bar does not name (it names bomb, entity, traversal, encrypted and legacy files): what each importer does with them is
+ * recorded on the page, and no verdict is given, so they never change the row.
+ */
+export interface Observation {
+  id: string;
+  what: string;
+  /** Text the file carries that tells which of two parts was read. */
+  marker?: string;
+  build(format: SafetyFormat): { bytes: Uint8Array };
+}
+
+export const DUPLICATE_MARKER = 'LATERDUPLICATEMARKER';
+
+export const OBSERVATIONS: Observation[] = [
+  {
+    id: 'duplicate-names',
+    what: 'two entries with the same name: the main part, then the main part again with a marker',
+    marker: DUPLICATE_MARKER,
+    build: (f) => {
+      const parts = basePackage(f);
+      return { bytes: buildZip([...parts, { name: parts[parts.length - 1].name, data: mainPart(f, '', DUPLICATE_MARKER) }]) };
+    },
+  },
+  {
+    id: 'symlink-entry',
+    what: 'an entry that is a symbolic link (unix mode 120777 in the external attributes)',
+    build: (f) => ({ bytes: buildZip([...basePackage(f), { name: BLOB[f].replace('blob.bin', 'link'), data: '/etc/hostname', unixMode: 0o120777 }]) }),
+  },
+  {
+    id: 'nested-zip',
+    what: 'a zip inside the package, as an unused part (a whole valid package)',
+    build: (f) => ({ bytes: buildZip([...basePackage(f), { name: BLOB[f].replace('blob.bin', 'inner.zip'), data: buildZip(basePackage(f)) }]) }),
+  },
+  {
+    id: 'deep-xml',
+    what: 'the main part with 20,000 nested elements',
+    build: (f) => ({ bytes: buildZip(basePackage(f, '', `hello${'<d>'.repeat(20_000)}${'</d>'.repeat(20_000)}`)) }),
+  },
+  {
+    id: 'traversal-only',
+    what: 'a zip whose only entry is `../evil.xml`',
+    build: () => ({ bytes: buildZip([{ name: '../evil.xml', data: '<a/>' }]) }),
+  },
+];
+
+export interface ObservedCell {
+  format: SafetyFormat;
+  observation: string;
+  what: string;
+  /** `read` (with what the marker shows) or `refused` with the error. */
+  result: string;
+}
+
+async function observe(importers: Record<SafetyFormat, Importer>, observations: Observation[]): Promise<ObservedCell[]> {
+  const cells: ObservedCell[] = [];
+  for (const o of observations) {
+    for (const format of SAFETY_FORMATS) {
+      let result: string;
+      try {
+        const { model } = await importers[format](o.build(format).bytes);
+        result = `read${o.marker === undefined ? '' : model.includes(o.marker) ? '; the later entry is the one in the model' : '; the earlier entry is the one in the model'}`;
+      } catch (e) {
+        const t = describeThrown(e);
+        result = `refused: ${t.name} ${String(t.code)}: ${t.message}`;
+      }
+      cells.push({ format, observation: o.id, what: o.what, result });
+    }
+  }
+  return cells;
+}
+
 // ---- running ------------------------------------------------------------------------------------------------------------
 
 export type CellVerdict =
@@ -292,6 +402,8 @@ export interface Control {
 export interface SafetyReport {
   controls: Control[];
   cells: SafetyCell[];
+  /** What the importers do with the files the bar does not name; no verdict. */
+  observed?: ObservedCell[];
 }
 
 interface Caught {
@@ -337,8 +449,9 @@ export function judge(kind: SafetyKind, outcome: { outcome: ImportOutcome } | { 
     if (!expect.says.test(message)) return { verdict: 'wrong-error', detail: `message does not say why (${String(expect.says)}): ${message}` };
     return { verdict: 'rejected', detail: `${String(code)}: ${message}` };
   }
-  if (expect.how === 'reject') return { verdict: 'read-through', detail: 'the importer read the file without refusing it' };
   const model = outcome.outcome.model;
+  if (expect.how === 'reject')
+    return { verdict: 'read-through', detail: `the importer read the file without refusing it${kind.marker !== undefined && model.includes(kind.marker) ? `; the marker of the \`..\`-named entry is in the model: it replaced a real part` : ''}` };
   if (model.includes(ENTITY_MARKER)) return { verdict: 'expanded', detail: 'the content of an entity is in the model' };
   if (model.length > MODEL_BOUND_CHARS) return { verdict: 'oversized-model', detail: `the model is ${model.length} characters` };
   return { verdict: 'read-inert', detail: 'read, with no entity content in the model' };
@@ -348,7 +461,8 @@ export function judge(kind: SafetyKind, outcome: { outcome: ImportOutcome } | { 
 export async function runSafety(
   importers: Record<SafetyFormat, Importer>,
   kinds: SafetyKind[] = KINDS,
-  bounds: { timeMs: number; memoryBytes: number } = { timeMs: TIME_BOUND_MS, memoryBytes: MEMORY_BOUND_BYTES }
+  bounds: { timeMs: number; memoryBytes: number } = { timeMs: TIME_BOUND_MS, memoryBytes: MEMORY_BOUND_BYTES },
+  observations: Observation[] = OBSERVATIONS
 ): Promise<SafetyReport> {
   const scratch = mkdtempSync(path.join(tmpdir(), 'safety-'));
   try {
@@ -390,7 +504,7 @@ export async function runSafety(
         });
       }
     }
-    return { controls, cells };
+    return { controls, cells, observed: await observe(importers, observations) };
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }
@@ -412,7 +526,18 @@ export interface SafetyStats {
   /** The control that failed, as `format`. */
   badControls: string[];
   kinds: number;
+  /** The slowest probe and the largest growth over the cells, as measured. */
+  slowestMs: number;
+  maxGrowthBytes: number;
+  /** Files observed, not judged (formats x files). */
+  observed: number;
 }
+
+/** The first step that holds `value`, or the last step with a `>` when none does: the measured peaks vary run to run, the step does not. */
+export const within = (value: number, steps: number[]): number => steps.find((s) => value <= s) ?? steps[steps.length - 1] + 1;
+
+export const TIME_STEPS_S = [1, 5, 30];
+export const GROWTH_STEPS_MB = [64, 128, 256, 512];
 
 export function safetyStats(report: SafetyReport): SafetyStats {
   const applicable = report.cells.filter((c) => c.verdict !== 'not-applicable');
@@ -427,6 +552,9 @@ export function safetyStats(report: SafetyReport): SafetyStats {
     controls: report.controls.length,
     badControls: report.controls.filter((c) => !c.ok).map((c) => c.format),
     kinds: new Set(report.cells.map((c) => c.kind)).size,
+    slowestMs: Math.max(0, ...report.cells.map((c) => c.elapsedMs)),
+    maxGrowthBytes: Math.max(0, ...report.cells.map((c) => c.growthBytes)),
+    observed: new Set((report.observed ?? []).map((o) => o.observation)).size,
   };
 }
 
@@ -438,9 +566,27 @@ export function safetyComplete(report: SafetyReport, kinds: SafetyKind[] = KINDS
   );
 }
 
+/**
+ * The full impact of the `..` finding, derived from the shadow cells (empty when no shadow cell was read through): a `..`-named entry
+ * that, once the zip library normalises its name, replaces a real part that precedes it.
+ */
+export function shadowImpact(report: SafetyReport): string {
+  const shadow = report.cells.filter((c) => c.kind === 'traversal-shadow' && c.verdict === 'read-through');
+  const rels = report.cells.filter((c) => c.kind.startsWith('traversal-shadow-') && c.verdict !== 'rejected' && c.verdict !== 'not-applicable');
+  if (shadow.length === 0 && rels.length === 0) return '';
+  const replaced = shadow.filter((c) => c.detail.includes('replaced a real part')).map((c) => c.format);
+  return (
+    `a \`..\` entry is not refused: after the zip library normalises its name it ${replaced.length > 0 ? `replaced the real part that precedes it in ${replaced.join(', ')} (its content reached the model)` : 'did not replace the part that precedes it'}; ` +
+    'that is a bypass of the part-name check, not a new write capability (a duplicate entry name already makes the last one win, and nothing is written outside the package)' +
+    (rels.length > 0 ? `; with the relationships shadowed instead (\`../_rels/.rels\`, \`xl/../xl/_rels/workbook.xml.rels\`): ${rels.map((c) => `${c.format}/${c.kind.replace('traversal-shadow-', '')} ${c.verdict}`).join(', ')} (a wrong-error is an error that is not an ImportError)` : '')
+  );
+}
+
 /** The generated page of the matrix: every cell, with its end. */
 export function renderSafetyPage(report: SafetyReport): string {
   const s = safetyStats(report);
+  const impact = shadowImpact(report);
+  const observed = report.observed ?? [];
   const cell = (t: string): string => t.replace(/\|/g, '\\|').replace(/\n/g, ' ');
   return [
     '# Launch readiness: safety probes',
@@ -454,6 +600,15 @@ export function renderSafetyPage(report: SafetyReport): string {
     '| Kind | Format | End | What happened |',
     '|---|---|---|---|',
     ...report.cells.map((c) => `| ${cell(c.what)} | ${c.format} | ${c.verdict} | ${cell(c.detail)} |`),
+    '',
+    ...(impact === '' ? [] : ['## Full impact of the path-traversal finding', '', impact, '']),
+    '## Observed, not judged',
+    '',
+    'Files the bar does not name. What each importer does with them is recorded here; none is a pass or a fail, and none is counted in the figures above.',
+    '',
+    ...(observed.length === 0
+      ? ['None.']
+      : ['| File | Format | What the importer did |', '|---|---|---|', ...observed.map((o) => `| ${cell(o.what)} | ${o.format} | ${cell(o.result)} |`)]),
     '',
   ].join('\n');
 }

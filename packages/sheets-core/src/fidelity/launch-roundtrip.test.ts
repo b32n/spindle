@@ -3,6 +3,8 @@ import type { WorkbookLike, XlsxEditorApi } from '../../../../scripts/xlsx-fidel
 import { numberFormatCodes } from '../../../../scripts/launch/conformance';
 import {
   NORMALISATIONS,
+  SAMPLE_VALUES,
+  sameDisplay,
   ROUNDTRIP_BAR_PERCENT,
   classify,
   codesOf,
@@ -13,6 +15,7 @@ import {
   type CodeResult,
   type RoundtripStatus,
 } from '../../../../scripts/launch/roundtrip';
+import { formatValue } from '../number-format';
 import { buildZip, readZipText } from '../../../../scripts/launch/probe-zip';
 
 const result = (id: number, status: RoundtripStatus, over: Partial<CodeResult> = {}): CodeResult => ({ id, code: `c${id}`, after: `c${id}`, again: `c${id}`, status, ...over });
@@ -53,21 +56,38 @@ describe('codesWorkbook and codesOf', () => {
 describe('classify', () => {
   it.each<[string, string | null, string | null, RoundtripStatus]>([
     ['0.00', '0.00', '0.00', 'identical'],
-    ['mm-dd-yy', 'm/d/yyyy', 'm/d/yyyy', 'normalised'],
-    ['m/d/yy h:mm', 'm/d/yyyy h:mm', 'm/d/yyyy h:mm', 'normalised'],
+    // a display change is a change: the editor shows 45000.5 as 03-15-23 before and 3/15/2023 after
+    ['mm-dd-yy', 'm/d/yyyy', 'm/d/yyyy', 'changed'],
     ['\\$0.00', '$0.00', '$0.00', 'changed'],
     ['mm-dd-yy', 'm/d/yy', 'm/d/yy', 'changed'],
     ['0.00', null, null, 'lost'],
     ['0.00', '0.00', '0.0', 'unsettled'],
     ['0.00', '0.00', null, 'unsettled'],
-    ['mm-dd-yy', 'm/d/yyyy', 'd/m/yyyy', 'unsettled'],
   ])('%s -> %s -> %s is %s', (code, after, again, status) => {
     expect(classify(code, after, again)).toBe(status);
   });
 
-  it('knows the two documented normalisations and no other', () => {
-    expect(NORMALISATIONS).toEqual([{ from: 'mm-dd-yy', to: 'm/d/yyyy' }, { from: 'm/d/yy h:mm', to: 'm/d/yyyy h:mm' }]);
+  it('lists one candidate, and the formatter, not the list, decides whether it is a normalisation', () => {
+    expect(NORMALISATIONS).toEqual([{ from: 'mm-dd-yy', to: 'm/d/yyyy' }]);
     expect(classify('m/d/yyyy', 'm/d/yyyy', 'm/d/yyyy')).toBe('identical');
+    // a candidate whose two spellings show the same on every sample is a normalisation (both are a literal dollar sign)
+    const same = [{ from: '\\$0.00', to: '$0.00' }];
+    expect(classify('\\$0.00', '$0.00', '$0.00', same)).toBe('normalised');
+    expect(classify('\\$0.00', '$0.00', '$0.000', same)).toBe('unsettled');
+    // one that shows differently is a change, whatever the list says
+    expect(classify('mm-dd-yy', 'm/d/yyyy', 'm/d/yyyy', [{ from: 'mm-dd-yy', to: 'm/d/yyyy' }])).toBe('changed');
+    // and a pair that is not listed is a change even if it shows the same
+    expect(classify('\\$0.00', '$0.00', '$0.00', [])).toBe('changed');
+  });
+
+  it("asks the editor's own formatter, on representative values", () => {
+    expect(SAMPLE_VALUES).toContain(45000.5);
+    expect(formatValue(45000.5, 'mm-dd-yy').text).toBe('03-15-23');
+    expect(formatValue(45000.5, 'm/d/yyyy').text).toBe('3/15/2023');
+    expect(sameDisplay('mm-dd-yy', 'm/d/yyyy')).toBe(false);
+    expect(sameDisplay('\\$0.00', '$0.00')).toBe(true);
+    expect(sameDisplay('0.00', '0.00')).toBe(true);
+    expect(sameDisplay('0.00', '0.0')).toBe(false);
   });
 });
 
@@ -139,11 +159,11 @@ describe('roundtripCodes', () => {
     ]);
   });
 
-  it('reads an editor that rewrites a code as the code changed, one that rewrites the ECMA spelling as normalised, and one that drops the format as General', async () => {
+  it('reads an editor that rewrites a code as the code changed, one that rewrites mm-dd-yy as m/d/yyyy as changed (it shows differently), and one that drops the format as General', async () => {
     const changed = await roundtripCodes(editor((c) => (c === '0.00' ? '0.0' : c)), codes);
     expect(changed.map((x) => x.status)).toEqual(['changed', 'identical', 'identical', 'identical']);
     const norm = await roundtripCodes(editor((c) => (c === 'mm-dd-yy' ? 'm/d/yyyy' : c)), codes);
-    expect(norm.map((x) => x.status)).toEqual(['identical', 'normalised', 'identical', 'identical']);
+    expect(norm.map((x) => x.status)).toEqual(['identical', 'changed', 'identical', 'identical']);
     const dropped = await roundtripCodes(editor((c) => (c === '#,##0' ? 'drop' : c)), codes);
     expect(dropped[2]).toMatchObject({ after: 'General', status: 'changed' });
   });
@@ -163,8 +183,12 @@ describe('roundtripCodes', () => {
     expect(s.total).toBeGreaterThanOrEqual(150);
     // the table's codes pass the bar today; a regression of the editor that loses codes turns this red
     expect(s.met).toBe(true);
-    expect(r.filter((x) => x.status === 'normalised').map((x) => x.code)).toEqual(['mm-dd-yy']);
-    expect(r.every((x) => x.status !== 'lost' && x.status !== 'unsettled')).toBe(true);
+    // the codes that do not survive, by name: `mm-dd-yy` shows 03-15-23 before and 3/15/2023 after; `\$0.00` is written as `$0.00`
+    expect(r.filter((x) => x.status !== 'identical').map((x) => [x.code, x.after, x.status])).toEqual([
+      ['mm-dd-yy', 'm/d/yyyy', 'changed'],
+      ['\\$0.00', '$0.00', 'changed'],
+    ]);
+    expect([s.total, s.identical, s.normalised, s.percent]).toEqual([151, 149, 0, '98.6%']);
   });
 });
 
@@ -173,7 +197,7 @@ describe('renderRoundtripPage', () => {
     const page = renderRoundtripPage([result(1, 'identical'), result(2, 'normalised', { code: 'mm-dd-yy', after: 'm/d/yyyy', again: 'm/d/yyyy' }), result(3, 'changed', { code: 'a|b', after: 'ab' }), result(4, 'lost', { code: 'x', after: null, again: null })]);
     expect(page).toContain('# Launch readiness: number-format codes through a round trip');
     expect(page).toContain('4 codes: 1 identical (25.0%), 1 by normalisation, 2 did not survive. Survived: 2 of 4 (50.0%); the bar is 95%.');
-    expect(page).toContain('`mm-dd-yy` is stored as `m/d/yyyy`');
+    expect(page).toContain('`mm-dd-yy` shows 03-15-23 and `m/d/yyyy` shows 3/15/2023 for 45000.5');
     expect(page).toContain('| 3 | `a\\|b` | `ab` | `c3` | changed |');
     expect(page).toContain('| 4 | `x` | (none) | (none) | lost |');
     expect(page).toContain('| 2 | `mm-dd-yy` | `m/d/yyyy` | `m/d/yyyy` | normalised |');

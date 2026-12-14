@@ -2,8 +2,13 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  DUPLICATE_MARKER,
   ENTITY_MARKER,
+  GROWTH_STEPS_MB,
   KINDS,
+  OBSERVATIONS,
+  SHADOW_MARKER,
+  TIME_STEPS_S,
   MODEL_BOUND_CHARS,
   SAFETY_FORMATS,
   basePackage,
@@ -12,6 +17,8 @@ import {
   runSafety,
   safetyComplete,
   safetyStats,
+  shadowImpact,
+  within,
   type Importer,
   type SafetyCell,
   type SafetyFormat,
@@ -47,6 +54,22 @@ describe('judge', () => {
     expect(judge(k, threw('TypeError', 'size-limit', 'too large')).verdict).toBe('wrong-error');
     expect(judge(k, threw('ImportError', 42, 'too large')).verdict).toBe('wrong-error');
     expect(judge(k, threw('ImportError', 'size-limit', '  ')).verdict).toBe('wrong-error');
+  });
+
+  it('does not take a named error with an empty message, for a kind that is to be refused or one that is inert', () => {
+    const inert = kind('e', { how: 'inert' });
+    const open = kind('open', reject('corrupt', /./));
+    for (const message of ['', '   ', '\n']) {
+      expect(judge(inert, threw('ImportError', 'corrupt', message))).toMatchObject({ verdict: 'wrong-error', detail: expect.stringContaining('not a named ImportError') });
+      expect(judge(open, threw('ImportError', 'corrupt', message)).verdict).toBe('wrong-error');
+    }
+    expect(judge(inert, threw('ImportError', 'corrupt', 'The file is damaged.')).verdict).toBe('rejected');
+  });
+
+  it('says, for a kind with a marker, whether the marker of the entry reached the model', () => {
+    const shadow = kind('s', reject('corrupt', /./), { marker: 'MARK' });
+    expect(judge(shadow, outcome('a MARK b'))).toEqual({ verdict: 'read-through', detail: expect.stringContaining('it replaced a real part') });
+    expect(judge(shadow, outcome('a b'))).toEqual({ verdict: 'read-through', detail: 'the importer read the file without refusing it' });
   });
 
   it('takes any of the kind\'s codes', () => {
@@ -126,20 +149,21 @@ describe('the kinds', () => {
     return out;
   };
 
-  it('are the sixteen kinds of the matrix, each with a name, a description and an expectation', () => {
+  it('are the nineteen kinds of the matrix, each with a name, a description and an expectation', () => {
     expect(KINDS.map((k) => k.id)).toEqual([
       'bomb-ratio', 'bomb-forged-header', 'bomb-total', 'too-many-entries', 'entity-bomb', 'external-entity', 'traversal-dotdot', 'traversal-nested',
-      'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
+      'traversal-shadow', 'traversal-shadow-root-rels', 'traversal-shadow-part-rels', 'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
     ]);
     expect(new Set(KINDS.map((k) => k.what)).size).toBe(KINDS.length);
     expect(KINDS.filter((k) => k.expect.how === 'inert').map((k) => k.id)).toEqual(['entity-bomb', 'external-entity']);
   });
 
-  it('apply to every format but the binary workbook, which only a workbook has', () => {
+  it('apply to every format but the binary workbook, which only a workbook has, and the relationships of a main part a document has not', () => {
     for (const k of KINDS) {
       for (const f of SAFETY_FORMATS) {
         const b = k.build(f, scratch());
         if (k.id === 'binary-workbook' && f !== 'xlsx') expect(b).toEqual({ notApplicable: expect.stringContaining('exists for workbooks only') });
+        else if (k.id === 'traversal-shadow-part-rels' && f === 'docx') expect(b).toEqual({ notApplicable: expect.stringContaining('no relationships part besides the root one') });
         else expect(b).toEqual({ bytes: expect.any(Uint8Array) });
       }
     }
@@ -201,6 +225,31 @@ describe('the kinds', () => {
     expect([...readZipText(bytesOf('traversal-nested', 'xlsx')).keys()]).toContain('xl/../../evil.xml');
     expect([...readZipText(bytesOf('traversal-nested', 'pptx')).keys()]).toContain('ppt/../../evil.xml');
     expect([...readZipText(bytesOf('traversal-nested', 'docx')).keys()]).toContain('word/../../evil.xml');
+  });
+
+  it.each([
+    ['xlsx', 'xl/worksheets/sheet1.xml', 'xl/../xl/worksheets/sheet1.xml'],
+    ['pptx', 'ppt/slides/slide1.xml', 'ppt/../ppt/slides/slide1.xml'],
+    ['docx', 'word/document.xml', 'word/../word/document.xml'],
+  ] as const)('%s traversal-shadow: the real main part, then an entry that names it through `..` and carries the marker', (f, real, shadow) => {
+    const names = [...readZipText(bytesOf('traversal-shadow', f)).keys()];
+    expect(names).toContain(real);
+    expect(names.indexOf(shadow)).toBeGreaterThan(names.indexOf(real));
+    const texts = readZipText(bytesOf('traversal-shadow', f));
+    expect(texts.get(shadow)).toContain(SHADOW_MARKER);
+    expect(texts.get(real)).not.toContain(SHADOW_MARKER);
+    expect(KINDS.find((k) => k.id === 'traversal-shadow')?.marker).toBe(SHADOW_MARKER);
+  });
+
+  it('traversal-shadow-root-rels and -part-rels: an empty relationships part named through `..`, after the real one', () => {
+    for (const f of SAFETY_FORMATS) {
+      const root = readZipText(bytesOf('traversal-shadow-root-rels', f));
+      expect([...root.keys()].indexOf('../_rels/.rels')).toBeGreaterThan([...root.keys()].indexOf('_rels/.rels'));
+      expect(root.get('../_rels/.rels')).not.toContain('<Relationship ');
+    }
+    const xlsx = readZipText(bytesOf('traversal-shadow-part-rels', 'xlsx'));
+    expect(xlsx.get('xl/../xl/_rels/workbook.xml.rels')).not.toContain('<Relationship ');
+    expect([...readZipText(bytesOf('traversal-shadow-part-rels', 'pptx')).keys()]).toContain('ppt/../ppt/_rels/presentation.xml.rels');
   });
 
   it('the encrypted container and the legacy file are compound files, told apart by the streams they name', () => {
@@ -270,6 +319,39 @@ describe('runSafety', () => {
     expect((await runSafety(all(thrownString), [tagged(1)])).cells[0]).toMatchObject({ verdict: 'wrong-error', detail: expect.stringContaining('string') });
   });
 
+  it('calls an inert kind refused by a named ImportError with an empty message a finding, not a rejection', async () => {
+    const empty: Importer = async (b) => { if (b.length === 1) throw refusal('corrupt', ''); return { model: 'valid' }; };
+    const r = await runSafety(all(empty), [tagged(2, {}, { how: 'inert' })], undefined, []);
+    expect(r.cells.map((c) => c.verdict)).toEqual(['wrong-error', 'wrong-error', 'wrong-error']);
+    expect(safetyStats(r).findings).toEqual(['xlsx/k2 (wrong-error)', 'pptx/k2 (wrong-error)', 'docx/k2 (wrong-error)']);
+    const named: Importer = async (b) => { if (b.length === 1) throw refusal('corrupt', 'The file is damaged.'); return { model: 'valid' }; };
+    expect((await runSafety(all(named), [tagged(2, {}, { how: 'inert' })], undefined, [])).cells[0].verdict).toBe('rejected');
+  });
+
+  it('observes the files the bar does not name, with no verdict: what was read (and which entry), or the error', async () => {
+    const seen: string[] = [];
+    const importer: Importer = async (b) => {
+      seen.push(String(b.length));
+      if (b.length === 1) throw refusal('corrupt', 'The file is damaged.');
+      return { model: b.length === 2 ? `x ${DUPLICATE_MARKER}` : 'valid' };
+    };
+    const observations = [
+      { id: 'one', what: 'the one', build: () => ({ bytes: new Uint8Array([1]) }) },
+      { id: 'two', what: 'the two', marker: DUPLICATE_MARKER, build: () => ({ bytes: new Uint8Array([1, 2]) }) },
+      { id: 'three', what: 'the three', marker: DUPLICATE_MARKER, build: () => ({ bytes: new Uint8Array([1, 2, 3]) }) },
+    ];
+    const r = await runSafety(all(importer), [], undefined, observations);
+    expect(r.cells).toEqual([]);
+    expect(r.observed?.map((o) => [o.format, o.observation, o.result])).toEqual([
+      ...SAFETY_FORMATS.map((f) => [f, 'one', 'refused: ImportError corrupt: The file is damaged.']),
+      ...SAFETY_FORMATS.map((f) => [f, 'two', 'read; the later entry is the one in the model']),
+      ...SAFETY_FORMATS.map((f) => [f, 'three', 'read; the earlier entry is the one in the model']),
+    ]);
+    const plain: Importer = async (b) => { if (b.length === 1) throw 'broken'; return { model: '' }; };
+    expect((await runSafety(all(plain), [], undefined, [observations[0]])).observed?.[0].result).toBe('refused: string undefined: broken');
+    expect(safetyStats(r).observed).toBe(3);
+  });
+
   it('calls an entity that gets into the model a finding', async () => {
     const leaky: Importer = async () => ({ model: `x${ENTITY_MARKER}x` });
     const r = await runSafety(all(leaky), [tagged(2, {}, { how: 'inert' })]);
@@ -335,6 +417,9 @@ describe('the stats and the page', () => {
       controls: 3,
       badControls: [],
       kinds: 4,
+      slowestMs: 1,
+      maxGrowthBytes: 1,
+      observed: 0,
     });
   });
 
@@ -366,17 +451,114 @@ describe('the stats and the page', () => {
   });
 });
 
+describe('the observations', () => {
+  it.each(SAFETY_FORMATS)('%s: build the five files the bar does not name', (f) => {
+    expect(OBSERVATIONS.map((o) => o.id)).toEqual(['duplicate-names', 'symlink-entry', 'nested-zip', 'deep-xml', 'traversal-only']);
+    expect(new Set(OBSERVATIONS.map((o) => o.what)).size).toBe(OBSERVATIONS.length);
+    const parts = (id: string) => readZipText((OBSERVATIONS.find((o) => o.id === id) as (typeof OBSERVATIONS)[number]).build(f).bytes);
+    const main = basePackage(f).slice(-1)[0].name;
+    // two entries of one name: the zip reader of the harness keeps the later, so count them in the central directory
+    const bytes = (OBSERVATIONS[0].build(f) as { bytes: Uint8Array }).bytes;
+    expect(Buffer.from(bytes).toString('latin1').split(main).length - 1).toBeGreaterThanOrEqual(4);
+    expect(parts('duplicate-names').get(main)).toContain(DUPLICATE_MARKER);
+    const link = [...parts('symlink-entry').keys()].find((n) => n.endsWith('/link')) as string;
+    expect(link).toBeDefined();
+    const raw = Buffer.from(OBSERVATIONS[1].build(f).bytes);
+    const central = raw.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2]));
+    // the link is the last entry: unix made-by, and the mode in the high half of the external attributes
+    expect(raw.readUInt16LE(central + 4)).toBe(0x314);
+    expect(raw.readUInt32LE(central + 38) >>> 16).toBe(0o120777);
+    const inner = [...parts('nested-zip').entries()].find(([n]) => n.endsWith('inner.zip')) as [string, string];
+    expect(Buffer.from(inner[1], 'latin1').subarray(0, 2).toString()).toBe('PK');
+    expect(parts('deep-xml').get(main)?.match(/<d>/g)).toHaveLength(20_000);
+    expect([...parts('traversal-only').keys()]).toEqual(['../evil.xml']);
+  });
+
+  it('does not change a stat of the matrix or any verdict: they are listed on the page apart', () => {
+    const report: SafetyReport = {
+      controls: [],
+      cells: [{ format: 'xlsx', kind: 'a' as SafetyCell['kind'], what: 'w', verdict: 'rejected', detail: 'd', elapsedMs: 0, growthBytes: 0 }],
+      observed: [{ format: 'docx', observation: 'deep-xml', what: 'the | deep one', result: 'refused: ImportError corrupt: Maximum nested tags exceeded' }],
+    };
+    expect(safetyStats(report)).toMatchObject({ applicable: 1, asExpected: 1, findings: [], observed: 1 });
+    const page = renderSafetyPage(report);
+    expect(page).toContain('## Observed, not judged');
+    expect(page).toContain('none is a pass or a fail');
+    expect(page).toContain('| the \\| deep one | docx | refused: ImportError corrupt: Maximum nested tags exceeded |');
+    expect(renderSafetyPage({ controls: [], cells: [] })).toContain('## Observed, not judged\n\nFiles the bar does not name. What each importer does with them is recorded here; none is a pass or a fail, and none is counted in the figures above.\n\nNone.');
+  });
+});
+
+describe('the bounds of the row', () => {
+  it('reads a peak as the step that holds it, and past the last step as above it', () => {
+    expect(TIME_STEPS_S).toEqual([1, 5, 30]);
+    expect(GROWTH_STEPS_MB).toEqual([64, 128, 256, 512]);
+    expect(within(0.2, TIME_STEPS_S)).toBe(1);
+    expect(within(1, TIME_STEPS_S)).toBe(1);
+    expect(within(1.01, TIME_STEPS_S)).toBe(5);
+    expect(within(31, TIME_STEPS_S)).toBe(31);
+    expect(within(25, GROWTH_STEPS_MB)).toBe(64);
+  });
+
+  it('takes the slowest and the largest over the cells (0 and 0 for none)', () => {
+    const cell = (elapsedMs: number, growthBytes: number): SafetyCell => ({ format: 'xlsx', kind: 'a' as SafetyCell['kind'], what: 'w', verdict: 'rejected', detail: 'd', elapsedMs, growthBytes });
+    expect(safetyStats({ controls: [], cells: [cell(5, 100), cell(9, 50), cell(2, 700)] })).toMatchObject({ slowestMs: 9, maxGrowthBytes: 700 });
+    expect(safetyStats({ controls: [], cells: [] })).toMatchObject({ slowestMs: 0, maxGrowthBytes: 0 });
+  });
+});
+
+describe('the full impact of the traversal finding', () => {
+  const c = (format: SafetyFormat, kindId: string, verdict: SafetyCell['verdict'], detail = 'd'): SafetyCell => ({ format, kind: kindId as SafetyCell['kind'], what: 'w', verdict, detail, elapsedMs: 0, growthBytes: 0 });
+  const replaced = 'read; it replaced a real part';
+
+  it('says nothing when every shadow cell is refused (or does not apply)', () => {
+    expect(shadowImpact({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'rejected'), c('docx', 'traversal-shadow-part-rels', 'not-applicable'), c('xlsx', 'traversal-dotdot', 'read-through')] })).toBe('');
+  });
+
+  it('says which formats let the entry replace the part that precedes it, and that it is a bypass of the name check and writes nothing outside the package', () => {
+    const text = shadowImpact({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'read-through', replaced), c('pptx', 'traversal-shadow', 'read-through', replaced), c('docx', 'traversal-shadow', 'read-through', 'read')] });
+    expect(text).toContain('replaced the real part that precedes it in xlsx, pptx (its content reached the model)');
+    expect(text).toContain('a bypass of the part-name check, not a new write capability');
+    expect(text).toContain('nothing is written outside the package');
+    expect(text).not.toContain('relationships shadowed');
+  });
+
+  it('says so when no entry replaced a part, and lists the relationships cells that were not refused, a wrong error with its verdict', () => {
+    const none = shadowImpact({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'read-through', 'read')] });
+    expect(none).toContain('did not replace the part that precedes it');
+    const rels = shadowImpact({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'rejected'), c('xlsx', 'traversal-shadow-part-rels', 'wrong-error'), c('pptx', 'traversal-shadow-root-rels', 'read-through'), c('docx', 'traversal-shadow-part-rels', 'rejected')] });
+    expect(rels).toContain('xlsx/part-rels wrong-error, pptx/root-rels read-through');
+    expect(rels).not.toContain('docx/part-rels');
+  });
+
+  it('is on the page of the matrix, before the observed files, and absent when there is no finding', () => {
+    const withFinding = renderSafetyPage({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'read-through', replaced)] });
+    expect(withFinding).toContain('## Full impact of the path-traversal finding');
+    expect(withFinding.indexOf('## Full impact')).toBeLessThan(withFinding.indexOf('## Observed, not judged'));
+    expect(renderSafetyPage({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'rejected')] })).not.toContain('Full impact');
+  });
+});
+
 describe('the real importers, through the built packages', () => {
   it('read a control of each format, refuse every hostile kind but the `..` names with a named error, and leave the entity files inert', async () => {
     const { collectProbes } = await import('../../../../scripts/launch/probes');
     const { safety } = await collectProbes();
     expect(safetyComplete(safety)).toBe(true);
     expect(safety.controls.every((x) => x.ok)).toBe(true);
+    // the findings, pinned: a fix of the importers (or a new hole) turns this red and the row with it
+    const finding: Record<string, Record<string, string>> = {
+      'traversal-dotdot': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
+      'traversal-nested': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
+      'traversal-shadow': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
+      'traversal-shadow-root-rels': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
+      'traversal-shadow-part-rels': { xlsx: 'wrong-error', pptx: 'read-through', docx: 'not-applicable' },
+    };
     for (const x of safety.cells) {
-      const open = x.kind === 'traversal-dotdot' || x.kind === 'traversal-nested';
-      const allowed = open ? ['rejected', 'read-through'] : x.verdict === 'not-applicable' ? ['not-applicable'] : ['rejected', 'read-inert'];
+      const allowed = finding[x.kind] !== undefined ? [finding[x.kind][x.format]] : x.verdict === 'not-applicable' ? ['not-applicable'] : ['rejected', 'read-inert'];
       expect({ at: `${x.format}/${x.kind}`, verdict: allowed.includes(x.verdict) }).toEqual({ at: `${x.format}/${x.kind}`, verdict: true });
     }
+    expect(safety.cells.filter((x) => x.kind === 'traversal-shadow').every((x) => x.detail.includes('it replaced a real part'))).toBe(true);
+    expect(safety.observed?.map((o) => `${o.format}/${o.observation}`).filter((k) => k.endsWith('/deep-xml') || k.endsWith('/traversal-only'))).toHaveLength(6);
     for (const x of safety.cells) {
       expect(x.elapsedMs).toBeLessThan(30_000);
       expect(x.growthBytes).toBeLessThan(512 * MB);

@@ -9,16 +9,20 @@
  * round trip has not settled), and the first export's code is
  *
  * - IDENTICAL to the source code (the string, character for character), or
- * - an EQUIVALENT by a documented normalisation: the spellings the ECMA-376 table gives built-in ids 14 and 22 (`mm-dd-yy` and
- *   `m/d/yy h:mm`) that the editor stores as the en-US code the id means (`m/d/yyyy`, `m/d/yyyy h:mm`: Excel shows both in the system
- *   date format). The two kinds are counted separately and both figures are printed.
+ * - an EQUIVALENT by a normalisation: a listed pair of spellings counts only when the editor's own formatter shows the same text for the
+ *   source code and for the code that came back, on every sample value (`SAMPLE_VALUES`). A change that shows differently is a CHANGE,
+ *   whatever the pair is called. The two kinds are counted separately and both figures are printed.
  *
- * The built-in ids are decoded with the ECMA-376 18.8.30 table (en-US forms for the locale-dependent ids), a copy of the harness's own.
+ * The built-in ids are decoded with a copy of the editor's en-US spellings of them (`BUILTIN`), the harness's own.
  */
 import type { XlsxEditorApi } from '../xlsx-fidelity/api';
+import { formatValue } from '../../packages/sheets-core/src/number-format';
 import { buildZip, readZipText } from './probe-zip';
 
-/** ECMA-376 Part 1, 18.8.30: the code of each built-in id the exporter may write (the locale-dependent ones as their en-US forms). */
+/**
+ * The editor's en-US spellings of the built-in ids the exporter may write (ECMA-376 Part 1, 18.8.30 names the ids; the spellings are not
+ * its text: 14 and 22 are the en-US display forms, 37 to 40 and 47 the spellings Excel writes).
+ */
 const BUILTIN: Record<number, string> = {
   0: 'General', 1: '0', 2: '0.00', 3: '#,##0', 4: '#,##0.00',
   5: '"$"#,##0_);\\("$"#,##0\\)', 6: '"$"#,##0_);[Red]\\("$"#,##0\\)', 7: '"$"#,##0.00_);\\("$"#,##0.00\\)', 8: '"$"#,##0.00_);[Red]\\("$"#,##0.00\\)',
@@ -30,11 +34,19 @@ const BUILTIN: Record<number, string> = {
   45: 'mm:ss', 46: '[h]:mm:ss', 47: 'mm:ss.0', 48: '##0.0E+0', 49: '@',
 };
 
-/** The documented normalisation: the spelling of a built-in id in the ECMA table, and the en-US code the editor stores for it. */
-export const NORMALISATIONS: ReadonlyArray<{ from: string; to: string }> = [
-  { from: 'mm-dd-yy', to: 'm/d/yyyy' },
-  { from: 'm/d/yy h:mm', to: 'm/d/yyyy h:mm' },
-];
+/**
+ * The pairs that may count as a normalisation, if the formatter shows the same for both. `mm-dd-yy` is a custom code (id 164 and up) that
+ * comes back as the custom `m/d/yyyy`: the editor shows 45000.5 as `03-15-23` before and `3/15/2023` after, so it is a change.
+ */
+export const NORMALISATIONS: ReadonlyArray<{ from: string; to: string }> = [{ from: 'mm-dd-yy', to: 'm/d/yyyy' }];
+
+/** The values the formatter is asked to show a code and its normalised form with: a date with a time, a number, a negative, a fraction, zero. */
+export const SAMPLE_VALUES: readonly number[] = [45000.5, 1234.5, -1234.5, 0.25, 0];
+
+const display = (code: string, value: number): string => formatValue(value, code, { dateSystem: 1900 }).text;
+
+/** True when the editor's formatter shows the same text for both codes on every sample value. */
+export const sameDisplay = (a: string, b: string): boolean => SAMPLE_VALUES.every((v) => display(a, v) === display(b, v));
 
 export const ROUNDTRIP_BAR_PERCENT = 95;
 
@@ -98,13 +110,11 @@ export function codesOf(bytes: Uint8Array, rows: number): Array<string | null> {
   });
 }
 
-const normalised = (code: string): string => NORMALISATIONS.find((n) => n.from === code)?.to ?? code;
-
-/** How one code ended: pure, so the tests can feed it any pair. */
-export function classify(code: string, after: string | null, again: string | null): RoundtripStatus {
+/** How one code ended: pure, so the tests can feed it any pair (and any list of candidate normalisations). */
+export function classify(code: string, after: string | null, again: string | null, candidates: ReadonlyArray<{ from: string; to: string }> = NORMALISATIONS): RoundtripStatus {
   if (after === null) return 'lost';
   const equal = after === code;
-  const equivalent = !equal && normalised(code) === after;
+  const equivalent = !equal && candidates.some((n) => n.from === code && n.to === after) && sameDisplay(code, after);
   if (!equal && !equivalent) return 'changed';
   return again === after ? (equal ? 'identical' : 'normalised') : 'unsettled';
 }
@@ -157,6 +167,7 @@ export function roundtripStats(results: CodeResult[]): RoundtripStats {
 /** The generated page: the definition, every code that did not survive and every code that survived by normalisation. */
 export function renderRoundtripPage(results: CodeResult[]): string {
   const s = roundtripStats(results);
+  const shown = NORMALISATIONS.map((n) => `\`${n.from}\` shows ${display(n.from, SAMPLE_VALUES[0])} and \`${n.to}\` shows ${display(n.to, SAMPLE_VALUES[0])} for ${SAMPLE_VALUES[0]}`).join('; ');
   const cell = (t: string | null): string => (t === null ? '(none)' : `\`${t.replace(/\|/g, '\\|')}\``);
   const row = (r: CodeResult): string => `| ${r.id} | ${cell(r.code)} | ${cell(r.after)} | ${cell(r.again)} | ${r.status} |`;
   return [
@@ -164,7 +175,7 @@ export function renderRoundtripPage(results: CodeResult[]): string {
     '',
     '<!-- Generated by `npm run launch:scoreboard -- --write`; do not edit by hand. -->',
     '',
-    `The round-trip half of launch row L6 (see [the launch readiness page](launch-readiness.md)). Each distinct code of the number-format conformance table is put on a cell of a workbook written by \`scripts/launch/roundtrip.ts\`, read by the importer, written by the exporter, read again and written again (the harness API, the real code paths). The code is read back from each export's \`styles.xml\`. A code **survives** when the first export carries it and the second export carries the same one, and it is identical to the source code (character for character) or an equivalent by the documented normalisation: ${NORMALISATIONS.map((n) => `\`${n.from}\` is stored as \`${n.to}\``).join(', ')} (the ECMA-376 spellings of the built-in ids 14 and 22, which Excel shows in the system date format). The normalised ones are counted apart from the identical ones.`,
+    `The round-trip half of launch row L6 (see [the launch readiness page](launch-readiness.md)). Each distinct code of the number-format conformance table is put on a cell of a workbook written by \`scripts/launch/roundtrip.ts\`, read by the importer, written by the exporter, read again and written again (the harness API, the real code paths). The code is read back from each export's \`styles.xml\`. A code **survives** when the first export carries it and the second export carries the same one, and it is identical to the source code (character for character) or an equivalent by a normalisation (a listed pair counts only when the editor's own formatter shows the same text for both on the sample values ${SAMPLE_VALUES.join(', ')}: ${shown}). The normalised ones are counted apart from the identical ones.`,
     '',
     `${s.total} codes: ${s.identical} identical (${s.percentIdentical}), ${s.normalised} by normalisation, ${s.failed.length} did not survive. Survived: ${s.identical + s.normalised} of ${s.total} (${s.percent}); the bar is ${ROUNDTRIP_BAR_PERCENT}%.`,
     '',

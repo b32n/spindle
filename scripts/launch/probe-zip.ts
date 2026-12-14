@@ -30,6 +30,8 @@ export interface ZipPart {
   declaredCompressed?: number;
   /** Set the "encrypted" bit of the entry's flags. */
   encrypted?: boolean;
+  /** The unix mode in the entry's external attributes (`0o120777` is a symbolic link). */
+  unixMode?: number;
 }
 
 /** `length` bytes of a fixed xorshift sequence: deflate cannot shrink them, so the compressed size is the real size. */
@@ -73,7 +75,7 @@ export function buildZip(parts: ZipPart[]): Uint8Array {
     const local = Buffer.from([0x50, 0x4b, 3, 4, ...u16(20), ...u16(flags), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(packedSize), ...u32(size), ...u16(name.length), ...u16(0)]);
     central.push(
       Buffer.concat([
-        Buffer.from([0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(flags), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(packedSize), ...u32(size), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(offset)]),
+        Buffer.from([0x50, 0x4b, 1, 2, ...u16(part.unixMode === undefined ? 20 : 0x314), ...u16(20), ...u16(flags), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(packedSize), ...u32(size), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(part.unixMode === undefined ? 0 : (part.unixMode << 16) >>> 0), ...u32(offset)]),
         name,
       ])
     );

@@ -18,6 +18,8 @@ import { runSafety, type Importer, type SafetyReport } from './safety';
 export interface Probes {
   safety: SafetyReport;
   roundtrip: CodeResult[];
+  /** Set when the probes could not be run to the end (the child timed out or was killed): the reason. Both rows then read 'not measured'. */
+  notMeasured?: string;
 }
 
 /** The built importers, each reading a package into its model and handing the model back as text. */
