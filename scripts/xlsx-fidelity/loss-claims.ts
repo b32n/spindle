@@ -16,7 +16,7 @@
  * own table where one exists (the function names its engine has: `LossEnv`; the limits the catalogue documents), and an id whose decision is
  * a cost model (`xlsx.images.svgOverBudget`, `xlsx.charts.overBudget`) is covered by a unit test that exercises it end to end, named in
  * `LOSS_TESTS` and looked up by the scoreboard (a deleted test leaves the id uncovered). A rule here is deliberately the narrow reading (a
- * construct that is certainly there); a construct the rule does not see is not checked, which can only make the check smaller, never louder.
+ * construct that is certainly there); a construct a rule does not see is not checked: that makes the check smaller, and it is the way a false negative would hide (a construct in the package that no rule reads and the report does not tell). The row states the items that are read only against a candidate.
  */
 import type { OoxmlParts } from '../fidelity-core/ooxml-package';
 import type { LossItem } from '../fidelity-core/types';
@@ -400,20 +400,36 @@ function codeEnd(source: string, from: number): number {
   return source.length;
 }
 
+/** A wrapper that does not run what is in it: a skipped, todo or conditional `describe`/`it`/`test`, an `xdescribe`/`xit`/`xtest`, an `if` whose condition is not the literal `true` or `1`, an `else`. */
+const DISABLED = /\b(?:(?:describe|context|suite|it|test)\.(?:skip|todo|skipIf|runIf)|x(?:describe|context|it|test))\b|\bif\s*\((?!\s*(?:true|1)\s*\))[^]*\)\s*$|\belse\s*$/;
+
 /**
  * Whether a test file has a test whose title is exactly `title`: a call of `it` or `test` (not `it.skip`, `it.todo`, `xit` or a method of another name) in the code, with a
  * string literal for its first argument. Comments and the text of string literals are skipped as the file is read, so a title in a comment, in a string or in the body
- * of another test is not a test; a title that only starts with `title` is not it either. (A quote inside a regular expression literal is read as the start of a string.)
+ * of another test is not a test; a title that only starts with `title` is not it either. A test inside a wrapper that does not run it is not found either: the text
+ * before each `{` and before the call (back to the last `;`, `{` or `}`) is read for `describe.skip`, `.todo`, `.skipIf`, `.runIf`, `xdescribe`, an `if` whose condition is not
+ * literally `true` or `1` (so `if (false)` and `if (0)`, and also `if (flag)`, which cannot be decided here) and an `else`. The limits of a lexical reading: a wrapper under another name (`const d = describe.skip; d(...)`) is not seen and its tests read as live, and a condition that is computed elsewhere is not evaluated (`if (flag)` is read as disabled whatever `flag` is); a quote inside a regular expression literal is read as the start of a string.
  */
 export function hasTest(source: string, title: string): boolean {
+  const open: boolean[] = [];
+  let off = 0;
+  let statement = 0;
   for (let i = 0; i < source.length; ) {
     const next = skipped(source, i);
     const call = next === undefined ? /^(?:it|test)\(\s*(?=['"`])/.exec(source.slice(i, i + 40)) : null;
     if (next !== undefined) i = next;
+    else if (source[i] === '{') {
+      open.push(DISABLED.test(source.slice(statement, i)));
+      off += open[open.length - 1] ? 1 : 0;
+      statement = ++i;
+    } else if (source[i] === '}') {
+      off -= open.pop() ? 1 : 0;
+      statement = ++i;
+    } else if (source[i] === ';') statement = ++i;
     else if (call !== null && !/[\w$.]/.test(source[i - 1] ?? ' ')) {
       const start = i + call[0].length;
       const end = skipped(source, start) as number;
-      if (source.slice(start + 1, end - 1) === title && source[end - 1] === source[start]) return true;
+      if (source.slice(start + 1, end - 1) === title && source[end - 1] === source[start] && off === 0 && !DISABLED.test(source.slice(statement, i))) return true;
       i = end;
     } else i++;
   }

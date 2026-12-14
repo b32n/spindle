@@ -244,6 +244,7 @@ export function lossCheckStats(files: ReportFile[], claimed: readonly string[], 
   const items = [...inspectItems, ...importItems];
   const occurring = [...new Set(items.map((i) => i.id))].sort();
   const inspectIds = new Set(inspectItems.map((i) => i.id));
+  const importIds = new Set(importItems.map((i) => i.id));
   const unclaimed = occurring.filter((id) => !covered.has(id));
   return {
     files: files.filter((f) => f.lossCheck).length,
@@ -260,6 +261,9 @@ export function lossCheckStats(files: ReportFile[], claimed: readonly string[], 
     importClaimed: [...importClaimed],
     /** The occurring ids that only the import report has. */
     importOnly: occurring.filter((id) => !inspectIds.has(id)),
+    /** The occurring ids that only the full-detail inspect report has (none of the import reports carries them), and the ones of them with an item that is `lost`. */
+    inspectOnly: occurring.filter((id) => !importIds.has(id)),
+    inspectOnlyLost: occurring.filter((id) => !importIds.has(id) && inspectItems.some((i) => i.id === id && /^lost: /.test(i.effect))),
     /** The occurring ids by the kind of evidence that covers each (a claim first). */
     byClaim: occurring.filter((id) => byClaim.has(id)),
     byTest: cited.filter((t) => !byClaim.has(t.id) && occurring.includes(t.id)),
@@ -278,7 +282,7 @@ export function lossCheckMeasured(lc: ReturnType<typeof lossCheckStats>): string
   const scope =
     'scope: two reports are read for each file, the inspect report (inspectXlsx with every detail: the one of the goldens) and the import report (what importFromXlsx returns: the detector\'s items of the import dialog and the items only the import tells). ' +
     'Every loss id that occurs in either has one kind of evidence. A corpus claim finds the construct in the package by rules of the harness\'s own (part names, element and attribute names, the relationships between parts, the cell formats the sheets use, the function names of formulas against the editor\'s function catalogue, the limits the catalogue documents), and not by the loss detector or the importer, and looks it up in the report; ' +
-    'for the inspect report both ways (a construct in the package must be in the report, an item in the report must have a construct or a candidate in the package), for the import report the ids of the claims made for it (' + `${lc.importClaimed.join(', ')}; ${lc.importOnly.length > 0 ? `of them ${lc.importOnly.join(', ')} occur only in the import reports` : 'none of them occurs only in the import reports'}` + ') both ways and every other item of it one way (it must have its construct and its state word), because the import report does not carry the ids the inspect report adds at full detail; ' +
+    'for the inspect report both ways (a construct in the package must be in the report, an item in the report must have a construct or a candidate in the package), for the import report the ids of the claims made for it (' + `${lc.importClaimed.join(', ')}; ${lc.importOnly.length > 0 ? `of them ${lc.importOnly.join(', ')} occur only in the import reports` : 'none of them occurs only in the import reports'}` + ') both ways and every other item of it one way (it must have its construct and its state word), because the import report does not carry the ids the inspect report adds at full detail (' + `${lc.inspectOnly.length} loss ids occur only in the inspect reports and never in an import report, ${lc.inspectOnlyLost.length} of them with a lost item${lc.inspectOnlyLost.length > 0 ? ` (${lc.inspectOnlyLost.slice(0, MAPPING_LISTED).join(', ')}${lc.inspectOnlyLost.length > MAPPING_LISTED ? ', and others' : ''})` : ''}: the import report is not read for them at all; of the ids it does carry, only the ${lc.importClaimed.length} with import claims of their own are checked in both directions, and for any other an item that is dropped from it is not caught` + '); ' +
     'where an item depends on what the editor\'s parser accepts (a formula nested deeper than it reads, a name that uses a name it cannot calculate) the claim finds the cases the file shows (an unknown function, a table reference, another workbook) and reads the other items against a candidate in the package (a rule, a validation, a name, a formula) only; ' +
     'a unit test is cited where the decision is a cost model the package cannot show (what an SVG or a chart costs to paint), the scoreboard finds the named test in its file, and a corpus check still tells an item for which the package holds no candidate';
   if (lc.checked === 0 && lc.met === undefined) return `every lost or kept item appears in the loss report with its state: not measured (no file has a construct the check looks for); ${scope}`;

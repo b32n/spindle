@@ -353,6 +353,29 @@ describe('the evidence of the loss ids', () => {
       expect(hasTest("`${ { a: 1 } } it('x', 1)` it('y', 2)", 'x')).toBe(false);
     });
 
+    it('and not a test inside a wrapper that does not run it: describe.skip, todo, skipIf, runIf, xdescribe, if (false), if (0), an if that cannot be decided, an else', () => {
+      const wrapped = (open: string, close = '});') => `${open}\n  it('wrapped', () => {});\n${close}\nit('live', () => {});`;
+      for (const open of ["describe.skip('d', () => {", "describe.todo('d', () => {", "describe.skipIf(win)('d', () => {", "describe.runIf(win)('d', () => {", "describe.skip.each([1])('d', () => {", "xdescribe('d', () => {", "xcontext('d', function () {", 'if (false) {', 'if (0) {', 'if (flag) {', 'if (a) {\n} else {']) {
+        expect([open, hasTest(wrapped(open), 'wrapped'), hasTest(wrapped(open), 'live')]).toEqual([open, false, true]);
+      }
+      // a wrapper that runs is no wrapper, and the code inside a wrapper that is nested keeps it off
+      for (const open of ["describe('d', () => {", 'if (true) {', 'if ( 1 ) {']) expect(hasTest(wrapped(open), 'wrapped')).toBe(true);
+      expect(hasTest("describe.skip('d', () => {\n  describe('e', () => {\n    it('deep', () => {});\n  });\n  it('after', () => {});\n});", 'deep')).toBe(false);
+      expect(hasTest("describe.skip('d', () => {\n  describe('e', () => {});\n  it('after', () => {});\n});", 'after')).toBe(false);
+      // a call that has no braces of its own, and a statement before it that ended
+      expect(hasTest("if (false) it('bare', () => {});", 'bare')).toBe(false);
+      expect(hasTest("describe.skip('d', () => it('arrow', () => {}));", 'arrow')).toBe(false);
+      expect(hasTest("describe.skip('d', () => {});\nit('next', () => {});", 'next')).toBe(true);
+      expect(hasTest("describe.skip('d', () => { const a = 1; });\nit('next', () => {});", 'next')).toBe(true);
+      expect(hasTest("const o = { run: describe.skip }\nit('after object', () => {})", 'after object')).toBe(true);
+      expect(hasTest("const a = 1;\nit('next', () => {});", 'next')).toBe(true);
+      // a brace in a string or a comment does not open a wrapper, and an unbalanced `}` is no wrapper
+      expect(hasTest("describe.skip('{', () => {});\nit('next', () => {});", 'next')).toBe(true);
+      expect(hasTest("} it('stray', () => {});", 'stray')).toBe(true);
+      // limit: a wrapper named by another variable is not seen
+      expect(hasTest("const d = describe.skip;\nd('d', () => {\n  it('aliased', () => {});\n});", 'aliased')).toBe(true);
+    });
+
     it('as written in the repository: the two tests the scoreboard cites are found, and the same file with either one commented out is not', () => {
       const file = readFileSync(path.join(__dirname, '../../../../', LOSS_TESTS[0].file), 'utf8');
       for (const t of LOSS_TESTS) {

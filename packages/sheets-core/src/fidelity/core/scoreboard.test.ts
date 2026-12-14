@@ -529,6 +529,24 @@ describe('per-item loss check', () => {
       expect(lossCheckMeasured(lc)).toContain('3 report items are checked only against a candidate in the package and not against an exact construct (a: xlsx.charts, a: xlsx.images, b: xlsx.charts)');
     });
 
+    it('counts the ids that only the inspect reports have, the ones with a lost item, and says on the row that the import report is read both ways for the claimed ones only', () => {
+      const lostItem = (id: string): ReportFile['loss'][number] => ({ ...told(id), effect: 'lost: x' });
+      const a = { ...both('a', check(3, 3), check(1, 1), ['xlsx.richText', 'xlsx.charts'], ['xlsx.charts', 'xlsx.tables']), loss: [told('xlsx.charts'), told('xlsx.tables'), lostItem('xlsx.sparklines'), lostItem('xlsx.slicers'), lostItem('xlsx.outline'), lostItem('xlsx.rtl'), told('xlsx.print.setup')] };
+      const lc = lossCheckStats([a], [...CLAIMED, 'xlsx.richText'], CATALOGUE, [], ['xlsx.richText']);
+      expect(lc.inspectOnly).toEqual(['xlsx.outline', 'xlsx.print.setup', 'xlsx.rtl', 'xlsx.slicers', 'xlsx.sparklines', 'xlsx.tables']);
+      expect(lc.inspectOnlyLost).toEqual(['xlsx.outline', 'xlsx.rtl', 'xlsx.slicers', 'xlsx.sparklines']);
+      expect(lossCheckMeasured(lc)).toContain(
+        '(6 loss ids occur only in the inspect reports and never in an import report, 4 of them with a lost item (xlsx.outline, xlsx.rtl, xlsx.slicers, xlsx.sparklines): the import report is not read for them at all; of the ids it does carry, only the 1 with import claims of their own are checked in both directions, and for any other an item that is dropped from it is not caught); ',
+      );
+      const nine = Array.from({ length: 9 }, (_, i) => `xlsx.n${i}`);
+      const many = lossCheckStats([{ ...a, loss: nine.map(lostItem) }], [...CLAIMED, 'xlsx.richText', ...nine], CATALOGUE, [], ['xlsx.richText']);
+      expect(lossCheckMeasured(many)).toContain('9 of them with a lost item (xlsx.n0, xlsx.n1, xlsx.n2, xlsx.n3, xlsx.n4, xlsx.n5, xlsx.n6, xlsx.n7, and others):');
+      // fewer lost ones are all named, and none leaves no list
+      const few = lossCheckStats([{ ...a, loss: [told('xlsx.charts'), lostItem('xlsx.rtl')] }], [...CLAIMED, 'xlsx.richText', 'xlsx.rtl'], CATALOGUE, [], ['xlsx.richText']);
+      expect(lossCheckMeasured(few)).toContain('1 loss ids occur only in the inspect reports and never in an import report, 1 of them with a lost item (xlsx.rtl):');
+      expect(lossCheckMeasured(withImport([both('a', check(1, 1), check(1, 1), ['xlsx.charts'])]))).toContain('0 loss ids occur only in the inspect reports and never in an import report, 0 of them with a lost item:');
+    });
+
     it('prints both reports and the claims made for the import report on the row, and counts the import items in the state words', () => {
       const text = lossCheckMeasured(withImport([both('a', check(3, 3), check(1, 1), ['xlsx.richText'])]));
       expect(text).toContain('(1 items of the inspect reports and 1 items of the import reports, 2 in all)');
