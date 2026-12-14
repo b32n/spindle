@@ -1,6 +1,7 @@
 """Regenerate the formula conformance oracle that the sheets-core engine tests check against (plan S11, L5).
 
-    python3 -I fixtures/xlsx/generators/build_conformance_oracle.py
+    python3 -I fixtures/xlsx/generators/build_conformance_oracle.py                  # the probe and batches A and B (rewrites the file)
+    python3 -I fixtures/xlsx/generators/build_conformance_oracle.py --append batch-c  # only the rows of conformance_cases_c.py
 
 Two groups of rows are recalculated by LibreOffice headless (a throwaway profile with OOXMLRecalcMode = 0, "always
 recalculate on load"), the same method as build_syntax_oracle.py:
@@ -14,6 +15,13 @@ A row's `expected` is LibreOffice's value (`oracle: "libreoffice"`). Where Libre
 carries the documented Excel value instead, tagged `excel: true, unverified: true`, with LibreOffice's value in
 `libreoffice` and the reason in `note`. An unexplained LibreOffice error, or a probe row whose recalculated value
 disagrees with probe_data.FORMULA_EXPECTED, stops the script.
+
+`--append batch-c` recalculates only the cases of conformance_cases_c.py, keeps every other row of the committed file as it is
+(they are written back unchanged), replaces any batch-c rows already there, and tags each new row with `oracleVersion` (the
+LibreOffice that computed it; the top-level `libreoffice` stays the build of the original rows and `libreofficeAdded` lists the
+later ones). It does not read the probe workbook. The plain run does, and stops on this checkout at probe row 126: since
+fixtures/xlsx/build_probes.py moved the dynamic-array formulas into columns of their own, column I of those rows is empty, and
+the plain run would also relabel every row with the host's LibreOffice version. Fixing that is not part of the append mode.
 
 LibreOffice, openpyxl and xlsxwriter are authoring tools only: the output is committed, nothing here runs in CI.
 """
@@ -78,6 +86,8 @@ def recalculate(path, tmp):
 
 def clean(value):
     """A cell value as JSON: no blank (a formula never yields one), floats as written."""
+    if isinstance(value, datetime.time):  # a time-formatted result: the day fraction
+        return (value.hour * 3600 + value.minute * 60 + value.second + value.microsecond / 1e6) / 86400
     if isinstance(value, datetime.datetime):  # openpyxl reads date-formatted results as dates: back to the serial number
         serial = to_excel(value)
         return int(serial) if serial == int(serial) else serial
@@ -126,9 +136,9 @@ def kind(value):
     return "error" if isinstance(value, str) and re.fullmatch(r"#[A-Z0-9/?!]+", value) else "value"
 
 
-def author_cases(path):
+def author_cases(path, cases):
     wb = xlsxwriter.Workbook(path, {"use_future_functions": True})
-    for n, c in enumerate(CASES):
+    for n, c in enumerate(cases):
         ws = wb.add_worksheet(f"c{n:03d}")
         for ref, v in c["cells"].items():
             row, col = xl_cell_to_rowcol(ref)
@@ -155,12 +165,12 @@ def author_cases(path):
     wb.close()
 
 
-def case_rows(tmp):
+def case_rows(tmp, cases=CASES):
     path = os.path.join(tmp, "conformance-cases.xlsx")
-    author_cases(path)
+    author_cases(path, cases)
     book = recalculate(path, tmp)
     rows = []
-    for n, c in enumerate(CASES):
+    for n, c in enumerate(cases):
         ws = book[f"c{n:03d}"]
         if "spill" in c:
             r, k = c["spill"]
@@ -190,7 +200,43 @@ def case_rows(tmp):
     return rows
 
 
+def append_batch(group):
+    """Recalculate the cases of one group in LibreOffice and append them to the committed table, every other row untouched."""
+    if group != "batch-c":
+        raise SystemExit(f"--append: unknown group {group!r} (only batch-c)")
+    import conformance_cases_c  # noqa: F401  (appends the batch-C cases to CASES)
+
+    with open(OUT) as f:
+        table = json.load(f)
+    cases = [c for c in CASES if c.get("group") == group]
+    with tempfile.TemporaryDirectory() as tmp:
+        rows = case_rows(tmp, cases)
+    version = subprocess.run(["soffice", "--version"], capture_output=True, text=True, check=True).stdout.split()[1]
+    for row in rows:
+        row["oracleVersion"] = version
+    kept = [r for r in table["rows"] if r["group"] != group]
+    added = sorted(set(table.get("libreofficeAdded", [])) | {version})
+    # the new key sits next to `libreoffice`; the other keys keep their order and values
+    table = {k: v for key, value in table.items() for k, v in ((key, value), ("libreofficeAdded", added) if key == "libreoffice" else (key, value))}
+    table["rows"] = kept + rows
+    write(table)
+    print(f"kept {len(kept)} rows, appended {len(rows)} {group} rows (LibreOffice {version}) to {os.path.relpath(OUT, ROOT)}")
+
+
+def write(table):
+    with open(OUT, "w") as f:
+        json.dump(table, f, indent=1, ensure_ascii=False)
+        f.write("\n")
+
+
 def main():
+    if sys.argv[1:2] == ["--append"]:
+        return append_batch(sys.argv[2] if len(sys.argv) == 3 else "")
+    if len(sys.argv) > 1:
+        raise SystemExit(__doc__)
+    with open(OUT) as f:
+        if any(r["group"] == "batch-c" for r in json.load(f)["rows"]):
+            raise SystemExit("the table holds batch-c rows, which a plain run would drop: use --append batch-c")
     with tempfile.TemporaryDirectory() as tmp_probe, tempfile.TemporaryDirectory() as tmp_cases:
         probe_cells, probe = probe_rows(tmp_probe)
         cases = case_rows(tmp_cases)
@@ -201,9 +247,7 @@ def main():
         "probeData": {"sheet": "Data", "cells": probe_cells},
         "rows": probe + cases,
     }
-    with open(OUT, "w") as f:
-        json.dump(table, f, indent=1, ensure_ascii=False)
-        f.write("\n")
+    write(table)
     print(f"wrote {len(probe)} probe rows and {len(cases)} batch rows to {os.path.relpath(OUT, ROOT)}")
 
 
