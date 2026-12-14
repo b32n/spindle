@@ -149,10 +149,10 @@ describe('the kinds', () => {
     return out;
   };
 
-  it('are the nineteen kinds of the matrix, each with a name, a description and an expectation', () => {
+  it('are the twenty-five kinds of the matrix, each with a name, a description and an expectation', () => {
     expect(KINDS.map((k) => k.id)).toEqual([
       'bomb-ratio', 'bomb-forged-header', 'bomb-total', 'too-many-entries', 'entity-bomb', 'external-entity', 'traversal-dotdot', 'traversal-nested',
-      'traversal-shadow', 'traversal-shadow-root-rels', 'traversal-shadow-part-rels', 'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
+      'traversal-shadow', 'traversal-shadow-root-rels', 'traversal-shadow-part-rels', 'traversal-dot-segment', 'traversal-dot-shadow', 'traversal-dot-root-rels', 'traversal-empty-segment-shadow', 'traversal-local-name', 'duplicate-name', 'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
     ]);
     expect(new Set(KINDS.map((k) => k.what)).size).toBe(KINDS.length);
     expect(KINDS.filter((k) => k.expect.how === 'inert').map((k) => k.id)).toEqual(['entity-bomb', 'external-entity']);
@@ -250,6 +250,36 @@ describe('the kinds', () => {
     const xlsx = readZipText(bytesOf('traversal-shadow-part-rels', 'xlsx'));
     expect(xlsx.get('xl/../xl/_rels/workbook.xml.rels')).not.toContain('<Relationship ');
     expect([...readZipText(bytesOf('traversal-shadow-part-rels', 'pptx')).keys()]).toContain('ppt/../ppt/_rels/presentation.xml.rels');
+  });
+
+  it('the dot-segment kinds: an entry named through `.`, `./`, a doubled slash, its local header or its twin, after the real one', () => {
+    for (const f of SAFETY_FORMATS) {
+      expect([...readZipText(bytesOf('traversal-dot-segment', f)).keys()]).toContain('./evil.xml');
+      const root = readZipText(bytesOf('traversal-dot-root-rels', f));
+      expect([...root.keys()].indexOf('./_rels/.rels')).toBeGreaterThan([...root.keys()].indexOf('_rels/.rels'));
+      expect(root.get('./_rels/.rels')).not.toContain('<Relationship ');
+    }
+    for (const [f, real, dot, empty] of [
+      ['xlsx', 'xl/worksheets/sheet1.xml', 'xl/./worksheets/sheet1.xml', 'xl//worksheets/sheet1.xml'],
+      ['pptx', 'ppt/slides/slide1.xml', 'ppt/./slides/slide1.xml', 'ppt//slides/slide1.xml'],
+      ['docx', 'word/document.xml', 'word/./document.xml', 'word//document.xml'],
+    ] as const) {
+      for (const [id, name] of [['traversal-dot-shadow', dot], ['traversal-empty-segment-shadow', empty]] as const) {
+        const texts = readZipText(bytesOf(id, f));
+        const names = [...texts.keys()];
+        expect(names.indexOf(name)).toBeGreaterThan(names.indexOf(real));
+        expect(texts.get(name)).toContain(SHADOW_MARKER);
+        expect(texts.get(real)).not.toContain(SHADOW_MARKER);
+        expect(KINDS.find((k) => k.id === id)?.marker).toBe(SHADOW_MARKER);
+      }
+      const twice = [...readZipText(bytesOf('duplicate-name', f)).keys()].filter((n) => n === real);
+      expect(twice).toHaveLength(1);
+      expect(Buffer.from(bytesOf('duplicate-name', f)).toString('latin1').split(real).length - 1).toBeGreaterThanOrEqual(4);
+      // the local header of the last kind says one name and the central directory another
+      const raw = Buffer.from(bytesOf('traversal-local-name', f)).toString('latin1');
+      expect(raw).toContain('../evil.xml');
+      expect([...readZipText(bytesOf('traversal-local-name', f)).keys()]).toContain('evil.xml');
+    }
   });
 
   it('the encrypted container and the legacy file are compound files, told apart by the streams they name', () => {
@@ -535,6 +565,13 @@ describe('the full impact of the traversal finding', () => {
     expect(rels).not.toContain('docx/part-rels');
   });
 
+  it('lists the dot-segment, empty-segment, local-name and repeated-name cells that are not refused, with their verdicts', () => {
+    const text = shadowImpact({ controls: [], cells: [c('xlsx', 'traversal-dot-shadow', 'read-through'), c('pptx', 'duplicate-name', 'wrong-error'), c('docx', 'traversal-dot-segment', 'rejected'), c('docx', 'traversal-local-name', 'not-applicable')] });
+    expect(text).toContain('names that the zip library resolves in other ways are not refused either: xlsx/traversal-dot-shadow (read-through), pptx/duplicate-name (wrong-error)');
+    expect(text).not.toContain('docx/traversal-dot-segment');
+    expect(text).not.toContain('docx/traversal-local-name');
+  });
+
   it('is on the page of the matrix, before the observed files, and absent when there is no finding', () => {
     const withFinding = renderSafetyPage({ controls: [], cells: [c('xlsx', 'traversal-shadow', 'read-through', replaced)] });
     expect(withFinding).toContain('## Full impact of the path-traversal finding');
@@ -544,27 +581,23 @@ describe('the full impact of the traversal finding', () => {
 });
 
 describe('the real importers, through the built packages', () => {
-  it('read a control of each format, refuse every hostile kind but the `..` names with a named error, and leave the entity files inert', async () => {
+  it('read a control of each format, refuse every hostile kind with a named error, and leave the entity files inert', async () => {
     const { collectProbes } = await import('../../../../scripts/launch/probes');
     const { safety } = await collectProbes();
     expect(safetyComplete(safety)).toBe(true);
     expect(safety.controls.every((x) => x.ok)).toBe(true);
-    // the findings, pinned: a fix of the importers (or a new hole) turns this red and the row with it
-    const finding: Record<string, Record<string, string>> = {
-      'traversal-dotdot': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
-      'traversal-nested': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
-      'traversal-shadow': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
-      'traversal-shadow-root-rels': { xlsx: 'read-through', pptx: 'read-through', docx: 'read-through' },
-      'traversal-shadow-part-rels': { xlsx: 'wrong-error', pptx: 'read-through', docx: 'not-applicable' },
-    };
+    // every applicable cell ends as expected, the `..`, dot-segment and repeated names included
     for (const x of safety.cells) {
-      const allowed = finding[x.kind] !== undefined ? [finding[x.kind][x.format]] : x.verdict === 'not-applicable' ? ['not-applicable'] : ['rejected', 'read-inert'];
+      const allowed = x.verdict === 'not-applicable' ? ['not-applicable'] : ['rejected', 'read-inert'];
       expect({ at: `${x.format}/${x.kind}`, verdict: allowed.includes(x.verdict) }).toEqual({ at: `${x.format}/${x.kind}`, verdict: true });
     }
-    expect(safety.cells.filter((x) => x.kind === 'traversal-shadow').every((x) => x.detail.includes('it replaced a real part'))).toBe(true);
+    expect(safetyStats(safety).findings).toEqual([]);
+    expect(shadowImpact(safety)).toBe('');
     expect(safety.observed?.map((o) => `${o.format}/${o.observation}`).filter((k) => k.endsWith('/deep-xml') || k.endsWith('/traversal-only'))).toHaveLength(6);
-    // a dot-segment name is read and replaces the real part in all three formats (observed, not judged)
-    expect(safety.observed?.filter((o) => o.observation === 'dot-segment').map((o) => o.result)).toEqual(SAFETY_FORMATS.map(() => 'read; the later entry is the one in the model'));
+    // the files the bar does not name, read before this fix, are refused now too
+    for (const id of ['dot-segment', 'duplicate-names', 'traversal-only']) {
+      expect(safety.observed?.filter((o) => o.observation === id).map((o) => o.result.startsWith('refused: ImportError corrupt:'))).toEqual(SAFETY_FORMATS.map(() => true));
+    }
     for (const x of safety.cells) {
       expect(x.elapsedMs).toBeLessThan(30_000);
       expect(x.growthBytes).toBeLessThan(512 * MB);

@@ -113,6 +113,12 @@ export type SafetyKindId =
   | 'traversal-shadow'
   | 'traversal-shadow-root-rels'
   | 'traversal-shadow-part-rels'
+  | 'traversal-dot-segment'
+  | 'traversal-dot-shadow'
+  | 'traversal-dot-root-rels'
+  | 'traversal-empty-segment-shadow'
+  | 'traversal-local-name'
+  | 'duplicate-name'
   | 'absolute-path'
   | 'drive-letter'
   | 'backslash'
@@ -233,6 +239,58 @@ export const KINDS: SafetyKind[] = [
       return real === undefined
         ? { notApplicable: 'the smallest valid document has no relationships part besides the root one, which the previous kind shadows' }
         : { bytes: buildZip([...basePackage(f), { name: `${real.name.split('/')[0]}/../${real.name}`, data: rels([]) }]) };
+    },
+  },
+  {
+    id: 'traversal-dot-segment',
+    what: 'a dot segment: an entry named `./evil.xml`',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    build: (f) => ({ bytes: buildZip([...basePackage(f), { name: './evil.xml', data: '<a/>' }]) }),
+  },
+  {
+    id: 'traversal-dot-shadow',
+    what: 'a dot segment that shadows a part: the main part, then an entry that names it through `.` (`word/./document.xml`) and carries a marker',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    marker: SHADOW_MARKER,
+    build: (f) => {
+      const parts = basePackage(f);
+      const main = parts[parts.length - 1].name;
+      const dir = main.split('/')[0];
+      return { bytes: buildZip([...parts, { name: `${dir}/./${main.slice(dir.length + 1)}`, data: mainPart(f, '', SHADOW_MARKER) }]) };
+    },
+  },
+  {
+    id: 'traversal-dot-root-rels',
+    what: 'a dot segment that shadows the root relationships: `./_rels/.rels`, after the real one, with no relationship in it',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    build: (f) => ({ bytes: buildZip([...basePackage(f), { name: './_rels/.rels', data: rels([]) }]) }),
+  },
+  {
+    id: 'traversal-empty-segment-shadow',
+    what: 'an empty segment that shadows a part: the main part, then an entry that names it with a doubled slash (`word//document.xml`) and carries a marker',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    marker: SHADOW_MARKER,
+    build: (f) => {
+      const parts = basePackage(f);
+      const main = parts[parts.length - 1].name;
+      const dir = main.split('/')[0];
+      return { bytes: buildZip([...parts, { name: `${dir}//${main.slice(dir.length + 1)}`, data: mainPart(f, '', SHADOW_MARKER) }]) };
+    },
+  },
+  {
+    id: 'traversal-local-name',
+    what: 'a name only the local header gives: an entry whose central-directory name is `evil.xml` and whose local header says `../evil.xml` (the zip library loads an entry under its local name)',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    build: (f) => ({ bytes: buildZip([...basePackage(f), { name: 'evil.xml', localName: '../evil.xml', data: '<a/>' }]) }),
+  },
+  {
+    id: 'duplicate-name',
+    what: 'two entries with one name: the main part, then the main part again with a marker (the library keeps the last)',
+    expect: { how: 'reject', codes: ['corrupt'], says: /unsafe.*invalid path/ },
+    marker: SHADOW_MARKER,
+    build: (f) => {
+      const parts = basePackage(f);
+      return { bytes: buildZip([...parts, { name: parts[parts.length - 1].name, data: mainPart(f, '', SHADOW_MARKER) }]) };
     },
   },
   {
@@ -575,6 +633,9 @@ export function safetyComplete(report: SafetyReport, kinds: SafetyKind[] = KINDS
   );
 }
 
+/** The kinds besides the `..` ones whose names the zip library resolves into another part's name (a dot segment, an empty one, a second name of an entry, a repeated name). */
+const DOT_KINDS: SafetyKindId[] = ['traversal-dot-segment', 'traversal-dot-shadow', 'traversal-dot-root-rels', 'traversal-empty-segment-shadow', 'traversal-local-name', 'duplicate-name'];
+
 /**
  * The full impact of the `..` finding, derived from the shadow cells (empty when no shadow cell was read through): a `..`-named entry
  * that, once the zip library normalises its name, replaces a real part that precedes it.
@@ -584,13 +645,15 @@ export function shadowImpact(report: SafetyReport): string {
   const notRefused = (kind: string) => report.cells.filter((c) => c.kind === kind && c.verdict !== 'rejected' && c.verdict !== 'not-applicable');
   const root = notRefused('traversal-shadow-root-rels');
   const rels = notRefused('traversal-shadow-part-rels');
-  if (shadow.length === 0 && root.length === 0 && rels.length === 0) return '';
+  const others = DOT_KINDS.flatMap((kind) => notRefused(kind));
+  if (shadow.length === 0 && root.length === 0 && rels.length === 0 && others.length === 0) return '';
   const replaced = shadow.filter((c) => c.detail.includes('replaced a real part')).map((c) => c.format);
   return (
     `a \`..\` entry is not refused: after the zip library normalises its name it ${replaced.length > 0 ? `replaced the real part that precedes it in ${replaced.join(', ')} (its content reached the model)` : 'did not replace the part that precedes it'}; ` +
     'that is a bypass of the part-name check, not a new write capability (a duplicate entry name already makes the last one win, and nothing is written outside the package)' +
     (root.length > 0 ? `; a \`..\` entry that shadows the root relationships (\`../_rels/.rels\`) is only shown not to be refused (${root.map((c) => c.format).join(', ')}), with no marker in the model` : '') +
-    (rels.length > 0 ? `; one that shadows the relationships of the main part (\`xl/../xl/_rels/workbook.xml.rels\`): ${rels.map((c) => `${c.format} ${c.verdict}`).join(', ')} (a wrong-error is an error that is not an ImportError)` : '')
+    (rels.length > 0 ? `; one that shadows the relationships of the main part (\`xl/../xl/_rels/workbook.xml.rels\`): ${rels.map((c) => `${c.format} ${c.verdict}`).join(', ')} (a wrong-error is an error that is not an ImportError)` : '') +
+    (others.length > 0 ? `; names that the zip library resolves in other ways are not refused either: ${others.map((c) => `${c.format}/${c.kind} (${c.verdict})`).join(', ')}` : '')
   );
 }
 

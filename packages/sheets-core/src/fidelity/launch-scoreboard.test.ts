@@ -636,8 +636,8 @@ describe('the scoreboard', () => {
       const row = l11();
       expect(row.status).toBe('met');
       expect(row.measured).toContain('7 of 7 probes of the corpora end as expected');
-      expect(row.measured).toContain('19 kinds x 3 formats (xlsx, pptx, docx), 54 applicable cells and 3 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one)');
-      expect(row.measured).toContain('54 of 54 end as expected');
+      expect(row.measured).toContain('25 kinds x 3 formats (xlsx, pptx, docx), 72 applicable cells and 3 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one)');
+      expect(row.measured).toContain('72 of 72 end as expected');
       expect(row.measured).toContain('none read through or refused with an unnamed error');
       expect(row.measured).toContain('controls 3 of 3');
       expect(row.measured).toContain('each probe was held to a constant bound of 30 s and 512 MB of memory growth (not derived from a shipped limit): all stayed within it');
@@ -651,11 +651,11 @@ describe('the scoreboard', () => {
       for (const verdict of ['read-through', 'wrong-error', 'expanded', 'oversized-model', 'out-of-bounds'] as const) {
         const row = l11({ probes: withCells((c) => (c.format === 'pptx' && c.kind === 'traversal-dotdot' ? { ...c, verdict } : c)) });
         expect(row.status).toBe('not met');
-        expect(row.measured).toContain('53 of 54 end as expected');
+        expect(row.measured).toContain('71 of 72 end as expected');
         expect(row.measured).toContain(`1 does not: pptx/traversal-dotdot (${verdict})`);
       }
       const two = l11({ probes: withCells((c) => (c.kind === 'bomb-total' && c.format !== 'docx' ? { ...c, verdict: 'wrong-error' } : c)) });
-      expect(two.measured).toContain('52 of 54 end as expected');
+      expect(two.measured).toContain('70 of 72 end as expected');
       expect(two.measured).toContain('2 do not: xlsx/bomb-total (wrong-error), pptx/bomb-total (wrong-error)');
     });
 

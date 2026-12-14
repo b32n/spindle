@@ -268,7 +268,7 @@ what the `full` detail level reports for the same files, so a host that inspects
 | `legacy-binary` | any other OLE compound file (`.xls`, `.ppt`, `.doc`), or a binary workbook (`.xlsb`) |
 | `not-a-package` | empty, not a zip, an OpenDocument or Apple iWork package, or a zip without `[Content_Types].xml` |
 | `size-limit` | over a limit below |
-| `corrupt` | truncated or damaged zip, a part that cannot be inflated, a part name that is unsafe (`..`, absolute, backslash, drive letter, NUL), or a reader failure on a well-formed package |
+| `corrupt` | truncated or damaged zip, a part that cannot be inflated, a part name that is unsafe (a `..` or `.` segment, an empty segment such as `a//b`, absolute, backslash, drive letter, NUL, or a name two entries share; read from the names as written in the zip, before the zip library resolves them), or a reader failure on a well-formed package |
 | `cancelled` | the caller's `signal` was aborted (`importXlsxInWorker`, `importFromXlsx`, `importWorkbookFile`; S20): nothing was changed |
 | `worker-failed` | the import worker died, said nothing for `stallTimeoutMs`, or broke the chunk protocol (S20): says nothing against the file; see `import-worker.md` |
 

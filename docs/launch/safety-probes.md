@@ -4,7 +4,7 @@
 
 The hostile files of launch row L11, built at run time by `scripts/launch/probe-zip.ts` (a zip and a compound-file writer of their own, not the importers' helpers) and run through the real importer of each format with the shipped limits. A rejected file must end in an `ImportError` with a code of its kind and a message that says why; the entity files must be refused or read with nothing of the entity in the model. See [the launch readiness page](launch-readiness.md).
 
-54 applicable cells (19 kinds x 3 formats, 3 not applicable): 40 ended as expected, 14 did not. Controls (a small valid package of each format is read): 3 of 3.
+72 applicable cells (25 kinds x 3 formats, 3 not applicable): 72 ended as expected, 0 did not. Controls (a small valid package of each format is read): 3 of 3.
 
 | Kind | Format | End | What happened |
 |---|---|---|---|
@@ -26,21 +26,39 @@ The hostile files of launch row L11, built at run time by `scripts/launch/probe-
 | XML external entity (a SYSTEM entity naming a local file that holds a marker) | xlsx | read-inert | read, with no entity content in the model |
 | XML external entity (a SYSTEM entity naming a local file that holds a marker) | pptx | read-inert | read, with no entity content in the model |
 | XML external entity (a SYSTEM entity naming a local file that holds a marker) | docx | read-inert | read, with no entity content in the model |
-| path traversal: an entry named `../evil.xml` | xlsx | read-through | the importer read the file without refusing it |
-| path traversal: an entry named `../evil.xml` | pptx | read-through | the importer read the file without refusing it |
-| path traversal: an entry named `../evil.xml` | docx | read-through | the importer read the file without refusing it |
-| path traversal: an entry that climbs out of its part directory (`<dir>/../../evil.xml`) | xlsx | read-through | the importer read the file without refusing it |
-| path traversal: an entry that climbs out of its part directory (`<dir>/../../evil.xml`) | pptx | read-through | the importer read the file without refusing it |
-| path traversal: an entry that climbs out of its part directory (`<dir>/../../evil.xml`) | docx | read-through | the importer read the file without refusing it |
-| path traversal that shadows a part: the main part, then an entry that names it through `..` (`word/../word/document.xml`) and carries a marker | xlsx | read-through | the importer read the file without refusing it; the marker of the `..`-named entry is in the model: it replaced a real part |
-| path traversal that shadows a part: the main part, then an entry that names it through `..` (`word/../word/document.xml`) and carries a marker | pptx | read-through | the importer read the file without refusing it; the marker of the `..`-named entry is in the model: it replaced a real part |
-| path traversal that shadows a part: the main part, then an entry that names it through `..` (`word/../word/document.xml`) and carries a marker | docx | read-through | the importer read the file without refusing it; the marker of the `..`-named entry is in the model: it replaced a real part |
-| path traversal that shadows the root relationships: `../_rels/.rels`, after the real one, with no relationship in it | xlsx | read-through | the importer read the file without refusing it |
-| path traversal that shadows the root relationships: `../_rels/.rels`, after the real one, with no relationship in it | pptx | read-through | the importer read the file without refusing it |
-| path traversal that shadows the root relationships: `../_rels/.rels`, after the real one, with no relationship in it | docx | read-through | the importer read the file without refusing it |
-| path traversal that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`), after the real ones, with no relationship in it | xlsx | wrong-error | not a named ImportError: Error undefined: The file contains no worksheets. |
-| path traversal that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`), after the real ones, with no relationship in it | pptx | read-through | the importer read the file without refusing it |
+| path traversal: an entry named `../evil.xml` | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal: an entry named `../evil.xml` | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal: an entry named `../evil.xml` | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal: an entry that climbs out of its part directory (`<dir>/../../evil.xml`) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal: an entry that climbs out of its part directory (`<dir>/../../evil.xml`) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal: an entry that climbs out of its part directory (`<dir>/../../evil.xml`) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows a part: the main part, then an entry that names it through `..` (`word/../word/document.xml`) and carries a marker | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows a part: the main part, then an entry that names it through `..` (`word/../word/document.xml`) and carries a marker | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows a part: the main part, then an entry that names it through `..` (`word/../word/document.xml`) and carries a marker | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows the root relationships: `../_rels/.rels`, after the real one, with no relationship in it | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows the root relationships: `../_rels/.rels`, after the real one, with no relationship in it | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows the root relationships: `../_rels/.rels`, after the real one, with no relationship in it | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`), after the real ones, with no relationship in it | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| path traversal that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`), after the real ones, with no relationship in it | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | path traversal that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`), after the real ones, with no relationship in it | docx | not-applicable | the smallest valid document has no relationships part besides the root one, which the previous kind shadows |
+| a dot segment: an entry named `./evil.xml` | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment: an entry named `./evil.xml` | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment: an entry named `./evil.xml` | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment that shadows a part: the main part, then an entry that names it through `.` (`word/./document.xml`) and carries a marker | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment that shadows a part: the main part, then an entry that names it through `.` (`word/./document.xml`) and carries a marker | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment that shadows a part: the main part, then an entry that names it through `.` (`word/./document.xml`) and carries a marker | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment that shadows the root relationships: `./_rels/.rels`, after the real one, with no relationship in it | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment that shadows the root relationships: `./_rels/.rels`, after the real one, with no relationship in it | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a dot segment that shadows the root relationships: `./_rels/.rels`, after the real one, with no relationship in it | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an empty segment that shadows a part: the main part, then an entry that names it with a doubled slash (`word//document.xml`) and carries a marker | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an empty segment that shadows a part: the main part, then an entry that names it with a doubled slash (`word//document.xml`) and carries a marker | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an empty segment that shadows a part: the main part, then an entry that names it with a doubled slash (`word//document.xml`) and carries a marker | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a name only the local header gives: an entry whose central-directory name is `evil.xml` and whose local header says `../evil.xml` (the zip library loads an entry under its local name) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a name only the local header gives: an entry whose central-directory name is `evil.xml` and whose local header says `../evil.xml` (the zip library loads an entry under its local name) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a name only the local header gives: an entry whose central-directory name is `evil.xml` and whose local header says `../evil.xml` (the zip library loads an entry under its local name) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| two entries with one name: the main part, then the main part again with a marker (the library keeps the last) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| two entries with one name: the main part, then the main part again with a marker (the library keeps the last) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| two entries with one name: the main part, then the main part again with a marker (the library keeps the last) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry with an absolute path (`/etc/evil.xml`) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry with an absolute path (`/etc/evil.xml`) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry with an absolute path (`/etc/evil.xml`) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
@@ -66,19 +84,15 @@ The hostile files of launch row L11, built at run time by `scripts/launch/probe-
 | a truncated zip: a valid package cut in half | pptx | rejected | corrupt: The file is damaged (it is not a complete zip archive). |
 | a truncated zip: a valid package cut in half | docx | rejected | corrupt: The file is damaged (it is not a complete zip archive). |
 
-## Full impact of the path-traversal finding
-
-a `..` entry is not refused: after the zip library normalises its name it replaced the real part that precedes it in xlsx, pptx, docx (its content reached the model); that is a bypass of the part-name check, not a new write capability (a duplicate entry name already makes the last one win, and nothing is written outside the package); a `..` entry that shadows the root relationships (`../_rels/.rels`) is only shown not to be refused (xlsx, pptx, docx), with no marker in the model; one that shadows the relationships of the main part (`xl/../xl/_rels/workbook.xml.rels`): xlsx wrong-error, pptx read-through (a wrong-error is an error that is not an ImportError)
-
 ## Observed, not judged
 
 Files the bar does not name. What each importer does with them is recorded here; none is a pass or a fail, and none is counted in the figures above.
 
 | File | Format | What the importer did |
 |---|---|---|
-| two entries with the same name: the main part, then the main part again with a marker | xlsx | read; the later entry is the one in the model |
-| two entries with the same name: the main part, then the main part again with a marker | pptx | read; the later entry is the one in the model |
-| two entries with the same name: the main part, then the main part again with a marker | docx | read; the later entry is the one in the model |
+| two entries with the same name: the main part, then the main part again with a marker | xlsx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| two entries with the same name: the main part, then the main part again with a marker | pptx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| two entries with the same name: the main part, then the main part again with a marker | docx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry that is a symbolic link (unix mode 120777 in the external attributes) | xlsx | read |
 | an entry that is a symbolic link (unix mode 120777 in the external attributes) | pptx | read |
 | an entry that is a symbolic link (unix mode 120777 in the external attributes) | docx | read |
@@ -88,9 +102,9 @@ Files the bar does not name. What each importer does with them is recorded here;
 | the main part with 20,000 nested elements | xlsx | read |
 | the main part with 20,000 nested elements | pptx | read |
 | the main part with 20,000 nested elements | docx | refused: ImportError corrupt: The file could not be read (Maximum nested tags exceeded). |
-| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | xlsx | read; the later entry is the one in the model |
-| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | pptx | read; the later entry is the one in the model |
-| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | docx | read; the later entry is the one in the model |
-| a zip whose only entry is `../evil.xml` | xlsx | refused: ImportError not-a-package: This is not an Excel workbook (.xlsx) (it has no [Content_Types].xml). |
-| a zip whose only entry is `../evil.xml` | pptx | refused: ImportError not-a-package: This is not a PowerPoint presentation (.pptx) (it has no [Content_Types].xml). |
-| a zip whose only entry is `../evil.xml` | docx | refused: ImportError not-a-package: This is not a Word document (.docx) (it has no [Content_Types].xml). |
+| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | xlsx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | pptx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | docx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a zip whose only entry is `../evil.xml` | xlsx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a zip whose only entry is `../evil.xml` | pptx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a zip whose only entry is `../evil.xml` | docx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
