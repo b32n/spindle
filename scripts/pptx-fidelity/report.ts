@@ -53,7 +53,7 @@ export function pptxScoreboard(files: ReportFile[]): ScoreRow[] {
       'L11',
       area,
       'Safety: bomb, entity, traversal, encrypted, legacy files rejected with a named message under the limits',
-      `only the stub files are covered so far (the reader rejects them with a named message; the detector reports encrypted: ${flagged('edge-encrypted', 'pptx.encrypted')}, legacy .ppt: ${flagged('edge-legacy-ppt', 'pptx.legacyBinary')}); the bomb, entity and traversal probes are not in the corpus`,
+      `the corpus covers the stub files only (the reader rejects them with a named message; the detector reports encrypted: ${flagged('edge-encrypted', 'pptx.encrypted')}, legacy .ppt: ${flagged('edge-legacy-ppt', 'pptx.legacyBinary')}); the zip bomb, entity, path traversal and other hostile files are built at run time and read through the importer by \`npm run launch:scoreboard\` (row L11), not by this harness`,
       'all rejected'
     ),
     scoreRow(

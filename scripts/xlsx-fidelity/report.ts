@@ -115,7 +115,7 @@ export function xlsxScoreboard(
       'L6',
       area,
       'Number-format display match, codes survive a round trip',
-      'needs display strings (the number-format suite); not measurable from the values kind',
+      'this harness reads the values kind, which has no display strings: the display match and the round trip of the number-format codes are measured by `npm run launch:scoreboard` (row L6), not here',
       '>= 98%; >= 95%'
     ),
     scoreRow(

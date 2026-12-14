@@ -137,7 +137,7 @@ PPTX_FIDELITY_UPDATE=1 npm test -w @b32nio/spindle-slides-core -- fidelity   # s
 ```
 
 The report ends with the launch-bar scoreboard (plan 7.3): L12 (no uncaught exception; every edge file ends as its
-manifest says) is measured, L11 only covers the stub files and L14 says "not measurable yet" until the writer exists, L13
+manifest says) is measured, L11 only covers the stub files here (the hostile files are built at run time and read by `npm run launch:scoreboard`, row L11) and L14 says "not measurable yet" until the writer exists, L13
 shows the ledger (today 0 of 1,156 parts unaccounted, and 26 parts refused by design in `edge-no-presentation`, the package that has no presentation part and is rejected), the text parity and the element mapping.
 
 The element mapping (`scripts/pptx-fidelity/elements.ts`) counts the elements of every slide part of the source package with a walker

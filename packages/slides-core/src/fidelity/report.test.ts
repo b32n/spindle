@@ -72,7 +72,8 @@ describe('pptxScoreboard', () => {
     expect(rows[1].measured).toBe('2 of 2 files: a threw, b threw');
     expect(rows[2].measured).toContain('4 of 6 parts unaccounted in 2 of 2 files (0 mapped, 0 opaque, 2 dropped); refused 0 parts in 0 files; parts mapped');
     expect(rows[2].measured).toContain('text parity 100%: not measured (no file carries a text parity check)');
-    expect(rows[0].measured).toMatch(/^only the stub files are covered so far/);
+    expect(rows[0].measured).toMatch(/^the corpus covers the stub files only/);
+    expect(rows[0].measured).toContain('read through the importer by `npm run launch:scoreboard` (row L11), not by this harness');
     expect(rows[3].measured).toMatch(/^0 differences in 0 of 0 round-tripped files; 0 failed, 2 skipped/);
   });
 

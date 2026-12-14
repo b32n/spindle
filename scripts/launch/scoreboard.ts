@@ -6,27 +6,34 @@
  *   npm run launch:scoreboard -- --check        the same, into memory: exit 1 when the committed page differs
  *   npm run launch:scoreboard -- --xlsx f.json --pptx g.json --docx h.json    use reports a harness already wrote (`--report json --report-out`)
  *                                               instead of running it (CI passes the files of its own fidelity steps)
+ *   npm run launch:scoreboard -- --probes p.json    use the output of `scripts/launch/probes.ts` (L6 round trip, L11 hostile files) instead of running it
  *
  * A row that needs a real application (Excel, PowerPoint, Word, the Google apps) or a decision of the maintainer is printed as
  * `pending: Bharat`; a row this command cannot measure is `not measured`. Neither is ever filled in by a guess, and a row that misses its
  * target says so with its number: `not met`. No timestamps and no run ids: the same tree gives the same text.
  */
 import { spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { runHarness, type FormatKey } from '../compat-page/cli';
 import { getAllFunctionDocs } from '../../packages/sheets-core/src/formula-parser/functions/catalog';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
-import { percent, roundtripStats } from '../fidelity-core/scoreboard';
+import { percent, roundtripStats as docxRoundtripStats } from '../fidelity-core/scoreboard';
 import { ROUNDTRIP_EXCEPTIONS, exceptionStats as roundtripExceptionStats } from '../docx-fidelity/exceptions';
 import { BENCHMARK_PATH, l10Row, l17Row, parseBenchmarkRecord, type BenchmarkRecord } from './benchmark';
 import { readConformance, type Conformance } from './conformance';
+import type { Probes } from './probes';
+import { renderRoundtripPage, roundtripStats } from './roundtrip';
+import { SAFETY_FORMATS, renderSafetyPage, safetyComplete, safetyStats, shadowImpact, within, GROWTH_STEPS_MB, TIME_STEPS_S, TIME_BOUND_MS, MEMORY_BOUND_BYTES } from './safety';
 import { auditLicences, readPublished, readRuntime, type LicenceAudit } from './licences';
 import { reconcileRepository, type LossReconciliation } from './loss-ids';
 
 export const LAUNCH_PAGE_PATH = 'docs/launch/launch-readiness.md';
 export const BASELINE_PATH = 'scripts/launch/runtime-dependencies.json';
 export const SCENARIOS_PATH = 'docs/testing/scenarios.md';
+export const SAFETY_PAGE_PATH = 'docs/launch/safety-probes.md';
+export const ROUNDTRIP_PAGE_PATH = 'docs/launch/number-format-roundtrip.md';
 
 export type LaunchStatus = 'met' | 'not met' | 'not measured' | 'pending: Bharat';
 
@@ -44,6 +51,8 @@ export interface LaunchRow {
 export interface Inputs {
   reports: Record<FormatKey, FidelityReport>;
   conformance: Conformance;
+  /** The run-time probes of L6 (the round trip of the codes) and L11 (the hostile files). */
+  probes: Probes;
   licences: LicenceAudit;
   loss: LossReconciliation;
   /** The hand-recorded timings of L10 and L17. */
@@ -89,7 +98,7 @@ function fromHarness(
 function docxRows(report: FidelityReport): LaunchRow[] {
   const files = report.files;
   const withLoss = files.filter((f) => f.loss.length > 0);
-  const stats = roundtripStats(files);
+  const stats = docxRoundtripStats(files);
   const ex = roundtripExceptionStats(files);
   return [
     {
@@ -116,7 +125,7 @@ function docxRows(report: FidelityReport): LaunchRow[] {
  * The L2 text: the raw differences, the part each named exception covers (with its files), the hit count, the invalid hits and the
  * remaining differences, so a new kind of difference is printed as remaining and never hides behind the list.
  */
-function l2Measured(stats: ReturnType<typeof roundtripStats>, ex: ReturnType<typeof roundtripExceptionStats>, files: ReportFile[]): string {
+function l2Measured(stats: ReturnType<typeof docxRoundtripStats>, ex: ReturnType<typeof roundtripExceptionStats>, files: ReportFile[]): string {
   const withDiffs = named(files, (f) => f.roundtrip.status === 'ok' && (f.roundtrip.diff?.total ?? 0) > 0);
   const covered = ex.byName.map((r) => `${r.name} ${r.hits} (${r.files.map((f) => f.id).join(', ')})`).join('; ');
   return (
@@ -126,11 +135,9 @@ function l2Measured(stats: ReturnType<typeof roundtripStats>, ex: ReturnType<typ
   );
 }
 
-function conformanceRows(c: Conformance, functions: number, harness: LaunchRow): LaunchRow[] {
+function conformanceRows(c: Conformance, round: Probes['roundtrip'], functions: number, harness: LaunchRow, why?: string): LaunchRow[] {
   const f = c.formula;
   const fMet = f.matched / f.cases >= 0.98 && f.cases >= 400 && f.functions >= 200;
-  const n = c.numberFormat;
-  const nMet = n.matched / n.cases >= 0.98;
   return [
     {
       id: 'L5',
@@ -140,15 +147,31 @@ function conformanceRows(c: Conformance, functions: number, harness: LaunchRow):
       measured: `${f.matched} of ${f.cases} cases match (${percent(f.matched, f.cases)}) over ${f.functions} functions with a matching case (the engine has ${functions}); the cases that do not match: ${[...new Set(f.failing)].join(', ')}. Cached-value probe of the harness: ${harness.measured}`,
       status: fMet ? 'met' : 'not met',
     },
-    {
-      id: 'L6',
-      area: 'Sheets',
-      criterion: 'Number-format suite: display match; codes survive a round trip',
-      target: '>= 98%; >= 95%',
-      measured: `display: ${n.matched} of ${n.cases} cases match (${percent(n.matched, n.cases)}) over ${n.codes} codes; codes that survive a round trip: not measured by this command`,
-      status: nMet ? 'not measured' : 'not met',
-    },
+    l6Row(c.numberFormat, round, why),
   ];
+}
+
+/** At most this many codes that did not survive are named in the row; the page lists all of them. */
+const NAMED_FAILURES = 10;
+
+/**
+ * L6: the display half (the conformance table through the formatter) and the round-trip half (the codes of the same table through the
+ * exporter and the importer, `roundtrip.ts`). Met only when both are measured and met; the round-trip bar is an integer comparison.
+ */
+function l6Row(n: Conformance['numberFormat'], round: Probes['roundtrip'], why?: string): LaunchRow {
+  const base = { id: 'L6', area: 'Sheets', criterion: 'Number-format suite: display match; codes survive a round trip', target: '>= 98%; >= 95%' };
+  const displayMet = n.matched * 100 >= 98 * n.cases;
+  const display = `display: ${n.matched} of ${n.cases} cases match (${percent(n.matched, n.cases)}) over ${n.codes} codes`;
+  const r = roundtripStats(round);
+  if (why !== undefined || r.total === 0 || r.total !== n.codes)
+    return { ...base, measured: `${display}; codes that survive a round trip: not measured (${why ?? `${r.total} codes went through the exporter, the table has ${n.codes}`})`, status: 'not measured' };
+  const failed = r.failed.slice(0, NAMED_FAILURES).map((x) => `${x.id} \`${x.code}\` -> ${x.after === null ? 'lost' : `\`${x.after}\``}`);
+  const survived =
+    `codes that survive a round trip (a workbook with the code on a cell, written by the harness, read by the importer, written by the exporter, read and written again; the code is read back from each export): ${r.identical + r.normalised} of ${r.total} (${r.percent}), ` +
+    `${r.identical} identical to the source code (${r.percentIdentical}) and ${r.normalised} by a normalisation (a listed pair the editor's formatter shows the same on every sample value; a change that shows differently is not one); ` +
+    `${r.failed.length === 0 ? 'every code survives' : `${r.failed.length} ${r.failed.length === 1 ? 'does' : 'do'} not survive: ${failed.join('; ')}${r.failed.length > NAMED_FAILURES ? `; ${r.failed.length - NAMED_FAILURES} more` : ''}`}; ` +
+    `[the page of the round trip](number-format-roundtrip.md) lists every code that does not survive and every normalised one`;
+  return { ...base, measured: `${display}; ${survived}`, status: displayMet && r.met ? 'met' : 'not met' };
 }
 
 const SAFETY: Array<{ format: FormatKey; id: string; what: string; rejected: boolean }> = [
@@ -161,7 +184,7 @@ const SAFETY: Array<{ format: FormatKey; id: string; what: string; rejected: boo
   { format: 'docx', id: 'edge-entity-bomb', what: 'DOCX entity bomb', rejected: false },
 ];
 
-function safetyRow(reports: Record<FormatKey, FidelityReport>): LaunchRow {
+function safetyRow(reports: Record<FormatKey, FidelityReport>, probes: Probes): LaunchRow {
   const bad: string[] = [];
   for (const s of SAFETY) {
     const file = reports[s.format].files.find((f) => f.id === s.id);
@@ -172,16 +195,49 @@ function safetyRow(reports: Record<FormatKey, FidelityReport>): LaunchRow {
     if (!ok) bad.push(`${s.what} (${s.format}/${s.id})`);
   }
   const done = SAFETY.length - bad.length;
-  return {
-    id: 'L11',
-    area: 'Sheets/Slides',
-    criterion: 'Safety: bomb, entity, traversal, encrypted and legacy files rejected with a named message under the limits',
-    target: 'all rejected',
-    measured:
-      `${done} of ${SAFETY.length} probes of the corpora end as expected (rejected with a named message, or read without expanding the entities)${bad.length > 0 ? `; not as expected: ${bad.join(', ')}` : ''}; ` +
-      'not in any corpus: a zip bomb for XLSX (a run-time file, `npm run sheets:xlsx-fidelity -- --runtime`) and for PPTX, and a path-traversal package',
-    status: bad.length > 0 ? 'not met' : 'not measured',
-  };
+  const corpus = `${done} of ${SAFETY.length} probes of the corpora end as expected (rejected with a named message, or read without expanding the entities)${bad.length > 0 ? `; not as expected: ${bad.join(', ')}` : ''}`;
+  const base = { id: 'L11', area: 'Sheets/Slides', criterion: 'Safety: bomb, entity, traversal, encrypted and legacy files rejected with a named message under the limits', target: 'all rejected' };
+  const run = probes.safety;
+  const s = safetyStats(run);
+  if (probes.notMeasured !== undefined || !safetyComplete(run) || s.badControls.length > 0)
+    return {
+      ...base,
+      measured: `${corpus}; run-time matrix: not measured (${probes.notMeasured !== undefined ? probes.notMeasured : !safetyComplete(run) ? 'a format or a kind has no cell' : `the control package of ${s.badControls.join(', ')} is refused, so its cells prove nothing`})`,
+      // a corpus probe that failed is a real failure whatever the matrix could not say
+      status: bad.length > 0 ? 'not met' : 'not measured',
+    };
+  const impact = shadowImpact(run);
+  const matrix =
+    `run-time matrix of hostile files built here with a zip writer of the harness's own and read by the real importer of each format with the shipped limits: ${s.kinds} kinds x ${SAFETY_FORMATS.length} formats (${SAFETY_FORMATS.join(', ')}), ${s.applicable} applicable cells and ${s.notApplicable} not applicable (${notApplicable(run)}); ` +
+    `${s.asExpected} of ${s.applicable} end as expected (a named ImportError with a code and a message of the kind, or for the entity files a refusal or a read with no entity in the model), ` +
+    `${s.findings.length === 0 ? 'none read through or refused with an unnamed error' : `${s.findings.length} ${s.findings.length === 1 ? 'does' : 'do'} not: ${s.findings.join(', ')}`}; ` +
+    `controls ${s.controlsOk} of ${s.controls} (a small valid package of each format is read); ${bounds(s)}; ` +
+    (impact === '' ? '' : `${impact}; `) +
+    `files the bar does not name are observed, not judged, and do not change the row (${s.observed} kinds: duplicate names, a symbolic link, a nested zip, 20,000 nested elements, a lone \`..\` entry, a dot-segment name \`./<main part>\`); ` +
+    'every cell in [the page of the safety probes](safety-probes.md)';
+  return { ...base, measured: `${corpus}; ${matrix}`, status: bad.length > 0 || s.findings.length > 0 ? 'not met' : 'met' };
+}
+
+/**
+ * What the probes bound and measured. The bar's second clause (no import over the limits allocates beyond them) is not measured as such:
+ * the probes are held to a constant time and memory bound that is not derived from a shipped limit. The peaks are printed as the step
+ * that holds them, since the exact figures differ from run to run and the page must not.
+ */
+function bounds(s: ReturnType<typeof safetyStats>): string {
+  const time = within(s.slowestMs / 1000, TIME_STEPS_S);
+  const growth = within(s.maxGrowthBytes / (1024 * 1024), GROWTH_STEPS_MB);
+  const held = s.slowestMs <= TIME_BOUND_MS && s.maxGrowthBytes <= MEMORY_BOUND_BYTES;
+  return (
+    `each probe was held to a constant bound of ${TIME_BOUND_MS / 1000} s and ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB of memory growth (not derived from a shipped limit): ${held ? 'all stayed within it' : 'one did not'}; measured, the slowest probe took at most ${time} s and the largest growth was at most ${growth} MB (the exact peaks vary from run to run); ` +
+    'the bar\'s second clause, that no import over the limits allocates beyond them, is not measured beyond that constant bound'
+  );
+}
+
+/** The cells that do not apply, by kind and format, with the reason (the reason is the same for the formats of a kind). */
+function notApplicable(run: Probes['safety']): string {
+  const na = run.cells.filter((c) => c.verdict === 'not-applicable');
+  const kinds = [...new Set(na.map((c) => c.kind))];
+  return kinds.map((k) => `${k} for ${na.filter((c) => c.kind === k).map((c) => c.format).join(' and ')}: ${na.find((c) => c.kind === k)?.detail}`).join('; ');
 }
 
 const pending = (id: string, area: string, criterion: string, target: string, measured: string, next: string): LaunchRow => ({
@@ -238,10 +294,10 @@ export function buildRows(i: Inputs): LaunchRow[] {
     [
       ...docxRows(docx),
       fromHarness(xlsx, 'L4', 'Sheets', '0'),
-      ...conformanceRows(i.conformance, i.functions, l5),
+      ...conformanceRows(i.conformance, i.probes.roundtrip, i.functions, l5, i.probes.notMeasured),
       fromHarness(xlsx, 'L7', 'Sheets', '0 diffs', (f) => (f.roundtrip.diff?.total ?? 0) > 0),
       fromHarness(xlsx, 'L8', 'Sheets', '0 unaccounted; every item in the loss report with its state', (f) => (f.ledger?.unaccounted ?? 0) > 0),
-      safetyRow(i.reports),
+      safetyRow(i.reports, i.probes),
       fromHarness(pptx, 'L12', 'Slides', '0'),
       fromHarness(pptx, 'L13', 'Slides', '0 unaccounted; text parity 100%; mapping >= 95%', (f) => (f.ledger?.unaccounted ?? 0) > 0),
       fromHarness(pptx, 'L14', 'Slides', '0 diffs', (f) => (f.roundtrip.diff?.total ?? 0) > 0),
@@ -284,7 +340,7 @@ export function renderPage(rows: LaunchRow[], audit: LicenceAudit): string {
     'The launch-ready bar of the fidelity plan (section 7.3), as the repository measures it today. It is evidence, not a claim: a row is **met** only when a command in this repository measured it against its target (for the timings: a figure recorded from the benchmark commands), **not met** when it measured and missed (the number is next to the target), **not measured** when this command cannot measure it, and **pending: Bharat** when it needs a real application (Excel, PowerPoint, Word, the Google apps) or a decision that is the maintainer\'s. A script never fills in a pending row.',
     '',
     '- Regenerate: `npm run build && npm run launch:scoreboard -- --write`. Read the table without writing: `npm run launch:scoreboard`.',
-    '- The rows of the three fidelity harnesses (L2, L4, L7, L8, L12 to L14), the conformance tables (L5, L6) and the checks of L11, L19 and L20 are measured by that command on the committed goldens and the committed tables. The timings (L10, L17) are read from `scripts/launch/benchmark-record.json`, which is recorded from the benchmark commands on a shared box; rerun them to refresh it; orders of magnitude only (see [the release notes draft](release-notes-draft.md#performance)).',
+    '- The rows of the three fidelity harnesses (L2, L4, L7, L8, L12 to L14), the conformance tables (L5, L6) and the checks of L11, L19 and L20 are measured by that command on the committed goldens and the committed tables. L6 adds the round trip of every code of the number-format table through the exporter and the importer ([the page of the round trip](number-format-roundtrip.md)), and L11 adds the hostile files it builds at run time and reads through the importer of each format ([the page of the safety probes](safety-probes.md)); both run the built packages (`npm run build` first). The timings (L10, L17) are read from `scripts/launch/benchmark-record.json`, which is recorded from the benchmark commands on a shared box; rerun them to refresh it; orders of magnitude only (see [the release notes draft](release-notes-draft.md#performance)).',
     '- The checks of the release cut are in [the release checklist](release-checklist.md); the ledgers a person fills are `fixtures/xlsx/real-app-checks.md`, `fixtures/pptx/real-app-checks.md` and `fixtures/docx/real-app-checks.md`.',
     '',
     renderScoreboard(rows),
@@ -312,8 +368,34 @@ export interface LaunchIo {
   writeFile(file: string, text: string): void;
   /** The report of a harness run now, as the `--report json` of its command. */
   runHarness(key: FormatKey): FidelityReport;
+  /** The run-time probes now: the output of `scripts/launch/probes.ts`. */
+  runProbes(): Probes;
   /** Run a command in the checkout and give its standard output and exit status. */
   run(command: string, args: string[]): { stdout: string; status: number };
+}
+
+/** The bound on the whole probes child, in ms: the matrix runs in a few seconds and each probe is held to 30 s, so 300 s is far above a healthy run and far below a CI job. */
+export const PROBES_TIMEOUT_MS = 300_000;
+
+/**
+ * Run `scripts/launch/probes.ts` into a fresh temporary file and read the result back (needs `npm run build`). The child is bounded: one
+ * that does not finish in `timeoutMs`, or is killed, gives probes that say they were not measured and why (the rows read 'not measured'),
+ * it never hangs the scoreboard. `spawn` is the process runner (injectable for the tests).
+ */
+export function runProbes(root: string, spawn: typeof spawnSync = spawnSync, timeoutMs: number = PROBES_TIMEOUT_MS): Probes {
+  const dir = mkdtempSync(path.join(tmpdir(), 'launch-probes-'));
+  try {
+    const out = path.join(dir, 'probes.json');
+    // node with the tsx loader, not `npx tsx`: one process, so the kill at the bound reaches the code that is running; its temporary files
+    // (the scratch directory of the probes) go under `dir`, so they are removed with it even when the child is killed
+    const run = spawn(process.execPath, ['--import', 'tsx', 'scripts/launch/probes.ts', '--out', out], { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, timeout: timeoutMs, killSignal: 'SIGKILL', env: { ...process.env, TMPDIR: dir } });
+    if (run.status === null)
+      return { safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: `the run-time probes did not finish (${run.error?.message ?? `killed by ${String(run.signal)}`}; bound ${timeoutMs / 1000} s)` };
+    if (run.status !== 0) throw new Error(`The run-time probes failed (exit ${run.status}); run npm run build first, then npx tsx scripts/launch/probes.ts --out probes.json, to see why:\n${run.stdout}${run.stderr}`);
+    return JSON.parse(readFileSync(out, 'utf8')) as Probes;
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 }
 
 export function realIo(root: string): LaunchIo {
@@ -324,6 +406,7 @@ export function realIo(root: string): LaunchIo {
     readDir: (d) => readdirSync(d),
     writeFile: (f, t) => writeFileSync(f, t),
     runHarness: (key) => runHarness(key, root),
+    runProbes: () => runProbes(root),
     run: (command, args) => {
       const r = spawnSync(command, args, { cwd: root, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
       return { stdout: r.stdout ?? '', status: r.status ?? 1 };
@@ -335,6 +418,8 @@ export interface LaunchArgs {
   check: boolean;
   write: boolean;
   reports: Partial<Record<FormatKey, string>>;
+  /** A file the probes already wrote (`--probes`). */
+  probes?: string;
 }
 
 export function parseLaunchArgs(argv: string[]): LaunchArgs {
@@ -344,6 +429,11 @@ export function parseLaunchArgs(argv: string[]): LaunchArgs {
     const key = arg.replace(/^--/, '') as FormatKey;
     if (arg === '--check') args.check = true;
     else if (arg === '--write') args.write = true;
+    else if (arg === '--probes') {
+      const file = argv[++i];
+      if (!file || file.startsWith('--')) throw new Error('--probes needs the path of a JSON file');
+      args.probes = file;
+    }
     else if (arg.startsWith('--') && KEYS.includes(key)) {
       const file = argv[++i];
       if (!file || file.startsWith('--')) throw new Error(`${arg} needs the path of a JSON report`);
@@ -377,6 +467,7 @@ export function gather(root: string, args: LaunchArgs, io: LaunchIo): Inputs {
   return {
     reports: { xlsx: report('xlsx'), pptx: report('pptx'), docx: report('docx') },
     conformance: readConformance(),
+    probes: args.probes === undefined ? io.runProbes() : (JSON.parse(io.readFile(args.probes)) as Probes),
     licences: auditLicences(runtime, published, JSON.parse(file(BASELINE_PATH)) as string[]),
     loss: reconcileRepository(root),
     benchmarks: parseBenchmarkRecord(file(BENCHMARK_PATH)),
@@ -402,33 +493,42 @@ export function main(argv: string[], root: string, io: LaunchIo): number {
     return 2;
   }
   let rows: LaunchRow[];
-  let page: string;
+  let pages: Array<[string, string]>;
   try {
     const inputs = gather(root, args, io);
     rows = buildRows(inputs);
-    page = renderPage(rows, inputs.licences);
+    pages = [
+      [LAUNCH_PAGE_PATH, renderPage(rows, inputs.licences)],
+      // probes that were not measured have no pages: the rows say so, and a page of nothing is not written
+      ...(inputs.probes.notMeasured === undefined
+        ? ([
+            [SAFETY_PAGE_PATH, renderSafetyPage(inputs.probes.safety)],
+            [ROUNDTRIP_PAGE_PATH, renderRoundtripPage(inputs.probes.roundtrip)],
+          ] as Array<[string, string]>)
+        : []),
+    ];
   } catch (e) {
     io.error((e as Error).message);
     return 2;
   }
-  const target = path.join(root, LAUNCH_PAGE_PATH);
   if (args.check) {
-    let committed: string | null = null;
-    try {
-      committed = io.readFile(target);
-    } catch {
-      // a missing page is as stale as a changed one
-    }
-    if (committed === page) {
-      io.log(`${LAUNCH_PAGE_PATH} is up to date.`);
+    const stale = pages.filter(([file, page]) => {
+      try {
+        return io.readFile(path.join(root, file)) !== page;
+      } catch {
+        return true; // a missing page is as stale as a changed one
+      }
+    });
+    if (stale.length === 0) {
+      io.log(`${pages.map(([file]) => file).join(', ')} are up to date.`);
       return 0;
     }
-    io.error(`${LAUNCH_PAGE_PATH} is stale; run 'npm run launch:scoreboard -- --write' and commit it.`);
+    io.error(`${stale.map(([file]) => file).join(', ')} ${stale.length === 1 ? 'is' : 'are'} stale; run 'npm run launch:scoreboard -- --write' and commit ${stale.length === 1 ? 'it' : 'them'}.`);
     return 1;
   }
   if (args.write) {
-    io.writeFile(target, page);
-    io.log(`Wrote ${LAUNCH_PAGE_PATH}.`);
+    for (const [file, page] of pages) io.writeFile(path.join(root, file), page);
+    io.log(`Wrote ${pages.map(([file]) => file).join(', ')}.`);
     return 0;
   }
   io.log(renderScoreboard(rows));

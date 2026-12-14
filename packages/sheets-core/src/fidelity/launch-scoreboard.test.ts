@@ -1,4 +1,5 @@
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync, type SpawnSyncOptions, type SpawnSyncReturns } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { FidelityReport, ReportFile } from '../../../../scripts/fidelity-core/report';
@@ -38,14 +39,21 @@ import {
   sourceFiles,
 } from '../../../../scripts/launch/loss-ids';
 import { LOSS_CLAIMS } from '../../../../scripts/xlsx-fidelity/loss-claims';
+import type { Probes } from '../../../../scripts/launch/probes';
+import type { CodeResult } from '../../../../scripts/launch/roundtrip';
+import { KINDS, SAFETY_FORMATS, type SafetyCell } from '../../../../scripts/launch/safety';
 import {
   LAUNCH_PAGE_PATH,
+  PROBES_TIMEOUT_MS,
+  ROUNDTRIP_PAGE_PATH,
+  SAFETY_PAGE_PATH,
   buildRows,
   gather,
   main,
   parseLaunchArgs,
   playwrightImages,
   realIo,
+  runProbes,
   renderPage,
   renderScoreboard,
   scenarioGaps,
@@ -363,6 +371,18 @@ describe('conformance', () => {
   });
 });
 
+/** The probes of a clean run: every kind rejected (the entity ones read inertly), every control read, `codes` codes all identical after the round trip. */
+const cleanProbes = (codes = 60): Probes => {
+  const cells: SafetyCell[] = KINDS.flatMap((k) =>
+    SAFETY_FORMATS.map((format): SafetyCell => {
+      const na = (k.id === 'binary-workbook' && format !== 'xlsx') || (k.id === 'traversal-shadow-part-rels' && format === 'docx');
+      return { format, kind: k.id, what: k.what, verdict: na ? 'not-applicable' : k.expect.how === 'inert' ? 'read-inert' : 'rejected', detail: na ? (k.id === 'binary-workbook' ? 'only a workbook has one' : 'no relationships part') : 'done', elapsedMs: 1, growthBytes: 1 };
+    })
+  );
+  const roundtrip: CodeResult[] = Array.from({ length: codes }, (_v, i) => ({ id: i + 1, code: `c${i}`, after: `c${i}`, again: `c${i}`, status: 'identical' }));
+  return { safety: { controls: SAFETY_FORMATS.map((format) => ({ format, ok: true, detail: 'read' })), cells }, roundtrip };
+};
+
 describe('the scoreboard', () => {
   const conformance = (over: Partial<Conformance['formula']> = {}, matchedFormats = 100): Conformance => ({
     formula: { cases: 500, matched: 495, functions: 210, failing: ['A', 'A', 'B'], ...over },
@@ -395,6 +415,7 @@ describe('the scoreboard', () => {
       ]),
     },
     conformance: conformance(),
+    probes: cleanProbes(),
     licences: audit(),
     loss: { missingFromPage: [], missingFromCode: [], codeCount: 10, pageCount: 12 },
     benchmarks: record(),
@@ -543,38 +564,167 @@ describe('the scoreboard', () => {
     expect(byId(inputs({ conformance: conformance({ matched: 400 }) })).L5.status).toBe('not met');
   });
 
-  it('never meets L6 from the display alone', () => {
-    expect(byId(inputs()).L6.status).toBe('not measured');
-    expect(byId(inputs({ conformance: conformance({}, 90) })).L6.status).toBe('not met');
-    expect(byId(inputs()).L6.measured).toContain('display: 100 of 100 cases match (100.0%) over 60 codes');
+  describe('L6', () => {
+    const l6 = (over: Partial<Inputs> = {}) => byId(inputs(over)).L6;
+    const failing = (n: number): CodeResult[] =>
+      cleanProbes().roundtrip.map((r, i) => (i < n ? { ...r, status: 'changed', after: i === 0 ? null : 'other' } : r));
+
+    it('is met when the display and the round trip both are, and prints both halves', () => {
+      const row = l6();
+      expect(row.status).toBe('met');
+      expect(row.measured).toContain('display: 100 of 100 cases match (100.0%) over 60 codes');
+      expect(row.measured).toContain('60 of 60 (100.0%), 60 identical to the source code (100.0%) and 0 by a normalisation');
+      expect(row.measured).toContain('every code survives');
+      expect(row.measured).toContain('[the page of the round trip](number-format-roundtrip.md)');
+    });
+
+    it('is not met when the display is below 98%, even with every code surviving', () => {
+      expect(l6({ conformance: conformance({}, 97) }).status).toBe('not met');
+      expect(l6({ conformance: conformance({}, 98) }).status).toBe('met');
+    });
+
+    it('is not met when the codes that survive are under 95%, and names the codes that do not (id, code, what came back)', () => {
+      const row = l6({ probes: { ...cleanProbes(), roundtrip: failing(4) } });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('56 of 60 (93.3%)');
+      expect(row.measured).toContain('4 do not survive: 1 `c0` -> lost; 2 `c1` -> `other`; 3 `c2` -> `other`; 4 `c3` -> `other`');
+      expect(l6({ probes: { ...cleanProbes(), roundtrip: failing(1) } }).measured).toContain('1 does not survive: 1 `c0` -> lost');
+    });
+
+    it('is met at exactly 95% and not below it', () => {
+      expect(l6({ probes: { ...cleanProbes(20), roundtrip: failing(1).slice(0, 20) }, conformance: { ...conformance(), numberFormat: { cases: 100, matched: 100, codes: 20 } } }).status).toBe('met');
+      expect(l6({ probes: { ...cleanProbes(20), roundtrip: failing(2).slice(0, 20) }, conformance: { ...conformance(), numberFormat: { cases: 100, matched: 100, codes: 20 } } }).status).toBe('not met');
+    });
+
+    it('counts the normalised codes apart from the identical ones', () => {
+      const roundtrip = cleanProbes().roundtrip.map((r, i): CodeResult => (i < 2 ? { ...r, status: 'normalised' } : r));
+      expect(l6({ probes: { ...cleanProbes(), roundtrip } }).measured).toContain('60 of 60 (100.0%), 58 identical to the source code (96.7%) and 2 by a normalisation');
+    });
+
+    it('names at most ten codes and counts the rest', () => {
+      const row = l6({ probes: { ...cleanProbes(), roundtrip: failing(12) } });
+      expect(row.measured).toContain('12 do not survive');
+      expect(row.measured).toContain('; 2 more;');
+      expect(row.measured).not.toContain('11 `c10`');
+    });
+
+    it('is not measured when no code went through the exporter or the count differs from the table, and keeps the display figure', () => {
+      for (const roundtrip of [[], cleanProbes(59).roundtrip]) {
+        const row = l6({ probes: { ...cleanProbes(), roundtrip } });
+        expect(row.status).toBe('not measured');
+        expect(row.measured).toContain('display: 100 of 100 cases match');
+        expect(row.measured).toContain('not measured');
+      }
+    });
   });
 
-  it('checks the safety probes against the reports and never calls the row met while two kinds are not in a corpus', () => {
+  describe('L11', () => {
     const ok = (id: string, rejected: boolean) => file(id, { importError: rejected ? 'a named message' : null });
     const reports = (xlsxFiles: ReportFile[]) => ({
       xlsx: report(xlsxFiles),
       pptx: report([ok('edge-encrypted', true), ok('edge-legacy-ppt', true)]),
       docx: report([ok('edge-zip-bomb', true), ok('edge-entity-bomb', false)]),
     });
-    const good = byId(inputs({ reports: reports([ok('edge-encrypted', true), ok('edge-legacy-xls', true), ok('edge-xml-entities', false)]) }));
-    expect(good.L11.status).toBe('not measured');
-    expect(good.L11.measured).toContain('7 of 7 probes');
-    const bad = byId(
-      inputs({
-        reports: reports([
-          file('edge-encrypted', { importError: '' }),
-          file('edge-legacy-xls', { importError: 'x', importExpectation: 'unexpected-success' }),
-          file('edge-xml-entities', { importError: 'it threw' }),
-        ]),
-      })
-    );
-    expect(bad.L11.status).toBe('not met');
-    expect(bad.L11.measured).toContain('4 of 7 probes');
-    expect(bad.L11.measured).toContain('encrypted XLSX (xlsx/edge-encrypted)');
-    expect(bad.L11.measured).toContain('legacy .xls (xlsx/edge-legacy-xls)');
-    expect(bad.L11.measured).toContain('XLSX with XML entities (xlsx/edge-xml-entities)');
-    const missing = byId(inputs({ reports: reports([]) }));
-    expect(missing.L11.measured).toContain('encrypted XLSX (xlsx/edge-encrypted)');
+    const goodCorpus = reports([ok('edge-encrypted', true), ok('edge-legacy-xls', true), ok('edge-xml-entities', false)]);
+    const withCells = (change: (c: SafetyCell) => SafetyCell): Probes => {
+      const p = cleanProbes();
+      return { ...p, safety: { ...p.safety, cells: p.safety.cells.map(change) } };
+    };
+    const l11 = (over: Partial<Inputs> = {}) => byId(inputs({ reports: goodCorpus, ...over })).L11;
+
+    it('is met when the corpus probes and every applicable cell of the matrix end as expected, and prints the matrix', () => {
+      const row = l11();
+      expect(row.status).toBe('met');
+      expect(row.measured).toContain('7 of 7 probes of the corpora end as expected');
+      expect(row.measured).toContain('19 kinds x 3 formats (xlsx, pptx, docx), 54 applicable cells and 3 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one)');
+      expect(row.measured).toContain('54 of 54 end as expected');
+      expect(row.measured).toContain('none read through or refused with an unnamed error');
+      expect(row.measured).toContain('controls 3 of 3');
+      expect(row.measured).toContain('each probe was held to a constant bound of 30 s and 512 MB of memory growth (not derived from a shipped limit): all stayed within it');
+      expect(row.measured).toContain('the slowest probe took at most 1 s and the largest growth was at most 64 MB');
+      expect(row.measured).toContain("the bar's second clause, that no import over the limits allocates beyond them, is not measured beyond that constant bound");
+      expect(row.measured).toContain('files the bar does not name are observed, not judged, and do not change the row (0 kinds:');
+      expect(row.measured).toContain('[the page of the safety probes](safety-probes.md)');
+    });
+
+    it('is not met when a cell was read through, refused with a wrong or unnamed error, expanded or out of bounds, and lists it by format and kind', () => {
+      for (const verdict of ['read-through', 'wrong-error', 'expanded', 'oversized-model', 'out-of-bounds'] as const) {
+        const row = l11({ probes: withCells((c) => (c.format === 'pptx' && c.kind === 'traversal-dotdot' ? { ...c, verdict } : c)) });
+        expect(row.status).toBe('not met');
+        expect(row.measured).toContain('53 of 54 end as expected');
+        expect(row.measured).toContain(`1 does not: pptx/traversal-dotdot (${verdict})`);
+      }
+      const two = l11({ probes: withCells((c) => (c.kind === 'bomb-total' && c.format !== 'docx' ? { ...c, verdict: 'wrong-error' } : c)) });
+      expect(two.measured).toContain('52 of 54 end as expected');
+      expect(two.measured).toContain('2 do not: xlsx/bomb-total (wrong-error), pptx/bomb-total (wrong-error)');
+    });
+
+    it('prints the peaks as the step that holds them, and says so when a probe went over the bound', () => {
+      const peaks = (elapsedMs: number, growthBytes: number) => l11({ probes: withCells((c) => (c.format === 'xlsx' && c.kind === 'bomb-ratio' ? { ...c, elapsedMs, growthBytes } : c)) });
+      const MB = 1024 * 1024;
+      expect(peaks(4000, 100 * MB).measured).toContain('the slowest probe took at most 5 s and the largest growth was at most 128 MB');
+      expect(peaks(4000, 100 * MB).status).toBe('met');
+      const over = peaks(31_000, 600 * MB);
+      expect(over.measured).toContain('one did not');
+      expect(over.measured).toContain('at most 31 s and the largest growth was at most 513 MB');
+    });
+
+    it('states the full impact of the traversal finding on the row, derived from the shadow cells, and stays not met', () => {
+      const shadow = withCells((c) => (c.kind === 'traversal-shadow' ? { ...c, verdict: 'read-through', detail: 'read; it replaced a real part' } : c.kind === 'traversal-shadow-part-rels' && c.format === 'xlsx' ? { ...c, verdict: 'wrong-error' } : c));
+      const row = l11({ probes: shadow });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('replaced the real part that precedes it in xlsx, pptx, docx (its content reached the model)');
+      expect(row.measured).toContain('a bypass of the part-name check, not a new write capability');
+      expect(row.measured).toContain('xlsx wrong-error');
+      expect(row.measured).toContain('xlsx/traversal-shadow-part-rels (wrong-error)');
+      expect(l11().measured).not.toContain('bypass of the part-name check');
+    });
+
+    it('is not met when a corpus probe does not end as expected, even with a clean matrix', () => {
+      const bad = byId(inputs({ reports: reports([file('edge-encrypted', { importError: '' }), file('edge-legacy-xls', { importError: 'x', importExpectation: 'unexpected-success' }), file('edge-xml-entities', { importError: 'it threw' })]) })).L11;
+      expect(bad.status).toBe('not met');
+      expect(bad.measured).toContain('4 of 7 probes');
+      expect(bad.measured).toContain('encrypted XLSX (xlsx/edge-encrypted)');
+      expect(bad.measured).toContain('legacy .xls (xlsx/edge-legacy-xls)');
+      expect(bad.measured).toContain('XLSX with XML entities (xlsx/edge-xml-entities)');
+      expect(byId(inputs({ reports: reports([]) })).L11.measured).toContain('encrypted XLSX (xlsx/edge-encrypted)');
+    });
+
+    it('is not measured when a control package is refused (its cells prove nothing) or the matrix has a hole', () => {
+      const p = cleanProbes();
+      const control = l11({ probes: { ...p, safety: { ...p.safety, controls: p.safety.controls.map((c) => (c.format === 'docx' ? { ...c, ok: false } : c)) } } });
+      expect(control.status).toBe('not measured');
+      expect(control.measured).toContain('run-time matrix: not measured (the control package of docx is refused, so its cells prove nothing)');
+      const hole = l11({ probes: { ...p, safety: { ...p.safety, cells: p.safety.cells.slice(1) } } });
+      expect(hole.status).toBe('not measured');
+      expect(hole.measured).toContain('a format or a kind has no cell');
+      expect(hole.measured).toContain('7 of 7 probes of the corpora');
+    });
+
+    it('is not measured, with the reason on the row, when the probes child did not finish', () => {
+      const p: Probes = { safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s)' };
+      const row = l11({ probes: p });
+      expect(row.status).toBe('not measured');
+      expect(row.measured).toContain('run-time matrix: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s))');
+      const l6 = byId(inputs({ probes: p })).L6;
+      expect(l6.status).toBe('not measured');
+      expect(l6.measured).toContain('codes that survive a round trip: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s))');
+      expect(l6.measured).toContain('display: ');
+    });
+
+    it('is not measured when the child did not finish, whatever data the probes carry', () => {
+      const row = l11({ probes: { ...cleanProbes(), notMeasured: 'the child was killed' } });
+      expect(row.status).toBe('not measured');
+      expect(row.measured).toContain('run-time matrix: not measured (the child was killed)');
+      expect(byId(inputs({ probes: { ...cleanProbes(), notMeasured: 'the child was killed' } })).L6.status).toBe('not measured');
+    });
+
+    it('stays not met when a corpus probe failed and the matrix could not be read', () => {
+      const p = cleanProbes();
+      const row = l11({ probes: { ...p, safety: { ...p.safety, cells: [] } }, reports: reports([]) });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('run-time matrix: not measured');
+    });
   });
 
   it('meets L19 only when every part holds, and says which does not', () => {
@@ -711,6 +861,9 @@ describe('the command', () => {
       reports: { xlsx: 'a.json', pptx: 'b.json', docx: 'c.json' },
     });
     expect(parseLaunchArgs(['--write']).write).toBe(true);
+    expect(parseLaunchArgs(['--probes', 'p.json']).probes).toBe('p.json');
+    expect(() => parseLaunchArgs(['--probes'])).toThrow('--probes needs the path of a JSON file');
+    expect(() => parseLaunchArgs(['--probes', '--check'])).toThrow('--probes needs the path');
     expect(() => parseLaunchArgs(['--bogus'])).toThrow('Unknown argument: --bogus');
     expect(() => parseLaunchArgs(['--xlsx'])).toThrow('--xlsx needs the path of a JSON report');
     expect(() => parseLaunchArgs(['--xlsx', '--check'])).toThrow('needs the path');
@@ -766,6 +919,7 @@ describe('the command', () => {
         written[f] = t;
       },
       runHarness: (key) => reports[key],
+      runProbes: () => cleanProbes(),
       run: (command, args) =>
         command === 'npm'
           ? { stdout: JSON.stringify({ dependencies: { a: { dependencies: { x: { version: '1.0.0', license: 'MIT' } } } } }), status: 0 }
@@ -781,7 +935,11 @@ describe('the command', () => {
       const jsonFile = path.join(dir, 'x.json');
       writeFileSync(jsonFile, JSON.stringify(report([file('from-file')])));
       const { io } = fakeIo(dir);
-      const inputs = gather(dir, { check: false, write: false, reports: { docx: jsonFile } }, io);
+      const probesFile = path.join(dir, 'probes.json');
+      writeFileSync(probesFile, JSON.stringify(cleanProbes(7)));
+      const inputs = gather(dir, { check: false, write: false, reports: { docx: jsonFile }, probes: probesFile }, io);
+      expect(inputs.probes.roundtrip).toHaveLength(7);
+      expect(gather(dir, { check: false, write: false, reports: { docx: jsonFile } }, io).probes.roundtrip).toHaveLength(60);
       expect(inputs.reports.docx.files[0].id).toBe('from-file');
       expect(inputs.reports.xlsx.scoreboard[0].id).toBe('L4');
       expect(inputs.version).toBe('9.9.9');
@@ -813,21 +971,31 @@ describe('the command', () => {
       const wrote = run(['--write']);
       expect(wrote.code).toBe(0);
       const target = path.join(dir, LAUNCH_PAGE_PATH);
-      expect(Object.keys(wrote.written)).toEqual([target]);
-      expect(wrote.logs).toEqual([`Wrote ${LAUNCH_PAGE_PATH}.`]);
+      const pages = [LAUNCH_PAGE_PATH, SAFETY_PAGE_PATH, ROUNDTRIP_PAGE_PATH];
+      expect(Object.keys(wrote.written)).toEqual(pages.map((p) => path.join(dir, p)));
+      expect(wrote.logs).toEqual([`Wrote ${pages.join(', ')}.`]);
+      expect(wrote.written[path.join(dir, SAFETY_PAGE_PATH)]).toContain('# Launch readiness: safety probes');
+      expect(wrote.written[path.join(dir, ROUNDTRIP_PAGE_PATH)]).toContain('# Launch readiness: number-format codes through a round trip');
 
       const missing = run(['--check']);
       expect(missing.code).toBe(1);
-      expect(missing.errors[0]).toContain('is stale');
+
+      expect(missing.errors[0]).toContain(`${pages.join(', ')} are stale; run 'npm run launch:scoreboard -- --write' and commit them.`);
 
       mkdirSync(path.dirname(target), { recursive: true });
-      writeFileSync(target, wrote.written[target]);
+      for (const [file, text] of Object.entries(wrote.written)) writeFileSync(file, text);
       const current = run(['--check']);
       expect(current.code).toBe(0);
-      expect(current.logs).toEqual([`${LAUNCH_PAGE_PATH} is up to date.`]);
+      expect(current.logs).toEqual([`${pages.join(', ')} are up to date.`]);
 
-      writeFileSync(target, 'old');
-      expect(run(['--check']).code).toBe(1);
+      // each page is checked: one that differs is named alone
+      for (const page of pages) {
+        writeFileSync(path.join(dir, page), 'old');
+        const stale = run(['--check']);
+        expect(stale.code).toBe(1);
+        expect(stale.errors).toEqual([`${page} is stale; run 'npm run launch:scoreboard -- --write' and commit it.`]);
+        writeFileSync(path.join(dir, page), wrote.written[path.join(dir, page)]);
+      }
 
       const bad = run(['--nope']);
       expect(bad.code).toBe(2);
@@ -836,6 +1004,16 @@ describe('the command', () => {
       const broken = run([], { runHarness: () => { throw new Error('the xlsx fidelity run failed'); } });
       expect(broken.code).toBe(2);
       expect(broken.errors).toEqual(['the xlsx fidelity run failed']);
+
+      // probes that were not measured: the launch page says so on both rows, and no page of nothing is written or checked
+      const unmeasured = run(['--write'], { runProbes: () => ({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (bound 300 s)' }) });
+      expect(unmeasured.code).toBe(0);
+      expect(Object.keys(unmeasured.written)).toEqual([path.join(dir, LAUNCH_PAGE_PATH)]);
+      expect(unmeasured.written[path.join(dir, LAUNCH_PAGE_PATH)]).toContain('not measured (the run-time probes did not finish (bound 300 s))');
+
+      const noProbes = run([], { runProbes: () => { throw new Error('the run-time probes failed'); } });
+      expect(noProbes.code).toBe(2);
+      expect(noProbes.errors).toEqual(['the run-time probes failed']);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
@@ -844,6 +1022,59 @@ describe('the command', () => {
   it('the real io runs a harness of the repository', () => {
     expect(realIo(root).runHarness('docx').files.length).toBeGreaterThan(10);
   }, 120_000);
+
+  it('the real io runs the probes of the repository, and says how to see why they failed', () => {
+    const probes = realIo(root).runProbes();
+    expect(probes.safety.cells.length).toBeGreaterThan(40);
+    expect(probes.roundtrip.length).toBeGreaterThan(100);
+    const empty = mkdtempSync(path.join(tmpdir(), 'launch-noprobes-'));
+    try {
+      expect(() => runProbes(empty)).toThrow(/The run-time probes failed \(exit \d+\); run npm run build first/);
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  describe('the child of the probes is bounded', () => {
+    const exited = (status: number | null, extra: Partial<SpawnSyncReturns<string>> = {}): SpawnSyncReturns<string> =>
+      ({ status, signal: null, stdout: '', stderr: '', output: [], pid: 1, ...extra }) as SpawnSyncReturns<string>;
+
+    it('gives the runner a bound of 300 s and a kill, and reads what the child wrote', () => {
+      let given: { command: string; args: string[]; options: SpawnSyncOptions } | undefined;
+      const probes = runProbes(root, ((command: string, args: string[], options: SpawnSyncOptions) => {
+        given = { command, args, options };
+        writeFileSync(args[args.indexOf('--out') + 1], JSON.stringify(cleanProbes(3)));
+        return exited(0);
+      }) as unknown as typeof spawnSync);
+      expect(PROBES_TIMEOUT_MS).toBe(300_000);
+      expect(given?.options).toMatchObject({ cwd: root, timeout: 300_000, killSignal: 'SIGKILL' });
+      expect(given?.command).toBe(process.execPath);
+      // the child's temporary files live under the parent's directory, which is removed with it
+      const tmp = (given?.options.env as Record<string, string>).TMPDIR;
+      expect(path.basename(tmp)).toMatch(/^launch-probes-/);
+      expect(existsSync(tmp)).toBe(false);
+      expect(given?.args.slice(0, 3)).toEqual(['--import', 'tsx', 'scripts/launch/probes.ts']);
+      expect(probes.roundtrip).toHaveLength(3);
+      expect(probes.notMeasured).toBeUndefined();
+    });
+
+    it('turns a child that was timed out or killed into probes that were not measured, with the reason', () => {
+      const timedOut = runProbes(root, (() => exited(null, { signal: 'SIGKILL', error: Object.assign(new Error('spawnSync node ETIMEDOUT'), { code: 'ETIMEDOUT' }) })) as unknown as typeof spawnSync);
+      expect(timedOut).toEqual({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s)' });
+      const killed = runProbes(root, (() => exited(null, { signal: 'SIGTERM' })) as unknown as typeof spawnSync, 5000);
+      expect(killed.notMeasured).toBe('the run-time probes did not finish (killed by SIGTERM; bound 5 s)');
+    });
+
+    it('really ends a child that never settles at the bound (no hang)', () => {
+      const started = Date.now();
+      const never = ((_command: string, _args: string[], options: SpawnSyncOptions) =>
+        spawnSync(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], options)) as unknown as typeof spawnSync;
+      const probes = runProbes(root, never, 400);
+      expect(Date.now() - started).toBeLessThan(10_000);
+      expect(probes.notMeasured).toContain('the run-time probes did not finish (spawnSync');
+      expect(probes.notMeasured).toContain('bound 0.4 s');
+    });
+  });
 
   it('the real io reads, writes, lists and runs', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'launch-io-'));
