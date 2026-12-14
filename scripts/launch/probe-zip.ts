@@ -24,6 +24,10 @@ export interface ZipPart {
   name: string;
   /** The content (inflated); `zeros` makes that many zero bytes, `noise` that many bytes that do not compress (the same every time). */
   data?: Uint8Array | string | { zeros: number } | { noise: number };
+  /** The bytes of the name, as they are in both headers (an overlong UTF-8 form, which `name` cannot spell); `name` is then only a label. */
+  nameBytes?: number[];
+  /** The name in the local header, when it is to differ from `name` (the one in the central directory). */
+  localName?: string;
   /** The size the headers declare, when it is to differ from the real one (a forged header). */
   declaredSize?: number;
   /** The compressed size the headers declare, when it is to differ from the real one. */
@@ -63,7 +67,8 @@ export function buildZip(parts: ZipPart[]): Uint8Array {
   const central: Buffer[] = [];
   let offset = 0;
   for (const part of parts) {
-    const name = Buffer.from(part.name, 'utf8');
+    const name = part.nameBytes === undefined ? Buffer.from(part.name, 'utf8') : Buffer.from(part.nameBytes);
+    const localName = part.localName === undefined ? name : Buffer.from(part.localName, 'utf8');
     const raw = bytesOf(part.data);
     const packed = raw.length === 0 ? Buffer.alloc(0) : deflateRawSync(raw);
     const method = raw.length === 0 ? 0 : 8;
@@ -72,15 +77,15 @@ export function buildZip(parts: ZipPart[]): Uint8Array {
     const packedSize = part.declaredCompressed ?? packed.length;
     const crc = crc32(raw);
     // a fixed DOS time and date (1980-01-01) so the same call gives the same bytes
-    const local = Buffer.from([0x50, 0x4b, 3, 4, ...u16(20), ...u16(flags), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(packedSize), ...u32(size), ...u16(name.length), ...u16(0)]);
+    const local = Buffer.from([0x50, 0x4b, 3, 4, ...u16(20), ...u16(flags), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(packedSize), ...u32(size), ...u16(localName.length), ...u16(0)]);
     central.push(
       Buffer.concat([
         Buffer.from([0x50, 0x4b, 1, 2, ...u16(part.unixMode === undefined ? 20 : 0x314), ...u16(20), ...u16(flags), ...u16(method), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(packedSize), ...u32(size), ...u16(name.length), ...u16(0), ...u16(0), ...u16(0), ...u16(0), ...u32(part.unixMode === undefined ? 0 : (part.unixMode << 16) >>> 0), ...u32(offset)]),
         name,
       ])
     );
-    out.push(local, name, packed);
-    offset += local.length + name.length + packed.length;
+    out.push(local, localName, packed);
+    offset += local.length + localName.length + packed.length;
   }
   const directory = Buffer.concat(central);
   const end = Buffer.from([0x50, 0x4b, 5, 6, ...u16(0), ...u16(0), ...u16(parts.length), ...u16(parts.length), ...u32(directory.length), ...u32(offset), ...u16(0)]);
