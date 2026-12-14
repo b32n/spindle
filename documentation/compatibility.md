@@ -59,8 +59,8 @@ Launch-bar rows the harness measures for this format:
 | Files refused with a named message | 4 (4 as the manifest expects) |
 | Files imported | 35 |
 | Files saved and read again | 35 |
-| …of them with no difference after the round trip | 33 |
-| Differences after the round trip, in all files | 2 |
+| …of them with no difference after the round trip | 35 |
+| Differences after the round trip, in all files | 0 |
 | Files with a problem the harness flags | 0 |
 | Loss items recorded, in all files | 145 |
 | Package parts in the corpus | 1,156 |
@@ -77,7 +77,7 @@ Launch-bar rows the harness measures for this format:
 | L11 | Safety: bomb, entity, traversal, encrypted, legacy files rejected with a named message under the limits | all rejected | the corpus covers the stub files only (the reader rejects them with a named message; the detector reports encrypted: reported, legacy .ppt: reported); the zip bomb, entity, path traversal and other hostile files are built at run time and read through the importer by `npm run launch:scoreboard` (row L11), not by this harness | not-measured |
 | L12 | Corpus and edge: 0 uncaught exceptions; every edge file ends as its manifest says | 0 | 0 of 39 files | met |
 | L13 | Ledger and text: 0 unaccounted package parts on every file (parts of a package the importer refuses by design are counted as refused and reported on their own); text parity 100% (every source text run is in the model); element mapping >= 95% editable or opaque (a count of slide elements) | 0 unaccounted; text parity 100%; mapping >= 95% | 0 of 1156 parts unaccounted in 0 of 39 files (1095 mapped, 32 opaque, 3 dropped); refused 26 parts in 1 file (edge-no-presentation, refused by design); parts mapped (parts read or kept opaque; a count of package parts, not of slide elements): 1127 of 1130 parts (99.7%) with the 26 refused parts left out; 1127 of 1156 (97.5%) counting them as not mapped; text parity 100.0%: 631 of 631 source text runs of 35 files are in the model, 0 runs in the model that the source lacks (read from the model snapshots); element mapping 99.8% (bar >= 95%): 813 of 815 slide elements of 35 files are editable (798) or kept opaque (15); unmapped 2: 2 shape (edge-invalid-xml: 2); worst file edge-invalid-xml at 66.7%; not counted, outside the share, no model (4 files): edge-truncated-zip 0 elements, edge-no-presentation 6 elements, edge-encrypted 0 elements, edge-legacy-ppt 0 elements; the unmapped elements of edge-invalid-xml (1 warning) are warned on import and are not items of the loss report; the source elements are counted from the slide XML by a walker of the harness, not by the importer (shapes, pictures, tables, charts, SmartArt, OLE objects, connectors, content parts, and each group and every element in it; slides only, not layouts, masters or notes); the match is per slide by the count of each element kind, not per element (a dropped shape and an invented one of the same kind on a slide balance), and a picture counts as editable or opaque interchangeably; alternate content is counted once, by the branch the importer's own tree walk takes (2 alternate content blocks on the corpus, 1 with a fallback), so for that choice the count is not independent of the importer | met |
-| L14 | Round trip: counts, positions, text, theme equal; opaque parts hash-identical | 0 diffs | 2 differences in 2 of 35 round-tripped files; 0 failed, 4 skipped (import error) | not-met |
+| L14 | Round trip: counts, positions, text, theme equal; opaque parts hash-identical | 0 diffs | 0 differences in 0 of 35 round-tripped files; 0 failed, 4 skipped (import error) | met |
 
 ### Word (.docx)
 
@@ -164,7 +164,7 @@ One row per feature id (the ids are the ones the import dialog and `ImportLossRe
 
 | Feature | State | Files | Objects | What happens |
 |---|---|---|---|---|
-| `pptx.actions` | approximated | 2 | 3 | kept inert as written (jump to slide, open file) and never run, macros included |
+| `pptx.actions` | approximated | 2 | 3 | kept inert as written and written back unchanged (jump to slide, open file, the name of a macro) and never run or followed; the macro project itself is not kept |
 | `pptx.animations` | kept | 2 | 8 | the animations are stored as written, kept for saving back; the editor does not play or edit them, and the editor will remove an effect whose shape you delete |
 | `pptx.charts` | kept | 4 | 7 | the chart, its workbook and its style parts are stored unchanged, kept for saving back; the editor cannot edit it: a bar, column, line or single-series pie chart is drawn read-only from its cached values where the cache is usable, any othe… |
 | `pptx.customShows` | lost | 1 | 2 | not imported (the PPTX reader does not read this yet) |

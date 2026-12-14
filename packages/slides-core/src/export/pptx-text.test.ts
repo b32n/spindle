@@ -156,6 +156,12 @@ describe('text from the interchange', () => {
     expect(y).not.toHaveProperty('marks');
   });
 
+  it('never turns a macro action into a link mark, so nothing in the editor can follow it', () => {
+    const t = newTextTally();
+    const { richText } = textFromPptx(body([para([run('m', { link: { kind: 'action', target: 'ppaction://macro?name=Module1.Hello' } })])]), t);
+    expect(JSON.stringify(richText)).not.toMatch(/ppaction|"link"|href/);
+  });
+
   it('keeps slide number and date fields, other fields as text, and splits a paragraph at a line break', () => {
     const t = newTextTally();
     const { richText } = textFromPptx(

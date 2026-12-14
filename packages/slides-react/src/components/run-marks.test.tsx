@@ -258,3 +258,44 @@ describe('insertField', () => {
     expect(f.content).toBeUndefined();
   });
 });
+
+describe('a macro action link kept as data', () => {
+  const macro = 'ppaction://macro?name=Module1.Hello';
+  const linked = doc(run('Run it', [{ type: 'link', attrs: { href: macro } }]));
+
+  // The tree of elements the component returns, before any DOM: every prop of every element in it.
+  const props = (node: unknown, out: Array<Record<string, unknown>> = []): Array<Record<string, unknown>> => {
+    if (Array.isArray(node)) node.forEach((n) => props(n, out));
+    else if (React.isValidElement(node)) {
+      const p = node.props as Record<string, unknown>;
+      out.push(p);
+      props(p.children, out);
+    }
+    return out;
+  };
+
+  it('is drawn as plain text: no anchor, no address, no target', () => {
+    const html = render(linked);
+    expect(html).toContain('Run it');
+    expect(html).not.toMatch(/<a[ >]|href=|target=|ppaction|macro/i);
+  });
+
+  it('has no click handler and no address anywhere in the rendered tree, so a click does nothing', () => {
+    const spy = jest.spyOn(React, 'useContext').mockReturnValue(null);
+    try {
+      const Impl = (StaticRichText as unknown as { type: (p: { doc: RichTextDoc; theme: typeof theme }) => React.ReactElement }).type;
+      const all = props(Impl({ doc: linked, theme }));
+      expect(all.length).toBeGreaterThan(0);
+      for (const p of all) {
+        expect(Object.keys(p).filter((k) => /^on[A-Z]|^href$/.test(k))).toEqual([]);
+        expect(JSON.stringify(Object.values(p).filter((v) => typeof v === 'string'))).not.toMatch(/ppaction/i);
+      }
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('is still drawn with an address when the link is a navigable one (the policy is the allow-list, not a blanket)', () => {
+    expect(render(doc(run('x', [{ type: 'link', attrs: { href: 'https://e.com' } }])))).toMatch(/<a [^>]*href="https:\/\/e\.com"/);
+  });
+});

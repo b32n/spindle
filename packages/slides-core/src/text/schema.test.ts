@@ -160,3 +160,15 @@ describe('K3c run marks and fields', () => {
     expect(parse(dom('nope', 'date'))).toEqual({ kind: 'footer', format: 'date' });
   });
 });
+
+describe('slidesSchema link policy and a macro action', () => {
+  const toDOM = (href: string) => {
+    const mark = slidesSchema.marks.link.create({ href });
+    return (slidesSchema.marks.link.spec.toDOM as (m: typeof mark, inline: boolean) => unknown)(mark, false) as [string, Record<string, string>, number];
+  };
+
+  it('refuses ppaction:// and file: targets as an address, in any case or with control characters', () => {
+    for (const href of ['ppaction://macro?name=Module1.Hello', 'PPACTION://macro?name=A', 'pp\taction://macro?name=A', 'file:///tmp/x']) expect(toDOM(href)[1].href).toBe('');
+    expect(toDOM('https://example.com')[1].href).toBe('https://example.com');
+  });
+});

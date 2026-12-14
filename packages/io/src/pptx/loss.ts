@@ -244,7 +244,7 @@ async function detect(bytes: Uint8Array, options: DetectPptxLossOptions, items: 
   addTally('pptx.equations', 'equation(s)', t.equations, NOT_IMPORTED, true);
   addFull('pptx.signatures', 'digital signature(s)', countParts(/^_xmlsignatures\/[^/]+\.xml$/), 'lost: signatures are not kept, and any edit would invalidate them anyway');
   addFull('pptx.externalLinks', 'external link target(s) (web pages, files, linked media)', externalLinks, 'approximated: http, https, mailto and tel links are kept and any other scheme is dropped; linked files and media are never fetched', t.externalLinks.where);
-  addTally('pptx.actions', 'action hyperlink(s) (jump to slide, run macro, open file)', t.actions, 'approximated: kept inert as written (jump to slide, open file) and never run, macros included', true);
+  addTally('pptx.actions', 'action hyperlink(s) (jump to slide, run macro, open file)', t.actions, 'approximated: kept inert as written and written back unchanged (jump to slide, open file, the name of a macro) and never run or followed; the macro project itself is not kept', true);
 
   // ---- package ------------------------------------------------------------
   if (presentation) {

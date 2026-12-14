@@ -86,8 +86,12 @@ export interface WriteContext {
   opaque?: OpaqueEmitter;
 }
 
-/** The actions the editor understands; others (macros, programs) are not written, and a `file:` target is never made a live link. */
-const ACTIONS = /^ppaction:\/\/(hlinksldjump|hlinkshowjump|hlinkfile)(\?|$)/i;
+/**
+ * The actions written back as read: jumps and a file link, and a macro action, which is only data here (the editor never runs,
+ * follows or offers it, and the macro project is never written). Other actions (programs) are not written, and a `file:` target
+ * is never made a live link.
+ */
+const ACTIONS = /^ppaction:\/\/(hlinksldjump|hlinkshowjump|hlinkfile|macro)(\?|$)/i;
 
 /** The `a:hlinkClick` of a link, or an empty string when the link cannot be written (an address the editor's link rules do not allow). */
 export function hlinkXml(link: PptxLink | undefined, ctx: WriteContext): string {
