@@ -17,7 +17,14 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
       HOME: /root
-    timeout-minutes: 30
+    # The job limit covers 'Initialize containers' (pulling the image and starting the container).
+    # Over the 150 runs of 11-14 Dec 2026 that step took 0.4 min at the median and 0.5 at p90, but
+    # 15 of 916 container jobs took 10 to 27 min (max 26.8), all between 13:32 and 18:57 UTC on
+    # 14 Dec; eight shards were then cancelled at the old 30 min limit with no test failing. A
+    # shard's Playwright step takes 11.4 min at the median and 18.0 at the longest (shard 4), so
+    # 50 min covers the worst init seen plus the longest tests. The step limit below keeps a hung
+    # test failing at 25 min (7 min over the longest healthy step), whatever the job limit.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -42,6 +49,10 @@ jobs:
       # playwright.config.ts: a test that only passes on a retry fails its shard.
       - name: Run Playwright (shard ${{ matrix.shard }}/4)
         run: npx playwright test --shard=${{ matrix.shard }}/4
+        timeout-minutes: 25
+      # overwrite: a rerun of one shard replaces that shard's blob from the earlier attempt.
+      # Without it both artifacts exist under one name and 'Merge reports' downloads the
+      # earlier attempt's blob, so a clean rerun is reported with the first attempt's flaky tests.
       - name: Upload blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
@@ -49,6 +60,7 @@ jobs:
           name: blob-report-${{ matrix.shard }}
           path: blob-report
           retention-days: 7
+          overwrite: true
       - name: Upload traces, screenshots and videos (failures)
         if: failure()
         uses: actions/upload-artifact@v7
@@ -56,6 +68,7 @@ jobs:
           name: e2e-failure-artifacts-${{ matrix.shard }}
           path: e2e/.results
           include-hidden-files: true
+          overwrite: true
           retention-days: 7
           if-no-files-found: ignore
 
@@ -69,7 +82,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
       HOME: /root
-    timeout-minutes: 20
+    # Init of this job took up to 16.8 min on 14 Dec (see the shard job above); the project itself
+    # runs 0.3 min (job 1.2 min at p90), so 35 min covers an init as slow as the worst seen.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -83,6 +98,7 @@ jobs:
           npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
       - name: Run the visual project
         run: npx playwright test --project=visual
+        timeout-minutes: 10
         env:
           PW_VISUAL: '1'
       - name: Upload blob report
@@ -92,6 +108,7 @@ jobs:
           name: blob-report-visual
           path: blob-report
           retention-days: 7
+          overwrite: true
       # A mismatch leaves *-actual.png / *-diff.png under e2e/.results; a missing baseline is written
       # straight to e2e/visual/__screenshots__. Either way, copy the new PNG over
       # e2e/visual/__screenshots__/<name>.png to accept it (see docs/testing).
@@ -147,7 +164,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
       HOME: /root
-    timeout-minutes: 20
+    # Init of this job took 20.0 min once on 14 Dec (cancelled at the old 20 min limit); the @smoke
+    # step runs 0.8 min (1.1 at the longest) and the whole job 1.7 min (5.7 at the longest).
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -162,6 +181,7 @@ jobs:
       - run: npm run build:demos
       - name: Run @smoke against the production builds
         run: npx playwright test --grep @smoke --project=chromium
+        timeout-minutes: 10
         env:
           PW_TARGET: preview
       - name: Upload traces, screenshots and videos (failures)
