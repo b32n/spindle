@@ -1,8 +1,8 @@
-import { test, expect, type Page } from '@playwright/test';
+import { test, expect } from '@playwright/test';
 import { SheetsPage } from '../support/sheets';
 import { DocsPage } from '../support/docs';
 import { SlidesPage } from '../support/slides';
-import { trackExternalRequests } from '../support/fonts';
+import { settleNetwork, trackExternalRequests } from '../support/fonts';
 
 // With default settings Spindle may talk to exactly one non-local host: the font mirror it
 // names as its default (fonts.b32n.io, see documentation/fonts.md). Anything else is a leak.
@@ -13,13 +13,8 @@ async function expectOnlyDefaultMirror(external: string[]): Promise<void> {
   expect(external.filter((u) => !u.startsWith(DEFAULT_MIRROR))).toEqual([]);
 }
 
-/** Give any late request (images, fonts, beacons) a full render cycle to show up. */
-async function settle(page: Page): Promise<void> {
-  await page.evaluate(
-    () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
-  );
-  await page.waitForLoadState('networkidle');
-}
+/** Give any late request (images, fonts, beacons) a full render cycle and a quiet window to show up. */
+const settle = settleNetwork;
 
 test.describe('privacy: no third-party network with default settings', () => {
   test('P-NET-01 sheets: loading, the font picker and dialogs only ever reach the default font mirror', async ({

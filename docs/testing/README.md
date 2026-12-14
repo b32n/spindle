@@ -210,3 +210,9 @@ Spindle must not talk to a third party on its own. Two checks enforce it:
   allow-list in `scripts/check-no-network.mjs`. A documented, opt-in exception carries a `// network-allow: <reason>` comment.
 - `e2e/privacy/no-third-party.spec.ts` (P-NET-*): loads each demo with default settings, exercises fonts and insert dialogs, and fails on any
   request that leaves localhost except the default font mirror (`fonts.b32n.io`); with `fontSource: local` any external request fails.
+  The specs end on `settleNetwork` (`e2e/support/fonts.ts`, self-tested by `e2e/privacy/settle-network.spec.ts`): every request
+  that started has finished and none started for 500 ms. It replaces `waitForLoadState('networkidle')`
+  (Playwright's frame-level idle timer). Diagnosis: on Firefox under CPU load (8 busy loops, 4 workers) that timer did not fire within
+  30 s in a share of runs (P-NET-05 failed 11/20, P-NET-04 1/20), while Playwright's own `request` / `requestfinished` events showed
+  nothing in flight and the page was loaded (`readyState` complete). The reason is not confirmed. The helper counts the same request
+  events that fill the `external` list, so the privacy assertions are unchanged.
