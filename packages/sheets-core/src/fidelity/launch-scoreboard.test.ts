@@ -60,6 +60,7 @@ import {
   type Inputs,
   type LaunchIo,
 } from '../../../../scripts/launch/scoreboard';
+import { SHIPPED as FIXTURE_LIMITS } from '../test-support/launch-limits';
 
 import { xlsxScoreboard } from '../../../../scripts/xlsx-fidelity/report';
 
@@ -371,15 +372,17 @@ describe('conformance', () => {
   });
 });
 
-const SHIPPED = { maxPackageBytes: 100 * 1024 * 1024, maxEntries: 20_000, maxTotalBytes: 1024 * 1024 * 1024, maxPartBytes: 500 * 1024 * 1024, maxXmlPartBytes: 256 * 1024 * 1024, maxRatio: 200, ratioFloorBytes: 16 * 1024 * 1024 };
+/** The 35 limits the importers ship: the 7 of the safe zip and the 28 of the XLSX reader. */
+const SHIPPED = FIXTURE_LIMITS;
+const XLSX_ONLY = 'a budget of the XLSX reader: not read by the other importers';
 
 /** The probes of a clean run: every kind rejected (the entity ones read inertly), every control read, `codes` codes all identical after the round trip. */
 const cleanProbes = (codes = 60): Probes => {
   const cells: SafetyCell[] = KINDS.flatMap((k) =>
     SAFETY_FORMATS.map((format): SafetyCell => {
-      const na = (k.id === 'binary-workbook' && format !== 'xlsx') || (k.id === 'traversal-shadow-part-rels' && format === 'docx');
+      const na = (k.id === 'binary-workbook' && format !== 'xlsx') || (k.id === 'traversal-shadow-part-rels' && format === 'docx') || (k.id.startsWith('budget-') && format !== 'xlsx');
       const bound = k.memory === undefined ? { bytes: 64 * 1024 * 1024, basis: 'a constant of 64 MB (this file exceeds no limit)' } : k.memory(SHIPPED);
-      return { format, kind: k.id, what: k.what, verdict: na ? 'not-applicable' : k.expect.how === 'reject' ? 'rejected' : 'read-inert', detail: na ? (k.id === 'binary-workbook' ? 'only a workbook has one' : 'no relationships part') : 'done', elapsedMs: 1, growthBytes: 1, allowedBytes: na ? 0 : bound.bytes, basis: na ? '' : bound.basis };
+      return { format, kind: k.id, what: k.what, verdict: na ? 'not-applicable' : k.expect.how === 'reject' ? 'rejected' : k.expect.how === 'cut' ? 'cut' : 'read-inert', detail: na ? (k.id === 'binary-workbook' ? 'only a workbook has one' : k.id.startsWith('budget-') ? XLSX_ONLY : 'no relationships part') : 'done', elapsedMs: 1, growthBytes: 1, allowedBytes: na ? 0 : bound.bytes, basis: na ? '' : bound.basis };
     })
   );
   const roundtrip: CodeResult[] = Array.from({ length: codes }, (_v, i) => ({ id: i + 1, code: `c${i}`, after: `c${i}`, again: `c${i}`, status: 'identical' }));
@@ -639,8 +642,9 @@ describe('the scoreboard', () => {
       const row = l11();
       expect(row.status).toBe('met');
       expect(row.measured).toContain('7 of 7 probes of the corpora end as expected');
-      expect(row.measured).toContain('37 kinds x 3 formats (xlsx, pptx, docx), 108 applicable cells and 3 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one)');
-      expect(row.measured).toContain('108 of 108 end as expected');
+      expect(row.measured).toContain(`65 kinds x 3 formats (xlsx, pptx, docx), 136 applicable cells and 59 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one; 28 kinds (budget-maxTotalCells to budget-maxImageTotalPixels) for pptx and docx: ${XLSX_ONLY})`);
+      expect(row.measured).toContain('136 of 136 end as expected');
+      expect(row.measured).toContain('or for the reader budgets a cut that the reader reports and a result within the limit');
       expect(row.measured).toContain('none read through or refused with an unnamed error');
       expect(row.measured).toContain('controls 3 of 3');
       expect(row.measured).toContain("each probe's memory growth is held to a bound, and a probe that exceeds a shipped limit or sits at one is held to one derived from that limit");
@@ -648,9 +652,11 @@ describe('the scoreboard', () => {
       expect(row.measured).toContain('bomb-total: 1/16 of the total size limit (1024 MB), plus 32 MB for the runtime');
       expect(row.measured).toContain('bomb-part-size: 1/16 of the part size limit (500 MB), plus 32 MB for the runtime');
       expect(row.measured).toContain('entries-at-limit: 4 KB for each of the 20000 entries read, plus 32 MB for the runtime');
-      expect(row.measured).toContain('every other probe (a small file that exceeds no limit) is held to a constant 64 MB, and every probe to 30 s; all stayed within their bounds');
-      expect(row.measured).toContain('clause 1 (108 of 108 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is evidenced');
-      expect(row.measured).toContain('clause 2 (no import over the limits allocates beyond them): 7 of 7 shipped limits are probed (maxPackageBytes, maxEntries, maxTotalBytes, maxPartBytes, maxXmlPartBytes, maxRatio, ratioFloorBytes)');
+      expect(row.measured).toContain('every other probe (a small file that exceeds no limit) is held to a constant 64 MB, and every probe to 30 s (90 s for a reader budget, which reads a file of up to a hundred megabytes of XML); all stayed within their bounds');
+      expect(row.measured).toContain('clause 1 (136 of 136 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is evidenced');
+      expect(row.measured).toContain(`clause 2 (no import over the limits allocates beyond them): 35 of 35 shipped limits are probed (${Object.keys(SHIPPED).join(', ')})`);
+      expect(row.measured).not.toContain('are not:');
+      expect(row.measured).toContain('budget-maxTotalCells: 5000000 cells at 512 bytes for each');
       expect(row.next).toBeUndefined();
       expect(row.measured).not.toContain('not derived from a shipped limit');
       expect(row.measured).toContain('files the bar does not name are observed, not judged, and do not change the row (0 kinds:');
@@ -661,14 +667,15 @@ describe('the scoreboard', () => {
 
     it('is not met while a shipped limit has no probe, with the numbers and the measurement that is next, and met again when every limit is probed', () => {
       const p = cleanProbes();
-      const more = { ...SHIPPED, maxTotalCells: 5_000_000, maxSheets: 1_000, maxImagePixels: 25_000_000 };
+      const more = { ...SHIPPED, maxBrandNew: 1, maxAnotherNew: 2 };
       const row = l11({ probes: { ...p, safety: { ...p.safety, limits: more } } });
       expect(row.status).toBe('not met');
-      expect(row.measured).toContain('108 of 108 end as expected');
-      expect(row.measured).toContain('clause 1 (108 of 108 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is evidenced');
-      expect(row.measured).toContain('7 of 10 shipped limits are probed (maxPackageBytes, maxEntries, maxTotalBytes, maxPartBytes, maxXmlPartBytes, maxRatio, ratioFloorBytes), 3 are not: maxTotalCells, maxSheets, maxImagePixels');
+      expect(row.measured).toContain('136 of 136 end as expected');
+      expect(row.measured).toContain('clause 1 (136 of 136 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is evidenced');
+      expect(row.measured).toContain('35 of 37 shipped limits are probed (');
+      expect(row.measured).toContain('), 2 are not: maxBrandNew, maxAnotherNew');
       expect(row.next).toContain('L11-READER-BUDGET-PROBES: one over-limit probe per reader-budget family');
-      expect(row.next).toContain('3 limits unprobed');
+      expect(row.next).toContain('2 limits unprobed');
       expect(row.next).toContain('memory bound derived from the limit it exceeds');
       // the same fixture with the list of the limits the probes cover is met
       expect(l11({ probes: p }).status).toBe('met');
@@ -678,22 +685,32 @@ describe('the scoreboard', () => {
       const bad = withCells((c) => (c.format === 'pptx' && c.kind === 'traversal-dotdot' ? { ...c, verdict: 'read-through' } : c));
       const row = l11({ probes: bad });
       expect(row.status).toBe('not met');
-      expect(row.measured).toContain('clause 1 (107 of 108 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is not evidenced');
+      expect(row.measured).toContain('clause 1 (135 of 136 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is not evidenced');
       expect(row.next).toBeUndefined();
-      const both = l11({ probes: { ...bad, safety: { ...bad.safety, limits: { ...SHIPPED, maxSheets: 1 } } } });
+      const both = l11({ probes: { ...bad, safety: { ...bad.safety, limits: { ...SHIPPED, maxBrandNew: 1 } } } });
       expect(both.status).toBe('not met');
       expect(both.next).toBeUndefined();
+    });
+
+    it('says which probed limit has a cell failing, on the row, and not for limits whose cells all ended as expected', () => {
+      const bad = withCells((c) => (c.format === 'xlsx' && c.kind === 'budget-maxRows' ? { ...c, verdict: 'out-of-bounds' } : c));
+      const row = l11({ probes: bad });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('35 of 35 shipped limits are probed (');
+      expect(row.measured).toContain('), of which probed with the cell failing: maxRows');
+      expect(row.measured).toContain('1 does not: xlsx/budget-maxRows (out-of-bounds)');
+      expect(l11().measured).not.toContain('cell failing');
     });
 
     it('is not met when a cell was read through, refused with a wrong or unnamed error, expanded or out of bounds, and lists it by format and kind', () => {
       for (const verdict of ['read-through', 'wrong-error', 'expanded', 'oversized-model', 'out-of-bounds'] as const) {
         const row = l11({ probes: withCells((c) => (c.format === 'pptx' && c.kind === 'traversal-dotdot' ? { ...c, verdict } : c)) });
         expect(row.status).toBe('not met');
-        expect(row.measured).toContain('107 of 108 end as expected');
+        expect(row.measured).toContain('135 of 136 end as expected');
         expect(row.measured).toContain(`1 does not: pptx/traversal-dotdot (${verdict})`);
       }
       const two = l11({ probes: withCells((c) => (c.kind === 'bomb-total' && c.format !== 'docx' ? { ...c, verdict: 'wrong-error' } : c)) });
-      expect(two.measured).toContain('106 of 108 end as expected');
+      expect(two.measured).toContain('134 of 136 end as expected');
       expect(two.measured).toContain('2 do not: xlsx/bomb-total (wrong-error), pptx/bomb-total (wrong-error)');
     });
 
@@ -707,12 +724,20 @@ describe('the scoreboard', () => {
       expect(row.measured).toContain('one did not');
     });
 
-    it('is not measured when the probes were not given the shipped limits (no bound is then derived from one)', () => {
+    it('is not measured when the probes were not given the shipped limits, or an empty list of them (no bound is then derived from one, and nothing is left unprobed in a list of nothing)', () => {
       const p = cleanProbes();
       const { limits: _limits, ...safety } = p.safety;
       const row = l11({ probes: { ...p, safety } });
       expect(row.status).toBe('not measured');
-      expect(row.measured).toContain('run-time matrix: not measured (the probes were not given the shipped limits, so no bound is derived from one)');
+      expect(row.measured).toContain('run-time matrix: not measured (the probes were not given the shipped limits (none, or an empty list), so no bound is derived from one and no limit is counted)');
+      // an empty list reads the same, never met (0 of 0 would leave nothing unprobed)
+      const empty = l11({ probes: { ...p, safety: { ...p.safety, limits: {} as typeof SHIPPED } } });
+      expect(empty.status).toBe('not measured');
+      expect(empty.measured).toContain('not measured (the probes were not given the shipped limits (none, or an empty list)');
+      expect(empty.next).toBeUndefined();
+      // a corpus probe that failed is still a failure of the row
+      const bad = byId(inputs({ reports: reports([file('edge-encrypted', { importError: '' }), file('edge-legacy-xls', { importError: 'x' }), file('edge-xml-entities', { importError: null })]), probes: { ...p, safety: { ...p.safety, limits: {} as typeof SHIPPED } } })).L11;
+      expect(bad.status).toBe('not met');
     });
 
     it('states the full impact of the traversal finding on the row, derived from the shadow cells, and stays not met', () => {
@@ -748,13 +773,13 @@ describe('the scoreboard', () => {
     });
 
     it('is not measured, with the reason on the row, when the probes child did not finish', () => {
-      const p: Probes = { safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s)' };
+      const p: Probes = { safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 600 s)' };
       const row = l11({ probes: p });
       expect(row.status).toBe('not measured');
-      expect(row.measured).toContain('run-time matrix: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s))');
+      expect(row.measured).toContain('run-time matrix: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 600 s))');
       const l6 = byId(inputs({ probes: p })).L6;
       expect(l6.status).toBe('not measured');
-      expect(l6.measured).toContain('codes that survive a round trip: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s))');
+      expect(l6.measured).toContain('codes that survive a round trip: not measured (the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 600 s))');
       expect(l6.measured).toContain('display: ');
     });
 
@@ -1057,10 +1082,10 @@ describe('the command', () => {
       expect(broken.errors).toEqual(['the xlsx fidelity run failed']);
 
       // probes that were not measured: the launch page says so on both rows, and no page of nothing is written or checked
-      const unmeasured = run(['--write'], { runProbes: () => ({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (bound 300 s)' }) });
+      const unmeasured = run(['--write'], { runProbes: () => ({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (bound 600 s)' }) });
       expect(unmeasured.code).toBe(0);
       expect(Object.keys(unmeasured.written)).toEqual([path.join(dir, LAUNCH_PAGE_PATH)]);
-      expect(unmeasured.written[path.join(dir, LAUNCH_PAGE_PATH)]).toContain('not measured (the run-time probes did not finish (bound 300 s))');
+      expect(unmeasured.written[path.join(dir, LAUNCH_PAGE_PATH)]).toContain('not measured (the run-time probes did not finish (bound 600 s))');
 
       const noProbes = run([], { runProbes: () => { throw new Error('the run-time probes failed'); } });
       expect(noProbes.code).toBe(2);
@@ -1090,15 +1115,15 @@ describe('the command', () => {
     const exited = (status: number | null, extra: Partial<SpawnSyncReturns<string>> = {}): SpawnSyncReturns<string> =>
       ({ status, signal: null, stdout: '', stderr: '', output: [], pid: 1, ...extra }) as SpawnSyncReturns<string>;
 
-    it('gives the runner a bound of 300 s and a kill, and reads what the child wrote', () => {
+    it('gives the runner a bound of 600 s and a kill, and reads what the child wrote', () => {
       let given: { command: string; args: string[]; options: SpawnSyncOptions } | undefined;
       const probes = runProbes(root, ((command: string, args: string[], options: SpawnSyncOptions) => {
         given = { command, args, options };
         writeFileSync(args[args.indexOf('--out') + 1], JSON.stringify(cleanProbes(3)));
         return exited(0);
       }) as unknown as typeof spawnSync);
-      expect(PROBES_TIMEOUT_MS).toBe(300_000);
-      expect(given?.options).toMatchObject({ cwd: root, timeout: 300_000, killSignal: 'SIGKILL' });
+      expect(PROBES_TIMEOUT_MS).toBe(600_000);
+      expect(given?.options).toMatchObject({ cwd: root, timeout: 600_000, killSignal: 'SIGKILL' });
       expect(given?.command).toBe(process.execPath);
       // the child's temporary files live under the parent's directory, which is removed with it
       const tmp = (given?.options.env as Record<string, string>).TMPDIR;
@@ -1111,7 +1136,7 @@ describe('the command', () => {
 
     it('turns a child that was timed out or killed into probes that were not measured, with the reason', () => {
       const timedOut = runProbes(root, (() => exited(null, { signal: 'SIGKILL', error: Object.assign(new Error('spawnSync node ETIMEDOUT'), { code: 'ETIMEDOUT' }) })) as unknown as typeof spawnSync);
-      expect(timedOut).toEqual({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 300 s)' });
+      expect(timedOut).toEqual({ safety: { controls: [], cells: [] }, roundtrip: [], notMeasured: 'the run-time probes did not finish (spawnSync node ETIMEDOUT; bound 600 s)' });
       const killed = runProbes(root, (() => exited(null, { signal: 'SIGTERM' })) as unknown as typeof spawnSync, 5000);
       expect(killed.notMeasured).toBe('the run-time probes did not finish (killed by SIGTERM; bound 5 s)');
     });

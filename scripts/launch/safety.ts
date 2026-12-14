@@ -24,6 +24,8 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import v8 from 'node:v8';
 import vm from 'node:vm';
+import { BUDGETS, type KeptName } from './probe-budgets';
+import { content, NS_DRAW, NS_MAIN, NS_OD, NS_PRES, NS_WORD, rels, XML } from './probe-package';
 import { buildOle, buildZip, manyEntries, type ZipPart } from './probe-zip';
 
 export type SafetyFormat = 'xlsx' | 'pptx' | 'docx';
@@ -33,6 +35,10 @@ export const SAFETY_FORMATS: SafetyFormat[] = ['xlsx', 'pptx', 'docx'];
 export interface ImportOutcome {
   /** The model the importer produced, as text (JSON), to look for entity content in. */
   model: string;
+  /** What the reader reported cutting (the loss items of the import limits: label and count), for the reader-budget kinds. */
+  cuts?: Array<{ label: string; count: number }>;
+  /** What the result held, counted from it, for the reader-budget kinds (see `KeptName`). */
+  kept?: Partial<Record<KeptName, number>>;
 }
 
 /** The real importer of a format: resolves with its result, rejects with what it threw. */
@@ -74,23 +80,6 @@ const mb = (n: number): string => `${Math.round((n / MB) * 10) / 10} MB`;
 const plus = (bytes: number, basis: string): MemoryBound => ({ bytes: bytes + SLACK_BYTES, basis: `${basis}, plus ${mb(SLACK_BYTES)} for the runtime` });
 
 // ---- the base packages (the smallest valid package each importer reads) --------------------------------------------------
-
-const XML = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
-const NS_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
-const NS_OD = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
-const NS_CT = 'http://schemas.openxmlformats.org/package/2006/content-types';
-const NS_MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
-const NS_PRES = 'http://schemas.openxmlformats.org/presentationml/2006/main';
-const NS_DRAW = 'http://schemas.openxmlformats.org/drawingml/2006/main';
-const NS_WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
-
-const content = (overrides: Array<[string, string]>): string =>
-  `${XML}<Types xmlns="${NS_CT}"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>${overrides
-    .map(([part, type]) => `<Override PartName="/${part}" ContentType="${type}"/>`)
-    .join('')}</Types>`;
-
-const rels = (items: Array<[string, string, string]>): string =>
-  `${XML}<Relationships xmlns="${NS_REL}">${items.map(([id, type, target]) => `<Relationship Id="${id}" Type="${NS_OD}/${type}" Target="${target}"/>`).join('')}</Relationships>`;
 
 /** The main part of a format's base package, with the text the entity probes put their reference in. */
 function mainPart(format: SafetyFormat, doctype: string, text: string): string {
@@ -169,14 +158,22 @@ export type SafetyKindId =
   | 'encrypted-entry'
   | 'legacy-binary'
   | 'binary-workbook'
-  | 'truncated';
+  | 'truncated'
+  /** A file over one reader budget (`budget-maxTotalCells`): one for each limit that is not the safe zip's. */
+  | `budget-${string}`;
 
 /** What counts as the right end of a kind. */
 export type Expect =
   | { how: 'reject'; codes: string[]; says: RegExp }
   | { how: 'inert' }
   /** A file at a limit, which is within it: it must be read (a refusal is a finding), and within its memory bound. */
-  | { how: 'accept' };
+  | { how: 'accept' }
+  /**
+   * A file over a budget that degrades by design: the reader must read it, cut what is over the limit and say so (a loss item with this label),
+   * and what the result holds must not pass the limits named (each count of `kept` against its shipped limit). A refusal, or an error that is
+   * not an `ImportError`, is a finding.
+   */
+  | { how: 'cut'; label: string; kept: Array<{ name: KeptName; limit: string }> };
 
 export interface SafetyKind {
   id: SafetyKindId;
@@ -191,6 +188,8 @@ export interface SafetyKind {
   memory?(limits: ShippedLimits): MemoryBound;
   /** The shipped limits (names in `DEFAULT_IMPORT_LIMITS`) the file exceeds or sits at: each is probed when a cell of the kind applies with a derived bound. */
   limits?: string[];
+  /** Run the probe in a process of its own (`SafetyRuntime.isolated`): a probe that allocates by the gigabyte must not start from the heap another left. */
+  isolated?: true;
   /** The package for a format, or the reason the kind does not apply to it. `limits` are the shipped ones, when the run was given them. */
   build(format: SafetyFormat, scratch: string, limits?: ShippedLimits): { bytes: Uint8Array } | { notApplicable: string };
 }
@@ -261,6 +260,31 @@ const OVERLONG_KINDS: SafetyKind[] = OVERLONG_SHAPES.flatMap((shape) =>
       }),
     })
   )
+);
+
+/** Why a reader budget has no cell for the other formats: `ImportLimits` lists each as XLSX only, and a test reads the sources of the other two importers for every one of them. */
+const XLSX_ONLY = 'a budget of the XLSX reader (`ImportLimits` lists it as XLSX only): the presentation and document importers do not read it';
+
+/**
+ * One kind for each reader budget of `probe-budgets.ts`: a file that goes over the limit by a small margin, in a process of its own, read by the
+ * reader with the shipped limits. The reader degrades by design at these (it keeps what is within the limit and reports the rest as a loss item),
+ * so the end that is judged is the cut and what the result holds, and the memory bound is what the limit says one unit of it may cost.
+ */
+const BUDGET_KINDS: SafetyKind[] = BUDGETS.map(
+  (spec): SafetyKind => ({
+    id: `budget-${spec.limit}`,
+    what: spec.what,
+    expect: { how: 'cut', label: spec.cut, kept: spec.kept ?? [] },
+    limits: [spec.limit],
+    isolated: true,
+    memory: (l) =>
+      plus(
+        l[spec.limit] * spec.cost.bytes * spec.cost.times,
+        `${l[spec.limit]} ${spec.cost.unit} at ${spec.cost.basis}${spec.cost.times === 1 ? '' : `, ${spec.cost.times} times that for the part being read and the allocator`}`
+      ),
+    build: (f, _scratch, l) =>
+      f !== 'xlsx' ? { notApplicable: XLSX_ONLY } : l === undefined ? { notApplicable: 'the shipped limits were not given' } : { bytes: buildZip(spec.build(l)) },
+  })
 );
 
 export const KINDS: SafetyKind[] = [
@@ -511,6 +535,7 @@ export const KINDS: SafetyKind[] = [
       return { bytes: whole.slice(0, Math.floor(whole.length / 2)) };
     },
   },
+  ...BUDGET_KINDS,
 ];
 
 // ---- what is observed, not judged ----------------------------------------------------------------------------------------
@@ -583,6 +608,8 @@ async function observe(importers: Record<SafetyFormat, Importer>, observations: 
 export type CellVerdict =
   | 'rejected'
   | 'read-inert'
+  /** Over a budget that degrades by design: read, cut at the limit and reported. */
+  | 'cut'
   | 'not-applicable'
   | 'read-through'
   | 'wrong-error'
@@ -620,13 +647,13 @@ export interface SafetyReport {
   limits?: ShippedLimits;
 }
 
-interface Caught {
+export interface Caught {
   name: string;
   code: unknown;
   message: string;
 }
 
-const describeThrown = (e: unknown): Caught => ({
+export const describeThrown = (e: unknown): Caught => ({
   name: e instanceof Error ? e.name : typeof e,
   code: (e as { code?: unknown } | null)?.code,
   message: e instanceof Error ? e.message : String(e),
@@ -661,7 +688,7 @@ const collectGarbage = vm.runInNewContext('gc') as () => void;
  * high-water mark, restarted at the start of the probe (so an allocation made and freed between two samples, and what an earlier probe
  * peaked at, are not missed or counted); where that cannot be restarted the peak is the largest of samples taken each few ms.
  */
-async function measure<T>(work: () => Promise<T>): Promise<{ value: T; elapsedMs: number; growthBytes: number }> {
+export async function measure<T>(work: () => Promise<T>): Promise<{ value: T; elapsedMs: number; growthBytes: number }> {
   collectGarbage();
   const base = process.memoryUsage().rss;
   const restarted = resetPeakRss();
@@ -682,8 +709,27 @@ async function measure<T>(work: () => Promise<T>): Promise<{ value: T; elapsedMs
   }
 }
 
-/** Judge one probe's end: what the importer did against what the kind expects. Pure, so the tests can feed it any outcome. */
-export function judge(kind: SafetyKind, outcome: { outcome: ImportOutcome } | { threw: Caught }): { verdict: CellVerdict; detail: string } {
+/** Whether a verdict is an end the kind expects (a refusal that was due, an inert read, a documented cut). */
+export const isExpected = (verdict: CellVerdict): boolean => verdict === 'rejected' || verdict === 'read-inert' || verdict === 'cut';
+
+/** Judge a file over a budget that degrades: the cut must be reported, and the result must hold no more than the limits allow. */
+function judgeCut(expect: Extract<Expect, { how: 'cut' }>, outcome: ImportOutcome, limits: ShippedLimits | undefined): { verdict: CellVerdict; detail: string } {
+  if (limits === undefined) throw new Error('judging a cut needs the shipped limits');
+  const reported = outcome.cuts ?? [];
+  const cut = reported.find((c) => c.label === expect.label);
+  if (cut === undefined) return { verdict: 'read-through', detail: `read without the cut: no loss item "${expect.label}" (reported: ${reported.length === 0 ? 'none' : reported.map((c) => c.label).join(', ')})` };
+  const held: string[] = [];
+  for (const { name, limit } of expect.kept) {
+    const have = outcome.kept?.[name];
+    if (have === undefined) return { verdict: 'wrong-error', detail: `the importer did not count the ${name} the result holds` };
+    if (have > limits[limit]) return { verdict: 'read-through', detail: `cut and reported, but the result holds ${have} ${name} over ${limit} (${limits[limit]})` };
+    held.push(`${name} ${have} within ${limit} (${limits[limit]})`);
+  }
+  return { verdict: 'cut', detail: `cut as documented: ${expect.label} (${cut.count})${held.length === 0 ? '' : `; the result holds ${held.join(', ')}`}` };
+}
+
+/** Judge one probe's end: what the importer did against what the kind expects. Pure, so the tests can feed it any outcome. `limits` are the shipped ones (a cut is judged against them). */
+export function judge(kind: SafetyKind, outcome: { outcome: ImportOutcome } | { threw: Caught }, limits?: ShippedLimits): { verdict: CellVerdict; detail: string } {
   const expect = kind.expect;
   if ('threw' in outcome) {
     const { name, code, message } = outcome.threw;
@@ -692,11 +738,13 @@ export function judge(kind: SafetyKind, outcome: { outcome: ImportOutcome } | { 
     if (!named) return { verdict: 'wrong-error', detail: `not a named ImportError: ${shown}` };
     if (expect.how === 'inert') return { verdict: 'rejected', detail: shown };
     if (expect.how === 'accept') return { verdict: 'wrong-error', detail: `refused although it is within the limit: ${shown}` };
+    if (expect.how === 'cut') return { verdict: 'wrong-error', detail: `refused where the reader cuts what is over the limit and reads on: ${shown}` };
     if (!expect.codes.includes(code as string)) return { verdict: 'wrong-error', detail: `code ${String(code)} where ${expect.codes.join(' or ')} was expected: ${message}` };
     if (!expect.says.test(message)) return { verdict: 'wrong-error', detail: `message does not say why (${String(expect.says)}): ${message}` };
     return { verdict: 'rejected', detail: `${String(code)}: ${message}` };
   }
   const model = outcome.outcome.model;
+  if (expect.how === 'cut') return judgeCut(expect, outcome.outcome, limits);
   if (expect.how === 'accept') return { verdict: 'read-inert', detail: 'read, as it is within the limit' };
   if (expect.how === 'reject')
     return { verdict: 'read-through', detail: `the importer read the file without refusing it${kind.marker !== undefined && model.includes(kind.marker) ? `; the marker of the \`..\`-named entry is in the model: it replaced a real part` : ''}` };
@@ -705,12 +753,33 @@ export function judge(kind: SafetyKind, outcome: { outcome: ImportOutcome } | { 
   return { verdict: 'read-inert', detail: 'read, with no entity content in the model' };
 }
 
+/** What one probe did in a process of its own: its end, how long the import took and how far resident memory grew over the start of it, at the peak. */
+export interface IsolatedRun {
+  value: { outcome: ImportOutcome } | { threw: Caught };
+  elapsedMs: number;
+  growthBytes: number;
+}
+
 /** What the run is given from outside the harness: the shipped limits, and a way to run a probe with the zip library's own UTF-8 decoder. */
 export interface SafetyRuntime {
   limits?: ShippedLimits;
+  /** Run the package of a kind marked `isolated` through the reader in a process of its own, and give back what it did and what it grew by. */
+  isolated?(bytes: Uint8Array): Promise<IsolatedRun>;
   /** Run `run` with the zip library decoding names with its own decoder (`browser` true) or Node's (false), and put it back after. */
   withDecoder?<T>(browser: boolean, run: () => Promise<T>): Promise<T>;
 }
+
+/**
+ * The limits the kinds name (`limits`, and the counts a cut is held to) that the shipped list does not have: a kind that names one that does not exist
+ * would otherwise count as nothing without a word, as if it covered a limit.
+ */
+export function unknownLimits(kinds: SafetyKind[], shipped: ShippedLimits): string[] {
+  const listed = Object.keys(shipped);
+  return kinds.flatMap((k) => [...(k.limits ?? []), ...(k.expect.how === 'cut' ? k.expect.kept.map((c) => c.limit) : [])].filter((name) => !listed.includes(name)).map((name) => `${k.id}: ${name}`));
+}
+
+/** The time bound of a probe that is a reader budget, in ms: the slowest takes a quarter of it on an idle machine, and the checks run on shared ones. */
+export const BUDGET_TIME_BOUND_MS = 90_000;
 
 /** Run the whole matrix: a control per format, then every kind for every format. Sequential, so the memory of one probe is not another's. */
 export async function runSafety(
@@ -720,6 +789,10 @@ export async function runSafety(
   observations: Observation[] = OBSERVATIONS,
   runtime: SafetyRuntime = {}
 ): Promise<SafetyReport> {
+  if (runtime.limits !== undefined) {
+    const unknown = unknownLimits(kinds, runtime.limits);
+    if (unknown.length > 0) throw new Error(`a kind names a limit the importers do not ship: ${unknown.join(', ')}`);
+  }
   const scratch = mkdtempSync(path.join(tmpdir(), 'safety-'));
   try {
     const controls: Control[] = [];
@@ -741,7 +814,9 @@ export async function runSafety(
         }
         const browser = kind.decode === 'browser';
         if (browser && runtime.withDecoder === undefined) throw new Error(`${kind.id} needs the zip library's own decoder and the run has no way to switch to it`);
+        if (kind.isolated === true && runtime.isolated === undefined) throw new Error(`${kind.id} runs in a process of its own and the run has no way to start one`);
         const allowed: MemoryBound = runtime.limits !== undefined && kind.memory !== undefined ? kind.memory(runtime.limits) : { bytes: bounds.memoryBytes, basis: `a constant of ${mb(bounds.memoryBytes)} (this file exceeds no limit)` };
+        const timeMs = kind.isolated === true ? Math.max(bounds.timeMs, BUDGET_TIME_BOUND_MS) : bounds.timeMs;
         const probe = async () => {
           try {
             return { outcome: await importers[format](built.bytes) };
@@ -749,16 +824,19 @@ export async function runSafety(
             return { threw: describeThrown(e) };
           }
         };
-        const run = await measure(() => (runtime.withDecoder === undefined ? probe() : runtime.withDecoder(browser, probe)));
-        const judged = judge(kind, run.value);
-        const bounded = run.elapsedMs <= bounds.timeMs && run.growthBytes <= allowed.bytes;
+        const run =
+          kind.isolated === true
+            ? await (runtime.isolated as NonNullable<SafetyRuntime['isolated']>)(built.bytes)
+            : await measure(() => (runtime.withDecoder === undefined ? probe() : runtime.withDecoder(browser, probe)));
+        const judged = judge(kind, run.value, runtime.limits);
+        const bounded = run.elapsedMs <= timeMs && run.growthBytes <= allowed.bytes;
         cells.push({
           format,
           kind: kind.id,
           what: kind.what,
           // a wrong end is the finding to name; the bounds only decide when the end was right
-          verdict: judged.verdict === 'rejected' || judged.verdict === 'read-inert' ? (bounded ? judged.verdict : 'out-of-bounds') : judged.verdict,
-          detail: bounded ? judged.detail : `${judged.detail}; over a bound (${bounds.timeMs / 1000} s, ${mb(allowed.bytes)})`,
+          verdict: isExpected(judged.verdict) ? (bounded ? judged.verdict : 'out-of-bounds') : judged.verdict,
+          detail: bounded ? judged.detail : `${judged.detail}; over a bound (${timeMs / 1000} s, ${mb(allowed.bytes)})`,
           elapsedMs: run.elapsedMs,
           growthBytes: run.growthBytes,
           allowedBytes: allowed.bytes,
@@ -797,7 +875,7 @@ export interface SafetyStats {
 
 export function safetyStats(report: SafetyReport): SafetyStats {
   const applicable = report.cells.filter((c) => c.verdict !== 'not-applicable');
-  const good = applicable.filter((c) => c.verdict === 'rejected' || c.verdict === 'read-inert');
+  const good = applicable.filter((c) => isExpected(c.verdict));
   return {
     cells: report.cells.length,
     applicable: applicable.length,
@@ -819,6 +897,8 @@ export interface LimitCoverage {
   total: number;
   probed: string[];
   unprobed: string[];
+  /** The probed limits that a probe of did not end as expected (probed, cell failing): the limit has a probe, and the probe found something. */
+  failing: string[];
 }
 
 /**
@@ -830,7 +910,9 @@ export function limitCoverage(report: SafetyReport, kinds: SafetyKind[] = KINDS)
   const shipped = Object.keys(report.limits ?? {});
   const derived = new Set(report.cells.filter((c) => c.verdict !== 'not-applicable' && c.basis !== '' && !c.basis.startsWith('a constant')).map((c) => c.kind));
   const named = new Set(kinds.filter((k) => derived.has(k.id)).flatMap((k) => k.limits ?? []));
-  return { total: shipped.length, probed: shipped.filter((n) => named.has(n)), unprobed: shipped.filter((n) => !named.has(n)) };
+  const failed = new Set(report.cells.filter((c) => c.verdict !== 'not-applicable' && !isExpected(c.verdict)).map((c) => c.kind));
+  const failing = new Set(kinds.filter((k) => failed.has(k.id)).flatMap((k) => k.limits ?? []));
+  return { total: shipped.length, probed: shipped.filter((n) => named.has(n)), unprobed: shipped.filter((n) => !named.has(n)), failing: shipped.filter((n) => named.has(n) && failing.has(n)) };
 }
 
 /** The shape of a report that the scoreboard can trust: every format has a control and a cell for every kind. */
@@ -877,7 +959,7 @@ export function memoryTable(report: SafetyReport): string[] {
     '## Memory bounds',
     '',
     `Each probe's growth of memory (resident memory over the start of the probe at its peak, as the kernel's high-water mark restarted for the probe) must stay within the bound below, and its time within ${TIME_BOUND_MS / 1000} s. ${
-      report.limits === undefined ? 'This run was not given the shipped limits, so every bound is a constant.' : `The bounds of the probes that exceed a limit (or sit at one) are derived from the shipped limits of the built importers: package ${mb(report.limits.maxPackageBytes)}, ${report.limits.maxEntries} entries, total ${mb(report.limits.maxTotalBytes)}, part ${mb(report.limits.maxPartBytes)}, XML part ${mb(report.limits.maxXmlPartBytes)}, ratio ${report.limits.maxRatio}:1 above ${mb(report.limits.ratioFloorBytes)}.`
+      report.limits === undefined ? 'This run was not given the shipped limits, so every bound is a constant.' : `The bounds of the probes that exceed a limit (or sit at one) are derived from the shipped limits of the built importers: for the reader budgets, the limit times the weight of one unit of it (from the limit's own documentation, or what the file takes for a unit) times an allowance for the part being read and the allocator; for the others, package ${mb(report.limits.maxPackageBytes)}, ${report.limits.maxEntries} entries, total ${mb(report.limits.maxTotalBytes)}, part ${mb(report.limits.maxPartBytes)}, XML part ${mb(report.limits.maxXmlPartBytes)}, ratio ${report.limits.maxRatio}:1 above ${mb(report.limits.ratioFloorBytes)}.`
     } The measured peaks differ from run to run and are not printed.`,
     '',
     '| Kind | Growth held to | Derived from |',
@@ -894,7 +976,7 @@ export function coverageSection(report: SafetyReport, kinds: SafetyKind[] = KIND
   return [
     '## Shipped limits probed',
     '',
-    `${c.probed.length} of ${c.total} limits of the built importers (\`DEFAULT_IMPORT_LIMITS\`) have a probe that exceeds them, or sits at them, with a memory bound derived from them: ${c.probed.length === 0 ? 'none' : c.probed.map((n) => `\`${n}\``).join(', ')}.`,
+    `${c.probed.length} of ${c.total} limits of the built importers (\`DEFAULT_IMPORT_LIMITS\`) have a probe that exceeds them, or sits at them, with a memory bound derived from them: ${c.probed.length === 0 ? 'none' : c.probed.map((n) => `\`${n}\`${c.failing.includes(n) ? ' (probed, cell failing)' : ''}`).join(', ')}.`,
     '',
     c.unprobed.length === 0
       ? 'Every shipped limit is probed.'
@@ -914,7 +996,7 @@ export function renderSafetyPage(report: SafetyReport): string {
     '',
     '<!-- Generated by `npm run launch:scoreboard -- --write`; do not edit by hand. -->',
     '',
-    'The hostile files of launch row L11, built at run time by `scripts/launch/probe-zip.ts` (a zip and a compound-file writer of their own, not the importers\' helpers) and run through the real importer of each format with the shipped limits. A rejected file must end in an `ImportError` with a code of its kind and a message that says why; the entity files must be refused or read with nothing of the entity in the model. See [the launch readiness page](launch-readiness.md).',
+    'The hostile files of launch row L11, built at run time by `scripts/launch/probe-zip.ts` (a zip and a compound-file writer of their own, not the importers\' helpers) and run through the real importer of each format with the shipped limits. A rejected file must end in an `ImportError` with a code of its kind and a message that says why; the entity files must be refused or read with nothing of the entity in the model. The kinds named `budget-<limit>` are the reader budgets: a workbook that goes over one limit of the XLSX reader by a small margin (built with a streaming writer, never committed), read by the reader with the shipped limits in a process of its own, so that its memory growth is its own. The reader degrades by design at these limits, so the end judged is the documented one: the file is read, what is over the limit is cut and reported as a loss item (`cut` in the table), the result holds no more than the limit allows, and the memory growth stays within a bound derived from the limit. The presentation and document importers do not read these limits (each such cell is not applicable). See [the launch readiness page](launch-readiness.md).',
     '',
     `${s.applicable} applicable cells (${s.kinds} kinds x ${SAFETY_FORMATS.length} formats, ${s.notApplicable} not applicable): ${s.asExpected} ended as expected, ${s.findings.length} did not. Controls (a small valid package of each format is read): ${s.controlsOk} of ${s.controls}.`,
     '',
