@@ -228,7 +228,7 @@ function bounds(run: Probes['safety']): string {
   const held = run.cells.every((c) => c.verdict !== 'out-of-bounds');
   return (
     `each probe's memory growth is held to a bound, and a probe that exceeds a shipped limit or sits at one is held to one derived from that limit (a refusal made from the headers must allocate far below the limit it declares past, and a package at the entry limit must stay within it): ${basis.join('; ')}; ` +
-    `every other probe (a small file that exceeds no limit) is held to a constant ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB, and every probe to ${TIME_BOUND_MS / 1000} s; ${held ? 'all stayed within their bounds' : 'one did not'} (growth is sampled every 5 ms and read from the process high-water mark; the peaks vary from run to run and are in the PR, not here); ` +
+    `every other probe (a small file that exceeds no limit) is held to a constant ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB, and every probe to ${TIME_BOUND_MS / 1000} s; ${held ? 'all stayed within their bounds' : 'one did not'} (growth is the peak resident size over the start of the probe, from the kernel's high-water mark restarted for each probe; the peaks vary from run to run and are in the PR, not here); ` +
     'the XLSX reader\'s own budgets (cells, rows, ranges, columns, formulas, comments, elements) are not exceeded by any probe here: what an import over one of them allocates is not measured by this row'
   );
 }

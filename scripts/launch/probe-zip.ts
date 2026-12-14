@@ -24,6 +24,8 @@ export interface ZipPart {
   name: string;
   /** The content (inflated); `zeros` makes that many zero bytes, `noise` that many bytes that do not compress (the same every time). */
   data?: Uint8Array | string | { zeros: number } | { noise: number };
+  /** The bytes of the name, as they are in both headers (an overlong UTF-8 form, which `name` cannot spell); `name` is then only a label. */
+  nameBytes?: number[];
   /** The name in the local header, when it is to differ from `name` (the one in the central directory). */
   localName?: string;
   /** The size the headers declare, when it is to differ from the real one (a forged header). */
@@ -65,7 +67,7 @@ export function buildZip(parts: ZipPart[]): Uint8Array {
   const central: Buffer[] = [];
   let offset = 0;
   for (const part of parts) {
-    const name = Buffer.from(part.name, 'utf8');
+    const name = part.nameBytes === undefined ? Buffer.from(part.name, 'utf8') : Buffer.from(part.nameBytes);
     const localName = part.localName === undefined ? name : Buffer.from(part.localName, 'utf8');
     const raw = bytesOf(part.data);
     const packed = raw.length === 0 ? Buffer.alloc(0) : deflateRawSync(raw);

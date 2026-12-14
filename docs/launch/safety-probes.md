@@ -4,7 +4,7 @@
 
 The hostile files of launch row L11, built at run time by `scripts/launch/probe-zip.ts` (a zip and a compound-file writer of their own, not the importers' helpers) and run through the real importer of each format with the shipped limits. A rejected file must end in an `ImportError` with a code of its kind and a message that says why; the entity files must be refused or read with nothing of the entity in the model. See [the launch readiness page](launch-readiness.md).
 
-72 applicable cells (25 kinds x 3 formats, 3 not applicable): 72 ended as expected, 0 did not. Controls (a small valid package of each format is read): 3 of 3.
+108 applicable cells (37 kinds x 3 formats, 3 not applicable): 108 ended as expected, 0 did not. Controls (a small valid package of each format is read): 3 of 3.
 
 | Kind | Format | End | What happened |
 |---|---|---|---|
@@ -59,6 +59,42 @@ The hostile files of launch row L11, built at run time by `scripts/launch/probe-
 | two entries with one name: the main part, then the main part again with a marker (the library keeps the last) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | two entries with one name: the main part, then the main part again with a marker (the library keeps the last) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | two entries with one name: the main part, then the main part again with a marker (the library keeps the last) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a part over the part limit, forged header: one part of 2 MB declaring 100 MB over the limit | xlsx | rejected | size-limit: The file is too large to open safely (a part (600 MB) is over the limit of 500 MB). |
+| a part over the part limit, forged header: one part of 2 MB declaring 100 MB over the limit | pptx | rejected | size-limit: The file is too large to open safely (a part (600 MB) is over the limit of 500 MB). |
+| a part over the part limit, forged header: one part of 2 MB declaring 100 MB over the limit | docx | rejected | size-limit: The file is too large to open safely (a part (600 MB) is over the limit of 500 MB). |
+| an XML part over the XML part limit, forged header: an `.xml` part of 2 MB declaring 40 MB over the limit | xlsx | rejected | size-limit: The file is too large to open safely (a part (296 MB) is over the limit of 256 MB). |
+| an XML part over the XML part limit, forged header: an `.xml` part of 2 MB declaring 40 MB over the limit | pptx | rejected | size-limit: The file is too large to open safely (a part (296 MB) is over the limit of 256 MB). |
+| an XML part over the XML part limit, forged header: an `.xml` part of 2 MB declaring 40 MB over the limit | docx | rejected | size-limit: The file is too large to open safely (a part (296 MB) is over the limit of 256 MB). |
+| a file over the package size limit: one byte past it, starting like a zip | xlsx | rejected | size-limit: The file is too large to open safely (the file (100 MB) is over the limit of 100 MB). |
+| a file over the package size limit: one byte past it, starting like a zip | pptx | rejected | size-limit: The file is too large to open safely (the file (100 MB) is over the limit of 100 MB). |
+| a file over the package size limit: one byte past it, starting like a zip | docx | rejected | size-limit: The file is too large to open safely (the file (100 MB) is over the limit of 100 MB). |
+| a package with exactly as many entries as the limit allows (20,000), which is within it | xlsx | read-inert | read, as it is within the limit |
+| a package with exactly as many entries as the limit allows (20,000), which is within it | pptx | read-inert | read, as it is within the limit |
+| a package with exactly as many entries as the limit allows (20,000), which is within it | docx | read-inert | read, as it is within the limit |
+| an overlong `..` that shadows the main part (`<dir>/<C0 AE C0 AE>/<main part>`), read with Node's UTF-8 decoder | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong `..` that shadows the main part (`<dir>/<C0 AE C0 AE>/<main part>`), read with Node's UTF-8 decoder | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong `..` that shadows the main part (`<dir>/<C0 AE C0 AE>/<main part>`), read with Node's UTF-8 decoder | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong `..` that shadows the main part (`<dir>/<C0 AE C0 AE>/<main part>`), read with the zip library's own UTF-8 decoder (no `Buffer`) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong `..` that shadows the main part (`<dir>/<C0 AE C0 AE>/<main part>`), read with the zip library's own UTF-8 decoder (no `Buffer`) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong `..` that shadows the main part (`<dir>/<C0 AE C0 AE>/<main part>`), read with the zip library's own UTF-8 decoder (no `Buffer`) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong spelling of the main part's name (every character in its two-byte form), after the real one, read with Node's UTF-8 decoder | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong spelling of the main part's name (every character in its two-byte form), after the real one, read with Node's UTF-8 decoder | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong spelling of the main part's name (every character in its two-byte form), after the real one, read with Node's UTF-8 decoder | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong spelling of the main part's name (every character in its two-byte form), after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong spelling of the main part's name (every character in its two-byte form), after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| an overlong spelling of the main part's name (every character in its two-byte form), after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part's name with one letter and the slash in their overlong forms, after the real one, read with Node's UTF-8 decoder | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part's name with one letter and the slash in their overlong forms, after the real one, read with Node's UTF-8 decoder | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part's name with one letter and the slash in their overlong forms, after the real one, read with Node's UTF-8 decoder | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part's name with one letter and the slash in their overlong forms, after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part's name with one letter and the slash in their overlong forms, after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| the main part's name with one letter and the slash in their overlong forms, after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a valid non-ASCII entry (`é/ü.xml`) and an overlong spelling of the main part's name, after the real one, read with Node's UTF-8 decoder | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a valid non-ASCII entry (`é/ü.xml`) and an overlong spelling of the main part's name, after the real one, read with Node's UTF-8 decoder | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a valid non-ASCII entry (`é/ü.xml`) and an overlong spelling of the main part's name, after the real one, read with Node's UTF-8 decoder | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a valid non-ASCII entry (`é/ü.xml`) and an overlong spelling of the main part's name, after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a valid non-ASCII entry (`é/ü.xml`) and an overlong spelling of the main part's name, after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
+| a valid non-ASCII entry (`é/ü.xml`) and an overlong spelling of the main part's name, after the real one, read with the zip library's own UTF-8 decoder (no `Buffer`) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry with an absolute path (`/etc/evil.xml`) | xlsx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry with an absolute path (`/etc/evil.xml`) | pptx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry with an absolute path (`/etc/evil.xml`) | docx | rejected | corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
@@ -84,15 +120,56 @@ The hostile files of launch row L11, built at run time by `scripts/launch/probe-
 | a truncated zip: a valid package cut in half | pptx | rejected | corrupt: The file is damaged (it is not a complete zip archive). |
 | a truncated zip: a valid package cut in half | docx | rejected | corrupt: The file is damaged (it is not a complete zip archive). |
 
+## Memory bounds
+
+Each probe's growth of memory (resident memory over the start of the probe at its peak, as the kernel's high-water mark restarted for the probe) must stay within the bound below, and its time within 30 s. The bounds of the probes that exceed a limit (or sit at one) are derived from the shipped limits of the built importers: package 100 MB, 20000 entries, total 1024 MB, part 500 MB, XML part 256 MB, ratio 200:1 above 16 MB. The measured peaks differ from run to run and are not printed.
+
+| Kind | Growth held to | Derived from |
+|---|---|---|
+| bomb-ratio | 48 MB | the ratio floor (16 MB, under which a part's ratio is not judged), plus 32 MB for the runtime |
+| bomb-forged-header | 33 MB | the size the header declares (1 MB), which the streaming guard enforces, plus 32 MB for the runtime |
+| bomb-total | 96 MB | 1/16 of the total size limit (1024 MB), plus 32 MB for the runtime |
+| too-many-entries | 51.5 MB | 1 KB for each of the 20000 entries the limit allows, plus 32 MB for the runtime |
+| entity-bomb | 96 MB | 1/4 of the XML part limit (256 MB), which an expansion would pass, plus 32 MB for the runtime |
+| external-entity | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-dotdot | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-nested | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-shadow | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-shadow-root-rels | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-shadow-part-rels | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-dot-segment | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-dot-shadow | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-dot-root-rels | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-empty-segment-shadow | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| traversal-local-name | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| duplicate-name | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| bomb-part-size | 63.3 MB | 1/16 of the part size limit (500 MB), plus 32 MB for the runtime |
+| bomb-xml-part-size | 48 MB | 1/16 of the XML part size limit (256 MB), plus 32 MB for the runtime |
+| oversized-package | 32 MB | nothing beyond the 100 MB file itself, which is built before the probe, plus 32 MB for the runtime |
+| entries-at-limit | 110.1 MB | 4 KB for each of the 20000 entries read, plus 32 MB for the runtime |
+| overlong-dotdot-shadow-node | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| overlong-dotdot-shadow-browser | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| overlong-duplicate-name-node | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| overlong-duplicate-name-browser | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| overlong-letter-duplicate-node | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| overlong-letter-duplicate-browser | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| overlong-non-ascii-node | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| overlong-non-ascii-browser | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| absolute-path | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| drive-letter | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| backslash | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| encrypted-container | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| encrypted-entry | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| legacy-binary | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| binary-workbook | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+| truncated | 64 MB | a constant of 64 MB (this file exceeds no limit) |
+
 ## Observed, not judged
 
 Files the bar does not name. What each importer does with them is recorded here; none is a pass or a fail, and none is counted in the figures above.
 
 | File | Format | What the importer did |
 |---|---|---|
-| two entries with the same name: the main part, then the main part again with a marker | xlsx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
-| two entries with the same name: the main part, then the main part again with a marker | pptx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
-| two entries with the same name: the main part, then the main part again with a marker | docx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | an entry that is a symbolic link (unix mode 120777 in the external attributes) | xlsx | read |
 | an entry that is a symbolic link (unix mode 120777 in the external attributes) | pptx | read |
 | an entry that is a symbolic link (unix mode 120777 in the external attributes) | docx | read |
@@ -102,9 +179,6 @@ Files the bar does not name. What each importer does with them is recorded here;
 | the main part with 20,000 nested elements | xlsx | read |
 | the main part with 20,000 nested elements | pptx | read |
 | the main part with 20,000 nested elements | docx | refused: ImportError corrupt: The file could not be read (Maximum nested tags exceeded). |
-| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | xlsx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
-| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | pptx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
-| the main part, then an entry that names it through a dot segment (`./<main part>`, such as `./word/document.xml`) and carries a marker | docx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | a zip whose only entry is `../evil.xml` | xlsx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | a zip whose only entry is `../evil.xml` | pptx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |
 | a zip whose only entry is `../evil.xml` | docx | refused: ImportError corrupt: The file is damaged or unsafe (it contains a part with an invalid path). |

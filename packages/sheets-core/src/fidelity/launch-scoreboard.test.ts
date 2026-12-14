@@ -371,16 +371,19 @@ describe('conformance', () => {
   });
 });
 
+const SHIPPED = { maxPackageBytes: 100 * 1024 * 1024, maxEntries: 20_000, maxTotalBytes: 1024 * 1024 * 1024, maxPartBytes: 500 * 1024 * 1024, maxXmlPartBytes: 256 * 1024 * 1024, maxRatio: 200, ratioFloorBytes: 16 * 1024 * 1024 };
+
 /** The probes of a clean run: every kind rejected (the entity ones read inertly), every control read, `codes` codes all identical after the round trip. */
 const cleanProbes = (codes = 60): Probes => {
   const cells: SafetyCell[] = KINDS.flatMap((k) =>
     SAFETY_FORMATS.map((format): SafetyCell => {
       const na = (k.id === 'binary-workbook' && format !== 'xlsx') || (k.id === 'traversal-shadow-part-rels' && format === 'docx');
-      return { format, kind: k.id, what: k.what, verdict: na ? 'not-applicable' : k.expect.how === 'inert' ? 'read-inert' : 'rejected', detail: na ? (k.id === 'binary-workbook' ? 'only a workbook has one' : 'no relationships part') : 'done', elapsedMs: 1, growthBytes: 1 };
+      const bound = k.memory === undefined ? { bytes: 64 * 1024 * 1024, basis: 'a constant of 64 MB (this file exceeds no limit)' } : k.memory(SHIPPED);
+      return { format, kind: k.id, what: k.what, verdict: na ? 'not-applicable' : k.expect.how === 'reject' ? 'rejected' : 'read-inert', detail: na ? (k.id === 'binary-workbook' ? 'only a workbook has one' : 'no relationships part') : 'done', elapsedMs: 1, growthBytes: 1, allowedBytes: na ? 0 : bound.bytes, basis: na ? '' : bound.basis };
     })
   );
   const roundtrip: CodeResult[] = Array.from({ length: codes }, (_v, i) => ({ id: i + 1, code: `c${i}`, after: `c${i}`, again: `c${i}`, status: 'identical' }));
-  return { safety: { controls: SAFETY_FORMATS.map((format) => ({ format, ok: true, detail: 'read' })), cells }, roundtrip };
+  return { safety: { controls: SAFETY_FORMATS.map((format) => ({ format, ok: true, detail: 'read' })), cells, limits: SHIPPED }, roundtrip };
 };
 
 describe('the scoreboard', () => {
@@ -636,14 +639,21 @@ describe('the scoreboard', () => {
       const row = l11();
       expect(row.status).toBe('met');
       expect(row.measured).toContain('7 of 7 probes of the corpora end as expected');
-      expect(row.measured).toContain('25 kinds x 3 formats (xlsx, pptx, docx), 72 applicable cells and 3 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one)');
-      expect(row.measured).toContain('72 of 72 end as expected');
+      expect(row.measured).toContain('37 kinds x 3 formats (xlsx, pptx, docx), 108 applicable cells and 3 not applicable (traversal-shadow-part-rels for docx: no relationships part; binary-workbook for pptx and docx: only a workbook has one)');
+      expect(row.measured).toContain('108 of 108 end as expected');
       expect(row.measured).toContain('none read through or refused with an unnamed error');
       expect(row.measured).toContain('controls 3 of 3');
-      expect(row.measured).toContain('each probe was held to a constant bound of 30 s and 512 MB of memory growth (not derived from a shipped limit): all stayed within it');
-      expect(row.measured).toContain('the slowest probe took at most 1 s and the largest growth was at most 64 MB');
-      expect(row.measured).toContain("the bar's second clause, that no import over the limits allocates beyond them, is not measured beyond that constant bound");
+      expect(row.measured).toContain("each probe's memory growth is held to a bound, and a probe that exceeds a shipped limit or sits at one is held to one derived from that limit");
+      expect(row.measured).toContain('bomb-ratio: the ratio floor (16 MB, under which a part\'s ratio is not judged), plus 32 MB for the runtime');
+      expect(row.measured).toContain('bomb-total: 1/16 of the total size limit (1024 MB), plus 32 MB for the runtime');
+      expect(row.measured).toContain('bomb-part-size: 1/16 of the part size limit (500 MB), plus 32 MB for the runtime');
+      expect(row.measured).toContain('entries-at-limit: 4 KB for each of the 20000 entries read, plus 32 MB for the runtime');
+      expect(row.measured).toContain('every other probe (a small file that exceeds no limit) is held to a constant 64 MB, and every probe to 30 s; all stayed within their bounds');
+      expect(row.measured).toContain("the XLSX reader's own budgets (cells, rows, ranges, columns, formulas, comments, elements) are not exceeded by any probe here: what an import over one of them allocates is not measured by this row");
+      expect(row.measured).not.toContain('not derived from a shipped limit');
       expect(row.measured).toContain('files the bar does not name are observed, not judged, and do not change the row (0 kinds:');
+      expect(row.measured).toContain('(0 kinds: a symbolic link, a nested zip, 20,000 nested elements, a lone `..` entry)');
+      expect(row.measured).not.toContain('duplicate names');
       expect(row.measured).toContain('[the page of the safety probes](safety-probes.md)');
     });
 
@@ -651,22 +661,30 @@ describe('the scoreboard', () => {
       for (const verdict of ['read-through', 'wrong-error', 'expanded', 'oversized-model', 'out-of-bounds'] as const) {
         const row = l11({ probes: withCells((c) => (c.format === 'pptx' && c.kind === 'traversal-dotdot' ? { ...c, verdict } : c)) });
         expect(row.status).toBe('not met');
-        expect(row.measured).toContain('71 of 72 end as expected');
+        expect(row.measured).toContain('107 of 108 end as expected');
         expect(row.measured).toContain(`1 does not: pptx/traversal-dotdot (${verdict})`);
       }
       const two = l11({ probes: withCells((c) => (c.kind === 'bomb-total' && c.format !== 'docx' ? { ...c, verdict: 'wrong-error' } : c)) });
-      expect(two.measured).toContain('70 of 72 end as expected');
+      expect(two.measured).toContain('106 of 108 end as expected');
       expect(two.measured).toContain('2 do not: xlsx/bomb-total (wrong-error), pptx/bomb-total (wrong-error)');
     });
 
-    it('prints the peaks as the step that holds them, and says so when a probe went over the bound', () => {
+    it('prints no measured peak (they vary from run to run), and says so when a probe went over its bound', () => {
       const peaks = (elapsedMs: number, growthBytes: number) => l11({ probes: withCells((c) => (c.format === 'xlsx' && c.kind === 'bomb-ratio' ? { ...c, elapsedMs, growthBytes } : c)) });
-      const MB = 1024 * 1024;
-      expect(peaks(4000, 100 * MB).measured).toContain('the slowest probe took at most 5 s and the largest growth was at most 128 MB');
-      expect(peaks(4000, 100 * MB).status).toBe('met');
-      const over = peaks(31_000, 600 * MB);
-      expect(over.measured).toContain('one did not');
-      expect(over.measured).toContain('at most 31 s and the largest growth was at most 513 MB');
+      expect(peaks(4000, 100).measured).not.toMatch(/at most \d+ s/);
+      expect(peaks(4000, 100).status).toBe('met');
+      const over = withCells((c) => (c.format === 'xlsx' && c.kind === 'bomb-ratio' ? { ...c, verdict: 'out-of-bounds' } : c));
+      const row = l11({ probes: over });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('one did not');
+    });
+
+    it('is not measured when the probes were not given the shipped limits (no bound is then derived from one)', () => {
+      const p = cleanProbes();
+      const { limits: _limits, ...safety } = p.safety;
+      const row = l11({ probes: { ...p, safety } });
+      expect(row.status).toBe('not measured');
+      expect(row.measured).toContain('run-time matrix: not measured (the probes were not given the shipped limits, so no bound is derived from one)');
     });
 
     it('states the full impact of the traversal finding on the row, derived from the shadow cells, and stays not met', () => {

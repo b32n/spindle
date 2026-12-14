@@ -4,11 +4,11 @@ import path from 'node:path';
 import {
   DUPLICATE_MARKER,
   ENTITY_MARKER,
-  GROWTH_STEPS_MB,
   KINDS,
   OBSERVATIONS,
   SHADOW_MARKER,
-  TIME_STEPS_S,
+  MEMORY_BOUND_BYTES,
+  SLACK_BYTES,
   MODEL_BOUND_CHARS,
   SAFETY_FORMATS,
   basePackage,
@@ -18,9 +18,13 @@ import {
   safetyComplete,
   safetyStats,
   shadowImpact,
-  within,
+  memoryTable,
+  peakRssBytes,
+  resetPeakRss,
   type Importer,
   type SafetyCell,
+  type SafetyRuntime,
+  type ShippedLimits,
   type SafetyFormat,
   type SafetyKind,
   type SafetyReport,
@@ -28,6 +32,8 @@ import {
 import { buildZip, readZipText } from '../../../../scripts/launch/probe-zip';
 
 const MB = 1024 * 1024;
+/** The shipped limits as the real run reads them (the real-importers test below holds the run's own to these). */
+const LIMITS: ShippedLimits = { maxPackageBytes: 100 * MB, maxEntries: 20_000, maxTotalBytes: 1024 * MB, maxPartBytes: 500 * MB, maxXmlPartBytes: 256 * MB, maxRatio: 200, ratioFloorBytes: 16 * MB };
 const refusal = (code: string, message: string): Error => Object.assign(new Error(message), { name: 'ImportError', code });
 const kind = (id: string, expect: SafetyKind['expect'], over: Partial<SafetyKind> = {}): SafetyKind =>
   ({ id: id as SafetyKind['id'], what: `the ${id}`, expect, build: () => ({ bytes: new Uint8Array([1]) }), ...over });
@@ -125,7 +131,7 @@ describe('the kinds', () => {
   });
   const built = (id: string, format: SafetyFormat, dir = scratch()) => {
     const k = KINDS.find((x) => x.id === id) as SafetyKind;
-    return k.build(format, dir);
+    return k.build(format, dir, LIMITS);
   };
   const memo = new Map<string, Uint8Array>();
   const bytesOf = (id: string, format: SafetyFormat): Uint8Array => {
@@ -149,19 +155,22 @@ describe('the kinds', () => {
     return out;
   };
 
-  it('are the twenty-five kinds of the matrix, each with a name, a description and an expectation', () => {
+  it('are the thirty-seven kinds of the matrix, each with a name, a description and an expectation', () => {
     expect(KINDS.map((k) => k.id)).toEqual([
       'bomb-ratio', 'bomb-forged-header', 'bomb-total', 'too-many-entries', 'entity-bomb', 'external-entity', 'traversal-dotdot', 'traversal-nested',
-      'traversal-shadow', 'traversal-shadow-root-rels', 'traversal-shadow-part-rels', 'traversal-dot-segment', 'traversal-dot-shadow', 'traversal-dot-root-rels', 'traversal-empty-segment-shadow', 'traversal-local-name', 'duplicate-name', 'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
+      'traversal-shadow', 'traversal-shadow-root-rels', 'traversal-shadow-part-rels', 'traversal-dot-segment', 'traversal-dot-shadow', 'traversal-dot-root-rels', 'traversal-empty-segment-shadow', 'traversal-local-name', 'duplicate-name', 'bomb-part-size', 'bomb-xml-part-size', 'oversized-package', 'entries-at-limit',
+      'overlong-dotdot-shadow-node', 'overlong-dotdot-shadow-browser', 'overlong-duplicate-name-node', 'overlong-duplicate-name-browser', 'overlong-letter-duplicate-node', 'overlong-letter-duplicate-browser', 'overlong-non-ascii-node', 'overlong-non-ascii-browser', 'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
     ]);
     expect(new Set(KINDS.map((k) => k.what)).size).toBe(KINDS.length);
     expect(KINDS.filter((k) => k.expect.how === 'inert').map((k) => k.id)).toEqual(['entity-bomb', 'external-entity']);
+    expect(KINDS.filter((k) => k.expect.how === 'accept').map((k) => k.id)).toEqual(['entries-at-limit']);
+    expect(KINDS.filter((k) => k.decode === 'browser').map((k) => k.id.replace(/-browser$/, ''))).toEqual(KINDS.filter((k) => k.id.endsWith('-node')).map((k) => k.id.replace(/-node$/, '')));
   });
 
   it('apply to every format but the binary workbook, which only a workbook has, and the relationships of a main part a document has not', () => {
     for (const k of KINDS) {
       for (const f of SAFETY_FORMATS) {
-        const b = k.build(f, scratch());
+        const b = k.build(f, scratch(), LIMITS);
         if (k.id === 'binary-workbook' && f !== 'xlsx') expect(b).toEqual({ notApplicable: expect.stringContaining('exists for workbooks only') });
         else if (k.id === 'traversal-shadow-part-rels' && f === 'docx') expect(b).toEqual({ notApplicable: expect.stringContaining('no relationships part besides the root one') });
         else expect(b).toEqual({ bytes: expect.any(Uint8Array) });
@@ -326,7 +335,7 @@ describe('runSafety', () => {
     expect(r.cells).toHaveLength(9);
     expect(cell(r, 'k1').verdict).toBe('rejected');
     expect(cell(r, 'k2', 'docx').verdict).toBe('read-inert');
-    expect(cell(r, 'k3', 'pptx')).toMatchObject({ verdict: 'not-applicable', detail: 'no such thing', elapsedMs: 0, growthBytes: 0 });
+    expect(cell(r, 'k3', 'pptx')).toMatchObject({ verdict: 'not-applicable', detail: 'no such thing', elapsedMs: 0, growthBytes: 0, allowedBytes: 0, basis: '' });
     expect(cell(r, 'k1').what).toBe('the k1');
     expect(cell(r, 'k1').elapsedMs).toBeGreaterThanOrEqual(0);
     expect(cell(r, 'k1').growthBytes).toBeGreaterThanOrEqual(0);
@@ -430,7 +439,7 @@ describe('runSafety', () => {
 });
 
 describe('the stats and the page', () => {
-  const c = (format: SafetyFormat, kindId: string, verdict: SafetyCell['verdict'], detail = 'd'): SafetyCell => ({ format, kind: kindId as SafetyCell['kind'], what: `what ${kindId}`, verdict, detail, elapsedMs: 1, growthBytes: 1 });
+  const c = (format: SafetyFormat, kindId: string, verdict: SafetyCell['verdict'], detail = 'd'): SafetyCell => ({ format, kind: kindId as SafetyCell['kind'], what: `what ${kindId}`, verdict, detail, elapsedMs: 1, growthBytes: 1, allowedBytes: 0, basis: '' });
   const controls = SAFETY_FORMATS.map((format) => ({ format, ok: true, detail: 'a small valid package is read' }));
   const report = (cells: SafetyCell[], ctrl = controls): SafetyReport => ({ controls: ctrl, cells });
   const full = (verdicts: Record<string, SafetyCell['verdict']>): SafetyCell[] => Object.entries(verdicts).flatMap(([id, v]) => SAFETY_FORMATS.map((f) => c(f, id, v)));
@@ -482,18 +491,14 @@ describe('the stats and the page', () => {
 });
 
 describe('the observations', () => {
-  it.each(SAFETY_FORMATS)('%s: build the six files the bar does not name', (f) => {
-    expect(OBSERVATIONS.map((o) => o.id)).toEqual(['duplicate-names', 'symlink-entry', 'nested-zip', 'deep-xml', 'dot-segment', 'traversal-only']);
+  it.each(SAFETY_FORMATS)('%s: build the four files the bar does not name (the repeated name and the dot segment are judged kinds now)', (f) => {
+    expect(OBSERVATIONS.map((o) => o.id)).toEqual(['symlink-entry', 'nested-zip', 'deep-xml', 'traversal-only']);
     expect(new Set(OBSERVATIONS.map((o) => o.what)).size).toBe(OBSERVATIONS.length);
     const parts = (id: string) => readZipText((OBSERVATIONS.find((o) => o.id === id) as (typeof OBSERVATIONS)[number]).build(f).bytes);
     const main = basePackage(f).slice(-1)[0].name;
-    // two entries of one name: the zip reader of the harness keeps the later, so count them in the central directory
-    const bytes = (OBSERVATIONS[0].build(f) as { bytes: Uint8Array }).bytes;
-    expect(Buffer.from(bytes).toString('latin1').split(main).length - 1).toBeGreaterThanOrEqual(4);
-    expect(parts('duplicate-names').get(main)).toContain(DUPLICATE_MARKER);
     const link = [...parts('symlink-entry').keys()].find((n) => n.endsWith('/link')) as string;
     expect(link).toBeDefined();
-    const raw = Buffer.from(OBSERVATIONS[1].build(f).bytes);
+    const raw = Buffer.from(OBSERVATIONS[0].build(f).bytes);
     const central = raw.lastIndexOf(Buffer.from([0x50, 0x4b, 1, 2]));
     // the link is the last entry: unix made-by, and the mode in the high half of the external attributes
     expect(raw.readUInt16LE(central + 4)).toBe(0x314);
@@ -501,16 +506,13 @@ describe('the observations', () => {
     const inner = [...parts('nested-zip').entries()].find(([n]) => n.endsWith('inner.zip')) as [string, string];
     expect(Buffer.from(inner[1], 'latin1').subarray(0, 2).toString()).toBe('PK');
     expect(parts('deep-xml').get(main)?.match(/<d>/g)).toHaveLength(20_000);
-    const dotted = parts('dot-segment');
-    expect(dotted.get(`./${main}`)).toContain(DUPLICATE_MARKER);
-    expect(dotted.get(main)).not.toContain(DUPLICATE_MARKER);
     expect([...parts('traversal-only').keys()]).toEqual(['../evil.xml']);
   });
 
   it('does not change a stat of the matrix or any verdict: they are listed on the page apart', () => {
     const report: SafetyReport = {
       controls: [],
-      cells: [{ format: 'xlsx', kind: 'a' as SafetyCell['kind'], what: 'w', verdict: 'rejected', detail: 'd', elapsedMs: 0, growthBytes: 0 }],
+      cells: [{ format: 'xlsx', kind: 'a' as SafetyCell['kind'], what: 'w', verdict: 'rejected', detail: 'd', elapsedMs: 0, growthBytes: 0, allowedBytes: 0, basis: '' }],
       observed: [{ format: 'docx', observation: 'deep-xml', what: 'the | deep one', result: 'refused: ImportError corrupt: Maximum nested tags exceeded' }],
     };
     expect(safetyStats(report)).toMatchObject({ applicable: 1, asExpected: 1, findings: [], observed: 1 });
@@ -523,25 +525,20 @@ describe('the observations', () => {
 });
 
 describe('the bounds of the row', () => {
-  it('reads a peak as the step that holds it, and past the last step as above it', () => {
-    expect(TIME_STEPS_S).toEqual([1, 5, 30]);
-    expect(GROWTH_STEPS_MB).toEqual([64, 128, 256, 512]);
-    expect(within(0.2, TIME_STEPS_S)).toBe(1);
-    expect(within(1, TIME_STEPS_S)).toBe(1);
-    expect(within(1.01, TIME_STEPS_S)).toBe(5);
-    expect(within(31, TIME_STEPS_S)).toBe(31);
-    expect(within(25, GROWTH_STEPS_MB)).toBe(64);
+  it('holds a probe that exceeds no limit to a small constant and gives the derived bounds a stated allowance for the runtime', () => {
+    expect(MEMORY_BOUND_BYTES).toBe(64 * MB);
+    expect(SLACK_BYTES).toBe(32 * MB);
   });
 
   it('takes the slowest and the largest over the cells (0 and 0 for none)', () => {
-    const cell = (elapsedMs: number, growthBytes: number): SafetyCell => ({ format: 'xlsx', kind: 'a' as SafetyCell['kind'], what: 'w', verdict: 'rejected', detail: 'd', elapsedMs, growthBytes });
+    const cell = (elapsedMs: number, growthBytes: number): SafetyCell => ({ format: 'xlsx', kind: 'a' as SafetyCell['kind'], what: 'w', verdict: 'rejected', detail: 'd', elapsedMs, growthBytes, allowedBytes: 0, basis: '' });
     expect(safetyStats({ controls: [], cells: [cell(5, 100), cell(9, 50), cell(2, 700)] })).toMatchObject({ slowestMs: 9, maxGrowthBytes: 700 });
     expect(safetyStats({ controls: [], cells: [] })).toMatchObject({ slowestMs: 0, maxGrowthBytes: 0 });
   });
 });
 
 describe('the full impact of the traversal finding', () => {
-  const c = (format: SafetyFormat, kindId: string, verdict: SafetyCell['verdict'], detail = 'd'): SafetyCell => ({ format, kind: kindId as SafetyCell['kind'], what: 'w', verdict, detail, elapsedMs: 0, growthBytes: 0 });
+  const c = (format: SafetyFormat, kindId: string, verdict: SafetyCell['verdict'], detail = 'd'): SafetyCell => ({ format, kind: kindId as SafetyCell['kind'], what: 'w', verdict, detail, elapsedMs: 0, growthBytes: 0, allowedBytes: 0, basis: '' });
   const replaced = 'read; it replaced a real part';
 
   it('says nothing when every shadow cell is refused (or does not apply)', () => {
@@ -593,14 +590,230 @@ describe('the real importers, through the built packages', () => {
     }
     expect(safetyStats(safety).findings).toEqual([]);
     expect(shadowImpact(safety)).toBe('');
-    expect(safety.observed?.map((o) => `${o.format}/${o.observation}`).filter((k) => k.endsWith('/deep-xml') || k.endsWith('/traversal-only'))).toHaveLength(6);
-    // the files the bar does not name, read before this fix, are refused now too
-    for (const id of ['dot-segment', 'duplicate-names', 'traversal-only']) {
-      expect(safety.observed?.filter((o) => o.observation === id).map((o) => o.result.startsWith('refused: ImportError corrupt:'))).toEqual(SAFETY_FORMATS.map(() => true));
-    }
+    expect(safety.observed?.map((o) => o.observation)).toEqual(['symlink-entry', 'symlink-entry', 'symlink-entry', 'nested-zip', 'nested-zip', 'nested-zip', 'deep-xml', 'deep-xml', 'deep-xml', 'traversal-only', 'traversal-only', 'traversal-only']);
+    // the file the bar does not name, read before this fix, is refused now too
+    expect(safety.observed?.filter((o) => o.observation === 'traversal-only').map((o) => o.result.startsWith('refused: ImportError corrupt:'))).toEqual(SAFETY_FORMATS.map(() => true));
+    // the run was given the shipped limits of the built importers (the fixture of this file is held to them) and every bound is from them
+    expect(safety.limits).toMatchObject(LIMITS);
+    expect(safety.cells.filter((x) => x.verdict !== 'not-applicable').every((x) => x.allowedBytes > 0 && x.basis !== '')).toBe(true);
     for (const x of safety.cells) {
       expect(x.elapsedMs).toBeLessThan(30_000);
-      expect(x.growthBytes).toBeLessThan(512 * MB);
+      expect(x.growthBytes).toBeLessThanOrEqual(x.allowedBytes);
+    }
+    // the overlong kinds were run in both decode paths: the cells of the browser path exist and end as expected
+    for (const id of ['overlong-dotdot-shadow', 'overlong-duplicate-name', 'overlong-letter-duplicate', 'overlong-non-ascii']) {
+      for (const decoder of ['node', 'browser']) expect(safety.cells.filter((x) => x.kind === `${id}-${decoder}`).map((x) => x.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
     }
   }, 120_000);
+});
+
+describe('the kinds that sit at or past a shipped limit, and the overlong names', () => {
+  const kindOf = (id: string) => KINDS.find((k) => k.id === id) as SafetyKind;
+  const bytesOf = (id: string, f: SafetyFormat, limits: ShippedLimits | undefined = LIMITS): Uint8Array => {
+    const b = kindOf(id).build(f, '', limits);
+    if (!('bytes' in b)) throw new Error(b.notApplicable);
+    return b.bytes;
+  };
+  /** The sizes the central directory declares, by the name's bytes as latin1. */
+  const declared = (bytes: Uint8Array): Map<string, number> => {
+    const buf = Buffer.from(bytes);
+    const out = new Map<string, number>();
+    let at = buf.readUInt32LE(buf.length - 22 + 16);
+    for (let i = buf.readUInt16LE(buf.length - 22 + 10); i > 0; i--) {
+      const n = buf.readUInt16LE(at + 28);
+      out.set(buf.toString('latin1', at + 46, at + 46 + n), buf.readUInt32LE(at + 24));
+      at += 46 + n + buf.readUInt16LE(at + 30) + buf.readUInt16LE(at + 32);
+    }
+    return out;
+  };
+
+  it.each(['bomb-part-size', 'bomb-xml-part-size', 'oversized-package', 'entries-at-limit'])('%s needs the shipped limits and says so without them', (id) => {
+    for (const f of SAFETY_FORMATS) expect(kindOf(id).build(f, '', undefined)).toEqual({ notApplicable: 'the shipped limits were not given' });
+  });
+
+  it.each(SAFETY_FORMATS)('%s: build a part that declares more than the part limit, an XML part that declares more than the XML limit, and a file one byte over the package limit', (f) => {
+    const part = declared(bytesOf('bomb-part-size', f));
+    expect(Math.max(...part.values())).toBe(LIMITS.maxPartBytes + 100 * MB);
+    const xml = declared(bytesOf('bomb-xml-part-size', f));
+    expect([...xml].filter(([name]) => name.endsWith('/big.xml')).map(([, size]) => size)).toEqual([LIMITS.maxXmlPartBytes + 40 * MB]);
+    const big = bytesOf('oversized-package', f);
+    expect(big.length).toBe(LIMITS.maxPackageBytes + 1);
+    expect([...big.slice(0, 4)]).toEqual([0x50, 0x4b, 3, 4]);
+    expect(Buffer.from(bytesOf('entries-at-limit', f)).readUInt16LE(Buffer.from(bytesOf('entries-at-limit', f)).length - 22 + 10)).toBe(LIMITS.maxEntries);
+  });
+
+  it('derive each memory bound from the shipped limit the kind tests, with a stated allowance for the runtime', () => {
+    const bound = (id: string) => (kindOf(id).memory as NonNullable<SafetyKind['memory']>)(LIMITS);
+    expect(bound('bomb-ratio')).toEqual({ bytes: 16 * MB + SLACK_BYTES, basis: "the ratio floor (16 MB, under which a part's ratio is not judged), plus 32 MB for the runtime" });
+    expect(bound('bomb-forged-header')).toEqual({ bytes: MB + SLACK_BYTES, basis: 'the size the header declares (1 MB), which the streaming guard enforces, plus 32 MB for the runtime' });
+    expect(bound('bomb-total')).toEqual({ bytes: 64 * MB + SLACK_BYTES, basis: '1/16 of the total size limit (1024 MB), plus 32 MB for the runtime' });
+    expect(bound('bomb-part-size').bytes).toBe((500 / 16) * MB + SLACK_BYTES);
+    expect(bound('bomb-xml-part-size')).toEqual({ bytes: 16 * MB + SLACK_BYTES, basis: '1/16 of the XML part size limit (256 MB), plus 32 MB for the runtime' });
+    expect(bound('oversized-package')).toEqual({ bytes: SLACK_BYTES, basis: 'nothing beyond the 100 MB file itself, which is built before the probe, plus 32 MB for the runtime' });
+    expect(bound('too-many-entries')).toEqual({ bytes: 20_000 * 1024 + SLACK_BYTES, basis: '1 KB for each of the 20000 entries the limit allows, plus 32 MB for the runtime' });
+    expect(bound('entries-at-limit')).toEqual({ bytes: 20_000 * 4096 + SLACK_BYTES, basis: '4 KB for each of the 20000 entries read, plus 32 MB for the runtime' });
+    expect(bound('entity-bomb')).toEqual({ bytes: 64 * MB + SLACK_BYTES, basis: '1/4 of the XML part limit (256 MB), which an expansion would pass, plus 32 MB for the runtime' });
+    // a bound moves with the limit it comes from
+    expect((kindOf('bomb-total').memory as NonNullable<SafetyKind['memory']>)({ ...LIMITS, maxTotalBytes: 32 * MB }).bytes).toBe(2 * MB + SLACK_BYTES);
+  });
+
+  it.each(SAFETY_FORMATS)('%s: the overlong kinds carry a name no strict UTF-8 decoder reads, the same in the node and the browser twin', (f) => {
+    const names = (id: string) => [...declared(bytesOf(id, f)).keys()];
+    const main = basePackage(f).slice(-1)[0].name;
+    const dir = main.split('/')[0];
+    for (const shape of ['overlong-dotdot-shadow', 'overlong-duplicate-name', 'overlong-letter-duplicate', 'overlong-non-ascii']) {
+      expect(names(`${shape}-node`)).toEqual(names(`${shape}-browser`));
+      const hostile = names(`${shape}-node`).slice(-1)[0];
+      expect(hostile).toMatch(/[\xc0\xc1]/);
+      expect(Buffer.from(hostile, 'latin1').toString('utf8')).toContain('�');
+    }
+    // the overlong `..` between the directory and the main part: C0 AE C0 AE
+    expect(names('overlong-dotdot-shadow-node').slice(-1)[0]).toBe(`${dir}/\xc0\xae\xc0\xae/${main}`);
+    // every character of the main part in its two-byte form
+    expect(names('overlong-duplicate-name-node').slice(-1)[0]).toBe([...main].map((c) => String.fromCharCode(0xc0 | (c.charCodeAt(0) >> 6), 0x80 | (c.charCodeAt(0) & 0x3f))).join(''));
+    // the slash and the first letter only
+    const letter = names('overlong-letter-duplicate-node').slice(-1)[0];
+    expect(letter.startsWith(String.fromCharCode(0xc0 | (main.charCodeAt(0) >> 6), 0x80 | (main.charCodeAt(0) & 0x3f)))).toBe(true);
+    expect(letter).toContain('\xc0\xaf');
+    // a valid non-ASCII entry first, in the twin that has one
+    expect(names('overlong-non-ascii-node')[0]).toBe(Buffer.from('é/ü.xml').toString('latin1'));
+    expect(names('overlong-dotdot-shadow-node')[0]).toBe('[Content_Types].xml');
+    expect(kindOf('overlong-dotdot-shadow-browser').marker).toBe(SHADOW_MARKER);
+    expect(kindOf('overlong-dotdot-shadow-node').decode).toBeUndefined();
+  });
+});
+
+describe('judge: a file at a limit', () => {
+  const k = kind('k', { how: 'accept' });
+  it('is as expected when it is read, and a finding when it is refused (even with a named error: it is within the limit)', () => {
+    expect(judge(k, outcome('any'))).toEqual({ verdict: 'read-inert', detail: 'read, as it is within the limit' });
+    expect(judge(k, threw('ImportError', 'size-limit', 'too large'))).toEqual({ verdict: 'wrong-error', detail: 'refused although it is within the limit: ImportError size-limit: too large' });
+    expect(judge(k, threw('Error', undefined, 'boom')).verdict).toBe('wrong-error');
+  });
+});
+
+describe('runSafety with the shipped limits and the zip library decoder', () => {
+  const refuses: Importer = async (b) => {
+    if (b.length > 1) return { model: '' };
+    throw refusal('size-limit', 'too large');
+  };
+  const probe = (id: string, over: Partial<SafetyKind> = {}): SafetyKind => ({ ...kind(id, reject('size-limit', /too large/)), ...over });
+  const run = (kinds: SafetyKind[], runtime: SafetyRuntime, importer: Importer = refuses) => runSafety({ xlsx: importer, pptx: importer, docx: importer }, kinds, undefined, [], runtime);
+
+  it('hands the limits to a kind that needs them and keeps them on the report', async () => {
+    const seen: Array<ShippedLimits | undefined> = [];
+    const r = await run([probe('k1', { build: (_f, _d, limits) => { seen.push(limits); return { bytes: new Uint8Array([1]) }; } })], { limits: LIMITS });
+    expect(seen).toEqual([LIMITS, LIMITS, LIMITS]);
+    expect(r.limits).toBe(LIMITS);
+    expect((await run([probe('k1')], {})).limits).toBeUndefined();
+  });
+
+  it('holds a kind to the bound it derives from the limits, and a kind without one to the constant, and records both', async () => {
+    const r = await run([probe('k1', { memory: (l) => ({ bytes: l.maxEntries, basis: 'the entries' }) }), probe('k2')], { limits: LIMITS });
+    expect(r.cells.filter((c) => (c.kind as string) === 'k1').map((c) => [c.allowedBytes, c.basis])).toEqual([[20_000, 'the entries'], [20_000, 'the entries'], [20_000, 'the entries']]);
+    expect(r.cells.filter((c) => (c.kind as string) === 'k2').map((c) => [c.allowedBytes, c.basis])).toEqual([[MEMORY_BOUND_BYTES, 'a constant of 64 MB (this file exceeds no limit)'], [MEMORY_BOUND_BYTES, 'a constant of 64 MB (this file exceeds no limit)'], [MEMORY_BOUND_BYTES, 'a constant of 64 MB (this file exceeds no limit)']]);
+    // with no limits given, a kind that has a derivation is held to the constant too
+    const none = await run([probe('k1', { memory: () => ({ bytes: 1, basis: 'never' }) })], {});
+    expect(none.cells[0]).toMatchObject({ allowedBytes: MEMORY_BOUND_BYTES, basis: 'a constant of 64 MB (this file exceeds no limit)' });
+  });
+
+  it('sees an allocation: an import that keeps 150 MB is over a 10 MB bound and one that keeps nothing is not', async () => {
+    const kept: Buffer[] = [];
+    const greedy: Importer = async (b) => {
+      if (b.length > 1) return { model: '' };
+      kept.push(Buffer.alloc(150 * MB, 1));
+      throw refusal('size-limit', 'too large');
+    };
+    const bounded = probe('k1', { memory: () => ({ bytes: 10 * MB, basis: 'ten' }) });
+    const over = await run([bounded], { limits: LIMITS }, greedy);
+    kept.length = 0;
+    expect(over.cells.map((c) => c.verdict)).toEqual(['out-of-bounds', 'out-of-bounds', 'out-of-bounds']);
+    expect(over.cells[0].growthBytes).toBeGreaterThan(100 * MB);
+    expect(over.cells[0].detail).toContain('over a bound (30 s, 10 MB)');
+    expect((await run([bounded], { limits: LIMITS })).cells.map((c) => c.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
+  });
+
+  it('runs a browser kind in the zip library decoder and every other kind in the node one, and refuses to run a browser kind it cannot switch', async () => {
+    const calls: boolean[] = [];
+    const withDecoder: NonNullable<SafetyRuntime['withDecoder']> = async (browser, work) => {
+      calls.push(browser);
+      return work();
+    };
+    await run([probe('k1'), probe('k2', { decode: 'browser' })], { withDecoder });
+    expect(calls).toEqual([false, false, false, true, true, true]);
+    await expect(run([probe('k2', { decode: 'browser' })], {})).rejects.toThrow("k2 needs the zip library's own decoder and the run has no way to switch to it");
+    // a node kind needs no switch
+    expect((await run([probe('k1')], {})).cells).toHaveLength(3);
+  });
+});
+
+describe('the memory bounds on the page', () => {
+  const cell = (kindId: string, basis: string, allowedBytes: number, verdict: SafetyCell['verdict'] = 'rejected'): SafetyCell => ({ format: 'xlsx', kind: kindId as SafetyCell['kind'], what: 'w', verdict, detail: 'd', elapsedMs: 0, growthBytes: 0, allowedBytes, basis });
+
+  it('lists each kind once with its bound and what it comes from, and none for a kind that does not apply', () => {
+    const report: SafetyReport = { controls: [], limits: LIMITS, cells: [cell('a', 'the first | one', 48 * MB), { ...cell('a', 'x', 1), format: 'pptx' }, cell('b', '', 0, 'not-applicable'), cell('c', 'one and a half', 1.5 * MB)] };
+    const rows = memoryTable(report);
+    expect(rows).toContain('| a | 48 MB | the first \\| one |');
+    expect(rows).toContain('| c | 1.5 MB | one and a half |');
+    expect(rows.filter((r) => r.startsWith('| a ') || r.startsWith('| b '))).toHaveLength(1);
+    expect(rows.join('\n')).toContain('package 100 MB, 20000 entries, total 1024 MB, part 500 MB, XML part 256 MB, ratio 200:1 above 16 MB');
+    expect(renderSafetyPage(report)).toContain('## Memory bounds');
+    expect(renderSafetyPage(report).indexOf('## Memory bounds')).toBeLessThan(renderSafetyPage(report).indexOf('## Observed, not judged'));
+  });
+
+  it('says every bound is a constant when the run had no limits, and is absent without a cell that applies', () => {
+    expect(memoryTable({ controls: [], cells: [cell('a', 'x', MB)] }).join('\n')).toContain('This run was not given the shipped limits, so every bound is a constant.');
+    expect(memoryTable({ controls: [], cells: [cell('b', '', 0, 'not-applicable')] })).toEqual([]);
+    expect(memoryTable({ controls: [], cells: [] })).toEqual([]);
+  });
+});
+
+describe('the peak of resident memory', () => {
+  // the module the harness reads through (a spy on it is seen by the harness, which calls its functions by property)
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const fs = require('node:fs') as typeof import('node:fs');
+
+  it('is read from the kernel and restarted at the current size, where there is a /proc', () => {
+    const before = peakRssBytes() as number;
+    expect(before).toBeGreaterThan(MB);
+    const hold = Buffer.alloc(80 * MB, 1);
+    expect(hold[0]).toBe(1);
+    expect(peakRssBytes() as number).toBeGreaterThanOrEqual(80 * MB);
+    expect(resetPeakRss()).toBe(true);
+  });
+
+  it('says undefined when the file is not there or holds no peak, and false when it cannot be restarted', () => {
+    const read = jest.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw new Error('no /proc'); });
+    expect(peakRssBytes()).toBeUndefined();
+    read.mockImplementationOnce(() => 'Name: x\nVmRSS: 1 kB\n');
+    expect(peakRssBytes()).toBeUndefined();
+    read.mockRestore();
+    const write = jest.spyOn(fs, 'writeFileSync').mockImplementationOnce(() => { throw new Error('read-only'); });
+    expect(resetPeakRss()).toBe(false);
+    write.mockRestore();
+  });
+
+  const refuse: Importer = async (b) => {
+    if (b.length > 1) return { model: '' };
+    throw refusal('size-limit', 'too large');
+  };
+  const run = () => runSafety({ xlsx: refuse, pptx: refuse, docx: refuse }, [kind('k1', reject('size-limit', /too large/))]);
+
+  it('still measures from samples where the peak cannot be restarted, and from the sample alone where the kernel gives none', async () => {
+    const write = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => { throw new Error('read-only'); });
+    try {
+      expect((await run()).cells.map((c) => c.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
+    } finally {
+      write.mockRestore();
+    }
+    const real = fs.readFileSync;
+    const read = jest.spyOn(fs, 'readFileSync').mockImplementation(((file: string, options?: never) => (file === '/proc/self/status' ? 'Name: x\n' : real(file, options))) as never);
+    try {
+      const r = await run();
+      expect(r.cells.map((c) => c.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
+      expect(r.cells[0].growthBytes).toBeGreaterThanOrEqual(0);
+    } finally {
+      read.mockRestore();
+    }
+  });
 });
