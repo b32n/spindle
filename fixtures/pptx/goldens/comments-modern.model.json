@@ -3998,10 +3998,10 @@
             },
             "comments": [
               {
-                "author": "Reviewer Two",
+                "author": "Reviewer Three",
                 "body": "Fixed the capital letters.\nPlease close this one.",
                 "createdAt": "2026-01-16T10:30:00.000Z",
-                "initials": "R2"
+                "initials": "R3"
               }
             ],
             "format": "modern",
