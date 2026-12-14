@@ -105,7 +105,7 @@ export function fuzzModel(seed: number): SpreadsheetExportInput {
       { kind: 'custom', items: [{ operator: 'greaterThan', value: '1' }, { operator: 'equal', value: 'x' }], ...(chance(0.5) && { and: true as const }) },
       { kind: 'top10', top: chance(0.5), percent: chance(0.5), value: pick([1, 10, 0, 1000]) },
       { kind: 'dynamic', type: pick(['today', 'aboveAverage', 'nope']), ...(chance(0.5) && { value: 1 }) },
-      { kind: 'color', cellColor: chance(0.5) },
+      { kind: 'color', cellColor: chance(0.5), ...(chance(0.7) && { color: pick(['#ff0000', '#00AA11', '#000000', 'red', '#fff', '#ff00zz']) }) },
       { kind: 'icon', iconSet: pick(['3Arrows', '5Quarters', '3Stars', '3Triangles', '5Boxes', 'NoIcons', 'nope']), iconId: pick([0, 2, 4, 9, 4294967295]) },
     ]);
   // conditional formats: every kind with values that are valid and that are not, formats, kept rules (valid and not), links to twins, odd priorities and ranges
@@ -158,7 +158,7 @@ export function fuzzModel(seed: number): SpreadsheetExportInput {
     if (chance(0.2)) s.rtl = true;
     if (chance(0.4)) s.mergedRanges = some(6, range);
     if (chance(0.3)) s.autoFilter = { range: range(), columns: some(3, (i) => ({ column: i, criteria: filterCriteria(), ...(chance(0.2) && { hiddenButton: true as const }) })), ...(chance(0.2) && { incomplete: true as const }) };
-    if (chance(0.3)) s.sortState = { range: range(), ...(chance(0.3) && { columnSort: true as const }), ...(chance(0.3) && { caseSensitive: true as const }), conditions: some(3, (i) => ({ column: i, ...(chance(0.5) && { descending: true as const }), ...(chance(0.2) && { sortBy: pick(['cellColor', 'fontColor', 'icon'] as const) }), ...(chance(0.1) && { customList: true as const }) })) };
+    if (chance(0.3)) s.sortState = { range: range(), ...(chance(0.3) && { columnSort: true as const }), ...(chance(0.3) && { caseSensitive: true as const }), conditions: some(3, (i) => ({ column: i, ...(chance(0.5) && { descending: true as const }), ...(chance(0.2) && { sortBy: pick(['cellColor', 'fontColor', 'icon'] as const) }), ...(chance(0.3) && { color: pick(['#ff0000', 'red']) }), ...(chance(0.2) && { iconSet: pick(['3Arrows', '3Stars', 'nope']), iconId: pick([0, 2, 5]) }), ...(chance(0.1) && { customList: pick(['a,b', '', 'x'.repeat(300)]) }) })) };
     if (chance(0.4)) s.threads = some(6, thread);
     if (chance(0.6)) s.conditionalFormats = some(4, cfBlock);
     // data validations (S18): every type and operator, values that are valid and values that are not, flags, messages over the limits, odd ranges, the settings of the list

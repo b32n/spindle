@@ -263,6 +263,13 @@ describe('normalizeWorkbook', () => {
     });
   });
 
+  it('keeps the sort the editor does not run (by colour, icon or custom list) when a sheet has one, and says nothing when it has none', () => {
+    const extra = { caseSensitive: true, conditions: [{ column: 1, sortBy: 'cellColor', color: '#ff0000' }, { column: 0, customList: 'a,b' }] };
+    const withExtra = normalizeWorkbook(data({ sheets: [{ id: 's1', name: 'One', rowOrder: [], colOrder: [], cells: [], config: { sortExtra: extra } }] })) as Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(withExtra.sheets[0].config.sortExtra).toEqual(extra);
+    expect(one.config).not.toHaveProperty('sortExtra');
+  });
+
   it('falls back to the first sheet when the active id is unknown', () => {
     expect(normalizeWorkbook(data({ activeSheetId: 'nope' })).activeSheet).toBe(0);
   });

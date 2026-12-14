@@ -5,6 +5,7 @@ import type {
   SpreadsheetFilterColumn,
   SpreadsheetMergedRange,
   SpreadsheetSheet,
+  SpreadsheetSortCondition,
   SpreadsheetSortState,
 } from '@b32nio/spindle-shared/export/xlsx';
 import { writableLink } from './links';
@@ -14,6 +15,7 @@ import { NOT_XML, NS_X14 } from './xml';
 import { REL_TYPE, type Relationships } from './write/package';
 import { int, validRange } from './write/overlap';
 import { xmlAttr } from './write/xml';
+import type { StyleTable } from './write/styles';
 
 // ---------------------------------------------------------------------------
 // `autoFilter` (with its criteria and the sort of it), the sheet's `sortState` and `hyperlinks` (S10), made as children of the worksheet
@@ -75,8 +77,21 @@ function x14IconFilter(iconSet: string, iconId: number): string {
   return `<mc:AlternateContent xmlns:mc="${NS_MC}" xmlns:x14="${NS_X14}">${choice}${fallback}</mc:AlternateContent>`;
 }
 
-/** The `filterColumn` of one column, or `undefined` when its criteria cannot be written (a colour filter has no style to point to, and is not written). */
-function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRange): string | undefined {
+const COLOUR = /^#[0-9a-fA-F]{6}$/;
+
+/**
+ * The `dxfId` of a differential format of one colour (the fill of a cell, or the colour of its font) for a colour filter or a sort by colour: `''` when the file named no colour (the
+ * element is written without `dxfId`, which the schema allows: no style is made up), `undefined` when the colour is not one or the workbook holds `MAX_DXFS` already.
+ */
+function colourDxf(styles: StyleTable, color: unknown, fill: boolean): string | undefined {
+  if (color === undefined) return '';
+  if (typeof color !== 'string' || !COLOUR.test(color)) return undefined;
+  const id = styles.addDxf({ style: fill ? { backgroundColor: color } : { fontColor: color } });
+  return typeof id === 'number' ? ` dxfId="${id}"` : undefined;
+}
+
+/** The `filterColumn` of one column, or `undefined` when its criteria cannot be written. */
+function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRange, styles: StyleTable): string | undefined {
   if (typeof column !== 'object' || column === null || !int(column.column, range.startCol, range.endCol)) return undefined;
   const c = column.criteria;
   if (typeof c !== 'object' || c === null) return undefined;
@@ -97,6 +112,10 @@ function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRang
     const nums = [c.value, c.maxValue];
     if (nums.some((n) => n !== undefined && (typeof n !== 'number' || !Number.isFinite(n)))) return undefined;
     inner = `<dynamicFilter type="${c.type}"${c.value === undefined ? '' : ` val="${c.value}"`}${c.maxValue === undefined ? '' : ` maxVal="${c.maxValue}"`}/>`;
+  } else if (c.kind === 'color') {
+    const dxf = colourDxf(styles, c.color, c.cellColor !== false);
+    if (dxf === undefined) return undefined;
+    inner = `<colorFilter${dxf}${c.cellColor === false ? ' cellColor="0"' : ''}/>`;
   } else if (c.kind === 'icon') {
     // only the ids a set has are written (the reader takes any unsigned int, as the schema types it)
     const last = typeof c.iconSet === 'string' ? maxIconId(c.iconSet) : undefined;
@@ -107,32 +126,61 @@ function columnXml(column: SpreadsheetFilterColumn, range: SpreadsheetMergedRang
   return `<filterColumn colId="${column.column - range.startCol}"${column.hiddenButton === true ? ' hiddenButton="1"' : ''}>${inner}</filterColumn>`;
 }
 
-/** The `sortState` for the conditions the editor keeps (by value), `undefined` when none can be written. `dropped` counts the others. */
-function sortXml(sort: SpreadsheetSortState | undefined, dropped: { n: number }): string | undefined {
+const SORT_BY: ReadonlySet<string> = new Set(['cellColor', 'fontColor', 'icon']);
+
+/** The attributes of a sort condition beyond its range: what it sorts by (a colour of a differential format, an icon, a custom list), `undefined` when they cannot be written. */
+function sortKindAttrs(cond: SpreadsheetSortCondition, styles: StyleTable): string | undefined {
+  let out = '';
+  if (cond.sortBy !== undefined) {
+    if (typeof cond.sortBy !== 'string' || !SORT_BY.has(cond.sortBy)) return undefined;
+    out += ` sortBy="${cond.sortBy}"`;
+    if (cond.sortBy === 'icon') {
+      if (cond.iconSet !== undefined) {
+        // (the base attribute holds the sets of the base schema only: an x14 set (`3Stars`...) has no place in a sort condition)
+        const last = typeof cond.iconSet === 'string' && BASE_ICON_SET.test(cond.iconSet) ? maxIconId(cond.iconSet) : undefined;
+        if (last === undefined || !int(cond.iconId, 0, last)) return undefined;
+        out += ` iconSet="${cond.iconSet}" iconId="${cond.iconId}"`;
+      }
+    } else {
+      const dxf = colourDxf(styles, cond.color, cond.sortBy === 'cellColor');
+      if (dxf === undefined) return undefined;
+      out += dxf;
+    }
+  }
+  if (cond.customList !== undefined) {
+    if (!textOk(cond.customList) || cond.customList === '') return undefined;
+    out += ` customList="${xmlAttr(cond.customList)}"`;
+  }
+  return out;
+}
+
+/** The `sortState` for the conditions that can be written (by value, by colour, by icon or by a custom list), `undefined` when none can be. `dropped` counts the others. */
+function sortXml(sort: SpreadsheetSortState | undefined, dropped: { n: number }, styles: StyleTable): string | undefined {
   if (sort === undefined || typeof sort !== 'object' || sort === null || !validRange(sort.range) || !Array.isArray(sort.conditions)) return undefined;
-  // a sort across columns, by colour or icon or by a custom list needs parts the editor does not keep
+  // a sort across columns needs a range of its own for each condition, which the editor does not keep
   if (sort.columnSort === true) {
     dropped.n++;
     return undefined;
   }
   const out: string[] = [];
   for (const cond of sort.conditions.slice(0, MAX_SORT_CONDITIONS)) {
-    if (!cond || cond.sortBy !== undefined || cond.customList === true || !int(cond.column, sort.range.startCol, sort.range.endCol)) {
+    const kind = cond && int(cond.column, sort.range.startCol, sort.range.endCol) ? sortKindAttrs(cond, styles) : undefined;
+    if (kind === undefined) {
       dropped.n++;
       continue;
     }
     const col = columnLetters(cond.column);
-    out.push(`<sortCondition${cond.descending === true ? ' descending="1"' : ''} ref="${col}${sort.range.startRow + 1}:${col}${sort.range.endRow + 1}"/>`);
+    out.push(`<sortCondition${cond.descending === true ? ' descending="1"' : ''} ref="${col}${sort.range.startRow + 1}:${col}${sort.range.endRow + 1}"${kind}/>`);
   }
   if (out.length === 0) return undefined;
   return `<sortState${sort.caseSensitive === true ? ' caseSensitive="1"' : ''} ref="${refOf(sort.range)}">${out.join('')}</sortState>`;
 }
 
 /** The `autoFilter` element (with the sort of its range inside) and the sheet-level `sortState`. */
-export function filterXml(sheet: SpreadsheetSheet, report: FilterLinkReport): { autoFilter?: string; sortState?: string } {
+export function filterXml(sheet: SpreadsheetSheet, report: FilterLinkReport, styles: StyleTable): { autoFilter?: string; sortState?: string } {
   const filter: SpreadsheetAutoFilter | undefined = sheet.autoFilter;
   const dropped = { n: 0 };
-  let sort = sortXml(sheet.sortState, dropped);
+  let sort = sortXml(sheet.sortState, dropped, styles);
   let autoFilter: string | undefined;
   if (filter !== undefined) {
     if (typeof filter !== 'object' || filter === null || !validRange(filter.range) || !Array.isArray(filter.columns)) report.filters++;
@@ -140,7 +188,7 @@ export function filterXml(sheet: SpreadsheetSheet, report: FilterLinkReport): { 
       const seen = new Set<number>();
       const columns: string[] = [];
       for (const column of filter.columns) {
-        const xml = columnXml(column, filter.range);
+        const xml = columnXml(column, filter.range, styles);
         if (xml === undefined || seen.has(column.column)) report.filters++;
         else {
           seen.add(column.column);
@@ -187,8 +235,8 @@ export function linksOf(cells: ReadonlyMap<string, SpreadsheetCell>, report: Fil
  * and the relationships (`rels` of the sheet) the links name: one per distinct external address. The package writer puts each child where
  * ECMA-376 has it. Nothing is returned for a part the sheet does not have.
  */
-export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, report: FilterLinkReport): { autoFilter?: string; sortState?: string; hyperlinks?: string } {
-  const { autoFilter, sortState } = filterXml(sheet, report);
+export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, report: FilterLinkReport, styles: StyleTable): { autoFilter?: string; sortState?: string; hyperlinks?: string } {
+  const { autoFilter, sortState } = filterXml(sheet, report, styles);
   const links = linksOf(sheet.cells, report);
   const out: { autoFilter?: string; sortState?: string; hyperlinks?: string } = {};
   if (autoFilter !== undefined) out.autoFilter = autoFilter;
@@ -215,6 +263,6 @@ export function filtersAndLinks(sheet: SpreadsheetSheet, rels: Relationships, re
 export function filterLinkWarnings(report: FilterLinkReport): string[] {
   const out: string[] = [];
   if (report.links > 0) out.push(`${report.links} hyperlink(s) were not written: an address other than http, https, mailto or tel, a location that is not valid, or more than ${MAX_LINKS} on a sheet.`);
-  if (report.filters > 0) out.push(`${report.filters} filter column(s) or sort condition(s) were not written (a colour filter, a sort by colour or by a custom list, or a setting the file format cannot hold).`);
+  if (report.filters > 0) out.push(`${report.filters} filter column(s) or sort condition(s) were not written (a sort across columns, or a setting the file format cannot hold).`);
   return out;
 }

@@ -41,12 +41,18 @@ export interface XlsxResult {
   importLoss: LossItem[];
   /** The constructs of the source package against the import report: the claims made for what only the import tells both ways, the others for the items it has. */
   importLossCheck: LossCheck;
+  /** The `code` of the error the import threw (not a snapshot kind: the accounting of a refusal by design reads it). */
+  importErrorCode?: string;
 }
 
 /** Repository root and working directory, removed from error messages so the goldens do not depend on the checkout. */
 const PATH_ROOTS = [path.resolve(__dirname, '..', '..'), process.cwd()];
 const errorMessage = (e: unknown): string =>
   scrubMessage(e instanceof Error ? e.message : String(e), PATH_ROOTS);
+
+/** The `code` of an `ImportError`; none for any other error. */
+const errorCode = (e: unknown): string | undefined =>
+  typeof (e as { code?: unknown } | null)?.code === 'string' ? (e as { code: string }).code : undefined;
 
 const FORMAT = 'xlsx';
 
@@ -133,12 +139,14 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array, refu
   const workbook = api.createWorkbook();
   let model: ModelSnapshot;
   let importLoss: LossItem[] = [];
+  let importErrorCode: string | undefined;
   try {
     const { warnings, loss: told } = await api.importFromXlsx(bytes, workbook);
     importLoss = told.items;
     model = { importError: null, warnings, workbook: normalizeWorkbook(workbook.getData()) };
   } catch (e) {
     model = { importError: errorMessage(e), warnings: [], workbook: null };
+    importErrorCode = errorCode(e);
   }
 
   const parts = await readParts(bytes);
@@ -151,6 +159,7 @@ export async function runXlsxFixture(api: XlsxEditorApi, bytes: Uint8Array, refu
   return {
     loss,
     model,
+    ...(importErrorCode === undefined ? {} : { importErrorCode }),
     roundtrip: roundtripResult,
     ledger: buildLedger({
       parts,

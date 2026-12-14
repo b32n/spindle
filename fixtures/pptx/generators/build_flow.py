@@ -120,14 +120,20 @@ def comments_modern(path):
     _slide(d, "A slide without comments")
     authors = (f'{X.HEAD}<p188:authorLst xmlns:a="{X.A}" xmlns:r="{X.R}" xmlns:p188="{P188}">'
                '<p188:author id="{00000000-0000-4000-8000-0000000000A1}" name="Reviewer One" initials="R1" userId="reviewer.one" providerId="None"/>'
-               '<p188:author id="{00000000-0000-4000-8000-0000000000A2}" name="Reviewer Two" initials="R2" userId="reviewer.two" providerId="None"/></p188:authorLst>')
+               '<p188:author id="{00000000-0000-4000-8000-0000000000A2}" name="Reviewer Two" initials="R2" userId="reviewer.two" providerId="None"/>'
+               '<p188:author id="{00000000-0000-4000-8000-0000000000A3}" name="Reviewer Three" initials="R3" userId="reviewer.three" providerId="None"/></p188:authorLst>')
     mk = lambda text: f'<p188:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>{text}</a:t></a:r></a:p></p188:txBody>'
     reply = (f'<p188:replyLst><p188:reply id="{{00000000-0000-4000-8000-0000000000C2}}" authorId="{{00000000-0000-4000-8000-0000000000A2}}" created="2026-01-15T09:00:00.000">'
              f'{mk("Yes, it is.")}</p188:reply></p188:replyLst>')
     # element order inside a comment: anchor, replies, then the text body
     comment = (f'{X.HEAD}<p188:cmLst xmlns:a="{X.A}" xmlns:r="{X.R}" xmlns:p188="{P188}"><p188:cm id="{{00000000-0000-4000-8000-0000000000C1}}" authorId="{{00000000-0000-4000-8000-0000000000A1}}" created="2026-01-15T09:00:00.000">'
                '<pc:sldMkLst xmlns:pc="http://schemas.microsoft.com/office/powerpoint/2013/main/command"><pc:docMk/><pc:sldMk cId="1000" sldId="256"/></pc:sldMkLst>'
-               f'{reply}{mk("Is this the final title?")}</p188:cm></p188:cmLst>')
+               f'{reply}{mk("Is this the final title?")}</p188:cm>'
+               # a resolved comment anchored to a shape (the title, id 2), with two paragraphs
+               '<p188:cm id="{00000000-0000-4000-8000-0000000000C3}" authorId="{00000000-0000-4000-8000-0000000000A3}" status="resolved" created="2026-01-16T10:30:00.000">'
+               '<ac:deMkLst xmlns:pc="http://schemas.microsoft.com/office/powerpoint/2013/main/command" xmlns:ac="http://schemas.microsoft.com/office/drawing/2013/main/command">'
+               '<pc:docMk/><pc:sldMk cId="1000" sldId="256"/><ac:spMk id="2" creationId="{00000000-0000-4000-8000-0000000000D1}"/></ac:deMkLst>'
+               '<p188:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr lang="en-US"/><a:t>Fixed the capital letters.</a:t></a:r></a:p><a:p><a:r><a:rPr lang="en-US"/><a:t>Please close this one.</a:t></a:r></a:p></p188:txBody></p188:cm></p188:cmLst>')
     # the slide's creation id is what the comment's sldMk cId refers to
     s1.ext = f'<p:extLst><p:ext uri="{{BB962C8B-B14F-4D97-AF65-F5344CB8AC3E}}"><p14:creationId xmlns:p14="{P14}" val="1000"/></p:ext></p:extLst>'
     s1.part("ppt/comments/modernComment_100_3E8.xml", comment, "application/vnd.ms-powerpoint.comments+xml", "http://schemas.microsoft.com/office/2018/10/relationships/comments")

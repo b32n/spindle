@@ -12,7 +12,7 @@ import type {
   SpreadsheetMergedRange,
   SpreadsheetSheet,
 } from '@b32nio/spindle-shared/export/xlsx';
-import type { Cell, LineFormat, Range, SheetData, Sheet, WorkbookData } from '../types';
+import type { Cell, LineFormat, Range, SheetData, Sheet, SortExtra, WorkbookData } from '../types';
 import { sanitizeHyperlink } from '../filters';
 import { filtersIn, filtersOut, type FiltersIn } from './xlsx-filters';
 import { MAX_FILTER_EVALUATIONS } from '../features/filter';
@@ -579,9 +579,10 @@ export async function importFromXlsx(
   });
   // the range of each sheet's filter and of its sort (now that the sheets have row and column ids)
   filtered.forEach((f, i) => {
-    const sheet = workbook.getSheet(sheetIds[i]) as unknown as { setAutoFilter(r: Range | undefined, incomplete?: true): void; setSortRegion(r: Range | undefined): void };
+    const sheet = workbook.getSheet(sheetIds[i]) as unknown as { setAutoFilter(r: Range | undefined, incomplete?: true): void; setSortRegion(r: Range | undefined): void; setSortExtra(e: SortExtra | undefined): void };
     if (f.range) sheet.setAutoFilter(f.range, f.incomplete);
     if (f.sortRegion) sheet.setSortRegion(f.sortRegion);
+    if (f.sortExtra) sheet.setSortExtra(f.sortExtra);
   });
   // a filter over more rows than the editor checks (rows times filtered columns, `filterRowLimit`): the rows past the limit are not filtered
   const unfiltered = filtered.reduce((n, f) => n + f.rowsPast, 0);

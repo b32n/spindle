@@ -458,7 +458,10 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   let linksLeftOut = 0;
   let rowsLeftOut = 0;
   const linkWarnings = new CappedWarnings(ctx.warn, `${label} hyperlink warnings`);
-  const filters = new FilterReader(budget);
+  const filters = new FilterReader(budget, (id, part) => {
+    const style = formats.dxf(id)?.style;
+    return part === 'fill' ? style?.backgroundColor : style?.fontColor;
+  });
   // (the conditional formatting blocks: read as events by their own reader, made when the first block comes)
   let cf: CfReader | undefined;
   // (the data validations: the first `dataValidations` list, read as events by its own reader)

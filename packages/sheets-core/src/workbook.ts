@@ -90,7 +90,7 @@ import {
   sanitizeVisibility,
   sanitizeZoom,
 } from './sheet-properties';
-import { filterToJson, sanitizeColumnFilter, sanitizeHyperlink, sanitizePlainRegion, sanitizeRegion } from './filters';
+import { filterToJson, sanitizeColumnFilter, sanitizeHyperlink, sanitizePlainRegion, sanitizeRegion, sanitizeSortExtra } from './filters';
 import { sharedHolding, takeWithinSharedLimits, type CommentStore, type CommentMutationEvent, type SheetCommentThread } from './comments';
 import {
   toStableAst,
@@ -2283,6 +2283,7 @@ export class WorkbookImpl implements Workbook {
           : undefined,
         autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
         sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
+        sortExtra: sanitizeSortExtra(sheet.config.sortExtra),
       };
 
       sheets.set(sheetId, {
@@ -2593,6 +2594,7 @@ export class WorkbookImpl implements Workbook {
           : undefined,
         autoFilter: sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined,
         sortRegion: sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined,
+        sortExtra: sanitizeSortExtra(sheet.config.sortExtra),
         opaque: sheet.config.opaque,
         objects: sheet.config.objects,
         objectsRest: sheet.config.objectsRest,
@@ -2886,6 +2888,7 @@ export class WorkbookImpl implements Workbook {
       // the range of the filter and of the sort (stable ids in any case)
       sheet.config.autoFilter = sanitizeRegion(sheetData.config.autoFilter);
       sheet.config.sortRegion = sanitizePlainRegion(sheetData.config.sortRegion);
+      sheet.config.sortExtra = sheet.config.sortRegion ? sanitizeSortExtra(sheetData.config.sortExtra) : undefined;
       // Merged regions are always stored by stable ID — pass through directly.
       if (sheetData.config.mergedRegions) {
         sheet.config.mergedRegions = sheetData.config.mergedRegions.map((r) => ({ ...r }));
@@ -3969,6 +3972,7 @@ export class WorkbookImpl implements Workbook {
       syncMapToY(t.filters as Y.Map<unknown>, filterJson);
       setOrDelete(t.meta, 'autoFilter', sheet.config.autoFilter ? { ...sheet.config.autoFilter } : undefined);
       setOrDelete(t.meta, 'sortRegion', sheet.config.sortRegion ? { ...sheet.config.sortRegion } : undefined);
+      setOrDelete(t.meta, 'sortExtra', sanitizeSortExtra(sheet.config.sortExtra));
 
       // Meta updates.
       t.meta.set('rowCount', sheet.rowCount);

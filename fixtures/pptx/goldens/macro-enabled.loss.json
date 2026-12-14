@@ -3,7 +3,7 @@
   "items": [
     {
       "count": 1,
-      "effect": "approximated: kept inert as written (jump to slide, open file) and never run, macros included",
+      "effect": "approximated: kept inert as written and written back unchanged (jump to slide, open file, the name of a macro) and never run or followed; the macro project itself is not kept",
       "id": "pptx.actions",
       "label": "action hyperlink(s) (jump to slide, run macro, open file)",
       "where": [

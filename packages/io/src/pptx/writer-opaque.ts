@@ -28,7 +28,7 @@ const MS_RELS = 'http://schemas.microsoft.com/office/2007/relationships';
 const EXTENSION_RELS = new Set(['diagramDrawing', 'media', 'ink']);
 const CLIPS = new Set(['audioFile', 'videoFile', 'quickTimeFile']);
 /** Names the writer gives its own parts (and `[Content_Types].xml`): an opaque part with one moves to `ppt/opaque/`. */
-const RESERVED = /^(?:\[content_types\]\.xml$|_rels\/|docprops\/|ppt\/(?:_rels\/|slides\/|slidelayouts\/|slidemasters\/|notesslides\/|notesmasters\/|comments\/|theme\/theme\d+\.xml$|(?:presentation|presprops|viewprops|tablestyles|commentauthors)\.xml$))/i;
+const RESERVED = /^(?:\[content_types\]\.xml$|_rels\/|docprops\/|ppt\/(?:_rels\/|slides\/|slidelayouts\/|slidemasters\/|notesslides\/|notesmasters\/|comments\/|theme\/theme\d+\.xml$|(?:presentation|presprops|viewprops|tablestyles|commentauthors|authors)\.xml$))/i;
 /** What a part name may hold to be written as it is: no space, no percent escape, no climbing out of the package. */
 const SAFE_NAME = /^(?!\/)(?!.*(?:^|\/)\.\.?(?:\/|$))[A-Za-z0-9._\-/]+$/;
 const REL_TAG = /<Relationship\b(?:"[^"]*"|'[^']*'|[^>"'])*>(?:\s*<\/Relationship\s*>)?/g;

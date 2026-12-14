@@ -66,21 +66,68 @@ export function exceptionStats(files: ReportFile[]) {
   };
 }
 
-/** Round-trip tallies: files that round-tripped, how many differ, the difference total, and failures. */
-export function roundtripStats(files: ReportFile[]) {
+/** Why the importer refuses a corpus file by design: its `ImportError` code and a fragment of the message it gives. */
+export interface DesignedRefusal {
+  code: string;
+  fragment: string;
+}
+
+/** The corpus files refused by design, by id (a format's table; the tests assert each against the real importer). */
+export type DesignedRefusals = Readonly<Record<string, DesignedRefusal>>;
+
+/**
+ * A skipped file is refused by design only when all of this holds: the manifest expects the import error, the table names the
+ * file, and the file was refused with that code and a message that holds that fragment. A refusal for another reason is not one.
+ */
+export function refusedByDesign(f: ReportFile, designed: DesignedRefusals): boolean {
+  const expected = Object.prototype.hasOwnProperty.call(designed, f.id) ? designed[f.id] : undefined;
+  return (
+    f.roundtrip.status === 'skipped-import-error' &&
+    f.importExpectation === 'as-expected' &&
+    expected !== undefined &&
+    f.importErrorCode === expected.code &&
+    (f.importError ?? '').includes(expected.fragment)
+  );
+}
+
+/**
+ * Round-trip tallies: files that round-tripped, how many differ, the difference total, and failures. A skipped file is counted
+ * `refused` when `designed` names it and it was refused for that reason, and `skipped` otherwise.
+ */
+export function roundtripStats(files: ReportFile[], designed: DesignedRefusals = {}) {
   const ok = files.filter((f) => f.roundtrip.status === 'ok');
   const diffTotals = ok.map((f) => f.roundtrip.diff?.total ?? 0);
+  const skipped = files.filter((f) => f.roundtrip.status === 'skipped-import-error');
+  const refused = skipped.filter((f) => refusedByDesign(f, designed));
   return {
     total: files.length,
     roundTripped: ok.length,
     filesWithDiffs: diffTotals.filter((n) => n > 0).length,
     diffs: diffTotals.reduce((a, b) => a + b, 0),
-    skipped: files.filter((f) => f.roundtrip.status === 'skipped-import-error').length,
+    skipped: skipped.length - refused.length,
+    /** The files refused by design, by id. */
+    refusedFiles: refused.map((f) => f.id),
     failed: files.filter(
       (f) => f.roundtrip.status === 'export-error' || f.roundtrip.status === 'reimport-error'
     ).length,
   };
 }
+
+/**
+ * The round-trip half of a row's "measured" text: the differences on the files that round-tripped, the files refused by design
+ * by name, the other skips and the failures, and the inclusive figure over every file of the corpus.
+ */
+export function roundtripMeasured(rt: ReturnType<typeof roundtripStats>): string {
+  const refused = rt.refusedFiles.length;
+  return (
+    `${rt.diffs} differences in ${rt.filesWithDiffs} of ${rt.roundTripped} round-tripped files; ` +
+    `${refused} refused by design${refused > 0 ? ` (${rt.refusedFiles.join(', ')})` : ''}, ${rt.skipped} skipped (import error), ${rt.failed} failed; ` +
+    `inclusive: ${rt.diffs} differences over all ${rt.total} files with ${refused} refused`
+  );
+}
+
+/** The round-trip bar: no differences on the files that import, no failure, and no skip other than a refusal by design. */
+export const roundtripMet = (rt: ReturnType<typeof roundtripStats>): boolean => rt.diffs === 0 && rt.failed === 0 && rt.skipped === 0;
 
 /** Ledger tallies over the files that have one. */
 export function ledgerStats(files: ReportFile[]) {

@@ -1,0 +1,247 @@
+{
+  "importError": null,
+  "warnings": [],
+  "workbook": {
+    "activeSheet": 0,
+    "defaultColWidth": 100,
+    "defaultRowHeight": 20,
+    "formats": {},
+    "sheets": [
+      {
+        "cells": {
+          "A1": {
+            "value": "Name"
+          },
+          "A2": {
+            "value": "North"
+          },
+          "A3": {
+            "value": "East"
+          },
+          "A4": {
+            "value": "South"
+          },
+          "A5": {
+            "value": "Centre"
+          },
+          "A6": {
+            "value": "West"
+          },
+          "A7": {
+            "value": "Far"
+          },
+          "B1": {
+            "value": "Status"
+          },
+          "B2": {
+            "style": "s1",
+            "value": "Red"
+          },
+          "B3": {
+            "style": "s3",
+            "value": "Green"
+          },
+          "B4": {
+            "style": "s1",
+            "value": "Red"
+          },
+          "B5": {
+            "style": "s1",
+            "value": "Red"
+          },
+          "B6": {
+            "style": "s1",
+            "value": "Red"
+          },
+          "B7": {
+            "style": "s3",
+            "value": "Green"
+          },
+          "C1": {
+            "value": "Score"
+          },
+          "C2": {
+            "value": 10
+          },
+          "C3": {
+            "value": 7
+          },
+          "C4": {
+            "value": 5
+          },
+          "C5": {
+            "value": 4
+          },
+          "C6": {
+            "value": 1
+          },
+          "C7": {
+            "value": 9
+          },
+          "D1": {
+            "value": "Note"
+          },
+          "D2": {
+            "style": "s2",
+            "value": "note"
+          },
+          "D3": {
+            "style": "s2",
+            "value": "note"
+          },
+          "D4": {
+            "style": "s2",
+            "value": "note"
+          },
+          "D5": {
+            "value": "note"
+          },
+          "D6": {
+            "style": "s2",
+            "value": "note"
+          },
+          "D7": {
+            "value": "note"
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {
+            "B": {
+              "column": 1,
+              "criteria": {
+                "spec": {
+                  "cellColor": true,
+                  "color": "#ff0000",
+                  "kind": "color"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            },
+            "D": {
+              "column": 3,
+              "criteria": {
+                "spec": {
+                  "cellColor": false,
+                  "color": "#0000ff",
+                  "kind": "color"
+                },
+                "type": "extra"
+              },
+              "type": "text"
+            }
+          },
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [
+            3,
+            5,
+            7
+          ],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortExtra": {
+            "conditions": [
+              {
+                "color": "#ff0000",
+                "column": 1,
+                "sortBy": "cellColor"
+              },
+              {
+                "color": "#0000ff",
+                "column": 3,
+                "descending": true,
+                "sortBy": "fontColor"
+              }
+            ]
+          },
+          "sortOrder": []
+        },
+        "name": "By colour",
+        "rowCount": 1000,
+        "threads": []
+      },
+      {
+        "cells": {
+          "A1": {
+            "value": "Level"
+          },
+          "A2": {
+            "value": "Low"
+          },
+          "A3": {
+            "value": "High"
+          },
+          "A4": {
+            "value": "Medium"
+          },
+          "B1": {
+            "value": "Rank"
+          },
+          "B2": {
+            "value": 3
+          },
+          "B3": {
+            "value": 2
+          },
+          "B4": {
+            "value": 1
+          }
+        },
+        "colCount": 100,
+        "config": {
+          "colWidths": {},
+          "filters": {},
+          "frozenCols": 0,
+          "frozenRows": 0,
+          "hiddenCols": [],
+          "hiddenRows": [],
+          "merges": [],
+          "rowHeights": {},
+          "showGridLines": true,
+          "sortExtra": {
+            "caseSensitive": true,
+            "conditions": [
+              {
+                "column": 1,
+                "iconId": 0,
+                "iconSet": "3Arrows",
+                "sortBy": "icon"
+              },
+              {
+                "column": 0,
+                "customList": "High,Medium,Low",
+                "descending": true
+              }
+            ]
+          },
+          "sortOrder": []
+        },
+        "name": "By icon and list",
+        "rowCount": 1000,
+        "threads": []
+      }
+    ],
+    "styles": {
+      "s1": {
+        "backgroundColor": "#ff0000",
+        "fontFamily": "Calibri",
+        "fontSize": 11
+      },
+      "s2": {
+        "fontColor": "#0000ff",
+        "fontFamily": "Calibri",
+        "fontSize": 11
+      },
+      "s3": {
+        "backgroundColor": "#00b050",
+        "fontFamily": "Calibri",
+        "fontSize": 11
+      }
+    }
+  }
+}

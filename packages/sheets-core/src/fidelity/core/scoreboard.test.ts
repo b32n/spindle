@@ -14,6 +14,9 @@ import {
   partsMappedShare,
   partsRow,
   percent,
+  refusedByDesign,
+  roundtripMeasured,
+  roundtripMet,
   roundtripStats,
   scoreRow,
   stateStats,
@@ -112,7 +115,71 @@ describe('scoreboard helpers', () => {
       filesWithDiffs: 1,
       diffs: 7,
       skipped: 1,
+      refusedFiles: [],
       failed: 2,
+    });
+  });
+
+  describe('a refusal by design', () => {
+    const designed = { enc: { code: 'encrypted', fragment: 'password' } };
+    const skipped = (id: string, over: Partial<ReportFile> = {}) =>
+      file(id, {
+        importError: 'This file is password-protected.',
+        importErrorCode: 'encrypted',
+        importExpectation: 'as-expected',
+        roundtrip: { status: 'skipped-import-error', exportWarnings: [], reimportWarnings: [], diff: null },
+        ...over,
+      });
+
+    it('counts a skipped file refused when the manifest expects the error and the code and the message are the named ones', () => {
+      expect(refusedByDesign(skipped('enc'), designed)).toBe(true);
+      const rt = roundtripStats([skipped('enc'), file('ok')], designed);
+      expect(rt).toMatchObject({ skipped: 0, refusedFiles: ['enc'], total: 2 });
+      expect(roundtripMet(rt)).toBe(true);
+    });
+
+    it.each([
+      ['another code', { importErrorCode: 'corrupt' }],
+      ['no code', { importErrorCode: undefined }],
+      ['another message', { importError: 'The file is damaged.' }],
+      ['no message', { importError: null }],
+      ['a file the manifest does not expect to fail', { importExpectation: 'unexpected-error' as const }],
+      ['a round trip that did not skip', { roundtrip: { status: 'export-error', exportWarnings: [], reimportWarnings: [], diff: null } as ReportFile['roundtrip'] }],
+    ])('counts a skipped file skipped, and the row not met, for %s', (_, over) => {
+      const f = skipped('enc', over);
+      expect(refusedByDesign(f, designed)).toBe(false);
+      const rt = roundtripStats([f], designed);
+      expect(rt.refusedFiles).toEqual([]);
+      expect(roundtripMet(rt)).toBe(false);
+    });
+
+    it('counts a skipped file that the table does not name skipped, also when its id is an object property name', () => {
+      for (const id of ['other', 'constructor', 'toString']) {
+        expect(refusedByDesign(skipped(id), designed)).toBe(false);
+        expect(roundtripStats([skipped(id)], designed)).toMatchObject({ skipped: 1, refusedFiles: [] });
+      }
+      // an id that is an inherited property of the table is not a name in it, even for a file with no code and a message that matches the property's absent fragment
+      const inherited = skipped('constructor', { importErrorCode: undefined, importError: 'undefined' });
+      expect(refusedByDesign(inherited, designed)).toBe(false);
+      // with no table (the DOCX rows) nothing is refused
+      expect(roundtripStats([skipped('enc')])).toMatchObject({ skipped: 1, refusedFiles: [] });
+    });
+
+    it('blocks the bar on a difference, a failure or another skip, beside refused files', () => {
+      const dirty = file('dirty', { roundtrip: { status: 'ok', exportWarnings: [], reimportWarnings: [], diff: diff(1) } });
+      const failed = file('f', { roundtrip: { status: 'reimport-error', exportWarnings: [], reimportWarnings: [], diff: null } });
+      expect(roundtripMet(roundtripStats([skipped('enc'), dirty], designed))).toBe(false);
+      expect(roundtripMet(roundtripStats([skipped('enc'), failed], designed))).toBe(false);
+      expect(roundtripMet(roundtripStats([skipped('enc'), skipped('x')], designed))).toBe(false);
+    });
+
+    it('prints the refused files by name, the other skips, and the inclusive figure', () => {
+      expect(roundtripMeasured(roundtripStats([skipped('enc'), skipped('x'), file('ok')], designed))).toBe(
+        '0 differences in 0 of 1 round-tripped files; 1 refused by design (enc), 1 skipped (import error), 0 failed; inclusive: 0 differences over all 3 files with 1 refused'
+      );
+      expect(roundtripMeasured(roundtripStats([file('ok')], designed))).toBe(
+        '0 differences in 0 of 1 round-tripped files; 0 refused by design, 0 skipped (import error), 0 failed; inclusive: 0 differences over all 1 files with 0 refused'
+      );
     });
   });
 

@@ -92,6 +92,13 @@ describe('toReportFile', () => {
   });
 });
 
+describe('toReportFile and the import error code', () => {
+  it('carries the code of the error the import threw, and none when it did not throw', () => {
+    expect(toReportFile(outcome('a', result({ importErrorCode: 'encrypted' }))).importErrorCode).toBe('encrypted');
+    expect('importErrorCode' in toReportFile(outcome('a', result()))).toBe(false);
+  });
+});
+
 describe('toReportFile with a refused package', () => {
   it('carries the refused count of the ledger, and 0 for a ledger without the key', () => {
     const refused = result({ ledger: { ...result().ledger, importError: true, totals: { mapped: 0, opaque: 0, dropped: 0, unaccounted: 0, refused: 4, total: 4 }, parts: [] } });
@@ -137,7 +144,7 @@ describe('xlsxScoreboard', () => {
     expect(row(rows, 'L6')?.measured).toContain('measured by `npm run launch:scoreboard` (row L6), not here');
     expect(row(rows, 'L7')).toMatchObject({
       status: 'met',
-      measured: '0 differences in 0 of 3 round-tripped files; 0 failed, 0 skipped (import error)',
+      measured: '0 differences in 0 of 3 round-tripped files; 0 refused by design, 0 skipped (import error), 0 failed; inclusive: 0 differences over all 3 files with 0 refused',
     });
     expect(row(rows, 'L8')).toMatchObject({ status: 'not-met' });
     expect(row(rows, 'L8')?.measured).toContain(
@@ -298,6 +305,44 @@ describe('xlsxScoreboard', () => {
     });
     for (const over of [rt('ok', 1), rt('skipped-import-error'), rt('export-error')])
       expect(row(xlsxScoreboard(files([['a', over]])), 'L7')?.status).toBe('not-met');
+  });
+
+  describe('L7 and the files the importer refuses by design', () => {
+    const refusal = (id: string, over: Partial<ReportFile> = {}): [string, Partial<ReportFile>] => [
+      id,
+      {
+        importError: 'This file is password-protected. Remove the password.',
+        importErrorCode: 'encrypted',
+        importExpectation: 'as-expected',
+        roundtrip: { status: 'skipped-import-error', exportWarnings: [], reimportWarnings: [], diff: null },
+        ...over,
+      },
+    ];
+    const l7 = (list: Array<[string, Partial<ReportFile>]>) => row(xlsxScoreboard(files(list)), 'L7');
+
+    it('names the refused files and the inclusive figure, and meets the bar', () => {
+      expect(l7([['a', {}], refusal('edge-encrypted')])).toMatchObject({
+        status: 'met',
+        measured:
+          '0 differences in 0 of 1 round-tripped files; 1 refused by design (edge-encrypted), 0 skipped (import error), 0 failed; inclusive: 0 differences over all 2 files with 1 refused',
+      });
+    });
+
+    it.each([
+      ['another code', { importErrorCode: 'corrupt' }],
+      ['another message', { importError: 'The file is damaged (it is not a complete zip archive).' }],
+      ['an import the manifest does not expect to fail', { importExpectation: 'unexpected-error' as const }],
+    ])('counts a file refused for %s as skipped and does not meet the bar', (_, over) => {
+      const r = l7([refusal('edge-encrypted', over)]);
+      expect(r?.status).toBe('not-met');
+      expect(r?.measured).toContain('0 refused by design, 1 skipped (import error)');
+    });
+
+    it('does not meet the bar for a skipped file that is not in the table of refusals, beside a refused one', () => {
+      const r = l7([refusal('edge-encrypted'), refusal('openpyxl-image')]);
+      expect(r?.status).toBe('not-met');
+      expect(r?.measured).toContain('1 refused by design (edge-encrypted), 1 skipped (import error)');
+    });
   });
 
   it('says L5 cannot be measured without the probe values, and passes it when both ratios are high', () => {
