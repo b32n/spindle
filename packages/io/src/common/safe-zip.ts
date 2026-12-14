@@ -1,13 +1,15 @@
 import JSZip from 'jszip';
 import { isEncryptedOle, isOleFile } from '../xlsx/package-kind';
 import { ImportError } from './import-error';
+import { scanZipNames } from './zip-names';
 
 // ---------------------------------------------------------------------------
 // Opening an OOXML package safely. `openSafeZip` either returns the zip or throws an `ImportError` (and nothing else):
 //
 //   1. container sniffing: empty, OLE compound file (encrypted package or legacy binary), OpenDocument, iWork, not a zip
 //   2. the zip's own metadata: entry count (read from the end-of-central-directory record before JSZip builds anything),
-//      unsafe part names, declared per-part and total sizes, declared compression ratio
+//      unsafe part names (the names as written in the file, read before JSZip resolves `..` and `.` in them, and then the names it
+//      lists), declared per-part and total sizes, declared compression ratio
 //   3. a streaming guard: every entry is inflated into the void with a running byte count, and stopped the moment it
 //      passes a limit, so a forged header (declaring a small size for a bomb) cannot make anything inflate for real
 //
@@ -287,6 +289,10 @@ export function isUnsafePartName(name: string): boolean {
   return name.includes('\\') || name.includes('\0') || name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.split('/').includes('..');
 }
 
+const ASCII = /^\p{ASCII}*$/u;
+
+const unsafePath = () => new ImportError('corrupt', 'The file is damaged or unsafe (it contains a part with an invalid path).');
+
 const isXmlPart = (name: string): boolean => /\.(?:xml|rels|vml)$/i.test(name);
 
 // ---- streaming guard ----------------------------------------------------------------------------------------------
@@ -365,6 +371,10 @@ export async function openSafeZip(bytes: Uint8Array, options: SafeZipOptions = {
   const declared = declaredEntryCount(bytes);
   if (declared !== undefined && declared > limits.maxEntries) throw tooBig(`the number of entries (${declared})`, String(limits.maxEntries));
 
+  // the names as the file writes them: JSZip resolves `..`, `.` and empty segments when it loads, so this is the only place they are seen
+  const raw = scanZipNames(bytes, limits.maxEntries);
+  if (raw.kind === 'names' && raw.unsafe) throw unsafePath();
+
   let zip: JSZip;
   try {
     zip = await JSZip.loadAsync(bytes);
@@ -375,8 +385,10 @@ export async function openSafeZip(bytes: Uint8Array, options: SafeZipOptions = {
 
   const names = Object.keys(zip.files);
   if (names.length > limits.maxEntries) throw tooBig(`the number of entries (${names.length})`, String(limits.maxEntries));
-  const unsafe = names.find(isUnsafePartName);
-  if (unsafe !== undefined) throw new ImportError('corrupt', 'The file is damaged or unsafe (it contains a part with an invalid path).');
+  // JSZip loaded it, so a scan that could not follow the file saw something else than JSZip did, and so does a listed name the scan did
+  // not read from the file (the scan only judged ASCII names against it, the others cannot hold a dot segment either way)
+  if (raw.kind !== 'names') throw unsafePath();
+  if (names.some((name) => isUnsafePartName(name) || (ASCII.test(name) && !raw.known.has(name)))) throw unsafePath();
 
   await rejectOtherFormats(zip, names, target);
   await guardInflate(zip, names, bytes.length, limits);

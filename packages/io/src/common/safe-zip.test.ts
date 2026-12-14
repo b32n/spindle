@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { ImportError, type ImportErrorCode } from './import-error';
+import { minimalPackage, rawZip, type RawEntry } from './raw-zip-test-support';
 import { declaredEntryCount, DEFAULT_IMPORT_LIMITS, isUnsafePartName, openSafeZip, resolveLimits, type ImportLimits } from './safe-zip';
 
 const KB = 1024;
@@ -357,5 +358,93 @@ describe('openSafeZip: streaming guard (forged headers)', () => {
       if (view.getUint16(i + 8, true) === 8 && compressed > 4) zip.fill(0xff, dataAt, dataAt + compressed);
     }
     await expectRefused(zip, 'corrupt', /a part cannot be read/);
+  });
+});
+
+describe('openSafeZip: names as the file writes them', () => {
+  const base: RawEntry[] = [{ name: '[Content_Types].xml', data: '<Types/>' }, { name: 'xl/workbook.xml', data: 'REAL' }];
+  const hostile = [
+    '../evil.xml',
+    'xl/../../evil.xml',
+    'dir/../../x.xml',
+    'xl/../xl/workbook.xml',
+    '../_rels/.rels',
+    'a/b/..',
+    '..',
+    './evil.xml',
+    'xl/./workbook.xml',
+    './_rels/.rels',
+    'xl//workbook.xml',
+    `${'d/'.repeat(5000)}../x`,
+  ];
+  it.each(hostile.map((name) => [name.length > 40 ? `${name.slice(0, 12)}... (${name.length} characters)` : name, name]))('refuses an entry named %s, first, in the middle and last', async (_label, name) => {
+    const entry = { name, data: 'SHADOW' };
+    for (const entries of [[entry, ...base], [base[0], entry, base[1]], [...base, entry]]) await expectRefused(rawZip(entries), 'corrupt', /damaged or unsafe.*invalid path/);
+  });
+
+  it('refuses a name only the local header, or only the Unicode-path field, gives the entry', async () => {
+    await expectRefused(rawZip([...base, { name: 'ok.xml', localName: 'xl/../xl/workbook.xml' }]), 'corrupt', /invalid path/);
+    await expectRefused(rawZip([...base, { name: 'ok.xml', unicodePath: '../evil.xml' }]), 'corrupt', /invalid path/);
+  });
+
+  it('refuses two entries that are loaded under one name (the last would win), also behind a zip64 record', async () => {
+    await expectRefused(rawZip([...base, { name: 'xl/workbook.xml', data: 'SHADOW' }]), 'corrupt', /invalid path/);
+    await expectRefused(rawZip([...base, { name: 'x.xml', localName: 'xl/workbook.xml' }]), 'corrupt', /invalid path/);
+    await expectRefused(rawZip([{ name: 'a.xml', wideOffset: true }, { name: 'a.xml', wideOffset: true }], { zip64: true }), 'corrupt', /invalid path/);
+    await expectRefused(rawZip([{ name: '../a.xml', wideOffset: true, wideSizes: true }], { zip64: true }), 'corrupt', /invalid path/);
+  });
+
+  it('opens names that only contain two dots inside a segment, and the folder entries and zip64 records of a valid package', async () => {
+    const valid = [...base, { name: 'a..b.xml' }, { name: '..hidden.xml' }, { name: '.hidden/x..' }, { name: 'xl/' }, { name: 'xl/worksheets/' }, { name: 'xl/worksheets/s.xml' }, { name: 'ünï/é.xml' }];
+    for (const options of [{}, { zip64: true }]) {
+      const zip = await openSafeZip(rawZip(valid, options));
+      expect(Object.keys(zip.files)).toEqual(expect.arrayContaining(['a..b.xml', '..hidden.xml', '.hidden/x..', 'xl/workbook.xml']));
+    }
+    await expect(openSafeZip(rawZip([{ name: '[Content_Types].xml', data: '<Types/>', unicodePath: '[Content_Types].xml' }]))).resolves.toBeDefined();
+  });
+
+  it('opens a name that is not ASCII when the local header and the central directory disagree on a lookalike', async () => {
+    // a Unicode dot or slash is not a dot segment: nothing resolves it
+    const zip = await openSafeZip(rawZip([...base, { name: '\u2025/x.xml' }, { name: 'a\u2044..\u2044b.xml' }, { name: '%2e%2e/x.xml' }]));
+    expect(Object.keys(zip.files)).toContain('%2e%2e/x.xml');
+  });
+
+  it('still names the zero-entry and the truncated archives as before', async () => {
+    await expectRefused(rawZip([]), 'not-a-package', /no \[Content_Types\]\.xml/);
+    const whole = rawZip(base);
+    await expectRefused(whole.slice(0, whole.length - 30), 'corrupt', /damaged/);
+    await expectRefused(whole.slice(0, 40), 'corrupt', /damaged/);
+  });
+
+  it('refuses an archive whose directory the scan reads differently than the zip library does', async () => {
+    // the entry limit is the scan's too: 3 entries over a limit of 2 is a size-limit, the library having been given the same bytes
+    await expectRefused(rawZip([{ name: 'a' }, { name: 'b' }, { name: 'c' }]), 'size-limit', /number of entries/, { maxEntries: 2 });
+  });
+
+  it('reads the scan-independent check as well: a library that lists a name the file never wrote is refused', async () => {
+    const JSZipModule = jest.requireActual('jszip');
+    const spy = jest.spyOn(JSZipModule, 'loadAsync').mockResolvedValueOnce({ files: { 'xl/workbook.xml': {} } });
+    try {
+      await expectRefused(rawZip(base.slice(0, 1)), 'corrupt', /invalid path/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('refuses an archive the scan cannot follow even though the library opens it', async () => {
+    const JSZipModule = jest.requireActual('jszip');
+    const spy = jest.spyOn(JSZipModule, 'loadAsync').mockResolvedValueOnce({ files: {} });
+    try {
+      // a directory that starts past the end record: the scan cannot follow it
+      const odd = rawZip(base);
+      new DataView(odd.buffer).setUint32(odd.length - 22 + 16, 5000, true);
+      await expectRefused(odd, 'corrupt', /invalid path/);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it('opens every minimal package of the three formats', async () => {
+    for (const format of ['xlsx', 'pptx', 'docx'] as const) await expect(openSafeZip(rawZip(minimalPackage(format)))).resolves.toBeDefined();
   });
 });
