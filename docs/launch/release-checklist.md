@@ -15,7 +15,7 @@ npm run launch:scoreboard
 
 - **met**: a command in the repository measured it against its target. Nothing to do.
 - **not met**: it was measured and missed; the number is next to the target. A claim of the plan's section 7.4 that rests on the row is not made until the row is met, or you waive the row yourself (write the waiver where you will find it again: the release notes, and the pull request that cuts the version). A script never waives a row.
-- **not measured**: the command cannot measure it (the number-format round trip of L6 and the zip bomb and traversal probes of L11 are in no corpus yet). Decide whether you accept them as unmeasured.
+- **not measured**: the command cannot measure it, or a part of the row's bar has no measure (the row prints the part that was measured). Decide whether you accept it as unmeasured.
 - **pending: Bharat**: only you can close it (below).
 
 The timings L10 and L17 are read from `scripts/launch/benchmark-record.json`, recorded by hand from the benchmark commands on a shared box (rerun them to refresh it; orders of magnitude only); the commands are in [release-notes-draft.md](release-notes-draft.md#performance). On that record L10 is **not met** (open end to end and peak memory) and L17 is **met**.
