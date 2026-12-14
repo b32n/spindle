@@ -24,7 +24,7 @@ let used = POOL_BYTES;
  * as random and as unlikely to repeat as one with a call of its own. A length that is not a whole number from 1 to the pool's size takes the call of its own.
  */
 export function generateId(length: number = DEFAULT_LENGTH): string {
-  let bytes: Uint8Array;
+  let bytes: ArrayLike<number>;
   let at = 0;
   if (Number.isInteger(length) && length > 0 && length <= POOL_BYTES) {
     if (used + length > POOL_BYTES) {
@@ -35,8 +35,9 @@ export function generateId(length: number = DEFAULT_LENGTH): string {
     at = used;
     used += length;
   } else {
-    bytes = new Uint8Array(length);
-    crypto.getRandomValues(bytes);
+    const own = new Uint8Array(length);
+    crypto.getRandomValues(own);
+    bytes = own;
   }
   let id = '';
   for (let i = 0; i < length; i++) {
