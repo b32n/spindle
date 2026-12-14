@@ -7,14 +7,17 @@
  * `safety`: the hostile files of `safety.ts` through the built importers of the three formats. `roundtrip`: the number-format codes of the
  * conformance table through the built editor's importer and exporter (`roundtrip.ts`).
  */
-import { writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { loadBuiltApi as loadDocx } from '../docx-fidelity/api';
 import { loadBuiltApi as loadPptx } from '../pptx-fidelity/api';
 import { loadBuiltApi as loadXlsx, type XlsxEditorApi } from '../xlsx-fidelity/api';
 import { numberFormatCodes } from './conformance';
 import { roundtripCodes, type CodeResult } from './roundtrip';
 import { buildZip } from './probe-zip';
-import { runSafety, type Importer, type SafetyReport, type SafetyRuntime, type ShippedLimits } from './safety';
+import { runSafety, type Importer, type IsolatedRun, type SafetyReport, type SafetyRuntime, type ShippedLimits } from './safety';
 
 export interface Probes {
   safety: SafetyReport;
@@ -50,6 +53,39 @@ interface JszipLike {
   loadAsync(bytes: Uint8Array): Promise<{ files: Record<string, unknown> }>;
 }
 
+/** The heap of the process of a reader-budget probe, in MB: the one the memory of the reader is documented at (`DEFAULT_IMPORT_LIMITS`), so a probe is not cut short by a lower default. */
+export const ISOLATED_HEAP_MB = 4096;
+/** The bound on one such process, in ms: the slowest probe takes a quarter of a minute on an idle machine. */
+export const ISOLATED_TIMEOUT_MS = 240_000;
+
+/**
+ * Runs a package through the reader in a process of its own (`probe-child.ts`: node, tsx, the built reader) and reads back the line it prints. A process that
+ * does not finish in the bound, is killed (out of memory) or prints nothing readable is an end of its own: an error that is not an `ImportError`, which the
+ * judge names as a finding. `spawn` is the process runner (injectable for the tests).
+ */
+export function isolatedRunner(spawn: typeof spawnSync = spawnSync, timeoutMs: number = ISOLATED_TIMEOUT_MS): (bytes: Uint8Array) => Promise<IsolatedRun> {
+  const root = path.resolve(__dirname, '../..');
+  return async (bytes) => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'probe-child-'));
+    try {
+      const file = path.join(dir, 'package.zip');
+      writeFileSync(file, bytes);
+      const run = spawn(process.execPath, [`--max-old-space-size=${ISOLATED_HEAP_MB}`, '--import', 'tsx', 'scripts/launch/probe-child.ts', file], { cwd: root, encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: timeoutMs, killSignal: 'SIGKILL' });
+      const lines = (run.stdout ?? '').trim().split('\n');
+      try {
+        if (run.status === 0) return JSON.parse(lines[lines.length - 1]) as IsolatedRun;
+      } catch {
+        // an unreadable line is the same end as a process that did not finish
+      }
+      const lastError = (run.stderr ?? '').trim().split('\n').pop() as string;
+      const why = run.error?.message ?? (run.signal === null ? `exit status ${String(run.status)}${lastError === '' ? '' : `: ${lastError}`}` : `killed by ${run.signal}`);
+      return { value: { threw: { name: 'Error', code: undefined, message: `the probe process did not give an end (${why}; bound ${timeoutMs / 1000} s)` } }, elapsedMs: 0, growthBytes: 0 };
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  };
+}
+
 /**
  * What the safety run is given: the limits the built importers ship, and the switch of the zip library's UTF-8 decoder. The library is
  * the one this script loads (the importers load the same module: there is one copy in the tree), and each switch proves it took, so a
@@ -70,7 +106,7 @@ export async function builtRuntime(): Promise<SafetyRuntime> {
       jszip.support.nodebuffer = before;
     }
   };
-  return { limits, withDecoder };
+  return { limits, withDecoder, isolated: isolatedRunner() };
 }
 
 export async function collectProbes(): Promise<Probes> {

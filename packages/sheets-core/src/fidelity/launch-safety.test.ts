@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
@@ -21,6 +21,11 @@ import {
   memoryTable,
   limitCoverage,
   coverageSection,
+  BUDGET_TIME_BOUND_MS,
+  TIME_BOUND_MS,
+  isExpected,
+  unknownLimits,
+  type IsolatedRun,
   peakRssBytes,
   resetPeakRss,
   type Importer,
@@ -32,6 +37,8 @@ import {
   type SafetyReport,
 } from '../../../../scripts/launch/safety';
 import { buildZip, readZipText } from '../../../../scripts/launch/probe-zip';
+import { PROBES_TIMEOUT_MS } from '../../../../scripts/launch/scoreboard';
+import { SHIPPED, TINY } from '../test-support/launch-limits';
 
 const MB = 1024 * 1024;
 /** The shipped limits as the real run reads them (the real-importers test below holds the run's own to these). */
@@ -157,20 +164,32 @@ describe('the kinds', () => {
     return out;
   };
 
-  it('are the thirty-seven kinds of the matrix, each with a name, a description and an expectation', () => {
-    expect(KINDS.map((k) => k.id)).toEqual([
-      'bomb-ratio', 'bomb-forged-header', 'bomb-total', 'too-many-entries', 'entity-bomb', 'external-entity', 'traversal-dotdot', 'traversal-nested',
-      'traversal-shadow', 'traversal-shadow-root-rels', 'traversal-shadow-part-rels', 'traversal-dot-segment', 'traversal-dot-shadow', 'traversal-dot-root-rels', 'traversal-empty-segment-shadow', 'traversal-local-name', 'duplicate-name', 'bomb-part-size', 'bomb-xml-part-size', 'oversized-package', 'entries-at-limit',
-      'overlong-dotdot-shadow-node', 'overlong-dotdot-shadow-browser', 'overlong-duplicate-name-node', 'overlong-duplicate-name-browser', 'overlong-letter-duplicate-node', 'overlong-letter-duplicate-browser', 'overlong-non-ascii-node', 'overlong-non-ascii-browser', 'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
-    ]);
+  const HOSTILE = [
+    'bomb-ratio', 'bomb-forged-header', 'bomb-total', 'too-many-entries', 'entity-bomb', 'external-entity', 'traversal-dotdot', 'traversal-nested',
+    'traversal-shadow', 'traversal-shadow-root-rels', 'traversal-shadow-part-rels', 'traversal-dot-segment', 'traversal-dot-shadow', 'traversal-dot-root-rels', 'traversal-empty-segment-shadow', 'traversal-local-name', 'duplicate-name', 'bomb-part-size', 'bomb-xml-part-size', 'oversized-package', 'entries-at-limit',
+    'overlong-dotdot-shadow-node', 'overlong-dotdot-shadow-browser', 'overlong-duplicate-name-node', 'overlong-duplicate-name-browser', 'overlong-letter-duplicate-node', 'overlong-letter-duplicate-browser', 'overlong-non-ascii-node', 'overlong-non-ascii-browser', 'absolute-path', 'drive-letter', 'backslash', 'encrypted-container', 'encrypted-entry', 'legacy-binary', 'binary-workbook', 'truncated',
+  ];
+  /** The limits of the XLSX reader that are not the safe zip's: one reader-budget kind each. */
+  const READER_LIMITS = [
+    'maxTotalCells', 'maxScannedElements', 'maxSheets', 'maxRows', 'maxColumns', 'maxRanges', 'maxExtensionChars', 'maxSheetFormulaChars', 'maxFormulaChars', 'maxPartElements', 'maxRelationships',
+    'maxComments', 'maxCommentChars', 'maxFilterItems', 'maxCfRules', 'maxCfRanges', 'maxCfRawChars', 'maxDvRules', 'maxDvRanges', 'maxOpaquePartBytes', 'maxOpaqueTotalBytes', 'maxOpaqueParts',
+    'maxObjects', 'maxImages', 'maxImageBytes', 'maxImageTotalBytes', 'maxImagePixels', 'maxImageTotalPixels',
+  ];
+
+  it('are the thirty-seven hostile kinds of the matrix, then a reader-budget kind for each of the twenty-eight limits of the XLSX reader, each with a name, a description and an expectation', () => {
+    expect(KINDS.map((k) => k.id)).toEqual([...HOSTILE, ...READER_LIMITS.map((l) => `budget-${l}`)]);
     expect(new Set(KINDS.map((k) => k.what)).size).toBe(KINDS.length);
     expect(KINDS.filter((k) => k.expect.how === 'inert').map((k) => k.id)).toEqual(['entity-bomb', 'external-entity']);
     expect(KINDS.filter((k) => k.expect.how === 'accept').map((k) => k.id)).toEqual(['entries-at-limit']);
+    expect(KINDS.filter((k) => k.expect.how === 'cut').map((k) => k.id)).toEqual(READER_LIMITS.map((l) => `budget-${l}`));
     expect(KINDS.filter((k) => k.decode === 'browser').map((k) => k.id.replace(/-browser$/, ''))).toEqual(KINDS.filter((k) => k.id.endsWith('-node')).map((k) => k.id.replace(/-node$/, '')));
+    // a reader budget runs in a process of its own and names the one limit it exceeds
+    for (const l of READER_LIMITS) expect(KINDS.find((k) => k.id === `budget-${l}`)).toMatchObject({ isolated: true, limits: [l] });
+    expect(KINDS.filter((k) => !k.id.startsWith('budget-')).some((k) => k.isolated === true)).toBe(false);
   });
 
   it('apply to every format but the binary workbook, which only a workbook has, and the relationships of a main part a document has not', () => {
-    for (const k of KINDS) {
+    for (const k of KINDS.filter((x) => !x.id.startsWith('budget-'))) {
       for (const f of SAFETY_FORMATS) {
         const b = k.build(f, scratch(), LIMITS);
         if (k.id === 'binary-workbook' && f !== 'xlsx') expect(b).toEqual({ notApplicable: expect.stringContaining('exists for workbooks only') });
@@ -178,6 +197,32 @@ describe('the kinds', () => {
         else expect(b).toEqual({ bytes: expect.any(Uint8Array) });
       }
     }
+  });
+
+  it('the reader-budget kinds apply to a workbook only (the other importers do not read the limits), and need the shipped limits to build the package', () => {
+    for (const k of KINDS.filter((x) => x.id.startsWith('budget-'))) {
+      for (const f of ['pptx', 'docx'] as const) expect(k.build(f, scratch(), SHIPPED)).toEqual({ notApplicable: expect.stringContaining('XLSX only') });
+      expect(k.build('xlsx', scratch(), undefined)).toEqual({ notApplicable: 'the shipped limits were not given' });
+    }
+    const small = (KINDS.find((x) => x.id === 'budget-maxSheets') as SafetyKind).build('xlsx', scratch(), TINY) as { bytes: Uint8Array };
+    expect([...readZipText(small.bytes).keys()].filter((n) => /^xl\/worksheets\/sheet\d+\.xml$/.test(n))).toHaveLength(TINY.maxSheets + 1);
+  });
+
+  it('derive the memory bound of a reader budget from the limit, the weight of one unit of it and the times that is allowed, with the allowance for the runtime', () => {
+    const bound = (id: string) => (KINDS.find((k) => k.id === id)?.memory as NonNullable<SafetyKind['memory']>)(SHIPPED);
+    expect(bound('budget-maxTotalCells')).toEqual({
+      bytes: 5_000_000 * 512 + SLACK_BYTES,
+      basis: '5000000 cells at 512 bytes for each (BYTES_PER_CELL of the importer, the cost its memory budget option turns into a cell limit), plus 32 MB for the runtime',
+    });
+    expect(bound('budget-maxScannedElements')).toEqual({
+      bytes: 16_777_216 * 8 * 4 + SLACK_BYTES,
+      basis: '16777216 elements at 8 bytes for each (what an element takes in the text of this file, which the scan reads whole), 4 times that for the part being read and the allocator, plus 32 MB for the runtime',
+    });
+    // a picture is never decoded: nothing for a pixel, only the allowance for the runtime
+    expect(bound('budget-maxImagePixels').bytes).toBe(SLACK_BYTES);
+    expect(bound('budget-maxComments').bytes).toBe(100_000 * 600 * 4 + SLACK_BYTES);
+    // the bound moves with the limit
+    expect(((KINDS.find((k) => k.id === 'budget-maxComments') as SafetyKind).memory as NonNullable<SafetyKind['memory']>)({ ...SHIPPED, maxComments: 10 }).bytes).toBe(10 * 600 * 4 + SLACK_BYTES);
   });
 
   it.each(SAFETY_FORMATS)('%s: the ratio bomb is 24 MB of zeros in a few KB with honest headers', (f) => {
@@ -580,15 +625,21 @@ describe('the full impact of the traversal finding', () => {
 });
 
 describe('the real importers, through the built packages', () => {
-  it('read a control of each format, refuse every hostile kind with a named error, and leave the entity files inert', async () => {
+  // The whole matrix, in this process (the hostile files) and in a child process each (the twenty-eight reader budgets). It is held to the bound the scoreboard gives the same
+  // matrix in its own child (past it the row reads not measured) and a minute more; each budget probe has a bound of its own besides (a process that does not finish is an end,
+  // not a wait), so a hang is a failure of that probe, not a quiet extension of this one. Unloaded it takes about three minutes (the hostile files half a minute, the budgets
+  // two and a half: the cell limit alone is fifteen seconds); the bound is for a loaded machine.
+  const REAL_RUN_TIMEOUT_MS = PROBES_TIMEOUT_MS + 60_000;
+
+  it('read a control of each format, refuse every hostile kind with a named error, cut every reader budget as documented, and leave the entity files inert', async () => {
     const { collectProbes } = await import('../../../../scripts/launch/probes');
     const { safety } = await collectProbes();
     expect(safetyComplete(safety)).toBe(true);
     expect(safety.controls.every((x) => x.ok)).toBe(true);
-    // every applicable cell ends as expected, the `..`, dot-segment and repeated names included
+    // every applicable cell ends as expected, the `..`, dot-segment and repeated names included, and every reader budget is cut (not refused, not read through)
     for (const x of safety.cells) {
-      const allowed = x.verdict === 'not-applicable' ? ['not-applicable'] : ['rejected', 'read-inert'];
-      expect({ at: `${x.format}/${x.kind}`, verdict: allowed.includes(x.verdict) }).toEqual({ at: `${x.format}/${x.kind}`, verdict: true });
+      const allowed = x.verdict === 'not-applicable' ? ['not-applicable'] : x.kind.startsWith('budget-') ? ['cut'] : ['rejected', 'read-inert'];
+      expect({ at: `${x.format}/${x.kind}`, verdict: allowed.includes(x.verdict), detail: x.detail }).toEqual({ at: `${x.format}/${x.kind}`, verdict: true, detail: x.detail });
     }
     expect(safetyStats(safety).findings).toEqual([]);
     expect(shadowImpact(safety)).toBe('');
@@ -597,23 +648,49 @@ describe('the real importers, through the built packages', () => {
     expect(safety.observed?.filter((o) => o.observation === 'traversal-only').map((o) => o.result.startsWith('refused: ImportError corrupt:'))).toEqual(SAFETY_FORMATS.map(() => true));
     // the run was given the shipped limits of the built importers (the fixture of this file is held to them) and every bound is from them
     expect(safety.limits).toMatchObject(LIMITS);
+    expect(safety.limits).toEqual(SHIPPED);
     expect(safety.cells.filter((x) => x.verdict !== 'not-applicable').every((x) => x.allowedBytes > 0 && x.basis !== '')).toBe(true);
     for (const x of safety.cells) {
-      expect(x.elapsedMs).toBeLessThan(30_000);
+      expect(x.elapsedMs).toBeLessThan(x.kind.startsWith('budget-') ? BUDGET_TIME_BOUND_MS : TIME_BOUND_MS);
       expect(x.growthBytes).toBeLessThanOrEqual(x.allowedBytes);
     }
-    // the limits are the built importers' whole list, and every one is probed or listed as not: the row flips to met by itself when the last one is probed
+    // the limits are the built importers' whole list, and every one is probed: the row reads met by itself when the last one is, and a limit added to the importers is unprobed until a kind names it
     const { DEFAULT_IMPORT_LIMITS } = await import('@b32nio/spindle-io/xlsx');
     const covered = limitCoverage(safety);
     expect(covered.total).toBe(Object.keys(DEFAULT_IMPORT_LIMITS).length);
     expect([...covered.probed, ...covered.unprobed].sort()).toEqual(Object.keys(DEFAULT_IMPORT_LIMITS).sort());
-    expect(covered.probed).toEqual(expect.arrayContaining(['maxPackageBytes', 'maxEntries', 'maxTotalBytes', 'maxPartBytes', 'maxXmlPartBytes', 'maxRatio', 'ratioFloorBytes']));
+    expect(covered.unprobed).toEqual([]);
+    expect(covered.failing).toEqual([]);
+    expect(unknownLimits(KINDS, safety.limits as ShippedLimits)).toEqual([]);
     // the overlong kinds were run in both decode paths: the cells of the browser path exist and end as expected
     for (const id of ['overlong-dotdot-shadow', 'overlong-duplicate-name', 'overlong-letter-duplicate', 'overlong-non-ascii']) {
       for (const decoder of ['node', 'browser']) expect(safety.cells.filter((x) => x.kind === `${id}-${decoder}`).map((x) => x.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
     }
-  }, 120_000);
+    // a reader budget is the reader's own: the workbook is cut, and the presentation and document importers do not read it
+    for (const l of Object.keys(DEFAULT_IMPORT_LIMITS).filter((n) => !LIMIT_NAMES_OF_THE_SAFE_ZIP.includes(n))) {
+      expect(safety.cells.filter((x) => x.kind === `budget-${l}`).map((x) => [x.format, x.verdict])).toEqual([['xlsx', 'cut'], ['pptx', 'not-applicable'], ['docx', 'not-applicable']]);
+    }
+  }, REAL_RUN_TIMEOUT_MS);
+
+  it('the presentation and document importers do not read a limit of the XLSX reader (so a reader budget has no cell for them)', () => {
+    const named = KINDS.filter((k) => k.id.startsWith('budget-')).flatMap((k) => k.limits ?? []);
+    expect(named).toHaveLength(28);
+    const sources = (dir: string): string[] =>
+      readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sources(path.join(dir, e.name)) : /\.ts$/.test(e.name) && !/\.test\.ts$/.test(e.name) ? [path.join(dir, e.name)] : []));
+    const io = path.resolve(__dirname, '../../../io/src');
+    for (const importer of ['pptx', 'docx']) {
+      const files = sources(path.join(io, importer));
+      expect(files.length).toBeGreaterThan(10);
+      for (const file of files) {
+        const text = readFileSync(file, 'utf8');
+        expect({ file: path.relative(io, file), reads: named.filter((l) => new RegExp(`\\b${l}\\b`).test(text)) }).toEqual({ file: path.relative(io, file), reads: [] });
+      }
+    }
+  });
 });
+
+/** The limits of the safe zip, which every importer honours (the others are the XLSX reader's own). */
+const LIMIT_NAMES_OF_THE_SAFE_ZIP = ['maxPackageBytes', 'maxEntries', 'maxTotalBytes', 'maxPartBytes', 'maxXmlPartBytes', 'maxRatio', 'ratioFloorBytes'];
 
 describe('the kinds that sit at or past a shipped limit, and the overlong names', () => {
   const kindOf = (id: string) => KINDS.find((k) => k.id === id) as SafetyKind;
@@ -864,8 +941,9 @@ describe('the shipped limits the probes reach', () => {
 
   it('is every limit probed when every shipped limit is named by a probed kind, and nothing without the limits', () => {
     const all = report([cell('a', 'x'), cell('b', 'x'), cell('d', 'x')], FOUR);
-    expect(limitCoverage(all, kinds)).toEqual({ total: 4, probed: ['maxEntries', 'maxRows', 'maxPartBytes', 'maxSheets'], unprobed: [] });
-    expect(limitCoverage({ controls: [], cells: [cell('a', 'x')] }, kinds)).toEqual({ total: 0, probed: [], unprobed: [] });
+    expect(limitCoverage(all, kinds)).toEqual({ total: 4, probed: ['maxEntries', 'maxRows', 'maxPartBytes', 'maxSheets'], unprobed: [], failing: [] });
+    expect(limitCoverage({ controls: [], cells: [cell('a', 'x')] }, kinds)).toEqual({ total: 0, probed: [], unprobed: [], failing: [] });
+    expect(limitCoverage({ controls: [], cells: [cell('a', 'x')], limits: {} as ShippedLimits }, kinds)).toEqual({ total: 0, probed: [], unprobed: [], failing: [] });
   });
 
   it('names the probed and the unprobed limits on the page, and says every limit is probed when none is left', () => {
@@ -890,7 +968,7 @@ describe('the shipped limits the probes reach', () => {
   });
 
   it('names, in the real kinds, only limits the built importers ship, each by a kind that exceeds or sits at it', () => {
-    expect(KINDS.filter((k) => k.limits !== undefined).map((k) => [k.id, k.limits])).toEqual([
+    expect(KINDS.filter((k) => k.limits !== undefined && !k.id.startsWith('budget-')).map((k) => [k.id, k.limits])).toEqual([
       ['bomb-ratio', ['maxRatio', 'ratioFloorBytes']],
       ['bomb-total', ['maxTotalBytes']],
       ['too-many-entries', ['maxEntries']],
@@ -900,5 +978,129 @@ describe('the shipped limits the probes reach', () => {
       ['entries-at-limit', ['maxEntries']],
     ]);
     for (const k of KINDS.filter((x) => x.limits !== undefined)) expect(k.memory).toBeDefined();
+    // every limit a real kind names, and every limit a cut is counted against, is one of the shipped list (this fixture is held to the built importers by the real run)
+    expect(unknownLimits(KINDS, SHIPPED)).toEqual([]);
+    // each of the thirty-five limits is named by a kind, the seven of the safe zip and the twenty-eight of the reader
+    expect([...new Set(KINDS.flatMap((k) => k.limits ?? []))].sort()).toEqual(Object.keys(SHIPPED).sort());
+  });
+
+  it('says a limit is probed, cell failing, when a kind that names it has a cell that applies and did not end as expected, and not when every cell did', () => {
+    const r = report([cell('a', 'x'), cell('b', 'x', 'out-of-bounds'), cell('d', 'x', 'cut'), { ...cell('c', 'x', 'wrong-error'), format: 'pptx' }, { ...cell('d', 'x', 'not-applicable'), format: 'pptx' }], FOUR);
+    expect(limitCoverage(r, kinds)).toMatchObject({ probed: ['maxEntries', 'maxRows', 'maxPartBytes', 'maxSheets'], unprobed: [], failing: ['maxPartBytes'] });
+    // a kind with no limit names none, and a kind whose cell was never judged (not applicable) fails nothing
+    expect(limitCoverage(report([cell('c', 'x', 'wrong-error'), cell('a', 'x', 'not-applicable')], FOUR), kinds).failing).toEqual([]);
+    const page = coverageSection(r, kinds).join('\n');
+    expect(page).toContain('`maxPartBytes` (probed, cell failing)');
+    expect(page).not.toContain('`maxEntries` (probed, cell failing)');
+    expect(coverageSection(report([cell('a', 'x')], FOUR), kinds).join('\n')).not.toContain('cell failing');
+  });
+});
+
+describe('judge: a file over a budget that degrades', () => {
+  const cutKind = kind('k', { how: 'cut', label: 'cells cut', kept: [{ name: 'cells', limit: 'maxTotalCells' }, { name: 'sheets', limit: 'maxSheets' }] });
+  const ran = (cuts: Array<{ label: string; count: number }>, kept: Record<string, number> | undefined = { cells: 5, sheets: 1 }) => ({ outcome: { model: '', cuts, kept } });
+  const limits = { ...SHIPPED, maxTotalCells: 5, maxSheets: 1 };
+
+  it('is as expected when the cut is reported and the result holds no more than the limits allow, and says what it held', () => {
+    expect(judge(cutKind, ran([{ label: 'cells cut', count: 2 }]), limits)).toEqual({ verdict: 'cut', detail: 'cut as documented: cells cut (2); the result holds cells 5 within maxTotalCells (5), sheets 1 within maxSheets (1)' });
+    expect(judge(kind('k', { how: 'cut', label: 'cells cut', kept: [] }), ran([{ label: 'other', count: 1 }, { label: 'cells cut', count: 1 }]), limits)).toEqual({ verdict: 'cut', detail: 'cut as documented: cells cut (1)' });
+  });
+
+  it('is a read through when the reader reported no such cut, and names what it did report', () => {
+    expect(judge(cutKind, ran([]), limits)).toEqual({ verdict: 'read-through', detail: 'read without the cut: no loss item "cells cut" (reported: none)' });
+    expect(judge(cutKind, ran([{ label: 'a' , count: 1 }, { label: 'b', count: 1 }]), limits).detail).toBe('read without the cut: no loss item "cells cut" (reported: a, b)');
+    expect(judge(cutKind, { outcome: { model: '' } }, limits).verdict).toBe('read-through');
+  });
+
+  it('is a read through when the cut is reported but the result holds more than a limit allows, even by one', () => {
+    expect(judge(cutKind, ran([{ label: 'cells cut', count: 1 }], { cells: 6, sheets: 1 }), limits)).toEqual({ verdict: 'read-through', detail: 'cut and reported, but the result holds 6 cells over maxTotalCells (5)' });
+    expect(judge(cutKind, ran([{ label: 'cells cut', count: 1 }], { cells: 5, sheets: 2 }), limits).detail).toContain('2 sheets over maxSheets (1)');
+  });
+
+  it('is a wrong end when the importer did not count what the result holds', () => {
+    expect(judge(cutKind, ran([{ label: 'cells cut', count: 1 }], { sheets: 1 }), limits)).toEqual({ verdict: 'wrong-error', detail: 'the importer did not count the cells the result holds' });
+    expect(judge(cutKind, { outcome: { model: '', cuts: [{ label: 'cells cut', count: 1 }] } }, limits).verdict).toBe('wrong-error');
+  });
+
+  it('is a wrong end when the reader refuses the file, with a named error or with one that is not named, where it is to cut and read on', () => {
+    expect(judge(cutKind, threw('ImportError', 'size-limit', 'too large'), limits)).toEqual({ verdict: 'wrong-error', detail: 'refused where the reader cuts what is over the limit and reads on: ImportError size-limit: too large' });
+    expect(judge(cutKind, threw('RangeError', undefined, 'Invalid array length'), limits)).toEqual({ verdict: 'wrong-error', detail: 'not a named ImportError: RangeError undefined: Invalid array length' });
+  });
+
+  it('cannot judge a cut without the shipped limits to hold the result to', () => {
+    expect(() => judge(cutKind, ran([{ label: 'cells cut', count: 1 }]))).toThrow('judging a cut needs the shipped limits');
+  });
+
+  it('counts a cut as an end that was expected, with a refusal and an inert read, and nothing else', () => {
+    expect(['rejected', 'read-inert', 'cut'].map((v) => isExpected(v as SafetyCell['verdict']))).toEqual([true, true, true]);
+    expect(['read-through', 'wrong-error', 'expanded', 'oversized-model', 'out-of-bounds', 'not-applicable'].map((v) => isExpected(v as SafetyCell['verdict']))).toEqual([false, false, false, false, false, false]);
+  });
+});
+
+describe('a kind that names a limit that does not exist', () => {
+  it('is listed by unknownLimits, by the kind and the name, whether it names it as the limit it exceeds or as the one a count is held to', () => {
+    const kinds = [
+      kind('a', { how: 'accept' }, { limits: ['maxEntries'] }),
+      kind('b', { how: 'accept' }, { limits: ['maxEntries', 'maxNothing'] }),
+      kind('c', { how: 'cut', label: 'l', kept: [{ name: 'cells', limit: 'maxCells' }, { name: 'sheets', limit: 'maxSheets' }] }, { limits: ['maxSheets'] }),
+      kind('d', { how: 'accept' }),
+    ];
+    expect(unknownLimits(kinds, SHIPPED)).toEqual(['b: maxNothing', 'c: maxCells']);
+    expect(unknownLimits([kinds[0], kinds[3]], SHIPPED)).toEqual([]);
+    expect(unknownLimits(KINDS, SHIPPED)).toEqual([]);
+  });
+
+  it('fails the run loudly, naming the kind and the limit, instead of counting as nothing: before any file is built', async () => {
+    const built: string[] = [];
+    const typo = kind('typo', { how: 'accept' }, { limits: ['maxEntrys'], build: () => (built.push('typo'), { bytes: new Uint8Array([1]) }) });
+    await expect(runSafety({ xlsx: ok(), pptx: ok(), docx: ok() }, [typo], undefined, [], { limits: LIMITS })).rejects.toThrow('a kind names a limit the importers do not ship: typo: maxEntrys');
+    expect(built).toEqual([]);
+    // (without the shipped limits there is no list to hold a name to)
+    await expect(runSafety({ xlsx: ok(), pptx: ok(), docx: ok() }, [typo], undefined, [], {})).resolves.toBeDefined();
+  });
+});
+
+describe('runSafety: a kind that runs in a process of its own', () => {
+  const isolatedKind = (over: Partial<SafetyKind> = {}): SafetyKind =>
+    kind('iso', { how: 'cut', label: 'cells cut', kept: [{ name: 'cells', limit: 'maxEntries' }] }, { isolated: true, limits: ['maxEntries'], memory: () => ({ bytes: 100, basis: 'a hundred bytes' }), build: (f) => (f === 'xlsx' ? { bytes: new Uint8Array([1]) } : { notApplicable: 'xlsx only' }), ...over });
+  const run = (over: Partial<IsolatedRun> = {}): IsolatedRun => ({ value: { outcome: { model: '', cuts: [{ label: 'cells cut', count: 1 }], kept: { cells: 3 } } }, elapsedMs: 40_000, growthBytes: 50, ...over });
+  const never: Importer = async () => {
+    throw new Error('the importer of the harness must not run an isolated kind');
+  };
+  const runtime = (isolated: SafetyRuntime['isolated']): SafetyRuntime => ({ limits: LIMITS, ...(isolated === undefined ? {} : { isolated }) });
+  const cellOf = async (k: SafetyKind, isolated: SafetyRuntime['isolated']) => (await runSafety({ xlsx: never, pptx: ok(), docx: ok() }, [k], undefined, [], runtime(isolated))).cells.find((c) => c.format === 'xlsx') as SafetyCell;
+
+  it('hands the package to the isolated runner and not to the importer, and judges what it gives back against the limits', async () => {
+    const seen: number[][] = [];
+    const c = await cellOf(isolatedKind(), async (bytes) => (seen.push([...bytes]), run()));
+    expect(seen).toEqual([[1]]);
+    expect(c).toMatchObject({ verdict: 'cut', elapsedMs: 40_000, growthBytes: 50, allowedBytes: 100, basis: 'a hundred bytes' });
+    expect(c.detail).toBe('cut as documented: cells cut (1); the result holds cells 3 within maxEntries (20000)');
+  });
+
+  it('holds it to its memory bound and to a time bound of its own, which is longer than the bound of a probe in the harness', async () => {
+    expect((await cellOf(isolatedKind(), async () => run({ growthBytes: 101 }))).verdict).toBe('out-of-bounds');
+    expect((await cellOf(isolatedKind(), async () => run({ growthBytes: 100 }))).verdict).toBe('cut');
+    expect(40_000).toBeGreaterThan(TIME_BOUND_MS);
+    expect((await cellOf(isolatedKind(), async () => run({ elapsedMs: BUDGET_TIME_BOUND_MS }))).verdict).toBe('cut');
+    const late = await cellOf(isolatedKind(), async () => run({ elapsedMs: BUDGET_TIME_BOUND_MS + 1 }));
+    expect(late.verdict).toBe('out-of-bounds');
+    expect(late.detail).toBe('cut as documented: cells cut (1); the result holds cells 3 within maxEntries (20000); over a bound (90 s, 0 MB)');
+    // (a kind that is not isolated has the time bound of the harness)
+    const plain = kind('plain', { how: 'accept' }, { memory: () => ({ bytes: 100, basis: 'b' }) });
+    const slow = await runSafety({ xlsx: async () => (await new Promise((r) => setTimeout(r, 30)), { model: '' }), pptx: ok(), docx: ok() }, [plain], { timeMs: 10, memoryBytes: 1e9 }, [], runtime(undefined));
+    expect(slow.cells.find((c) => c.format === 'xlsx')?.verdict).toBe('out-of-bounds');
+  });
+
+  it('keeps the wrong end it is given: a refusal, an error that is not named, a cut that was not made', async () => {
+    expect((await cellOf(isolatedKind(), async () => run({ value: { threw: { name: 'ImportError', code: 'size-limit', message: 'too large' } } }))).verdict).toBe('wrong-error');
+    expect((await cellOf(isolatedKind(), async () => run({ value: { threw: { name: 'Error', code: undefined, message: 'the probe process did not give an end' } } }))).verdict).toBe('wrong-error');
+    expect((await cellOf(isolatedKind(), async () => run({ value: { outcome: { model: '', cuts: [], kept: { cells: 3 } } } }))).verdict).toBe('read-through');
+    // (even over a bound, the wrong end is the one named)
+    expect((await cellOf(isolatedKind(), async () => run({ growthBytes: 1e9, value: { outcome: { model: '', cuts: [], kept: { cells: 3 } } } }))).verdict).toBe('read-through');
+  });
+
+  it('refuses to run an isolated kind when the run has no way to start a process', async () => {
+    await expect(runSafety({ xlsx: never, pptx: ok(), docx: ok() }, [isolatedKind()], undefined, [], runtime(undefined))).rejects.toThrow('iso runs in a process of its own and the run has no way to start one');
   });
 });

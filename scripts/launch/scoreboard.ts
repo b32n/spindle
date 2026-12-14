@@ -25,7 +25,7 @@ import { BENCHMARK_PATH, l10Row, l17Row, parseBenchmarkRecord, type BenchmarkRec
 import { readConformance, type Conformance } from './conformance';
 import type { Probes } from './probes';
 import { renderRoundtripPage, roundtripStats } from './roundtrip';
-import { SAFETY_FORMATS, limitCoverage, renderSafetyPage, safetyComplete, safetyStats, shadowImpact, TIME_BOUND_MS, MEMORY_BOUND_BYTES } from './safety';
+import { SAFETY_FORMATS, limitCoverage, renderSafetyPage, safetyComplete, safetyStats, shadowImpact, TIME_BOUND_MS, BUDGET_TIME_BOUND_MS, MEMORY_BOUND_BYTES } from './safety';
 import { auditLicences, readPublished, readRuntime, type LicenceAudit } from './licences';
 import { reconcileRepository, type LossReconciliation } from './loss-ids';
 
@@ -199,17 +199,19 @@ function safetyRow(reports: Record<FormatKey, FidelityReport>, probes: Probes): 
   const base = { id: 'L11', area: 'Sheets/Slides', criterion: 'Safety: bomb, entity, traversal, encrypted and legacy files rejected with a named message under the limits', target: 'all rejected' };
   const run = probes.safety;
   const s = safetyStats(run);
-  if (probes.notMeasured !== undefined || !safetyComplete(run) || s.badControls.length > 0 || run.limits === undefined)
+  // (a list of no limits is no list: there would be nothing to probe, and the row would read met for it)
+  const listed = limitCoverage(run).total;
+  if (probes.notMeasured !== undefined || !safetyComplete(run) || s.badControls.length > 0 || listed === 0)
     return {
       ...base,
-      measured: `${corpus}; run-time matrix: not measured (${probes.notMeasured !== undefined ? probes.notMeasured : !safetyComplete(run) ? 'a format or a kind has no cell' : run.limits === undefined ? 'the probes were not given the shipped limits, so no bound is derived from one' : `the control package of ${s.badControls.join(', ')} is refused, so its cells prove nothing`})`,
+      measured: `${corpus}; run-time matrix: not measured (${probes.notMeasured !== undefined ? probes.notMeasured : !safetyComplete(run) ? 'a format or a kind has no cell' : listed === 0 ? 'the probes were not given the shipped limits (none, or an empty list), so no bound is derived from one and no limit is counted' : `the control package of ${s.badControls.join(', ')} is refused, so its cells prove nothing`})`,
       // a corpus probe that failed is a real failure whatever the matrix could not say
       status: bad.length > 0 ? 'not met' : 'not measured',
     };
   const impact = shadowImpact(run);
   const matrix =
     `run-time matrix of hostile files built here with a zip writer of the harness's own and read by the real importer of each format with the shipped limits: ${s.kinds} kinds x ${SAFETY_FORMATS.length} formats (${SAFETY_FORMATS.join(', ')}), ${s.applicable} applicable cells and ${s.notApplicable} not applicable (${notApplicable(run)}); ` +
-    `${s.asExpected} of ${s.applicable} end as expected (a named ImportError with a code and a message of the kind, or for the entity files a refusal or a read with no entity in the model), ` +
+    `${s.asExpected} of ${s.applicable} end as expected (a named ImportError with a code and a message of the kind, or for the entity files a refusal or a read with no entity in the model, or for the reader budgets a cut that the reader reports and a result within the limit), ` +
     `${s.findings.length === 0 ? 'none read through or refused with an unnamed error' : `${s.findings.length} ${s.findings.length === 1 ? 'does' : 'do'} not: ${s.findings.join(', ')}`}; ` +
     `controls ${s.controlsOk} of ${s.controls} (a small valid package of each format is read); ${bounds(run)}; ` +
     (impact === '' ? '' : `${impact}; `) +
@@ -220,6 +222,7 @@ function safetyRow(reports: Record<FormatKey, FidelityReport>, probes: Probes): 
   const bar =
     `clause 1 (${s.asExpected} of ${s.applicable} cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) ${failing ? 'is not evidenced' : 'is evidenced'}; ` +
     `clause 2 (no import over the limits allocates beyond them): ${cover.probed.length} of ${cover.total} shipped limits are probed (${cover.probed.join(', ')})` +
+    (cover.failing.length === 0 ? '' : `, of which probed with the cell failing: ${cover.failing.join(', ')}`) +
     (cover.unprobed.length === 0 ? '' : `, ${cover.unprobed.length} are not: ${cover.unprobed.join(', ')}`);
   const row = { ...base, measured: `${corpus}; ${matrix}; ${bar}` };
   if (failing) return { ...row, status: 'not met' };
@@ -241,16 +244,24 @@ function bounds(run: Probes['safety']): string {
   const basis = derived.map((k) => `${k}: ${run.cells.find((c) => c.kind === k && c.verdict !== 'not-applicable')?.basis}`);
   const held = run.cells.every((c) => c.verdict !== 'out-of-bounds');
   return (
-    `each probe's memory growth is held to a bound, and a probe that exceeds a shipped limit or sits at one is held to one derived from that limit (a refusal made from the headers must allocate far below the limit it declares past, and a package at the entry limit must stay within it): ${basis.join('; ')}; ` +
-    `every other probe (a small file that exceeds no limit) is held to a constant ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB, and every probe to ${TIME_BOUND_MS / 1000} s; ${held ? 'all stayed within their bounds' : 'one did not'} (growth is the peak resident size over the start of the probe, from the kernel's high-water mark restarted for each probe; the peaks vary from run to run and are in the PR, not here)`
+    `each probe's memory growth is held to a bound, and a probe that exceeds a shipped limit or sits at one is held to one derived from that limit (a refusal made from the headers must allocate far below the limit it declares past, a package at the entry limit must stay within it, and a file over a reader budget is cut at the limit and must stay within what the limit lets the reader keep): ${basis.join('; ')}; ` +
+    `every other probe (a small file that exceeds no limit) is held to a constant ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB, and every probe to ${TIME_BOUND_MS / 1000} s (${BUDGET_TIME_BOUND_MS / 1000} s for a reader budget, which reads a file of up to a hundred megabytes of XML); ${held ? 'all stayed within their bounds' : 'one did not'} (growth is the peak resident size over the start of the probe, from the kernel's high-water mark restarted for each probe; the peaks vary from run to run and are in the PR, not here)`
   );
 }
 
-/** The cells that do not apply, by kind and format, with the reason (the reason is the same for the formats of a kind). */
+/** The cells that do not apply, by kind and format, with the reason; the kinds that share a reason and the formats it is for are told together (a long run of them by their first and last). */
 function notApplicable(run: Probes['safety']): string {
   const na = run.cells.filter((c) => c.verdict === 'not-applicable');
-  const kinds = [...new Set(na.map((c) => c.kind))];
-  return kinds.map((k) => `${k} for ${na.filter((c) => c.kind === k).map((c) => c.format).join(' and ')}: ${na.find((c) => c.kind === k)?.detail}`).join('; ');
+  const groups = new Map<string, { kinds: string[]; formats: string[]; reason: string }>();
+  for (const kind of [...new Set(na.map((c) => c.kind))]) {
+    const cells = na.filter((c) => c.kind === kind);
+    const formats = cells.map((c) => c.format);
+    const key = `${formats.join(' and ')}: ${cells[0].detail}`;
+    const group = groups.get(key) ?? { kinds: [], formats, reason: cells[0].detail };
+    group.kinds.push(kind);
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((g) => `${g.kinds.length > 3 ? `${g.kinds.length} kinds (${g.kinds[0]} to ${g.kinds[g.kinds.length - 1]})` : g.kinds.join(', ')} for ${g.formats.join(' and ')}: ${g.reason}`).join('; ');
 }
 
 const pending = (id: string, area: string, criterion: string, target: string, measured: string, next: string): LaunchRow => ({
@@ -389,8 +400,8 @@ export interface LaunchIo {
   run(command: string, args: string[]): { stdout: string; status: number };
 }
 
-/** The bound on the whole probes child, in ms: the matrix runs in a few seconds and each probe is held to 30 s, so 300 s is far above a healthy run and far below a CI job. */
-export const PROBES_TIMEOUT_MS = 300_000;
+/** The bound on the whole probes child, in ms: the matrix takes about two minutes on an idle machine (the hostile files half a minute, the twenty-eight reader budgets in a process each the rest; the 5,000,001-cell file alone is fifteen seconds), and each of those is held to a bound of its own, so ten minutes is for a loaded machine and far below a CI job. */
+export const PROBES_TIMEOUT_MS = 600_000;
 
 /**
  * Run `scripts/launch/probes.ts` into a fresh temporary file and read the result back (needs `npm run build`). The child is bounded: one

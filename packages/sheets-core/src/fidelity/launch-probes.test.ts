@@ -1,7 +1,8 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import type { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { builtRuntime, main, type Probes } from '../../../../scripts/launch/probes';
+import { ISOLATED_HEAP_MB, builtRuntime, isolatedRunner, main, type Probes } from '../../../../scripts/launch/probes';
 
 describe('the probes command', () => {
   const probes: Probes = { safety: { controls: [], cells: [] }, roundtrip: [] };
@@ -64,4 +65,62 @@ describe('the runtime the probes give the safety run', () => {
     }
     expect(jszip.support.nodebuffer).toBe(before);
   });
+});
+
+describe('the runner of a probe in a process of its own', () => {
+  const given = { value: { outcome: { model: '', cuts: [{ label: 'x', count: 2 }] } }, elapsedMs: 12, growthBytes: 3_456 };
+  type Spawned = { command: string; args: string[]; options: Record<string, unknown>; file: string; exists: boolean; bytes: number[] };
+  /** A process runner that answers `reply`, and notes what it was asked and that the package was in the file when it was. */
+  const fake = (reply: Record<string, unknown>): { spawn: typeof spawnSync; seen: Spawned[] } => {
+    const seen: Spawned[] = [];
+    const spawn = ((command: string, args: string[], options: Record<string, unknown>) => {
+      const file = args[args.length - 1];
+      seen.push({ command, args, options, file, exists: existsSync(file), bytes: [...readFileSync(file)] });
+      return reply;
+    }) as unknown as typeof spawnSync;
+    return { spawn, seen };
+  };
+
+  it('writes the package to a file, runs the probe child on it in a heap of the documented size, reads the line it prints, and removes the file', async () => {
+    const { spawn, seen } = fake({ status: 0, signal: null, stdout: `a line of noise\n${JSON.stringify(given)}\n`, stderr: '' });
+    expect(await isolatedRunner(spawn, 5_000)(new Uint8Array([4, 5, 6]))).toEqual(given);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ command: process.execPath, exists: true, bytes: [4, 5, 6] });
+    expect(seen[0].args.slice(0, 3)).toEqual([`--max-old-space-size=${ISOLATED_HEAP_MB}`, '--import', 'tsx']);
+    expect(seen[0].args[3]).toBe('scripts/launch/probe-child.ts');
+    expect(seen[0].options).toMatchObject({ timeout: 5_000, killSignal: 'SIGKILL', encoding: 'utf8' });
+    expect(existsSync(seen[0].file)).toBe(false);
+  });
+
+  it('is an end of its own, an error that is not an ImportError, when the process fails: it exits with a status, prints nothing readable, is killed, or does not start', async () => {
+    const ended = async (reply: Record<string, unknown>) => ((await isolatedRunner(fake(reply).spawn, 7_000)(new Uint8Array([1]))).value as { threw: { name: string; code: unknown; message: string } }).threw;
+    expect(await ended({ status: 1, signal: null, stdout: '', stderr: 'first\nthe last line\n' })).toEqual({ name: 'Error', code: undefined, message: 'the probe process did not give an end (exit status 1: the last line; bound 7 s)' });
+    expect((await ended({ status: 0, signal: null, stdout: 'not json\n', stderr: '' })).message).toBe('the probe process did not give an end (exit status 0; bound 7 s)');
+    expect((await ended({ status: null, signal: 'SIGKILL', stdout: '' })).message).toBe('the probe process did not give an end (killed by SIGKILL; bound 7 s)');
+    expect((await ended({ status: null, signal: 'SIGKILL', error: new Error('spawnSync node ETIMEDOUT'), stdout: null, stderr: null })).message).toBe('the probe process did not give an end (spawnSync node ETIMEDOUT; bound 7 s)');
+    expect((await ended({ status: 2, signal: null })).message).toBe('the probe process did not give an end (exit status 2; bound 7 s)');
+    const none = await isolatedRunner(fake({ status: 1, signal: null }).spawn)(new Uint8Array([1]));
+    expect(none).toMatchObject({ elapsedMs: 0, growthBytes: 0 });
+  });
+
+  it('removes the file when the process runner itself breaks', async () => {
+    let file = '';
+    const spawn = ((_c: string, args: string[]) => {
+      file = args[args.length - 1];
+      throw new Error('no process');
+    }) as unknown as typeof spawnSync;
+    await expect(isolatedRunner(spawn)(new Uint8Array([1]))).rejects.toThrow('no process');
+    expect(existsSync(file)).toBe(false);
+  });
+
+  it('runs a real package through the real child: the outcome of the reader, and a time and a growth', async () => {
+    const { basePackage } = await import('../../../../scripts/launch/safety');
+    const { buildZip } = await import('../../../../scripts/launch/probe-zip');
+    const run = await (await builtRuntime()).isolated?.(buildZip(basePackage('xlsx')));
+    expect(run).toMatchObject({ value: { outcome: { model: '', cuts: [], kept: { cells: 1, sheets: 1 } } } });
+    expect(run?.elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(run?.growthBytes).toBeGreaterThanOrEqual(0);
+    const bad = await (await builtRuntime()).isolated?.(new Uint8Array([1, 2, 3]));
+    expect(bad?.value).toMatchObject({ threw: { name: 'ImportError', code: 'not-a-package' } });
+  }, 120_000);
 });
