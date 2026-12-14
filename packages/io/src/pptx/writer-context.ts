@@ -50,7 +50,7 @@ export class PartRels {
 }
 
 /** What a writer can leave out or change within an element it writes, as keys of `LOSSY`. */
-export type LossyKey = 'opaque' | 'opaqueChartEx' | 'opaqueLinked' | 'opaqueControl' | 'opaquePart' | 'transition' | 'timing' | 'customGeometry' | 'pictureFill' | 'customDash' | 'link' | 'geometryName' | 'underline' | 'picture' | 'modernComment';
+export type LossyKey = 'opaque' | 'opaqueChartEx' | 'opaqueLinked' | 'opaqueControl' | 'opaquePart' | 'transition' | 'timing' | 'customGeometry' | 'pictureFill' | 'customDash' | 'link' | 'geometryName' | 'underline' | 'picture' | 'modernCommentPosition' | 'modernCommentAnchor';
 
 export const LOSSY: Record<LossyKey, string> = {
   opaque: 'charts, diagrams, objects, media and ink left out because the parts they are made of are missing',
@@ -67,7 +67,8 @@ export const LOSSY: Record<LossyKey, string> = {
   geometryName: 'shapes with an unusable preset name written as rectangles',
   underline: 'underline styles outside the format written as single',
   picture: 'pictures with no embedded image PowerPoint can show (linked, missing, EMF, WMF, WebP, AVIF or SVG without a PNG) left out',
-  modernComment: 'modern comments written as legacy comments on the slide (status and the shape a comment was anchored to are not kept)',
+  modernCommentAnchor: 'modern comments on a shape that is not written, anchored to the slide',
+  modernCommentPosition: 'the position of a modern comment, which a modern comment is not written with (the comment is written anchored to the slide or its shape)',
 };
 
 export interface WriteContext {

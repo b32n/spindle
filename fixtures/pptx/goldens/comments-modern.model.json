@@ -3990,6 +3990,23 @@
             ],
             "format": "modern",
             "id": "256-{00000000-0000-4000-8000-0000000000C1}"
+          },
+          {
+            "anchor": {
+              "kind": "element",
+              "pptxId": "2"
+            },
+            "comments": [
+              {
+                "author": "Reviewer Two",
+                "body": "Fixed the capital letters.\nPlease close this one.",
+                "createdAt": "2026-01-16T10:30:00.000Z",
+                "initials": "R2"
+              }
+            ],
+            "format": "modern",
+            "id": "256-{00000000-0000-4000-8000-0000000000C3}",
+            "resolved": true
           }
         ]
       },

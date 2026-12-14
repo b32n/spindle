@@ -527,7 +527,7 @@
         "comments.replies",
         "comments.authors"
       ],
-      "notes": "The PowerPoint 365 format: an authors part, a modern comment part with one comment and one reply, anchored to a slide by its id (author names are invented).",
+      "notes": "The PowerPoint 365 format: an authors part, a modern comment part with a comment and one reply, anchored to a slide by its id, and a resolved comment of two paragraphs anchored to a shape (author names are invented).",
       "generator": "generators/build_flow.py"
     },
     {

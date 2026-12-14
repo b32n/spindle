@@ -207,15 +207,12 @@ describe('PPTX fidelity corpus (io source)', () => {
     expect(comparable({ a: 1 }, { a: 1 })).toEqual([{ a: 1 }, { a: 1 }]);
   });
 
-  it('leaves only the accepted differences in the round trips: modern comments written as legacy (3) and macro actions dropped (2)', () => {
+  it('leaves only the macro actions the writer drops on purpose (2) in the round trips: modern comments come back as modern, with their ids, status and anchors', () => {
     const left = run.fixtures.flatMap((o) => {
       const diff = o.result.roundtrip.diff;
       return (diff?.entries ?? []).map((e) => `${o.entry.id}: ${e.path.replace(/\[\d+\]/g, '[]')}`);
     });
     expect(left.sort()).toEqual([
-      'comments-modern: slides[].threads[].format',
-      'comments-modern: slides[].threads[].id',
-      'comments-modern: slides[].threads[].position',
       'macro-enabled: slides[].elements[].link',
       'wordart-ink-ole-equations: slides[].elements[].link',
     ]);

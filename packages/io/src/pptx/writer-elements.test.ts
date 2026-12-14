@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { composeGroupChain } from '@b32nio/spindle-shared';
-import type { PptxElement, PptxFrame, PptxGroup, PptxLayout, PptxPicture, PptxShape, PptxSlide, PptxTable, PptxTableCell, PptxTextBody, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
+import type { PptxCommentThread, PptxElement, PptxFrame, PptxGroup, PptxLayout, PptxPicture, PptxShape, PptxSlide, PptxTable, PptxTableCell, PptxTextBody, PresentationImportResult } from '@b32nio/spindle-shared/export/pptx';
 import { DEFAULT_COLOR_MAP } from './color';
 import { importPptx } from './reader';
 import { FALLBACK_THEME } from './theme';
@@ -365,11 +365,152 @@ describe('comments', () => {
     expect(back.slides[1].threads).toMatchObject([{ position: { x: 1, y: 2 }, comments: t2.comments }]);
   });
 
-  it('writes a modern comment as a legacy one at the slide and says so', async () => {
-    const modern = { id: 'm1', format: 'modern' as const, anchor: { kind: 'element' as const, pptxId: '2' }, resolved: true, comments: [{ author: 'Cy', body: 'Hi' }] };
-    const { back, warnings } = await write([shape()], { threads: [modern] });
-    expect(back.slides[0].threads).toMatchObject([{ format: 'legacy', anchor: { kind: 'slide' }, comments: [{ author: 'Cy', body: 'Hi' }] }]);
-    expect(warnings).toEqual(['Changed on export: modern comments written as legacy comments on the slide (status and the shape a comment was anchored to are not kept) (1).']);
+  const GUID1 = '{00000000-0000-4000-8000-0000000000C1}';
+  const modernThreads = (): PptxCommentThread[] => [
+    {
+      id: `256-${GUID1}`,
+      format: 'modern',
+      anchor: { kind: 'element', pptxId: '2' },
+      resolved: true,
+      comments: [
+        { author: 'Cy', initials: 'C', body: 'Hi\n\nthere <&> "q"', createdAt: '2026-01-15T09:00:00.000Z' },
+        { author: 'Di', body: 'Reply', createdAt: '2026-01-16T10:30:00.000Z' },
+        { author: 'Cy', initials: 'C', body: 'Again' },
+      ],
+    },
+    { id: '256-x', format: 'modern', anchor: { kind: 'slide' }, comments: [{ author: 'Di', body: 'On the slide' }] },
+    { id: '256-{00000000-0000-4000-8000-0000000000C9}', format: 'modern', anchor: { kind: 'element', pptxId: '3' }, comments: [{ author: 'Cy', initials: 'C', body: 'On the picture', createdAt: '2026-02-01T00:00:00.000Z' }] },
+  ];
+
+  it('writes modern comments as modern ones (authors part, a comments part for the slide, relationships, content types, anchor, status, replies) and reads them back equal', async () => {
+    const threads = modernThreads();
+    const { zip, part, back, warnings } = await write([shape(), picture()], { threads });
+    expect(warnings).toEqual([]);
+    expect(Object.keys(zip.files).filter((n) => /comment|authors/i.test(n)).sort()).toEqual(['ppt/authors.xml', 'ppt/comments/modernComment_100_0.xml']);
+    const types = await part('[Content_Types].xml');
+    expect(types).toContain('<Override PartName="/ppt/authors.xml" ContentType="application/vnd.ms-powerpoint.authors+xml"/>');
+    expect(types).toContain('<Override PartName="/ppt/comments/modernComment_100_0.xml" ContentType="application/vnd.ms-powerpoint.comments+xml"/>');
+    expect(await part('ppt/_rels/presentation.xml.rels')).toMatch(/<Relationship Id="rId\d+" Type="http:\/\/schemas.microsoft.com\/office\/2018\/10\/relationships\/authors" Target="authors.xml"\/>/);
+    expect(await part('ppt/slides/_rels/slide1.xml.rels')).toMatch(/<Relationship Id="rId\d+" Type="http:\/\/schemas.microsoft.com\/office\/2018\/10\/relationships\/comments" Target="..\/comments\/modernComment_100_0.xml"\/>/);
+    const authors = await part('ppt/authors.xml');
+    expect(authors).toMatch(/^<\?xml[^>]*\?>\n?<p188:authorLst [^>]*xmlns:p188="http:\/\/schemas.microsoft.com\/office\/powerpoint\/2018\/8\/main">/);
+    const ids = [...authors.matchAll(/<p188:author id="(\{[0-9A-F-]{36}\})" name="([^"]*)"(?: initials="([^"]*)")? userId="([^"]*)" providerId="None"\/>/g)];
+    expect(ids.map((m) => [m[2], m[3], m[4]])).toEqual([['Cy', 'C', 'Cy'], ['Di', undefined, 'Di']]);
+    const xml = await part('ppt/comments/modernComment_100_0.xml');
+    expect(xml).toContain(`<p188:cm id="${GUID1}" authorId="${ids[0][1]}" status="resolved" created="2026-01-15T09:00:00.000">`);
+    expect(xml).toContain('<ac:deMkLst xmlns:pc="http://schemas.microsoft.com/office/powerpoint/2013/main/command" xmlns:ac="http://schemas.microsoft.com/office/drawing/2013/main/command"><pc:docMk/><pc:sldMk cId="0" sldId="256"/><ac:spMk id="2"/></ac:deMkLst>');
+    expect(xml).toContain('<ac:picMk id="3"/>');
+    expect(xml).toContain('<pc:sldMkLst xmlns:pc="http://schemas.microsoft.com/office/powerpoint/2013/main/command"><pc:docMk/><pc:sldMk cId="0" sldId="256"/></pc:sldMkLst>');
+    expect(xml).toContain('<a:p><a:endParaRPr lang="en-US"/></a:p>');
+    expect(xml).toContain('<a:t>there &lt;&amp;&gt; &quot;q&quot;</a:t>');
+    // a comment with no time has no `created`; the order of the children is the one the format has: the anchor, the replies, the text
+    expect(xml).toMatch(/<p188:reply id="\{[0-9A-F-]{36}\}" authorId="\{[0-9A-F-]{36}\}"><p188:txBody>/);
+    expect(xml.indexOf('<ac:deMkLst') < xml.indexOf('<p188:replyLst>') && xml.indexOf('<p188:replyLst>') < xml.indexOf('</p188:replyLst><p188:txBody>')).toBe(true);
+    const read = back.slides[0].threads as PptxCommentThread[];
+    expect(read).toHaveLength(3);
+    expect(read[0]).toEqual(threads[0]);
+    expect(read[1]).toEqual({ ...threads[1], id: expect.stringMatching(/^256-\{[0-9A-F-]{36}\}$/) });
+    expect(read[2]).toEqual(threads[2]);
+  });
+
+  it('keeps legacy and modern threads of one deck apart: a part and an authors part of each, on the slides they belong to', async () => {
+    const legacy: PptxCommentThread = { id: '256-0.1', format: 'legacy', anchor: { kind: 'slide' }, position: { x: 3, y: 4 }, comments: [{ author: 'Ana', body: 'Old' }] };
+    const modern: PptxCommentThread = { id: '257-{00000000-0000-4000-8000-0000000000C2}', format: 'modern', anchor: { kind: 'slide' }, comments: [{ author: 'Bo', body: 'New' }] };
+    const { zip, back } = await write([shape()], { threads: [legacy, { ...modern, id: '256-{00000000-0000-4000-8000-0000000000C3}' }] }, [slide({ pptxId: '257', elements: [], threads: [modern] })]);
+    expect(Object.keys(zip.files).filter((n) => /comment|authors/i.test(n)).sort()).toEqual(['ppt/authors.xml', 'ppt/commentAuthors.xml', 'ppt/comments/comment1.xml', 'ppt/comments/modernComment_100_0.xml', 'ppt/comments/modernComment_101_0.xml']);
+    expect(back.slides[0].threads?.map((t) => [t.format, t.comments[0].body])).toEqual([['legacy', 'Old'], ['modern', 'New']]);
+    expect(back.slides[1].threads).toEqual([modern]);
+    // one author of the deck is written once, for the slides that name them
+    const authors = (await zip.file('ppt/authors.xml')?.async('string')) as string;
+    expect(authors.match(/<p188:author /g)).toHaveLength(1);
+  });
+
+  it('writes a deck with only modern comments with no legacy authors part, and one with only legacy comments with no modern one', async () => {
+    const only = await write([shape()], { threads: [modernThreads()[1]] });
+    expect(only.zip.file('ppt/commentAuthors.xml')).toBeNull();
+    expect(only.zip.file('ppt/authors.xml')).not.toBeNull();
+    const legacy = await write([shape()], { threads: [{ id: '256-0.1', format: 'legacy', anchor: { kind: 'slide' }, comments: [{ author: 'Ana', body: 'Old' }] }] });
+    expect(legacy.zip.file('ppt/authors.xml')).toBeNull();
+    expect(Object.keys(legacy.zip.files).some((n) => /modernComment/.test(n))).toBe(false);
+  });
+
+  it('anchors a modern comment to the shape as it is written: a shape whose id is renumbered keeps its comment', async () => {
+    const thread: PptxCommentThread = { id: '256-{00000000-0000-4000-8000-0000000000C4}', format: 'modern', anchor: { kind: 'element', pptxId: 'shape-a' }, comments: [{ author: 'Cy', body: 'x' }] };
+    const { back, els, part } = await write([shape({ pptxId: 'shape-a' }), shape({ pptxId: '2' })], { threads: [thread] });
+    const written = els[0].pptxId;
+    expect(written).not.toBe('shape-a');
+    expect(await part('ppt/comments/modernComment_100_0.xml')).toContain(`<ac:spMk id="${written}"/>`);
+    expect(back.slides[0].threads?.[0].anchor).toEqual({ kind: 'element', pptxId: written });
+  });
+
+  it('writes the mark of each kind of element, and one of a group\'s children', async () => {
+    const ink: PptxElement = { kind: 'opaque', opaqueKind: 'ink', pptxId: '7', name: 'ink', parts: [] };
+    const elements: PptxElement[] = [
+      shape({ pptxId: '2' }),
+      { kind: 'connector', pptxId: '4', name: 'c' } as PptxElement,
+      { kind: 'group', pptxId: '5', name: 'g', children: [shape({ pptxId: '6' })] } as PptxElement,
+      { kind: 'table', pptxId: '8', name: 't', columns: [10], rows: [] } as PptxElement,
+      ink,
+    ];
+    const at = (pptxId: string): PptxCommentThread => ({ id: `256-{00000000-0000-4000-8000-00000000${pptxId.padStart(4, '0')}}`, format: 'modern', anchor: { kind: 'element', pptxId }, comments: [{ author: 'Cy', body: pptxId }] });
+    const { part } = await write(elements, { threads: ['2', '4', '5', '6', '8'].map(at) });
+    const xml = await part('ppt/comments/modernComment_100_0.xml');
+    expect([...xml.matchAll(/<ac:(\w+Mk) id="(\d+)"\/>/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['spMk 2', 'cxnSpMk 4', 'grpSpMk 5', 'spMk 6', 'graphicFrameMk 8']);
+  });
+
+  it('says so when a modern comment is anchored to a shape the slide does not write (it is anchored to the slide) or holds a position the format has no place for', async () => {
+    const lost: PptxCommentThread = { id: '256-{00000000-0000-4000-8000-0000000000C5}', format: 'modern', anchor: { kind: 'element', pptxId: '3' }, comments: [{ author: 'Cy', body: 'a' }] };
+    const missing: PptxCommentThread = { id: '256-{00000000-0000-4000-8000-0000000000C6}', format: 'modern', anchor: { kind: 'element', pptxId: '99' }, position: { x: 1, y: 2 }, comments: [{ author: 'Cy', body: 'b' }] };
+    const { back, warnings, part } = await write([shape(), picture({ dataUrl: undefined })], { threads: [lost, missing] });
+    expect(warnings).toEqual([
+      'Changed on export: modern comments on a shape that is not written, anchored to the slide (2).',
+      'Changed on export: the position of a modern comment, which a modern comment is not written with (the comment is written anchored to the slide or its shape) (1).',
+      'Changed on export: pictures with no embedded image PowerPoint can show (linked, missing, EMF, WMF, WebP, AVIF or SVG without a PNG) left out (1).',
+    ]);
+    expect(await part('ppt/comments/modernComment_100_0.xml')).not.toContain('ac:deMkLst');
+    expect(back.slides[0].threads?.map((t) => t.anchor)).toEqual([{ kind: 'slide' }, { kind: 'slide' }]);
+  });
+
+  it('gives a thread whose id is not the file\'s GUID, or repeats one, an id of its own, and writes no thread with no comment', async () => {
+    const same = '256-{00000000-0000-4000-8000-0000000000C7}';
+    const threads: PptxCommentThread[] = [
+      { id: same, format: 'modern', anchor: { kind: 'slide' }, comments: [{ author: 'Cy', body: 'one' }] },
+      { id: same, format: 'modern', anchor: { kind: 'slide' }, comments: [{ author: 'Cy', body: 'two' }] },
+      { id: 'other-slide-{00000000-0000-4000-8000-0000000000C8}', format: 'modern', anchor: { kind: 'slide' }, comments: [{ author: 'Cy', body: 'three' }] },
+      { id: '256-{00000000-0000-4000-8000-0000000000CA}', format: 'modern', anchor: { kind: 'slide' }, comments: [] },
+    ];
+    const { part, back } = await write([shape()], { threads });
+    const ids = [...(await part('ppt/comments/modernComment_100_0.xml')).matchAll(/<p188:cm id="(\{[0-9A-F-]{36}\})"/g)].map((m) => m[1]);
+    expect(ids).toHaveLength(3);
+    expect(new Set(ids).size).toBe(3);
+    expect(ids[0]).toBe('{00000000-0000-4000-8000-0000000000C7}');
+    expect(back.slides[0].threads?.map((t) => t.comments[0].body)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('writes the authors of a name once, and one of the same name with other initials as another', async () => {
+    const t = (body: string, initials?: string): PptxCommentThread => ({ id: `256-{00000000-0000-4000-8000-0000000000D${body}}`, format: 'modern', anchor: { kind: 'slide' }, comments: [{ author: 'Cy', ...(initials ? { initials } : {}), body }] });
+    const { part, back } = await write([shape()], { threads: [t('1', 'A'), t('2', 'A'), t('3', 'B'), t('4')] });
+    const authors = [...(await part('ppt/authors.xml')).matchAll(/<p188:author id="([^"]+)" name="Cy"(?: initials="(\w)")?/g)].map((m) => m[2]);
+    expect(authors).toEqual(['A', 'B', undefined]);
+    expect(back.slides[0].threads?.map((x) => x.comments[0].initials)).toEqual(['A', 'A', 'B', undefined]);
+  });
+
+  it('writes no part for a modern thread with no comment, and no authors part when that is all there is', async () => {
+    const empty: PptxCommentThread = { id: '256-{00000000-0000-4000-8000-0000000000CB}', format: 'modern', anchor: { kind: 'slide' }, comments: [] };
+    const { zip, part } = await write([shape()], { threads: [empty] });
+    expect(Object.keys(zip.files).filter((n) => /comment|authors/i.test(n))).toEqual([]);
+    expect(await part('ppt/_rels/presentation.xml.rels')).not.toContain('authors');
+  });
+
+  it('names the part and the mark for the slide id the file gets, which is not the model\'s when that is not a usable one', async () => {
+    const thread: PptxCommentThread = { id: '7-{00000000-0000-4000-8000-0000000000CC}', format: 'modern', anchor: { kind: 'slide' }, comments: [{ author: 'Cy', body: 'x' }] };
+    const { zip, part, back } = await write([shape()], { pptxId: '7', threads: [thread] });
+    expect(Object.keys(zip.files).filter((n) => /modernComment/.test(n))).toEqual(['ppt/comments/modernComment_100_0.xml']);
+    const xml = await part('ppt/comments/modernComment_100_0.xml');
+    expect(xml).toContain('<pc:sldMk cId="0" sldId="256"/>');
+    // (the id the model gave the thread is the model's slide id, a hyphen and the GUID: the GUID is kept)
+    expect(xml).toContain('<p188:cm id="{00000000-0000-4000-8000-0000000000CC}"');
+    expect(back.slides[0].threads?.[0].id).toBe('256-{00000000-0000-4000-8000-0000000000CC}');
   });
 
   it('writes no comment parts for slides without threads, or with an empty list', async () => {
