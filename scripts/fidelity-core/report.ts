@@ -59,6 +59,8 @@ export interface LossCheckSummary {
   checked: number;
   /** Of them, in the report with a state word the catalogue gives them. */
   reported: number;
+  /** The ids of the items that were read against a candidate in the package (a rule, a validation, a part) and not against the construct itself. */
+  candidateOnly?: string[];
   /** The rest: absent from the report, in it with another state, or told by the report with no construct behind them. */
   findings: Array<{ id: string; construct: string; problem: 'absent' | 'state' | 'phantom'; detail: string }>;
 }
@@ -98,6 +100,9 @@ export interface ReportFile {
   elementMapping?: MappingSummary;
   /** Set by a format that checks its source constructs against the loss report (XLSX). */
   lossCheck?: LossCheckSummary;
+  /** The items of the loss report the import itself returns (a format that checks it too), and the check of it. */
+  importLoss?: LossItem[];
+  importLossCheck?: LossCheckSummary;
   values?: ValuesSummary;
 }
 

@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { HarnessReport } from '../fidelity-core/harness';
 import type { FidelityReport, ReportFile } from '../fidelity-core/report';
@@ -17,7 +18,7 @@ import {
   type ScoreRow,
 } from '../fidelity-core/scoreboard';
 import { formatLossIds } from '../launch/loss-ids';
-import { LOSS_CLAIMS } from './loss-claims';
+import { CLAIMED_IDS, IMPORT_CLAIMED_IDS, citedTests } from './loss-claims';
 import { XLSX_KINDS, type XlsxResult } from './run';
 
 /** The fixture that holds the plan's 159 probe formulas (row L5's baseline). */
@@ -25,6 +26,15 @@ export const FORMULA_PROBE_IDS = ['formulas-core'];
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const MAX_UNACCOUNTED_LISTED = 12;
+
+/** A file of the repository as text, `undefined` when it is not there. */
+export function readRepositoryFile(file: string): string | undefined {
+  try {
+    return readFileSync(path.join(ROOT, file), 'utf8');
+  } catch {
+    return undefined;
+  }
+}
 
 export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): ReportFile {
   const r = o.result;
@@ -40,6 +50,8 @@ export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): 
     loss: r.loss.items,
     roundtrip: r.roundtrip,
     lossCheck: r.lossCheck,
+    importLoss: r.importLoss,
+    importLossCheck: r.importLossCheck,
     ledger: {
       ...r.ledger.totals,
       refused: r.ledger.totals.refused ?? 0,
@@ -60,12 +72,16 @@ export function toReportFile(o: HarnessReport<XlsxResult>['fixtures'][number]): 
 }
 
 /** The launch-bar rows (plan 7.3) an XLSX run can measure. L9 to L11 need other tools and are not listed. */
-export function xlsxScoreboard(files: ReportFile[], catalogue: readonly string[] = formatLossIds(ROOT, 'xlsx')): ScoreRow[] {
+export function xlsxScoreboard(
+  files: ReportFile[],
+  catalogue: readonly string[] = formatLossIds(ROOT, 'xlsx'),
+  tests: ReturnType<typeof citedTests> = citedTests(readRepositoryFile)
+): ScoreRow[] {
   const ex = exceptionStats(files);
   const rt = roundtripStats(files);
   const lg = ledgerStats(files);
   const st = stateStats(files);
-  const lc = lossCheckStats(files, LOSS_CLAIMS.flatMap((c) => c.ids), catalogue);
+  const lc = lossCheckStats(files, CLAIMED_IDS, catalogue, tests, IMPORT_CLAIMED_IDS);
   const all = valuesStats(files);
   const probe = valuesStats(files, FORMULA_PROBE_IDS);
   const area = 'Sheets';

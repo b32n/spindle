@@ -28,6 +28,7 @@ describe('createApi', () => {
         calls.push(['inspect', bytes, options]),
         { format: 'xlsx', items: [] }
       ),
+      getAllFunctionDocs: () => [{ name: 'SUM' }, { name: 'ABS' }],
     } as unknown as SheetsCoreModule;
     const api = createApi(core);
     const wb = api.createWorkbook();
@@ -36,6 +37,7 @@ describe('createApi', () => {
     await api.importFromXlsx(bytes, wb);
     expect(await api.exportToXlsx(wb)).toEqual(new Uint8Array([7]));
     await api.inspectXlsx(bytes);
+    expect(api.functionNames()).toEqual(new Set(['SUM', 'ABS']));
     expect(calls).toEqual([
       ['import', bytes, wb],
       ['export', wb],

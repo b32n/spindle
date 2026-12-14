@@ -28,6 +28,8 @@ export interface XlsxEditorApi {
   ): Promise<{ warnings: string[]; loss: LossSnapshot }>;
   exportToXlsx(workbook: WorkbookLike, options?: ExportOptions): Promise<Uint8Array>;
   inspectXlsx(bytes: Uint8Array): Promise<LossSnapshot>;
+  /** The names (upper case) of the functions the editor's formula engine has, from its catalogue of functions: what the loss claims read formulas against. */
+  functionNames(): ReadonlySet<string>;
 }
 
 /** The parts of `@b32nio/spindle-sheets-core` the API is built from. */
@@ -40,6 +42,7 @@ export interface SheetsCoreModule {
   ): Promise<{ warnings: string[]; loss: LossSnapshot }>;
   exportToXlsx(workbook: never, options?: ExportOptions): Promise<Uint8Array>;
   inspectXlsx(bytes: Uint8Array, options?: { detail: 'full' }): Promise<LossSnapshot>;
+  getAllFunctionDocs(): Array<{ name: string }>;
 }
 
 /** Bind the harness to a sheets-core module. `inspectXlsx` is asked for the `full` detail level (every loss id, not only the dialog's). */
@@ -49,6 +52,7 @@ export function createApi(core: SheetsCoreModule): XlsxEditorApi {
     importFromXlsx: (bytes, workbook, options) => core.importFromXlsx(bytes, workbook as never, options),
     exportToXlsx: (workbook, options) => core.exportToXlsx(workbook as never, options),
     inspectXlsx: (bytes) => core.inspectXlsx(bytes, { detail: 'full' }),
+    functionNames: () => new Set(core.getAllFunctionDocs().map((d) => d.name)),
   };
 }
 

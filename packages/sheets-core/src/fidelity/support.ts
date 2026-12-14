@@ -1,4 +1,5 @@
 import { exportToXlsx, importFromXlsx, inspectXlsx } from '../export/xlsx';
+import { getAllFunctionDocs } from '../formula-parser/functions/catalog';
 import { WorkbookImpl } from '../workbook';
 import {
   createApi,
@@ -12,4 +13,5 @@ export const sourceApi: XlsxEditorApi = createApi({
   importFromXlsx,
   exportToXlsx,
   inspectXlsx,
+  getAllFunctionDocs,
 } as unknown as SheetsCoreModule);
