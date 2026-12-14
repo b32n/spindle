@@ -59,9 +59,10 @@ export const FONT_LINKS = 'link[data-spindle-fonts]';
  * `trackExternalRequests(page)` registered before `goto`.
  *
  * This replaces `waitForLoadState('networkidle')`, which asks a similar question (no request for 500 ms)
- * through Playwright's frame-level idle timer: on Firefox that timer never fires for the docs demo even
- * though every request Playwright reports has finished and the document is complete (see
- * e2e/privacy/no-third-party.spec.ts); why it does not fire is not confirmed. Here the count comes from
+ * through Playwright's frame-level idle timer. On Firefox under CPU load that timer did not fire within
+ * 30 s in a share of runs for the docs demo, although Playwright's own request events showed nothing in
+ * flight and the page was loaded; the reason is not confirmed (diagnosis: docs/testing/README.md,
+ * "Privacy guard"). Here the count comes from
  * the same `request` events that fill the list `trackExternalRequests` returns, so for "did the page
  * ask an external host" it is at least as strong: an external request is recorded the moment it
  * starts, and any request that starts before the quiet window ends (also one started by an earlier
