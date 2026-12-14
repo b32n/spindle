@@ -134,6 +134,7 @@ describe('xlsxScoreboard', () => {
       'probe 109 of 159 (68.6%); corpus 113 of 165 over 3 files (68.5%)'
     );
     expect(row(rows, 'L6')?.status).toBe('not-measured');
+    expect(row(rows, 'L6')?.measured).toContain('measured by `npm run launch:scoreboard` (row L6), not here');
     expect(row(rows, 'L7')).toMatchObject({
       status: 'met',
       measured: '0 differences in 0 of 3 round-tripped files; 0 failed, 0 skipped (import error)',

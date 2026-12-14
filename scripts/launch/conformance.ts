@@ -121,13 +121,20 @@ export function numberFormatConformance(rows: NumberFormatRow[]): Conformance['n
       return false;
     }
   }).length;
-  return { cases: rows.length, matched, codes: new Set(rows.map((r) => r.code)).size };
+  return { cases: rows.length, matched, codes: numberFormatCodes(rows).length };
+}
+
+const json = <T>(file: string): T => JSON.parse(readFileSync(path.join(CORE, file), 'utf8')) as T;
+const NUMBER_FORMAT_ORACLE = 'number-format/number-format-oracle.json';
+
+/** The distinct codes of the number-format table, in the order they first occur: what the round-trip half of L6 puts through the exporter. */
+export function numberFormatCodes(rows: NumberFormatRow[] = json<{ rows: NumberFormatRow[] }>(NUMBER_FORMAT_ORACLE).rows): string[] {
+  return [...new Set(rows.map((r) => r.code))];
 }
 
 export function readConformance(): Conformance {
-  const json = <T>(file: string): T => JSON.parse(readFileSync(path.join(CORE, file), 'utf8')) as T;
   return {
     formula: formulaConformance(json<FormulaOracle>('formula-conformance-oracle.json')),
-    numberFormat: numberFormatConformance(json<{ rows: NumberFormatRow[] }>('number-format/number-format-oracle.json').rows),
+    numberFormat: numberFormatConformance(json<{ rows: NumberFormatRow[] }>(NUMBER_FORMAT_ORACLE).rows),
   };
 }
