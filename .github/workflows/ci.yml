@@ -33,7 +33,11 @@ jobs:
       # dist/*.d.ts, so type-check must run against a built tree.
       - run: npm run build
       - run: npm run type-check
+      # Normal runs take 17-31 min on either Node version (longest of 28 recent runs: 30.5 min). A host that
+      # stalls (every step 10-14x slower, run 49213895575 attempt 1) otherwise runs until the 6 h job limit, so
+      # bound the step: it fails at 45 min and the job can be rerun.
       - run: npm test
+        timeout-minutes: 45
       # DOCX fidelity corpus against the built packages (goldens in fixtures/docx/goldens). Fails on
       # snapshot drift; also writes a per-file loss / round-trip summary to the job summary and a
       # JSON report for the artifact below.
