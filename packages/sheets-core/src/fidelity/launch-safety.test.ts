@@ -782,6 +782,20 @@ describe('the peak of resident memory', () => {
     expect(resetPeakRss()).toBe(true);
   });
 
+  it('takes the peak from the kernel when it is higher than any sample (an allocation freed before the next sample, which a sampler never sees)', async () => {
+    const real = fs.readFileSync;
+    const read = jest.spyOn(fs, 'readFileSync').mockImplementation(((file: string, options?: never) =>
+      file === '/proc/self/status' ? `Name: x\nVmHWM:\t${Math.round((process.memoryUsage().rss + 300 * MB) / 1024)} kB\n` : real(file, options)) as never);
+    try {
+      const r = await run(); // the kind of `run` has no derived bound: the constant of 64 MB holds
+      expect(r.cells.map((c) => c.verdict)).toEqual(['out-of-bounds', 'out-of-bounds', 'out-of-bounds']);
+      expect(r.cells[0].growthBytes).toBeGreaterThan(290 * MB);
+    } finally {
+      read.mockRestore();
+    }
+    expect((await run()).cells.map((c) => c.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
+  });
+
   it('says undefined when the file is not there or holds no peak, and false when it cannot be restarted', () => {
     const read = jest.spyOn(fs, 'readFileSync').mockImplementationOnce(() => { throw new Error('no /proc'); });
     expect(peakRssBytes()).toBeUndefined();
