@@ -19,6 +19,8 @@ import {
   safetyStats,
   shadowImpact,
   memoryTable,
+  limitCoverage,
+  coverageSection,
   peakRssBytes,
   resetPeakRss,
   type Importer,
@@ -600,6 +602,12 @@ describe('the real importers, through the built packages', () => {
       expect(x.elapsedMs).toBeLessThan(30_000);
       expect(x.growthBytes).toBeLessThanOrEqual(x.allowedBytes);
     }
+    // the limits are the built importers' whole list, and every one is probed or listed as not: the row flips to met by itself when the last one is probed
+    const { DEFAULT_IMPORT_LIMITS } = await import('@b32nio/spindle-io/xlsx');
+    const covered = limitCoverage(safety);
+    expect(covered.total).toBe(Object.keys(DEFAULT_IMPORT_LIMITS).length);
+    expect([...covered.probed, ...covered.unprobed].sort()).toEqual(Object.keys(DEFAULT_IMPORT_LIMITS).sort());
+    expect(covered.probed).toEqual(expect.arrayContaining(['maxPackageBytes', 'maxEntries', 'maxTotalBytes', 'maxPartBytes', 'maxXmlPartBytes', 'maxRatio', 'ratioFloorBytes']));
     // the overlong kinds were run in both decode paths: the cells of the browser path exist and end as expected
     for (const id of ['overlong-dotdot-shadow', 'overlong-duplicate-name', 'overlong-letter-duplicate', 'overlong-non-ascii']) {
       for (const decoder of ['node', 'browser']) expect(safety.cells.filter((x) => x.kind === `${id}-${decoder}`).map((x) => x.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
@@ -829,5 +837,68 @@ describe('the peak of resident memory', () => {
     } finally {
       read.mockRestore();
     }
+  });
+});
+
+describe('the shipped limits the probes reach', () => {
+  const cell = (kindId: string, basis: string, verdict: SafetyCell['verdict'] = 'rejected'): SafetyCell => ({ format: 'xlsx', kind: kindId as SafetyCell['kind'], what: 'w', verdict, detail: 'd', elapsedMs: 0, growthBytes: 0, allowedBytes: 1, basis });
+  const kinds = [kind('a', { how: 'accept' }, { limits: ['maxEntries', 'maxRows'] }), kind('b', { how: 'accept' }, { limits: ['maxPartBytes'] }), kind('c', { how: 'accept' }), kind('d', { how: 'accept' }, { limits: ['maxSheets'] })];
+  const FOUR = { maxEntries: 1, maxRows: 1, maxPartBytes: 1, maxSheets: 1 } as unknown as ShippedLimits;
+  const report = (cells: SafetyCell[], limits: ShippedLimits | undefined = { ...LIMITS, maxRows: 1, maxSheets: 1 }): SafetyReport => ({ controls: [], cells, ...(limits === undefined ? {} : { limits }) });
+
+  it('counts a limit as probed when a kind that names it has a cell that applies with a bound derived from a limit, and lists the rest, in the order of the shipped list', () => {
+    const r = report([cell('a', 'the entries'), cell('c', 'the entries')]);
+    const c = limitCoverage(r, kinds);
+    expect(c.total).toBe(9);
+    expect(c.probed).toEqual(['maxEntries', 'maxRows']);
+    expect(c.unprobed).toEqual(['maxPackageBytes', 'maxTotalBytes', 'maxPartBytes', 'maxXmlPartBytes', 'maxRatio', 'ratioFloorBytes', 'maxSheets']);
+  });
+
+  it('does not count a kind whose cells do not apply, whose bound is a constant, or that is not in the report', () => {
+    const r = report([cell('a', '', 'not-applicable'), cell('b', 'a constant of 64 MB (this file exceeds no limit)'), cell('x', 'the entries')]);
+    expect(limitCoverage(r, kinds).probed).toEqual([]);
+    expect(limitCoverage(r, kinds).unprobed).toHaveLength(9);
+    // a name a kind gives that the importers do not ship is no limit
+    expect(limitCoverage(report([cell('e', 'the entries')]), [kind('e', { how: 'accept' }, { limits: ['maxNothing'] })])).toMatchObject({ total: 9, probed: [] });
+  });
+
+  it('is every limit probed when every shipped limit is named by a probed kind, and nothing without the limits', () => {
+    const all = report([cell('a', 'x'), cell('b', 'x'), cell('d', 'x')], FOUR);
+    expect(limitCoverage(all, kinds)).toEqual({ total: 4, probed: ['maxEntries', 'maxRows', 'maxPartBytes', 'maxSheets'], unprobed: [] });
+    expect(limitCoverage({ controls: [], cells: [cell('a', 'x')] }, kinds)).toEqual({ total: 0, probed: [], unprobed: [] });
+  });
+
+  it('names the probed and the unprobed limits on the page, and says every limit is probed when none is left', () => {
+    const some = coverageSection(report([cell('a', 'x')]), kinds).join('\n');
+    expect(some).toContain('## Shipped limits probed');
+    expect(some).toContain('2 of 9 limits of the built importers (`DEFAULT_IMPORT_LIMITS`) have a probe that exceeds them, or sits at them, with a memory bound derived from them: `maxEntries`, `maxRows`.');
+    expect(some).toContain('7 are not exceeded by any probe, so what an import over them allocates is not measured (the row of the bar reads not met for that): `maxPackageBytes`');
+    expect(some).toContain('`maxSheets`.');
+    const none = coverageSection(report([]), kinds).join('\n');
+    expect(none).toContain('0 of 9 limits');
+    expect(none).toContain('derived from them: none.');
+    const every = coverageSection(report([cell('a', 'x'), cell('b', 'x'), cell('d', 'x')], FOUR), kinds).join('\n');
+    expect(every).toContain('4 of 4 limits');
+    expect(every).toContain('Every shipped limit is probed.');
+    expect(coverageSection({ controls: [], cells: [] })).toEqual([]);
+  });
+
+  it('is on the generated page, after the memory bounds', () => {
+    const page = renderSafetyPage({ ...report([cell('a', 'x')]), cells: [cell('a', 'x')] });
+    expect(page.indexOf('## Shipped limits probed')).toBeGreaterThan(page.indexOf('## Memory bounds'));
+    expect(page.indexOf('## Shipped limits probed')).toBeLessThan(page.indexOf('## Observed, not judged'));
+  });
+
+  it('names, in the real kinds, only limits the built importers ship, each by a kind that exceeds or sits at it', () => {
+    expect(KINDS.filter((k) => k.limits !== undefined).map((k) => [k.id, k.limits])).toEqual([
+      ['bomb-ratio', ['maxRatio', 'ratioFloorBytes']],
+      ['bomb-total', ['maxTotalBytes']],
+      ['too-many-entries', ['maxEntries']],
+      ['bomb-part-size', ['maxPartBytes']],
+      ['bomb-xml-part-size', ['maxXmlPartBytes']],
+      ['oversized-package', ['maxPackageBytes']],
+      ['entries-at-limit', ['maxEntries']],
+    ]);
+    for (const k of KINDS.filter((x) => x.limits !== undefined)) expect(k.memory).toBeDefined();
   });
 });

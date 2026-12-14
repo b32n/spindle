@@ -649,12 +649,40 @@ describe('the scoreboard', () => {
       expect(row.measured).toContain('bomb-part-size: 1/16 of the part size limit (500 MB), plus 32 MB for the runtime');
       expect(row.measured).toContain('entries-at-limit: 4 KB for each of the 20000 entries read, plus 32 MB for the runtime');
       expect(row.measured).toContain('every other probe (a small file that exceeds no limit) is held to a constant 64 MB, and every probe to 30 s; all stayed within their bounds');
-      expect(row.measured).toContain("the XLSX reader's own budgets (cells, rows, ranges, columns, formulas, comments, elements) are not exceeded by any probe here: what an import over one of them allocates is not measured by this row");
+      expect(row.measured).toContain('clause 1 (108 of 108 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is evidenced');
+      expect(row.measured).toContain('clause 2 (no import over the limits allocates beyond them): 7 of 7 shipped limits are probed (maxPackageBytes, maxEntries, maxTotalBytes, maxPartBytes, maxXmlPartBytes, maxRatio, ratioFloorBytes)');
+      expect(row.next).toBeUndefined();
       expect(row.measured).not.toContain('not derived from a shipped limit');
       expect(row.measured).toContain('files the bar does not name are observed, not judged, and do not change the row (0 kinds:');
       expect(row.measured).toContain('(0 kinds: a symbolic link, a nested zip, 20,000 nested elements, a lone `..` entry)');
       expect(row.measured).not.toContain('duplicate names');
       expect(row.measured).toContain('[the page of the safety probes](safety-probes.md)');
+    });
+
+    it('is not met while a shipped limit has no probe, with the numbers and the measurement that is next, and met again when every limit is probed', () => {
+      const p = cleanProbes();
+      const more = { ...SHIPPED, maxTotalCells: 5_000_000, maxSheets: 1_000, maxImagePixels: 25_000_000 };
+      const row = l11({ probes: { ...p, safety: { ...p.safety, limits: more } } });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('108 of 108 end as expected');
+      expect(row.measured).toContain('clause 1 (108 of 108 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is evidenced');
+      expect(row.measured).toContain('7 of 10 shipped limits are probed (maxPackageBytes, maxEntries, maxTotalBytes, maxPartBytes, maxXmlPartBytes, maxRatio, ratioFloorBytes), 3 are not: maxTotalCells, maxSheets, maxImagePixels');
+      expect(row.next).toContain('L11-READER-BUDGET-PROBES: one over-limit probe per reader-budget family');
+      expect(row.next).toContain('3 limits unprobed');
+      expect(row.next).toContain('memory bound derived from the limit it exceeds');
+      // the same fixture with the list of the limits the probes cover is met
+      expect(l11({ probes: p }).status).toBe('met');
+    });
+
+    it('never lets the limits mask a failing cell: a cell not as expected is not met whatever the probed count', () => {
+      const bad = withCells((c) => (c.format === 'pptx' && c.kind === 'traversal-dotdot' ? { ...c, verdict: 'read-through' } : c));
+      const row = l11({ probes: bad });
+      expect(row.status).toBe('not met');
+      expect(row.measured).toContain('clause 1 (107 of 108 cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) is not evidenced');
+      expect(row.next).toBeUndefined();
+      const both = l11({ probes: { ...bad, safety: { ...bad.safety, limits: { ...SHIPPED, maxSheets: 1 } } } });
+      expect(both.status).toBe('not met');
+      expect(both.next).toBeUndefined();
     });
 
     it('is not met when a cell was read through, refused with a wrong or unnamed error, expanded or out of bounds, and lists it by format and kind', () => {
@@ -784,6 +812,11 @@ describe('the scoreboard', () => {
     expect(page).toContain('# Launch readiness');
     expect(page).toContain('- **L3**: Fill fixtures/docx/real-app-checks.md');
     expect(page).toContain('| MIT | 3 |');
+    // a row that is not met and names its next measurement is not listed under the pending steps
+    expect(page).not.toContain('## Next measurements');
+    const gap = renderPage(rows.map((r) => (r.id === 'L11' ? { ...r, status: 'not met' as const, next: 'L11-X: a probe' } : r)), audit());
+    expect(gap).toContain('## Next measurements\n\n- **L11**: L11-X: a probe');
+    expect(gap.slice(gap.indexOf('## Pending for Bharat'), gap.indexOf('## Next measurements'))).not.toContain('L11-X');
     expect(page).not.toMatch(/\d{4}-\d{2}-\d{2}T/);
   });
 });

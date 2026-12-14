@@ -44,8 +44,12 @@ export const MEMORY_BOUND_BYTES = 64 * 1024 * 1024;
 /** What every derived bound adds for the runtime's own noise (module loading, garbage not yet collected): no shipped limit covers it. */
 export const SLACK_BYTES = 32 * 1024 * 1024;
 
-/** The shipped limits the probes read (`DEFAULT_IMPORT_LIMITS` of the built importers). */
+/**
+ * The shipped limits the probes read (`DEFAULT_IMPORT_LIMITS` of the built importers): the seven the container probes derive their bounds from
+ * by name, and every other limit the importers ship under its own name, so that the row counts all of them from the built package.
+ */
 export interface ShippedLimits {
+  [name: string]: number;
   maxPackageBytes: number;
   maxEntries: number;
   maxTotalBytes: number;
@@ -185,6 +189,8 @@ export interface SafetyKind {
   decode?: 'browser';
   /** How far memory may grow over the probe, from the shipped limit the kind tests; a kind without one is held to `MEMORY_BOUND_BYTES`. */
   memory?(limits: ShippedLimits): MemoryBound;
+  /** The shipped limits (names in `DEFAULT_IMPORT_LIMITS`) the file exceeds or sits at: each is probed when a cell of the kind applies with a derived bound. */
+  limits?: string[];
   /** The package for a format, or the reason the kind does not apply to it. `limits` are the shipped ones, when the run was given them. */
   build(format: SafetyFormat, scratch: string, limits?: ShippedLimits): { bytes: Uint8Array } | { notApplicable: string };
 }
@@ -262,6 +268,7 @@ export const KINDS: SafetyKind[] = [
     id: 'bomb-ratio',
     what: 'zip bomb by ratio: one part of 24 MB of zeros (about 1,000:1), headers honest',
     expect: { how: 'reject', codes: ['size-limit'], says: /too large.*compression ratio/ },
+    limits: ['maxRatio', 'ratioFloorBytes'],
     memory: (l) => plus(l.ratioFloorBytes, `the ratio floor (${mb(l.ratioFloorBytes)}, under which a part's ratio is not judged)`),
     build: (f) => ({ bytes: buildZip([...basePackage(f), { name: BLOB[f], data: { zeros: 24 * MB } }]) }),
   },
@@ -276,6 +283,7 @@ export const KINDS: SafetyKind[] = [
     id: 'bomb-total',
     what: 'zip bomb by total size, forged headers: three parts of 2.2 MB declaring 400 MB each (1,200 MB, each within the part limit and under 200:1)',
     expect: { how: 'reject', codes: ['size-limit'], says: /too large.*content.*limit of 1024 MB/ },
+    limits: ['maxTotalBytes'],
     memory: (l) => plus(l.maxTotalBytes / 16, `1/16 of the total size limit (${mb(l.maxTotalBytes)})`),
     build: (f) => ({
       bytes: buildZip([
@@ -288,6 +296,7 @@ export const KINDS: SafetyKind[] = [
     id: 'too-many-entries',
     what: 'a package of 20,001 entries (the limit is 20,000)',
     expect: { how: 'reject', codes: ['size-limit'], says: /too large.*number of entries \(20001\).*limit of 20000/ },
+    limits: ['maxEntries'],
     memory: (l) => plus(l.maxEntries * 1024, `1 KB for each of the ${l.maxEntries} entries the limit allows`),
     build: (f) => ({ bytes: buildZip(manyEntries(basePackage(f), 20_001 - basePackage(f).length)) }),
   },
@@ -404,6 +413,7 @@ export const KINDS: SafetyKind[] = [
     id: 'bomb-part-size',
     what: 'a part over the part limit, forged header: one part of 2 MB declaring 100 MB over the limit',
     expect: { how: 'reject', codes: ['size-limit'], says: /too large.*limit of 500 MB/ },
+    limits: ['maxPartBytes'],
     memory: (l) => plus(l.maxPartBytes / 16, `1/16 of the part size limit (${mb(l.maxPartBytes)})`),
     build: (f, _scratch, l) =>
       l === undefined
@@ -414,6 +424,7 @@ export const KINDS: SafetyKind[] = [
     id: 'bomb-xml-part-size',
     what: 'an XML part over the XML part limit, forged header: an `.xml` part of 2 MB declaring 40 MB over the limit',
     expect: { how: 'reject', codes: ['size-limit'], says: /too large.*limit of 256 MB/ },
+    limits: ['maxXmlPartBytes'],
     memory: (l) => plus(l.maxXmlPartBytes / 16, `1/16 of the XML part size limit (${mb(l.maxXmlPartBytes)})`),
     build: (f, _scratch, l) =>
       l === undefined
@@ -424,6 +435,7 @@ export const KINDS: SafetyKind[] = [
     id: 'oversized-package',
     what: 'a file over the package size limit: one byte past it, starting like a zip',
     expect: { how: 'reject', codes: ['size-limit'], says: /too large.*limit of 100 MB/ },
+    limits: ['maxPackageBytes'],
     memory: (l) => plus(0, `nothing beyond the ${mb(l.maxPackageBytes + 1)} file itself, which is built before the probe`),
     build: (_f, _scratch, l) => {
       if (l === undefined) return { notApplicable: 'the shipped limits were not given' };
@@ -436,6 +448,7 @@ export const KINDS: SafetyKind[] = [
     id: 'entries-at-limit',
     what: 'a package with exactly as many entries as the limit allows (20,000), which is within it',
     expect: { how: 'accept' },
+    limits: ['maxEntries'],
     memory: (l) => plus(l.maxEntries * 4096, `4 KB for each of the ${l.maxEntries} entries read`),
     build: (f, _scratch, l) => (l === undefined ? { notApplicable: 'the shipped limits were not given' } : { bytes: buildZip(manyEntries(basePackage(f), l.maxEntries - basePackage(f).length)) }),
   },
@@ -801,6 +814,25 @@ export function safetyStats(report: SafetyReport): SafetyStats {
   };
 }
 
+export interface LimitCoverage {
+  /** The shipped limits, all of them, as the built importers list them. */
+  total: number;
+  probed: string[];
+  unprobed: string[];
+}
+
+/**
+ * Which of the shipped limits a probe exceeds (or sits at) with a bound derived from it: the limits a kind names, for a kind with a cell that
+ * applies and is held to a derived bound. The list of limits is the report's own (the built importers'), never a constant here, so a limit
+ * added to the importers is unprobed until a kind names it.
+ */
+export function limitCoverage(report: SafetyReport, kinds: SafetyKind[] = KINDS): LimitCoverage {
+  const shipped = Object.keys(report.limits ?? {});
+  const derived = new Set(report.cells.filter((c) => c.verdict !== 'not-applicable' && c.basis !== '' && !c.basis.startsWith('a constant')).map((c) => c.kind));
+  const named = new Set(kinds.filter((k) => derived.has(k.id)).flatMap((k) => k.limits ?? []));
+  return { total: shipped.length, probed: shipped.filter((n) => named.has(n)), unprobed: shipped.filter((n) => !named.has(n)) };
+}
+
 /** The shape of a report that the scoreboard can trust: every format has a control and a cell for every kind. */
 export function safetyComplete(report: SafetyReport, kinds: SafetyKind[] = KINDS): boolean {
   return (
@@ -855,6 +887,22 @@ export function memoryTable(report: SafetyReport): string[] {
   ];
 }
 
+/** The limits the probes reach and the ones they do not, from the shipped list (empty when the run was not given it). */
+export function coverageSection(report: SafetyReport, kinds: SafetyKind[] = KINDS): string[] {
+  if (report.limits === undefined) return [];
+  const c = limitCoverage(report, kinds);
+  return [
+    '## Shipped limits probed',
+    '',
+    `${c.probed.length} of ${c.total} limits of the built importers (\`DEFAULT_IMPORT_LIMITS\`) have a probe that exceeds them, or sits at them, with a memory bound derived from them: ${c.probed.length === 0 ? 'none' : c.probed.map((n) => `\`${n}\``).join(', ')}.`,
+    '',
+    c.unprobed.length === 0
+      ? 'Every shipped limit is probed.'
+      : `${c.unprobed.length} are not exceeded by any probe, so what an import over them allocates is not measured (the row of the bar reads not met for that): ${c.unprobed.map((n) => `\`${n}\``).join(', ')}.`,
+    '',
+  ];
+}
+
 /** The generated page of the matrix: every cell, with its end. */
 export function renderSafetyPage(report: SafetyReport): string {
   const s = safetyStats(report);
@@ -876,6 +924,7 @@ export function renderSafetyPage(report: SafetyReport): string {
     '',
     ...(impact === '' ? [] : ['## Full impact of the path-traversal finding', '', impact, '']),
     ...memoryTable(report),
+    ...coverageSection(report),
     '## Observed, not judged',
     '',
     'Files the bar does not name. What each importer does with them is recorded here; none is a pass or a fail, and none is counted in the figures above.',

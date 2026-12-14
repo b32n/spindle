@@ -164,6 +164,12 @@ Each probe's growth of memory (resident memory over the start of the probe at it
 | binary-workbook | 64 MB | a constant of 64 MB (this file exceeds no limit) |
 | truncated | 64 MB | a constant of 64 MB (this file exceeds no limit) |
 
+## Shipped limits probed
+
+7 of 35 limits of the built importers (`DEFAULT_IMPORT_LIMITS`) have a probe that exceeds them, or sits at them, with a memory bound derived from them: `maxPackageBytes`, `maxEntries`, `maxTotalBytes`, `maxPartBytes`, `maxXmlPartBytes`, `maxRatio`, `ratioFloorBytes`.
+
+28 are not exceeded by any probe, so what an import over them allocates is not measured (the row of the bar reads not met for that): `maxSheetFormulaChars`, `maxFormulaChars`, `maxTotalCells`, `maxSheets`, `maxRanges`, `maxRows`, `maxPartElements`, `maxColumns`, `maxExtensionChars`, `maxRelationships`, `maxScannedElements`, `maxComments`, `maxCommentChars`, `maxFilterItems`, `maxCfRules`, `maxCfRanges`, `maxCfRawChars`, `maxDvRules`, `maxDvRanges`, `maxOpaquePartBytes`, `maxOpaqueTotalBytes`, `maxOpaqueParts`, `maxObjects`, `maxImages`, `maxImageBytes`, `maxImageTotalBytes`, `maxImagePixels`, `maxImageTotalPixels`.
+
 ## Observed, not judged
 
 Files the bar does not name. What each importer does with them is recorded here; none is a pass or a fail, and none is counted in the figures above.

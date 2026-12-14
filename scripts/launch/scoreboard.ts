@@ -25,7 +25,7 @@ import { BENCHMARK_PATH, l10Row, l17Row, parseBenchmarkRecord, type BenchmarkRec
 import { readConformance, type Conformance } from './conformance';
 import type { Probes } from './probes';
 import { renderRoundtripPage, roundtripStats } from './roundtrip';
-import { SAFETY_FORMATS, renderSafetyPage, safetyComplete, safetyStats, shadowImpact, TIME_BOUND_MS, MEMORY_BOUND_BYTES } from './safety';
+import { SAFETY_FORMATS, limitCoverage, renderSafetyPage, safetyComplete, safetyStats, shadowImpact, TIME_BOUND_MS, MEMORY_BOUND_BYTES } from './safety';
 import { auditLicences, readPublished, readRuntime, type LicenceAudit } from './licences';
 import { reconcileRepository, type LossReconciliation } from './loss-ids';
 
@@ -44,7 +44,7 @@ export interface LaunchRow {
   target: string;
   measured: string;
   status: LaunchStatus;
-  /** For a pending row: what Bharat does. */
+  /** For a pending row: what Bharat does. For a row that is not met: the measurement that is missing. */
   next?: string;
 }
 
@@ -215,7 +215,21 @@ function safetyRow(reports: Record<FormatKey, FidelityReport>, probes: Probes): 
     (impact === '' ? '' : `${impact}; `) +
     `files the bar does not name are observed, not judged, and do not change the row (${s.observed} kinds: a symbolic link, a nested zip, 20,000 nested elements, a lone \`..\` entry); ` +
     'every cell in [the page of the safety probes](safety-probes.md)';
-  return { ...base, measured: `${corpus}; ${matrix}`, status: bad.length > 0 || s.findings.length > 0 ? 'not met' : 'met' };
+  const cover = limitCoverage(run);
+  const failing = bad.length > 0 || s.findings.length > 0;
+  const bar =
+    `clause 1 (${s.asExpected} of ${s.applicable} cells as expected; traversal, bomb, entity, encrypted and legacy files evidenced in the Node and the browser decode paths) ${failing ? 'is not evidenced' : 'is evidenced'}; ` +
+    `clause 2 (no import over the limits allocates beyond them): ${cover.probed.length} of ${cover.total} shipped limits are probed (${cover.probed.join(', ')})` +
+    (cover.unprobed.length === 0 ? '' : `, ${cover.unprobed.length} are not: ${cover.unprobed.join(', ')}`);
+  const row = { ...base, measured: `${corpus}; ${matrix}; ${bar}` };
+  if (failing) return { ...row, status: 'not met' };
+  if (cover.unprobed.length > 0)
+    return {
+      ...row,
+      status: 'not met',
+      next: `L11-READER-BUDGET-PROBES: one over-limit probe per reader-budget family (${cover.unprobed.length} limits unprobed, listed on the page of the safety probes) with a memory bound derived from the limit it exceeds; the row reads met when every shipped limit is probed.`,
+    };
+  return { ...row, status: 'met' };
 }
 
 /**
@@ -228,8 +242,7 @@ function bounds(run: Probes['safety']): string {
   const held = run.cells.every((c) => c.verdict !== 'out-of-bounds');
   return (
     `each probe's memory growth is held to a bound, and a probe that exceeds a shipped limit or sits at one is held to one derived from that limit (a refusal made from the headers must allocate far below the limit it declares past, and a package at the entry limit must stay within it): ${basis.join('; ')}; ` +
-    `every other probe (a small file that exceeds no limit) is held to a constant ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB, and every probe to ${TIME_BOUND_MS / 1000} s; ${held ? 'all stayed within their bounds' : 'one did not'} (growth is the peak resident size over the start of the probe, from the kernel's high-water mark restarted for each probe; the peaks vary from run to run and are in the PR, not here); ` +
-    'the XLSX reader\'s own budgets (cells, rows, ranges, columns, formulas, comments, elements) are not exceeded by any probe here: what an import over one of them allocates is not measured by this row'
+    `every other probe (a small file that exceeds no limit) is held to a constant ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB, and every probe to ${TIME_BOUND_MS / 1000} s; ${held ? 'all stayed within their bounds' : 'one did not'} (growth is the peak resident size over the start of the probe, from the kernel's high-water mark restarted for each probe; the peaks vary from run to run and are in the PR, not here)`
   );
 }
 
@@ -331,7 +344,8 @@ export function renderScoreboard(rows: LaunchRow[]): string {
 }
 
 export function renderPage(rows: LaunchRow[], audit: LicenceAudit): string {
-  const pendingRows = rows.filter((r) => r.next !== undefined);
+  const pendingRows = rows.filter((r) => r.status === 'pending: Bharat');
+  const nextRows = rows.filter((r) => r.status !== 'pending: Bharat' && r.next !== undefined);
   return [
     '# Launch readiness',
     '',
@@ -349,6 +363,7 @@ export function renderPage(rows: LaunchRow[], audit: LicenceAudit): string {
     '',
     ...pendingRows.map((r) => `- **${r.id}**: ${r.next}`),
     '',
+    ...(nextRows.length === 0 ? [] : ['## Next measurements', '', ...nextRows.map((r) => `- **${r.id}**: ${r.next}`), '']),
     '## Licence audit',
     '',
     'The method is in [documentation/dependency-licences.md](../../documentation/dependency-licences.md). The packages by licence, as each package says it:',
