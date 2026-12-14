@@ -712,6 +712,13 @@ describe('the scoreboard', () => {
       expect(l6.measured).toContain('display: ');
     });
 
+    it('is not measured when the child did not finish, whatever data the probes carry', () => {
+      const row = l11({ probes: { ...cleanProbes(), notMeasured: 'the child was killed' } });
+      expect(row.status).toBe('not measured');
+      expect(row.measured).toContain('run-time matrix: not measured (the child was killed)');
+      expect(byId(inputs({ probes: { ...cleanProbes(), notMeasured: 'the child was killed' } })).L6.status).toBe('not measured');
+    });
+
     it('stays not met when a corpus probe failed and the matrix could not be read', () => {
       const p = cleanProbes();
       const row = l11({ probes: { ...p, safety: { ...p.safety, cells: [] } }, reports: reports([]) });

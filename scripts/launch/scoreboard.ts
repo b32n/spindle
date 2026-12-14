@@ -163,7 +163,7 @@ function l6Row(n: Conformance['numberFormat'], round: Probes['roundtrip'], why?:
   const displayMet = n.matched * 100 >= 98 * n.cases;
   const display = `display: ${n.matched} of ${n.cases} cases match (${percent(n.matched, n.cases)}) over ${n.codes} codes`;
   const r = roundtripStats(round);
-  if (r.total === 0 || r.total !== n.codes)
+  if (why !== undefined || r.total === 0 || r.total !== n.codes)
     return { ...base, measured: `${display}; codes that survive a round trip: not measured (${why ?? `${r.total} codes went through the exporter, the table has ${n.codes}`})`, status: 'not measured' };
   const failed = r.failed.slice(0, NAMED_FAILURES).map((x) => `${x.id} \`${x.code}\` -> ${x.after === null ? 'lost' : `\`${x.after}\``}`);
   const survived =
