@@ -48,9 +48,65 @@ describe('scanZipNames: the names as the file writes them', () => {
     expect(unsafe([{ name: 'ok.xml', extra: [0x75, 0x70, 4, 0, 1, 0, 0, 0, 0] }])).toBe(false);
   });
 
-  it('lists every name an entry can be loaded under, and the folders above them', () => {
-    const result = names([{ name: 'a/b/c.xml', localName: 'a/b/d.xml', unicodePath: 'e/f.xml' }, { name: 'dir/' }]);
-    expect(result.kind === 'names' && [...result.known].sort()).toEqual(['a/', 'a/b/', 'a/b/c.xml', 'a/b/d.xml', 'dir/', 'e/', 'e/f.xml']);
+  it('lists every name an entry can be loaded under (no parent folder is a name of its own) and counts the entries', () => {
+    const result = names([{ name: 'a/b/c.xml', localName: 'a/b/d.xml', unicodePath: 'e/f.xml' }, { name: 'dir/' }, { name: 'ünï/é.xml', utf8Flag: true }]);
+    expect(result.kind === 'names' && [...result.known].sort()).toEqual(['a/b/c.xml', 'a/b/d.xml', 'dir/', 'e/f.xml', 'ünï/é.xml']);
+    expect(result.kind === 'names' && result.entries).toBe(3);
+  });
+
+  describe('names that are not strictly valid UTF-8 (JSZip without a Buffer decodes overlong forms into other names)', () => {
+    const bytes = (text: string) => [...Buffer.from(text, 'latin1')];
+    const invalid: Array<[string, number[]]> = [
+      ['an overlong `..`', [0xc0, 0xae, 0xc0, 0xae, 0x2f, 0x78]],
+      ['an overlong slash', [0x78, 0x6c, 0xc0, 0xaf, 0x78]],
+      ['an overlong letter (C1)', [0xc1, 0xb8, 0x6c]],
+      ['an overlong three-byte dot', [0xe0, 0x80, 0xae]],
+      ['an overlong four-byte dot', [0xf0, 0x80, 0x80, 0xae]],
+      ['an encoded surrogate', [0xed, 0xa0, 0x80]],
+      ['a code point past U+10FFFF', [0xf4, 0x90, 0x80, 0x80]],
+      ['a stray continuation byte', [0x61, 0x80, 0x62]],
+      ['a cut sequence', [0x61, 0xc3]],
+      ['a latin1 letter with no flag', bytes('caf\xe9')],
+    ];
+    it.each(invalid)('%s is unsafe, as the central name, the local name or the Unicode-path name', (_what, nameBytes) => {
+      expect(unsafe([{ name: 'ok.xml' }, { name: 'x', nameBytes }])).toBe(true);
+      expect(unsafe([{ name: 'ok.xml' }, { name: 'x', localNameBytes: nameBytes }])).toBe(true);
+      expect(unsafe([{ name: 'ok.xml' }, { name: 'x', utf8Flag: true, nameBytes }])).toBe(true);
+      const field = [0x75, 0x70, 5 + nameBytes.length, 0, 1, 0, 0, 0, 0, ...nameBytes];
+      expect(unsafe([{ name: 'ok.xml', extra: field }])).toBe(true);
+    });
+
+    it('does not list an invalid name', () => {
+      const result = names([{ name: 'ok.xml' }, { name: 'x', nameBytes: [0xc0, 0xae] }]);
+      expect(result.kind === 'names' && [...result.known]).toEqual(['ok.xml', 'x']);
+    });
+
+    it('reads valid non-ASCII names, with and without the flag, as the text (also a byte order mark and four-byte characters)', () => {
+      const result = names([{ name: 'é/ü.xml' }, { name: '\u{1F600}.xml', utf8Flag: true }, { name: '\uFEFFbom.xml' }, { name: '日本語.xml', utf8Flag: true }]);
+      expect(result.kind === 'names' && result.unsafe).toBe(false);
+      expect(result.kind === 'names' && [...result.known]).toEqual(['é/ü.xml', '\u{1F600}.xml', '\uFEFFbom.xml', '日本語.xml']);
+    });
+  });
+
+  describe('cost on a hostile name', () => {
+    const timed = (entries: RawEntry[]): number => {
+      const bytes = rawZip(entries);
+      const start = performance.now();
+      const result = scanZipNames(bytes, 20000);
+      const took = performance.now() - start;
+      expect(result.kind === 'names' && result.unsafe).toBe(false);
+      return took;
+    };
+
+    it('scans one 64 KB name of 32,000 slashes in well under a second', () => {
+      expect(timed([{ name: 'a/'.repeat(32000) + 'x.xml' }])).toBeLessThan(1000);
+    });
+
+    it('scans 100 such names (12.8 MB of names) in a few seconds at most (each well under a second)', () => {
+      const entries = Array.from({ length: 100 }, (_, n) => ({ name: `${'a/'.repeat(32000)}${n}.xml` }));
+      // measured about 0.2 s for all 100 on a loaded box; the quadratic prefix expansion took 51 s
+      expect(timed(entries)).toBeLessThan(5000);
+    });
   });
 
   it('follows zip64 records, wide offsets and wide sizes', () => {

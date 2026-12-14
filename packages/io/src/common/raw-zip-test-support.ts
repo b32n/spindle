@@ -21,6 +21,12 @@ export interface RawEntry {
   name: string;
   /** The name in the local header, when it is to differ. */
   localName?: string;
+  /** The name's bytes in the central directory, as they are (an overlong or otherwise invalid UTF-8 form); `name` is not used for them. */
+  nameBytes?: number[];
+  /** The name's bytes in the local header, as they are. */
+  localNameBytes?: number[];
+  /** Set the UTF-8 name flag (bit 11) in both headers. */
+  utf8Flag?: boolean;
   /** A Unicode-path extra field (id 0x7075) holding this name, in the central record. */
   unicodePath?: string;
   /** The content; empty by default. */
@@ -43,6 +49,9 @@ export interface RawZipOptions {
 }
 
 const enc = new TextEncoder();
+
+/** The bytes of `text` with every ASCII character written as the two-byte (overlong) form a strict UTF-8 decoder refuses: `.` is `C0 AE`, `x` is `C1 B8`. */
+export const overlong = (text: string): number[] => [...text].flatMap((c) => [0xc0 | (c.charCodeAt(0) >> 6), 0x80 | (c.charCodeAt(0) & 0x3f)]);
 const u16 = (n: number): number[] => [n & 0xff, (n >>> 8) & 0xff];
 const u32 = (n: number): number[] => [n & 0xff, (n >>> 8) & 0xff, (n >>> 16) & 0xff, (n >>> 24) & 0xff];
 const u64 = (n: number): number[] => [...u32(n >>> 0), ...u32(Math.floor(n / 2 ** 32))];
@@ -54,10 +63,11 @@ export function rawZip(entries: RawEntry[], options: RawZipOptions = {}): Uint8A
     const body = enc.encode(entry.data ?? '');
     const crc = crc32(body);
     const offset = out.length;
-    const local = enc.encode(entry.localName ?? entry.name);
-    out.push(0x50, 0x4b, 3, 4, ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(body.length), ...u32(body.length), ...u16(local.length), ...u16(0), ...local, ...body);
+    const local = Uint8Array.from(entry.localNameBytes ?? enc.encode(entry.localName ?? entry.name));
+    const flags = entry.utf8Flag ? 0x800 : 0;
+    out.push(0x50, 0x4b, 3, 4, ...u16(20), ...u16(flags), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(body.length), ...u32(body.length), ...u16(local.length), ...u16(0), ...local, ...body);
 
-    const name = enc.encode(entry.name);
+    const name = Uint8Array.from(entry.nameBytes ?? enc.encode(entry.name));
     const extra: number[] = [];
     if (entry.unicodePath !== undefined) {
       const path = enc.encode(entry.unicodePath);
@@ -69,14 +79,14 @@ export function rawZip(entries: RawEntry[], options: RawZipOptions = {}): Uint8A
     }
     extra.push(...(entry.extra ?? []));
     central.push(
-      ...[0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(entry.wideSizes ? 0xffffffff : body.length), ...u32(entry.wideSizes ? 0xffffffff : body.length)],
+      ...[0x50, 0x4b, 1, 2, ...u16(20), ...u16(20), ...u16(flags), ...u16(0), ...u16(0), ...u16(0x21), ...u32(crc), ...u32(entry.wideSizes ? 0xffffffff : body.length), ...u32(entry.wideSizes ? 0xffffffff : body.length)],
       ...[...u16(name.length), ...u16(extra.length), ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(entry.wideOffset ? 0xffffffff : offset)],
       ...name,
       ...extra
     );
   }
   const directoryAt = out.length;
-  out.push(...central);
+  for (const byte of central) out.push(byte); // not a spread: a long directory overflows the call stack
   const comment = options.comment ?? new Uint8Array(0);
   if (options.zip64) {
     const recordAt = out.length;

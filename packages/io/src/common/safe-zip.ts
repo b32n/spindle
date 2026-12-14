@@ -289,8 +289,6 @@ export function isUnsafePartName(name: string): boolean {
   return name.includes('\\') || name.includes('\0') || name.startsWith('/') || /^[A-Za-z]:/.test(name) || name.split('/').includes('..');
 }
 
-const ASCII = /^\p{ASCII}*$/u;
-
 const unsafePath = () => new ImportError('corrupt', 'The file is damaged or unsafe (it contains a part with an invalid path).');
 
 const isXmlPart = (name: string): boolean => /\.(?:xml|rels|vml)$/i.test(name);
@@ -386,9 +384,10 @@ export async function openSafeZip(bytes: Uint8Array, options: SafeZipOptions = {
   const names = Object.keys(zip.files);
   if (names.length > limits.maxEntries) throw tooBig(`the number of entries (${names.length})`, String(limits.maxEntries));
   // JSZip loaded it, so a scan that could not follow the file saw something else than JSZip did, and so does a listed name the scan did
-  // not read from the file (the scan only judged ASCII names against it, the others cannot hold a dot segment either way)
+  // not read from the file, or a different number of names than the file has entries (a JSZip folder entry is its own entry: it is
+  // read from the file too, and none is created for the parents of a name)
   if (raw.kind !== 'names') throw unsafePath();
-  if (names.some((name) => isUnsafePartName(name) || (ASCII.test(name) && !raw.known.has(name)))) throw unsafePath();
+  if (names.length !== raw.entries || names.some((name) => isUnsafePartName(name) || !raw.known.has(name))) throw unsafePath();
 
   await rejectOtherFormats(zip, names, target);
   await guardInflate(zip, names, bytes.length, limits);

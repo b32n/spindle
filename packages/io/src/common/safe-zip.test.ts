@@ -1,6 +1,6 @@
 import JSZip from 'jszip';
 import { ImportError, type ImportErrorCode } from './import-error';
-import { minimalPackage, rawZip, type RawEntry } from './raw-zip-test-support';
+import { minimalPackage, overlong, rawZip, type RawEntry } from './raw-zip-test-support';
 import { declaredEntryCount, DEFAULT_IMPORT_LIMITS, isUnsafePartName, openSafeZip, resolveLimits, type ImportLimits } from './safe-zip';
 
 const KB = 1024;
@@ -446,5 +446,70 @@ describe('openSafeZip: names as the file writes them', () => {
 
   it('opens every minimal package of the three formats', async () => {
     for (const format of ['xlsx', 'pptx', 'docx'] as const) await expect(openSafeZip(rawZip(minimalPackage(format)))).resolves.toBeDefined();
+  });
+});
+
+describe.each([true, false])('openSafeZip: overlong UTF-8 names, with a Buffer: %s', (buffer) => {
+  const bytes = (text: string) => [...Buffer.from(text)];
+  const base: RawEntry[] = [{ name: '[Content_Types].xml', data: '<Types/>' }, { name: 'xl/workbook.xml', data: 'REAL' }];
+  const hostile: Array<[string, number[]]> = [
+    ['an overlong `..` shadow', [...bytes('xl/'), ...overlong('..'), ...bytes('/xl/workbook.xml')]],
+    ['an overlong `..` that climbs out', [...overlong('../'), ...bytes('evil.xml')]],
+    ['an overlong duplicate of a real part', overlong('xl/workbook.xml')],
+    ['an overlong slash in a duplicate', [...bytes('xl'), ...overlong('/'), ...bytes('workbook.xml')]],
+    ['an overlong letter in a duplicate', [...overlong('x'), ...bytes('l/workbook.xml')]],
+    ['an overlong name that is no real part', overlong('new.xml')],
+    ['a stray byte', [0x61, 0xff]],
+  ];
+
+  // JSZip's decoder choice is a module flag: set it for the run of the test and put it back whatever happens
+  async function decoded<T>(run: () => Promise<T>): Promise<T> {
+    const before = JSZip.support.nodebuffer;
+    JSZip.support.nodebuffer = buffer;
+    try {
+      return await run();
+    } finally {
+      JSZip.support.nodebuffer = before;
+    }
+  }
+
+  it.each(hostile)('refuses %s, as a central name, a local name, with the UTF-8 flag and in a Unicode-path field', async (_what, nameBytes) => {
+    const field = [0x75, 0x70, 5 + nameBytes.length, 0, 1, 0, 0, 0, 0, ...nameBytes];
+    for (const entry of [{ name: 'x', nameBytes }, { name: 'x', localNameBytes: nameBytes }, { name: 'x', utf8Flag: true, nameBytes }, { name: 'x', extra: field }] as RawEntry[]) {
+      await decoded(() => expectRefused(rawZip([...base, { ...entry, data: 'SHADOW' }]), 'corrupt', /damaged or unsafe.*invalid path/));
+    }
+  });
+
+  it('opens valid non-ASCII names, with and without the UTF-8 flag, under the same names', async () => {
+    const valid = [...base, { name: 'é/ü.xml', data: 'x' }, { name: '日本語.xml', utf8Flag: true, data: 'x' }, { name: '\u{1F600}.xml', utf8Flag: true, data: 'x' }, { name: 'dir/', utf8Flag: true }];
+    const zip = await decoded(() => openSafeZip(rawZip(valid)));
+    expect(Object.keys(zip.files).sort()).toEqual(['[Content_Types].xml', 'xl/workbook.xml', 'é/ü.xml', '日本語.xml', '\u{1F600}.xml', 'dir/'].sort());
+  });
+
+  it('refuses a listed name the file never wrote, ASCII or not (the number of names being right)', async () => {
+    const JSZipModule = jest.requireActual('jszip');
+    const file = rawZip([{ name: '[Content_Types].xml' }, { name: 'a.xml' }]);
+    for (const other of ['b.xml', 'é.xml', '\u{1F600}.xml']) {
+      const spy = jest.spyOn(JSZipModule, 'loadAsync').mockResolvedValueOnce({ files: { '[Content_Types].xml': {}, [other]: {} } });
+      try {
+        await expectRefused(file, 'corrupt', /invalid path/);
+      } finally {
+        spy.mockRestore();
+      }
+    }
+  });
+
+  it('refuses a listing that has a different number of names than the file has entries, even when each name is one the file wrote', async () => {
+    const JSZipModule = jest.requireActual('jszip');
+    // two entries, the second one readable under two names (central `b.xml`, local `a.xml`): a listing of all three names is one too many
+    const file = rawZip([{ name: '[Content_Types].xml' }, { name: 'b.xml', localName: 'a.xml' }]);
+    for (const files of [{ '[Content_Types].xml': {}, 'a.xml': {}, 'b.xml': {} }, { '[Content_Types].xml': {} }]) {
+      const spy = jest.spyOn(JSZipModule, 'loadAsync').mockResolvedValueOnce({ files });
+      try {
+        await expectRefused(file, 'corrupt', /invalid path/);
+      } finally {
+        spy.mockRestore();
+      }
+    }
   });
 });

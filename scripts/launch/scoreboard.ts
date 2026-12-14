@@ -25,7 +25,7 @@ import { BENCHMARK_PATH, l10Row, l17Row, parseBenchmarkRecord, type BenchmarkRec
 import { readConformance, type Conformance } from './conformance';
 import type { Probes } from './probes';
 import { renderRoundtripPage, roundtripStats } from './roundtrip';
-import { SAFETY_FORMATS, renderSafetyPage, safetyComplete, safetyStats, shadowImpact, within, GROWTH_STEPS_MB, TIME_STEPS_S, TIME_BOUND_MS, MEMORY_BOUND_BYTES } from './safety';
+import { SAFETY_FORMATS, renderSafetyPage, safetyComplete, safetyStats, shadowImpact, TIME_BOUND_MS, MEMORY_BOUND_BYTES } from './safety';
 import { auditLicences, readPublished, readRuntime, type LicenceAudit } from './licences';
 import { reconcileRepository, type LossReconciliation } from './loss-ids';
 
@@ -199,10 +199,10 @@ function safetyRow(reports: Record<FormatKey, FidelityReport>, probes: Probes): 
   const base = { id: 'L11', area: 'Sheets/Slides', criterion: 'Safety: bomb, entity, traversal, encrypted and legacy files rejected with a named message under the limits', target: 'all rejected' };
   const run = probes.safety;
   const s = safetyStats(run);
-  if (probes.notMeasured !== undefined || !safetyComplete(run) || s.badControls.length > 0)
+  if (probes.notMeasured !== undefined || !safetyComplete(run) || s.badControls.length > 0 || run.limits === undefined)
     return {
       ...base,
-      measured: `${corpus}; run-time matrix: not measured (${probes.notMeasured !== undefined ? probes.notMeasured : !safetyComplete(run) ? 'a format or a kind has no cell' : `the control package of ${s.badControls.join(', ')} is refused, so its cells prove nothing`})`,
+      measured: `${corpus}; run-time matrix: not measured (${probes.notMeasured !== undefined ? probes.notMeasured : !safetyComplete(run) ? 'a format or a kind has no cell' : run.limits === undefined ? 'the probes were not given the shipped limits, so no bound is derived from one' : `the control package of ${s.badControls.join(', ')} is refused, so its cells prove nothing`})`,
       // a corpus probe that failed is a real failure whatever the matrix could not say
       status: bad.length > 0 ? 'not met' : 'not measured',
     };
@@ -211,25 +211,25 @@ function safetyRow(reports: Record<FormatKey, FidelityReport>, probes: Probes): 
     `run-time matrix of hostile files built here with a zip writer of the harness's own and read by the real importer of each format with the shipped limits: ${s.kinds} kinds x ${SAFETY_FORMATS.length} formats (${SAFETY_FORMATS.join(', ')}), ${s.applicable} applicable cells and ${s.notApplicable} not applicable (${notApplicable(run)}); ` +
     `${s.asExpected} of ${s.applicable} end as expected (a named ImportError with a code and a message of the kind, or for the entity files a refusal or a read with no entity in the model), ` +
     `${s.findings.length === 0 ? 'none read through or refused with an unnamed error' : `${s.findings.length} ${s.findings.length === 1 ? 'does' : 'do'} not: ${s.findings.join(', ')}`}; ` +
-    `controls ${s.controlsOk} of ${s.controls} (a small valid package of each format is read); ${bounds(s)}; ` +
+    `controls ${s.controlsOk} of ${s.controls} (a small valid package of each format is read); ${bounds(run)}; ` +
     (impact === '' ? '' : `${impact}; `) +
-    `files the bar does not name are observed, not judged, and do not change the row (${s.observed} kinds: duplicate names, a symbolic link, a nested zip, 20,000 nested elements, a lone \`..\` entry, a dot-segment name \`./<main part>\`); ` +
+    `files the bar does not name are observed, not judged, and do not change the row (${s.observed} kinds: a symbolic link, a nested zip, 20,000 nested elements, a lone \`..\` entry); ` +
     'every cell in [the page of the safety probes](safety-probes.md)';
   return { ...base, measured: `${corpus}; ${matrix}`, status: bad.length > 0 || s.findings.length > 0 ? 'not met' : 'met' };
 }
 
 /**
- * What the probes bound and measured. The bar's second clause (no import over the limits allocates beyond them) is not measured as such:
- * the probes are held to a constant time and memory bound that is not derived from a shipped limit. The peaks are printed as the step
- * that holds them, since the exact figures differ from run to run and the page must not.
+ * What each probe is held to. A probe that exceeds a shipped limit (or sits at one) is held to a memory bound derived from that limit; the
+ * others, files that exceed none, to a constant. The measured peaks vary from run to run and are not printed (the PR carries them).
  */
-function bounds(s: ReturnType<typeof safetyStats>): string {
-  const time = within(s.slowestMs / 1000, TIME_STEPS_S);
-  const growth = within(s.maxGrowthBytes / (1024 * 1024), GROWTH_STEPS_MB);
-  const held = s.slowestMs <= TIME_BOUND_MS && s.maxGrowthBytes <= MEMORY_BOUND_BYTES;
+function bounds(run: Probes['safety']): string {
+  const derived = [...new Set(run.cells.filter((c) => c.verdict !== 'not-applicable' && c.basis !== '' && !c.basis.startsWith('a constant')).map((c) => c.kind))];
+  const basis = derived.map((k) => `${k}: ${run.cells.find((c) => c.kind === k && c.verdict !== 'not-applicable')?.basis}`);
+  const held = run.cells.every((c) => c.verdict !== 'out-of-bounds');
   return (
-    `each probe was held to a constant bound of ${TIME_BOUND_MS / 1000} s and ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB of memory growth (not derived from a shipped limit): ${held ? 'all stayed within it' : 'one did not'}; measured, the slowest probe took at most ${time} s and the largest growth was at most ${growth} MB (the exact peaks vary from run to run); ` +
-    'the bar\'s second clause, that no import over the limits allocates beyond them, is not measured beyond that constant bound'
+    `each probe's memory growth is held to a bound, and a probe that exceeds a shipped limit or sits at one is held to one derived from that limit (a refusal made from the headers must allocate far below the limit it declares past, and a package at the entry limit must stay within it): ${basis.join('; ')}; ` +
+    `every other probe (a small file that exceeds no limit) is held to a constant ${MEMORY_BOUND_BYTES / (1024 * 1024)} MB, and every probe to ${TIME_BOUND_MS / 1000} s; ${held ? 'all stayed within their bounds' : 'one did not'} (growth is sampled every 5 ms and read from the process high-water mark; the peaks vary from run to run and are in the PR, not here); ` +
+    'the XLSX reader\'s own budgets (cells, rows, ranges, columns, formulas, comments, elements) are not exceeded by any probe here: what an import over one of them allocates is not measured by this row'
   );
 }
 

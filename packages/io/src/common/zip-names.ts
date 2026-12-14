@@ -7,6 +7,12 @@
 // or from a Unicode-path extra field. So every name an entry can be loaded under is read here: the central directory's, the local
 // header's and the Unicode-path field's, and an archive in which any of them has a dot segment, or two entries share a name, is unsafe.
 //
+// JSZip decodes a name as UTF-8 with its own decoder when it has no `Buffer` (a browser), and that decoder accepts overlong forms
+// (`C0 AE` is `.`, `C0 AF` is `/`) which `Buffer` turns into U+FFFD. A name that is not strictly valid UTF-8 can therefore be listed
+// as different names by two runtimes, and one the scan cannot see through, so it is unsafe too; for a valid one both decoders agree
+// with the text read here. Folders JSZip lists come from entries of the file (the load does not create parent folders), so no prefix
+// of a name is a name of its own.
+//
 // The walk mirrors where JSZip looks (the last end-of-central-directory signature, the zip64 records, the offset correction for data
 // in front of the archive), so a file cannot show this scan one directory and JSZip another; `knownName` lets the caller prove it.
 // The cost is one pass over the entries (at most `maxEntries`) and their names: no entry is inflated.
@@ -26,10 +32,12 @@ export type ZipNames =
   | { kind: 'too-many' }
   | {
       kind: 'names';
-      /** A name has a `.`, `..` or empty inner segment, or two entries can be loaded under the same name. */
+      /** A name has a `.`, `..` or empty inner segment or is not strictly valid UTF-8, or two entries can be loaded under the same name. */
       unsafe: boolean;
-      /** Every name an entry can be loaded under (ASCII ones as text) and the folders above them: what JSZip may list. */
+      /** Every name an entry can be loaded under, as text: what JSZip may list. */
       known: Set<string>;
+      /** The number of entries read from the central directory: JSZip lists one name for each. */
+      entries: number;
     };
 
 /** The last place `sig` starts in `bytes` (as JSZip looks for it), or -1. */
@@ -56,12 +64,16 @@ function hasDotSegment(bytes: Uint8Array, from: number, to: number): boolean {
   return false;
 }
 
-/** The name `bytes[from, to)` as text where each byte is one character (exact for ASCII, which is all the comparison with JSZip's names uses). */
-const latin1 = (bytes: Uint8Array, from: number, to: number): string => {
-  let out = '';
-  for (let at = from; at < to; at++) out += String.fromCharCode(bytes[at]);
-  return out;
-};
+const strictUtf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/** The name `bytes[from, to)` as text, or `undefined` when it is not strictly valid UTF-8 (overlong forms, surrogates and stray bytes included). */
+function decodeName(bytes: Uint8Array, from: number, to: number): string | undefined {
+  try {
+    return strictUtf8.decode(bytes.subarray(from, to));
+  } catch {
+    return undefined;
+  }
+}
 
 /** The extra fields of `[from, to)` (as JSZip reads them: a field needs five bytes), by id, as `[start, length]`; `undefined` when one runs off the file. */
 function extraFields(view: DataView, size: number, from: number, to: number): Map<number, [number, number]> | undefined {
@@ -101,7 +113,8 @@ export function scanZipNames(bytes: Uint8Array, maxEntries: number): ZipNames {
     directoryOffset = Number(view.getBigUint64(record + 48, true));
     expectedEnd = directoryOffset + directorySize + 20 + 12 + Number(view.getBigUint64(record + 4, true));
   }
-  // data in front of the archive moves every offset (JSZip's "zero"); fewer bytes than the directory says is a damaged file
+  // data in front of the archive moves every offset (JSZip's "zero"); `openSafeZip` refuses a prefixed (self-extractor) file earlier, at
+  // its `PK` sniff, so this is only reached by calling the scan directly. Fewer bytes than the directory says is a damaged file
   const zero = eocd - expectedEnd;
   if (zero < 0) return unreadable;
 
@@ -145,15 +158,18 @@ export function scanZipNames(bytes: Uint8Array, maxEntries: number): ZipNames {
 
     for (const [from, to] of spans) {
       if (hasDotSegment(bytes, from, to)) unsafe = true;
-      const name = latin1(bytes, from, to);
+      const name = decodeName(bytes, from, to);
+      if (name === undefined) {
+        unsafe = true;
+        continue;
+      }
       const seen = owner.get(name);
       if (seen !== undefined && seen !== count) unsafe = true;
       owner.set(name, count);
       known.add(name);
-      for (let slash = name.indexOf('/'); slash >= 0 && slash < name.length - 1; slash = name.indexOf('/', slash + 1)) known.add(name.slice(0, slash + 1));
     }
     count++;
     at = next;
   }
-  return { kind: 'names', unsafe, known };
+  return { kind: 'names', unsafe, known, entries: count };
 }
