@@ -13,18 +13,25 @@
 // `legacy` is the open as it was before the worker became the default: the dialog's pre-check scan (`inspectXlsx`), then `importFromXlsx` with its own scan, each on its own copy of the file's bytes, all on the calling thread, holding the file's cells and the built data until the model is made (an internal option of the import). It is
 // the baseline the memory of `worker` is compared with (`open-memory.test.ts`); to measure it on an older checkout, build that checkout and give its `packages/sheets-core/dist/index.esm.js` in `SPINDLE_CORE_DIST`, this script
 // being the same for both. Numbers depend on the machine and on the Node version: compare two runs of the same script on the same box (a fresh process for each), never against a number from another.
+// `bench-open-compiled.mjs` runs the same glue with plain `node`, no tsx loader: it compiles this file, `bench.ts` and `node-adapter.ts` (the three files here that are TypeScript and not in the shipped build) to a temporary directory and runs them there against the built
+// `dist/` of the packages (`node --max-old-space-size=6000 scripts/xlsx-fidelity/bench-open-compiled.mjs <file.xlsx> <main|worker|legacy> [chunkCells]`; run it and the tsx command on the same file and give both figures, the loader adds to the process's memory and start-up).
 // The logic (what is measured, how the report is made) is `packages/io/src/xlsx/worker/bench.ts`, which jest runs; this file is the glue only.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { parseMode, runBench } from '../../packages/io/src/xlsx/worker/bench';
-import { fromNodeWorker } from '../../packages/io/src/xlsx/worker/node-adapter';
+import { pathToFileURL } from 'node:url';
 
-const core = await import(process.env.SPINDLE_CORE_DIST ?? '../../packages/sheets-core/dist/index.esm.js');
+// (`SPINDLE_BENCH_COMPILED` names the directory with the compiled `bench.mjs` and `node-adapter.mjs`, `SPINDLE_BENCH_ROOT` the checkout, both set by `bench-open-compiled.mjs`; absent, the sources are loaded as they are, by tsx)
+const compiled = process.env.SPINDLE_BENCH_COMPILED;
+const root = process.env.SPINDLE_BENCH_ROOT ?? resolve(import.meta.dirname, '../..');
+const { parseMode, runBench } = (await import(compiled === undefined ? '../../packages/io/src/xlsx/worker/bench' : pathToFileURL(resolve(compiled, 'bench.mjs')).href)) as typeof import('../../packages/io/src/xlsx/worker/bench');
+const { fromNodeWorker } = (await import(compiled === undefined ? '../../packages/io/src/xlsx/worker/node-adapter' : pathToFileURL(resolve(compiled, 'node-adapter.mjs')).href)) as typeof import('../../packages/io/src/xlsx/worker/node-adapter');
+
+const core = await import(process.env.SPINDLE_CORE_DIST ?? pathToFileURL(resolve(root, 'packages/sheets-core/dist/index.esm.js')).href);
 const file = process.argv[2];
 const mode = parseMode(process.argv[3], ['main', 'worker', 'legacy']);
 const chunkCells = process.argv[4] === undefined ? undefined : Number(process.argv[4]);
-const bootstrap = resolve(import.meta.dirname, '../../packages/io/src/xlsx/worker/node-bootstrap.mjs');
-const entry = resolve(import.meta.dirname, '../../packages/sheets-core/dist/import-worker.js');
+const bootstrap = resolve(root, 'packages/io/src/xlsx/worker/node-bootstrap.mjs');
+const entry = resolve(root, 'packages/sheets-core/dist/import-worker.js');
 const baselineRssMb = Math.round(process.resourceUsage().maxRSS / 1024);
 let usedWorker = false;
 const steps = new Set<string>();
@@ -67,4 +74,16 @@ const report = await runBench({
   count: () => ({ cells: [...workbook.sheets.values()].reduce((n, sheet) => n + (sheet as unknown as { cells: { size: number } }).cells.size, 0), sheets: workbook.sheets.size }),
   maxRssKb: () => process.resourceUsage().maxRSS,
 });
-console.log(JSON.stringify({ ...report, baselineRssMb, usedWorker }));
+// With `SPINDLE_BENCH_CHECKSUM=1` the line also has `checksum`: the first 16 hex digits of a sha256 over every cell of the built model (the sheets in order, each sheet's cells by row then column: position, value, style id, format id, formula), read after the measurement is taken, so two builds of the code give the same model when they give the same checksum.
+let checksum: string | undefined;
+if (process.env.SPINDLE_BENCH_CHECKSUM === '1') {
+  const { createHash } = await import('node:crypto');
+  const hash = createHash('sha256');
+  for (const sheet of workbook.sheets.values() as Iterable<{ name: string; entries: () => Iterable<[number, number, { value?: unknown; styleId?: string; formatId?: string; formula?: string }]> }>) {
+    const cells = [...sheet.entries()].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    hash.update(`${sheet.name}|${cells.length}\n`);
+    for (const [row, col, cell] of cells) hash.update(`${row}:${col}|${JSON.stringify(cell.value ?? null)}|${cell.styleId}|${cell.formatId}|${cell.formula}\n`);
+  }
+  checksum = hash.digest('hex').slice(0, 16);
+}
+console.log(JSON.stringify({ ...report, baselineRssMb, usedWorker, ...(checksum === undefined ? {} : { checksum }) }));
