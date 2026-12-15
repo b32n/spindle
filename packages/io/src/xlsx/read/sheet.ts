@@ -877,7 +877,7 @@ function* readSheetSteps(text: string | undefined, ref: XlsxSheetRef, ctx: Sheet
         yield waiting;
         (streamed as StreamedCells).waiting = undefined;
       }
-      // (a scan that was not halted has read to its end, however late the stream was in taking the last chunk)
+      // (a scan that was not halted has read to its end: a sheet cut off right after a cell, or at the last `</c>`, ends while the chunk that cell filled is held, and a scan from the old place would read the cells again and spend the budget twice)
       if (waiting === undefined || cursor.halted !== true) break;
     }
   }

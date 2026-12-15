@@ -153,7 +153,8 @@ describe('the streamed read gives the result of master\'s reader', () => {
         for (const message of worker.received) expect(wireProblem(message)).toBeUndefined();
       }
     }
-  });
+    // (twelve reads of the package through the worker: more than the default 5 s on a loaded box under coverage)
+  }, 60_000);
 
   // random packages: the same, for 150 seeds, the calling thread's result being the reference (and, recorded from master, the oracle)
   const SEEDS = Array.from({ length: 150 }, (_, i) => i);
