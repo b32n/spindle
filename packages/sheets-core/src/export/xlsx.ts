@@ -942,7 +942,7 @@ function* toSheetData(
     maxRow = streamed.maxRow;
     maxCol = streamed.maxCol;
     limited = finished.limited;
-    named.push(...finished.named);
+    for (const entry of finished.named) named.push(entry);
     cachedOnly = finished.cachedOnly;
   }
 

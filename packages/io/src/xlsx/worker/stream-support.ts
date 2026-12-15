@@ -17,13 +17,15 @@ export interface SheetSpec {
 export interface BookSpec {
   sheets: SheetSpec[];
   strings?: string[];
+  /** The `<definedName>` elements of the workbook. */
+  names?: string;
 }
 
 /** The bytes of a workbook package with the given sheets (`S1`, `S2`...) and shared strings. */
 export async function book(spec: BookSpec): Promise<Uint8Array> {
   const files: Record<string, string> = {
     '_rels/.rels': relsXml([['rId1', 'officeDocument', 'xl/workbook.xml']]),
-    'xl/workbook.xml': `<workbook ${MAIN_NS} ${REL_NS}><sheets>${spec.sheets.map((_, i) => `<sheet name="S${i + 1}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets></workbook>`,
+    'xl/workbook.xml': `<workbook ${MAIN_NS} ${REL_NS}><sheets>${spec.sheets.map((_, i) => `<sheet name="S${i + 1}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join('')}</sheets>${spec.names === undefined ? '' : `<definedNames>${spec.names}</definedNames>`}</workbook>`,
   };
   const rels: Array<[string, string, string, string?]> = spec.sheets.map((_, i) => [`rId${i + 1}`, 'worksheet', `worksheets/sheet${i + 1}.xml`]);
   if (spec.strings !== undefined) {
