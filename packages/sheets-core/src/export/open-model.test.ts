@@ -26,10 +26,11 @@ const RECORD = process.env.RECORD_OPEN_ORACLE === '1';
 const oracle: Record<string, string> = RECORD ? {} : JSON.parse(readFileSync(ORACLE_FILE, 'utf8'));
 
 const ROOT = resolve(__dirname, '../../../..');
+// (the extensions the fidelity harness reads: its 63 committed files are the 63 of `fixtures/xlsx`; the other three of its manifest are made at run time: the zip bomb and the huge dimension are refused, the 1,000,000-cell file is the bench's)
 const DIRS = ['fixtures/xlsx', 'e2e/fixtures', 'packages/io/src/xlsx/oracle'];
 const FILES = DIRS.flatMap((dir) =>
   readdirSync(resolve(ROOT, dir))
-    .filter((name) => name.endsWith('.xlsx'))
+    .filter((name) => /\.(xlsx|xlsm|xls)$/.test(name))
     .map((name) => [`${dir}/${name}`, resolve(ROOT, dir, name)] as const)
 );
 
@@ -74,7 +75,7 @@ describe('the model of the open in a worker is the model master built', () => {
   it('has the shapes the model has to get right', () => {
     expect(CASE_NAMES.length).toBeGreaterThanOrEqual(55);
     expect(Object.keys(SHAPES).length).toBeGreaterThanOrEqual(10);
-    expect(FILES.length).toBeGreaterThanOrEqual(60);
+    expect(FILES.length).toBeGreaterThanOrEqual(68);
   });
 
   describe('the named packages of the streaming differential', () => {

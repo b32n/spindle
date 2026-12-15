@@ -285,5 +285,7 @@
  "file e2e/fixtures/styled-multisheet.xlsx": "ok dc5917a7f621f4862494c53ff08c608e0a5e8d37ed61453e54f4476909f57f49 dc0a3e6c95a655911c446c8c5ad4d6600200c6bd0e8852396173b6c71baa045d eea0c2d4f9227377d9e4be1317cca9e792fa3eb3bb584a94a89016296ab0483a",
  "file packages/io/src/xlsx/oracle/e2e-features.xlsx": "ok 89609054ccc9047c078d18ca5d6d01db3a340cd0f2b7455becce07f66e3474c2 d1b03d391d39ba35e234518d40bcdc3e1a66e6a0b54658d6767d432953b0af3d 4146f7e4cda8fce312eb814e5eb7f033628f09a47b169a97012ce7dbe625a07c",
  "file packages/io/src/xlsx/oracle/e2e-formats.xlsx": "ok 46f688232c3d9d9780c215035909553f7a03c6036ab203a815914a2faaa7b27b 925ced25640f959bf82024fd396745469f7f9cb325949705c01dd8d06ae87b21 2ee370b78cee36c3c642bfc8c0bf23fd7704328141a5ff890a28c126f699cdf8",
- "file packages/io/src/xlsx/oracle/exceljs-frozen.xlsx": "ok 25fcbd7e1d18c1aad1ce3bb2a4b31f7845fec3b7eaae021adc5969932305d963 925ced25640f959bf82024fd396745469f7f9cb325949705c01dd8d06ae87b21 1f26f3c16533ebdf5cb9c60f2717d62ea0983c370cc0fd14cf9a616c2ea119e4"
+ "file packages/io/src/xlsx/oracle/exceljs-frozen.xlsx": "ok 25fcbd7e1d18c1aad1ce3bb2a4b31f7845fec3b7eaae021adc5969932305d963 925ced25640f959bf82024fd396745469f7f9cb325949705c01dd8d06ae87b21 1f26f3c16533ebdf5cb9c60f2717d62ea0983c370cc0fd14cf9a616c2ea119e4",
+ "file fixtures/xlsx/edge-legacy-xls.xls": "error legacy-binary This is a legacy binary Office file (.xls, .ppt or .doc), which cannot be opened. Save it as an Excel workbook (.xlsx) first.",
+ "file fixtures/xlsx/macro-enabled.xlsm": "ok f1cd88b487181d572acd7e1c490c74aa2303cd5222b41f66c154d68ba4280483 817a2deb2ec3706ba718fd77215f77640befd05ada3c1de0ff68bac19018f61d e97dc4d15132c69a13718496a2c7732c1fb78b47ddcca448f895f101144afd9f"
 }
