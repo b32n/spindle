@@ -2,7 +2,9 @@ import { BlockedMap, holdCellChunks, type CellChunk } from '@b32nio/spindle-shar
 import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
 import { StringRestorer } from './intern';
-import { isCount, isMap, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage, type StringsMessage } from './protocol';
+import type { SpreadsheetLink } from '@b32nio/spindle-shared/export/xlsx';
+import { copyOf } from '../read/stream-cells';
+import { isCount, isMap, type BeginMessage, type CellsMessage, type DoneMessage, type PatchMessage, type SheetMessage, type StringsMessage } from './protocol';
 
 /** A message that breaks the protocol (out of order, the wrong shape or counts that do not add up): the worker is not to be trusted, so the import fails (`worker-failed`). */
 const broken = (what: string): ImportError => new ImportError('worker-failed', `The import worker sent something unexpected (${what}).`);
@@ -20,7 +22,11 @@ const MAX_KEY_DIGITS = 15;
  */
 class SheetCells {
   readonly chunks: Array<CellChunk<SpreadsheetCell>> = [];
+  /** The ordinal of the first cell of each chunk. */
+  private readonly starts: number[] = [];
   private received = 0;
+  /** The ordinals of the cells the worker has dropped (rising). */
+  private readonly dropped: number[] = [];
   private row = -1;
   private col = -1;
   private seen: Set<string> | undefined;
@@ -31,6 +37,7 @@ class SheetCells {
   }
 
   add(entries: CellChunk<SpreadsheetCell>): void {
+    this.starts.push(this.received);
     for (let i = 0; i < entries.length; i++) {
       const key = entries[i][0];
       if (this.seen !== undefined) this.seen.add(key);
@@ -43,6 +50,83 @@ class SheetCells {
     }
     this.received += entries.length;
     this.chunks.push(entries);
+  }
+
+  /** The cell with the ordinal `ordinal` (a whole number below `size`): its pair. */
+  private pairAt(ordinal: number): [string, SpreadsheetCell] {
+    let low = 0;
+    let high = this.starts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (this.starts[mid] <= ordinal) low = mid;
+      else high = mid - 1;
+    }
+    return this.chunks[low][ordinal - this.starts[low]];
+  }
+
+  /** Makes a change of the worker's to cells already received; false when it is not one the protocol has (a shape that is wrong, an ordinal outside the cells, ordinals out of order). */
+  patch(patch: unknown): boolean {
+    if (!isObject(patch)) return false;
+    if (patch.kind === 'replace') {
+      if (!Array.isArray(patch.entries)) return false;
+      for (const entry of patch.entries) {
+        if (!Array.isArray(entry) || entry.length !== 2 || !this.known(entry[0]) || !isObject(entry[1])) return false;
+      }
+      for (const [ordinal, cell] of patch.entries as Array<[number, SpreadsheetCell]>) this.pairAt(ordinal)[1] = cell;
+      return true;
+    }
+    if (patch.kind === 'link') {
+      const { ordinals, values } = patch;
+      if (!Array.isArray(ordinals) || !Array.isArray(values) || ordinals.length !== values.length) return false;
+      if (!ordinals.every((o) => this.known(o)) || !values.every((v) => typeof v === 'string' || isObject(v))) return false;
+      ordinals.forEach((ordinal: number, i) => {
+        this.pairAt(ordinal)[1].hyperlink = copyOf(values[i] as string | SpreadsheetLink);
+      });
+      return true;
+    }
+    if (patch.kind === 'drop') {
+      const { ordinals } = patch;
+      if (!Array.isArray(ordinals)) return false;
+      let last = this.dropped.length > 0 ? this.dropped[this.dropped.length - 1] : -1;
+      for (const ordinal of ordinals) {
+        if (!this.known(ordinal) || ordinal <= last) return false;
+        last = ordinal;
+      }
+      for (const ordinal of ordinals as number[]) this.dropped.push(ordinal);
+      return true;
+    }
+    return false;
+  }
+
+  private known(ordinal: unknown): ordinal is number {
+    return isCount(ordinal) && ordinal < this.received;
+  }
+
+  /** Takes the dropped cells out of the chunks (a chunk that is left empty is let go); returns how many there were. */
+  settle(): number {
+    const count = this.dropped.length;
+    if (count === 0) return 0;
+    let next = 0;
+    for (let c = 0; c < this.chunks.length && next < count; c++) {
+      const end = c + 1 < this.starts.length ? this.starts[c + 1] : this.received;
+      const first = next;
+      while (next < count && this.dropped[next] < end) next++;
+      if (next === first) continue;
+      const chunk = this.chunks[c];
+      const gone = new Set(this.dropped.slice(first, next).map((o) => o - this.starts[c]));
+      this.chunks[c] = chunk.filter((pair, at) => {
+        if (!gone.has(at)) return true;
+        this.seen?.delete(pair[0]);
+        return false;
+      });
+    }
+    // (a chunk the drops emptied is not kept)
+    const kept = this.chunks.filter((chunk) => chunk.length > 0);
+    this.chunks.length = 0;
+    for (const chunk of kept) this.chunks.push(chunk);
+    this.received -= count;
+    this.dropped.length = 0;
+    return count;
   }
 
   /** Whether `key` is `row:col`, two numbers of plain digits, after the last key in the order (row, then column); the last key is then this one. */
@@ -81,6 +165,8 @@ export class ResultAssembler {
   private readonly sheets: SpreadsheetSheet[] = [];
   private sheetsTotal: number | undefined;
   private received = 0;
+  /** Cells that the chunks have held (the cell limit is for these: a cell a merge drops was counted against it). */
+  private streamed = 0;
   /** Cells that sheet heads have claimed. */
   private claimed = 0;
   /** The sheet cells are for now (the index never goes down). */
@@ -118,7 +204,7 @@ export class ResultAssembler {
     const { index, entries } = message;
     // a sheet's cells come once the zip is open (`begin`), for a sheet the workbook can have, never after a head, and never for an earlier sheet than the last
     if (this.sheetsTotal === undefined || this.sheets.length > 0 || !isCount(index) || index >= this.sheetsTotal || index < this.current || !Array.isArray(entries)) throw broken('cells');
-    if (this.received + entries.length > this.maxCells) throw broken('more cells than the import limit allows');
+    if (this.streamed + entries.length > this.maxCells) throw broken('more cells than the import limit allows');
     if (this.strings.restore(entries) === undefined) throw broken('a string that is not in the table');
     this.current = index;
     for (const entry of entries) {
@@ -126,6 +212,16 @@ export class ResultAssembler {
     }
     (this.cells[index] ??= new SheetCells()).add(entries as unknown as CellChunk<SpreadsheetCell>);
     this.received += entries.length;
+    this.streamed += entries.length;
+  }
+
+  patch(message: PatchMessage): void {
+    const { index } = message;
+    // a patch names cells of the sheet whose cells are arriving, before the sheet's head
+    const held = this.cells[index];
+    if (this.sheetsTotal === undefined || this.sheets.length > 0 || index !== this.current || held === undefined) throw broken('patch');
+    if (this.strings.restore(message.patch) === undefined) throw broken('a string that is not in the table');
+    if (!held.patch(message.patch)) throw broken('a patch');
   }
 
   sheet(message: SheetMessage): void {
@@ -135,6 +231,8 @@ export class ResultAssembler {
     if (this.strings.restore(message.sheet) === undefined) throw broken('a string that is not in the table');
     // (a key sent twice would leave the sheet with fewer cells than it declared)
     const held = this.cells[message.index];
+    // (the cells the worker dropped leave the cells received: they were counted when they came)
+    this.received -= held?.settle() ?? 0;
     const distinct = held === undefined ? 0 : held.distinct;
     if (distinct !== message.cellCount) throw broken('a sheet whose cells are not the number it declared');
     // the head's own map is replaced by the cells, in the same place among its keys: held as the chunks they came in, and made a map when something reads them as one (`cell-chunks.ts`)

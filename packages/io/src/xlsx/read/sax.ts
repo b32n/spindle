@@ -70,16 +70,43 @@ const NAME = /[^\s/>]+/y;
 /** The local part of a possibly prefixed name. */
 const local = (name: string): string => name.slice(name.indexOf(':') + 1);
 
-/** Scan `xml`, reporting to `handler`. Returns `true` when the whole text was well-formed (balanced, within the depth cap), or the handler ended the scan before the damage, if any, was reached. */
-export function scanXml(xml: string, handler: SaxHandler, maxDepth: number = XML_LIMITS.maxDepth): boolean {
-  const stack: string[] = [];
+/**
+ * Where a scan that the handler halted stands, so that the same text can be scanned on from there (`scanXml`'s `cursor`): the reader of a sheet that hands its cells
+ * on as it goes halts the scan to wait for the one that takes them, and scans on when it has.
+ */
+export interface ScanCursor {
+  /** Whether the last scan ended because the handler halted it (and so can be gone on with), not because the text was read to its end. */
+  halted?: boolean;
+  /** Offset of the next markup item; `undefined` until the scan has been halted once. */
+  at?: number;
+  stack?: string[];
+  outer?: Array<SaxScope | undefined>;
+  scope?: SaxScope | undefined;
+}
+
+/**
+ * Scan `xml`, reporting to `handler`. Returns `true` when the whole text was well-formed (balanced, within the depth cap), or the handler ended the scan before the damage, if any, was reached.
+ * With a `cursor` the place the handler halted the scan at is kept in it, and a scan given the same cursor goes on from there (the handler's `halted` is asked again first).
+ */
+export function scanXml(xml: string, handler: SaxHandler, maxDepth: number = XML_LIMITS.maxDepth, cursor?: ScanCursor): boolean {
+  if (cursor !== undefined) cursor.halted = false;
+  const stack: string[] = cursor?.stack ?? [];
   // the scope outside each open element, to go back to at its end tag
-  const outer: Array<SaxScope | undefined> = [];
-  let scope: SaxScope | undefined;
+  const outer: Array<SaxScope | undefined> = cursor?.outer ?? [];
+  let scope: SaxScope | undefined = cursor?.scope;
   const n = xml.length;
-  let i = 0;
+  let i = cursor?.at ?? 0;
   while (i < n) {
-    if (handler.halted?.()) return true;
+    if (handler.halted?.()) {
+      if (cursor !== undefined) {
+        cursor.halted = true;
+        cursor.at = i;
+        cursor.stack = stack;
+        cursor.outer = outer;
+        cursor.scope = scope;
+      }
+      return true;
+    }
     const lt = xml.indexOf('<', i);
     if (lt < 0) {
       // trailing text outside any element is whitespace in a sound part; elements still open are damage

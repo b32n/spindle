@@ -89,7 +89,7 @@ worker that dies in the middle of the scan fails the import the same way, the wo
 
 ## The chunk protocol
 
-Every message is a plain, structured-cloneable object (objects, arrays, `Map`, `Set`, `Uint8Array`, strings, numbers, booleans: no function and no class instance) with `v: 1` and a `type`. A test walks every message of every fixture and refuses anything else.
+Every message is a plain, structured-cloneable object (objects, arrays, `Map`, `Set`, `Uint8Array`, strings, numbers, booleans: no function and no class instance) with `v: 2` and a `type`. A test walks every message of every fixture and refuses anything else.
 
 | Direction | `type` | Carries |
 | --- | --- | --- |
@@ -100,14 +100,14 @@ Every message is a plain, structured-cloneable object (objects, arrays, `Map`, `
 | page to worker | `go` | the person said yes: read the file |
 | worker to page | `begin` | the zip is open and the workbook is read: the most worksheets that follow |
 | | `strings` | long strings (1,024 characters or more), each sent once: the messages after it carry `{ "\0s": n }` where such a string was, and the page puts the one string back in each place. A table of any length crosses in several messages of at most 4,194,304 characters each (one string longer than that goes alone), and the page takes a table of up to 1,048,576 strings. Without it a string that many places share (a number format code of megabytes that 900 cell formats name; a shared string that a million cells name) costs the page its length times the places, where on the calling thread it costs it once |
-| | `cells` | one sheet's next chunk of cells, as `[key, cell]` pairs in the reader's order |
-| page to worker | `ack` | how many `cells` messages the page has taken (a count that never goes down) |
-| worker to page | `sheet` | one worksheet without its cells and how many it had; all of them follow the last `cells`, because a sheet is final only when the whole package has been read |
+| | `cells` | one sheet's next chunk of cells, as `[key, cell]` pairs in the reader's order, sent while the sheet is read; a key at most once for a sheet |
+| | `patch` | a change to cells of the sheet already sent, known only when the sheet has been read, each cell named by its ordinal (its place among the cells sent): `replace` (a cell reference that came twice), `drop` (the cells a merge covers but its first), `link` (the cells a hyperlink covers); at most one chunk of entries each, sent after the cells they name and before the sheet's last chunk |
+| page to worker | `ack` | how many `cells` and `patch` messages the page has taken (a count that never goes down) |
+| worker to page | `sheet` | one worksheet without its cells and how many it had; all of them follow the last `cells` and `patch`, because a sheet is final only when the whole package has been read |
 | | `done` | everything that is not a sheet (workbook, warnings, loss, kept parts and, unless the request said `slim`, the style tables, the shared strings and the theme) and the totals |
 | | `error` | an `ImportError`'s code and message |
 
-**Back-pressure.** The worker posts at most `credit` chunks beyond what the page has acknowledged, and waits (it does not read on) until an `ack` comes: the page's queue holds a few chunks, not the whole result. The worker also lets each cell go from its map as it queues it, so a sheet
-drains as the page's copy fills. A sheet is still built whole in the worker before the first chunk leaves (the reader applies a sheet's shared formulas, links and merges to its whole cell map; see `documentation/sheets/TODO.md`).
+**Back-pressure.** The reader hands the cells to the worker's sink as it scans the sheet, in chunks of `chunkCells`, and the worker posts at most `credit` `cells` or `patch` messages beyond what the page has acknowledged: when it is at the limit the scan stops where it is, holding the one chunk it has made, and goes on when an `ack` comes. The page's queue holds a few chunks, and the worker holds one chunk of a sheet, not the sheet (it keeps the row and column of each cell, 6 bytes, for the merges and links that come after the cells). What the sheet's own map did afterwards is sent as `patch` messages: a cell reference that comes again replaces the cell that has the reference (the map keeps the first place and the last value), the cells a merge covers are dropped, the cells a hyperlink covers get their link; a sheet of fewer cells than a chunk is sent whole, patched where it is, with no patch message. The result is key for key the one of the calling thread, `Map` order included.
 
 **`slim`.** The editor reads the sheets and the workbook's facts, never the file's three tables of styles, shared strings and theme (every cell carries its own style, number format and text), so its request says `slim` and the worker leaves them out of `done`: the result is `importXlsx`'s without
 `styles`, `sharedStrings` and `theme`. Without `slim` the result is the reader's, key for key.

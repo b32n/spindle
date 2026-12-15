@@ -8,7 +8,8 @@ import { CommentReader } from './read/comments';
 import { OpaqueReader } from './opaque/reader';
 import { XlsxPackage } from './read/package';
 import { readWorkbookParts, toImportExtras } from './read';
-import { readBudget, readFormats, readSheet } from './read/sheet';
+import { readBudget, readFormats, readSheet, readSheetStreamed, type SheetContext } from './read/sheet';
+import type { CellPatch } from './read/stream-cells';
 import { findWorkbookPart, isBinaryWorkbook } from './read/workbook';
 
 export interface ImportXlsxOptions {
@@ -28,11 +29,28 @@ export interface ImportXlsxOptions {
  * reader then lets go (the sheet in `sheets` keeps an empty `cells` map in the same place). The rest of a sheet is only final when the package has been read
  * (the kept content gives a sheet its `sheetId` last), so the sheets themselves are the result's, without cells, and the reader holds one sheet's cells at a time.
  */
-export interface SheetSink {
+export type SheetSink = {
   /** The most worksheets that will be read (an upper bound: a repeated part is skipped), before the first. */
   begin(sheetsTotal: number): void;
-  /** The reader waits for the promise this returns before it reads on (the worker waits here for the page to take the chunks it has sent: back-pressure). */
-  cells(index: number, cells: Map<string, SpreadsheetCell>): void | Promise<void>;
+} & (
+  | {
+      /** The reader waits for the promise this returns before it reads on (the worker waits here for the page to take the chunks it has sent: back-pressure). */
+      cells(index: number, cells: Map<string, SpreadsheetCell>): void | Promise<void>;
+      stream?: undefined;
+    }
+  | { cells?: undefined; stream: SheetStream }
+);
+
+/**
+ * A sink that takes the cells of a sheet as they are read (L10-B), in chunks of `chunkCells`, the reader waiting for the promise `chunk` or `patch` returns before it reads on, and the changes the
+ * sheet's own map would make to cells given before (a cell reference that comes twice, the cells a merge covers, the links) as patches by the ordinal of the cell (`read/stream-cells.ts`).
+ * `end` closes a sheet with the number of cells it has. The sheets are the ones of `sheets`, in order: a sheet that is not kept (one read after the budget is spent that has anything to cut) has no chunk and no patch.
+ */
+export interface SheetStream {
+  readonly chunkCells: number;
+  chunk(index: number, entries: Array<[string, SpreadsheetCell]>): void | Promise<void>;
+  patch(index: number, patch: CellPatch): void | Promise<void>;
+  end(index: number, cells: number): void;
 }
 
 /**
@@ -116,10 +134,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetS
     // still read for that: it is inflated once and stops at its first cell
     const spent = budget.cells <= 0 || budget.scanned <= 0;
     const cuts = budget.cuts;
-    const sheet = readSheet(
-      await pkg.text(ref.part),
-      { ...ref, name },
-      {
+    const context: SheetContext = {
         styles: parts.styles,
         formats,
         sharedStrings: parts.sharedStrings,
@@ -130,8 +145,14 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetS
         warn: (message) => warnings.push(message),
         warnSheet: (message) => formatWarnings.add(message),
         dropped: (d) => opaque.report(d),
-      }
-    );
+    };
+    const index = sheets.length;
+    const stream = sink?.stream;
+    const text = await pkg.text(ref.part);
+    const sheet =
+      stream === undefined
+        ? readSheet(text, { ...ref, name }, context)
+        : await readSheetStreamed(text, { ...ref, name }, { ...context, stream: { chunkCells: stream.chunkCells, chunk: (e) => stream.chunk(index, e), patch: (p) => stream.patch(index, p), end: (n) => stream.end(index, n) } });
     if (spent && budget.cuts > cuts) {
       names.forget(name);
       continue;
@@ -142,7 +163,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetS
     if (sheet.visibility === undefined) placed.set(position, sheets.length);
     positions.push(position);
     if (sink !== undefined) {
-      await sink.cells(sheets.length, sheet.cells);
+      if (sink.cells !== undefined) await sink.cells(index, sheet.cells);
       sheet.cells = new Map();
     }
     sheets.push(sheet);

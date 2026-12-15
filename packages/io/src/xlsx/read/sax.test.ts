@@ -1,4 +1,4 @@
-import { MAX_ATTRIBUTES, namespaceOf, resolvePrefix, scanXml, type SaxAttrs, type SaxScope } from './sax';
+import { MAX_ATTRIBUTES, namespaceOf, resolvePrefix, scanXml, type SaxAttrs, type SaxScope, type ScanCursor } from './sax';
 
 type Event = ['open', string, SaxAttrs, boolean] | ['close', string] | ['text', string];
 
@@ -278,5 +278,58 @@ describe('the namespace scope of scanXml', () => {
   });
   it('keeps the last of a prefix declared twice on one tag', () => {
     expect(scopes('<a xmlns:x="urn:1" xmlns:x="urn:2"><x:b/></a>')).toEqual(['a=undefined', 'x:b=urn:2']);
+  });
+});
+
+describe('scanXml: a halted scan goes on from its cursor', () => {
+  const XML = '<?xml version="1.0"?><a xmlns:p="urn:p"><b x="1">one<p:c/>two</b><!-- n --><d><e/>tail</d></a>';
+  const events = (halt: (n: number) => boolean, withCursor: boolean): string[] => {
+    const out: string[] = [];
+    let n = 0;
+    let stop = false;
+    const handler = {
+      open: (name: string, attrs: SaxAttrs) => out.push(`<${name} ${Object.keys(attrs).join(',')}`),
+      close: (name: string) => {
+        out.push(`</${name}`);
+        stop = halt(++n);
+      },
+      text: (t: string) => out.push(`#${t}`),
+      halted: () => stop,
+    };
+    const cursor: ScanCursor | undefined = withCursor ? {} : undefined;
+    for (;;) {
+      const ok = scanXml(XML, handler, undefined, cursor);
+      if (cursor === undefined) return [...out, stop ? 'stopped' : `ok ${ok}`];
+      if (cursor.halted !== true) return [...out, `ok ${ok}`];
+      stop = false;
+    }
+  };
+
+  it('gives the events of an uninterrupted scan whenever it is halted and resumed, namespaces and nesting kept', () => {
+    const whole = events(() => false, false);
+    for (const every of [1, 2, 3]) expect(events((n) => n % every === 0, true)).toEqual(whole);
+    expect(whole[whole.length - 1]).toBe('ok true');
+  });
+
+  it('without a cursor a halt ends the scan, as before', () => {
+    expect(events((n) => n === 2, false).slice(-1)).toEqual(['stopped']);
+  });
+
+  it('keeps the scope of a namespace declared on an element that is open at the halt', () => {
+    const seen: Array<string | undefined> = [];
+    let stop = false;
+    const cursor = {};
+    const handler = {
+      open: (name: string, _a: SaxAttrs, _s: boolean, _st: number, _e: number, scope: SaxScope | undefined) => {
+        if (name === 'c') seen.push(resolvePrefix(scope, 'p'));
+        if (name === 'b') stop = true;
+      },
+      close: () => undefined,
+      halted: () => stop,
+    };
+    scanXml(XML, handler, undefined, cursor);
+    stop = false;
+    scanXml(XML, handler, undefined, cursor);
+    expect(seen).toEqual(['urn:p']);
   });
 });

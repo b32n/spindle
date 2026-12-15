@@ -10,7 +10,6 @@ import {
   isByteView,
   isTagged,
   type AckMessage,
-  type CellsMessage,
   type ErrorMessage,
   type ImportRequest,
   type WorkerMessage,
@@ -108,6 +107,21 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
     for (let fresh = table.take(); fresh !== undefined; fresh = table.take()) post({ v: PROTOCOL_VERSION, type: 'strings', first: fresh.first, list: fresh.list });
     post(message);
   };
+  /**
+   * Posts a `cells` or `patch` message once the page has taken enough (never more than `credit` of them ahead of its `ack`): `undefined` when it went, else the promise the reader waits for (the scan
+   * stops where it is, holding the one chunk it has made, and goes on when the page has caught up: back-pressure).
+   */
+  const data = (message: WorkerMessage): Promise<void> | undefined => {
+    if (chunks - flow.acked < credit) {
+      chunks++;
+      send(message);
+      return undefined;
+    }
+    return until(flow, () => chunks - flow.acked < credit).then(() => {
+      chunks++;
+      send(message);
+    });
+  };
   try {
     if (wanted.scan === true && hooks.scan !== undefined) {
       const report = await hooks.scan(request.bytes, (sheetsDone, sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'scan', sheetsDone, sheetsTotal }));
@@ -119,24 +133,13 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
       { limits: wanted.limits, memoryBudget: wanted.memoryBudget },
       {
         begin: (sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'begin', sheetsTotal }),
-        cells: async (index, cells) => {
-          // a post copies what it is given before it returns, so a chunk is let go when the next one is made
-          let entries: CellsMessage['entries'] = [];
-          const flush = async (): Promise<void> => {
-            // (never more than `credit` chunks ahead of what the page has taken: the page's queue holds a few chunks, not the result)
-            await until(flow, () => chunks - flow.acked < credit);
-            chunks++;
-            send({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
-            entries = [];
-          };
-          counts[index] = cells.size;
-          for (const entry of cells) {
-            entries.push(entry);
-            // (a cell is let go from the sheet's map as it is queued: the sheet drains as the page fills, so the two are not held whole together)
-            cells.delete(entry[0]);
-            if (entries.length >= chunkCells) await flush();
-          }
-          if (entries.length > 0) await flush();
+        stream: {
+          chunkCells,
+          chunk: (index, entries) => data({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) }),
+          patch: (index, patch) => data({ v: PROTOCOL_VERSION, type: 'patch', index, patch: table.encode(patch) }),
+          end: (index, cells) => {
+            counts[index] = cells;
+          },
         },
       }
     );

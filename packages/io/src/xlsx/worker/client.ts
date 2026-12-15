@@ -360,6 +360,11 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
             chunks: ++chunks,
           } satisfies AckMessage);
           return;
+        case 'patch':
+          assembler.patch(message);
+          // (a patch is taken as a chunk is: the worker may send another)
+          worker.postMessage({ v: PROTOCOL_VERSION, type: 'ack', chunks: ++chunks } satisfies AckMessage);
+          return;
         case 'sheet':
           assembler.sheet(message);
           return;

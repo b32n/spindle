@@ -1,6 +1,7 @@
 import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import type { ImportErrorCode } from '../../common/import-error';
+import type { CellPatch } from '../read/stream-cells';
 import type { ImportLimits } from '../../common/safe-zip';
 
 // ---------------------------------------------------------------------------
@@ -15,18 +16,21 @@ import type { ImportLimits } from '../../common/safe-zip';
 //                    `loss`     the loss report of the scan (what the file holds that the editor cannot take); the worker then waits for `go` when it was told to hold
 //                    `begin`    the zip is open and the workbook read: the most worksheets that will follow
 //                    `strings`  long strings, each sent once (`intern.ts`): the messages that follow carry `{ "\0s": number }` where one of them stood
-//                    `cells`    the next chunk of one worksheet's cells, at most `chunkCells` of them, as `[key, cell]` pairs in the reader's order; sent as soon as
-//                               the sheet is read, so the worker holds one sheet's cells at a time
+//                    `cells`    the next chunk of one worksheet's cells, at most `chunkCells` of them, as `[key, cell]` pairs in the reader's order; sent while the sheet is
+//                               read (the worker holds one chunk of it, never the sheet), a key at most once for a sheet
+//                    `patch`    a change to cells of the sheet whose chunks have been sent (the reader's merges, links and repeated cell references are known only when the sheet has been read):
+//                               `replace` cells by ordinal (the place of a cell among the cells sent, from 0), `drop` cells by ordinal, `link` cells by ordinal; sent after the cells they
+//                               name and before the last chunk of the sheet (which holds no cell they name), at most `chunkCells` entries each
 //                    `sheet`    one worksheet without its cells (`sheet.cells` is an empty `Map`) and how many cells it had (`cellCount`); all of them come after
 //                               the last `cells`, because a sheet is final only when the whole package has been read (the kept content gives it its `sheetId` last)
 //                    `done`     everything that is not a sheet (workbook, styles, strings, theme, warnings, loss, kept parts) and the totals
 //                    `error`    the import failed: an `ImportError`'s code and message (the only way a worker reports a failure)
 //
-// `cells` messages carry a sheet index that never goes down; the sheets then follow in order, 0 up; `done` is last. The assembled result (`assemble.ts`)
+// A `cells` or `patch` message counts as one against the credit (`ack`). `cells` and `patch` messages carry a sheet index that never goes down; the sheets then follow in order, 0 up; `done` is last. The assembled result (`assemble.ts`)
 // is the one `importXlsx` gives: key for key and `Map` entry for entry (each sheet's `cells` map is the one in its head, filled).
 // ---------------------------------------------------------------------------
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 /**
  * Cells in one `cells` message unless the caller says otherwise. The page takes a message in one task (the browser makes the copy, the assembler checks and files the cells), which costs about
@@ -127,6 +131,13 @@ export interface CellsMessage {
   entries: Array<[string, SpreadsheetCell]>;
 }
 
+export interface PatchMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: 'patch';
+  index: number;
+  patch: CellPatch;
+}
+
 export interface DoneMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'done';
@@ -143,7 +154,7 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type WorkerMessage = ReadyMessage | ScanMessage | LossMessage | BeginMessage | StringsMessage | SheetMessage | CellsMessage | DoneMessage | ErrorMessage;
+export type WorkerMessage = ReadyMessage | ScanMessage | LossMessage | BeginMessage | StringsMessage | SheetMessage | CellsMessage | PatchMessage | DoneMessage | ErrorMessage;
 export type PageMessage = ImportRequest | GoMessage | AckMessage;
 
 /** `chunkCells` as a whole number from `MIN_CHUNK_CELLS` to `MAX_CHUNK_CELLS`; anything else (absent, `NaN`, not a number) is the default. */
