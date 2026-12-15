@@ -185,4 +185,34 @@ export const SHAPES: Record<string, Shape> = {
       ],
     },
   },
+  // a calculation on load is dropped from the settings when a formula is kept as saved: the formula is in a plain sheet, so it is the build that knows
+  'a calculation on load with a formula kept as saved in a plain sheet': {
+    book: {
+      workbook: '<calcPr calcId="1" fullCalcOnLoad="1"/>',
+      sheets: [{ data: rowOf(1, cell(0, 0, 1), cell(0, 1, 5, { f: '_xlfn.NOSUCH(A1)' }), cell(0, 2, 6, { f: 'A1+1' })) }],
+    },
+  },
+  // more cells than a slice of the build, with formats and formulas of every kind in one plain sheet, in two sheets
+  'a plain sheet of more than two slices, with formats and formulas': {
+    book: {
+      workbook: '<definedNames><definedName name="Col">S1!$A$1:$A$9</definedName></definedNames>',
+      sheets: [
+        { data: styledGrid(60, 40, (r, c) => ({ s: (r * 3 + c) % 8, ...(c % 7 === 3 ? { f: `A${r + 1}*2` } : c === 5 ? { f: 'Col+1' } : {}) })) },
+        { data: styledGrid(30, 40, (r, c) => ({ s: (r + c) % 3, ...(c % 5 === 0 ? { f: `SUM(A1:B${r + 1})` } : {}) })) },
+      ],
+    },
+  },
+  'formulas recalculated on load, with the formats of cells that are replaced': {
+    book: {
+      sheets: [
+        {
+          data:
+            rowOf(1, cell(0, 0, 1, { s: 5, f: 'B1+1' }), cell(0, 1, 2, { s: 2 })) +
+            styledGrid(4, 3).replace(/<row r="1">.*?<\/row>/, '') +
+            rowOf(9, cell(0, 0, 9, { s: 6, f: 'B1+2' })),
+        },
+      ],
+    },
+    options: { recalculateOnLoad: true },
+  },
 };

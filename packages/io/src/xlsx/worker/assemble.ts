@@ -79,7 +79,7 @@ class SheetCells {
 
   /** How many different keys there are. */
   get distinct(): number {
-    return this.builder !== undefined ? this.received : this.seen === undefined ? this.received - this.gone : this.seen.size;
+    return this.seen === undefined ? this.received - this.gone : this.seen.size;
   }
 
   /** The work done since the last call. */

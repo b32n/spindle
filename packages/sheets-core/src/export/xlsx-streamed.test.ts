@@ -201,6 +201,8 @@ describe('StreamedSheet: finish', () => {
     expect(over.limited).toBe(1);
     expect(over.cachedOnly).toBe(true);
     expect([...long.sheet.cells.values()][0].cachedOnly).toBe(true);
+    // (a formula kept as saved has its link after the mark, as a converted cell has them)
+    expect(Object.keys([...long.sheet.cells.values()][0])).toEqual(['value', 'formula', 'cachedOnly', 'hyperlink']);
     expect([...long.sheet.cells.values()][0].formula).toBe(`=${text}`);
   });
 
