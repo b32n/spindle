@@ -22,6 +22,7 @@ import { sanitizeCalcSettings, sanitizeTabColor, sanitizeVisibility, sanitizeZoo
 import type { WorkbookImpl } from '../workbook';
 import { SLICE_CELLS, openPace, runPaced, type Steps } from '../slices';
 import type { SheetImpl } from '../sheet';
+import { StreamedSheet } from './xlsx-streamed';
 import { MAX_SHARED_COMMENTS, MAX_SHARED_COMMENTS_PER_THREAD, MAX_SHARED_COMMENT_CHARS, MAX_SHARED_THREADS } from '../comments';
 import { StylePool } from '../style-pool';
 import { FormatPool } from '../format-pool';
@@ -39,7 +40,7 @@ import { cfCutItem, exportCfBlocks, importCfBlocks, mapCfBlockFormulas, roomCfIt
 import { dvCutItem, exportDvRules, importDvRules, mapDvFormulaTexts, roomDvItem } from './xlsx-data-validation';
 import { HOLD_CELLS, type InternalImportOptions } from './xlsx-internal';
 import { lossOptionsFor } from './xlsx-loss-options';
-import { definedNameSupport, isFormulaEvaluable, multiCellDefinedNames, parseRange, spanRef, usesMultiCellName, withImplicitIntersection, withoutImplicitIntersection } from './xlsx-formulas';
+import { definedNameSupport, modelFormula, multiCellDefinedNames, parseRange, spanRef, withoutImplicitIntersection } from './xlsx-formulas';
 
 type IoXlsx = Awaited<ReturnType<typeof loadIo>>;
 
@@ -488,9 +489,11 @@ export async function importFromXlsx(
   };
   // the importer is the one that refuses unsafe files (an `ImportError`): a file it refuses is refused after the question, as it was
   let result: SpreadsheetImportResult;
+  const builders: Array<StreamedSheet | undefined> = [];
   try {
     // (slim: the editor reads the sheets and the workbook's facts, not the file's tables of styles, shared strings and theme, which would be copied across and held for nothing)
-    result = await io.importXlsxInWorker(bytes, { ...readerOptions, scan, onProgress: tell, slim: true });
+    // (a sheet the worker says is plain is built into the model as its chunks arrive: `builders` has the build of each, by the place of the sheet; the others are held as chunks and converted below)
+    result = await io.importXlsxInWorker(bytes, { ...readerOptions, scan, onProgress: tell, slim: true, ...(holdCells ? {} : { cells: (index: number) => (builders[index] = new StreamedSheet()) }) });
   } catch (e) {
     if (declined) throw Object.assign(new Error('The import was declined.'), { name: 'ImportError', code: IMPORT_DECLINED });
     throw e;
@@ -513,7 +516,7 @@ export async function importFromXlsx(
   // one warning per array formula the file gave a range that does not start at its cell, counted after a small cap (the file chooses how many)
   let misplaced = 0;
   // the model is built in slices (the page paints and takes input between them) and a cancel stops it between two: nothing of the workbook has been touched until the last step
-  const meter: BuildMeter = { done: 0, total: result.sheets.reduce((n, sheet) => n + cellCountOf(sheet), 0) };
+  const meter: BuildMeter = { done: 0, total: result.sheets.reduce((n, sheet, i) => n + (builders[i]?.count ?? cellCountOf(sheet)), 0) };
   let stage: ImportBuildProgress['stage'] = 'model';
   const pace = openPace(
     () => {
@@ -522,10 +525,10 @@ export async function importFromXlsx(
     },
     typeof sliceMs === 'number' && Number.isFinite(sliceMs) && sliceMs >= 0 ? sliceMs : undefined
   );
-  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden, filtered } = await runPaced(
+  const { data, sheetIds, spanBudgetCut, styleCuts, legacy, named, limited, allHidden, filtered, prebuilt } = await runPaced(
     toWorkbookData(result, workbook, io, maxArrayCells, maxStyles, (message) => {
       if (misplaced++ < MAX_ARRAY_WARNINGS) warnings.push(message);
-    }, meter, !holdCells),
+    }, meter, !holdCells, builders),
     pace
   );
   if (misplaced > MAX_ARRAY_WARNINGS) warnings.push(`${misplaced - MAX_ARRAY_WARNINGS} more array formulas whose range does not start at their cell were read as one-cell formulas.`);
@@ -535,7 +538,7 @@ export async function importFromXlsx(
   // the file's saved results are the values (the engine recalculates a formula when its precedents change), unless the host asks for a recalculation
   stage = 'load';
   meter.done = 0;
-  const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true, consumeData: !holdCells }, pace, meter);
+  const staged = await workbook._loadStaged(data, { keepCachedValues: recalculateOnLoad !== true, consumeData: !holdCells, prebuilt }, pace, meter);
   // the swap and what follows it (the grid's listeners, the merges, the filters, the notes) are a task of their own, not the tail of the last slice of the build; a cancel here still leaves the workbook as it was
   await pace.pause();
   pace.resumed?.();
@@ -684,6 +687,8 @@ interface BuiltModel {
   limited: Map<number, number>;
   allHidden: boolean;
   filtered: FiltersIn[];
+  /** The sheets whose cells were built as they arrived, by the id of the sheet of the model (`loadSteps` takes their cells as they are). */
+  prebuilt: Map<string, SheetImpl>;
 }
 
 function* toWorkbookData(
@@ -694,7 +699,8 @@ function* toWorkbookData(
   maxStyles: number,
   warn: (message: string) => void,
   meter: BuildMeter,
-  consume: boolean
+  consume: boolean,
+  builders: ReadonlyArray<StreamedSheet | undefined>
 ): Steps<BuiltModel> {
   const stylePool = new StylePool();
   const formatPool = new FormatPool();
@@ -708,8 +714,12 @@ function* toWorkbookData(
   const named: Array<NamedFormula & { sheetIndex: number }> = [];
   const filtered: FiltersIn[] = [];
   const sheets: SheetData[] = [];
+  const prebuilt = new Map<string, SheetImpl>();
+  let cachedOnlyFormula = false;
   for (const [i, sheet] of result.sheets.entries()) {
-    const converted = yield* toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi, (result.workbook as XlsxWorkbookInfo).date1904 ? 1904 : 1900, meter, consume);
+    const converted = yield* toSheetData(sheet, sheetIds[i], styles, io, maxArrayCells, warn, usable, multi, (result.workbook as XlsxWorkbookInfo).date1904 ? 1904 : 1900, meter, consume, builders[i]);
+    if (builders[i] !== undefined) prebuilt.set(sheetIds[i], builders[i]!.sheet);
+    cachedOnlyFormula ||= converted.cachedOnly;
     filtered.push(converted.filtered);
     spanBudgetCut += converted.spanBudgetCut;
     if (converted.limited > 0) limited.set(i, converted.limited);
@@ -734,11 +744,11 @@ function* toWorkbookData(
     formatPool: Object.fromEntries(formatPool.getAllFormats()),
     sheets,
     ...((result.workbook as XlsxWorkbookInfo).date1904 ? { date1904: true } : {}),
-    ...calcSettingsOf(result, sheets),
+    ...calcSettingsOf(result, sheets, cachedOnlyFormula),
     ...(names.length > 0 ? { names } : {}),
     ...opaqueOfResult(result),
   };
-  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, limited, allHidden: noTab, filtered };
+  return { data, sheetIds, spanBudgetCut, styleCuts: styles.cut, legacy, named, limited, allHidden: noTab, filtered, prebuilt };
 }
 
 /**
@@ -803,12 +813,12 @@ function missingSheetItem({ count, where }: { count: number; where: string[] }):
 }
 
 /** The calculation settings of the file as the model keeps them (`calcId`, the version stamp of the program that last calculated, is not kept: the writer always sets its own). */
-function calcSettingsOf(result: SpreadsheetImportResult, sheets: WorkbookData['sheets']): Pick<WorkbookData, 'calcSettings'> {
+function calcSettingsOf(result: SpreadsheetImportResult, sheets: WorkbookData['sheets'], builtCachedOnly: boolean): Pick<WorkbookData, 'calcSettings'> {
   // (the own reader always sets the workbook facts)
   const { calcId: _calcId, ...rest } = (result.workbook as XlsxWorkbookInfo).calc;
   // (an explicit `fullCalcOnLoad="1"` is what the writer gives a workbook with formulas the engine could not compute, unless it is manual: there it is
   // not kept, so that the export and the re-open of such a file are the same model; in every other case true and false are kept as the file said)
-  if (rest.fullCalcOnLoad === true && rest.calcMode !== 'manual' && sheets.some((sheet) => sheet.cells.some(({ cell }) => cell.cachedOnly === true && cell.formula))) {
+  if (rest.fullCalcOnLoad === true && rest.calcMode !== 'manual' && (builtCachedOnly || sheets.some((sheet) => sheet.cells.some(({ cell }) => cell.cachedOnly === true && cell.formula)))) {
     delete rest.fullCalcOnLoad;
   }
   const calcSettings = sanitizeCalcSettings(rest);
@@ -853,8 +863,9 @@ function* toSheetData(
   multi: ReadonlySet<string>,
   dateSystem: DateSystem,
   meter: BuildMeter,
-  letGo: boolean
-): Steps<{ data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number; filtered: FiltersIn }> {
+  letGo: boolean,
+  streamed: StreamedSheet | undefined
+): Steps<{ data: SheetData; spanBudgetCut: number; legacy: LegacyArray[]; named: NamedFormula[]; limited: number; filtered: FiltersIn; cachedOnly: boolean }> {
   const cells: SheetData['cells'] = [];
   let maxRow = 0;
   let maxCol = 0;
@@ -870,8 +881,9 @@ function* toSheetData(
 
   // (a sheet the worker handed over in chunks is read from them, one chunk at a time, and each is let go when it is done; any other sheet is its map, a key let go as its cell is made;
   // a sheet with a filter is read by key below, so its map is filled in this loop, a slice of it at a time, and not made whole by the first read of `sheet.cells`)
-  const chunks = letGo ? takeCellChunks(sheet) : undefined;
-  const groups: Array<Iterable<[string, SpreadsheetCell]>> = chunks ?? [sheet.cells];
+  const chunks = letGo && streamed === undefined ? takeCellChunks(sheet) : undefined;
+  // (a sheet built as its chunks arrived has no cells to convert: `streamed.finish` makes the formulas and the formats of the cells it holds, in their order, and the sheet is the model's as it is)
+  const groups: Array<Iterable<[string, SpreadsheetCell]>> = streamed !== undefined ? [] : chunks ?? [sheet.cells];
   for (let g = 0; g < groups.length; g++) {
     for (const [key, spreadsheetCell] of groups[g]) {
       weight += spreadsheetCell.formula ? 16 : 1;
@@ -886,25 +898,12 @@ function* toSheetData(
 
       const cell: Cell = { value: spreadsheetCell.value };
       if (spreadsheetCell.formula) {
-        // the editor form of the text (no `_xlfn.` and friends) when the engine can evaluate it; otherwise the file's text as it is
-        const text = io.fromFileFormula(spreadsheetCell.formula);
-        // a formula without the array mark is a legacy one: a multi-cell range it uses as an operand is intersected, as Excel does
-        if (isFormulaEvaluable(text, usable)) {
-          const array = spreadsheetCell.formulaInfo?.type === 'array';
-          // (with its `@` the text would pass the parser's limit: the formula is kept as saved, like one over the limit as it is)
-          let overLimit = false;
-          cell.formula = `=${array ? text : withImplicitIntersection(text, multi, () => (overLimit = true))}`;
-          if (overLimit) {
-            cell.formula = `=${spreadsheetCell.formula}`;
-            cell.cachedOnly = true;
-            limited++;
-          }
-          // a legacy formula that uses a name that can be a range (in a call too: `ROUND(Col,0)`) is held to the result the file saved once the engine has evaluated it
-          else if (!array && spreadsheetCell.value != null && usesMultiCellName(text, multi)) named.push({ row: at.row, col: at.col, formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
-        } else {
-          cell.formula = `=${spreadsheetCell.formula}`;
-          cell.cachedOnly = true;
-        }
+        const array = spreadsheetCell.formulaInfo?.type === 'array';
+        const made = modelFormula(spreadsheetCell.formula, array, spreadsheetCell.value, io.fromFileFormula, usable, multi);
+        cell.formula = made.formula;
+        if (made.cachedOnly) cell.cachedOnly = true;
+        if (made.limited) limited++;
+        else if (made.named) named.push({ row: at.row, col: at.col, formula: `=${spreadsheetCell.formula}`, saved: spreadsheetCell.value });
         const info = spreadsheetCell.formulaInfo;
         const range = info?.type === 'array' && info.ref !== undefined ? parseRange(info.ref) : undefined;
         if (range) {
@@ -933,6 +932,18 @@ function* toSheetData(
       if (consume && chunks === undefined) sheet.cells.delete(key);
     }
     if (chunks !== undefined) chunks[g] = [];
+  }
+
+  let cachedOnly = false;
+  if (streamed !== undefined) {
+    // (the worker said the sheet had no merge and no filter, which would have changed which cells there are or what is read of them)
+    if (hasFilter || sheet.mergedRanges !== undefined) throw new io.ImportError('worker-failed', 'The import worker built the cells of a sheet that has a merge or a filter as they came.');
+    const finished = yield* streamed.finish({ styles, fromFile: io.fromFileFormula, usable, multi, meter });
+    maxRow = streamed.maxRow;
+    maxCol = streamed.maxCol;
+    limited = finished.limited;
+    named.push(...finished.named);
+    cachedOnly = finished.cachedOnly;
   }
 
   // a comment's cell is part of the sheet's extent too (a note on an empty cell far from the data)
@@ -1062,6 +1073,7 @@ function* toSheetData(
     legacy,
     named,
     limited,
+    cachedOnly,
     filtered,
   };
 }

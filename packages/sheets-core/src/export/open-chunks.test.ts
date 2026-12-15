@@ -70,12 +70,13 @@ describe('the open from chunks', () => {
     expect(mockShared().takeCellChunks.mock.results.map((r) => r.value)).toEqual([undefined, undefined]);
     mockShared().takeCellChunks.mockClear();
     const worker = await open(bytes, 'worker');
-    // (the cells of both sheets were taken as chunks)
-    expect(mockShared().takeCellChunks).toHaveBeenCalledTimes(2);
+    // (the cells of the sheet with the merge were taken as chunks; those of the other sheet, a plain one, were built into the model as they arrived and are never held)
+    expect(mockShared().takeCellChunks).toHaveBeenCalledTimes(1);
     for (const result of mockShared().takeCellChunks.mock.results) expect(Array.isArray(result.value)).toBe(true);
     // (and each chunk was let go as it was done with: the list the open held is left with empty slots, so the cells are not held twice)
     const lists = mockShared().takeCellChunks.mock.results.map((r) => r.value as unknown[][]);
     expect(lists[0].length).toBeGreaterThan(5);
+    expect(lists).toHaveLength(1);
     for (const list of lists) for (const slot of list) expect(slot).toEqual([]);
     mockShared().takeCellChunks.mockClear();
     const held = await open(bytes, 'held');
@@ -93,8 +94,8 @@ describe('the open from chunks', () => {
     mockShared().takeCellChunks.mockClear();
     const worker = await open(bytes, 'worker');
     expect(worker).toEqual(thread);
-    // (both sheets were taken as chunks, the filtered one too)
-    expect(mockShared().takeCellChunks.mock.results.map((r) => Array.isArray(r.value))).toEqual([true, true]);
+    // (the filtered sheet was taken as chunks; the other, a plain one, was built as its cells arrived)
+    expect(mockShared().takeCellChunks.mock.results.map((r) => Array.isArray(r.value))).toEqual([true]);
   });
 
   it('gives the same hidden rows for a filtered sheet whose file hid rows by a criterion (the filter reads the cells by key, from the map the open filled)', async () => {

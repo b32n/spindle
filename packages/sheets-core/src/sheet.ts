@@ -225,6 +225,15 @@ export class SheetImpl implements Sheet {
   // Stable ID helpers
   // ============================================
 
+  /** @internal The editor's open built the cells of this sheet as they came, in a sheet of its own: its cells and the ids of its rows and columns are this sheet's now (the other's are not used again). */
+  adoptCells(from: SheetImpl): void {
+    this.cells = from.cells;
+    this.rowOrder = from.rowOrder;
+    this.colOrder = from.colOrder;
+    this.rowIdToIndex = from.rowIdToIndex;
+    this.colIdToIndex = from.colIdToIndex;
+  }
+
   getRowId(row: number): string | undefined {
     return this.rowOrder.get(row);
   }

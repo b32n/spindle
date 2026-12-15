@@ -14,15 +14,15 @@ describe('the worker script', () => {
     const done = new Promise<void>((resolve) =>
       port1.on('message', (data: { type: string }) => {
         messages.push(data);
-        if (data.type === 'loss') port1.postMessage({ v: 2, type: 'go' });
+        if (data.type === 'loss') port1.postMessage({ v: 3, type: 'go' });
         if (data.type === 'done') resolve();
       })
     );
     self.self = Object.assign(port2, { onmessage: null as unknown });
     await import('./import-worker');
-    port1.postMessage({ v: 2, type: 'import', bytes: await smallBook(1, 2), options: { chunkCells: 10, scan: true, hold: true } });
+    port1.postMessage({ v: 3, type: 'import', bytes: await smallBook(1, 2), options: { chunkCells: 10, scan: true, hold: true } });
     await done;
-    expect(messages[0]).toEqual({ v: 2, type: 'ready', scan: true });
+    expect(messages[0]).toEqual({ v: 3, type: 'ready', scan: true });
     expect(messages.map((m) => m.type)).toEqual(['ready', 'scan', 'loss', 'begin', 'cells', 'sheet', 'done']);
     expect(messages.find((m) => m.type === 'loss')?.report).toEqual({ format: 'xlsx', items: [] });
     port1.close();

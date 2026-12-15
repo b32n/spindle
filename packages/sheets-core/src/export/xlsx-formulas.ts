@@ -230,3 +230,30 @@ export function usesMultiCellName(formula: string, multi: ReadonlySet<string>): 
   }
   return tokens.some((t, i) => t.kind === 'ident' && multi.has(foldDefinedName(t.text)) && !(tokens[i + 1]?.kind === 'op' && (tokens[i + 1] as { text: string }).text === '('));
 }
+
+/** What the model makes of a file's formula (`modelFormula`). */
+export interface ModelFormula {
+  /** The text the cell holds, with its `=`. */
+  formula: string;
+  /** The engine cannot evaluate it (or its `@` would pass the parser's limit): the text is the file's own and the cell keeps the result the file saved. */
+  cachedOnly: boolean;
+  /** The text with its `@` would pass the parser's limit (`cachedOnly` as well). */
+  limited: boolean;
+  /** A legacy formula that uses a name that can be a range, with a saved result: the engine's result is held to it once evaluated. */
+  named: boolean;
+}
+
+/**
+ * The formula of a cell as the model keeps it: the editor's form of the text (no `_xlfn.` and friends) when the engine can evaluate it, else the file's text as it is. A formula without the array mark is a
+ * legacy one: a multi-cell range it uses as an operand is intersected, as Excel does. One function for the open of a sheet's cells and for the build that holds them back, so the two cannot differ.
+ */
+export function modelFormula(raw: string, array: boolean, value: unknown, fromFile: (formula: string) => string, usable: ReadonlySet<string>, multi: ReadonlySet<string>): ModelFormula {
+  const text = fromFile(raw);
+  if (!isFormulaEvaluable(text, usable)) return { formula: `=${raw}`, cachedOnly: true, limited: false, named: false };
+  let overLimit = false;
+  const formula = `=${array ? text : withImplicitIntersection(text, multi, () => (overLimit = true))}`;
+  // (with its `@` the text would pass the parser's limit: the formula is kept as saved, like one over the limit as it is)
+  if (overLimit) return { formula: `=${raw}`, cachedOnly: true, limited: true, named: false };
+  // (a legacy formula that uses a name that can be a range, in a call too: `ROUND(Col,0)`, is held to the result the file saved once the engine has evaluated it)
+  return { formula, cachedOnly: false, limited: false, named: !array && value != null && usesMultiCellName(text, multi) };
+}
