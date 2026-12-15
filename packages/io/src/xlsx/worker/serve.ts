@@ -33,7 +33,7 @@ export interface ServeHooks {
 
 /**
  * Serve import requests on `port` (the worker side of the protocol, `protocol.ts`): one `import` request is read with the same reader and the same limits as
- * `importXlsx` (it is the same function), each finished sheet is posted as it is read, its cells let go as they are queued, so the worker holds one sheet's cells at a time and less as it sends,
+ * `importXlsx` (it is the same function), the cells of a sheet are posted in chunks while the sheet is scanned (the scan waits where the page is behind), so the worker holds the one chunk it is filling and the row and column of each cell it has sent, not the sheet,
  * and the outcome is `done` or `error`. Before the read the request may ask for the loss scan (`hooks.scan`): its report is posted as `loss`, and with `hold` the worker waits for `go`.
  * The cells go out at most `credit` chunks ahead of what the page has acknowledged. Never throws: whatever goes wrong is an `error` message with an `ImportError`'s code. A second
  * request on the same port is answered with an error (a worker takes one file; the caller terminates it after).

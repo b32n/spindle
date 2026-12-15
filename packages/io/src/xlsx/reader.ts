@@ -25,9 +25,10 @@ export interface ImportXlsxOptions {
 }
 
 /**
- * Where the cells of a sheet go when it is finished (the worker, S20): called with the sheet's place among the sheets read and its cells, which the
- * reader then lets go (the sheet in `sheets` keeps an empty `cells` map in the same place). The rest of a sheet is only final when the package has been read
- * (the kept content gives a sheet its `sheetId` last), so the sheets themselves are the result's, without cells, and the reader holds one sheet's cells at a time.
+ * Where the cells of a sheet go (the worker, S20). With a `stream` the reader gives the cells in chunks while it scans the sheet, waiting where the sink asks it to, and tells the sink afterwards
+ * what the sheet's own map would have done to the cells it has been given (`stream-cells.ts`: patches by ordinal), so the reader holds the chunk it is filling, not the sheet. With `cells` the
+ * sink is called with a finished sheet's place among the sheets read and its cells, which the reader then lets go. In both the sheet in `sheets` keeps an empty `cells` map in the same place: the rest of a sheet is only
+ * final when the package has been read (the kept content gives a sheet its `sheetId` last), so the sheets themselves are the result's, without cells.
  */
 export type SheetSink = {
   /** The most worksheets that will be read (an upper bound: a repeated part is skipped), before the first. */
