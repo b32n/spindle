@@ -1,7 +1,11 @@
 import { createHash } from 'node:crypto';
 import * as io from '@b32nio/spindle-io/xlsx';
 import { channelWorker } from '../../../io/src/xlsx/worker/test-support';
+import type { SpreadsheetCell } from '@b32nio/spindle-shared/export/xlsx';
+import type { SheetImpl } from '../sheet';
 import type { Cell } from '../types';
+import { BlockedMap } from '@b32nio/spindle-shared';
+import { SLICE_CELLS } from '../slices';
 import { WorkbookImpl } from '../workbook';
 import { HOLD_CELLS } from './xlsx-internal';
 import { exportToXlsx, importFromXlsx } from './xlsx';
@@ -83,15 +87,63 @@ describe('the open from chunks', () => {
     expect(thread.sizes).toEqual([[1000, 100], [1501, 131]]);
   });
 
-  it('is the same model when the sheet has a filter (its cells are read again by the filter, so the map is made and the chunks are not taken)', async () => {
+  it('is the same model when the sheet has a filter (its cells are read again by the filter, so they go into its map as the chunks are taken)', async () => {
     const bytes = await styled(60, (wb) => wb.getSheet().setAutoFilter({ startRow: 0, startCol: 0, endRow: 59, endCol: 3 }));
     const thread = await open(bytes, 'thread');
     mockShared().takeCellChunks.mockClear();
     const worker = await open(bytes, 'worker');
     expect(worker).toEqual(thread);
-    // (the first sheet has the filter and its cells are not asked for as chunks; the second sheet's are)
-    const taken = mockShared().takeCellChunks.mock.results.map((r) => Array.isArray(r.value));
-    expect(taken).toEqual([true]);
+    // (both sheets were taken as chunks, the filtered one too)
+    expect(mockShared().takeCellChunks.mock.results.map((r) => Array.isArray(r.value))).toEqual([true, true]);
+  });
+
+  it('gives the same hidden rows for a filtered sheet whose file hid rows by a criterion (the filter reads the cells by key, from the map the open filled)', async () => {
+    // 40 data rows, 'a' and 'b' by turns; the file's filter keeps 'a', the file hid the 'b' rows (the filter explains them) and rows 1 and 39, 'a' rows (the filter does not: they stay hidden by hand)
+    const cells = new Map<string, SpreadsheetCell>();
+    const hiddenRows = new Set<number>();
+    for (let r = 0; r <= 40; r++) {
+      cells.set(`${r}:0`, { value: r === 0 ? 'H' : r % 2 ? 'a' : 'b' });
+      cells.set(`${r}:1`, { value: r });
+      if (r === 1 || r === 39 || (r > 0 && r % 2 === 0)) hiddenRows.add(r);
+    }
+    const bytes = await io.exportXlsx({ sheets: [{ name: 'Data', cells, hiddenRows, autoFilter: { range: { startRow: 0, startCol: 0, endRow: 40, endCol: 1 }, columns: [{ column: 0, criteria: { kind: 'values', values: ['a'] } }] } }] });
+    const hidden = async (mode: 'thread' | 'worker'): Promise<boolean[]> => {
+      const wb = new WorkbookImpl('w', 'W');
+      const base = mode === 'thread' ? {} : { createWorker: () => channelWorker((port) => io.serveImport(port, importWorkerHooks(io))), transferBytes: true, chunkCells: 7 };
+      await importFromXlsx(bytes.slice(), wb, { sliceMs: 0, ...base });
+      const sheet = wb.getSheet() as SheetImpl;
+      return Array.from({ length: 41 }, (_, r) => sheet.isRowHidden(r));
+    };
+    const thread = await hidden('thread');
+    expect(await hidden('worker')).toEqual(thread);
+    // (only rows 1 and 39 are hidden by hand: it takes the cell under the criterion to tell them from the 'b' rows, which the filter hides itself; row 39 is in a late chunk)
+    expect(thread.map((hiddenRow, r) => (hiddenRow ? r : -1)).filter((r) => r >= 0)).toEqual([1, 39]);
+  });
+
+  it('puts the cells of a filtered sheet in its map as it builds, a chunk of the open at a time: no task of the page makes the whole map (L10, the longest task)', async () => {
+    const rows = 4000;
+    const bytes = await styled(rows, (wb) => wb.getSheet().setAutoFilter({ startRow: 0, startCol: 0, endRow: rows - 1, endCol: 3 }));
+    const set = jest.spyOn(BlockedMap.prototype, 'set');
+    // (the inserts between two turns of the event loop: the work of one task of the page, by count and not by the clock)
+    let longest = 0;
+    let last = 0;
+    let ticking = true;
+    const tick = (): void => {
+      longest = Math.max(longest, set.mock.calls.length - last);
+      last = set.mock.calls.length;
+      if (ticking) setImmediate(tick);
+    };
+    setImmediate(tick);
+    try {
+      await open(bytes, 'worker');
+    } finally {
+      ticking = false;
+      tick();
+      set.mockRestore();
+    }
+    // the filtered sheet has 4 cells a row (about 16,000): the whole map in one task would be that many inserts; the bound is a few slices
+    expect(last).toBeGreaterThan(rows * 4);
+    expect(longest).toBeLessThanOrEqual(4 * SLICE_CELLS);
   });
 
   it('is the same model for a sheet with no cells and for a workbook of cells in many chunks of one', async () => {

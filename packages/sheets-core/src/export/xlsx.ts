@@ -863,12 +863,14 @@ function* toSheetData(
   let limited = 0;
   // (a cell is a turn of the loop and a formula, which is parsed to see whether the engine can calculate it, about sixteen: the slice is cut by that weight)
   let weight = 0;
-  const consume = letGo && sheet.autoFilter === undefined;
+  const hasFilter = sheet.autoFilter !== undefined;
+  const consume = letGo && !hasFilter;
   // (the row and column of the key being converted: one object for the sheet, not one array and two numbers for each cell)
   const at = { row: 0, col: 0 };
 
-  // (a sheet the worker handed over in chunks is read from them, one chunk at a time, and each is let go when it is done; any other sheet is its map, a key let go as its cell is made)
-  const chunks = consume ? takeCellChunks(sheet) : undefined;
+  // (a sheet the worker handed over in chunks is read from them, one chunk at a time, and each is let go when it is done; any other sheet is its map, a key let go as its cell is made;
+  // a sheet with a filter is read by key below, so its map is filled in this loop, a slice of it at a time, and not made whole by the first read of `sheet.cells`)
+  const chunks = letGo ? takeCellChunks(sheet) : undefined;
   const groups: Array<Iterable<[string, SpreadsheetCell]>> = chunks ?? [sheet.cells];
   for (let g = 0; g < groups.length; g++) {
     for (const [key, spreadsheetCell] of groups[g]) {
@@ -926,6 +928,7 @@ function* toSheetData(
         if (formatId) cell.formatId = formatId;
       }
       cells.push({ key, cell });
+      if (hasFilter && chunks !== undefined) sheet.cells.set(key, spreadsheetCell);
       // (the file's cell is not needed again: it is let go as the editor's is made, so the two are not held whole together; a sheet with a filter keeps them, the filter reads them below)
       if (consume && chunks === undefined) sheet.cells.delete(key);
     }
