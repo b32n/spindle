@@ -3,7 +3,7 @@ import { importXlsxInto, type SheetSink } from '../reader';
 import { importXlsxInWorker, type ImportWorker } from './client';
 import { PROTOCOL_VERSION, type WorkerMessage } from './protocol';
 import { serveImport, type WorkerPort } from './serve';
-import { book, merges, run } from './stream-support';
+import { book, links, merges, num, rowOf, run } from './stream-support';
 import { channelWorker } from './test-support';
 
 // The flow of the streamed read: the reader waits for the sink, the worker stays within its credit and holds one chunk, an error in the middle leaves no partial result,
@@ -305,5 +305,76 @@ describe('a page that says go before the worker waits for it', () => {
     }
     await finished;
     expect(posted.some((m) => m.type === 'loss')).toBe(true);
+  });
+});
+
+describe('a worker that sends patches the protocol does not allow', () => {
+  /** The page's outcome when the worker's `patch` messages are changed by `change` (which returns the messages to post instead). */
+  async function outcomeOf(bytes: Uint8Array, change: (message: { patch: { kind: string; [key: string]: unknown } }, seen: number) => unknown[]): Promise<unknown> {
+    let seen = 0;
+    const worker = channelWorker((p) => {
+      const post = p.postMessage.bind(p);
+      p.postMessage = (message) => {
+        if ((message as { type: string }).type === 'patch') for (const m of change(message as never, seen++)) post(m);
+        else post(message);
+      };
+      serveImport(p);
+    });
+    return importXlsxInWorker(bytes, { createWorker: () => worker, chunkCells: 4, credit: 100 }).catch((e: unknown) => e);
+  }
+  const refusedFor = (error: unknown): string => {
+    expect(error).toBeInstanceOf(ImportError);
+    expect((error as ImportError).code).toBe('worker-failed');
+    return (error as ImportError).message;
+  };
+
+  it('passes the patches of a legitimate stream through the same hook unchanged', async () => {
+    const bytes = await book({ sheets: [{ data: run(40) + rowOf(11, num(0, 1, 'again')), tail: merges('A1:D3'), links: { rId1: 'https://example.com/a' } }] });
+    const result = await outcomeOf(bytes, (m) => [m]);
+    expect(result).toHaveProperty('sheets');
+  });
+
+  it('refuses a patch of more entries than the chunk the page asked for: the worker is told chunkCells and the page holds it to it', async () => {
+    const bytes = await book({ sheets: [{ data: run(40), tail: merges('A1:D6') }] });
+    let first: { patch: { ordinals: number[] } } | undefined;
+    const error = await outcomeOf(bytes, (m, n) => {
+      const patch = m as unknown as { patch: { ordinals: number[] } };
+      if (n === 0) {
+        first = patch;
+        return [];
+      }
+      if (n === 1) patch.patch.ordinals = [...(first as { patch: { ordinals: number[] } }).patch.ordinals, ...patch.patch.ordinals];
+      return [m];
+    });
+    expect(refusedFor(error)).toContain('a patch with more entries than a chunk');
+  });
+
+  it('refuses a replace patch sent twice', async () => {
+    const bytes = await book({ sheets: [{ data: run(20) + rowOf(6, num(0, 1, 'again')) }] });
+    const error = await outcomeOf(bytes, (m) => [m, m]);
+    expect(refusedFor(error)).toContain('replaces a cell twice');
+  });
+
+  it('refuses a link patch sent twice', async () => {
+    const bytes = await book({ sheets: [{ data: run(20), tail: links(['A1:D3', 'r:id="rId1"']), links: { rId1: 'https://example.com/a' } }] });
+    const error = await outcomeOf(bytes, (m) => [m, m]);
+    expect(refusedFor(error)).toContain('links a cell twice');
+  });
+
+  it('refuses a replace patch that comes after the drops', async () => {
+    const bytes = await book({ sheets: [{ data: run(20) + rowOf(6, num(0, 1, 'again')), tail: merges('A3:D4') }] });
+    const kept: unknown[] = [];
+    const error = await outcomeOf(bytes, (m) => {
+      if (m.patch.kind === 'replace') {
+        kept.push(m);
+        return [];
+      }
+      return [m];
+    });
+    // (the replace is held back and sent after the drops by the last message)
+    expect(kept.length).toBeGreaterThan(0);
+    expect(error).toHaveProperty('sheets');
+    const late = await outcomeOf(bytes, (m) => (m.patch.kind === 'drop' ? [m, ...kept] : [m]));
+    expect(refusedFor(late)).toContain('may be dropped already');
   });
 });

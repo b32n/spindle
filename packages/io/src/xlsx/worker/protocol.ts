@@ -20,7 +20,8 @@ import type { ImportLimits } from '../../common/safe-zip';
 //                               read (the worker holds one chunk of it, never the sheet), a key at most once for a sheet
 //                    `patch`    a change to cells of the sheet whose chunks have been sent (the reader's merges, links and repeated cell references are known only when the sheet has been read):
 //                               `replace` cells by ordinal (the place of a cell among the cells sent, from 0), `drop` cells by ordinal, `link` cells by ordinal; sent after the cells they
-//                               name and before the last chunk of the sheet (which holds no cell they name), at most `chunkCells` entries each
+//                               name and before the last chunk of the sheet (which holds no cell they name), at most `chunkCells` entries each; the page holds a patch to that (`assemble.ts`): a cell is replaced, or
+//                               linked, once, `replace` and `link` come before the first `drop`, and a cell that was linked is not dropped
 //                    `sheet`    one worksheet without its cells (`sheet.cells` is an empty `Map`) and how many cells it had (`cellCount`); all of them come after
 //                               the last `cells`, because a sheet is final only when the whole package has been read (the kept content gives it its `sheetId` last)
 //                    `done`     everything that is not a sheet (workbook, styles, strings, theme, warnings, loss, kept parts) and the totals
