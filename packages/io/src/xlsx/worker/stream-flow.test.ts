@@ -78,6 +78,21 @@ describe('the reader and its stream sink', () => {
     expect(log).toEqual(['begin 1', 'chunk 0 4', 'chunk 0 4', 'end 0 8']);
   });
 
+  it('does not read a cell twice when the last chunk is held back: a sheet of exactly the cell limit is not cut', async () => {
+    const bytes = await book({ sheets: [{ data: run(8) }] });
+    const gates: Array<() => void> = [];
+    const { sink, log } = recording((what) => (what === 'chunk' ? new Promise<void>((resolve) => gates.push(resolve)) : undefined));
+    const finished = importXlsxInto(bytes, { limits: { maxTotalCells: 8 } }, sink);
+    await settled(() => log.length >= 2);
+    gates.shift()?.();
+    await settled(() => log.length >= 3);
+    gates.shift()?.();
+    const result = await finished;
+    expect(log.slice(-1)).toEqual(['end 0 8']);
+    expect(result.limitLoss).toEqual([]);
+    expect(result.warnings).toEqual([]);
+  });
+
   it('waits for a patch and for the last chunk too', async () => {
     const bytes = await book({ sheets: [{ data: run(10), tail: merges('A1:B2') }] });
     const gates: Array<() => void> = [];

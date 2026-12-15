@@ -152,6 +152,21 @@ describe('StreamedCells: a cell reference that comes again', () => {
   });
 });
 
+describe('StreamedCells: positions', () => {
+  it('tells apart two positions whose row and column add up alike (the last column of a row and the first of the next)', () => {
+    const rec = recorder(100);
+    const t = new StreamedCells(rec.stream);
+    t.add(1, 0, cell('a'));
+    t.add(0, 16_383, cell('b'));
+    expect(t.count).toBe(2);
+    t.add(0, 16_383, cell('c'));
+    t.add(1, 0, cell('d'));
+    expect(t.count).toBe(2);
+    finish(t, undefined);
+    expect(rec.chunks.flat().map(([k, c]) => [k, c.value])).toEqual([['1:0', 'd'], ['0:16383', 'c']]);
+  });
+});
+
 describe('StreamedCells: merges and links', () => {
   /** 3 rows of 3 cells, chunks of 4: ordinal = row * 3 + column. */
   const grid = (chunkCells: number): { rec: Rec; t: StreamedCells } => {
