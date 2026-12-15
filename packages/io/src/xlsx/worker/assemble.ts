@@ -2,7 +2,9 @@ import { BlockedMap, holdCellChunks, type CellChunk } from '@b32nio/spindle-shar
 import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
 import { StringRestorer } from './intern';
-import { isCount, isMap, type BeginMessage, type CellsMessage, type DoneMessage, type SheetMessage, type StringsMessage } from './protocol';
+import type { SpreadsheetLink } from '@b32nio/spindle-shared/export/xlsx';
+import { copyOf } from '../read/stream-cells';
+import { isCount, isMap, MAX_CHUNK_CELLS, type BeginMessage, type CellsMessage, type DoneMessage, type PatchMessage, type SheetMessage, type StringsMessage } from './protocol';
 
 /** A message that breaks the protocol (out of order, the wrong shape or counts that do not add up): the worker is not to be trusted, so the import fails (`worker-failed`). */
 const broken = (what: string): ImportError => new ImportError('worker-failed', `The import worker sent something unexpected (${what}).`);
@@ -12,25 +14,67 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 /** The most digits of a key's row or column that are read exactly (a number of 15 digits is below 2^53). */
 const MAX_KEY_DIGITS = 15;
 
+/** The most work (`ResultAssembler.patchWork`) one `patch` message may cost the page, for patches of at most `chunkCells` entries (the bound `SheetCells` documents). */
+export const patchWorkBound = (chunkCells: number): number => chunkCells + chunkCells * (chunkCells + 1);
+
 /**
  * The cells of one sheet as they arrive: the chunks, kept as they are, and what tells that no key came twice. A cell's key is `row:col` and the
  * reader makes them in the order of the file, so keys that come in strictly rising order (row, then column, as numbers) cannot repeat, and that is all
  * that is checked for as long as it holds. At the first key that does not (out of order, or not two plain numbers) the keys so far are put in a
  * set, and every key after is added to it: the count of the sheet is then the size of the set, as it was the size of the map the cells were put in.
+ *
+ * The patches of the worker are applied as each one arrives, and each costs work in proportion to what it names, never to the sheet (the page must not
+ * stop for the length of a million drops): a `replace` or `link` is a binary search and a write for each entry; a `drop` takes its cells out of the chunks
+ * that hold them, each of those chunks once (the cells after the first one dropped move up), and lets go of a chunk it empties. `work` counts what the
+ * patches touched (each entry, each cell moved or looked at, each search); one patch is at most `limit` entries and touches at most `limit` chunks of the
+ * cells they hold, so the work of one patch is at most `limit + limit * (chunk size + 1)`, and about `3 * limit` when the cells dropped are in order next
+ * to each other (a merge covers a block of cells).
+ *
+ * What the protocol allows in a patch is checked here, not trusted (`patch` says which rule a patch broke): at most `limit` (`chunkCells`) entries; a
+ * cell replaced, or linked, once; no `replace` or `link` after the first `drop` (the reader makes them first, over the cells it keeps or drops); no
+ * `drop` of a cell that has been given a link (the reader links the cells that stay). So the entries of each kind are never more than the cells received.
  */
 class SheetCells {
   readonly chunks: Array<CellChunk<SpreadsheetCell>> = [];
+  /** The ordinal of the first cell of each chunk (the ordinals are those the cells had when they came: dropping cells does not renumber them). */
+  private readonly starts: number[] = [];
   private received = 0;
+  /** How many cells the drops have taken out. */
+  private gone = 0;
+  /** The last ordinal dropped (the next drop is above it), and the chunk it was in with the number of cells taken out of that chunk so far. */
+  private lastDropped = -1;
+  private cursor = -1;
+  private removed = 0;
+  /** What each cell has had done to it (1: replaced, 2: linked), for the cells that a patch named. */
+  private marks = new Uint8Array(0);
   private row = -1;
   private col = -1;
   private seen: Set<string> | undefined;
+  /** What the patches have touched since `takeWork` (see above). */
+  private work = 0;
+
+  /** `limit`: the most entries in one patch (`chunkCells`). */
+  constructor(private readonly limit: number) {}
 
   /** How many different keys there are. */
   get distinct(): number {
-    return this.seen === undefined ? this.received : this.seen.size;
+    return this.seen === undefined ? this.received - this.gone : this.seen.size;
+  }
+
+  /** The work done since the last call. */
+  takeWork(): number {
+    const work = this.work;
+    this.work = 0;
+    return work;
+  }
+
+  /** How many cells the patches have dropped. */
+  get dropped(): number {
+    return this.gone;
   }
 
   add(entries: CellChunk<SpreadsheetCell>): void {
+    this.starts.push(this.received);
     for (let i = 0; i < entries.length; i++) {
       const key = entries[i][0];
       if (this.seen !== undefined) this.seen.add(key);
@@ -43,6 +87,132 @@ class SheetCells {
     }
     this.received += entries.length;
     this.chunks.push(entries);
+  }
+
+  /** The index of the chunk that has the cell with the ordinal `ordinal` (a whole number below `received`). */
+  private chunkOf(ordinal: number): number {
+    this.work++;
+    let low = 0;
+    let high = this.starts.length - 1;
+    while (low < high) {
+      const mid = (low + high + 1) >> 1;
+      if (this.starts[mid] <= ordinal) low = mid;
+      else high = mid - 1;
+    }
+    return low;
+  }
+
+  /** The cell with the ordinal `ordinal` (a whole number below `received`, and not dropped: nothing is dropped while a `replace` or `link` is applied): its pair. */
+  private pairAt(ordinal: number): [string, SpreadsheetCell] {
+    const at = this.chunkOf(ordinal);
+    return this.chunks[at][ordinal - this.starts[at]];
+  }
+
+  /** Notes that `ordinal` has had `what` done to it; whether it had already. */
+  private again(ordinal: number, what: 1 | 2): boolean {
+    if (ordinal >= this.marks.length) {
+      const grown = new Uint8Array(Math.max(this.received, this.marks.length * 2));
+      grown.set(this.marks);
+      this.marks = grown;
+    }
+    const had = (this.marks[ordinal] & what) !== 0;
+    this.marks[ordinal] |= what;
+    return had;
+  }
+
+  /** Makes a change of the worker's to cells already received: `undefined`, or the rule the patch broke (a shape that is wrong, an ordinal outside the cells, ordinals out of order, more entries than a chunk, a cell patched twice or out of turn). */
+  patch(patch: unknown): string | undefined {
+    if (!isObject(patch)) return 'a patch that is not an object';
+    if (patch.kind === 'replace') {
+      if (!Array.isArray(patch.entries)) return 'a patch of a kind that is not valid';
+      if (patch.entries.length > this.limit) return 'a patch with more entries than a chunk';
+      if (this.cursor >= 0) return 'a patch for cells that may be dropped already';
+      for (const entry of patch.entries) {
+        if (!Array.isArray(entry) || entry.length !== 2 || !this.known(entry[0]) || !isObject(entry[1])) return 'a patch of a kind that is not valid';
+        if (this.again(entry[0], 1)) return 'a patch that replaces a cell twice';
+      }
+      this.work += patch.entries.length;
+      for (const [ordinal, cell] of patch.entries as Array<[number, SpreadsheetCell]>) this.pairAt(ordinal)[1] = cell;
+      return undefined;
+    }
+    if (patch.kind === 'link') {
+      const { ordinals, values } = patch;
+      if (!Array.isArray(ordinals) || !Array.isArray(values) || ordinals.length !== values.length) return 'a patch of a kind that is not valid';
+      if (ordinals.length > this.limit) return 'a patch with more entries than a chunk';
+      if (this.cursor >= 0) return 'a patch for cells that may be dropped already';
+      if (!ordinals.every((o) => this.known(o)) || !values.every((v) => typeof v === 'string' || isObject(v))) return 'a patch of a kind that is not valid';
+      for (const ordinal of ordinals as number[]) if (this.again(ordinal, 2)) return 'a patch that links a cell twice';
+      this.work += ordinals.length;
+      ordinals.forEach((ordinal: number, i) => {
+        this.pairAt(ordinal)[1].hyperlink = copyOf(values[i] as string | SpreadsheetLink);
+      });
+      return undefined;
+    }
+    if (patch.kind === 'drop') {
+      const { ordinals } = patch;
+      if (!Array.isArray(ordinals)) return 'a patch of a kind that is not valid';
+      if (ordinals.length > this.limit) return 'a patch with more entries than a chunk';
+      let last = this.lastDropped;
+      for (const ordinal of ordinals) {
+        if (!this.known(ordinal) || ordinal <= last) return 'a patch that drops cells out of order';
+        if (this.marks[ordinal] !== undefined && (this.marks[ordinal] & 2) !== 0) return 'a patch that drops a cell that was linked';
+        last = ordinal;
+      }
+      this.drop(ordinals as number[]);
+      return undefined;
+    }
+    return 'a patch of a kind that is not valid';
+  }
+
+  private known(ordinal: unknown): ordinal is number {
+    return isCount(ordinal) && ordinal < this.received;
+  }
+
+  /** Takes the cells with these ordinals (rising, above the last dropped, below `received`) out of their chunks: each chunk once, the cells after the first one moving up. */
+  private drop(ordinals: number[]): void {
+    this.work += ordinals.length;
+    let at = this.cursor;
+    let removed = this.removed;
+    // the places in the chunk now (the cells taken out of it by earlier patches are not counted in them)
+    let places: number[] = [];
+    const take = (): void => {
+      if (places.length === 0) return;
+      const chunk = this.chunks[at];
+      let to = places[0];
+      let next = 0;
+      this.work += chunk.length - to;
+      for (let from = to; from < chunk.length; from++) {
+        if (next < places.length && places[next] === from) {
+          next++;
+          this.seen?.delete(chunk[from][0]);
+        } else chunk[to++] = chunk[from];
+      }
+      chunk.length = to;
+      removed += places.length;
+      places = [];
+    };
+    for (const ordinal of ordinals) {
+      if (at < 0 || (at + 1 < this.starts.length && ordinal >= this.starts[at + 1])) {
+        take();
+        at = this.chunkOf(ordinal);
+        removed = 0;
+      }
+      places.push(ordinal - this.starts[at] - removed);
+    }
+    take();
+    this.cursor = at;
+    this.removed = removed;
+    this.gone += ordinals.length;
+    if (ordinals.length > 0) this.lastDropped = ordinals[ordinals.length - 1];
+  }
+
+  /** Lets go of the chunks the drops have left empty (a pass over the chunks, not the cells). */
+  settle(): void {
+    if (this.gone === 0) return;
+    this.work += this.chunks.length;
+    const kept = this.chunks.filter((chunk) => chunk.length > 0);
+    this.chunks.length = 0;
+    for (const chunk of kept) this.chunks.push(chunk);
   }
 
   /** Whether `key` is `row:col`, two numbers of plain digits, after the last key in the order (row, then column); the last key is then this one. */
@@ -81,16 +251,28 @@ export class ResultAssembler {
   private readonly sheets: SpreadsheetSheet[] = [];
   private sheetsTotal: number | undefined;
   private received = 0;
+  /** Cells that the chunks have held (the cell limit is for these: a cell a merge drops was counted against it). */
+  private streamed = 0;
   /** Cells that sheet heads have claimed. */
   private claimed = 0;
   /** The sheet cells are for now (the index never goes down). */
   private current = 0;
   private finished = false;
+  /** The work of the patches of the sheets that are done (`patchWork`). */
+  private worked = 0;
   /** The long strings the worker sent once (`intern.ts`), put back wherever a message names one. */
   private readonly strings = new StringRestorer();
 
-  /** `maxCells`: the most cells the import may deliver over all sheets (the cell limit it ran with). */
-  constructor(private readonly maxCells: number) {}
+  /** `maxCells`: the most cells the import may deliver over all sheets (the cell limit it ran with). `chunkCells`: the cells in a chunk the worker was asked for, the most entries a patch may have. */
+  constructor(
+    private readonly maxCells: number,
+    private readonly chunkCells: number = MAX_CHUNK_CELLS
+  ) {}
+
+  /** What the patches have touched in all (each entry, each cell moved, each search): the page's cost of the worker's patches, in units it can bound per message (`SheetCells`). */
+  get patchWork(): number {
+    return this.worked;
+  }
 
   /** The sheet whose cells are arriving, or the number of sheets in all once their heads are here. */
   get sheetsDone(): number {
@@ -118,14 +300,26 @@ export class ResultAssembler {
     const { index, entries } = message;
     // a sheet's cells come once the zip is open (`begin`), for a sheet the workbook can have, never after a head, and never for an earlier sheet than the last
     if (this.sheetsTotal === undefined || this.sheets.length > 0 || !isCount(index) || index >= this.sheetsTotal || index < this.current || !Array.isArray(entries)) throw broken('cells');
-    if (this.received + entries.length > this.maxCells) throw broken('more cells than the import limit allows');
+    if (this.streamed + entries.length > this.maxCells) throw broken('more cells than the import limit allows');
     if (this.strings.restore(entries) === undefined) throw broken('a string that is not in the table');
     this.current = index;
     for (const entry of entries) {
       if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || !isObject(entry[1])) throw broken('a cell');
     }
-    (this.cells[index] ??= new SheetCells()).add(entries as unknown as CellChunk<SpreadsheetCell>);
+    (this.cells[index] ??= new SheetCells(this.chunkCells)).add(entries as unknown as CellChunk<SpreadsheetCell>);
     this.received += entries.length;
+    this.streamed += entries.length;
+  }
+
+  patch(message: PatchMessage): void {
+    const { index } = message;
+    // a patch names cells of the sheet whose cells are arriving, before the sheet's head
+    const held = this.cells[index];
+    if (this.sheetsTotal === undefined || this.sheets.length > 0 || index !== this.current || held === undefined) throw broken('patch');
+    if (this.strings.restore(message.patch) === undefined) throw broken('a string that is not in the table');
+    const refused = held.patch(message.patch);
+    this.worked += held.takeWork();
+    if (refused !== undefined) throw broken(refused);
   }
 
   sheet(message: SheetMessage): void {
@@ -135,6 +329,10 @@ export class ResultAssembler {
     if (this.strings.restore(message.sheet) === undefined) throw broken('a string that is not in the table');
     // (a key sent twice would leave the sheet with fewer cells than it declared)
     const held = this.cells[message.index];
+    // (the cells the worker dropped leave the cells received: they were counted when they came)
+    held?.settle();
+    this.received -= held?.dropped ?? 0;
+    this.worked += held?.takeWork() ?? 0;
     const distinct = held === undefined ? 0 : held.distinct;
     if (distinct !== message.cellCount) throw broken('a sheet whose cells are not the number it declared');
     // the head's own map is replaced by the cells, in the same place among its keys: held as the chunks they came in, and made a map when something reads them as one (`cell-chunks.ts`)

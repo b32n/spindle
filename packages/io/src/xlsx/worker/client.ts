@@ -193,7 +193,7 @@ const isMovable = (buffer: ArrayBufferLike): buffer is ArrayBuffer => Object.pro
 /** Run the import in `worker`. `'unavailable'` when it never started (an error or silence before its `ready`); every other failure is thrown. The worker is terminated before this settles. */
 function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promise<SpreadsheetImportResult | 'unavailable'> {
   return new Promise((resolve, reject) => {
-    const assembler = new ResultAssembler(resolveLimits(withMemoryBudget(o.reader).limits).maxTotalCells);
+    const assembler = new ResultAssembler(resolveLimits(withMemoryBudget(o.reader).limits).maxTotalCells, resolveChunkCells(o.chunkCells));
     const startMs = duration(o.startTimeoutMs, DEFAULT_START_TIMEOUT_MS);
     const stallMs = duration(o.stallTimeoutMs, DEFAULT_STALL_TIMEOUT_MS);
     let started = false;
@@ -359,6 +359,11 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
             type: 'ack',
             chunks: ++chunks,
           } satisfies AckMessage);
+          return;
+        case 'patch':
+          assembler.patch(message);
+          // (a patch is taken as a chunk is: the worker may send another)
+          worker.postMessage({ v: PROTOCOL_VERSION, type: 'ack', chunks: ++chunks } satisfies AckMessage);
           return;
         case 'sheet':
           assembler.sheet(message);

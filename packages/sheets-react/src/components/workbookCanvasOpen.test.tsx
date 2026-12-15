@@ -314,7 +314,7 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
           terminate: () => undefined,
           postMessage: () => void setTimeout(() => worker.onerror?.({ message: 'crashed' }), 5),
         };
-        setTimeout(() => worker.onmessage?.({ data: { v: 1, type: 'ready', scan: true } }), 0);
+        setTimeout(() => worker.onmessage?.({ data: { v: 2, type: 'ready', scan: true } }), 0);
         return worker;
       },
     });

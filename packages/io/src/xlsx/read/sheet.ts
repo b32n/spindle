@@ -25,7 +25,8 @@ import { LookCache, type CellLook } from './cell-style';
 import { countCover, indexCells, lastCover, sweepCover } from './cell-ranges';
 import { MAX_COL, MAX_ROW, parseCellRef, parseRangeRef, type RangeBounds } from './cell-ref';
 import { readColor, type ColorContext } from './colors';
-import { namespaceOf, scanXml, type SaxAttrs } from './sax';
+import { namespaceOf, scanXml, type SaxAttrs, type SaxHandler, type ScanCursor } from './sax';
+import { copyOf, StreamedCells, type CellStream } from './stream-cells';
 import { CfReader } from './conditional-format';
 import { DvReader } from './data-validation';
 import { parseTree } from './tree';
@@ -94,6 +95,8 @@ export interface SheetContext {
   warnSheet?: (message: string) => void;
   /** Receives what the sheet reader leaves out of the content it keeps as written (a repeated element: S15). */
   dropped?: (what: XlsxOpaqueDropped) => void;
+  /** Where the cells go as they are read (the worker's reader): the sheet then has no cells of its own, and `readSheetStreamed` is how it is read. */
+  stream?: CellStream;
 }
 
 /**
@@ -436,6 +439,23 @@ const SMALL = new Set(['sheetPr', 'dimension', 'sheetViews', 'sheetFormatPr']);
 
 /** Read one worksheet part. `text` is the part's text (`undefined` when it could not be read: an empty sheet and a warning from the package). */
 export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: SheetContext): SpreadsheetSheet {
+  // (a read with no stream never waits: it is done at the first step)
+  return readSheetSteps(text, ref, { ...ctx, stream: undefined }).next().value as SpreadsheetSheet;
+}
+
+/**
+ * `readSheet` with the cells given to `ctx.stream` as they are read (chunks, then the patches the sheet's own map would have made, `stream-cells.ts`), the scan waiting for the stream when it asks to.
+ * The sheet has the same content and the same order of warnings and losses as `readSheet`'s, with an empty `cells` map.
+ */
+export async function readSheetStreamed(text: string | undefined, ref: XlsxSheetRef, ctx: SheetContext & { stream: CellStream }): Promise<SpreadsheetSheet> {
+  const steps = readSheetSteps(text, ref, ctx);
+  for (let step = steps.next(); ; step = steps.next()) {
+    if (step.done) return step.value;
+    await step.value;
+  }
+}
+
+function* readSheetSteps(text: string | undefined, ref: XlsxSheetRef, ctx: SheetContext): Generator<Promise<void>, SpreadsheetSheet> {
   const { styles, sharedStrings } = ctx;
   const formulaBudget = ctx.maxSheetFormulaChars ?? DEFAULT_IMPORT_LIMITS.maxSheetFormulaChars;
   const budget = ctx.budget ?? readBudget(DEFAULT_IMPORT_LIMITS);
@@ -443,6 +463,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   // the file's own text (the sheet's name, a cell's address or value) is quoted in warnings shortened: a warning must not grow with it
   const label = abbreviate(name);
   const cells = new Map<string, SpreadsheetCell>();
+  const streamed = ctx.stream === undefined ? undefined : new StreamedCells(ctx.stream);
   const formats = ctx.formats ?? readFormats(styles, budget, ctx.warn);
   const masters = new Map<string, Master>();
   const rowInfo = new Map<number, XlsxRowInfo>();
@@ -620,7 +641,8 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     if (attrs.s !== undefined && look !== undefined) out.styleIndex = styleIndex as number;
     if (sharedIndex !== undefined) out.sharedString = sharedIndex;
     if (info !== undefined) out.formulaInfo = info;
-    cells.set(`${row}:${col}`, out);
+    if (streamed === undefined) cells.set(`${row}:${col}`, out);
+    else streamed.add(row, col, out);
     if (row > maxRow) maxRow = row;
     if (col > maxCol) maxCol = col;
   };
@@ -651,10 +673,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
     keptFragments.push({ element, xml: standalone(flat((text as string).slice(at, end)), rootDeclared) });
   };
 
-  const wellFormed =
-    text === undefined
-      ? true
-      : scanXml(text, {
+  const handler: SaxHandler = {
           open(tag, attrs, selfClosing, start, end, scope, qname) {
             depth++;
             if (depth === 1) rootDeclared = declaredIn(scope);
@@ -845,14 +864,29 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
             else if (top === 'conditionalFormatting' && cf !== undefined) cf.text(chunk);
             else if (top === 'dataValidations' && dv !== undefined) dv.text(chunk);
           },
-          halted: () => truncated || scanCut,
-        });
+          halted: () => truncated || scanCut || streamed?.waiting !== undefined,
+        };
+  const cursor: ScanCursor = {};
+  let wellFormed = true;
+  if (text !== undefined) {
+    for (;;) {
+      wellFormed = scanXml(text, handler, undefined, cursor);
+      const waiting = streamed?.waiting;
+      if (waiting !== undefined) {
+        // (the stream is not ready for more cells: the scan goes on when it is)
+        yield waiting;
+        (streamed as StreamedCells).waiting = undefined;
+      }
+      // (a scan that was not halted has read to its end: a sheet cut off right after a cell, or at the last `</c>`, ends while the chunk that cell filled is held, and a scan from the old place would read the cells again and spend the budget twice)
+      if (waiting === undefined || cursor.halted !== true) break;
+    }
+  }
   if (truncated || scanCut) budget.cuts++;
   if (truncated) {
-    if (budget.loss.add('cells', name)) ctx.warn(`${label}: the workbook has more cells than the import limit allows (maxTotalCells, ${budget.limits.maxTotalCells}; raise it with the limits option); the rest of this sheet, and of the sheets after it, was not read (${cells.size} cells kept here).`);
+    if (budget.loss.add('cells', name)) ctx.warn(`${label}: the workbook has more cells than the import limit allows (maxTotalCells, ${budget.limits.maxTotalCells}; raise it with the limits option); the rest of this sheet, and of the sheets after it, was not read (${streamed?.count ?? cells.size} cells kept here).`);
   }
   if (scanCut) {
-    if (budget.loss.add('scan', name)) ctx.warn(`${label}: the workbook has more cell, row and column elements than the import limit allows (maxScannedElements, ${budget.limits.maxScannedElements}; raise it with the limits option); the rest of this sheet, and of the sheets after it, was not read (${cells.size} cells kept here).`);
+    if (budget.loss.add('scan', name)) ctx.warn(`${label}: the workbook has more cell, row and column elements than the import limit allows (maxScannedElements, ${budget.limits.maxScannedElements}; raise it with the limits option); the rest of this sheet, and of the sheets after it, was not read (${streamed?.count ?? cells.size} cells kept here).`);
   }
   cf?.finish();
   dv?.finish();
@@ -861,7 +895,7 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   if (columnsLeftOut > 0 && budget.loss.add('columns', name, columnsLeftOut)) ctx.warn(`${label}: ${columnsLeftOut} column range(s) were left out (the limit is ${MAX_COLS} per sheet and maxColumns, ${budget.limits.maxColumns}, for the workbook); the other sheets that lose some are counted in the import report.`);
   if (!wellFormed) {
     // a cell cut off by the damage is not kept: its value may be partial
-    ctx.warn(`The sheet "${label}" is not well-formed XML; it was read as far as the damage (${cells.size} cells).`);
+    ctx.warn(`The sheet "${label}" is not well-formed XML; it was read as far as the damage (${streamed?.count ?? cells.size} cells).`);
   }
   if (cellWarnings > MAX_CELL_WARNINGS) ctx.warn(`${label}: ${cellWarnings - MAX_CELL_WARNINGS} more cell warnings were left out.`);
   if (formulasTooLong + formulasOverBudget > 0) {
@@ -883,18 +917,31 @@ export function readSheet(text: string | undefined, ref: XlsxSheetRef, ctx: Shee
   if (linksLeftOut > 0) ctx.warn(`${label}: ${linksLeftOut} hyperlink(s) were left out (the limit is ${MAX_HYPERLINKS} per sheet and maxRanges for the workbook).`);
   const views = readViews(trees.get('sheetViews'));
 
-  if (dropMergeCovered(cells, merges) > 0) {
-    // the extent is that of the cells kept
-    maxRow = 0;
-    maxCol = 0;
-    for (const key of cells.keys()) {
-      const i = key.indexOf(':');
-      maxRow = Math.max(maxRow, Number(key.slice(0, i)));
-      maxCol = Math.max(maxCol, Number(key.slice(i + 1)));
-    }
-  }
   const refused = new Map<LinkRefusal, number>();
-  applyHyperlinks(cells, hyperlinks, (reason) => refused.set(reason, (refused.get(reason) ?? 0) + 1));
+  const refuse = (reason: LinkRefusal): void => void refused.set(reason, (refused.get(reason) ?? 0) + 1);
+  if (streamed === undefined) {
+    if (dropMergeCovered(cells, merges) > 0) {
+      // the extent is that of the cells kept
+      maxRow = 0;
+      maxCol = 0;
+      for (const key of cells.keys()) {
+        const i = key.indexOf(':');
+        maxRow = Math.max(maxRow, Number(key.slice(0, i)));
+        maxCol = Math.max(maxCol, Number(key.slice(i + 1)));
+      }
+    }
+    applyHyperlinks(cells, hyperlinks, refuse);
+  } else {
+    // (the same two passes over the cells the stream has been given: what they change goes to it as patches, and the last chunk after them)
+    const dropped = streamed.covered(merges);
+    if (dropped !== undefined) {
+      const extent = streamed.extent(dropped);
+      maxRow = extent.row;
+      maxCol = extent.col;
+    }
+    const wanted = linkRanges(hyperlinks, refuse);
+    yield* streamed.finish(dropped, streamed.linked(dropped, wanted.ranges, wanted.values));
+  }
   for (const [reason, n] of refused) linkWarnings.add(`${label}: ${n} hyperlink(s) with ${REFUSALS[reason]} were kept as plain text (only http, https, mailto, tel and links inside the workbook are kept).`);
   const { autoFilter, sortState } = filters.finish();
   if (filters.leftOut.overBudget > 0) {
@@ -1032,6 +1079,18 @@ function dropMergeCovered(cells: Map<string, SpreadsheetCell>, merges: readonly 
  * A range with no cell (a link on an empty cell) gives nothing.
  */
 function applyHyperlinks(cells: Map<string, SpreadsheetCell>, links: readonly XlsxHyperlink[], refuse: (reason: LinkRefusal) => void): void {
+  const { ranges, values } = linkRanges(links, refuse);
+  if (ranges.length === 0 || cells.size === 0) return;
+  const index = indexCells(cells.keys());
+  sweepCover(index, ranges, lastCover(ranges.length), (cell, last) => {
+    if (last < 0) return;
+    // (a cell of its own copy: the cells of a range do not share one object)
+    (cells.get(index.keys[cell]) as SpreadsheetCell).hyperlink = copyOf(values[last]);
+  });
+}
+
+/** The ranges of the links the editor accepts, and the link of each; a refused one is told to `refuse`. */
+function linkRanges(links: readonly XlsxHyperlink[], refuse: (reason: LinkRefusal) => void): { ranges: RangeBounds[]; values: Array<string | SpreadsheetLink> } {
   const ranges: RangeBounds[] = [];
   const values: Array<string | SpreadsheetLink> = [];
   for (const link of links) {
@@ -1044,12 +1103,5 @@ function applyHyperlinks(cells: Map<string, SpreadsheetCell>, links: readonly Xl
       values.push(read.link);
     }
   }
-  if (ranges.length === 0 || cells.size === 0) return;
-  const index = indexCells(cells.keys());
-  sweepCover(index, ranges, lastCover(ranges.length), (cell, last) => {
-    if (last < 0) return;
-    const value = values[last];
-    // (a cell of its own copy: the cells of a range do not share one object)
-    (cells.get(index.keys[cell]) as SpreadsheetCell).hyperlink = typeof value === 'string' ? value : { ...value };
-  });
+  return { ranges, values };
 }

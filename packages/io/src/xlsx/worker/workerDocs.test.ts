@@ -37,7 +37,7 @@ describe('documentation/import-worker.md quotes the code', () => {
   });
 
   it('names every message type of the protocol and every error code the worker adds', () => {
-    for (const type of ['import', 'ready', 'scan', 'loss', 'go', 'begin', 'strings', 'cells', 'ack', 'sheet', 'done', 'error']) expect(DOC).toContain(`| \`${type}\``);
+    for (const type of ['import', 'ready', 'scan', 'loss', 'go', 'begin', 'strings', 'cells', 'patch', 'ack', 'sheet', 'done', 'error']) expect(DOC).toContain(`| \`${type}\``);
     for (const code of ['cancelled', 'worker-failed']) {
       expect(DOC).toContain(`\`${code}\``);
       expect(LOSS).toContain(`| \`${code}\``);

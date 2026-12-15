@@ -10,7 +10,6 @@ import {
   isByteView,
   isTagged,
   type AckMessage,
-  type CellsMessage,
   type ErrorMessage,
   type ImportRequest,
   type WorkerMessage,
@@ -34,7 +33,7 @@ export interface ServeHooks {
 
 /**
  * Serve import requests on `port` (the worker side of the protocol, `protocol.ts`): one `import` request is read with the same reader and the same limits as
- * `importXlsx` (it is the same function), each finished sheet is posted as it is read, its cells let go as they are queued, so the worker holds one sheet's cells at a time and less as it sends,
+ * `importXlsx` (it is the same function), the cells of a sheet are posted in chunks while the sheet is scanned (the scan waits where the page is behind), so the worker holds the one chunk it is filling and the row and column of each cell it has sent, not the sheet,
  * and the outcome is `done` or `error`. Before the read the request may ask for the loss scan (`hooks.scan`): its report is posted as `loss`, and with `hold` the worker waits for `go`.
  * The cells go out at most `credit` chunks ahead of what the page has acknowledged. Never throws: whatever goes wrong is an `error` message with an `ImportError`'s code. A second
  * request on the same port is answered with an error (a worker takes one file; the caller terminates it after).
@@ -108,6 +107,21 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
     for (let fresh = table.take(); fresh !== undefined; fresh = table.take()) post({ v: PROTOCOL_VERSION, type: 'strings', first: fresh.first, list: fresh.list });
     post(message);
   };
+  /**
+   * Posts a `cells` or `patch` message once the page has taken enough (never more than `credit` of them ahead of its `ack`): `undefined` when it went, else the promise the reader waits for (the scan
+   * stops where it is, holding the one chunk it has made, and goes on when the page has caught up: back-pressure).
+   */
+  const data = (message: WorkerMessage): Promise<void> | undefined => {
+    if (chunks - flow.acked < credit) {
+      chunks++;
+      send(message);
+      return undefined;
+    }
+    return until(flow, () => chunks - flow.acked < credit).then(() => {
+      chunks++;
+      send(message);
+    });
+  };
   try {
     if (wanted.scan === true && hooks.scan !== undefined) {
       const report = await hooks.scan(request.bytes, (sheetsDone, sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'scan', sheetsDone, sheetsTotal }));
@@ -119,24 +133,13 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
       { limits: wanted.limits, memoryBudget: wanted.memoryBudget },
       {
         begin: (sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'begin', sheetsTotal }),
-        cells: async (index, cells) => {
-          // a post copies what it is given before it returns, so a chunk is let go when the next one is made
-          let entries: CellsMessage['entries'] = [];
-          const flush = async (): Promise<void> => {
-            // (never more than `credit` chunks ahead of what the page has taken: the page's queue holds a few chunks, not the result)
-            await until(flow, () => chunks - flow.acked < credit);
-            chunks++;
-            send({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
-            entries = [];
-          };
-          counts[index] = cells.size;
-          for (const entry of cells) {
-            entries.push(entry);
-            // (a cell is let go from the sheet's map as it is queued: the sheet drains as the page fills, so the two are not held whole together)
-            cells.delete(entry[0]);
-            if (entries.length >= chunkCells) await flush();
-          }
-          if (entries.length > 0) await flush();
+        stream: {
+          chunkCells,
+          chunk: (index, entries) => data({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) }),
+          patch: (index, patch) => data({ v: PROTOCOL_VERSION, type: 'patch', index, patch: table.encode(patch) }),
+          end: (index, cells) => {
+            counts[index] = cells;
+          },
         },
       }
     );
