@@ -17,7 +17,14 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
       HOME: /root
-    timeout-minutes: 30
+    # The job limit covers 'Initialize containers' (pulling the image and starting the container).
+    # Over the 150 runs of 11-14 Dec 2026 that step took 0.4 min at the median and 0.5 at p90, but
+    # 15 of 916 container jobs took 10 to 27 min (max 26.8), all between 13:32 and 18:57 UTC on
+    # 14 Dec; eight shards were then cancelled at the old 30 min limit with no test failing. A
+    # shard's Playwright step takes 11.4 min at the median and 18.0 at the longest (shard 4), so
+    # 50 min covers the worst init seen plus the longest tests. The step limit below keeps a hung
+    # test failing at 25 min (7 min over the longest healthy step), whatever the job limit.
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -42,18 +49,22 @@ jobs:
       # playwright.config.ts: a test that only passes on a retry fails its shard.
       - name: Run Playwright (shard ${{ matrix.shard }}/4)
         run: npx playwright test --shard=${{ matrix.shard }}/4
+        timeout-minutes: 25
+      # Named per attempt: a rerun of one shard uploads a second blob for it, and the artifact
+      # store does not replace one from another attempt. 'Merge reports' keeps the latest attempt
+      # of each name.
       - name: Upload blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: blob-report-${{ matrix.shard }}
+          name: blob-report-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: blob-report
           retention-days: 7
       - name: Upload traces, screenshots and videos (failures)
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-failure-artifacts-${{ matrix.shard }}
+          name: e2e-failure-artifacts-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: e2e/.results
           include-hidden-files: true
           retention-days: 7
@@ -69,7 +80,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
       HOME: /root
-    timeout-minutes: 20
+    # Init of this job took up to 16.8 min on 14 Dec (see the shard job above); the project itself
+    # runs 0.3 min (job 1.2 min at p90), so 35 min covers an init as slow as the worst seen.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -83,13 +96,14 @@ jobs:
           npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
       - name: Run the visual project
         run: npx playwright test --project=visual
+        timeout-minutes: 10
         env:
           PW_VISUAL: '1'
       - name: Upload blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: blob-report-visual
+          name: blob-report-visual-a${{ github.run_attempt }}
           path: blob-report
           retention-days: 7
       # A mismatch leaves *-actual.png / *-diff.png under e2e/.results; a missing baseline is written
@@ -99,7 +113,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: visual-failure-artifacts
+          name: visual-failure-artifacts-a${{ github.run_attempt }}
           path: |
             e2e/.results
             e2e/visual/__screenshots__
@@ -119,11 +133,56 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Every attempt's blobs, one subdirectory per artifact (no merge-multiple).
       - uses: actions/download-artifact@v8
         with:
-          path: all-blob-reports
+          path: blob-staging
           pattern: blob-report-*
-          merge-multiple: true
+      # Keep, per name (1 to 4, visual), only the blobs of its highest attempt: after a rerun of
+      # one shard the other shards' blobs only exist from the earlier attempt. Fails if an
+      # artifact name has no -a<attempt> suffix, a chosen artifact holds no blob, or none exist.
+      - name: Select the latest blob of each shard
+        run: |
+          set -euo pipefail
+          stage="${1:-blob-staging}"
+          out="${2:-all-blob-reports}"
+          declare -A best_n best_dir
+          found=0
+          for d in "$stage"/*/; do
+            [ -d "$d" ] || continue
+            name="$(basename "$d")"
+            if [[ ! "$name" =~ ^(blob-report-.+)-a([0-9]+)$ ]]; then
+              echo "::error::unexpected blob artifact name '$name' (want blob-report-<name>-a<attempt>)"
+              exit 1
+            fi
+            found=1
+            base="${BASH_REMATCH[1]}"
+            n=$((10#${BASH_REMATCH[2]}))
+            if [ -z "${best_n[$base]:-}" ] || [ "$n" -gt "${best_n[$base]}" ]; then
+              best_n[$base]="$n"
+              best_dir[$base]="$d"
+            fi
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error::no blob report artifact found in $stage"
+            exit 1
+          fi
+          mkdir -p "$out"
+          for base in $(printf '%s\n' "${!best_n[@]}" | sort); do
+            files=("${best_dir[$base]}"*.zip)
+            if [ ! -e "${files[0]}" ]; then
+              echo "::error::$base attempt ${best_n[$base]} holds no .zip blob"
+              exit 1
+            fi
+            for f in "${files[@]}"; do
+              if [ -e "$out/$(basename "$f")" ]; then
+                echo "::error::blob file name collision: $(basename "$f") ($base)"
+                exit 1
+              fi
+              cp "$f" "$out/"
+            done
+            echo "$base: using attempt ${best_n[$base]} (${#files[@]} file(s))"
+          done
       - run: npx playwright merge-reports --reporter=html ./all-blob-reports
       # List flaky tests (passed only on a retry) in the job summary. The shards already
       # fail on them (failOnFlakyTests); this makes the culprits easy to find.
@@ -147,7 +206,9 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
       HOME: /root
-    timeout-minutes: 20
+    # Init of this job took 20.0 min once on 14 Dec (cancelled at the old 20 min limit); the @smoke
+    # step runs 0.8 min (1.1 at the longest) and the whole job 1.7 min (5.7 at the longest).
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -162,6 +223,7 @@ jobs:
       - run: npm run build:demos
       - name: Run @smoke against the production builds
         run: npx playwright test --grep @smoke --project=chromium
+        timeout-minutes: 10
         env:
           PW_TARGET: preview
       - name: Upload traces, screenshots and videos (failures)
