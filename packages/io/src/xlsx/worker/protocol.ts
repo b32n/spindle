@@ -15,6 +15,8 @@ import type { ImportLimits } from '../../common/safe-zip';
 //                    `scan`     the loss scan has finished this many of the sheets it has (progress only; the scan runs before the read when the request asks for it)
 //                    `loss`     the loss report of the scan (what the file holds that the editor cannot take); the worker then waits for `go` when it was told to hold
 //                    `begin`    the zip is open and the workbook read: the most worksheets that will follow
+//                    `plan`     only when the request asked for it (`direct`), before the first `cells` of a sheet: whether the sheet's cells can be built into a model as they come (`plain`: no merge, filter or array
+//                               formula, so no patch will drop a cell or change what a cell makes of the sheet); a page that builds them as they come holds the other sheets' chunks as before
 //                    `strings`  long strings, each sent once (`intern.ts`): the messages that follow carry `{ "\0s": number }` where one of them stood
 //                    `cells`    the next chunk of one worksheet's cells, at most `chunkCells` of them, as `[key, cell]` pairs in the reader's order; sent while the sheet is
 //                               read (the worker holds one chunk of it, never the sheet), a key at most once for a sheet
@@ -31,7 +33,7 @@ import type { ImportLimits } from '../../common/safe-zip';
 // is the one `importXlsx` gives: key for key and `Map` entry for entry (each sheet's `cells` map is the one in its head, filled).
 // ---------------------------------------------------------------------------
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 /**
  * Cells in one `cells` message unless the caller says otherwise. The page takes a message in one task (the browser makes the copy, the assembler checks and files the cells), which costs about
@@ -56,6 +58,8 @@ export interface WorkerImportOptions {
   hold?: boolean;
   /** Cell chunks in flight (see `DEFAULT_CREDIT`). */
   credit?: number;
+  /** Tell the page, before each sheet's cells, whether they can be built into a model as they come (the `plan` message): the page that builds them so asks. */
+  direct?: boolean;
   /** Leave the style tables, the shared strings and the theme out of the result (`SLIM_OMITTED`). */
   slim?: boolean;
 }
@@ -125,6 +129,13 @@ export interface StringsMessage {
   list: string[];
 }
 
+export interface PlanMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: 'plan';
+  index: number;
+  plain: boolean;
+}
+
 export interface CellsMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'cells';
@@ -155,7 +166,7 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type WorkerMessage = ReadyMessage | ScanMessage | LossMessage | BeginMessage | StringsMessage | SheetMessage | CellsMessage | PatchMessage | DoneMessage | ErrorMessage;
+export type WorkerMessage = ReadyMessage | ScanMessage | LossMessage | BeginMessage | StringsMessage | SheetMessage | PlanMessage | CellsMessage | PatchMessage | DoneMessage | ErrorMessage;
 export type PageMessage = ImportRequest | GoMessage | AckMessage;
 
 /** `chunkCells` as a whole number from `MIN_CHUNK_CELLS` to `MAX_CHUNK_CELLS`; anything else (absent, `NaN`, not a number) is the default. */

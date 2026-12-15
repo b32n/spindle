@@ -4,7 +4,20 @@ import { ImportError } from '../../common/import-error';
 import { StringRestorer } from './intern';
 import type { SpreadsheetLink } from '@b32nio/spindle-shared/export/xlsx';
 import { copyOf } from '../read/stream-cells';
-import { isCount, isMap, MAX_CHUNK_CELLS, type BeginMessage, type CellsMessage, type DoneMessage, type PatchMessage, type SheetMessage, type StringsMessage } from './protocol';
+import { isCount, isMap, MAX_CHUNK_CELLS, type BeginMessage, type CellsMessage, type DoneMessage, type PatchMessage, type PlanMessage, type SheetMessage, type StringsMessage } from './protocol';
+
+/**
+ * What takes the cells of one sheet as they arrive, in place of the chunks being held (L10-C): the editor's open builds its model from them as they come. The sheet is one the worker said is plain
+ * (`plan`): nothing is said about its cells after the last one but the replacement of a cell and the link of a cell, so the builder is given nothing that drops a cell.
+ */
+export interface CellBuilder {
+  /** The next cells of the sheet, in the reader's order; the rule they break (`undefined` for none: a key that is not `row:col`, or one that came before). The builder holds what it makes of them, not the entries. */
+  add(entries: Array<[string, SpreadsheetCell]>): string | undefined;
+  /** The cell with this ordinal (its place among the cells added, from 0) is this one, whichever it was; the rule it breaks, if it does. */
+  replace(ordinal: number, cell: SpreadsheetCell): string | undefined;
+  /** The cell with this ordinal has this link (a copy of its own). */
+  link(ordinal: number, link: string | SpreadsheetLink): void;
+}
 
 /** A message that breaks the protocol (out of order, the wrong shape or counts that do not add up): the worker is not to be trusted, so the import fails (`worker-failed`). */
 const broken = (what: string): ImportError => new ImportError('worker-failed', `The import worker sent something unexpected (${what}).`);
@@ -53,12 +66,20 @@ class SheetCells {
   /** What the patches have touched since `takeWork` (see above). */
   private work = 0;
 
-  /** `limit`: the most entries in one patch (`chunkCells`). */
-  constructor(private readonly limit: number) {}
+  /** `limit`: the most entries in one patch (`chunkCells`). `builder`: what the cells go to instead of being held (the patches go to it too, and none drops a cell). */
+  constructor(
+    private readonly limit: number,
+    private readonly builder?: CellBuilder
+  ) {}
+
+  /** Whether the cells are held (as chunks), not given to a builder. */
+  get held(): boolean {
+    return this.builder === undefined;
+  }
 
   /** How many different keys there are. */
   get distinct(): number {
-    return this.seen === undefined ? this.received - this.gone : this.seen.size;
+    return this.builder !== undefined ? this.received : this.seen === undefined ? this.received - this.gone : this.seen.size;
   }
 
   /** The work done since the last call. */
@@ -73,7 +94,13 @@ class SheetCells {
     return this.gone;
   }
 
-  add(entries: CellChunk<SpreadsheetCell>): void {
+  /** Takes the next chunk: `undefined`, or the rule it broke (the builder refused it). */
+  add(entries: CellChunk<SpreadsheetCell>): string | undefined {
+    if (this.builder !== undefined) {
+      const refused = this.builder.add(entries);
+      if (refused === undefined) this.received += entries.length;
+      return refused;
+    }
     this.starts.push(this.received);
     for (let i = 0; i < entries.length; i++) {
       const key = entries[i][0];
@@ -87,6 +114,7 @@ class SheetCells {
     }
     this.received += entries.length;
     this.chunks.push(entries);
+    return undefined;
   }
 
   /** The index of the chunk that has the cell with the ordinal `ordinal` (a whole number below `received`). */
@@ -132,7 +160,13 @@ class SheetCells {
         if (this.again(entry[0], 1)) return 'a patch that replaces a cell twice';
       }
       this.work += patch.entries.length;
-      for (const [ordinal, cell] of patch.entries as Array<[number, SpreadsheetCell]>) this.pairAt(ordinal)[1] = cell;
+      for (const [ordinal, cell] of patch.entries as Array<[number, SpreadsheetCell]>) {
+        if (this.builder === undefined) this.pairAt(ordinal)[1] = cell;
+        else {
+          const refused = this.builder.replace(ordinal, cell);
+          if (refused !== undefined) return refused;
+        }
+      }
       return undefined;
     }
     if (patch.kind === 'link') {
@@ -144,7 +178,8 @@ class SheetCells {
       for (const ordinal of ordinals as number[]) if (this.again(ordinal, 2)) return 'a patch that links a cell twice';
       this.work += ordinals.length;
       ordinals.forEach((ordinal: number, i) => {
-        this.pairAt(ordinal)[1].hyperlink = copyOf(values[i] as string | SpreadsheetLink);
+        if (this.builder !== undefined) this.builder.link(ordinal, values[i] as string | SpreadsheetLink);
+        else this.pairAt(ordinal)[1].hyperlink = copyOf(values[i] as string | SpreadsheetLink);
       });
       return undefined;
     }
@@ -152,6 +187,7 @@ class SheetCells {
       const { ordinals } = patch;
       if (!Array.isArray(ordinals)) return 'a patch of a kind that is not valid';
       if (ordinals.length > this.limit) return 'a patch with more entries than a chunk';
+      if (this.builder !== undefined) return 'a patch that drops cells of a sheet that was built as its cells came';
       let last = this.lastDropped;
       for (const ordinal of ordinals) {
         if (!this.known(ordinal) || ordinal <= last) return 'a patch that drops cells out of order';
@@ -263,10 +299,17 @@ export class ResultAssembler {
   /** The long strings the worker sent once (`intern.ts`), put back wherever a message names one. */
   private readonly strings = new StringRestorer();
 
-  /** `maxCells`: the most cells the import may deliver over all sheets (the cell limit it ran with). `chunkCells`: the cells in a chunk the worker was asked for, the most entries a patch may have. */
+  /** What the worker said of each sheet (`plan`): whether its cells can be built as they come. */
+  private readonly plain = new Map<number, boolean>();
+
+  /**
+   * `maxCells`: the most cells the import may deliver over all sheets (the cell limit it ran with). `chunkCells`: the cells in a chunk the worker was asked for, the most entries a patch may have.
+   * `builders`: asked for the builder of a sheet the worker has said is plain, when its first chunk comes; a sheet it gives one for is never held (`undefined`: it is held as chunks, as any other).
+   */
   constructor(
     private readonly maxCells: number,
-    private readonly chunkCells: number = MAX_CHUNK_CELLS
+    private readonly chunkCells: number = MAX_CHUNK_CELLS,
+    private readonly builders?: (index: number) => CellBuilder | undefined
   ) {}
 
   /** What the patches have touched in all (each entry, each cell moved, each search): the page's cost of the worker's patches, in units it can bound per message (`SheetCells`). */
@@ -296,6 +339,15 @@ export class ResultAssembler {
     if (this.sheetsTotal === undefined || !this.strings.add(message.first, message.list)) throw broken('strings');
   }
 
+  plan(message: PlanMessage): void {
+    const { index, plain } = message;
+    // the worker says it before the first chunk of a sheet it has not sent a cell of, for a sheet the workbook can have
+    if (this.builders === undefined || this.sheetsTotal === undefined || this.sheets.length > 0 || !isCount(index) || index >= this.sheetsTotal || index < this.current || this.cells[index] !== undefined || typeof plain !== 'boolean') {
+      throw broken('plan');
+    }
+    this.plain.set(index, plain);
+  }
+
   cellsChunk(message: CellsMessage): void {
     const { index, entries } = message;
     // a sheet's cells come once the zip is open (`begin`), for a sheet the workbook can have, never after a head, and never for an earlier sheet than the last
@@ -306,7 +358,9 @@ export class ResultAssembler {
     for (const entry of entries) {
       if (!Array.isArray(entry) || entry.length !== 2 || typeof entry[0] !== 'string' || !isObject(entry[1])) throw broken('a cell');
     }
-    (this.cells[index] ??= new SheetCells(this.chunkCells)).add(entries as unknown as CellChunk<SpreadsheetCell>);
+    const sheet = (this.cells[index] ??= new SheetCells(this.chunkCells, this.plain.get(index) === true ? this.builders?.(index) : undefined));
+    const refused = sheet.add(entries as unknown as CellChunk<SpreadsheetCell>);
+    if (refused !== undefined) throw broken(refused);
     this.received += entries.length;
     this.streamed += entries.length;
   }
@@ -337,7 +391,7 @@ export class ResultAssembler {
     if (distinct !== message.cellCount) throw broken('a sheet whose cells are not the number it declared');
     // the head's own map is replaced by the cells, in the same place among its keys: held as the chunks they came in, and made a map when something reads them as one (`cell-chunks.ts`)
     // (a key that came twice is counted once here and twice in `received`, so `done` refuses the import: no consumer has a sheet that holds a key more than once)
-    if (held === undefined) message.sheet.cells = new BlockedMap<SpreadsheetCell>();
+    if (held === undefined || !held.held) message.sheet.cells = new BlockedMap<SpreadsheetCell>();
     else holdCellChunks(message.sheet as { cells: Map<string, SpreadsheetCell> }, held.chunks, distinct);
     delete this.cells[message.index];
     this.claimed += distinct;
