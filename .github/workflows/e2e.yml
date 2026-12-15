@@ -50,25 +50,23 @@ jobs:
       - name: Run Playwright (shard ${{ matrix.shard }}/4)
         run: npx playwright test --shard=${{ matrix.shard }}/4
         timeout-minutes: 25
-      # overwrite: a rerun of one shard replaces that shard's blob from the earlier attempt.
-      # Without it both artifacts exist under one name and 'Merge reports' downloads the
-      # earlier attempt's blob, so a clean rerun is reported with the first attempt's flaky tests.
+      # Named per attempt: a rerun of one shard uploads a second blob for it, and the artifact
+      # store does not replace one from another attempt. 'Merge reports' keeps the latest attempt
+      # of each name.
       - name: Upload blob report
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: blob-report-${{ matrix.shard }}
+          name: blob-report-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: blob-report
           retention-days: 7
-          overwrite: true
       - name: Upload traces, screenshots and videos (failures)
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: e2e-failure-artifacts-${{ matrix.shard }}
+          name: e2e-failure-artifacts-${{ matrix.shard }}-a${{ github.run_attempt }}
           path: e2e/.results
           include-hidden-files: true
-          overwrite: true
           retention-days: 7
           if-no-files-found: ignore
 
@@ -105,10 +103,9 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: blob-report-visual
+          name: blob-report-visual-a${{ github.run_attempt }}
           path: blob-report
           retention-days: 7
-          overwrite: true
       # A mismatch leaves *-actual.png / *-diff.png under e2e/.results; a missing baseline is written
       # straight to e2e/visual/__screenshots__. Either way, copy the new PNG over
       # e2e/visual/__screenshots__/<name>.png to accept it (see docs/testing).
@@ -116,7 +113,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: visual-failure-artifacts
+          name: visual-failure-artifacts-a${{ github.run_attempt }}
           path: |
             e2e/.results
             e2e/visual/__screenshots__
@@ -136,11 +133,56 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # Every attempt's blobs, one subdirectory per artifact (no merge-multiple).
       - uses: actions/download-artifact@v8
         with:
-          path: all-blob-reports
+          path: blob-staging
           pattern: blob-report-*
-          merge-multiple: true
+      # Keep, per name (1 to 4, visual), only the blobs of its highest attempt: after a rerun of
+      # one shard the other shards' blobs only exist from the earlier attempt. Fails if an
+      # artifact name has no -a<attempt> suffix, a chosen artifact holds no blob, or none exist.
+      - name: Select the latest blob of each shard
+        run: |
+          set -euo pipefail
+          stage="${1:-blob-staging}"
+          out="${2:-all-blob-reports}"
+          declare -A best_n best_dir
+          found=0
+          for d in "$stage"/*/; do
+            [ -d "$d" ] || continue
+            name="$(basename "$d")"
+            if [[ ! "$name" =~ ^(blob-report-.+)-a([0-9]+)$ ]]; then
+              echo "::error::unexpected blob artifact name '$name' (want blob-report-<name>-a<attempt>)"
+              exit 1
+            fi
+            found=1
+            base="${BASH_REMATCH[1]}"
+            n=$((10#${BASH_REMATCH[2]}))
+            if [ -z "${best_n[$base]:-}" ] || [ "$n" -gt "${best_n[$base]}" ]; then
+              best_n[$base]="$n"
+              best_dir[$base]="$d"
+            fi
+          done
+          if [ "$found" -eq 0 ]; then
+            echo "::error::no blob report artifact found in $stage"
+            exit 1
+          fi
+          mkdir -p "$out"
+          for base in $(printf '%s\n' "${!best_n[@]}" | sort); do
+            files=("${best_dir[$base]}"*.zip)
+            if [ ! -e "${files[0]}" ]; then
+              echo "::error::$base attempt ${best_n[$base]} holds no .zip blob"
+              exit 1
+            fi
+            for f in "${files[@]}"; do
+              if [ -e "$out/$(basename "$f")" ]; then
+                echo "::error::blob file name collision: $(basename "$f") ($base)"
+                exit 1
+              fi
+              cp "$f" "$out/"
+            done
+            echo "$base: using attempt ${best_n[$base]} (${#files[@]} file(s))"
+          done
       - run: npx playwright merge-reports --reporter=html ./all-blob-reports
       # List flaky tests (passed only on a retry) in the job summary. The shards already
       # fail on them (failOnFlakyTests); this makes the culprits easy to find.
