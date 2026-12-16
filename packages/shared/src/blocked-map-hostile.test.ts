@@ -23,6 +23,8 @@ import { combine, type Reading } from './hostile/readings';
 //   wide   1,015,808   fails (step)                            fails (spilledTables 0)  passes
 //   long   100,000     fails (step; the stall is at the middle of the keys, index 50,000)   - (exempt: the characters the table is picked from vary, no table spills)   passes
 //
+// `edge64` and `edge65` (added with the tables of places, 100,000 keys each, one table that spills at BLOCKED_MAP_TABLE_MAX) are the two sides of the length at which a table stops hashing a key by a loop: they were run against the same
+// bound and not against each stall above.
 // The exemptions: `cells` and `long` guard the growth step of a store that does not spill (a stall, a rebuild in one go) and the heap, not the spill; and `long` has 100,000 keys, so a stall at an index of 100,000 or more (500,000, say) is
 // never reached by it, the other four cases guard that size. A stall in ONE child passes every case on purpose: that is the runner's stall or the collector's pause this combination exists to drop (it was run with one stalled child
 // in each of the five families, all five cases pass).
@@ -45,11 +47,13 @@ describe('the growth of a BlockedMap, in a child process, for the keys of cells 
     ['tail', 'keys with the same first twelve characters and a different tail', 1_000_000],
     ['wide', 'cells of a sheet 16,384 columns wide (ids of twelve characters, seeded), where tables spill', 62 * 16_384],
     ['long', 'keys of four hundred characters that differ in one place', 100_000],
+    ['edge64', 'keys of 64 characters (the longest a table hashes) that differ in one place, in one table that spills', 100_000],
+    ['edge65', 'keys of 65 characters (the shortest a table keeps in a Map) that differ in one place, in one table that spills', 100_000],
   ])('%s: %s (%i keys): no single set is a big step', (family, _what, count) => {
     const reading = combine(Array.from({ length: CHILDREN }, () => probe(family, count)));
     expect(reading.growthStepMs).toBeLessThan(10);
     expect(reading.longestSetMs).toBeLessThan(100);
     expect(reading.heapMb).toBeLessThan(700);
-    if (family === 'wide') expect(reading.spilledTables).toBeGreaterThan(0);
+    if (family === 'wide' || family.startsWith('edge')) expect(reading.spilledTables).toBeGreaterThan(0);
   }, CHILDREN * 160_000);
 });
