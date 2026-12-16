@@ -81,7 +81,12 @@ export const formulaOf = (chunk: ColumnChunk, at: number): string => chunk.text.
 /** The value of the cell at `at`. */
 export function valueOf(chunk: ColumnChunk, at: number): SpreadsheetCell['value'] {
   const kind = chunk.columns.kinds[at] & COLUMN_KIND_MASK;
-  if (kind === COLUMN_NUMBER) return chunk.columns.numbers[at];
+  if (kind === COLUMN_NUMBER) {
+    const number = chunk.columns.numbers[at];
+    // (a whole number that fits is given as an integer, so the engine holds it as a small integer in the cell, not as a boxed double: -0 is not one)
+    const whole = number | 0;
+    return whole === number && (whole !== 0 || 1 / number > 0) ? whole : number;
+  }
   if (kind === COLUMN_TEXT) return textOf(chunk, at);
   if (kind === COLUMN_EMPTY) return null;
   return kind === COLUMN_TRUE;

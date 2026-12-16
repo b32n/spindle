@@ -90,6 +90,12 @@ describe('reading a chunk', () => {
     [[1, 'https://e.com/'], [6, { location: 'S!A1' }]]
   );
 
+  it('reads a number as the same number: whole ones that fit an int32 as integers, -0, fractions, big and non-finite ones as they are', () => {
+    const numbers = [0, -0, 1, -1, 7, 2147483647, 2147483648, -2147483648, -2147483649, 0.5, -0.5, 1e300, Number.MAX_SAFE_INTEGER + 2, NaN, Infinity, -Infinity, Number.MIN_VALUE];
+    const read = chunk(numbers.map((number, i) => ({ row: i, col: 0, kind: COLUMN_NUMBER, number })));
+    numbers.forEach((number, i) => expect(Object.is(valueOf(read, i), number)).toBe(true));
+  });
+
   it('reads the value of each kind', () => {
     expect([0, 1, 2, 3, 4, 5, 6].map((i) => valueOf(sample, i))).toEqual([2.5, 'hi', false, true, null, 4, 'é😀']);
   });
