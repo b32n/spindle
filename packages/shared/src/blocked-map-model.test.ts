@@ -40,6 +40,7 @@ function keySets(): Keys[] {
     { name: 'keys that agree in every character that is read', make: (i) => `a${pad(i, 2).slice(-2)}b${pad(i, 3).slice(-3)}c${pad(i, 4).slice(-4)}d${pad(i, 12)}` },
     { name: 'long keys that differ in one place', make: (i) => `${'k'.repeat(190 + (i % 7))}${i}${'z'.repeat(210)}` },
     { name: 'long keys that differ at the very start or the very end', make: (i) => (i % 2 === 0 ? `${i}${'q'.repeat(420)}` : `${'q'.repeat(420)}${i}`) },
+    { name: 'keys around the length where a table stops hashing the characters (63 to 66)', make: (i) => `${'b'.repeat(60 + (i % 7))}${i}` },
     { name: 'a common prefix', make: (i) => `sheet-1/cell-${i}` },
     { name: 'odd characters, the empty key and the names of Object.prototype', make: (i) => (i % 3 === 0 ? HOSTILE[(i / 3) % HOSTILE.length | 0] : `${HOSTILE[i % HOSTILE.length]}${i}`) },
     { name: 'one character repeated', make: (i) => String.fromCodePoint(0x4e00 + (i % 500)).repeat(1 + Math.floor(i / 500)) },

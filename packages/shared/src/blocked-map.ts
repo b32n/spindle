@@ -13,6 +13,7 @@
 // a key added during an iteration is visited by it, one deleted during it is not). A block whose entries are all gone is let go (the caller that takes the cells and deletes them as it
 // goes holds the keys no longer than the cells), and a block of which half is gone is packed again at once (packing keeps the order, and an iteration that is in the block goes on from the same entry). An iteration is not registered anywhere: it keeps its own place, so one that is
 // started and never finished pins nothing and holds nothing up.
+// The tables hold no keys of their own (see `PlaceTable`): a slot holds the place of an entry, which is where its key is, so a million cells cost a table about fourteen bytes each instead of the forty or so of a native `Map` of strings.
 
 /** The entries a `BlockedMap` holds in the `Map` it is itself before it splits into blocks. */
 export const BLOCKED_MAP_THRESHOLD = 8192;
@@ -41,26 +42,153 @@ function partOf(key: string): number {
   return (h ^ (h >>> 6)) & (BLOCKED_MAP_PARTS - 1);
 }
 
-/** What a table of places answers to: a `Map`, or a `Spill` once the keys that were picked for it have passed `BLOCKED_MAP_TABLE_MAX`. */
+/** What a table of places answers to: a `PlaceTable`, or a `Spill` once the keys that were picked for it have passed `BLOCKED_MAP_TABLE_MAX`. */
 interface Table {
+  slotCount(): number;
   get(key: string): number | undefined;
   has(key: string): boolean;
   set(key: string, at: number): unknown;
   delete(key: string): boolean;
 }
 
+/** The slots of a table that is new (a power of two). A table grows by doubling and goes back by halving, so one that holds a few keys holds a few slots. */
+const SLOTS_MIN = 16;
+/** A key longer than this is not hashed by a pass over it (a table of 8,192 keys of four hundred characters is 3,000,000 turns of a loop, ten milliseconds in one `set`, the one that splits the map): a table keeps it in a native `Map`, which hashes a string once in native code. Cell keys are about 25 characters. */
+const LONG_KEY = 64;
+/** 32 bits of a hash of the whole key, from a seed (a `PlaceTable` finds a key by it, and a `Spill` picks a table by it). */
+function hashOf(key: string, seed: number): number {
+  let h = seed;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 16), 0x85ebca6b);
+  h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35);
+  return (h ^ (h >>> 16)) | 0;
+}
+
+/**
+ * The places of the keys of one table, in typed arrays (open addressing, linear probing). It keeps no key: a slot holds the place of the entry plus one (0 is a slot never used, -1 one that was) and the 32 bits of the hash of
+ * the key, and a key is found by comparing the hash and then the key itself with the one `keyAt` reads at the place the slot names (the blocks hold it). That is eight bytes a slot, at a load of 3/8 to 3/4, against forty a key
+ * for a `Map` of strings, with the same answers. The hash is of the whole key with a number of the table's own, chosen at random, so a set of keys cannot be made to collide without knowing it. The table grows by doubling when
+ * three quarters of its slots have been used (a deleted one counts, until the table is made again) and halves when an eighth is in use, each step a pass over the slots with no hashing (the hash is kept), and a table never holds
+ * more than `BLOCKED_MAP_TABLE_MAX` keys before it spills, so a step is at most one pass over about 64,000 slots. A key of more than `LONG_KEY` characters is not hashed by a loop over its characters: it is kept
+ * in a `Map` of its own (made when the first one comes), so no step of the table is a pass over long keys, and the hash a peer's long keys could be made to collide in is the engine's, seeded.
+ */
+class PlaceTable implements Table {
+  private slots = new Int32Array(SLOTS_MIN);
+  private hashes = new Int32Array(SLOTS_MIN);
+  /** The slots that are not empty: the ones in use and the deleted ones. */
+  private used = 0;
+  /** The keys in the slots. */
+  private live = 0;
+  /** The keys of more than `LONG_KEY` characters, with their places. */
+  private long: Map<string, number> | undefined;
+  private readonly seed = (Math.random() * 0x100000000) | 0;
+
+  constructor(private readonly keyAt: (place: number) => string | undefined) {}
+
+  /** The slot of the key, or the complement of the empty slot where it would go. */
+  /** @internal The slots the table holds (for the tests). */
+  slotCount(): number {
+    return this.slots.length;
+  }
+
+  private find(key: string, h: number): number {
+    const slots = this.slots;
+    const mask = slots.length - 1;
+    for (let i = h & mask; ; i = (i + 1) & mask) {
+      const slot = slots[i];
+      if (slot === 0) return ~i;
+      if (slot > 0 && this.hashes[i] === h && this.keyAt(slot - 1) === key) return i;
+    }
+  }
+
+  /** The keys in the table. */
+  get size(): number {
+    return this.live + (this.long === undefined ? 0 : this.long.size);
+  }
+
+  get(key: string): number | undefined {
+    if (key.length > LONG_KEY) return this.long?.get(key);
+    const i = this.find(key, hashOf(key, this.seed));
+    return i < 0 ? undefined : this.slots[i] - 1;
+  }
+
+  has(key: string): boolean {
+    if (key.length > LONG_KEY) return this.long !== undefined && this.long.has(key);
+    return this.find(key, hashOf(key, this.seed)) >= 0;
+  }
+
+  set(key: string, at: number): this {
+    if (key.length > LONG_KEY) {
+      (this.long ??= new Map()).set(key, at);
+      return this;
+    }
+    const h = hashOf(key, this.seed);
+    let i = this.find(key, h);
+    if (i >= 0) {
+      this.slots[i] = at + 1;
+      return this;
+    }
+    if ((this.used + 1) * 4 > this.slots.length * 3) {
+      this.remake();
+      i = this.find(key, h);
+    }
+    i = ~i;
+    this.slots[i] = at + 1;
+    this.hashes[i] = h;
+    this.used++;
+    this.live++;
+    return this;
+  }
+
+  delete(key: string): boolean {
+    if (key.length > LONG_KEY) return this.long !== undefined && this.long.delete(key);
+    const i = this.find(key, hashOf(key, this.seed));
+    if (i < 0) return false;
+    this.slots[i] = -1;
+    this.live--;
+    if (this.live * 8 < this.slots.length && this.slots.length > SLOTS_MIN) this.remake();
+    return true;
+  }
+
+  /** The slots as they should be for the keys that are in: the deleted ones go, and the table has the size that holds them at half a load (a table that is full of deleted ones is made again at the same size). */
+  private remake(): void {
+    const old = this.slots;
+    const oldHashes = this.hashes;
+    let length = SLOTS_MIN;
+    while (length < (this.live + 1) * 2) length *= 2;
+    const slots = new Int32Array(length);
+    const hashes = new Int32Array(length);
+    const mask = length - 1;
+    for (let j = 0; j < old.length; j++) {
+      const slot = old[j];
+      if (slot <= 0) continue;
+      const h = oldHashes[j];
+      let i = h & mask;
+      while (slots[i] !== 0) i = (i + 1) & mask;
+      slots[i] = slot;
+      hashes[i] = h;
+    }
+    this.slots = slots;
+    this.hashes = hashes;
+    this.used = this.live;
+  }
+}
+
 /**
  * A table that has more keys than a fair share (the keys agree in the characters `partOf` reads, as a hostile peer's may). The table as it is stays (moving its entries would be a step of its own) and the keys added
  * after go to one of 64 tables picked by a hash of the whole key. The hash starts from a number chosen at random when the table spills, so a set of keys cannot be made to agree in it without knowing the number; with it
  * the new keys are shared out as evenly as any and each table grows by a step as small as the tables of the cells do. A lookup is one in the old table and, for a key that is not there, the hash (a pass over the key) and one
- * native lookup. It does not go back to one table when keys are deleted: it goes when the map is cleared.
+ * lookup in a table. It does not go back to one table when keys are deleted: it goes when the map is cleared.
  */
 class Spill implements Table {
-  private readonly tables: Array<Map<string, number>> = [];
+  private readonly tables: PlaceTable[] = [];
   private readonly seed = (Math.random() * 0x100000000) | 0;
 
-  constructor(private readonly old: Map<string, number>) {
-    for (let i = 0; i < BLOCKED_MAP_PARTS; i++) this.tables.push(new Map());
+  constructor(
+    private readonly old: Table,
+    keyAt: (place: number) => string | undefined
+  ) {
+    for (let i = 0; i < BLOCKED_MAP_PARTS; i++) this.tables.push(new PlaceTable(keyAt));
   }
 
   get(key: string): number | undefined {
@@ -82,12 +210,18 @@ class Spill implements Table {
     return this.old.delete(key) || this.tableOf(key).delete(key);
   }
 
-  private tableOf(key: string): Map<string, number> {
-    let h = this.seed;
-    for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
-    return this.tables[(h ^ (h >>> 15)) & (BLOCKED_MAP_PARTS - 1)];
+  /** @internal The slots of the tables (for the tests). */
+  slotCount(): number {
+    return this.old.slotCount() + this.tables.reduce((total, table) => total + table.slotCount(), 0);
+  }
+
+  private tableOf(key: string): PlaceTable {
+    return this.tables[hashOf(key, this.seed) & (BLOCKED_MAP_PARTS - 1)];
   }
 }
+
+/** @internal The hash of a key a table uses, from the seed it was made with (for the tests: keys that agree in all 32 bits). */
+export const blockedMapHash = hashOf;
 
 /** @internal The table a key of a split map is in (for the tests: how the keys of a family spread). */
 export const blockedMapPart = partOf;
@@ -233,6 +367,8 @@ export class BlockedMap<V> extends Map<string, V> {
   epoch = 0;
   /** @internal Counts the blocks packed: a walk that sees it change looks for its place again. */
   packs = 0;
+  /** The key at a place, for the tables (they keep none): `undefined` where the entry is gone. A closure, so that the tables of a map that is cleared and split again read the blocks it has now. */
+  private readonly keyAtPlace = (place: number): string | undefined => this.keyBlocks[place >>> SHIFT]?.[place & MASK];
   /** @internal The first block of the entries added after the split (the threshold is a whole number of blocks, so the entries the `Map` had end at the end of a block): the iterations that began on the `Map` go on from there once they have given its keys. */
   tailBlock = 0;
 
@@ -268,7 +404,7 @@ export class BlockedMap<V> extends Map<string, V> {
       return this;
     }
     table.set(key, this.append(key, value));
-    if (table instanceof Map && table.size > BLOCKED_MAP_TABLE_MAX) this.places![part] = new Spill(table);
+    if (table instanceof PlaceTable && table.size > BLOCKED_MAP_TABLE_MAX) this.places![part] = new Spill(table, this.keyAtPlace);
     this.count++;
     return this;
   }
@@ -361,6 +497,11 @@ export class BlockedMap<V> extends Map<string, V> {
     return this.places === undefined ? 0 : this.places.filter((table) => table instanceof Spill).length;
   }
 
+  /** @internal The slots of the tables of places, all of them (for the tests: what the tables cost, and that they go back down). */
+  placeSlots(): number {
+    return this.places === undefined ? 0 : this.places.reduce((total, table) => total + table.slotCount(), 0);
+  }
+
   /** @internal The number of blocks (the ones let go included). */
   blockCount(): number {
     return this.keyBlocks.length;
@@ -400,7 +541,7 @@ export class BlockedMap<V> extends Map<string, V> {
    */
   private split(): void {
     const places: Table[] = [];
-    for (let i = 0; i < BLOCKED_MAP_PARTS; i++) places.push(new Map());
+    for (let i = 0; i < BLOCKED_MAP_PARTS; i++) places.push(new PlaceTable(this.keyAtPlace));
     const entries = [...super.entries()];
     for (const [key] of entries) super.set(key, undefined as V);
     this.places = places;
