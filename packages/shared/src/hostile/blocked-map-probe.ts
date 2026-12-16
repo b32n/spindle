@@ -36,6 +36,9 @@ const make: Record<string, (i: number) => string> = {
   },
   // the same first twelve characters, and the keys differ after
   tail: (i) => `sheet-1/cell-${i}`,
+  // keys of 64 and 65 characters, on either side of `LONG_KEY` (a table hashes the first and keeps the second in a `Map`): they differ in one place, and agree in the characters the table is picked from, so one table fills and spills
+  edge64: (i) => `${'k'.repeat(30)}${String(i).padStart(6, '0')}${'z'.repeat(28)}`,
+  edge65: (i) => `${'k'.repeat(30)}${String(i).padStart(6, '0')}${'z'.repeat(29)}`,
   // long keys that differ in one place only
   long: (i) => `${'k'.repeat(200)}${i}${'z'.repeat(200)}`,
 };
