@@ -94,6 +94,19 @@ describe('the tables of places of a BlockedMap', () => {
     expect(map.size).toBe(BLOCKED_MAP_TABLE_MAX + 3000 - 2);
   });
 
+  it('counts the slots of the tables a spill has as well, and they go back down as its keys are deleted', () => {
+    const map = new BlockedMap<number>();
+    const keys = Array.from({ length: BLOCKED_MAP_TABLE_MAX + 5000 }, (_, i) => `abcdefghijkl-${i}`);
+    for (const key of keys) map.set(key, 1);
+    expect(map.spilledTables()).toBe(1);
+    const full = map.placeSlots();
+    expect(full).toBeGreaterThan(keys.length);
+    for (let i = 10; i < keys.length; i++) map.delete(keys[i]);
+    expect(map.size).toBe(10);
+    expect(map.placeSlots()).toBeLessThan(full / 20);
+    expect([...map.keys()]).toEqual(keys.slice(0, 10));
+  });
+
   describe('two keys that agree in all 32 bits of the hash', () => {
     afterEach(() => jest.restoreAllMocks());
 
