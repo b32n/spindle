@@ -1,5 +1,6 @@
 import JSZip from 'jszip';
 import { chartPaintWeight, readChartPart } from '../chart/draw';
+import * as xml from './xml';
 import { detectXlsxLoss, LIMITS, type DetectXlsxLossOptions } from './loss';
 import type { ImportLossItem, ImportLossReport } from '@b32nio/spindle-shared';
 
@@ -642,6 +643,30 @@ describe('formulas', () => {
       expect(item(report, 'xlsx.formulas.structuredRefs')?.count).toBe(400);
     } finally {
       LIMITS.chunkBytes = saved;
+    }
+  });
+
+  it('parses the cell data of a big styled sheet in slices of at most 128 KiB and reports what one slice of any size reports', async () => {
+    const rows = Array.from({ length: 12_000 }, (_, i) => `<row r="${i + 1}"><c r="A${i + 1}" s="1"><f>SUM(Table1[a])</f><v>1</v></c><c r="B${i + 1}" s="2"><v>${i}</v></c></row>`).join('');
+    const bytes = await build({ sheets: [{ rows }], styles: STYLES('<cellXfs><xf/><xf/><xf fontId="1"/></cellXfs><fonts><font/><font><color theme="4"/></font></fonts>') });
+    const spy = jest.spyOn(xml, 'parseXml');
+    try {
+      const report = await full(bytes);
+      const slices = spy.mock.calls.map(([text]) => text.length).filter((n) => n > 1_000);
+      expect(rows.length).toBeGreaterThan(1_000_000);
+      expect(LIMITS.chunkBytes).toBe(128 * 1024);
+      expect(slices.length).toBeGreaterThanOrEqual(8);
+      expect(Math.max(...slices)).toBeLessThanOrEqual(128 * 1024 + 400);
+      const saved = LIMITS.chunkBytes;
+      LIMITS.chunkBytes = 64 * 1024 * 1024;
+      try {
+        expect(await full(bytes)).toEqual(report);
+      } finally {
+        LIMITS.chunkBytes = saved;
+      }
+      expect(item(report, 'xlsx.formulas.structuredRefs')?.count).toBe(12_000);
+    } finally {
+      spy.mockRestore();
     }
   });
 
