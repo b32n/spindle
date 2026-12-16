@@ -3,7 +3,7 @@ import type { SpreadsheetImportResult } from '@b32nio/spindle-shared/export/xlsx
 import { ImportError, toImportError, type ImportErrorCode } from '../../common/import-error';
 import { resolveLimits } from '../../common/safe-zip';
 import { importXlsx, withMemoryBudget, type ImportXlsxOptions } from '../reader';
-import { ResultAssembler } from './assemble';
+import { ResultAssembler, type CellBuilder } from './assemble';
 import { PROTOCOL_VERSION, SLIM_OMITTED, isCount, isLossReport, isTagged, resolveChunkCells, resolveCredit, type AckMessage, type GoMessage, type ImportRequest, type WorkerMessage } from './protocol';
 
 /** A handler whose event parameter is compared both ways, so a web `Worker`'s `(ev: MessageEvent) => any` is one (a plain function type would not take it). */
@@ -71,6 +71,13 @@ export interface ImportInWorkerOptions extends ImportXlsxOptions {
    * so a file with a million shared strings does not copy them across and hold them. The sheets, the workbook, the warnings and the loss are the same as without it. Default `false`.
    */
   slim?: boolean;
+  /**
+   * Builds the cells of a sheet as they arrive instead of holding them (the editor's open builds its model so): asked for a sheet's builder when the sheet's first chunk comes, for a sheet the worker
+   * has said is plain (no merge, filter or array formula: nothing said about its cells after the last one drops a cell or changes what the model makes of the sheet). It returns `undefined` for a sheet
+   * it does not build; that sheet is held as chunks, as is every sheet when the option is absent or the worker could not start (the read is then on the calling thread and its cells are the result's).
+   * The sheets of the result have an empty `cells` for the ones built.
+   */
+  cells?: (index: number) => CellBuilder | undefined;
   /** Cell chunks the worker may have in flight before the page has taken them (1 to 1,024; default 4): the page's queue holds a few chunks, not the whole result. */
   credit?: number;
   /** How long the worker may take to start before the import falls back to the calling thread (default 10 s). */
@@ -95,7 +102,7 @@ const duration = (value: number | undefined, fallback: number): number => (typeo
  * What it does not move: whatever the caller does with the result (the editor's own model is built on the calling thread).
  */
 export async function importXlsxInWorker(bytes: Uint8Array, options: ImportInWorkerOptions = {}): Promise<SpreadsheetImportResult> {
-  const { createWorker, onProgress, signal, chunkCells, startTimeoutMs, stallTimeoutMs, scan, transferBytes, credit, slim, ...reader } = options;
+  const { createWorker, onProgress, signal, chunkCells, startTimeoutMs, stallTimeoutMs, scan, transferBytes, credit, slim, cells, ...reader } = options;
   const report = (progress: Omit<ImportProgress, 'mainThread'>, mainThread: boolean): void => {
     try {
       onProgress?.({ ...progress, mainThread });
@@ -124,6 +131,7 @@ export async function importXlsxInWorker(bytes: Uint8Array, options: ImportInWor
         transferBytes: transferBytes === true,
         credit,
         slim: slim === true,
+        cells,
         report,
       });
       if (outcome !== 'unavailable') return outcome;
@@ -184,6 +192,7 @@ interface ViaWorker {
   transferBytes: boolean;
   credit: number | undefined;
   slim: boolean;
+  cells: ((index: number) => CellBuilder | undefined) | undefined;
   report: (progress: Omit<ImportProgress, 'mainThread'>, mainThread: boolean) => void;
 }
 
@@ -193,7 +202,7 @@ const isMovable = (buffer: ArrayBufferLike): buffer is ArrayBuffer => Object.pro
 /** Run the import in `worker`. `'unavailable'` when it never started (an error or silence before its `ready`); every other failure is thrown. The worker is terminated before this settles. */
 function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promise<SpreadsheetImportResult | 'unavailable'> {
   return new Promise((resolve, reject) => {
-    const assembler = new ResultAssembler(resolveLimits(withMemoryBudget(o.reader).limits).maxTotalCells, resolveChunkCells(o.chunkCells));
+    const assembler = new ResultAssembler(resolveLimits(withMemoryBudget(o.reader).limits).maxTotalCells, resolveChunkCells(o.chunkCells), o.cells);
     const startMs = duration(o.startTimeoutMs, DEFAULT_START_TIMEOUT_MS);
     const stallMs = duration(o.stallTimeoutMs, DEFAULT_STALL_TIMEOUT_MS);
     let started = false;
@@ -274,6 +283,7 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
           chunkCells: resolveChunkCells(o.chunkCells),
           credit: resolveCredit(o.credit),
           ...(o.slim ? { slim: true } : {}),
+          ...(o.cells !== undefined ? { direct: true } : {}),
           ...(scanning ? { scan: true, hold: o.scan?.confirm !== undefined } : {}),
         },
       };
@@ -344,6 +354,9 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
           return;
         case 'strings':
           assembler.addStrings(message);
+          return;
+        case 'plan':
+          assembler.plan(message);
           return;
         case 'cells':
           assembler.cellsChunk(message);

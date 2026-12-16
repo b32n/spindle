@@ -100,6 +100,9 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
   const credit = resolveCredit(wanted.credit);
   // the cells sent for each sheet, and the long strings sent so far (each goes once, in batches: `intern.ts`)
   const counts: number[] = [];
+  // what `plan` was told for each sheet, and whether the page has been told (`direct`: the page asked, and is told before the first chunk of a sheet)
+  const plain: boolean[] = [];
+  const told = new Set<number>();
   const table = new StringTable();
   let chunks = 0;
   /** Posts `message` after the strings that it names (its payload is encoded first). */
@@ -135,7 +138,14 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
         begin: (sheetsTotal) => post({ v: PROTOCOL_VERSION, type: 'begin', sheetsTotal }),
         stream: {
           chunkCells,
-          chunk: (index, entries) => data({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) }),
+          ...(wanted.direct === true ? { plan: (index: number, isPlain: boolean) => void (plain[index] = isPlain) } : {}),
+          chunk: (index, entries) => {
+            if (wanted.direct === true && !told.has(index)) {
+              told.add(index);
+              send({ v: PROTOCOL_VERSION, type: 'plan', index, plain: plain[index] });
+            }
+            return data({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
+          },
           patch: (index, patch) => data({ v: PROTOCOL_VERSION, type: 'patch', index, patch: table.encode(patch) }),
           end: (index, cells) => {
             counts[index] = cells;

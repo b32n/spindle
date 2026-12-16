@@ -33,6 +33,16 @@ export interface CellStream {
   end(cells: number): void;
 }
 
+/**
+ * Whether the cells of a sheet whose part has this text can be built into a model as they come, with nothing said about them after the last one that changes which cells there are or what the model makes of
+ * them: no merge (the cells it covers go), no filter (the model reads the file's cells by position), no array formula (the cells under its range go, and the cells it covers are read by position), and no
+ * character reference (`&#97;rray`: the attribute says `array` without the text having it). A name is found as a piece of text anywhere in the part, so a part that only mentions one (in a string) is not
+ * plain either: the answer is cautious, never wrong the other way.
+ */
+export function isPlainSheet(text: string | undefined): boolean {
+  return text === undefined || !(text.includes('mergeCell') || text.includes('autoFilter') || text.includes('array') || text.includes('&#'));
+}
+
 /** What the cell at a row and column is called among the cells (the numbers are below 2^34, so this is exact). */
 const positionOf = (row: number, col: number): number => row * MAX_COL + col;
 

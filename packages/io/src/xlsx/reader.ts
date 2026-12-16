@@ -9,7 +9,7 @@ import { OpaqueReader } from './opaque/reader';
 import { XlsxPackage } from './read/package';
 import { readWorkbookParts, toImportExtras } from './read';
 import { readBudget, readFormats, readSheet, readSheetStreamed, type SheetContext } from './read/sheet';
-import type { CellPatch } from './read/stream-cells';
+import { isPlainSheet, type CellPatch } from './read/stream-cells';
 import { findWorkbookPart, isBinaryWorkbook } from './read/workbook';
 
 export interface ImportXlsxOptions {
@@ -49,6 +49,8 @@ export type SheetSink = {
  */
 export interface SheetStream {
   readonly chunkCells: number;
+  /** Told before a sheet is read whether its cells can be built into a model as they come (`isPlainSheet`); absent: the reader does not look. A sheet that is not kept is planned too, and its index is the next sheet's. */
+  plan?(index: number, plain: boolean): void;
   chunk(index: number, entries: Array<[string, SpreadsheetCell]>): void | Promise<void>;
   patch(index: number, patch: CellPatch): void | Promise<void>;
   end(index: number, cells: number): void;
@@ -150,6 +152,7 @@ async function readPackage(pkg: XlsxPackage, limits: ImportLimits, sink?: SheetS
     const index = sheets.length;
     const stream = sink?.stream;
     const text = await pkg.text(ref.part);
+    stream?.plan?.(index, isPlainSheet(text));
     const sheet =
       stream === undefined
         ? readSheet(text, { ...ref, name }, context)

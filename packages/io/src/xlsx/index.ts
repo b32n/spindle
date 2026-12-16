@@ -19,6 +19,7 @@ export type {
   SpreadsheetSheet,
 } from '@b32nio/spindle-shared/export/xlsx';
 export { importXlsxInWorker, DEFAULT_START_TIMEOUT_MS, DEFAULT_STALL_TIMEOUT_MS } from './worker/client';
+export type { CellBuilder } from './worker/assemble';
 export type { ImportInWorkerOptions, ImportProgress, ImportScan, ImportWorker } from './worker/client';
 export { BYTES_PER_CELL } from './read/limit-loss';
 export { serveImport } from './worker/serve';

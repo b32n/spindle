@@ -2650,7 +2650,7 @@ export class WorkbookImpl implements Workbook {
    * would have made (the same code runs; a test compares the two). With `consumeData` the cells of `data` are taken into the new sheets as they are (not copied) and let go from `data`, so the build holds
    * the cells once, not twice: the editor's open says it, as the data is its own.
    */
-  async _loadStaged(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; consumeData?: boolean }, pace: Pace, meter?: { done: number }): Promise<WorkbookImpl> {
+  async _loadStaged(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; consumeData?: boolean; prebuilt?: ReadonlyMap<string, SheetImpl> }, pace: Pace, meter?: { done: number }): Promise<WorkbookImpl> {
     const staged = new WorkbookImpl(this.id, this.name);
     staged.circularReferenceMode = this.circularReferenceMode;
     await runPaced(staged.loadSteps(data, options, meter), pace);
@@ -2698,7 +2698,7 @@ export class WorkbookImpl implements Workbook {
    * `setData` as work that can pause (`slices.ts`): the same code, with a `yield` in the loops that grow with the cells, so the editor's open runs it in slices (on a
    * workbook of its own, `_loadStaged`) and `setData` runs it to the end.
    */
-  private *loadSteps(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean; consumeData?: boolean }, meter?: { done: number }): Steps {
+  private *loadSteps(data: import('./types').WorkbookData, options: { keepCachedValues?: boolean; keepOpaqueParts?: boolean; consumeData?: boolean; prebuilt?: ReadonlyMap<string, SheetImpl> }, meter?: { done: number }): Steps {
     // Clear existing state
     this.sheets.clear();
     this.formulaSheetIds.clear();
@@ -2781,10 +2781,15 @@ export class WorkbookImpl implements Workbook {
         sheet.replaceOrderMaps(rowOrder, colOrder);
       }
 
-      // 3. Restore cells.
+      // 3. Restore cells (`prebuilt`: the editor's open built this sheet's cells as they came, in a sheet of their own, with the ids of the rows and columns: they are taken as they are).
       let restored = 0;
       const at = { row: 0, col: 0 };
       const given = sheetData.cells;
+      const prebuilt = options.prebuilt?.get(sheetData.id);
+      if (prebuilt !== undefined) {
+        sheet.adoptCells(prebuilt);
+        if (meter) meter.done += sheet.cells.size;
+      }
       for (const [index, entry] of given.entries()) {
         if (++restored % SLICE_CELLS === 0) {
           if (meter) meter.done += SLICE_CELLS;
