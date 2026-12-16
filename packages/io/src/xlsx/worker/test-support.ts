@@ -88,7 +88,7 @@ export function wireProblem(value: unknown, path = '$', seen: Set<unknown> = new
   if (Array.isArray(value)) value.some((item, i) => (problem = wireProblem(item, `${path}[${i}]`, seen)) !== undefined);
   else if (isMap(value)) [...value].some(([k, v], i) => (problem = wireProblem(k, `${path}<key ${i}>`, seen) ?? wireProblem(v, `${path}<${String(k)}>`, seen)) !== undefined);
   else if (tag(value) === 'Set') [...(value as Set<unknown>)].some((item, i) => (problem = wireProblem(item, `${path}<${i}>`, seen)) !== undefined);
-  else if (ArrayBuffer.isView(value) || tag(value) === 'Date') problem = undefined;
+  else if (ArrayBuffer.isView(value) || tag(value) === 'Date' || tag(value) === 'ArrayBuffer') problem = undefined;
   else if (!isPlain(value)) problem = `${path} is an instance of ${(value as object).constructor?.name}`;
   else Object.keys(value).some((key) => (problem = wireProblem((value as Record<string, unknown>)[key], `${path}.${key}`, seen)) !== undefined);
   // (an object may appear in two places of a tree without being a cycle: only the ones on the way down count)
@@ -148,7 +148,8 @@ export function channelWorker(serve: (port: WorkerPort) => void = serveImport): 
     else handler({ data });
   });
   const scope = {
-    postMessage: (message: unknown) => port2.postMessage(message),
+    // (a buffer in `transfer` is moved, as a worker's own scope moves it)
+    postMessage: (message: unknown, transfer?: ArrayBuffer[]) => port2.postMessage(message, transfer ?? []),
     onmessage: null as WorkerPort['onmessage'],
   };
   port2.on('message', (data) => scope.onmessage?.({ data }));

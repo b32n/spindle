@@ -217,8 +217,8 @@ function fakePort(): { port: WorkerPort; posted: WorkerMessage[]; send: (data: u
     postMessage: (message) => {
       const copy = structuredClone(message) as WorkerMessage;
       posted.push(copy);
-      if (copy.type === 'cells' || copy.type === 'patch') {
-        const chunks = posted.filter((m) => m.type === 'cells' || m.type === 'patch').length;
+      if (copy.type === 'cells' || copy.type === 'columns' || copy.type === 'patch') {
+        const chunks = posted.filter((m) => m.type === 'cells' || m.type === 'columns' || m.type === 'patch').length;
         queueMicrotask(() => port.onmessage?.({ data: { v, type: 'ack', chunks } }));
       }
       if (copy.type === 'done' || copy.type === 'error') end();
@@ -240,8 +240,9 @@ describe('serveImport: the plan of each sheet', () => {
   it('posts, when the request asks for it, one plan before the first chunk of each sheet, saying whether the sheet is plain', async () => {
     const bytes = await book({ sheets: [{ data: run(9) }, { data: run(6), tail: merges('A1:B1') }, { data: run(3) }] });
     const posted = await served(bytes, { direct: true });
-    const order = posted.filter((m) => m.type === 'plan' || m.type === 'cells').map((m) => (m.type === 'plan' ? `plan ${(m as PlanMessage).index} ${(m as PlanMessage).plain}` : `cells ${(m as CellsMessage).index}`));
-    expect(order).toEqual(['plan 0 true', 'cells 0', 'cells 0', 'cells 0', 'plan 1 false', 'cells 1', 'cells 1', 'plan 2 true', 'cells 2']);
+    // (the cells of a plain sheet go as columns, those of the sheet with a merge as pairs)
+    const order = posted.filter((m) => m.type === 'plan' || m.type === 'cells' || m.type === 'columns').map((m) => (m.type === 'plan' ? `plan ${(m as PlanMessage).index} ${(m as PlanMessage).plain}` : `${m.type} ${(m as CellsMessage).index}`));
+    expect(order).toEqual(['plan 0 true', 'columns 0', 'columns 0', 'columns 0', 'plan 1 false', 'cells 1', 'cells 1', 'plan 2 true', 'columns 2']);
   });
 
   it('posts none when the request does not ask', async () => {
@@ -283,7 +284,9 @@ describe('importXlsxInWorker: the cells of a plain sheet go to the builder', () 
         return made[made.length - 1];
       },
     });
-    expect(made.map((r) => [...r.cells])).toEqual(await readerCells(bytes));
+    // (as far as a builder reads a cell: the columns carry the value, formula, style, number format and link, not the `sharedString` of the reader's own cell)
+    const asRead = (await readerCells(bytes)).map((list) => list.map(([key, c]) => [key, { value: c.value, ...(c.formula ? { formula: c.formula } : {}), ...(c.style ? { style: c.style } : {}), ...(c.numberFormat ? { numberFormat: c.numberFormat } : {}), ...(c.hyperlink !== undefined ? { hyperlink: c.hyperlink } : {}) }]));
+    expect(made.map((r) => [...r.cells])).toEqual(asRead);
     expect(result.sheets.map((s) => s.cells.size)).toEqual([0, 0]);
     expect(made.map((r) => r.keys.length)).toEqual((await readerCells(bytes)).map((list) => list.length));
   });

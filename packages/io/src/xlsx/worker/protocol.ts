@@ -1,4 +1,4 @@
-import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
+import type { SpreadsheetCell, SpreadsheetCellStyle, SpreadsheetImportResult, SpreadsheetLink, SpreadsheetNumberFormat, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import type { ImportErrorCode } from '../../common/import-error';
 import type { CellPatch } from '../read/stream-cells';
@@ -20,6 +20,7 @@ import type { ImportLimits } from '../../common/safe-zip';
 //                    `strings`  long strings, each sent once (`intern.ts`): the messages that follow carry `{ "\0s": number }` where one of them stood
 //                    `cells`    the next chunk of one worksheet's cells, at most `chunkCells` of them, as `[key, cell]` pairs in the reader's order; sent while the sheet is
 //                               read (the worker holds one chunk of it, never the sheet), a key at most once for a sheet
+//                    `columns`  (protocol 4) the same cells of a plain sheet as columns in one transferred buffer (`cell-columns.ts`), when the page builds the sheet as the chunks arrive and the chunk is one the columns carry; a `cells` message otherwise
 //                    `patch`    a change to cells of the sheet whose chunks have been sent (the reader's merges, links and repeated cell references are known only when the sheet has been read):
 //                               `replace` cells by ordinal (the place of a cell among the cells sent, from 0), `drop` cells by ordinal, `link` cells by ordinal; sent after the cells they
 //                               name and before the last chunk of the sheet (which holds no cell they name), at most `chunkCells` entries each; the page holds a patch to that (`assemble.ts`): a cell is replaced, or
@@ -29,11 +30,11 @@ import type { ImportLimits } from '../../common/safe-zip';
 //                    `done`     everything that is not a sheet (workbook, styles, strings, theme, warnings, loss, kept parts) and the totals
 //                    `error`    the import failed: an `ImportError`'s code and message (the only way a worker reports a failure)
 //
-// A `cells` or `patch` message counts as one against the credit (`ack`). `cells` and `patch` messages carry a sheet index that never goes down; the sheets then follow in order, 0 up; `done` is last. The assembled result (`assemble.ts`)
+// A `cells`, `columns` or `patch` message counts as one against the credit (`ack`). `cells`, `columns` and `patch` messages carry a sheet index that never goes down; the sheets then follow in order, 0 up; `done` is last. The assembled result (`assemble.ts`)
 // is the one `importXlsx` gives: key for key and `Map` entry for entry (each sheet's `cells` map is the one in its head, filled).
 // ---------------------------------------------------------------------------
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 /**
  * Cells in one `cells` message unless the caller says otherwise. The page takes a message in one task (the browser makes the copy, the assembler checks and files the cells), which costs about
@@ -143,6 +144,23 @@ export interface CellsMessage {
   entries: Array<[string, SpreadsheetCell]>;
 }
 
+/**
+ * A chunk of cells as columns (L10-D2): for a sheet the worker has said is plain, to a page that builds the sheet as the chunks arrive (`direct`), in place of the pairs of a `cells` message. `buffer` holds
+ * `count` cells in the columns of `cell-columns.ts` (`columnBytes(count)` bytes, moved from the worker, not cloned), `text` the texts of the cells, `styles` and `formats` the lists their places name, `links` the cells of
+ * the chunk that have one (by place in it, rising). It counts as a `cells` message does (the order, the credit, the cell limit, the ordinals that a patch names), a chunk that the columns cannot carry goes as `cells`.
+ */
+export interface ColumnsMessage {
+  v: typeof PROTOCOL_VERSION;
+  type: 'columns';
+  index: number;
+  count: number;
+  buffer: ArrayBuffer;
+  text: string;
+  styles: SpreadsheetCellStyle[];
+  formats: SpreadsheetNumberFormat[];
+  links: Array<[number, string | SpreadsheetLink]>;
+}
+
 export interface PatchMessage {
   v: typeof PROTOCOL_VERSION;
   type: 'patch';
@@ -166,7 +184,7 @@ export interface ErrorMessage {
   message: string;
 }
 
-export type WorkerMessage = ReadyMessage | ScanMessage | LossMessage | BeginMessage | StringsMessage | SheetMessage | PlanMessage | CellsMessage | PatchMessage | DoneMessage | ErrorMessage;
+export type WorkerMessage = ReadyMessage | ScanMessage | LossMessage | BeginMessage | StringsMessage | SheetMessage | PlanMessage | CellsMessage | ColumnsMessage | PatchMessage | DoneMessage | ErrorMessage;
 export type PageMessage = ImportRequest | GoMessage | AckMessage;
 
 /** `chunkCells` as a whole number from `MIN_CHUNK_CELLS` to `MAX_CHUNK_CELLS`; anything else (absent, `NaN`, not a number) is the default. */

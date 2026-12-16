@@ -19,7 +19,7 @@ export function channelWorker(scan = false): ImportWorker {
     onmessageerror: null,
   };
   port1.on('message', (data) => worker.onmessage?.({ data }));
-  const scope = { postMessage: (message: unknown) => port2.postMessage(message), onmessage: null as WorkerPort['onmessage'] };
+  const scope = { postMessage: (message: unknown, transfer?: ArrayBuffer[]) => port2.postMessage(message, transfer ?? []), onmessage: null as WorkerPort['onmessage'] };
   port2.on('message', (data) => scope.onmessage?.({ data }));
   serveImport(scope, scan ? { scan: (bytes) => inspectXlsx(bytes) } : {});
   return worker;

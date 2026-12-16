@@ -14,3 +14,4 @@ export * from './image-sniff';
 export * from './svg-allowlist';
 export * from './blocked-map';
 export * from './cell-chunks';
+export * from './cell-columns';

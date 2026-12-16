@@ -359,7 +359,9 @@ function viaWorker(worker: ImportWorker, bytes: Uint8Array, o: ViaWorker): Promi
           assembler.plan(message);
           return;
         case 'cells':
-          assembler.cellsChunk(message);
+        case 'columns':
+          if (message.type === 'columns') assembler.columnsChunk(message);
+          else assembler.cellsChunk(message);
           o.report({
             phase: 'cells',
             sheetsDone: assembler.sheetsDone,

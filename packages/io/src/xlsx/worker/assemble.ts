@@ -1,10 +1,67 @@
-import { BlockedMap, holdCellChunks, type CellChunk } from '@b32nio/spindle-shared';
+import {
+  BlockedMap,
+  COLUMN_FLAGS_MASK,
+  COLUMN_FORMULA,
+  COLUMN_KIND_MASK,
+  COLUMN_MAX_PLACES,
+  COLUMN_EMPTY,
+  COLUMN_TEXT,
+  cellColumns,
+  columnBytes,
+  columnsToEntries,
+  holdCellChunks,
+  type CellChunk,
+  type ColumnChunk,
+} from '@b32nio/spindle-shared';
 import type { SpreadsheetCell, SpreadsheetImportResult, SpreadsheetSheet } from '@b32nio/spindle-shared/export/xlsx';
 import { ImportError } from '../../common/import-error';
 import { StringRestorer } from './intern';
 import type { SpreadsheetLink } from '@b32nio/spindle-shared/export/xlsx';
 import { copyOf } from '../read/stream-cells';
-import { isCount, isMap, MAX_CHUNK_CELLS, type BeginMessage, type CellsMessage, type DoneMessage, type PatchMessage, type PlanMessage, type SheetMessage, type StringsMessage } from './protocol';
+import { MAX_COL, MAX_ROW } from '../read/cell-ref';
+import { isCount, isMap, MAX_CHUNK_CELLS, type BeginMessage, type CellsMessage, type ColumnsMessage, type DoneMessage, type PatchMessage, type PlanMessage, type SheetMessage, type StringsMessage } from './protocol';
+
+/** Whether `value` is an `ArrayBuffer` that this page owns (of any realm; a shared one is not: the worker could change it after it was checked). */
+const isOwnBuffer = (value: unknown): value is ArrayBuffer => Object.prototype.toString.call(value) === '[object ArrayBuffer]';
+
+/** Whether `list` is a list of at most `COLUMN_MAX_PLACES` objects. */
+const isPlaces = (list: unknown): list is object[] => Array.isArray(list) && list.length <= COLUMN_MAX_PLACES && list.every(isObject);
+
+/**
+ * The checks of a `columns` message of `count` cells, none of which is trusted: its buffer is exactly the length of its cells, its lists of styles and number formats are lists of objects that the places
+ * name only within them, its kinds are kinds, its rows and columns are within the sheet, its ends of texts do not go down and end at the text, a cell with no text value or formula has none, a cell that has a formula has one,
+ * and its links are for cells of the chunk, in rising order. Throws what the first of them that fails is called (`worker-failed`); the chunk, as views over the buffer, when all hold.
+ */
+function checkColumns(message: ColumnsMessage, count: number): ColumnChunk {
+  const { buffer, text, styles, formats, links } = message;
+  if (!isOwnBuffer(buffer) || buffer.byteLength !== columnBytes(count)) throw broken('a columns buffer that is not the length of its cells');
+  if (typeof text !== 'string') throw broken('a columns text that is not a string');
+  if (!isPlaces(styles) || !isPlaces(formats)) throw broken('a columns list of styles or number formats that is not one');
+  if (!Array.isArray(links) || links.length > count) throw broken('columns links that are not valid');
+  const columns = cellColumns(buffer, count);
+  const { rows, cols, kinds, styleIds, formatIds, ends } = columns;
+  let end = 0;
+  for (let i = 0; i < count; i++) {
+    const kind = kinds[i];
+    if ((kind & COLUMN_KIND_MASK) > COLUMN_EMPTY || (kind & ~(COLUMN_KIND_MASK | COLUMN_FLAGS_MASK)) !== 0) throw broken('a columns kind that is not a kind');
+    if (rows[i] < 0 || rows[i] >= MAX_ROW || cols[i] >= MAX_COL) throw broken('a columns row or column outside the sheet');
+    if (styleIds[i] > styles.length || formatIds[i] > formats.length) throw broken('a columns style or number format that is not in the list');
+    // (the pieces: the text value, then the formula; each starts where the one before it ends)
+    const valueEnd = ends[2 * i];
+    const formulaEnd = ends[2 * i + 1];
+    if (valueEnd < end || formulaEnd < valueEnd || formulaEnd > text.length) throw broken('columns text ends that are not in order or not in the text');
+    if ((kind & COLUMN_KIND_MASK) !== COLUMN_TEXT && valueEnd !== end) throw broken('a columns text for a value that has none');
+    if (((kind & COLUMN_FORMULA) !== 0) !== (formulaEnd > valueEnd)) throw broken('a columns formula that does not match its kind');
+    end = formulaEnd;
+  }
+  if (end !== text.length) throw broken('columns text ends that are not in order or not in the text');
+  let last = -1;
+  for (const link of links) {
+    if (!Array.isArray(link) || link.length !== 2 || !isCount(link[0]) || link[0] <= last || link[0] >= count || (typeof link[1] !== 'string' && !isObject(link[1]))) throw broken('columns links that are not valid');
+    last = link[0];
+  }
+  return { count, columns, text, styles, formats, links } as ColumnChunk;
+}
 
 /**
  * What takes the cells of one sheet as they arrive, in place of the chunks being held (L10-C): the editor's open builds its model from them as they come. The sheet is one the worker said is plain
@@ -13,6 +70,11 @@ import { isCount, isMap, MAX_CHUNK_CELLS, type BeginMessage, type CellsMessage, 
 export interface CellBuilder {
   /** The next cells of the sheet, in the reader's order; the rule they break (`undefined` for none: a key that is not `row:col`, or one that came before). The builder holds what it makes of them, not the entries. */
   add(entries: Array<[string, SpreadsheetCell]>): string | undefined;
+  /**
+   * The next cells of the sheet as columns (`columns` message), checked: the same as `add` for the cells they hold, in the same order, whose cells carry a value, a formula, a style, a number format and a link
+   * (not what the reader's `styleIndex`, `sharedString` or `formulaInfo` say). A builder without it is given the cells as pairs (`add`).
+   */
+  addColumns?(chunk: ColumnChunk): string | undefined;
   /** The cell with this ordinal (its place among the cells added, from 0) is this one, whichever it was; the rule it breaks, if it does. */
   replace(ordinal: number, cell: SpreadsheetCell): string | undefined;
   /** The cell with this ordinal has this link (a copy of its own). */
@@ -92,6 +154,14 @@ class SheetCells {
   /** How many cells the patches have dropped. */
   get dropped(): number {
     return this.gone;
+  }
+
+  /** Takes the next chunk as columns (checked): `undefined`, or the rule it broke (the builder refused it); held, the cells are made pairs. */
+  addColumns(chunk: ColumnChunk): string | undefined {
+    if (this.builder?.addColumns === undefined) return this.add(columnsToEntries(chunk));
+    const refused = this.builder.addColumns(chunk);
+    if (refused === undefined) this.received += chunk.count;
+    return refused;
   }
 
   /** Takes the next chunk: `undefined`, or the rule it broke (the builder refused it). */
@@ -363,6 +433,25 @@ export class ResultAssembler {
     if (refused !== undefined) throw broken(refused);
     this.received += entries.length;
     this.streamed += entries.length;
+  }
+
+  /** A chunk of cells as columns: checked as a `cells` message is, and as untrusted input (`checkColumns`), then given to the sheet's builder (or held as pairs). */
+  columnsChunk(message: ColumnsMessage): void {
+    const { index } = message;
+    // the worker sends columns only for a sheet it said is plain, to a page that asked it to say (`direct`), and for the cells of a sheet the workbook can have, never after a head, never for an earlier sheet than the last
+    if (this.builders === undefined || this.sheetsTotal === undefined || this.sheets.length > 0 || !isCount(index) || index >= this.sheetsTotal || index < this.current) throw broken('columns');
+    if (this.plain.get(index) !== true) throw broken('columns for a sheet that was not said to be plain');
+    const count = message.count;
+    if (!isCount(count) || count > this.chunkCells) throw broken('columns of more cells than a chunk');
+    if (this.streamed + count > this.maxCells) throw broken('more cells than the import limit allows');
+    if (this.strings.restore([message.styles, message.formats, message.links]) === undefined) throw broken('a string that is not in the table');
+    const chunk = checkColumns(message, count);
+    this.current = index;
+    const sheet = (this.cells[index] ??= new SheetCells(this.chunkCells, this.builders(index)));
+    const refused = sheet.addColumns(chunk);
+    if (refused !== undefined) throw broken(refused);
+    this.received += count;
+    this.streamed += count;
   }
 
   patch(message: PatchMessage): void {
