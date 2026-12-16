@@ -1,4 +1,5 @@
 import type { CellBuilder } from '@b32nio/spindle-io/xlsx';
+import { COLUMN_FORMULA, formulaOf, valueOf, type ColumnChunk } from '@b32nio/spindle-shared';
 import type { SpreadsheetCell, SpreadsheetLink } from '@b32nio/spindle-shared/export/xlsx';
 import type { Cell } from '../types';
 import { sanitizeHyperlink } from '../filters';
@@ -98,6 +99,34 @@ export class StreamedSheet implements CellBuilder {
       keys.push(stable);
       if (at.row > this.maxRow) this.maxRow = at.row;
       if (at.col > this.maxCol) this.maxCol = at.col;
+    }
+    return undefined;
+  }
+
+  /** The cells of a chunk of columns (checked by the assembler: rows and columns within the sheet, places within the lists): the same cells `add` makes of the pairs, built from the columns, with no key to read and no cell to copy. */
+  addColumns(chunk: ColumnChunk): string | undefined {
+    const { keys, sheet } = this;
+    const store = sheet.cells;
+    const { rows, cols, kinds, styleIds, formatIds } = chunk.columns;
+    for (let i = 0; i < chunk.count; i++) {
+      const row = rows[i];
+      const col = cols[i];
+      const stable = getStableCellKey(sheet.ensureRowId(row), sheet.ensureColId(col));
+      const cell: Cell = { value: valueOf(chunk, i) };
+      if ((kinds[i] & COLUMN_FORMULA) !== 0) cell.formula = formulaOf(chunk, i);
+      const before = store.size;
+      store.set(stable, cell);
+      if (store.size === before) return 'a cell sent twice';
+      if (styleIds[i] !== 0) (this.styles ??= [])[keys.length] = chunk.styles[styleIds[i] - 1];
+      if (formatIds[i] !== 0) (this.formats ??= [])[keys.length] = chunk.formats[formatIds[i] - 1];
+      keys.push(stable);
+      if (row > this.maxRow) this.maxRow = row;
+      if (col > this.maxCol) this.maxCol = col;
+    }
+    // (a link is put on its cell after the cell: the properties of a cell are in the order `cellOf` gives them)
+    for (const [at, link] of chunk.links) {
+      const clean = sanitizeHyperlink(link);
+      if (clean !== undefined) (store.get(keys[keys.length - chunk.count + at]) as Cell).hyperlink = clean;
     }
     return undefined;
   }

@@ -78,7 +78,9 @@ async function installGate(page: Page, fail = false): Promise<void> {
         this.addEventListener('message', (e) => {
           gate.types.push(String((e.data as { type?: string })?.type));
           const deliver = (): void => handler?.(e);
-          const isCells = (e.data as { type?: string })?.type === 'cells';
+          // (the cells of a plain sheet come as `columns` since protocol 4, those of any other as `cells`)
+          const type = (e.data as { type?: string })?.type;
+          const isCells = type === 'cells' || type === 'columns';
           if (gate.armed && (gate.held.length > 0 || (isCells && gate.passed++ > 0)))
             gate.held.push(deliver);
           else deliver();

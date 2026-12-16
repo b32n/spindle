@@ -1,5 +1,5 @@
 // A worker script that is ready and then dies as soon as it is given work (an out-of-memory kill, a crash).
 import { parentPort } from 'node:worker_threads';
 
-parentPort.postMessage({ v: 3, type: 'ready' });
+parentPort.postMessage({ v: 4, type: 'ready' });
 parentPort.on('message', () => process.exit(3));

@@ -287,8 +287,8 @@ describe('the worker script of this package', () => {
     io.serveImport(port as unknown as io.WorkerPort, hooks);
     io.serveImport(port as unknown as io.WorkerPort);
     expect(ready).toEqual([
-      { v: 3, type: 'ready', scan: true },
-      { v: 3, type: 'ready', scan: false },
+      { v: 4, type: 'ready', scan: true },
+      { v: 4, type: 'ready', scan: false },
     ]);
   });
 });
@@ -326,11 +326,11 @@ describe('hostile workers during the open', () => {
       onmessageerror: null,
       terminate: () => undefined,
       postMessage: () => {
-        setTimeout(() => worker.onmessage?.({ data: { v: 3, type: 'scan', sheetsDone: 0, sheetsTotal: 3 } }), 0);
+        setTimeout(() => worker.onmessage?.({ data: { v: 4, type: 'scan', sheetsDone: 0, sheetsTotal: 3 } }), 0);
         setTimeout(() => worker.onerror?.({ message: 'out of memory' }), 10);
       },
     };
-    setTimeout(() => worker.onmessage?.({ data: { v: 3, type: 'ready', scan: true } }), 0);
+    setTimeout(() => worker.onmessage?.({ data: { v: 4, type: 'ready', scan: true } }), 0);
     return worker;
   }
 

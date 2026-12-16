@@ -42,9 +42,10 @@ type ScanOptions = DetectXlsxLossOptions & { usableNames: ReadonlySet<string> };
 /**
  * Safety limits (uncompressed bytes). A part over `partBytes`, or one that would take the total over `totalBytes`, is
  * not read; a worksheet's cell data is scanned up to `cellBytes` (parsing costs roughly a second per 10 MB) in
- * `chunkBytes` slices, so a huge sheet is never one tree.
+ * `chunkBytes` slices, so a huge sheet is never one tree. A slice is small on purpose: the trees of a 1 MB slice outlive the young generation and leave a worker thread's heap (and so the
+ * process) hundreds of megabytes larger after the scan than the trees of 128 KiB slices do (measured on a styled sheet of a million cells: the open's peak process size is 160 MB lower).
  */
-export const LIMITS = { partBytes: 64 * 1024 * 1024, totalBytes: 256 * 1024 * 1024, chunkBytes: 1024 * 1024, cellBytes: 48 * 1024 * 1024 };
+export const LIMITS = { partBytes: 64 * 1024 * 1024, totalBytes: 256 * 1024 * 1024, chunkBytes: 128 * 1024, cellBytes: 48 * 1024 * 1024 };
 
 interface Rel {
   id: string;

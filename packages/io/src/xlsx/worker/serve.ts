@@ -1,5 +1,6 @@
 import type { ImportLossReport } from '@b32nio/spindle-shared';
 import { toImportError } from '../../common/import-error';
+import { encodeColumns } from './columns';
 import { StringTable } from './intern';
 import { importXlsxInto } from '../reader';
 import {
@@ -17,7 +18,8 @@ import {
 
 /** The part of a worker's global scope (`self`, or a `MessagePort`) the import uses. */
 export interface WorkerPort {
-  postMessage(message: unknown): void;
+  /** `transfer`: the buffers the message hands over (a worker scope's own second parameter): a `columns` message moves its buffer. */
+  postMessage(message: unknown, transfer?: ArrayBuffer[]): void;
   onmessage: ((event: { data: unknown }) => void) | null;
 }
 
@@ -40,7 +42,7 @@ export interface ServeHooks {
  */
 export function serveImport(port: WorkerPort, hooks: ServeHooks = {}): void {
   let busy = false;
-  const post = (message: WorkerMessage): void => port.postMessage(message);
+  const post = (message: WorkerMessage, transfer?: ArrayBuffer[]): void => (transfer === undefined ? port.postMessage(message) : port.postMessage(message, transfer));
   /** What the page has said it holds: the chunks it has taken, and whether it has said `go`. */
   const flow: Flow = { acked: 0, go: false, wake: undefined };
   port.onmessage = (event) => {
@@ -93,7 +95,7 @@ function until(flow: Flow, ready: () => boolean): Promise<void> {
   });
 }
 
-async function run(request: ImportRequest, post: (message: WorkerMessage) => void, hooks: ServeHooks, flow: Flow): Promise<void> {
+async function run(request: ImportRequest, post: (message: WorkerMessage, transfer?: ArrayBuffer[]) => void, hooks: ServeHooks, flow: Flow): Promise<void> {
   const options = typeof request.options === 'object' && request.options !== null ? request.options : { chunkCells: undefined };
   const wanted = options as Partial<ImportRequest['options']>;
   const chunkCells = resolveChunkCells(wanted.chunkCells);
@@ -105,24 +107,24 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
   const told = new Set<number>();
   const table = new StringTable();
   let chunks = 0;
-  /** Posts `message` after the strings that it names (its payload is encoded first). */
-  const send = (message: WorkerMessage): void => {
+  /** Posts `message` after the strings that it names (its payload is encoded first), moving the buffers in `transfer` with it. */
+  const send = (message: WorkerMessage, transfer?: ArrayBuffer[]): void => {
     for (let fresh = table.take(); fresh !== undefined; fresh = table.take()) post({ v: PROTOCOL_VERSION, type: 'strings', first: fresh.first, list: fresh.list });
-    post(message);
+    post(message, transfer);
   };
   /**
    * Posts a `cells` or `patch` message once the page has taken enough (never more than `credit` of them ahead of its `ack`): `undefined` when it went, else the promise the reader waits for (the scan
    * stops where it is, holding the one chunk it has made, and goes on when the page has caught up: back-pressure).
    */
-  const data = (message: WorkerMessage): Promise<void> | undefined => {
+  const data = (message: WorkerMessage, transfer?: ArrayBuffer[]): Promise<void> | undefined => {
     if (chunks - flow.acked < credit) {
       chunks++;
-      send(message);
+      send(message, transfer);
       return undefined;
     }
     return until(flow, () => chunks - flow.acked < credit).then(() => {
       chunks++;
-      send(message);
+      send(message, transfer);
     });
   };
   try {
@@ -144,6 +146,9 @@ async function run(request: ImportRequest, post: (message: WorkerMessage) => voi
               told.add(index);
               send({ v: PROTOCOL_VERSION, type: 'plan', index, plain: plain[index] });
             }
+            // (the cells of a plain sheet go as columns to a page that builds as it goes (`plain` is filled only when the request had `direct`); a chunk the columns cannot carry goes as pairs)
+            const columns = plain[index] ? encodeColumns(index, entries, table) : undefined;
+            if (columns !== undefined) return data(columns.message, [columns.buffer]);
             return data({ v: PROTOCOL_VERSION, type: 'cells', index, entries: table.encode(entries) });
           },
           patch: (index, patch) => data({ v: PROTOCOL_VERSION, type: 'patch', index, patch: table.encode(patch) }),
