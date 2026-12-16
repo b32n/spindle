@@ -87,6 +87,44 @@ jobs:
       # Library source must not fetch anything or hard-code third-party hosts (docs/testing: privacy).
       - run: npm run check:network
 
+  # Launch row L10 (1,000,000-cell open): the compiled bench on a runner, five runs in fresh processes, the median of each
+  # figure against the launch bars (scripts/launch/l10-ci.ts; the bars are L10_TARGETS of scripts/launch/benchmark.ts). The
+  # job fails when the checksum of any run differs or a median is over its bar. It only builds what the open needs.
+  l10-bench:
+    name: L10 bench · Node ${{ matrix.node }} (1M-cell open, compiled)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - run: npm ci
+      - name: Install Rollup native binary (npm workspace bug workaround)
+        run: |
+          ROLLUP_VERSION="$(node -p "require('rollup/package.json').version")"
+          npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
+      - run: npm run build -w @b32nio/spindle-shared
+      - run: npm run build -w @b32nio/spindle-io
+      - run: npm run build -w @b32nio/spindle-sheets-core
+      - name: Generate the 1,000,000-cell file (perf-100k-x-10)
+        run: python3 fixtures/xlsx/generators/build_runtime.py --out "$RUNNER_TEMP/l10" perf-100k-x-10
+      - name: Measure the open (5 runs)
+        run: npx tsx scripts/launch/l10-ci.ts --file "$RUNNER_TEMP/l10/perf-100k-x-10.xlsx" --runs 5 --report-out l10-bench.json --summary-out "$GITHUB_STEP_SUMMARY"
+      - name: Upload the L10 figures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: l10-bench-node${{ matrix.node }}
+          path: l10-bench.json
+          if-no-files-found: ignore
+          retention-days: 90
+
   website:
     name: Website (type-check · build)
     runs-on: ubuntu-latest
