@@ -16,7 +16,7 @@ Measured by the repository's own benchmark scripts and end-to-end specs, **on a 
 
 ### Opening a workbook of a million cells (launch-bar row L10)
 
-The scoreboard reads rows L10 and L17 from `scripts/launch/benchmark-record.json`, which holds the figures that the bar names, each with its command. The L10 figures are measured on a GitHub Actions runner by the CI job "L10 bench" (`.github/workflows/ci.yml`); the record names the two runs it cites and takes each figure as the worst median of them; the L17 figures are recorded by hand from their benchmark command on a shared box; orders of magnitude only.
+The scoreboard reads rows L10 and L17 from `scripts/launch/benchmark-record.json`, which holds the figures that the bar names, each with its command. The L10 figures are measured on a GitHub Actions runner by the CI job "L10 bench" (`.github/workflows/ci.yml`); the record names the four runs it cites and takes each figure as the worst median of them; the L17 figures are recorded by hand from their benchmark command on a shared box; orders of magnitude only.
 
 The file is the corpus generator's `perf-100k-x-10` (100,000 rows of 10 columns = 1,000,000 cells, 5.3 MB; the bar names 10 MB, and a 10 MB file was not measured). The job builds the packages, generates the file and runs the compiled bench five times, each in a fresh process (`scripts/launch/l10-ci.ts`), and fails when the checksum of the model differs or a median is over its bar:
 
@@ -26,27 +26,31 @@ npx tsx scripts/launch/l10-ci.ts --file DIR/perf-100k-x-10.xlsx --runs 5
 # each run: node --max-old-space-size=6000 scripts/xlsx-fidelity/bench-open-compiled.mjs DIR/perf-100k-x-10.xlsx worker
 ```
 
-The editor's open in a worker thread of Node, on GitHub-hosted runners of 4 vCPUs and 16 GB. Two runs of the job are cited, of the same code under test (the job, the generator, the bench script and the packages did not change between them): run 49924582604 and run 49939552734. Median of five runs, range in brackets; the runner CPUs differed (run 49924582604: AMD EPYC 9V45 for Node 22, Intel Xeon Platinum 8573C for Node 24; run 49939552734: AMD EPYC 7763 for both):
+The editor's open in a worker thread of Node, on GitHub-hosted runners of 4 vCPUs and 16 GB. Four runs of the job are cited, all of the same code under test (the job, the generator, the bench script and the packages did not change between them; the commits between them touch only the record, the docs, the launch scripts and tests): runs 49924582604, 49939552734, 49990867009 and 50005083300. Median of five runs, range in brackets. The runner CPUs differed, and so did the Node patch version (22.24.0 in run 49990867009, on the runner image 20261214.36.1; the others 22.23.5 and 24.22.3 on 20261129.15.1):
 
-| Run | Node | Open end to end | Longest task of the calling thread | Peak resident size of the process |
-|---|---|---|---|---|
-| 49924582604 | 22.23.5 | 1,797 ms (1,771 to 1,927) | 36 ms (28 to 39) | 491 MB (465 to 506) |
-| 49924582604 | 24.22.3 | 2,213 ms (2,127 to 2,297) | 32 ms (30 to 40) | 551 MB (536 to 558) |
-| 49939552734 | 22.23.5 | 3,138 ms (3,052 to 3,175) | 55 ms (49 to 93) | 491 MB (488 to 512) |
-| 49939552734 | 24.22.3 | 2,893 ms (2,876 to 2,943) | 40 ms (39 to 44) | 532 MB (527 to 536) |
+| Run | Node | Runner CPU | Open end to end | Longest task of the calling thread | Peak resident size of the process |
+|---|---|---|---|---|---|
+| 49924582604 | 22.23.5 | AMD EPYC 9V45 | 1,797 ms (1,771 to 1,927) | 36 ms (28 to 39) | 491 MB (465 to 506) |
+| 49924582604 | 24.22.3 | Intel Xeon Platinum 8573C | 2,213 ms (2,127 to 2,297) | 32 ms (30 to 40) | 551 MB (536 to 558) |
+| 49939552734 | 22.23.5 | AMD EPYC 7763 | 3,138 ms (3,052 to 3,175) | 55 ms (49 to 93) | 491 MB (488 to 512) |
+| 49939552734 | 24.22.3 | AMD EPYC 7763 | 2,893 ms (2,876 to 2,943) | 40 ms (39 to 44) | 532 MB (527 to 536) |
+| 49990867009 | 22.24.0 | AMD EPYC 7763 | 2,921 ms (2,885 to 2,987) | 49 ms (43 to 50) | 480 MB (475 to 490) |
+| 49990867009 | 24.22.3 | Intel Xeon 6975P-C | 1,926 ms (1,877 to 1,955) | 35 ms (32 to 41) | 545 MB (528 to 558) |
+| 50005083300 | 22.23.5 | AMD EPYC 9V45 | 1,801 ms (1,698 to 1,823) | 33 ms (27 to 35) | 488 MB (477 to 490) |
+| 50005083300 | 24.22.3 | Intel Xeon 6975P-C | 1,923 ms (1,910 to 2,020) | 30 ms (28 to 35) | 559 MB (532 to 567) |
 
-The same job on the same code took 1.8 s to 3.1 s to open on different runner CPUs: read a figure of a runner as a range, not a number. The peak resident size is `maxRSS` in KiB divided by 1024 (MiB), compared with the bar's 600 without conversion; the worst single run, 558 MiB, is about 585 MB decimal, under the bar either way.
+The same job on the same code took 1.8 s to 3.1 s to open on different runner CPUs: read a figure of a runner as a range, not a number. The peak resident size is `maxRSS` in KiB divided by 1024 (MiB), compared with the bar's 600 without conversion; the worst single run, 567 MiB, is about 595 MB decimal, under the bar either way (600 decimal MB is 572 MiB, so the margin under that reading is 5 MiB).
 
 In a browser (Chromium, the end-to-end specs S-IMP-06 and S-IMP-07, `npx playwright test -g "S-IMP-0[67]"`): the million-cell file opens with a longest gap of the page's thread of **56.9 ms** (the asserted limit is 200 ms, in three engines in CI); that figure is from the shared development box.
 
-Against the launch bar (longest task at most 200 ms; end to end at most 5 s; peak process RSS at most 600 MB; the bar means the peak resident size (RSS) of the measured process, baseline included), each figure of the record being the **worst median** across the two runs and both Node versions, not the best:
+Against the launch bar (longest task at most 200 ms; end to end at most 5 s; peak process RSS at most 600 MB; the bar means the peak resident size (RSS) of the measured process, baseline included), each figure of the record being the **worst median** of the eight jobs of the four cited runs (the worst of the cited runs, not of every run), not the best:
 
-- **Longest task: met** (55 ms worst median, medians 32 to 55 ms, worst single run 93 ms).
+- **Longest task: met** (55 ms worst median, medians 30 to 55 ms, worst single run 93 ms).
 - **End to end: met** (3.1 s worst median, medians 1.8 to 3.1 s, worst single run 3.2 s; bar 5 s).
-- **Peak process RSS: met** (551 MB worst median, medians 491 to 551 MB, worst single run 558 MB: 42 MB under the bar, the thin margin of the three; another runner image or Node release can differ, and the job would then fail).
+- **Peak process RSS: met** (559 MB worst median, medians 480 to 559 MB, worst single run 567 MB: 33 MiB under the bar, the thin margin of the three, and 5 MiB under it if the bar is read as 600 decimal MB; another runner image or Node release can differ, and the job would then fail).
 - **Row L10 is met**, in CI, for a plain-sheet file of 1,000,000 cells opened in Node. Not measured by it: a browser, and sheets with merges, filters or array formulas (still held as chunks, so a file made of them uses more memory).
 
-The record is a snapshot of the two cited runs, not a live status. The job measures again on every push and pull request and shows red when a median is over a bar, but it is not a required check on pull requests, it does not update the record and the L10 row does not follow it. Release rule: 0.6.0 cannot be released unless "L10 bench" is green on the release commit on master, on Node 22 and on Node 24; a red "L10 bench" on master blocks the release. The artifacts and logs of the cited runs are kept 90 days (until 16 and 17 March 2027), after which the runs cannot be checked.
+The record is a snapshot of the four cited runs, not a live status. Runs of later heads, including the head that adds the record, are not in it: they are read from the job on the pull request or on master, and what governs the release is the release rule below, not this snapshot. The job measures again on every push and pull request and shows red when a median is over a bar, but it is not a required check on pull requests, it does not update the record and the L10 row does not follow it. Release rule: 0.6.0 cannot be released unless "L10 bench" is green on the release commit on master, on Node 22 and on Node 24, and the record is refreshed from that run if the code under test changed; a red "L10 bench" on master blocks the release. The artifacts and logs of the cited runs are kept 90 days (until 16 and 17 March 2027), after which the runs cannot be checked.
 
 ### Writing, the cell store and the chart paint
 

@@ -52,6 +52,8 @@ export const REQUIRED_FIGURES: readonly string[] = [
   ...DECKS.flatMap((n) => [`l17.${n}.importMs`, `l17.${n}.filmstripMs`, `l17.${n}.rssMiB`]),
 ];
 
+const runsOf = (f: Figure): CiMedian[] => f.ciRuns ?? [];
+
 const positive = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
 /** A figure of CI runs: a list that is not empty, each entry a run id of digits with its median inside its range, and the figure the worst (largest) of the medians. */
@@ -66,6 +68,36 @@ function checkCiRuns(id: string, value: number, runs: unknown): void {
   }
   const worst = Math.max(...(runs as CiMedian[]).map((x) => x.median));
   if (value !== worst) throw new Error(`${BENCHMARK_PATH}: the figure ${id} is ${value}, not the worst median of its runs (${worst})`);
+}
+
+const L10_CI_FIGURES = ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb'] as const;
+
+/** The Node versions the job runs on: each figure of CI runs has a job of each, in every run it cites. */
+const CI_NODES = ['22', '24'] as const;
+
+const pairsOf = (f: Figure): string[] => runsOf(f).map((x) => `${x.run}/${x.node}`).sort();
+
+/**
+ * The runs of the three L10 figures as a set: no (run, Node) pair twice in a figure, a job of Node 22 and of Node 24 in each, the same pairs
+ * in the three figures (a figure cannot cite a run the others do not), and each Node version named in a figure's machine text with a version of
+ * that major (`22.24.0` for "22"); the text is only searched for a version, not tied to a run, because the runs differ in the patch version.
+ */
+export function checkCiSet(figures: Record<string, Figure>): void {
+  let first: string | undefined;
+  for (const id of L10_CI_FIGURES) {
+    const f = figures[id];
+    const pairs = pairsOf(f);
+    const twice = pairs.find((p, i) => pairs.indexOf(p) !== i);
+    if (twice !== undefined) throw new Error(`${BENCHMARK_PATH}: the ciRuns of the figure ${id} list the job ${twice} (run/Node) twice`);
+    for (const node of CI_NODES)
+      if (!runsOf(f).some((x) => x.node === node)) throw new Error(`${BENCHMARK_PATH}: the ciRuns of the figure ${id} have no job of Node ${node}`);
+    if (typeof f.machine !== 'string') throw new Error(`${BENCHMARK_PATH}: the figure ${id} has ciRuns and must name its machine`);
+    for (const x of runsOf(f))
+      if (!new RegExp(`(?<![\\d.])${x.node}\\.\\d+\\.\\d+(?![\\d.])`).test(f.machine))
+        throw new Error(`${BENCHMARK_PATH}: the machine of the figure ${id} names no Node ${x.node} version, but run ${x.run} has a job of Node ${x.node}`);
+    if (first === undefined) first = id;
+    else if (pairs.join() !== pairsOf(figures[first]).join()) throw new Error(`${BENCHMARK_PATH}: the ciRuns of the figure ${id} are not the runs and Node versions of the figure ${first}`);
+  }
 }
 
 /** The record in `text`; an error that names what is wrong when the JSON is not a record, or a figure is missing or is not a positive number. */
@@ -84,6 +116,7 @@ export function parseBenchmarkRecord(text: string): BenchmarkRecord {
       throw new Error(`${BENCHMARK_PATH}: the machine of the figure ${id} must be given in words when it is present`);
     if (f.ciRuns !== undefined) checkCiRuns(id, f.value, f.ciRuns);
   }
+  checkCiSet(figures);
   return { machine: raw.machine, provenance: raw.provenance, figures };
 }
 
@@ -93,7 +126,6 @@ const verdict = (ok: boolean): string => (ok ? 'met' : 'not met');
 const NOTE = (r: BenchmarkRecord): string =>
   `recorded from the benchmark commands on a ${r.machine}; rerun to refresh; orders of magnitude only (figures and commands: ${BENCHMARK_PATH})`;
 
-const runsOf = (f: Figure): CiMedian[] => f.ciRuns ?? [];
 
 /** Two CI runs on one box differ by tens of percent: the row states the worst median (the figure) and the spread behind it. */
 const spread = (f: Figure, shown: (n: number) => string): string => {
@@ -102,10 +134,31 @@ const spread = (f: Figure, shown: (n: number) => string): string => {
   return `medians ${shown(Math.min(...medians))} to ${shown(Math.max(...medians))} across ${runs.length} jobs, worst single run ${shown(Math.max(...runs.map((x) => x.max)))}`;
 };
 
+/** The run ids of the CI figures in the order they first appear, as a list in words (`a, b and c`). */
+export const runIds = (figures: Figure[]): string[] => [...new Set(figures.flatMap((x) => runsOf(x).map((c) => c.run)))];
+export const inWords = (items: string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
+
+/** The medians of a figure's jobs as the record's statistic words them, so that the text can be compared with the entries and never copied by hand. */
+export const describeCiRuns = (f: Figure): string =>
+  runsOf(f).map((x) => `run ${x.run} Node ${x.node}: ${fmt(x.median)} (range ${fmt(x.min)} to ${fmt(x.max)})`).join('; ');
+
+/** The worst single run of a figure over all its jobs. */
+export const worstSingle = (f: Figure): number => Math.max(...runsOf(f).map((x) => x.max));
+
+/** Whether the runs of the three figures are a set `checkCiSet` accepts (a record that is not goes on as a record of no CI run: not met). */
+const ciSetOk = (figures: Record<string, Figure>): boolean => {
+  try {
+    checkCiSet(figures);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 /** L10 is met only when every part is within its bar and every part is a figure of CI runs (the bar is evidenced in CI, not on a development box). */
 const ciNote = (figures: Figure[]): string => {
-  const ids = [...new Set(figures.flatMap((x) => runsOf(x).map((c) => c.run)))];
-  return `measured by the CI job "L10 bench" on a GitHub Actions runner (runs ${ids.join(' and ')}): each figure is the worst median of five runs in fresh processes across those runs and both Node 22 and Node 24, not the best; ${figures[0].machine}. A snapshot of the cited runs, not a live status: the job runs again on every push and pull request and shows red when a median misses a bar, it is not a required check on pull requests, and the artifacts of the cited runs are kept 90 days; release rule: 0.6.0 cannot be released unless the job is green on the release commit on master, on Node 22 and on Node 24, and the record is refreshed from that run if the code under test changed (figures, commands and the median of each job: ${BENCHMARK_PATH})`;
+  const ids = runIds(figures);
+  return `measured by the CI job "L10 bench" on a GitHub Actions runner (runs ${inWords(ids)}): each figure is the worst median of five runs in fresh processes across those runs and both Node 22 and Node 24, not the best, and the worst of the cited runs, not of every run: runs of later commits are not in the record and are read from the job; ${figures[0].machine}. A snapshot of the cited runs, not a live status: the job runs again on every push and pull request and shows red when a median misses a bar, it is not a required check on pull requests, and the artifacts of the cited runs are kept 90 days; release rule: 0.6.0 cannot be released unless the job is green on the release commit on master, on Node 22 and on Node 24, and the record is refreshed from that run if the code under test changed (figures, commands and the median of each job: ${BENCHMARK_PATH})`;
 };
 
 export function l10Row(r: BenchmarkRecord): LaunchRow {
@@ -117,12 +170,14 @@ export function l10Row(r: BenchmarkRecord): LaunchRow {
     { what: 'peak process RSS', figure: f['l10.peakRssMb'], limit: L10_TARGETS.peakRssMb, shown: mb },
   ];
   const ok = parts.map((p) => p.figure.value <= p.limit);
-  const ci = parts.every((p) => p.figure.ciRuns !== undefined && p.figure.machine !== undefined);
+  const ci = parts.every((p) => p.figure.ciRuns !== undefined && p.figure.machine !== undefined) && ciSetOk(f);
   const text = parts
     .map((p, i) => `${p.what} ${p.shown(p.figure.value)} against ${p.shown(p.limit)}: ${verdict(ok[i])}${ci ? ` (worst median; ${spread(p.figure, p.shown)})` : ''}`)
     .join('; ');
-  const worstRss = Math.max(...runsOf(f['l10.peakRssMb']).map((x) => x.max));
-  const unit = ci ? `; the peak is KiB/1024 (MiB) compared with the bar's 600 as it is, and the worst single run of ${fmt(worstRss)} MiB is about ${fmt(Math.round(worstRss * 1.048576))} MB decimal, ${fmt(L10_TARGETS.peakRssMb - worstRss)} MiB under the bar: the memory margin is the thin one` : '';
+  const worstRss = worstSingle(f['l10.peakRssMb']);
+  const strictMiB = (L10_TARGETS.peakRssMb * 1e6) / 1048576;
+  const strict = worstRss <= strictMiB ? `${fmt(Math.floor(strictMiB - worstRss))} MiB under` : 'over';
+  const unit = ci ? `; the peak is KiB/1024 (MiB) compared with the bar's 600 as it is, and the worst single run of ${fmt(worstRss)} MiB is about ${fmt(Math.round(worstRss * 1.048576))} MB decimal, ${fmt(L10_TARGETS.peakRssMb - worstRss)} MiB under the bar (${strict} the bar read as 600 decimal MB, ${fmt(Math.floor(strictMiB))} MiB): the memory margin is the thin one` : '';
   return {
     id: 'L10',
     area: 'Sheets',
