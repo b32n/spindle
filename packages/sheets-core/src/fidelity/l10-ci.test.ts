@@ -4,9 +4,11 @@ import path from 'node:path';
 import { L10_TARGETS } from '../../../../scripts/launch/benchmark';
 import {
   buildReport,
+  checkRunCount,
   EXPECTED_CHECKSUM,
   FIGURES,
   main,
+  MIN_RUNS,
   median,
   parseArgs,
   parseRun,
@@ -169,7 +171,7 @@ describe('renderSummary', () => {
 
 describe('parseArgs', () => {
   it('takes the file, the runs and the outputs', () => {
-    expect(parseArgs(['--file', 'f.xlsx', '--runs', '3', '--report-out', 'r.json', '--summary-out', 's.md'])).toEqual({ file: 'f.xlsx', runs: 3, reportOut: 'r.json', summaryOut: 's.md' });
+    expect(parseArgs(['--file', 'f.xlsx', '--runs', '6', '--report-out', 'r.json', '--summary-out', 's.md'])).toEqual({ file: 'f.xlsx', runs: 6, reportOut: 'r.json', summaryOut: 's.md' });
   });
   it('defaults to five runs', () => {
     expect(parseArgs(['--file', 'f']).runs).toBe(5);
@@ -178,59 +180,92 @@ describe('parseArgs', () => {
     expect(() => parseArgs([])).toThrow('--file is needed');
     expect(() => parseArgs(['--file'])).toThrow('--file needs a value');
     expect(() => parseArgs(['--file', 'f', '--bogus', '1'])).toThrow('unknown argument --bogus');
-    expect(() => parseArgs(['--file', 'f', '--runs', '0'])).toThrow('--runs must be a positive integer');
-    expect(() => parseArgs(['--file', 'f', '--runs', '2.5'])).toThrow('--runs must be a positive integer');
-    expect(() => parseArgs(['--file', 'f', '--runs', 'x'])).toThrow('--runs must be a positive integer');
+    expect(() => parseArgs(['--file', 'f', '--runs', '5.5'])).toThrow('--runs must be an integer');
+    expect(() => parseArgs(['--file', 'f', '--runs', 'x'])).toThrow('--runs must be an integer');
+  });
+  it('refuses fewer than five runs at the command line, by name, and accepts five and six', () => {
+    expect(() => parseArgs(['--file', 'f', '--runs', '0'])).toThrow('--runs must be at least 5: a median of 0 runs is not evidence of the bar');
+    expect(() => parseArgs(['--file', 'f', '--runs', '1'])).toThrow('--runs must be at least 5: a median of 1 run is not evidence of the bar');
+    expect(() => parseArgs(['--file', 'f', '--runs', '4'])).toThrow('--runs must be at least 5: a median of 4 runs is not evidence of the bar');
+    expect(() => parseArgs(['--file', 'f', '--runs', '-5'])).toThrow('--runs must be at least 5');
+    expect(parseArgs(['--file', 'f', '--runs', '5']).runs).toBe(5);
+    expect(parseArgs(['--file', 'f', '--runs', '6']).runs).toBe(6);
+  });
+});
+
+describe('checkRunCount', () => {
+  it('the fewest runs is five, and the count is decided at five exactly', () => {
+    expect(MIN_RUNS).toBe(5);
+    for (const count of [0, 1, 4]) expect(() => checkRunCount(count)).toThrow(`--runs must be at least ${MIN_RUNS}`);
+    expect(() => checkRunCount(5)).not.toThrow();
+    expect(() => checkRunCount(6)).not.toThrow();
+    expect(() => checkRunCount(NaN)).toThrow('--runs must be an integer');
+  });
+  it('the pure functions still take a small array (the count is checked at the command line, not in them)', () => {
+    expect(buildReport(runs([{}]), runner).runs).toHaveLength(1);
+    expect(summarise(runs([{}, {}]))[0].values).toHaveLength(2);
   });
 });
 
 describe('main', () => {
   it('runs the bench once per run on the file, writes the report and the summary, and exits 0 within the bars', () => {
-    const f = fake([ok(), ok({ ms: 3100 }), ok({ ms: 2900 })]);
-    expect(main(['--file', 'x.xlsx', '--runs', '3', '--report-out', 'r.json', '--summary-out', 's.md'], f.io)).toBe(0);
-    expect(f.benched).toEqual(['x.xlsx', 'x.xlsx', 'x.xlsx']);
+    const f = fake([ok(), ok({ ms: 3100 }), ok({ ms: 2900 }), ok({ ms: 3000 }), ok({ ms: 3000 })]);
+    expect(main(['--file', 'x.xlsx', '--runs', '5', '--report-out', 'r.json', '--summary-out', 's.md'], f.io)).toBe(0);
+    expect(f.benched).toEqual(Array(5).fill('x.xlsx'));
     expect(f.reports).toHaveLength(1);
     expect(f.reports[0][0]).toBe('r.json');
     const written = JSON.parse(f.reports[0][1]) as { met: boolean; runs: Run[]; figures: Array<{ key: string; median: number }> };
     expect(written.met).toBe(true);
-    expect(written.runs.map((r) => r.openMs)).toEqual([3000, 3100, 2900]);
+    expect(written.runs.map((r) => r.openMs)).toEqual([3000, 3100, 2900, 3000, 3000]);
     expect(written.figures.find((x) => x.key === 'openMs')?.median).toBe(3000);
     expect(f.summaries).toEqual([['s.md', expect.stringContaining('Verdict: **met**')]]);
   });
   it('exits 1 when a median is over its bar, and still writes the report and the summary', () => {
-    const f = fake([ok({ peakRssMb: 650 }), ok({ peakRssMb: 640 }), ok({ peakRssMb: 700 })]);
-    expect(main(['--file', 'x', '--runs', '3', '--report-out', 'r.json', '--summary-out', 's.md'], f.io)).toBe(1);
+    const f = fake([ok({ peakRssMb: 650 }), ok({ peakRssMb: 640 }), ok({ peakRssMb: 700 }), ok({ peakRssMb: 500 }), ok({ peakRssMb: 500 })]);
+    expect(main(['--file', 'x', '--runs', '5', '--report-out', 'r.json', '--summary-out', 's.md'], f.io)).toBe(1);
     expect(f.reports).toHaveLength(1);
     expect(f.summaries[0][1]).toContain('Verdict: **not met**');
   });
   it('writes neither file when none is asked for', () => {
-    const f = fake([ok()]);
-    expect(main(['--file', 'x', '--runs', '1'], f.io)).toBe(0);
+    const f = fake([ok(), ok(), ok(), ok(), ok()]);
+    expect(main(['--file', 'x', '--runs', '5'], f.io)).toBe(0);
     expect(f.reports).toEqual([]);
     expect(f.summaries).toEqual([]);
   });
   it('a checksum mismatch on any run exits 1 with no report, and the summary says not met', () => {
     const f = fake([ok(), ok({ checksum: 'deadbeefdeadbeef' }), ok()]);
-    expect(main(['--file', 'x', '--runs', '3', '--report-out', 'r.json', '--summary-out', 's.md'], f.io)).toBe(1);
+    expect(main(['--file', 'x', '--runs', '5', '--report-out', 'r.json', '--summary-out', 's.md'], f.io)).toBe(1);
     expect(f.benched).toHaveLength(2);
     expect(f.reports).toEqual([]);
     expect(f.summaries[0][1]).toContain('Verdict: **not met** (no figure: run 2: the checksum deadbeefdeadbeef is not');
   });
   it('a bench that exits non-zero, or is killed, exits 1 with the status named', () => {
-    expect(main(['--file', 'x', '--runs', '1'], fake([{ stdout: line(), status: 3 }]).io)).toBe(1);
+    expect(main(['--file', 'x', '--runs', '5'], fake([{ stdout: line(), status: 3 }]).io)).toBe(1);
     const f = fake([{ stdout: '', status: null }]);
-    expect(main(['--file', 'x', '--runs', '1'], f.io)).toBe(1);
+    expect(main(['--file', 'x', '--runs', '5'], f.io)).toBe(1);
     expect(f.logs).toContain('run 1: the bench exited with status null');
   });
   it('a bench that printed nothing is refused', () => {
     const f = fake([{ stdout: '', status: 0 }]);
-    expect(main(['--file', 'x', '--runs', '1'], f.io)).toBe(1);
+    expect(main(['--file', 'x', '--runs', '5'], f.io)).toBe(1);
     expect(f.logs).toContain('run 1: the bench did not print a line of JSON');
   });
   it('a missing figure exits 1 (no zero is made up for it)', () => {
     const f = fake([{ stdout: line({ peakRssMb: undefined }), status: 0 }]);
-    expect(main(['--file', 'x', '--runs', '1', '--summary-out', 's.md'], f.io)).toBe(1);
+    expect(main(['--file', 'x', '--runs', '5', '--summary-out', 's.md'], f.io)).toBe(1);
     expect(f.summaries[0][1]).toContain('peakRssMb is missing');
+  });
+  it('fewer than five runs is a bad command line: exit 2, nothing run, nothing written', () => {
+    for (const count of ['0', '1', '4']) {
+      const f = fake([ok(), ok(), ok(), ok()]);
+      expect(main(['--file', 'x', '--runs', count, '--report-out', 'r.json', '--summary-out', 's.md'], f.io)).toBe(2);
+      expect(f.benched).toEqual([]);
+      expect(f.reports).toEqual([]);
+      expect(f.logs).toEqual([expect.stringContaining('--runs must be at least 5')]);
+    }
+    const f = fake([ok(), ok(), ok(), ok(), ok(), ok()]);
+    expect(main(['--file', 'x', '--runs', '6'], f.io)).toBe(0);
+    expect(f.benched).toHaveLength(6);
   });
   it('a bad command line exits 2 and runs nothing', () => {
     const f = fake([]);

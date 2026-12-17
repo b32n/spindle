@@ -878,25 +878,62 @@ describe('the benchmark record (L10 and L17)', () => {
     expect(() => parseBenchmarkRecord(mutated((r) => ((r as { machine: unknown }).machine = 8)))).toThrow('machine class');
     expect(() => parseBenchmarkRecord(JSON.stringify({ machine: 'm', provenance: 'p' }))).toThrow('l10.longestTaskMs is missing');
   });
-  it('L10 is met on the recorded figures, every one a figure of a CI run on a runner, each within its bar', () => {
+  it('L10 is met on the recorded figures, every one the worst median of CI runs on a runner, each within its bar', () => {
     const row = l10Row(parseBenchmarkRecord(text));
     expect(row.status).toBe('met');
-    expect(row.measured).toContain('longest main-thread task 36 ms against 200 ms: met');
-    expect(row.measured).toContain('open end to end 2.2 s against 5 s: met');
-    expect(row.measured).toContain('peak process RSS 551 MB against 600 MB: met');
+    expect(row.measured).toContain('longest main-thread task 55 ms against 200 ms: met (worst median; medians 32 ms to 55 ms across 4 jobs, worst single run 93 ms)');
+    expect(row.measured).toContain('open end to end 3.1 s against 5 s: met (worst median; medians 1.8 s to 3.1 s across 4 jobs, worst single run 3.2 s)');
+    expect(row.measured).toContain('peak process RSS 551 MB against 600 MB: met (worst median; medians 491 MB to 551 MB across 4 jobs, worst single run 558 MB)');
     expect(row.measured).toContain('the memory bar is the peak resident size of the measuring process');
-    expect(row.measured).toContain('measured by the CI job "L10 bench" on a GitHub Actions runner (run 49924582604)');
-    expect(row.measured).toContain('the worse of Node 22 and Node 24 for each figure');
+    expect(row.measured).toContain('KiB/1024 (MiB) compared with the bar\'s 600 as it is, and the worst single run of 558 MiB is about 585 MB decimal, 42 MiB under the bar: the memory margin is the thin one');
+    expect(row.measured).toContain('measured by the CI job "L10 bench" on a GitHub Actions runner (runs 49924582604 and 49939552734)');
+    expect(row.measured).toContain('the worst median of five runs in fresh processes across those runs and both Node 22 and Node 24, not the best');
+    expect(row.measured).toContain('AMD EPYC 9V45');
+    expect(row.measured).toContain('AMD EPYC 7763');
+    expect(row.measured).toContain('A snapshot of the cited runs, not a live status');
+    expect(row.measured).toContain('shows red when a median misses a bar, it is not a required check');
+    expect(row.measured).toContain('kept 90 days');
+    expect(row.measured).toContain('refresh this record from its run if the code under test changed');
     expect(row.measured).not.toMatch(/memory-budget|maintainer|not CI|not evidenced/);
     const r = parseBenchmarkRecord(text);
     for (const id of ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb']) {
-      expect(r.figures[id].ciRun).toMatch(/^\d+$/);
-      expect(r.figures[id].machine).toContain('GitHub Actions');
-      expect(r.figures[id].statistic).toContain('median of five runs of the CI job');
+      const runs = r.figures[id].ciRuns ?? [];
+      expect(runs.map((x) => `${x.run}/${x.node}`)).toEqual(['49924582604/22', '49924582604/24', '49939552734/22', '49939552734/24']);
+      expect(runs.every((x) => /^\d+$/.test(x.run))).toBe(true);
+      expect(r.figures[id].machine).toContain('GitHub-hosted');
+      expect(r.figures[id].command).toContain('runs 49924582604 and 49939552734');
+      expect(r.figures[id].statistic).toContain('worst median');
+      expect(r.figures[id].statistic).toContain('worst single run');
+    }
+    expect(r.figures['l10.peakRssMb'].statistic).toContain('KiB divided by 1024 (MiB)');
+    expect(r.provenance).toContain('not a live status');
+    expect(r.provenance).toContain('not a required check');
+    expect(r.provenance).toContain('90 days');
+  });
+  it('the figure of each CI row is the worst median of its runs, not the best, the first or the last', () => {
+    const r = parseBenchmarkRecord(text);
+    const worst = (id: string): number => Math.max(...(r.figures[id].ciRuns ?? []).map((x) => x.median));
+    expect([r.figures['l10.longestTaskMs'].value, r.figures['l10.openMs'].value, r.figures['l10.peakRssMb'].value]).toEqual([55, 3138, 551]);
+    for (const id of ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb']) expect(r.figures[id].value).toBe(worst(id));
+    // a figure that takes the best (or any other) median of its runs is refused, naming the worst
+    for (const id of ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb']) {
+      const best = Math.min(...(r.figures[id].ciRuns ?? []).map((x) => x.median));
+      expect(() => parseBenchmarkRecord(mutated((m) => (m.figures[id].value = best)))).toThrow(`the figure ${id} is ${best}, not the worst median of its runs (${worst(id)})`);
+      expect(() => parseBenchmarkRecord(mutated((m) => (m.figures[id].value = worst(id) + 1)))).toThrow('not the worst median of its runs');
     }
   });
+  it('a record whose worst median is over its bar reads not met in that part', () => {
+    const r = JSON.parse(text) as BenchmarkRecord;
+    const f = r.figures['l10.peakRssMb'];
+    (f.ciRuns ?? [])[1].median = 601;
+    (f.ciRuns ?? [])[1].max = 610;
+    f.value = 601;
+    const row = l10Row(parseBenchmarkRecord(JSON.stringify(r)));
+    expect(row.status).toBe('not met');
+    expect(row.measured).toContain('peak process RSS 601 MB against 600 MB: not met');
+  });
   it('L10 is not met, even with every figure in its bar, while one figure is not of a CI run', () => {
-    for (const lacking of ['ciRun', 'machine'] as const) {
+    for (const lacking of ['ciRuns', 'machine'] as const) {
       for (const id of ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb']) {
         const r = JSON.parse(text) as BenchmarkRecord;
         delete r.figures[id][lacking];
@@ -908,11 +945,28 @@ describe('the benchmark record (L10 and L17)', () => {
       }
     }
   });
-  it('a figure with an empty or non-string machine or ciRun is refused', () => {
-    for (const key of ['machine', 'ciRun'] as const) {
-      for (const bad of ['', 7]) {
-        expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'] as unknown as Record<string, unknown>)[key] = bad)))).toThrow(`the ${key} of the figure l10.openMs must be given in words`);
-      }
+  it('a figure with an empty or non-string machine is refused', () => {
+    for (const bad of ['', 7]) {
+      expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'] as unknown as Record<string, unknown>).machine = bad)))).toThrow('the machine of the figure l10.openMs must be given in words');
+    }
+  });
+  it('a list of CI runs that is empty or not a list is refused', () => {
+    for (const bad of [[], null, '49924582604', {}]) {
+      expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'] as unknown as Record<string, unknown>).ciRuns = bad)))).toThrow('the ciRuns of the figure l10.openMs must be a list of at least one run');
+    }
+  });
+  it('a run that is not made of digits, or an entry that is not a run, is refused', () => {
+    for (const bad of ['', 'abc', '4992 4582', '49924582604x', 'x49924582604', '-1', '1.5', 49924582604]) {
+      expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'].ciRuns?.[0] as unknown as Record<string, unknown>).run = bad)))).toThrow('the run of an entry of ciRuns of the figure l10.openMs must be made of digits');
+    }
+    for (const bad of [null, 7, 'x']) {
+      expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'].ciRuns as unknown[])[1] = bad)))).toThrow('must be made of digits');
+    }
+  });
+  it('an entry without its Node version, or with a median and range that are not positive and in order, is refused', () => {
+    expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'].ciRuns?.[0] as unknown as Record<string, unknown>).node = '')))).toThrow('the Node version of run 49924582604');
+    for (const [key, bad] of [['median', 0], ['min', -1], ['max', 'x'], ['median', Infinity], ['min', 99999], ['max', 1]] as const) {
+      expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'].ciRuns?.[0] as unknown as Record<string, unknown>)[key] = bad)))).toThrow('must be positive numbers with min <= median <= max');
     }
   });
   it('L10 is met only when all three parts are, and each threshold decides its own part', () => {

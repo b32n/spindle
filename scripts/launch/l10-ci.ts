@@ -19,6 +19,9 @@ export const EXPECTED_CHECKSUM = '6384b99e5cfb4e8f';
 
 export const DEFAULT_RUNS = 5;
 
+/** The fewest runs a median of the job may be taken over: a workflow edit cannot make the median of one run pass (the pure functions below take any count). */
+export const MIN_RUNS = 5;
+
 export interface Run {
   openMs: number;
   longestTaskMs: number;
@@ -146,6 +149,12 @@ export interface Io {
   log: (text: string) => void;
 }
 
+/** An error that names the count when `count` is not an integer of at least `MIN_RUNS`. */
+export function checkRunCount(count: number): void {
+  if (!Number.isInteger(count)) throw new Error('--runs must be an integer');
+  if (count < MIN_RUNS) throw new Error(`--runs must be at least ${MIN_RUNS}: a median of ${count} run${count === 1 ? '' : 's'} is not evidence of the bar`);
+}
+
 export function parseArgs(argv: readonly string[]): { file: string; runs: number; reportOut?: string; summaryOut?: string } {
   const out: { file?: string; runs: number; reportOut?: string; summaryOut?: string } = { runs: DEFAULT_RUNS };
   for (let i = 0; i < argv.length; i += 2) {
@@ -158,11 +167,11 @@ export function parseArgs(argv: readonly string[]): { file: string; runs: number
     else throw new Error(`unknown argument ${argv[i]}`);
   }
   if (out.file === undefined) throw new Error('--file is needed');
-  if (!Number.isInteger(out.runs) || out.runs < 1) throw new Error('--runs must be a positive integer');
+  checkRunCount(out.runs);
   return { file: out.file, runs: out.runs, reportOut: out.reportOut, summaryOut: out.summaryOut };
 }
 
-/** Runs the bench `runs` times and judges it; 0 when every median is within its bar, 1 when a bar is missed or a run is invalid, 2 for a bad command line. */
+/** Runs the bench `runs` times (at least `MIN_RUNS`, checked with the command line) and judges it; 0 when every median is within its bar, 1 when a bar is missed or a run is invalid, 2 for a bad command line. */
 export function main(argv: readonly string[], io: Io): number {
   let args: ReturnType<typeof parseArgs>;
   try {
