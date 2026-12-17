@@ -891,9 +891,10 @@ describe('the benchmark record (L10 and L17)', () => {
     expect(row.measured).toContain('AMD EPYC 9V45');
     expect(row.measured).toContain('AMD EPYC 7763');
     expect(row.measured).toContain('A snapshot of the cited runs, not a live status');
-    expect(row.measured).toContain('shows red when a median misses a bar, it is not a required check');
+    expect(row.measured).toContain('shows red when a median misses a bar, it is not a required check on pull requests');
+    expect(row.measured).toContain('0.6.0 cannot be released unless the job is green on the release commit on master, on Node 22 and on Node 24');
     expect(row.measured).toContain('kept 90 days');
-    expect(row.measured).toContain('refresh this record from its run if the code under test changed');
+    expect(row.measured).toContain('the record is refreshed from that run if the code under test changed');
     expect(row.measured).not.toMatch(/memory-budget|maintainer|not CI|not evidenced/);
     const r = parseBenchmarkRecord(text);
     for (const id of ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb']) {

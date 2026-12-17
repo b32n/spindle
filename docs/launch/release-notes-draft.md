@@ -46,7 +46,7 @@ Against the launch bar (longest task at most 200 ms; end to end at most 5 s; pea
 - **Peak process RSS: met** (551 MB worst median, medians 491 to 551 MB, worst single run 558 MB: 42 MB under the bar, the thin margin of the three; another runner image or Node release can differ, and the job would then fail).
 - **Row L10 is met**, in CI, for a plain-sheet file of 1,000,000 cells opened in Node. Not measured by it: a browser, and sheets with merges, filters or array formulas (still held as chunks, so a file made of them uses more memory).
 
-The record is a snapshot of the two cited runs, not a live status. The job measures again on every push and pull request and shows red when a median is over a bar, but it is not a required check, it does not update the record and the L10 row does not follow it. The artifacts and logs of the cited runs are kept 90 days (until 16 and 17 March 2027), after which the runs cannot be checked.
+The record is a snapshot of the two cited runs, not a live status. The job measures again on every push and pull request and shows red when a median is over a bar, but it is not a required check on pull requests, it does not update the record and the L10 row does not follow it. Release rule: 0.6.0 cannot be released unless "L10 bench" is green on the release commit on master, on Node 22 and on Node 24; a red "L10 bench" on master blocks the release. The artifacts and logs of the cited runs are kept 90 days (until 16 and 17 March 2027), after which the runs cannot be checked.
 
 ### Writing, the cell store and the chart paint
 
