@@ -19,8 +19,6 @@ const ROWS = 100_000;
 const OPEN = 'Open file (.xlsx, .csv, .tsv)';
 /** The launch bar: the longest main-thread task while a big file opens (milliseconds). */
 const LONGEST_TASK_MS = 200;
-/** The opens S-IMP-07 may make to read the bar once: the best of them counts (see the test). */
-const OPENS_FOR_THE_BAR = 3;
 
 async function bigXlsx(rows: number): Promise<Buffer> {
   const cells: Record<string, number | string> = { A1: 'id', B1: 'qty', C1: 'price' };
@@ -280,44 +278,29 @@ test.describe('sheets: an .xlsx read in a worker (S20)', () => {
     expect(errors, 'uncaught page errors').toEqual([]);
   });
 
-  // The gap meter reads the longest wait of a timer on the page's thread, so one reading is the longest task of the open plus whatever the runner did to the
-  // whole process in that moment (a shared CI box that deschedules the renderer for a few hundred milliseconds reads the same as a task of that length: WebKit
-  // runs read 355 ms and 2880 ms, in one run in three, with two cores shared with busy loops, where the same file reads 40 to 70 ms on an idle box). A task of
-  // the editor's is the same in every open of the same file; a stall of the box is in one open and not the next. So the bar is read on the best of up to
-  // three opens of the file (each in a page of its own, the next only when the one before read over the bar): a task over 200 ms in the editor shows in all
-  // three and fails, and a stall shows in one.
   test('S-IMP-07 a file of a million cells opens with no main-thread task over 200 ms, and the data is there', async ({
     page,
   }, info) => {
-    test.setTimeout(450_000);
+    test.setTimeout(300_000);
     const errors = collectPageErrors(page);
     await installGapMeterOn(page);
     const sheet = new SheetsPage(page);
-    const buffer = await wideXlsx(100_000, 10);
-    const readings: number[] = [];
-    for (let attempt = 1; attempt <= OPENS_FOR_THE_BAR; attempt++) {
-      await sheet.goto();
-      // (the reader is loaded when the toolbar offers Open: the page is quiet before the file is chosen)
-      await page.waitForLoadState('networkidle');
-      await openViaChooser(page, OPEN, {
-        name: 'million.xlsx',
-        mimeType: 'application/octet-stream',
-        buffer,
-      });
-      await expect.poll(() => sheet.cellValue(99_999, 9), { timeout: 270_000 }).toBe(99_999 * 9);
-      await expect(page.getByTestId('import-progress-text')).toHaveCount(0);
-      const gap = await stopGapMeter(page);
-      console.log(
-        `[S-IMP-07] ${info.project.name}: 1,000,000 cells, open ${attempt}: longest gap ${gap.maxGapMs} ms at ${gap.atMs} ms of ${gap.durationMs} ms, ${gap.ticks} turns`
-      );
-      readings.push(gap.maxGapMs);
-      expect(await sheet.cellValue(0, 0)).toBe('c0');
-      if (gap.maxGapMs <= LONGEST_TASK_MS) break;
-    }
-    expect(
-      Math.min(...readings),
-      `longest gap of each open: ${readings.join(', ')} ms`
-    ).toBeLessThanOrEqual(LONGEST_TASK_MS);
+    await sheet.goto();
+    // (the reader is loaded when the toolbar offers Open: the page is quiet before the file is chosen)
+    await page.waitForLoadState('networkidle');
+    await openViaChooser(page, OPEN, {
+      name: 'million.xlsx',
+      mimeType: 'application/octet-stream',
+      buffer: await wideXlsx(100_000, 10),
+    });
+    await expect.poll(() => sheet.cellValue(99_999, 9), { timeout: 270_000 }).toBe(99_999 * 9);
+    await expect(page.getByTestId('import-progress-text')).toHaveCount(0);
+    const gap = await stopGapMeter(page);
+    console.log(
+      `[S-IMP-07] ${info.project.name}: 1,000,000 cells: longest gap ${gap.maxGapMs} ms at ${gap.atMs} ms of ${gap.durationMs} ms, ${gap.ticks} turns`
+    );
+    expect(gap.maxGapMs).toBeLessThanOrEqual(LONGEST_TASK_MS);
+    expect(await sheet.cellValue(0, 0)).toBe('c0');
     expect(errors, 'uncaught page errors').toEqual([]);
   });
 
