@@ -449,9 +449,11 @@ describe('runSafety', () => {
     const bound = (memoryBytes: number, timeMs = 1000) => ({ timeMs, memoryBytes });
     const r = await runSafety(all(slow), [tagged(1)], bound(-1));
     expect(r.cells[0]).toMatchObject({ verdict: 'out-of-bounds' });
-    expect(r.cells[0].detail).toContain('over a bound (1 s, ');
+    expect(r.cells[0].detail).toMatch(/over a bound: memory growth [\d.]+ MB over 0 MB$/)
+    expect(r.cells[0].detail).not.toContain('time');;
     const late = await runSafety(all(slow), [tagged(1)], bound(1e12, -1));
     expect(late.cells[0].verdict).toBe('out-of-bounds');
+    expect(late.cells[0].detail).toMatch(/over a bound: time \d+ ms over -1 ms$/);
     const fine = await runSafety(all(slow), [tagged(1)], bound(1e12, 1e9));
     expect(fine.cells[0].verdict).toBe('rejected');
     const wrong = await runSafety(all(ok()), [tagged(1)], bound(-1));
@@ -814,7 +816,7 @@ describe('runSafety with the shipped limits and the zip library decoder', () => 
     kept.length = 0;
     expect(over.cells.map((c) => c.verdict)).toEqual(['out-of-bounds', 'out-of-bounds', 'out-of-bounds']);
     expect(over.cells[0].growthBytes).toBeGreaterThan(100 * MB);
-    expect(over.cells[0].detail).toContain('over a bound (30 s, 10 MB)');
+    expect(over.cells[0].detail).toMatch(/over a bound: memory growth \d+(\.\d)? MB over 10 MB$/);
     expect((await run([bounded], { limits: LIMITS })).cells.map((c) => c.verdict)).toEqual(['rejected', 'rejected', 'rejected']);
   });
 
@@ -1085,7 +1087,10 @@ describe('runSafety: a kind that runs in a process of its own', () => {
     expect((await cellOf(isolatedKind(), async () => run({ elapsedMs: BUDGET_TIME_BOUND_MS }))).verdict).toBe('cut');
     const late = await cellOf(isolatedKind(), async () => run({ elapsedMs: BUDGET_TIME_BOUND_MS + 1 }));
     expect(late.verdict).toBe('out-of-bounds');
-    expect(late.detail).toBe('cut as documented: cells cut (1); the result holds cells 3 within maxEntries (20000); over a bound (90 s, 0 MB)');
+    expect(late.detail).toBe('cut as documented: cells cut (1); the result holds cells 3 within maxEntries (20000); over a bound: time 90001 ms over 90000 ms');
+    const both = await cellOf(isolatedKind(), async () => run({ elapsedMs: 95_000, growthBytes: 101 }));
+    expect(both.detail).toMatch(/; over a bound: time 95000 ms over 90000 ms, memory growth 0 MB over 0 MB$/);
+    expect((await cellOf(isolatedKind(), async () => run({ growthBytes: 101 }))).detail).not.toContain('time');
     // (a kind that is not isolated has the time bound of the harness)
     const plain = kind('plain', { how: 'accept' }, { memory: () => ({ bytes: 100, basis: 'b' }) });
     const slow = await runSafety({ xlsx: async () => (await new Promise((r) => setTimeout(r, 30)), { model: '' }), pptx: ok(), docx: ok() }, [plain], { timeMs: 10, memoryBytes: 1e9 }, [], runtime(undefined));
