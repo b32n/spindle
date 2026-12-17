@@ -29,7 +29,7 @@ FORMULAS = [
 ]
 
 # Cached value of each FORMULAS entry: what LibreOffice 25.2.3.2 computes with recalculation forced on load (profile
-# setting OOXMLRecalcMode = 0). LibreOffice has no TEXTBEFORE, TEXTSPLIT, HSTACK, VSTACK or TAKE (it returns #NAME?), so
+# setting OOXMLRecalcMode = 0). LibreOffice 25.2 has no TEXTBEFORE, TEXTSPLIT, HSTACK, VSTACK or TAKE (it returns #NAME?), so
 # those five carry the value Excel gives (first cell of the spilled result), and MODE of all-distinct numbers carries Excel's
 # #N/A (LibreOffice gives #VALUE!). Numbers are LibreOffice's 15 digits.
 FORMULA_EXPECTED = [
