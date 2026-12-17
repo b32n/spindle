@@ -52,8 +52,8 @@ const KNOWN_FAILING: Record<string, string> = {
     'NOT of a text argument is #VALUE! in LibreOffice and Excel; the engine returns FALSE (follow-up L5-ENGINE-FIXES)',
   'ppmt-04':
     'a period above nper is #NUM! in Excel (LibreOffice #VALUE!); the engine computes a payment (follow-up L5-ENGINE-FIXES)',
-  'probe-066': 'deferred until Excel-computed files (D8), plan S12: LibreOffice has no TEXTBEFORE',
-  'probe-067': 'deferred until Excel-computed files (D8), plan S12: LibreOffice has no TEXTSPLIT',
+  'probe-066': 'deferred until Excel-computed files (D8), plan S12: LibreOffice 25.2 has no TEXTBEFORE',
+  'probe-067': 'deferred until Excel-computed files (D8), plan S12: LibreOffice 25.2 has no TEXTSPLIT',
   'probe-132': 'LET is post-launch (LET and the LAMBDA family)',
   'probe-133': 'HSTACK is a post-launch dynamic-array function',
   'probe-134': 'VSTACK is a post-launch dynamic-array function',

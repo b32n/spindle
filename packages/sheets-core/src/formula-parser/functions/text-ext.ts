@@ -1,7 +1,7 @@
 // Text functions, batch B: CLEAN, NUMBERVALUE, UNICHAR, UNICODE, T, FIXED, DOLLAR, BASE, DECIMAL, ROMAN and ARABIC.
 //
 // Scalar functions lift over arrays like the rest of the engine. TEXTBEFORE, TEXTAFTER and TEXTSPLIT are deferred until
-// Excel-computed files exist (plan S12, D8: LibreOffice has no such function, so there is no oracle).
+// Excel-computed files exist (plan S12, D8: LibreOffice 25.2 has no such function, so there is no oracle).
 
 import type { EagerFn } from './helpers';
 import { checkArity, isErrorValue, liftScalar, toBoolean, toNum, toText } from './helpers';

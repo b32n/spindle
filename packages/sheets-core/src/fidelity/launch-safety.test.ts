@@ -629,8 +629,8 @@ describe('the full impact of the traversal finding', () => {
 describe('the real importers, through the built packages', () => {
   // The whole matrix, in this process (the hostile files) and in a child process each (the twenty-eight reader budgets). It is held to the bound the scoreboard gives the same
   // matrix in its own child (past it the row reads not measured) and a minute more; each budget probe has a bound of its own besides (a process that does not finish is an end,
-  // not a wait), so a hang is a failure of that probe, not a quiet extension of this one. Unloaded it takes about three minutes (the hostile files half a minute, the budgets
-  // two and a half: the cell limit alone is fifteen seconds); the bound is for a loaded machine.
+  // not a wait), so a hang is a failure of that probe, not a quiet extension of this one. Unloaded it takes about two minutes (the review of #326 measured the matrix at about 120 s
+  // on a quiet box, and the scoreboard step at 62 s on Node 22 and 87 s on Node 24 on the CI runner); the bound is for a loaded machine.
   const REAL_RUN_TIMEOUT_MS = PROBES_TIMEOUT_MS + 60_000;
 
   it('read a control of each format, refuse every hostile kind with a named error, cut every reader budget as documented, and leave the entity files inert', async () => {
