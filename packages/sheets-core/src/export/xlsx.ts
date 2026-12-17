@@ -408,6 +408,13 @@ export type ImportFromXlsxOptions = Omit<ImportInWorkerOptions, 'scan' | 'onProg
    */
   sliceMs?: number;
   /**
+   * Runs the change of the workbook: the swap to the file's content and what announces it (the workbook's events, which a host that renders on them answers with updates of its own), in one call
+   * to `run`, made at once and on this thread, once. A host that renders in slices (React's `startTransition`) passes its own, so the render that follows the swap is cut into slices too instead of
+   * being one task of the page's thread (the swap is not: the model is whole when `run` returns, and this function returns after it). A throw from the change is thrown by this function as it is.
+   * Absent: `run` is called as it is.
+   */
+  applyChange?: (run: () => void) => void;
+  /**
    * Recalculate every formula the engine can evaluate on load (default `false`: the file's saved results are shown and a formula
    * is recalculated when a precedent changes or the user edits it). A formula the engine cannot evaluate keeps its saved
    * result either way.
@@ -464,7 +471,7 @@ export async function importFromXlsx(
   // (a room that has been replaced as often as it can be refuses before anything is read or changed)
   workbook._assertRoomReplaceable();
   const io = await loadIo();
-  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, confirmLoss, sliceMs, onProgress, ...readerOptions } = options;
+  const { recalculateOnLoad, maxArrayCells = DEFAULT_MAX_ARRAY_CELLS, maxStyles: maxStylesOption, confirmLoss, sliceMs, applyChange, onProgress, ...readerOptions } = options;
   const holdCells = (options as InternalImportOptions)[HOLD_CELLS] === true;
   const maxStyles = resolveMaxStyles(maxStylesOption);
   const inRoom = workbook.getCollabHandle() !== null;
@@ -543,98 +550,119 @@ export async function importFromXlsx(
   await pace.pause();
   pace.resumed?.();
   cancelled();
-  workbook._adoptStaged(staged);
-  const toRef = namesBecomingRef(data.names ?? [], workbook);
-  if (toRef.count > 0) loss.items.push(missingSheetItem(toRef));
-  // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
-  const unfaithful = new Set<string>();
-  let unfaithfulCount = 0;
-  // a legacy formula whose `@` would pass the parser's limit was kept as saved (above): counted with the others
-  for (const [sheetIndex, count] of limited) {
-    unfaithfulCount += count;
-    unfaithful.add(result.sheets[sheetIndex].name);
-  }
-  for (const { sheetIndex, row, col, rows, cols, formula, anchor, saved } of legacy) {
-    if (engineMatchesSaved(workbook, sheetIds[sheetIndex], row, col, rows, cols, anchor, saved)) continue;
-    workbook.keepSavedArray(sheetIds[sheetIndex], row, col, formula, anchor, saved, recalculateOnLoad === true);
-    unfaithfulCount++;
-    unfaithful.add(result.sheets[sheetIndex].name);
-  }
-  // the same for a one-cell formula that uses a name that can be a range: `ROUND(Col,0)` is `#VALUE!` in the engine, so it keeps the saved value
-  // (`SUM(Col)` is what the file saved, so it stays calculated). Literal ranges (`ROUND(A1:A3,0)`) are left to the engine's rule (TODO.md)
-  // (past the budget of evaluations the rest are not compared: they stay calculated, with the value the file saved until the host recalculates)
-  const notCompared = Math.max(0, named.length - MAX_NAMED_CHECKS);
-  for (const { sheetIndex, row, col, formula, saved } of named.slice(0, MAX_NAMED_CHECKS)) {
-    if (!workbook.keepSavedFormula(sheetIds[sheetIndex], row, col, formula, saved, (engine) => sameResult(saved, engine), recalculateOnLoad === true)) continue;
-    unfaithfulCount++;
-    unfaithful.add(result.sheets[sheetIndex].name);
-  }
-  if (unfaithfulCount > 0) addCachedOnly(loss, unfaithfulCount, [...unfaithful]);
-  if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
-  // what the file keeps as written (drawings, pivot tables, page setup...): each sheet's elements, anchored to its rows and columns now that they have ids
-  anchorSheets(workbook, sheetIds, result);
-  const unfollowed = unfollowedKept(workbook);
-  if (unfollowed.count > 0) loss.items.push(keptAnchorItem(unfollowed.count, unfollowed.where));
-  // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
-  // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
-  result.sheets.forEach((sheet, i) => {
-    if (sheet.mergedRanges) workbook.mergeCellsBulk(sheet.mergedRanges, sheetIds[i], { history: false });
-  });
-  // the range of each sheet's filter and of its sort (now that the sheets have row and column ids)
-  filtered.forEach((f, i) => {
-    const sheet = workbook.getSheet(sheetIds[i]) as unknown as { setAutoFilter(r: Range | undefined, incomplete?: true): void; setSortRegion(r: Range | undefined): void; setSortExtra(e: SortExtra | undefined): void };
-    if (f.range) sheet.setAutoFilter(f.range, f.incomplete);
-    if (f.sortRegion) sheet.setSortRegion(f.sortRegion);
-    if (f.sortExtra) sheet.setSortExtra(f.sortExtra);
-  });
-  // a filter over more rows than the editor checks (rows times filtered columns, `filterRowLimit`): the rows past the limit are not filtered
-  const unfiltered = filtered.reduce((n, f) => n + f.rowsPast, 0);
-  if (unfiltered > 0) loss.items.push(filterLimitItem(unfiltered, filtered.filter((f) => f.rowsPast > 0).length));
-  // the conditional formats (rules with their ranges and formulas in stable ids, now that the sheets' rows and columns have ids): no history, as for the merges
-  const cfHost = { parse: (formula: string, row: number, col: number) => workbook._parseFormula(formula, row, col), resolver: workbook._sheetResolver(), fromFile: (text: string) => io.fromFileFormula(text) };
-  let cfCut = 0;
-  const cfWhere: string[] = [];
-  result.sheets.forEach((sheet, i) => {
-    if (sheet.conditionalFormats === undefined) return;
-    const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
-    const imported = importCfBlocks(sheet.conditionalFormats, impl, cfHost);
-    impl.setConditionalFormats(imported.rules);
-    if (imported.cut > 0) {
-      cfCut += imported.cut;
-      cfWhere.push(sheet.name.slice(0, 64));
+  // the swap and all that follows it (no step of it waits) is one run of `applyChange`: a host that renders in slices has the updates its listeners make rendered as one low-priority render
+  const change: { ran: boolean; closed: boolean; failed: boolean; error?: unknown } = { ran: false, closed: false, failed: false };
+  const run = (): void => {
+    // once, and only while `applyChange` is running: a second call or one kept for later would swap the workbook again (or after the import has failed), so it throws and touches nothing
+    if (change.closed) throw new Error('applyChange: the change was run after applyChange returned.');
+    if (change.ran) throw new Error('applyChange: the change was run more than once.');
+    change.ran = true;
+    try {
+      workbook._adoptStaged(staged);
+      const toRef = namesBecomingRef(data.names ?? [], workbook);
+      if (toRef.count > 0) loss.items.push(missingSheetItem(toRef));
+      // a legacy array the engine does not evaluate to what the file saved keeps what the file saved (the engine's result is the worse one)
+      const unfaithful = new Set<string>();
+      let unfaithfulCount = 0;
+      // a legacy formula whose `@` would pass the parser's limit was kept as saved (above): counted with the others
+      for (const [sheetIndex, count] of limited) {
+        unfaithfulCount += count;
+        unfaithful.add(result.sheets[sheetIndex].name);
+      }
+      for (const { sheetIndex, row, col, rows, cols, formula, anchor, saved } of legacy) {
+        if (engineMatchesSaved(workbook, sheetIds[sheetIndex], row, col, rows, cols, anchor, saved)) continue;
+        workbook.keepSavedArray(sheetIds[sheetIndex], row, col, formula, anchor, saved, recalculateOnLoad === true);
+        unfaithfulCount++;
+        unfaithful.add(result.sheets[sheetIndex].name);
+      }
+      // the same for a one-cell formula that uses a name that can be a range: `ROUND(Col,0)` is `#VALUE!` in the engine, so it keeps the saved value
+      // (`SUM(Col)` is what the file saved, so it stays calculated). Literal ranges (`ROUND(A1:A3,0)`) are left to the engine's rule (TODO.md)
+      // (past the budget of evaluations the rest are not compared: they stay calculated, with the value the file saved until the host recalculates)
+      const notCompared = Math.max(0, named.length - MAX_NAMED_CHECKS);
+      for (const { sheetIndex, row, col, formula, saved } of named.slice(0, MAX_NAMED_CHECKS)) {
+        if (!workbook.keepSavedFormula(sheetIds[sheetIndex], row, col, formula, saved, (engine) => sameResult(saved, engine), recalculateOnLoad === true)) continue;
+        unfaithfulCount++;
+        unfaithful.add(result.sheets[sheetIndex].name);
+      }
+      if (unfaithfulCount > 0) addCachedOnly(loss, unfaithfulCount, [...unfaithful]);
+      if (notCompared > 0) loss.items.push(notComparedItem(notCompared));
+      // what the file keeps as written (drawings, pivot tables, page setup...): each sheet's elements, anchored to its rows and columns now that they have ids
+      anchorSheets(workbook, sheetIds, result);
+      const unfollowed = unfollowedKept(workbook);
+      if (unfollowed.count > 0) loss.items.push(keptAnchorItem(unfollowed.count, unfollowed.where));
+      // all the merges of a sheet at once: one by one each looked at all the others (10,000 took 12 s, 20,000 51 s). No history: a load
+      // replaces the document, and `setData` has just emptied the undo stack; one step per merge would let undo take the merges back one by one
+      result.sheets.forEach((sheet, i) => {
+        if (sheet.mergedRanges) workbook.mergeCellsBulk(sheet.mergedRanges, sheetIds[i], { history: false });
+      });
+      // the range of each sheet's filter and of its sort (now that the sheets have row and column ids)
+      filtered.forEach((f, i) => {
+        const sheet = workbook.getSheet(sheetIds[i]) as unknown as { setAutoFilter(r: Range | undefined, incomplete?: true): void; setSortRegion(r: Range | undefined): void; setSortExtra(e: SortExtra | undefined): void };
+        if (f.range) sheet.setAutoFilter(f.range, f.incomplete);
+        if (f.sortRegion) sheet.setSortRegion(f.sortRegion);
+        if (f.sortExtra) sheet.setSortExtra(f.sortExtra);
+      });
+      // a filter over more rows than the editor checks (rows times filtered columns, `filterRowLimit`): the rows past the limit are not filtered
+      const unfiltered = filtered.reduce((n, f) => n + f.rowsPast, 0);
+      if (unfiltered > 0) loss.items.push(filterLimitItem(unfiltered, filtered.filter((f) => f.rowsPast > 0).length));
+      // the conditional formats (rules with their ranges and formulas in stable ids, now that the sheets' rows and columns have ids): no history, as for the merges
+      const cfHost = { parse: (formula: string, row: number, col: number) => workbook._parseFormula(formula, row, col), resolver: workbook._sheetResolver(), fromFile: (text: string) => io.fromFileFormula(text) };
+      let cfCut = 0;
+      const cfWhere: string[] = [];
+      result.sheets.forEach((sheet, i) => {
+        if (sheet.conditionalFormats === undefined) return;
+        const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
+        const imported = importCfBlocks(sheet.conditionalFormats, impl, cfHost);
+        impl.setConditionalFormats(imported.rules);
+        if (imported.cut > 0) {
+          cfCut += imported.cut;
+          cfWhere.push(sheet.name.slice(0, 64));
+        }
+      });
+      if (cfCut > 0) loss.items.push(cfCutItem(cfCut, cfWhere));
+      // the data validations (rules with their ranges and formulas in stable ids, and the attributes of their list): no history, as for the conditional formats
+      let dvCut = 0;
+      const dvWhere: string[] = [];
+      result.sheets.forEach((sheet, i) => {
+        if (sheet.dataValidations === undefined) return;
+        const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
+        const imported = importDvRules(sheet.dataValidations, impl, cfHost);
+        impl.setDataValidations(imported.rules, sheet.dataValidationSettings);
+        if (imported.cut > 0) {
+          dvCut += imported.cut;
+          dvWhere.push(sheet.name.slice(0, 64));
+        }
+      });
+      if (dvCut > 0) loss.items.push(dvCutItem(dvCut, dvWhere));
+      // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
+      const shared = workbook.importThreadsOfSheets(
+        result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
+        { replacesRoom: true },
+      );
+      if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
+      if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
+      // a shared workbook: the file's sheets, cells and kept content become the room's (one transaction, the room's channel), for every peer
+      const objectsLeft = workbook._capObjectsForRoom();
+      if (objectsLeft !== undefined) loss.items.push(roomObjectsItem(objectsLeft));
+      const cfLeft = workbook._capCfForRoom();
+      if (cfLeft !== undefined) loss.items.push(roomCfItem(cfLeft));
+      const dvLeft = workbook._capDvForRoom();
+      if (dvLeft !== undefined) loss.items.push(roomDvItem(dvLeft));
+      const leftOut = workbook._mirrorLoadToRoom();
+      if (leftOut !== undefined) loss.items.push(roomPartsItem(leftOut));
+    } catch (error) {
+      // (a host's `applyChange` may keep what its callback throws to itself, as React's `startTransition` does: it is thrown here)
+      change.failed = true;
+      change.error = error;
     }
-  });
-  if (cfCut > 0) loss.items.push(cfCutItem(cfCut, cfWhere));
-  // the data validations (rules with their ranges and formulas in stable ids, and the attributes of their list): no history, as for the conditional formats
-  let dvCut = 0;
-  const dvWhere: string[] = [];
-  result.sheets.forEach((sheet, i) => {
-    if (sheet.dataValidations === undefined) return;
-    const impl = workbook.getSheet(sheetIds[i]) as SheetImpl;
-    const imported = importDvRules(sheet.dataValidations, impl, cfHost);
-    impl.setDataValidations(imported.rules, sheet.dataValidationSettings);
-    if (imported.cut > 0) {
-      dvCut += imported.cut;
-      dvWhere.push(sheet.name.slice(0, 64));
-    }
-  });
-  if (dvCut > 0) loss.items.push(dvCutItem(dvCut, dvWhere));
-  // the notes and threaded comments, anchored to their cells now that the sheets' rows and columns have ids (one call: a shared workbook's limits are for the file)
-  const shared = workbook.importThreadsOfSheets(
-    result.sheets.map((sheet, i) => ({ sheetId: sheetIds[i], entries: (sheet.threads ?? []).map((t) => ({ row: t.row, col: t.col, thread: toEditorThread(t) })) })),
-    { replacesRoom: true },
-  );
-  if (shared.threadsLeftOut > 0) loss.items.push(threadsNotSharedItem(shared.threadsLeftOut));
-  if (shared.commentsCut > 0) loss.items.push(commentsCutSharedItem(shared.commentsCut));
-  // a shared workbook: the file's sheets, cells and kept content become the room's (one transaction, the room's channel), for every peer
-  const objectsLeft = workbook._capObjectsForRoom();
-  if (objectsLeft !== undefined) loss.items.push(roomObjectsItem(objectsLeft));
-  const cfLeft = workbook._capCfForRoom();
-  if (cfLeft !== undefined) loss.items.push(roomCfItem(cfLeft));
-  const dvLeft = workbook._capDvForRoom();
-  if (dvLeft !== undefined) loss.items.push(roomDvItem(dvLeft));
-  const leftOut = workbook._mirrorLoadToRoom();
-  if (leftOut !== undefined) loss.items.push(roomPartsItem(leftOut));
+  };
+  try {
+    (applyChange ?? ((fn) => fn()))(run);
+  } finally {
+    change.closed = true;
+  }
+  if (change.failed) throw change.error;
+  if (!change.ran) throw new Error('applyChange did not run the change.');
   return { warnings, loss };
 }
 

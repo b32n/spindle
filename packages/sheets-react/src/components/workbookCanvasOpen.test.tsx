@@ -1,5 +1,6 @@
 import React from 'react';
-import { WorkbookImpl, exportToXlsx, preloadXlsxImport } from '@b32nio/spindle-sheets-core';
+import * as ReactModule from 'react';
+import { WorkbookImpl, exportToXlsx, importFromXlsx, preloadXlsxImport } from '@b32nio/spindle-sheets-core';
 import { channelWorker } from '../test-support/channelWorker';
 import { resetWarmImportWorker } from '../defaultImportWorker';
 import { made } from '../test-support/defaultWorkerGlue';
@@ -127,6 +128,40 @@ describe('WorkbookCanvas opens a file through the progress panel (S20)', () => {
     const tree = m.render();
     expect(byId(tree, 'import-progress-cancel')).toBeUndefined();
     expect(textOf(byId(tree, 'import-progress'))).toBe('');
+  });
+
+  it('makes the swap of the workbook and the reset of the editor\'s state that follows transitions (the render of a big workbook is cut into slices, not one task)', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const swapped: string[] = [];
+    wb.on('workbookChange', () => swapped.push('swap'));
+    const transition = jest.spyOn(ReactModule, 'startTransition').mockImplementation((scope) => {
+      swapped.push('transition');
+      scope();
+    });
+    try {
+      const m = mount(wb, { createImportWorker: () => channelWorker(), onFileOpened: () => swapped.push('opened') });
+      m.render();
+      await open(await xlsxFile(10));
+    } finally {
+      transition.mockRestore();
+    }
+    // (the swap's event comes inside the first transition; the host is told after the reset, which is the second)
+    expect(swapped).toEqual(['transition', 'swap', 'transition', 'opened']);
+  });
+
+  it('hands the host the error of a change that throws inside the real startTransition: the open fails with that error and React reports nothing of its own', async () => {
+    const wb = new WorkbookImpl('w', 'W');
+    const boom = new Error('the swap failed');
+    jest.spyOn(wb, '_adoptStaged').mockImplementation(() => {
+      throw boom;
+    });
+    const logged = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await expect(importFromXlsx(new Uint8Array(await (await xlsxFile(10)).arrayBuffer()), wb, { applyChange: ReactModule.startTransition })).rejects.toBe(boom);
+      expect(logged).not.toHaveBeenCalled();
+    } finally {
+      logged.mockRestore();
+    }
   });
 
   it('shows the words and a Cancel button while the file is read; Cancel stops it: no error to the host, the workbook as it was, a notice with Dismiss', async () => {

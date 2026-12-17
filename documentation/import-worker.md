@@ -69,6 +69,7 @@ const { warnings, loss } = await importFromXlsx(bytes, workbook, {
 | `credit` | Cell chunks the worker may have posted that the page has not taken (1 to 1,024, default 4). |
 | `cells` | `importXlsxInWorker` only (`importFromXlsx` sets it): `(index) => CellBuilder \| undefined`, asked for a sheet's builder when the sheet's first chunk comes, for a sheet the worker said is plain; see below. |
 | `sliceMs` | How long the build may hold the thread before it returns to the event loop (default 5; a negative or non-finite value is the default). The time is checked every 1,024 cells, so a slice is this long plus a few milliseconds of work. |
+| `applyChange` | Runs the swap of the workbook and what announces it (the workbook's events) as one call to `run`, made at once on the calling thread, once (absent: `run` is called as it is). The editor passes React's `startTransition`, so the render that follows the swap of a big workbook is cut into slices of a few milliseconds instead of being one task. What the change throws is thrown by the import. |
 | `startTimeoutMs` / `stallTimeoutMs` | 10 s for the worker to start (then the calling thread reads); 60 s of silence from a started worker before the import fails. Every message from the worker starts the wait again; **the wait is not running while the person is asked** (or while the page scans itself). |
 
 ## The bytes: moved or copied
