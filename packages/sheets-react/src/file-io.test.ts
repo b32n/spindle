@@ -361,7 +361,9 @@ describe('the worker options of importWorkbookFile (S20)', () => {
     const createWorker = (): never => {
       throw new Error('unused');
     };
-    expect(workerOptions({ signal, createWorker, memoryBudget: 0, chunkCells: 5, stallTimeoutMs: 1, startTimeoutMs: 2, onProgress: undefined })).toEqual({
+    const applyChange = (run: () => void): void => run();
+    expect(workerOptions({ signal, createWorker, memoryBudget: 0, chunkCells: 5, stallTimeoutMs: 1, startTimeoutMs: 2, onProgress: undefined, applyChange })).toEqual({
+      applyChange,
       signal,
       createWorker,
       memoryBudget: 0,

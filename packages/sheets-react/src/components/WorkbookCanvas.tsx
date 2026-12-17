@@ -1,4 +1,4 @@
-import React, { memo, useState, useCallback, useRef, useEffect, useMemo, useId } from 'react';
+import React, { memo, startTransition, useState, useCallback, useRef, useEffect, useMemo, useId } from 'react';
 import { useWorkbook } from '../context/WorkbookContext';
 import { CanvasGrid, type ContextMenuType } from './CanvasGrid';
 import { EditOverlay, type EditOverlayRef } from './EditOverlay';
@@ -625,13 +625,16 @@ export const WorkbookCanvas = memo(function WorkbookCanvas({
         workbook,
         controller,
         confirm: confirmImport,
-        options: { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createWorker: resolveImportWorker(createImportWorker), memoryBudget: importMemoryBudget },
+        // (the render that follows the swap of a big workbook is one task of the page's thread when the updates the swap makes are urgent: as transitions, React renders them in slices of a few milliseconds that the page's input and timers interleave with)
+        options: { limits: importLimits, maxArrayCells, maxStyles, recalculateOnLoad, createWorker: resolveImportWorker(createImportWorker), memoryBudget: importMemoryBudget, applyChange: startTransition },
         show: openingStore.set,
         opened: (info) => {
-          // setData swapped every sheet; drop any state pointing into the old one.
-          setActiveCell(null);
-          setEditingCell(null);
-          setDimensionVersion((v) => v + 1);
+          // setData swapped every sheet; drop any state pointing into the old one (as a transition, with the render of the swap: an urgent update here would render the whole editor at once)
+          startTransition(() => {
+            setActiveCell(null);
+            setEditingCell(null);
+            setDimensionVersion((v) => v + 1);
+          });
           onFileOpened?.(info);
         },
         failed: (err) => onFileError?.(err, 'open'),
