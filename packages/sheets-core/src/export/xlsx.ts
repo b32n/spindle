@@ -551,8 +551,11 @@ export async function importFromXlsx(
   pace.resumed?.();
   cancelled();
   // the swap and all that follows it (no step of it waits) is one run of `applyChange`: a host that renders in slices has the updates its listeners make rendered as one low-priority render
-  const change: { ran: boolean; failed: boolean; error?: unknown } = { ran: false, failed: false };
-  (applyChange ?? ((run) => run()))(() => {
+  const change: { ran: boolean; closed: boolean; failed: boolean; error?: unknown } = { ran: false, closed: false, failed: false };
+  const run = (): void => {
+    // once, and only while `applyChange` is running: a second call or one kept for later would swap the workbook again (or after the import has failed), so it throws and touches nothing
+    if (change.closed) throw new Error('applyChange: the change was run after applyChange returned.');
+    if (change.ran) throw new Error('applyChange: the change was run more than once.');
     change.ran = true;
     try {
       workbook._adoptStaged(staged);
@@ -652,7 +655,12 @@ export async function importFromXlsx(
       change.failed = true;
       change.error = error;
     }
-  });
+  };
+  try {
+    (applyChange ?? ((fn) => fn()))(run);
+  } finally {
+    change.closed = true;
+  }
   if (change.failed) throw change.error;
   if (!change.ran) throw new Error('applyChange did not run the change.');
   return { warnings, loss };
