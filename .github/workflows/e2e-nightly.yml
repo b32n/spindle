@@ -15,18 +15,23 @@ on:
 
 jobs:
   e2e:
-    name: Nightly (shard ${{ matrix.shard }}/6)
+    name: Nightly (shard ${{ matrix.shard }}/12)
     if: github.repository == 'b32n/spindle'
     runs-on: ubuntu-latest
     container:
       image: mcr.microsoft.com/playwright:v1.64.1-noble
     env:
       HOME: /root
+    # Over the 30 scheduled runs of 17 Nov to 17 Dec 2026 (180 shard jobs, 6 shards) the Playwright
+    # step took 27.5 min at the median, 45.6 at p95 and 55.0 at the longest (a 57.1 min job, 3 min
+    # under this limit); the shards were uneven (29 to 54 min within one run) and the suite keeps
+    # growing. 12 shards halve each one (expected 15 to 30 min, under 60% of the limit). The step
+    # limit ends a hung test as a failure of the step, with the blob report still uploaded.
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -40,7 +45,8 @@ jobs:
           npm install --no-save --no-audit --no-fund "@rollup/rollup-linux-x64-gnu@${ROLLUP_VERSION}"
       - run: npm run build
       - name: Run Playwright (no retries, repeated)
-        run: npx playwright test --shard=${{ matrix.shard }}/6 --retries=0 --repeat-each=${{ inputs.repeat_each || 5 }}
+        run: npx playwright test --shard=${{ matrix.shard }}/12 --retries=0 --repeat-each=${{ inputs.repeat_each || 5 }}
+        timeout-minutes: 45
         env:
           PW_VISUAL: '1'
       - name: Upload blob report

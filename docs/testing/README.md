@@ -181,7 +181,7 @@ shard or the production smoke failed, or if `docs/testing/scenarios.md` is stale
 job summary of the *Merge reports* job. Fix the test (or product race), do not retry around it.
 
 `.github/workflows/e2e-nightly.yml` (nightly + manual `workflow_dispatch`) runs everything on all three
-browsers with `--retries=0 --repeat-each=5` in 6 shards and lists every test that failed in any repeat.
+browsers with `--retries=0 --repeat-each=5` in 12 shards and lists every test that failed in any repeat.
 Reproduce locally with `npx playwright test -g "ID" --repeat-each=10 --workers=4`.
 
 ### Making `e2e-result` required
