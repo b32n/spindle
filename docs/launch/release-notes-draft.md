@@ -12,38 +12,35 @@
 
 ## Performance
 
-Measured by the repository's own benchmark scripts and end-to-end specs, **on a shared development box, not on CI and not on a user's machine**: a virtual machine with 8 vCPUs ("Intel(R) Xeon(R) Processor") and about 16 GB of memory, Linux 6.12, Node 24.22.3, Google Chrome 157 for the browser runs. Heavy runs were taken one at a time, but the box is shared and the figures move by tens of percent from run to run; read orders of magnitude and ratios, never a figure as a promise. The commands are given so that the same can be run again (build first: `npm run build`).
+Measured by the repository's own benchmark scripts and end-to-end specs, **on a shared development box, not on CI and not on a user's machine (the one exception is the L10 figures below, which are of a CI job)**: a virtual machine with 8 vCPUs ("Intel(R) Xeon(R) Processor") and about 16 GB of memory, Linux 6.12, Node 24.22.3, Google Chrome 157 for the browser runs. Heavy runs were taken one at a time, but the box is shared and the figures move by tens of percent from run to run; read orders of magnitude and ratios, never a figure as a promise. The commands are given so that the same can be run again (build first: `npm run build`).
 
 ### Opening a workbook of a million cells (launch-bar row L10)
 
-The scoreboard reads rows L10 and L17 from `scripts/launch/benchmark-record.json`, which holds the figures below that the bar names, each with its command. It is recorded by hand from the benchmark commands on a shared box; rerun them to refresh it; orders of magnitude only.
+The scoreboard reads rows L10 and L17 from `scripts/launch/benchmark-record.json`, which holds the figures that the bar names, each with its command. The L10 figures are measured on a GitHub Actions runner by the CI job "L10 bench" (`.github/workflows/ci.yml`; the record names the run); the L17 figures are recorded by hand from their benchmark command on a shared box; orders of magnitude only.
 
-The file is the corpus generator's `perf-100k-x-10` (100,000 rows of 10 columns = 1,000,000 cells, 5.3 MB; the bar names 10 MB, and a 10 MB file was not measured):
+The file is the corpus generator's `perf-100k-x-10` (100,000 rows of 10 columns = 1,000,000 cells, 5.3 MB; the bar names 10 MB, and a 10 MB file was not measured). The job builds the packages, generates the file and runs the compiled bench five times, each in a fresh process (`scripts/launch/l10-ci.ts`), and fails when the checksum of the model differs or a median is over its bar:
 
 ```
 python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10
-node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-import.mts DIR/perf-100k-x-10.xlsx <main|worker>
-node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts DIR/perf-100k-x-10.xlsx <worker|main|legacy>
+npx tsx scripts/launch/l10-ci.ts --file DIR/perf-100k-x-10.xlsx --runs 5
+# each run: node --max-old-space-size=6000 scripts/xlsx-fidelity/bench-open-compiled.mjs DIR/perf-100k-x-10.xlsx worker
 ```
 
-| What | Time | Longest task of the calling thread | Peak resident size of the process |
+The editor's open in a worker thread of Node, on a runner of 4 vCPUs and 16 GB (run 49924582604; median of five runs, range in brackets):
+
+| Node | Open end to end | Longest task of the calling thread | Peak resident size of the process |
 |---|---|---|---|
-| The read alone (`importXlsx`), on the calling thread (one run) | 1,970 ms | 1,714 ms | 419 MB |
-| The read alone, in the worker (one run) | 3,353 ms | 20 ms | 719 MB |
-| The editor's open (`importFromXlsx`: scan, read, build), in the worker (three runs) | 6,213 / 6,160 / 6,415 ms | 48 / 64 / 57 ms | 739 / 757 / 790 MB |
-| The same, on the calling thread (three runs) | 4,646 / 4,656 / 4,603 ms | 1,905 / 1,866 / 1,935 ms | 692 / 713 / 713 MB |
-| The open as it was before the worker (`legacy`, three runs) | 4,740 / 4,792 / 4,608 ms | 1,879 / 1,886 / 1,805 ms | 721 / 729 / 738 MB |
+| 22.23.5 | 1,797 ms (1,771 to 1,927) | 36 ms (28 to 39) | 491 MB (465 to 506) |
+| 24.22.3 | 2,213 ms (2,127 to 2,297) | 32 ms (30 to 40) | 551 MB (536 to 558) |
 
-The benchmark process itself holds 234 to 245 MB before it opens anything (the figure `baselineRssMb` of the script), which is inside every peak above. In a browser (Chromium, the end-to-end specs S-IMP-06 and S-IMP-07, `npx playwright test -g "S-IMP-0[67]"`): the 100,000-row file (300,000 cells) opens with a longest gap of the page's thread of **45.8 ms**, the million-cell file with **56.9 ms** (the bar and the asserted limit: 200 ms, in three engines in CI).
+In a browser (Chromium, the end-to-end specs S-IMP-06 and S-IMP-07, `npx playwright test -g "S-IMP-0[67]"`): the million-cell file opens with a longest gap of the page's thread of **56.9 ms** (the asserted limit is 200 ms, in three engines in CI); that figure is from the shared development box.
 
-Against the launch bar (target: longest task at most 200 ms; end to end at most 5 s; peak memory within the S20 budget, initially proposed as 600 MB RSS-equivalent; the bar means the peak resident size (RSS) of the measured process):
+Against the launch bar (longest task at most 200 ms; end to end at most 5 s; peak process RSS at most 600 MB; the bar means the peak resident size (RSS) of the measured process, baseline included), each figure of the record being the larger of the two Node versions:
 
-- **Longest task: met** (57 ms in the browser, 64 ms at most in Node, with the worker).
-- **End to end: not met for the editor's open**: 6.2 s with the worker in Node (6.96 s from choosing the file to the end of the window the browser spec watches). The read alone takes 3.4 s in the worker (met), but a user waits for the whole open.
-- **Peak process RSS: not met** (739 to 790 MB against 600 MB); the open's own part of it (the peak minus the benchmark process's baseline) is about 500 to 550 MB. The bar is the peak resident size of the measured process, so the baseline counts. The editor's `memoryBudget` (600 MiB at 512 bytes a cell = 1,228,800 cells) is a cap on cells, a different thing that a file of 1,000,000 cells does not reach; it does not stand in for the bar.
-- **Row L10 is not met** (open time and peak process RSS); it is a known launch blocker, follow-up PERF-L10-MILLION-CELL ([the release checklist](release-checklist.md#blocking-items)).
-
-No earlier figure of the read is recorded in this repository (a search of the CHANGELOG, `documentation/`, the fixtures and the benchmark scripts finds none), so these figures are a first record, not a comparison: nothing here says whether they are better or worse than before. The worker trades time for the page's responsiveness: the editor's open takes about 1.35 times as long as on the calling thread (6.2 s against 4.6 s) and keeps the page's thread free (64 ms against 1.9 s).
+- **Longest task: met** (36 ms).
+- **End to end: met** (2.2 s).
+- **Peak process RSS: met** (551 MB, a margin of 49 MB, the thinnest of the three; a run on another runner image or Node release can differ, and the job would then fail).
+- **Row L10 is met**, in CI, for a plain-sheet file of 1,000,000 cells opened in Node. Not measured by it: a browser, and sheets with merges, filters or array formulas (still held as chunks, so a file made of them uses more memory).
 
 ### Writing, the cell store and the chart paint
 

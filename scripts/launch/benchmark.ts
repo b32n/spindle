@@ -18,6 +18,10 @@ export interface Figure {
   statistic: string;
   /** The command that produces it. */
   command: string;
+  /** The machine of this figure when it is not the record's (the L10 figures are of a CI runner). */
+  machine?: string;
+  /** The GitHub Actions run whose job measured it: a figure with a run is a CI figure. */
+  ciRun?: string;
 }
 
 export interface BenchmarkRecord {
@@ -50,6 +54,8 @@ export function parseBenchmarkRecord(text: string): BenchmarkRecord {
     if (typeof f.value !== 'number' || !Number.isFinite(f.value) || f.value <= 0)
       throw new Error(`${BENCHMARK_PATH}: the figure ${id} is not a positive number`);
     if (!f.unit || !f.statistic || !f.command) throw new Error(`${BENCHMARK_PATH}: the figure ${id} needs its unit, statistic and command`);
+    for (const extra of ['machine', 'ciRun'] as const)
+      if (f[extra] !== undefined && (typeof f[extra] !== 'string' || f[extra] === '')) throw new Error(`${BENCHMARK_PATH}: the ${extra} of the figure ${id} must be given in words when it is present`);
   }
   return { machine: raw.machine, provenance: raw.provenance, figures };
 }
@@ -60,6 +66,10 @@ const verdict = (ok: boolean): string => (ok ? 'met' : 'not met');
 const NOTE = (r: BenchmarkRecord): string =>
   `recorded from the benchmark commands on a ${r.machine}; rerun to refresh; orders of magnitude only (figures and commands: ${BENCHMARK_PATH})`;
 
+/** L10 is met only when every part is within its bar and every part is a figure of a CI run (the bar is evidenced in CI, not on a development box). */
+const ciNote = (figures: Figure[]): string =>
+  `measured by the CI job "L10 bench" on a GitHub Actions runner (${[...new Set(figures.map((x) => `run ${x.ciRun}`))].join(', ')}): the median of five runs in fresh processes, the worse of Node 22 and Node 24 for each figure; ${figures[0].machine} (figures, commands and the runs of each Node version: ${BENCHMARK_PATH})`;
+
 export function l10Row(r: BenchmarkRecord): LaunchRow {
   const f = r.figures;
   const parts = [
@@ -68,14 +78,15 @@ export function l10Row(r: BenchmarkRecord): LaunchRow {
     { what: 'peak process RSS', figure: f['l10.peakRssMb'], limit: L10_TARGETS.peakRssMb, shown: (n: number) => `${fmt(n)} MB` },
   ];
   const ok = parts.map((p) => p.figure.value <= p.limit);
+  const ci = parts.every((p) => p.figure.ciRun !== undefined && p.figure.machine !== undefined);
   const text = parts.map((p, i) => `${p.what} ${p.shown(p.figure.value)} against ${p.shown(p.limit)}: ${verdict(ok[i])}`).join('; ');
   return {
     id: 'L10',
     area: 'Sheets',
     criterion: '1M-cell / 10 MB import: longest main-thread task, end to end, peak memory',
     target: 'longest task <= 200 ms; <= 5 s; <= 600 MB',
-    measured: `${text} (a file of 1,000,000 cells, 5.3 MB; the memory bar is the peak resident size of the measuring process, the figure printed here); ${NOTE(r)}`,
-    status: ok.every(Boolean) ? 'met' : 'not met',
+    measured: `${text} (a file of 1,000,000 cells, 5.3 MB; the memory bar is the peak resident size of the measuring process, the figure printed here); ${ci ? ciNote(parts.map((p) => p.figure)) : `${NOTE(r)}; not evidenced in CI`}`,
+    status: ok.every(Boolean) && ci ? 'met' : 'not met',
   };
 }
 

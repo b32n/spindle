@@ -440,7 +440,7 @@ describe('the scoreboard', () => {
     expect(rows.filter((r) => r.status === 'pending: Bharat').map((r) => r.id)).toEqual(['L1', 'L3', 'L9', 'L15', 'L16', 'L18']);
     for (const r of rows.filter((x) => x.status === 'pending: Bharat')) expect(r.next).toBeTruthy();
     for (const r of rows.filter((x) => x.status !== 'pending: Bharat')) expect(r.next).toBeUndefined();
-    expect(rows.find((r) => r.id === 'L10')?.status).toBe('not met');
+    expect(rows.find((r) => r.id === 'L10')?.status).toBe('met');
     expect(rows.find((r) => r.id === 'L17')?.status).toBe('met');
   });
 
@@ -878,15 +878,42 @@ describe('the benchmark record (L10 and L17)', () => {
     expect(() => parseBenchmarkRecord(mutated((r) => ((r as { machine: unknown }).machine = 8)))).toThrow('machine class');
     expect(() => parseBenchmarkRecord(JSON.stringify({ machine: 'm', provenance: 'p' }))).toThrow('l10.longestTaskMs is missing');
   });
-  it('L10 is not met on the recorded figures: the longest task is, the open and the memory are not', () => {
+  it('L10 is met on the recorded figures, every one a figure of a CI run on a runner, each within its bar', () => {
     const row = l10Row(parseBenchmarkRecord(text));
-    expect(row.status).toBe('not met');
-    expect(row.measured).toContain('longest main-thread task 64 ms against 200 ms: met');
-    expect(row.measured).toContain('open end to end 6.2 s against 5 s: not met');
-    expect(row.measured).toContain('peak process RSS 790 MB against 600 MB: not met');
+    expect(row.status).toBe('met');
+    expect(row.measured).toContain('longest main-thread task 36 ms against 200 ms: met');
+    expect(row.measured).toContain('open end to end 2.2 s against 5 s: met');
+    expect(row.measured).toContain('peak process RSS 551 MB against 600 MB: met');
     expect(row.measured).toContain('the memory bar is the peak resident size of the measuring process');
-    expect(row.measured).not.toMatch(/memory-budget|maintainer/);
-    expect(row.measured).toContain('recorded from the benchmark commands on a shared 8 vCPU box, not CI; rerun to refresh; orders of magnitude only');
+    expect(row.measured).toContain('measured by the CI job "L10 bench" on a GitHub Actions runner (run 49924582604)');
+    expect(row.measured).toContain('the worse of Node 22 and Node 24 for each figure');
+    expect(row.measured).not.toMatch(/memory-budget|maintainer|not CI|not evidenced/);
+    const r = parseBenchmarkRecord(text);
+    for (const id of ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb']) {
+      expect(r.figures[id].ciRun).toMatch(/^\d+$/);
+      expect(r.figures[id].machine).toContain('GitHub Actions');
+      expect(r.figures[id].statistic).toContain('median of five runs of the CI job');
+    }
+  });
+  it('L10 is not met, even with every figure in its bar, while one figure is not of a CI run', () => {
+    for (const lacking of ['ciRun', 'machine'] as const) {
+      for (const id of ['l10.longestTaskMs', 'l10.openMs', 'l10.peakRssMb']) {
+        const r = JSON.parse(text) as BenchmarkRecord;
+        delete r.figures[id][lacking];
+        const row = l10Row(r);
+        expect(row.status).toBe('not met');
+        expect(row.measured).toContain('not evidenced in CI');
+        expect(row.measured).toContain('recorded from the benchmark commands on a shared 8 vCPU box, not CI');
+        expect(row.measured.match(/: not met/g)).toBeNull();
+      }
+    }
+  });
+  it('a figure with an empty or non-string machine or ciRun is refused', () => {
+    for (const key of ['machine', 'ciRun'] as const) {
+      for (const bad of ['', 7]) {
+        expect(() => parseBenchmarkRecord(mutated((r) => ((r.figures['l10.openMs'] as unknown as Record<string, unknown>)[key] = bad)))).toThrow(`the ${key} of the figure l10.openMs must be given in words`);
+      }
+    }
   });
   it('L10 is met only when all three parts are, and each threshold decides its own part', () => {
     const verdicts = (id: string, value: number): string => l10Row(withFigure(id, value)).measured;
