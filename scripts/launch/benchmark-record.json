@@ -1,24 +1,201 @@
 {
   "machine": "shared 8 vCPU box, not CI",
-  "provenance": "Recorded by hand from the benchmark commands of each figure on the machine above; nothing here is measured by the scoreboard. Rerun the command to refresh a figure: a timing is never the same twice, so read the orders of magnitude, not the digits.",
+  "provenance": "The L10 figures are figures of four GitHub Actions runs of the CI job \"L10 bench\" (runs 49924582604 and 49939552734 of 16 and 17 December 2026, 49990867009 and 50005083300 of 17 December 2026): each is the worst median across the eight jobs (both Node versions in each of the four runs), with the median and range of every job listed in the figure; it is the worst of the cited runs, not of every run there will be. They are a snapshot, not a live status: the job measures again on every push and pull request, but the job does not update this record and the L10 row does not follow it; the job shows red when a median is over a bar and is not a required check on pull requests. Runs of later heads, including the head that adds this record, are not in the record: they are read from the job on the pull request or on master. What governs the release is the release rule, not this snapshot: 0.6.0 cannot be released unless the job is green on the release commit on master, on Node 22 and on Node 24, and the record is refreshed from that run if the code under test changed. The artifacts and logs of the cited runs are kept for 90 days (until 16 and 17 March 2027), after which the runs can no longer be checked. The code under test (the packages, the corpus generator, the bench script and the job) is the same in all four runs and in the head that adds this record; the commits after the first run touch only this record, the docs, the launch scripts and tests, and the launch script l10-ci.ts changed after the first runs only by refusing fewer than five runs (the measurement is unchanged). A commit that changes the code under test needs its figures taken again from the run of its own head. The L17 figures, on the machine above, are recorded by hand from their benchmark command; nothing here is measured by the scoreboard. A timing is never the same twice, so read the orders of magnitude, not the digits.",
   "figures": {
     "l10.longestTaskMs": {
-      "value": 64,
+      "value": 55,
       "unit": "ms",
-      "statistic": "largest of three runs (48, 64, 57), the editor's open in the worker, Node",
-      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts DIR/perf-100k-x-10.xlsx worker"
+      "statistic": "worst median: the median of five runs of the CI job for each of 2 jobs (Node 22, Node 24) in each of 4 runs cited, the largest of those eight medians, the worst of the cited runs and not of every run (longest main-thread task of the calling thread); run 49924582604 Node 22: 36 (range 28 to 39); run 49924582604 Node 24: 32 (range 30 to 40); run 49939552734 Node 22: 55 (range 49 to 93); run 49939552734 Node 24: 40 (range 39 to 44); run 49990867009 Node 22: 49 (range 43 to 50); run 49990867009 Node 24: 35 (range 32 to 41); run 50005083300 Node 22: 33 (range 27 to 35); run 50005083300 Node 24: 30 (range 28 to 35); worst single run 93 ms",
+      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && npx tsx scripts/launch/l10-ci.ts --file DIR/perf-100k-x-10.xlsx --runs 5 (CI job \"L10 bench\", Node 22 and Node 24, runs 49924582604, 49939552734, 49990867009 and 50005083300; each run: node --max-old-space-size=6000 scripts/xlsx-fidelity/bench-open-compiled.mjs FILE worker)",
+      "machine": "GitHub-hosted ubuntu-latest runners, 4 vCPU, 16 GB, image 20261129.15.1 (image 20261214.36.1 for run 49990867009 on Node 22), Node 22.23.5 (runs 49924582604, 49939552734 and 50005083300), 22.24.0 (run 49990867009) and 24.22.3; the CPUs the runs landed on: run 49924582604 AMD EPYC 9V45 (Node 22) and Intel Xeon Platinum 8573C (Node 24); run 49939552734 AMD EPYC 7763 (Node 22 and Node 24); run 49990867009 AMD EPYC 7763 (Node 22) and Intel Xeon 6975P-C (Node 24); run 50005083300 AMD EPYC 9V45 (Node 22) and Intel Xeon 6975P-C (Node 24); the compiled build, the editor's open in a worker thread of Node",
+      "ciRuns": [
+        {
+          "run": "49924582604",
+          "node": "22",
+          "median": 36,
+          "min": 28,
+          "max": 39
+        },
+        {
+          "run": "49924582604",
+          "node": "24",
+          "median": 32,
+          "min": 30,
+          "max": 40
+        },
+        {
+          "run": "49939552734",
+          "node": "22",
+          "median": 55,
+          "min": 49,
+          "max": 93
+        },
+        {
+          "run": "49939552734",
+          "node": "24",
+          "median": 40,
+          "min": 39,
+          "max": 44
+        },
+        {
+          "run": "49990867009",
+          "node": "22",
+          "median": 49,
+          "min": 43,
+          "max": 50
+        },
+        {
+          "run": "49990867009",
+          "node": "24",
+          "median": 35,
+          "min": 32,
+          "max": 41
+        },
+        {
+          "run": "50005083300",
+          "node": "22",
+          "median": 33,
+          "min": 27,
+          "max": 35
+        },
+        {
+          "run": "50005083300",
+          "node": "24",
+          "median": 30,
+          "min": 28,
+          "max": 35
+        }
+      ]
     },
     "l10.openMs": {
-      "value": 6213,
+      "value": 3138,
       "unit": "ms",
-      "statistic": "median of three runs (6213, 6160, 6415), the editor's open in the worker, Node",
-      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts DIR/perf-100k-x-10.xlsx worker"
+      "statistic": "worst median: the median of five runs of the CI job for each of 2 jobs (Node 22, Node 24) in each of 4 runs cited, the largest of those eight medians, the worst of the cited runs and not of every run (open end to end); run 49924582604 Node 22: 1,797 (range 1,771 to 1,927); run 49924582604 Node 24: 2,213 (range 2,127 to 2,297); run 49939552734 Node 22: 3,138 (range 3,052 to 3,175); run 49939552734 Node 24: 2,893 (range 2,876 to 2,943); run 49990867009 Node 22: 2,921 (range 2,885 to 2,987); run 49990867009 Node 24: 1,926 (range 1,877 to 1,955); run 50005083300 Node 22: 1,801 (range 1,698 to 1,823); run 50005083300 Node 24: 1,923 (range 1,910 to 2,020); worst single run 3,175 ms",
+      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && npx tsx scripts/launch/l10-ci.ts --file DIR/perf-100k-x-10.xlsx --runs 5 (CI job \"L10 bench\", Node 22 and Node 24, runs 49924582604, 49939552734, 49990867009 and 50005083300; each run: node --max-old-space-size=6000 scripts/xlsx-fidelity/bench-open-compiled.mjs FILE worker)",
+      "machine": "GitHub-hosted ubuntu-latest runners, 4 vCPU, 16 GB, image 20261129.15.1 (image 20261214.36.1 for run 49990867009 on Node 22), Node 22.23.5 (runs 49924582604, 49939552734 and 50005083300), 22.24.0 (run 49990867009) and 24.22.3; the CPUs the runs landed on: run 49924582604 AMD EPYC 9V45 (Node 22) and Intel Xeon Platinum 8573C (Node 24); run 49939552734 AMD EPYC 7763 (Node 22 and Node 24); run 49990867009 AMD EPYC 7763 (Node 22) and Intel Xeon 6975P-C (Node 24); run 50005083300 AMD EPYC 9V45 (Node 22) and Intel Xeon 6975P-C (Node 24); the compiled build, the editor's open in a worker thread of Node",
+      "ciRuns": [
+        {
+          "run": "49924582604",
+          "node": "22",
+          "median": 1797,
+          "min": 1771,
+          "max": 1927
+        },
+        {
+          "run": "49924582604",
+          "node": "24",
+          "median": 2213,
+          "min": 2127,
+          "max": 2297
+        },
+        {
+          "run": "49939552734",
+          "node": "22",
+          "median": 3138,
+          "min": 3052,
+          "max": 3175
+        },
+        {
+          "run": "49939552734",
+          "node": "24",
+          "median": 2893,
+          "min": 2876,
+          "max": 2943
+        },
+        {
+          "run": "49990867009",
+          "node": "22",
+          "median": 2921,
+          "min": 2885,
+          "max": 2987
+        },
+        {
+          "run": "49990867009",
+          "node": "24",
+          "median": 1926,
+          "min": 1877,
+          "max": 1955
+        },
+        {
+          "run": "50005083300",
+          "node": "22",
+          "median": 1801,
+          "min": 1698,
+          "max": 1823
+        },
+        {
+          "run": "50005083300",
+          "node": "24",
+          "median": 1923,
+          "min": 1910,
+          "max": 2020
+        }
+      ]
     },
     "l10.peakRssMb": {
-      "value": 790,
+      "value": 559,
       "unit": "MB",
-      "statistic": "largest of three runs (739, 757, 790), peak resident size of the whole process, the editor's open in the worker, Node",
-      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && node --max-old-space-size=6000 --import tsx scripts/xlsx-fidelity/bench-open.mts DIR/perf-100k-x-10.xlsx worker"
+      "statistic": "worst median: the median of five runs of the CI job for each of 2 jobs (Node 22, Node 24) in each of 4 runs cited, the largest of those eight medians, the worst of the cited runs and not of every run (peak resident size of the whole process); run 49924582604 Node 22: 491 (range 465 to 506); run 49924582604 Node 24: 551 (range 536 to 558); run 49939552734 Node 22: 491 (range 488 to 512); run 49939552734 Node 24: 532 (range 527 to 536); run 49990867009 Node 22: 480 (range 475 to 490); run 49990867009 Node 24: 545 (range 528 to 558); run 50005083300 Node 22: 488 (range 477 to 490); run 50005083300 Node 24: 559 (range 532 to 567); worst single run 567 MB; the figure is the process's maxRSS in KiB divided by 1024 (MiB) compared with the bar's 600 without conversion, and the worst single run of 567 MiB is about 595 MB decimal, under the bar either way",
+      "command": "python3 fixtures/xlsx/generators/build_runtime.py --out DIR perf-100k-x-10 && npx tsx scripts/launch/l10-ci.ts --file DIR/perf-100k-x-10.xlsx --runs 5 (CI job \"L10 bench\", Node 22 and Node 24, runs 49924582604, 49939552734, 49990867009 and 50005083300; each run: node --max-old-space-size=6000 scripts/xlsx-fidelity/bench-open-compiled.mjs FILE worker)",
+      "machine": "GitHub-hosted ubuntu-latest runners, 4 vCPU, 16 GB, image 20261129.15.1 (image 20261214.36.1 for run 49990867009 on Node 22), Node 22.23.5 (runs 49924582604, 49939552734 and 50005083300), 22.24.0 (run 49990867009) and 24.22.3; the CPUs the runs landed on: run 49924582604 AMD EPYC 9V45 (Node 22) and Intel Xeon Platinum 8573C (Node 24); run 49939552734 AMD EPYC 7763 (Node 22 and Node 24); run 49990867009 AMD EPYC 7763 (Node 22) and Intel Xeon 6975P-C (Node 24); run 50005083300 AMD EPYC 9V45 (Node 22) and Intel Xeon 6975P-C (Node 24); the compiled build, the editor's open in a worker thread of Node",
+      "ciRuns": [
+        {
+          "run": "49924582604",
+          "node": "22",
+          "median": 491,
+          "min": 465,
+          "max": 506
+        },
+        {
+          "run": "49924582604",
+          "node": "24",
+          "median": 551,
+          "min": 536,
+          "max": 558
+        },
+        {
+          "run": "49939552734",
+          "node": "22",
+          "median": 491,
+          "min": 488,
+          "max": 512
+        },
+        {
+          "run": "49939552734",
+          "node": "24",
+          "median": 532,
+          "min": 527,
+          "max": 536
+        },
+        {
+          "run": "49990867009",
+          "node": "22",
+          "median": 480,
+          "min": 475,
+          "max": 490
+        },
+        {
+          "run": "49990867009",
+          "node": "24",
+          "median": 545,
+          "min": 528,
+          "max": 558
+        },
+        {
+          "run": "50005083300",
+          "node": "22",
+          "median": 488,
+          "min": 477,
+          "max": 490
+        },
+        {
+          "run": "50005083300",
+          "node": "24",
+          "median": 559,
+          "min": 532,
+          "max": 567
+        }
+      ]
     },
     "l17.100.importMs": {
       "value": 268,
