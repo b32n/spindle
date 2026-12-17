@@ -449,8 +449,8 @@ describe('runSafety', () => {
     const bound = (memoryBytes: number, timeMs = 1000) => ({ timeMs, memoryBytes });
     const r = await runSafety(all(slow), [tagged(1)], bound(-1));
     expect(r.cells[0]).toMatchObject({ verdict: 'out-of-bounds' });
-    expect(r.cells[0].detail).toMatch(/over a bound: memory growth [\d.]+ MB over 0 MB$/)
-    expect(r.cells[0].detail).not.toContain('time');;
+    expect(r.cells[0].detail).toMatch(/over a bound: memory growth [\d.]+ MB over 0 MB$/);
+    expect(r.cells[0].detail).not.toContain('time');
     const late = await runSafety(all(slow), [tagged(1)], bound(1e12, -1));
     expect(late.cells[0].verdict).toBe('out-of-bounds');
     expect(late.cells[0].detail).toMatch(/over a bound: time \d+ ms over -1 ms$/);
