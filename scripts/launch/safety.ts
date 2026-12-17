@@ -829,14 +829,19 @@ export async function runSafety(
             ? await (runtime.isolated as NonNullable<SafetyRuntime['isolated']>)(built.bytes)
             : await measure(() => (runtime.withDecoder === undefined ? probe() : runtime.withDecoder(browser, probe)));
         const judged = judge(kind, run.value, runtime.limits);
-        const bounded = run.elapsedMs <= timeMs && run.growthBytes <= allowed.bytes;
+        // which bound was exceeded, and by how much: a probe slowed by a loaded machine must not read as one that grew
+        const over = [
+          ...(run.elapsedMs > timeMs ? [`time ${run.elapsedMs} ms over ${timeMs} ms`] : []),
+          ...(run.growthBytes > allowed.bytes ? [`memory growth ${mb(run.growthBytes)} over ${mb(allowed.bytes)}`] : []),
+        ];
+        const bounded = over.length === 0;
         cells.push({
           format,
           kind: kind.id,
           what: kind.what,
           // a wrong end is the finding to name; the bounds only decide when the end was right
           verdict: isExpected(judged.verdict) ? (bounded ? judged.verdict : 'out-of-bounds') : judged.verdict,
-          detail: bounded ? judged.detail : `${judged.detail}; over a bound (${timeMs / 1000} s, ${mb(allowed.bytes)})`,
+          detail: bounded ? judged.detail : `${judged.detail}; over a bound: ${over.join(', ')}`,
           elapsedMs: run.elapsedMs,
           growthBytes: run.growthBytes,
           allowedBytes: allowed.bytes,
