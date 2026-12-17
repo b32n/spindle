@@ -135,10 +135,14 @@ test.describe('sheets: defined names', () => {
     await page.keyboard.type('7');
     await page.keyboard.press('Enter');
     await expect.poll(() => value(page, 2, 2)).toBe(7);
+    // (the commit gives the canvas the focus in a frame of its own: a dialog opened before that frame has the focus taken from it, and the
+    // Escape below would find the canvas, not the list. A person cannot open it within the frame; S-NAM-04 sends the keys at once on purpose)
+    await expect(sheet.canvas).toBeFocused();
     // and the dialog opens again from the keyboard, with nothing left of the first time
     await page.keyboard.press('ControlOrMeta+F3');
     await expect(dialog).toBeVisible();
     await expect(dialog.getByTestId('name-refers-to')).toHaveValue('Sheet1!$C$4'); // Enter moved the selection down
+    await expect(dialog.getByTestId('name-input')).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(dialog.getByTestId('name-manager-list')).toBeFocused();
     await page.keyboard.press('Escape');
