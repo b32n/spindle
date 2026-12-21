@@ -50,7 +50,7 @@
   "dependencies": {
     "@b32nio/spindle-io": "^0.4.1",
     "@b32nio/spindle-shared": "^0.4.1",
-    "lib0": "^0.2.120",
+    "lib0": "^0.2.121",
     "prosemirror-model": "^1.25.13",
     "y-indexeddb": "^9.0.12",
     "y-prosemirror": "^1.3.7",
